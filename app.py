@@ -102,37 +102,32 @@ def chat():
 @app.route("/whatsapp", methods=["POST"])
 def whatsapp_webhook():
     """Receive incoming WhatsApp messages via Twilio."""
-    from_number = request.form.get("From", "")  # e.g. whatsapp:+5215518542255
+    from_number = request.form.get("From", "")
     body = request.form.get("Body", "").strip()
 
     if not body:
         return str(MessagingResponse())
 
-    # Use phone number as session ID for WhatsApp conversations
+    # Use phone number as session ID
     session_id = f"wa_{from_number.replace('whatsapp:', '').replace('+', '')}"
 
     if session_id not in conversations:
         conversations[session_id] = agent.new_conversation()
         conversations[session_id]["whatsapp_number"] = from_number
-        # Send initial greeting
-        response_text = agent.respond(conversations[session_id], "[El cliente acaba de abrir el chat]")
-        send_whatsapp_message(from_number, response_text)
 
     convo = conversations[session_id]
-    response_text = agent.respond(convo, body)
 
-    # Send response via Twilio
-    send_whatsapp_message(from_number, response_text)
+    try:
+        response_text = agent.respond(convo, body)
+        send_whatsapp_message(from_number, response_text)
 
-    # If quote is ready, notify agent panel (it will pick it up via polling)
-    # Check if quotation was just delivered and send it
-    if convo.get("quotation") and not convo.get("wa_quotation_sent"):
-        send_whatsapp_message(from_number, convo["quotation"])
-        convo["wa_quotation_sent"] = True
-        # Send attachments if any
-        for att in convo.get("attachments", []):
-            # Attachments would need a public URL - skip for sandbox testing
-            pass
+        # Send quotation if just delivered
+        if convo.get("quotation") and not convo.get("wa_quotation_sent"):
+            send_whatsapp_message(from_number, convo["quotation"])
+            convo["wa_quotation_sent"] = True
+    except Exception as e:
+        print(f"WhatsApp webhook error: {e}")
+        send_whatsapp_message(from_number, "Disculpa, tuve un problema. ¿Podrías repetir tu mensaje?")
 
     return str(MessagingResponse())
 
