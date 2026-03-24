@@ -1,0 +1,6 @@
+flask
+anthropic
+twilio
+python-dotenv
+fpdf2
+gunicorn

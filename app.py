@@ -1,0 +1,393 @@
+from flask import Flask, render_template, request, jsonify, send_file
+from dotenv import load_dotenv
+import os
+import io
+import threading
+from datetime import datetime, timedelta
+from twilio.rest import Client as TwilioClient
+from twilio.twiml.messaging_response import MessagingResponse
+
+load_dotenv(override=True)
+
+from chat import TravelAgent
+
+app = Flask(__name__)
+agent = TravelAgent()
+
+# Twilio setup
+twilio_client = TwilioClient(
+    os.getenv("TWILIO_ACCOUNT_SID"),
+    os.getenv("TWILIO_AUTH_TOKEN"),
+)
+TWILIO_WHATSAPP_NUMBER = os.getenv("TWILIO_WHATSAPP_NUMBER", "whatsapp:+14155238886")
+
+# Store conversations in memory (per session, for testing)
+conversations = {}
+
+
+def check_followups():
+    """Background thread that checks for pending quotes and sends follow-up messages."""
+    while True:
+        import time
+        time.sleep(60)  # Check every minute
+        now = datetime.now()
+        for sid, convo in list(conversations.items()):
+            if not convo.get("quote_ready") or convo.get("prices_submitted"):
+                continue
+
+            requested_at = convo.get("quote_requested_at")
+            if not requested_at:
+                continue
+
+            requested_time = datetime.fromisoformat(requested_at)
+            elapsed = now - requested_time
+            followups_sent = convo.get("followups_sent", 0)
+
+            # 4-hour follow-up (using 30 seconds for testing, change back to hours=4)
+            if elapsed > timedelta(seconds=30) and followups_sent == 0:
+                client_name = convo.get("quote_request", {}).get("nombre_cliente", "")
+                name = f" {client_name}" if client_name else ""
+                msg = f"Hola{name}, seguimos trabajando en tu cotización. No te hemos olvidado, te avisamos en cuanto esté lista. 😊"
+                convo["history"].append({"role": "assistant", "content": msg})
+                convo["followup_messages"] = convo.get("followup_messages", [])
+                convo["followup_messages"].append(msg)
+                convo["followups_sent"] = 1
+
+            # 24-hour follow-up (using 60 seconds for testing, change back to hours=24)
+            elif elapsed > timedelta(seconds=60) and followups_sent == 1:
+                client_name = convo.get("quote_request", {}).get("nombre_cliente", "")
+                name = f" {client_name}" if client_name else ""
+                msg = f"Hola{name}, tu cotización está tomando un poco más de lo esperado. Nuestro equipo está asegurándose de conseguirte las mejores opciones. Te tendremos noticias pronto. 🙏"
+                convo["history"].append({"role": "assistant", "content": msg})
+                convo["followup_messages"] = convo.get("followup_messages", [])
+                convo["followup_messages"].append(msg)
+                convo["followups_sent"] = 2
+
+
+# Start follow-up checker in background
+followup_thread = threading.Thread(target=check_followups, daemon=True)
+followup_thread.start()
+
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+@app.route("/agent")
+def agent_panel():
+    """Panel for the travel agent to see requests and input prices."""
+    return render_template("agent.html")
+
+
+@app.route("/api/chat", methods=["POST"])
+def chat():
+    data = request.json
+    session_id = data.get("session_id", "default")
+    message = data.get("message", "")
+
+    if session_id not in conversations:
+        conversations[session_id] = agent.new_conversation()
+
+    convo = conversations[session_id]
+    response = agent.respond(convo, message)
+
+    return jsonify({
+        "response": response,
+        "quote_ready": convo.get("quote_ready", False),
+        "quote_request": convo.get("quote_request", None),
+    })
+
+
+@app.route("/whatsapp", methods=["POST"])
+def whatsapp_webhook():
+    """Receive incoming WhatsApp messages via Twilio."""
+    from_number = request.form.get("From", "")  # e.g. whatsapp:+5215518542255
+    body = request.form.get("Body", "").strip()
+
+    if not body:
+        return str(MessagingResponse())
+
+    # Use phone number as session ID for WhatsApp conversations
+    session_id = f"wa_{from_number.replace('whatsapp:', '').replace('+', '')}"
+
+    if session_id not in conversations:
+        conversations[session_id] = agent.new_conversation()
+        conversations[session_id]["whatsapp_number"] = from_number
+        # Send initial greeting
+        response_text = agent.respond(conversations[session_id], "[El cliente acaba de abrir el chat]")
+        send_whatsapp_message(from_number, response_text)
+
+    convo = conversations[session_id]
+    response_text = agent.respond(convo, body)
+
+    # Send response via Twilio
+    send_whatsapp_message(from_number, response_text)
+
+    # If quote is ready, notify agent panel (it will pick it up via polling)
+    # Check if quotation was just delivered and send it
+    if convo.get("quotation") and not convo.get("wa_quotation_sent"):
+        send_whatsapp_message(from_number, convo["quotation"])
+        convo["wa_quotation_sent"] = True
+        # Send attachments if any
+        for att in convo.get("attachments", []):
+            # Attachments would need a public URL - skip for sandbox testing
+            pass
+
+    return str(MessagingResponse())
+
+
+def send_whatsapp_message(to_number, message):
+    """Send a WhatsApp message via Twilio."""
+    try:
+        twilio_client.messages.create(
+            body=message,
+            from_=TWILIO_WHATSAPP_NUMBER,
+            to=to_number,
+        )
+    except Exception as e:
+        print(f"Twilio send error: {e}")
+
+
+@app.route("/api/pending-quotes", methods=["GET"])
+def pending_quotes():
+    """Returns quote requests waiting for agent to input prices."""
+    pending = []
+    for sid, convo in conversations.items():
+        if convo.get("quote_ready") and not convo.get("prices_submitted"):
+            pending.append({
+                "session_id": sid,
+                "quote_request": convo["quote_request"],
+            })
+    return jsonify(pending)
+
+
+@app.route("/api/submit-prices", methods=["POST"])
+def submit_prices():
+    """Agent submits prices for a quote request."""
+    data = request.json
+    session_id = data.get("session_id")
+    prices = data.get("prices", [])
+
+    if session_id not in conversations:
+        return jsonify({"error": "Conversation not found"}), 404
+
+    convo = conversations[session_id]
+    convo["prices_submitted"] = True
+    convo["prices"] = prices
+
+    # Generate the quotation response
+    quotation = agent.generate_quotation(convo, prices)
+    convo["quotation"] = quotation
+
+    # Add quotation to conversation history so the AI knows it was sent
+    convo["history"].append({
+        "role": "assistant",
+        "content": f"[SISTEMA: Se le envió esta cotización al cliente:]\n{quotation}\n\n[INSTRUCCIÓN CRÍTICA: La cotización YA fue entregada. A partir de ahora NUNCA generes ###QUOTE_REQUEST###. Si el cliente dice que le gusta, le interesa, o quiere reservar, responde: '¡Excelente elección! Te comunico con uno de nuestros agentes para finalizar tu reservación. Te contactará en breve.' Si quiere cambios, responde: 'Entendido, le pido a nuestro equipo que busque más opciones. Te avisamos pronto.' NUNCA vuelvas a generar JSON.]"
+    })
+
+    return jsonify({"quotation": quotation})
+
+
+UPLOAD_FOLDER = os.path.join(os.path.dirname(__file__), "uploads")
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+
+@app.route("/api/upload-attachment/<session_id>", methods=["POST"])
+def upload_attachment(session_id):
+    """Agent uploads a file attachment for the client."""
+    if session_id not in conversations:
+        return jsonify({"error": "Conversation not found"}), 404
+
+    if "file" not in request.files:
+        return jsonify({"error": "No file provided"}), 400
+
+    file = request.files["file"]
+    if file.filename == "":
+        return jsonify({"error": "No file selected"}), 400
+
+    # Save with session prefix to avoid collisions
+    import uuid
+    ext = os.path.splitext(file.filename)[1]
+    safe_name = f"{session_id}_{uuid.uuid4().hex[:8]}{ext}"
+    filepath = os.path.join(UPLOAD_FOLDER, safe_name)
+    file.save(filepath)
+
+    # Store attachment info in conversation
+    if "attachments" not in conversations[session_id]:
+        conversations[session_id]["attachments"] = []
+    conversations[session_id]["attachments"].append({
+        "original_name": file.filename,
+        "saved_name": safe_name,
+    })
+
+    return jsonify({"success": True, "filename": file.filename})
+
+
+@app.route("/api/download/<filename>", methods=["GET"])
+def download_attachment(filename):
+    """Client downloads an attachment."""
+    filepath = os.path.join(UPLOAD_FOLDER, filename)
+    if not os.path.exists(filepath):
+        return jsonify({"error": "File not found"}), 404
+
+    # Find original name
+    original_name = filename
+    for convo in conversations.values():
+        for att in convo.get("attachments", []):
+            if att["saved_name"] == filename:
+                original_name = att["original_name"]
+                break
+
+    return send_file(filepath, as_attachment=True, download_name=original_name)
+
+
+@app.route("/api/get-quotation/<session_id>", methods=["GET"])
+def get_quotation(session_id):
+    """Client polls for their quotation and follow-up messages."""
+    if session_id not in conversations:
+        return jsonify({"ready": False, "followup_messages": []})
+
+    convo = conversations[session_id]
+    # Collect and clear pending follow-up messages
+    followups = convo.pop("followup_messages", [])
+
+    if convo.get("quotation"):
+        attachments = [
+            {"name": att["original_name"], "url": f"/api/download/{att['saved_name']}"}
+            for att in convo.get("attachments", [])
+        ]
+        return jsonify({"ready": True, "quotation": convo["quotation"], "followup_messages": followups, "attachments": attachments})
+    return jsonify({"ready": False, "followup_messages": followups, "attachments": []})
+
+
+@app.route("/api/quotation-pdf/<session_id>", methods=["GET"])
+def quotation_pdf(session_id):
+    """Generate and return a PDF of the quotation."""
+    if session_id not in conversations:
+        return jsonify({"error": "Not found"}), 404
+
+    convo = conversations[session_id]
+    if not convo.get("quotation"):
+        return jsonify({"error": "No quotation yet"}), 404
+
+    from fpdf import FPDF
+
+    quote = convo.get("quote_request", {})
+    prices = convo.get("prices", [])
+    adultos = quote.get("adultos", 0)
+    ninos = quote.get("ninos", 0)
+    total_travelers = adultos + ninos
+
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_auto_page_break(auto=True, margin=15)
+
+    # Header
+    pdf.set_font("Helvetica", "B", 20)
+    pdf.cell(0, 15, "VIAJES BUMERAN POLARIS", ln=True, align="C")
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(0, 6, "Tu aventura comienza aqui", ln=True, align="C")
+    pdf.ln(10)
+
+    # Client info
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "COTIZACION", ln=True)
+    pdf.set_draw_color(0, 117, 84)
+    pdf.set_line_width(0.5)
+    pdf.line(10, pdf.get_y(), 200, pdf.get_y())
+    pdf.ln(5)
+
+    pdf.set_font("Helvetica", "", 11)
+    client_name = (quote.get("nombre_cliente", "Cliente") or "Cliente").strip().title()
+    destino = (quote.get("destino", "") or "").strip().title()
+    tipo = quote.get("tipo", "")
+
+    from chat import TravelAgent
+    fecha_ida = TravelAgent._format_date(quote.get("fecha_ida", ""))
+    fecha_vuelta = TravelAgent._format_date(quote.get("fecha_vuelta", ""))
+
+    info = [
+        ("Cliente", client_name),
+        ("Destino", destino),
+        ("Fechas", f"{fecha_ida} al {fecha_vuelta}"),
+        ("Viajeros", f"{adultos} adultos" + (f", {ninos} ninos" if ninos else "")),
+        ("Tipo", tipo),
+    ]
+    if quote.get("preferencias") and quote["preferencias"].lower() not in ["ninguna", "no", "n/a", ""]:
+        info.append(("Preferencias", quote["preferencias"]))
+
+    for label, value in info:
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.cell(40, 7, f"{label}:", 0)
+        pdf.set_font("Helvetica", "", 10)
+        pdf.cell(0, 7, str(value), ln=True)
+
+    pdf.ln(8)
+
+    # Options
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "OPCIONES", ln=True)
+    pdf.set_draw_color(0, 117, 84)
+    pdf.line(10, pdf.get_y(), 200, pdf.get_y())
+    pdf.ln(5)
+
+    for i, price in enumerate(prices, 1):
+        hotel_pp = TravelAgent._parse_price(price.get("price_per_person", ""))
+        flight_pp = TravelAgent._parse_price(price.get("flight_price", ""))
+        total_pp = hotel_pp + flight_pp
+        total_all = total_pp * total_travelers
+
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.cell(0, 7, f"Opcion {i}", ln=True)
+
+        pdf.set_font("Helvetica", "", 10)
+        hotel_name = (price.get("hotel", "N/A") or "N/A").strip().title()
+        pdf.cell(50, 6, "Hotel:", 0)
+        pdf.cell(0, 6, hotel_name, ln=True)
+
+        pdf.cell(50, 6, "Precio hotel por persona:", 0)
+        pdf.cell(0, 6, TravelAgent._format_price(hotel_pp), ln=True)
+
+        if price.get("flight_airline"):
+            airline = (price["flight_airline"]).strip().title()
+            pdf.cell(50, 6, "Vuelo:", 0)
+            pdf.cell(0, 6, airline, ln=True)
+
+        if flight_pp > 0:
+            pdf.cell(50, 6, "Precio vuelo por persona:", 0)
+            pdf.cell(0, 6, TravelAgent._format_price(flight_pp), ln=True)
+
+        if total_pp > 0:
+            pdf.set_font("Helvetica", "B", 10)
+            pdf.cell(50, 6, "Total por persona:", 0)
+            pdf.cell(0, 6, TravelAgent._format_price(total_pp), ln=True)
+            pdf.cell(50, 7, f"TOTAL ({total_travelers} viajeros):", 0)
+            pdf.cell(0, 7, TravelAgent._format_price(total_all), ln=True)
+
+        if price.get("notes"):
+            pdf.set_font("Helvetica", "I", 9)
+            pdf.cell(50, 6, "Notas:", 0)
+            pdf.cell(0, 6, price["notes"], ln=True)
+
+        pdf.ln(5)
+
+    # Footer
+    pdf.ln(10)
+    pdf.set_draw_color(0, 117, 84)
+    pdf.line(10, pdf.get_y(), 200, pdf.get_y())
+    pdf.ln(5)
+    pdf.set_font("Helvetica", "I", 9)
+    pdf.cell(0, 5, "Precios sujetos a disponibilidad. Cotizacion valida por 48 horas.", ln=True, align="C")
+    pdf.cell(0, 5, "Viajes Bumeran Polaris - Tu aventura comienza aqui", ln=True, align="C")
+
+    pdf_bytes = pdf.output()
+    buffer = io.BytesIO(pdf_bytes)
+    buffer.seek(0)
+
+    filename = f"cotizacion_{client_name.replace(' ', '_')}_{destino.replace(' ', '_')}.pdf"
+    return send_file(buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
+
+
+if __name__ == "__main__":
+    app.run(debug=True, port=5000)
