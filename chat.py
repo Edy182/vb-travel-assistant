@@ -233,19 +233,16 @@ class TravelAgent:
         total_travelers = adultos + ninos
         tipo = quote.get("tipo", "")
 
+        viajeros_str = f"{adultos} adultos" + (f", {ninos} ninos" if ninos else "")
+
         lines = [
-            f"COTIZACION - VIAJES BUMERAN POLARIS",
+            f"*VIAJES BUMERAN POLARIS*",
+            f"Cotizacion para *{client_name}*",
             f"",
-            f"Cliente: {client_name}",
-            f"Destino: {destino}",
-            f"Fechas: {fecha_ida} al {fecha_vuelta}",
-            f"Viajeros: {adultos} adultos" + (f", {ninos} niños" if ninos else ""),
-            f"Categoría: {quote.get('categoria_hotel', '')}",
-            f"Tipo: {tipo}",
-            f"",
-            f"━━━━━━━━━━━━━━━━━━━━━━━━━",
-            f"OPCIONES:",
-            f"",
+            f"*Destino:* {destino}",
+            f"*Fechas:* {fecha_ida} al {fecha_vuelta}",
+            f"*Viajeros:* {viajeros_str}",
+            f"*Tipo:* {tipo}",
         ]
 
         for i, price in enumerate(prices, 1):
@@ -254,23 +251,31 @@ class TravelAgent:
             total_pp = hotel_pp + flight_pp
             total_all = total_pp * total_travelers
 
-            lines.append(f"Opción {i}:")
-            lines.append(f"  Hotel: {self._title_case(price.get('hotel', 'N/A'))}")
-            lines.append(f"  Precio hotel por persona: {self._format_price(hotel_pp)}")
+            lines.append(f"")
+            lines.append(f"─────────────────")
+            lines.append(f"*Opcion {i}*")
+            lines.append(f"")
+            hotel_name = self._title_case(price.get("hotel", "N/A"))
+            lines.append(f"Hotel: *{hotel_name}*")
+            lines.append(f"Hospedaje p/persona: {self._format_price(hotel_pp)}")
             if price.get("flight_airline"):
-                lines.append(f"  Vuelo: {self._title_case(price['flight_airline'])}")
+                airline = self._title_case(price["flight_airline"])
+                lines.append(f"Vuelo: *{airline}*")
             if flight_pp > 0:
-                lines.append(f"  Precio vuelo por persona: {self._format_price(flight_pp)}")
+                lines.append(f"Vuelo p/persona: {self._format_price(flight_pp)}")
             if total_pp > 0:
-                lines.append(f"  Total por persona: {self._format_price(total_pp)}")
-                lines.append(f"  TOTAL ({total_travelers} viajeros): {self._format_price(total_all)}")
+                lines.append(f"")
+                lines.append(f"*Total p/persona: {self._format_price(total_pp)}*")
+                lines.append(f"*Total {viajeros_str}: {self._format_price(total_all)}*")
             if price.get("notes"):
-                lines.append(f"  Notas: {price['notes']}")
-            lines.append("")
+                lines.append(f"_{price['notes']}_")
 
-        lines.append("━━━━━━━━━━━━━━━━━━━━━━━━━")
-        lines.append("¿Te interesa alguna de estas opciones? Con gusto te ayudo a reservar.")
-        lines.append("")
-        lines.append("Viajes Bumeran Polaris - Tu aventura comienza aquí")
+        lines.append(f"")
+        lines.append(f"─────────────────")
+        lines.append(f"")
+        lines.append(f"Responde a este mensaje si te interesa alguna opcion o si necesitas ajustes.")
+        lines.append(f"")
+        lines.append(f"_Precios sujetos a disponibilidad._")
+        lines.append(f"_Viajes Bumeran Polaris_")
 
         return "\n".join(lines)
