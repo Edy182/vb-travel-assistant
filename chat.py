@@ -252,22 +252,19 @@ class TravelAgent:
             total_all = total_pp * total_travelers
 
             lines.append(f"")
-            lines.append(f"*Opcion {i}*")
-            lines.append(f"")
             hotel_name = self._title_case(price.get("hotel", "N/A"))
-            lines.append(f"Hotel: *{hotel_name}*")
-            lines.append(f"Hospedaje p/persona: {self._format_price(hotel_pp)}")
+            lines.append(f"*{i}. {hotel_name}*")
+            lines.append(f"   Hospedaje p/persona: {self._format_price(hotel_pp)}")
             if price.get("flight_airline"):
                 airline = self._title_case(price["flight_airline"])
-                lines.append(f"Vuelo: *{airline}*")
-            if flight_pp > 0:
-                lines.append(f"Vuelo p/persona: {self._format_price(flight_pp)}")
+                lines.append(f"   Vuelo ({airline}): {self._format_price(flight_pp)}")
+            elif flight_pp > 0:
+                lines.append(f"   Vuelo p/persona: {self._format_price(flight_pp)}")
             if total_pp > 0:
-                lines.append(f"")
-                lines.append(f"*Total p/persona: {self._format_price(total_pp)}*")
-                lines.append(f"*Total {viajeros_str}: {self._format_price(total_all)}*")
+                lines.append(f"   *Total p/persona: {self._format_price(total_pp)}*")
+                lines.append(f"   *Total {viajeros_str}: {self._format_price(total_all)}*")
             if price.get("notes"):
-                lines.append(f"_{price['notes']}_")
+                lines.append(f"   _{price['notes']}_")
 
         lines.append(f"")
         lines.append(f"Responde a este mensaje si te interesa alguna opcion o si necesitas ajustes.")
