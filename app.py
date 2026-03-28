@@ -188,6 +188,8 @@ def submit_prices():
     wa_number = convo.get("whatsapp_number")
     if wa_number:
         send_whatsapp_message(wa_number, quotation)
+        pdf_url = f"{request.host_url.rstrip('/')}/api/quotation-pdf/{session_id}"
+        send_whatsapp_message(wa_number, f"📄 Descarga tu cotización en PDF aquí:\n{pdf_url}")
         convo["wa_quotation_sent"] = True
 
     save_conversation(session_id, convo)
