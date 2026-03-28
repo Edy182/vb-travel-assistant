@@ -6,3 +6,4 @@ fpdf2
 gunicorn
 twilio
 psycopg2-binary
+pytz
