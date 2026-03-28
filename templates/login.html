@@ -5,27 +5,25 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Acceso - Viajes Bumeran Polaris</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=Playfair+Display:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
         *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
         :root {
-            --black: #111111;
-            --charcoal: #2a2a2a;
-            --ivory: #f8f6f1;
-            --ivory-dark: #efece5;
+            --navy: #040444;
+            --navy-light: #0a0a6e;
+            --blue: #035CF7;
+            --rose: #FA0073;
+            --rose-light: #ff3d96;
+            --polar: #F2F8FC;
             --white: #ffffff;
-            --stone: #c4bfb4;
-            --stone-dark: #9a958a;
-            --emerald: #2d6b5a;
-            --emerald-light: #3a8a72;
-            --text: #111111;
-            --text-muted: #8a8580;
-            --border: #ddd9d0;
-            --error: #9b3030;
+            --text: #040444;
+            --text-muted: #6b7080;
+            --border: #d8dce6;
+            --error: #d32f2f;
         }
         body {
-            font-family: 'DM Sans', sans-serif;
-            background: var(--black);
+            font-family: 'DM Sans', -apple-system, sans-serif;
+            background: var(--navy);
             min-height: 100vh;
             display: flex;
             align-items: center;
@@ -34,145 +32,155 @@
         .wrapper {
             display: flex;
             width: 100%;
-            max-width: 1020px;
-            min-height: 600px;
+            max-width: 1000px;
+            min-height: 580px;
+            border-radius: 20px;
             overflow: hidden;
+            box-shadow: 0 32px 64px rgba(0,0,0,0.4);
             margin: 24px;
         }
         .brand {
-            flex: 1.15;
-            background: var(--black);
-            padding: 64px 56px;
+            flex: 1.1;
+            background: linear-gradient(170deg, #040444 0%, #020230 60%, #040444 100%);
+            padding: 60px 52px;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
             position: relative;
+            overflow: hidden;
+        }
+        .brand::before {
+            content: '';
+            position: absolute;
+            bottom: -20%;
+            left: -20%;
+            width: 400px;
+            height: 400px;
+            background: radial-gradient(circle, rgba(250,0,115,0.08) 0%, transparent 70%);
+            pointer-events: none;
         }
         .brand::after {
             content: '';
             position: absolute;
-            right: 0;
-            top: 10%;
-            bottom: 10%;
-            width: 1px;
-            background: linear-gradient(to bottom, transparent, rgba(196,191,180,0.15), transparent);
+            top: -30%;
+            right: -20%;
+            width: 500px;
+            height: 500px;
+            background: radial-gradient(circle, rgba(3,92,247,0.06) 0%, transparent 70%);
+            pointer-events: none;
         }
         .brand-overline {
-            font-family: 'DM Sans', sans-serif;
             font-size: 10px;
-            font-weight: 500;
+            font-weight: 600;
             letter-spacing: 4px;
             text-transform: uppercase;
-            color: var(--stone-dark);
-            margin-bottom: 40px;
+            color: var(--rose);
+            margin-bottom: 36px;
         }
         .brand-title {
-            font-family: 'Cormorant Garamond', Georgia, serif;
-            font-size: 44px;
-            font-weight: 300;
-            color: var(--ivory);
-            line-height: 1.1;
+            font-family: 'Playfair Display', Georgia, serif;
+            font-size: 40px;
+            font-weight: 600;
+            color: #fff;
+            line-height: 1.15;
             letter-spacing: -0.5px;
         }
-        .brand-title em {
-            font-style: italic;
-            color: var(--stone);
-        }
         .brand-line {
-            width: 32px;
-            height: 1px;
-            background: var(--stone-dark);
-            margin-top: 32px;
+            width: 40px;
+            height: 2px;
+            background: linear-gradient(to right, var(--rose), var(--blue));
+            margin-top: 28px;
         }
         .brand-desc {
-            font-family: 'DM Sans', sans-serif;
-            font-size: 13px;
-            color: var(--stone-dark);
+            font-size: 14px;
+            color: rgba(255,255,255,0.4);
             margin-top: 20px;
-            line-height: 1.7;
-            letter-spacing: 0.2px;
+            line-height: 1.6;
         }
         .brand-bottom {
             font-size: 10px;
-            color: rgba(196,191,180,0.25);
+            color: rgba(255,255,255,0.15);
             letter-spacing: 3px;
             text-transform: uppercase;
         }
 
         .form-side {
-            flex: 0.85;
-            background: var(--ivory);
-            padding: 64px 52px;
+            flex: 0.9;
+            background: var(--white);
+            padding: 60px 52px;
             display: flex;
             flex-direction: column;
             justify-content: center;
-            border-radius: 0 20px 20px 0;
         }
         .form-side h1 {
-            font-family: 'Cormorant Garamond', Georgia, serif;
-            font-size: 30px;
-            font-weight: 400;
+            font-family: 'Playfair Display', Georgia, serif;
+            font-size: 28px;
+            font-weight: 600;
             color: var(--text);
             margin-bottom: 6px;
-            letter-spacing: -0.3px;
         }
         .form-sub {
-            font-size: 13px;
+            font-size: 14px;
             color: var(--text-muted);
-            margin-bottom: 44px;
-            letter-spacing: 0.2px;
+            margin-bottom: 40px;
         }
-        .form-group { margin-bottom: 28px; }
+        .form-group { margin-bottom: 24px; }
         .form-group label {
             display: block;
             font-size: 11px;
-            font-weight: 500;
+            font-weight: 600;
             color: var(--text-muted);
             margin-bottom: 8px;
-            letter-spacing: 1.5px;
+            letter-spacing: 1px;
             text-transform: uppercase;
         }
         .form-group input {
             width: 100%;
-            padding: 14px 0;
-            border: none;
-            border-bottom: 1px solid var(--border);
-            font-size: 16px;
-            font-family: 'DM Sans', sans-serif;
+            padding: 14px 16px;
+            border: 1.5px solid var(--border);
+            border-radius: 10px;
+            font-size: 15px;
+            font-family: inherit;
             outline: none;
-            background: transparent;
-            color: var(--text);
-            transition: border-color 0.3s;
+            background: var(--polar);
+            transition: all 0.25s;
         }
-        .form-group input::placeholder { color: var(--stone); }
-        .form-group input:focus { border-color: var(--black); }
+        .form-group input:focus {
+            border-color: var(--blue);
+            background: #fff;
+            box-shadow: 0 0 0 4px rgba(3,92,247,0.06);
+        }
         .error-msg {
             font-size: 13px;
             color: var(--error);
             margin-bottom: 20px;
+            padding: 12px 16px;
+            background: #fef2f2;
+            border: 1px solid #fdd;
+            border-radius: 10px;
         }
         .submit-btn {
             width: 100%;
-            padding: 16px;
-            background: var(--black);
-            color: var(--ivory);
+            padding: 15px;
+            background: var(--navy);
+            color: #fff;
             border: none;
-            font-size: 13px;
-            font-weight: 500;
-            font-family: 'DM Sans', sans-serif;
+            border-radius: 10px;
+            font-size: 14px;
+            font-weight: 600;
+            font-family: inherit;
             cursor: pointer;
-            letter-spacing: 2px;
-            text-transform: uppercase;
-            transition: all 0.3s;
+            letter-spacing: 0.5px;
+            transition: all 0.25s;
         }
-        .submit-btn:hover { background: var(--charcoal); }
+        .submit-btn:hover { background: var(--navy-light); transform: translateY(-1px); box-shadow: 0 6px 20px rgba(4,4,68,0.3); }
+        .submit-btn:active { transform: translateY(0); }
 
         @media (max-width: 720px) {
             .wrapper { flex-direction: column; max-width: 440px; }
-            .brand { padding: 40px 36px; }
-            .brand::after { display: none; }
-            .brand-title { font-size: 32px; }
-            .form-side { padding: 40px 36px; border-radius: 0 0 20px 20px; }
+            .brand { padding: 40px 32px; }
+            .brand-title { font-size: 30px; }
+            .form-side { padding: 40px 32px; }
             .brand-bottom { display: none; }
         }
     </style>
@@ -182,7 +190,7 @@
         <div class="brand">
             <div>
                 <div class="brand-overline">Panel de agente</div>
-                <h2 class="brand-title">Viajes<br>Bumeran<br><em>Polaris</em></h2>
+                <h2 class="brand-title">Viajes Bumeran<br>Polaris</h2>
                 <div class="brand-line"></div>
                 <p class="brand-desc">Sistema de gestion<br>de cotizaciones</p>
             </div>
