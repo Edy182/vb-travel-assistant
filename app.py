@@ -113,6 +113,40 @@ def agent_panel():
     return render_template("agent.html")
 
 
+@app.route("/history")
+@require_auth
+def history_panel():
+    """Panel for the travel agent to see past quotations."""
+    return render_template("history.html")
+
+
+@app.route("/api/quote-history", methods=["GET"])
+@require_auth
+def quote_history():
+    """Returns all completed quotes."""
+    completed = []
+    for sid, convo in load_all_conversations().items():
+        if convo.get("prices_submitted") and convo.get("quotation"):
+            quote_req = convo.get("quote_request", {})
+            completed.append({
+                "session_id": sid,
+                "client_name": quote_req.get("nombre_cliente", "Cliente"),
+                "destino": quote_req.get("destino", ""),
+                "fecha_ida": quote_req.get("fecha_ida", ""),
+                "fecha_vuelta": quote_req.get("fecha_vuelta", ""),
+                "adultos": quote_req.get("adultos", 0),
+                "ninos": quote_req.get("ninos", 0),
+                "tipo": quote_req.get("tipo", ""),
+                "categoria": quote_req.get("categoria_hotel", ""),
+                "prices": convo.get("prices", []),
+                "channel": "WhatsApp" if sid.startswith("wa_") else "Web",
+                "quote_requested_at": convo.get("quote_requested_at", ""),
+            })
+    # Sort by most recent first
+    completed.sort(key=lambda x: x.get("quote_requested_at", ""), reverse=True)
+    return jsonify(completed)
+
+
 @app.route("/api/chat", methods=["POST"])
 def chat():
     data = request.json

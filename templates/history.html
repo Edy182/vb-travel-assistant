@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Historial - Viajes Bumeran Polaris</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=Playfair+Display:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --navy: #040444;
+            --navy-light: #0a0a6e;
+            --blue: #035CF7;
+            --blue-subtle: rgba(3,92,247,0.06);
+            --rose: #FA0073;
+            --polar: #F2F8FC;
+            --white: #ffffff;
+            --text: #040444;
+            --text-secondary: #2d2d5a;
+            --text-muted: #6b7080;
+            --border: #d8dce6;
+            --border-light: #e8ecf2;
+            --success: #0d8a5e;
+        }
+        body {
+            font-family: 'DM Sans', sans-serif;
+            background: var(--polar);
+            color: var(--text);
+            min-height: 100vh;
+        }
+
+        .navbar {
+            background: var(--navy);
+            padding: 0 36px; height: 54px;
+            display: flex; align-items: center; justify-content: space-between;
+            position: sticky; top: 0; z-index: 100;
+        }
+        .nav-left { display: flex; align-items: center; gap: 16px; }
+        .nav-logo { font-size: 14px; font-weight: 600; color: #fff; }
+        .nav-sep { width: 1px; height: 16px; background: rgba(255,255,255,0.12); }
+        .nav-title { font-size: 13px; color: rgba(255,255,255,0.4); }
+        .nav-right { display: flex; align-items: center; gap: 20px; }
+        .nav-tab {
+            font-size: 13px; color: rgba(255,255,255,0.4); text-decoration: none;
+            font-weight: 500; transition: color 0.2s; padding: 16px 0;
+            border-bottom: 2px solid transparent;
+        }
+        .nav-tab:hover { color: rgba(255,255,255,0.7); }
+        .nav-tab.active { color: #fff; border-bottom-color: var(--rose); }
+        .nav-link { font-size: 13px; color: rgba(255,255,255,0.35); text-decoration: none; font-weight: 500; transition: color 0.2s; }
+        .nav-link:hover { color: rgba(255,255,255,0.8); }
+
+        .container { max-width: 960px; margin: 0 auto; padding: 36px 20px; }
+
+        .header-row {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 28px;
+        }
+        .header-row h2 {
+            font-family: 'Playfair Display', Georgia, serif;
+            font-size: 24px; font-weight: 600;
+        }
+        .stat {
+            font-size: 13px; color: var(--text-muted);
+        }
+        .stat strong { color: var(--text); }
+
+        .search-bar {
+            margin-bottom: 24px;
+        }
+        .search-bar input {
+            width: 100%; padding: 12px 16px;
+            border: 1.5px solid var(--border); border-radius: 10px;
+            font-size: 14px; font-family: inherit; outline: none;
+            background: var(--white); transition: all 0.2s;
+        }
+        .search-bar input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-subtle); }
+        .search-bar input::placeholder { color: #a0a4b0; }
+
+        .empty-state { text-align: center; padding: 80px 24px; }
+        .empty-state h3 { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
+        .empty-state p { font-size: 14px; color: var(--text-muted); }
+
+        /* Table */
+        .table-wrap {
+            background: var(--white);
+            border: 1.5px solid var(--border);
+            border-radius: 14px;
+            overflow: hidden;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        thead th {
+            font-size: 10px; font-weight: 600; color: var(--text-muted);
+            text-transform: uppercase; letter-spacing: 1px;
+            padding: 14px 18px; text-align: left;
+            background: var(--polar);
+            border-bottom: 1.5px solid var(--border);
+        }
+        tbody tr {
+            border-bottom: 1px solid var(--border-light);
+            transition: background 0.15s;
+            cursor: pointer;
+        }
+        tbody tr:last-child { border-bottom: none; }
+        tbody tr:hover { background: var(--polar); }
+        tbody td {
+            padding: 16px 18px;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+        .td-name {
+            font-weight: 600;
+            color: var(--text);
+        }
+        .td-channel {
+            font-size: 10px; font-weight: 600; padding: 3px 10px;
+            border-radius: 5px; letter-spacing: 0.5px; text-transform: uppercase;
+            display: inline-block;
+        }
+        .td-channel.wa { background: #e8f5e9; color: #2e7d32; }
+        .td-channel.web { background: var(--blue-subtle); color: var(--blue); }
+        .td-total { font-weight: 600; color: var(--text); }
+
+        /* Detail modal */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(4,4,68,0.5); backdrop-filter: blur(8px);
+            z-index: 9999; display: flex; align-items: center; justify-content: center;
+            animation: fadeIn 0.2s ease;
+        }
+        @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+        .modal {
+            background: var(--white); border-radius: 16px;
+            padding: 36px 40px; max-width: 560px; width: 90%;
+            max-height: 80vh; overflow-y: auto;
+            box-shadow: 0 32px 64px rgba(4,4,68,0.2);
+            animation: rise 0.25s ease;
+        }
+        @keyframes rise { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
+        .modal-header {
+            display: flex; justify-content: space-between; align-items: flex-start;
+            margin-bottom: 24px;
+        }
+        .modal-header h3 {
+            font-family: 'Playfair Display', Georgia, serif;
+            font-size: 22px; font-weight: 600;
+        }
+        .modal-header .meta { font-size: 13px; color: var(--text-muted); margin-top: 3px; }
+        .modal-close {
+            background: none; border: none; font-size: 20px;
+            color: var(--text-muted); cursor: pointer; padding: 4px;
+        }
+        .modal-close:hover { color: var(--text); }
+        .modal-grid {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+            margin-bottom: 24px;
+        }
+        .modal-label {
+            font-size: 10px; font-weight: 600; color: var(--text-muted);
+            text-transform: uppercase; letter-spacing: 1px; margin-bottom: 3px;
+        }
+        .modal-value { font-size: 14px; color: var(--text-secondary); }
+        .modal-divider { border: none; border-top: 1px solid var(--border-light); margin: 20px 0; }
+        .modal-option {
+            background: var(--polar); border: 1px solid var(--border-light);
+            border-radius: 10px; padding: 16px; margin-bottom: 10px;
+        }
+        .modal-option h4 { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+        .modal-option .detail { font-size: 13px; color: var(--text-secondary); margin-bottom: 3px; }
+        .modal-option .total { font-size: 14px; font-weight: 600; color: var(--text); margin-top: 6px; }
+
+        @media (max-width: 640px) {
+            .navbar { padding: 0 16px; }
+            .container { padding: 20px 12px; }
+            .modal-grid { grid-template-columns: 1fr; }
+            thead th, tbody td { padding: 10px 12px; }
+            .hide-mobile { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-left">
+            <span class="nav-logo">Viajes Bumeran Polaris</span>
+            <div class="nav-sep"></div>
+            <a href="/agent" class="nav-tab">Pendientes</a>
+            <a href="/history" class="nav-tab active">Historial</a>
+        </div>
+        <div class="nav-right">
+            <a href="/logout" class="nav-link">Salir</a>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="header-row">
+            <h2>Historial de cotizaciones</h2>
+            <span class="stat" id="total-stat"></span>
+        </div>
+
+        <div class="search-bar">
+            <input type="text" id="search" placeholder="Buscar por cliente, destino..." oninput="filterTable()">
+        </div>
+
+        <div id="content">
+            <div class="empty-state" id="empty">
+                <h3>Sin cotizaciones completadas</h3>
+                <p>Las cotizaciones enviadas apareceran aqui.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let allQuotes = [];
+
+        function formatDate(d) {
+            const m = ["","ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+            try { const [y,mo,da] = d.split("-").map(Number); return `${da} ${m[mo]} ${y}`; }
+            catch { return d; }
+        }
+
+        function parsePrice(p) {
+            if (!p) return 0;
+            return parseFloat(String(p).replace(/[$,MXNmxn\s]/g, "")) || 0;
+        }
+
+        function formatPrice(n) {
+            if (n === 0) return "—";
+            return "$" + n.toLocaleString("es-MX", { maximumFractionDigits: 0 }) + " MXN";
+        }
+
+        function calcTotal(q) {
+            const travelers = (q.adultos || 0) + (q.ninos || 0);
+            let best = 0;
+            (q.prices || []).forEach(p => {
+                const hpp = parsePrice(p.price_per_person);
+                const fpp = parsePrice(p.flight_price);
+                const total = (hpp + fpp) * travelers;
+                if (total > best) best = total;
+            });
+            return best;
+        }
+
+        function renderTable(quotes) {
+            if (!quotes.length) {
+                document.getElementById("content").innerHTML = `<div class="empty-state"><h3>Sin resultados</h3><p>No se encontraron cotizaciones.</p></div>`;
+                return;
+            }
+
+            let rows = quotes.map((q, idx) => {
+                const total = calcTotal(q);
+                const chClass = q.channel === "WhatsApp" ? "wa" : "web";
+                return `<tr onclick="showDetail(${idx})">
+                    <td class="td-name">${q.client_name}</td>
+                    <td>${q.destino}</td>
+                    <td class="hide-mobile">${formatDate(q.fecha_ida)} — ${formatDate(q.fecha_vuelta)}</td>
+                    <td class="hide-mobile"><span class="td-channel ${chClass}">${q.channel}</span></td>
+                    <td class="td-total">${formatPrice(total)}</td>
+                </tr>`;
+            }).join("");
+
+            document.getElementById("content").innerHTML = `
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr>
+                            <th>Cliente</th>
+                            <th>Destino</th>
+                            <th class="hide-mobile">Fechas</th>
+                            <th class="hide-mobile">Canal</th>
+                            <th>Total</th>
+                        </tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>`;
+        }
+
+        function showDetail(idx) {
+            const q = allQuotes[idx];
+            const travelers = (q.adultos || 0) + (q.ninos || 0);
+            const viajeros = `${q.adultos} adultos` + (q.ninos ? `, ${q.ninos} ninos` : "");
+
+            let optionsHtml = (q.prices || []).map((p, i) => {
+                const hpp = parsePrice(p.price_per_person);
+                const fpp = parsePrice(p.flight_price);
+                const tpp = hpp + fpp;
+                const tall = tpp * travelers;
+                return `<div class="modal-option">
+                    <h4>${i + 1}. ${(p.hotel || "N/A").replace(/\b\w/g, c => c.toUpperCase())}</h4>
+                    <div class="detail">Proveedor: ${p.provider || "—"}</div>
+                    <div class="detail">Hospedaje p/persona: ${formatPrice(hpp)}</div>
+                    ${p.flight_airline ? `<div class="detail">Vuelo (${p.flight_airline}): ${formatPrice(fpp)}</div>` : fpp > 0 ? `<div class="detail">Vuelo p/persona: ${formatPrice(fpp)}</div>` : ""}
+                    ${tpp > 0 ? `<div class="total">Total p/persona: ${formatPrice(tpp)} | Total ${viajeros}: ${formatPrice(tall)}</div>` : ""}
+                    ${p.notes ? `<div class="detail" style="font-style:italic;margin-top:4px">${p.notes}</div>` : ""}
+                </div>`;
+            }).join("");
+
+            const overlay = document.createElement("div");
+            overlay.className = "modal-overlay";
+            overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
+            overlay.innerHTML = `
+                <div class="modal">
+                    <div class="modal-header">
+                        <div>
+                            <h3>${q.client_name}</h3>
+                            <div class="meta">${q.destino} · ${formatDate(q.fecha_ida)} — ${formatDate(q.fecha_vuelta)}</div>
+                        </div>
+                        <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">&times;</button>
+                    </div>
+                    <div class="modal-grid">
+                        <div><div class="modal-label">Viajeros</div><div class="modal-value">${viajeros}</div></div>
+                        <div><div class="modal-label">Tipo</div><div class="modal-value">${q.tipo || "—"}</div></div>
+                        <div><div class="modal-label">Categoria</div><div class="modal-value">${q.categoria || "—"}</div></div>
+                        <div><div class="modal-label">Canal</div><div class="modal-value">${q.channel}</div></div>
+                    </div>
+                    <hr class="modal-divider">
+                    ${optionsHtml}
+                </div>`;
+            document.body.appendChild(overlay);
+        }
+
+        function filterTable() {
+            const q = document.getElementById("search").value.toLowerCase();
+            const filtered = allQuotes.filter(x =>
+                (x.client_name || "").toLowerCase().includes(q) ||
+                (x.destino || "").toLowerCase().includes(q)
+            );
+            renderTable(filtered);
+        }
+
+        async function loadHistory() {
+            try {
+                const res = await fetch("/api/quote-history");
+                if (res.status === 401) { window.location.href = "/login"; return; }
+                allQuotes = await res.json();
+                document.getElementById("total-stat").innerHTML = `<strong>${allQuotes.length}</strong> cotizacion${allQuotes.length !== 1 ? "es" : ""}`;
+                renderTable(allQuotes);
+            } catch (e) {}
+        }
+        loadHistory();
+    </script>
+</body>
+</html>
