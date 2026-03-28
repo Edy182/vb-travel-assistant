@@ -2,4 +2,6 @@ venv/
 .env
 __pycache__/
 *.pyc
-*.pdf
+.claude/
+docs/*.pdf
+uploads/
