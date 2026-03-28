@@ -731,12 +731,13 @@
                             const oldReq = JSON.parse(existing.dataset.hash);
                             const newReq = q.quote_request;
                             const changes = [];
-                            const fields = { destino:"Destino", fecha_ida:"Fecha ida", fecha_vuelta:"Fecha vuelta", adultos:"Adultos", ninos:"Ninos", categoria_hotel:"Categoria", tipo:"Tipo", preferencias:"Preferencias", nombre_cliente:"Cliente" };
+                            // Only track structured fields where exact match matters
+                            const fields = { destino:"Destino", fecha_ida:"Fecha ida", fecha_vuelta:"Fecha vuelta", adultos:"Adultos", ninos:"Ninos", categoria_hotel:"Categoria", tipo:"Tipo", nombre_cliente:"Cliente" };
                             for (const k of Object.keys(fields)) {
-                                const oldVal = String(oldReq[k] || "").trim();
-                                const newVal = String(newReq[k] || "").trim();
+                                const oldVal = String(oldReq[k] || "").trim().toLowerCase();
+                                const newVal = String(newReq[k] || "").trim().toLowerCase();
                                 if (oldVal !== newVal) {
-                                    changes.push(`<b>${fields[k]}:</b> ${newVal}`);
+                                    changes.push(`<b>${fields[k]}:</b> ${String(newReq[k] || "").trim()}`);
                                 }
                             }
                             existing.outerHTML = renderQuoteCard(q);
