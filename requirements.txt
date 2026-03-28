@@ -1,6 +1,7 @@
 flask
 anthropic
-twilio
+requests
 python-dotenv
 fpdf2
 gunicorn
+twilio
