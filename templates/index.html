@@ -5,152 +5,166 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Viajes Bumeran Polaris</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
     <style>
         *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
         :root {
-            --primary: #040444;
-            --primary-light: #0a0a6e;
-            --accent: #035CF7;
-            --bg: #f0ede8;
+            --navy: #0f1628;
+            --navy-light: #1a2240;
+            --gold: #c9a55a;
+            --gold-light: #e0c882;
+            --bg: #f7f6f3;
             --surface: #ffffff;
-            --bubble-bot: #ffffff;
-            --bubble-user: #040444;
-            --text: #1a1a1a;
-            --text-muted: #8a8a8a;
-            --border: #e2e0dc;
+            --text: #0f1628;
+            --text-muted: #7c7e85;
+            --border: #e4e2de;
         }
         body {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-family: 'DM Sans', -apple-system, sans-serif;
             background: var(--bg);
             height: 100vh;
             display: flex;
             flex-direction: column;
         }
         .header {
-            background: var(--surface);
-            border-bottom: 1px solid var(--border);
-            padding: 14px 20px;
+            background: var(--navy);
+            padding: 16px 24px;
             display: flex;
             align-items: center;
             gap: 14px;
         }
         .header-icon {
-            width: 38px;
-            height: 38px;
-            background: var(--primary);
+            width: 36px;
+            height: 36px;
+            border: 1.5px solid var(--gold);
             border-radius: 10px;
             display: flex;
             align-items: center;
             justify-content: center;
         }
-        .header-icon svg { width: 20px; height: 20px; color: #fff; }
+        .header-icon svg { width: 18px; height: 18px; color: var(--gold); }
         .header-text h2 {
             font-size: 15px;
             font-weight: 600;
-            color: var(--text);
+            color: #fff;
             letter-spacing: -0.2px;
         }
         .header-text p {
-            font-size: 12px;
-            color: var(--accent);
+            font-size: 11px;
+            color: var(--gold);
             font-weight: 500;
+            letter-spacing: 0.5px;
         }
 
         .chat-container {
             flex: 1;
             overflow-y: auto;
-            padding: 24px 20px;
+            padding: 28px 20px;
             display: flex;
             flex-direction: column;
-            gap: 6px;
+            gap: 8px;
         }
         .message {
             max-width: 72%;
-            padding: 10px 14px;
-            border-radius: 14px;
+            padding: 12px 16px;
             font-size: 14px;
-            line-height: 1.5;
+            line-height: 1.55;
             word-wrap: break-word;
             white-space: pre-wrap;
+            animation: fadeUp 0.3s ease;
+        }
+        @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
         }
         .message.bot {
-            background: var(--bubble-bot);
+            background: var(--surface);
             align-self: flex-start;
-            border-bottom-left-radius: 4px;
+            border-radius: 4px 16px 16px 16px;
             color: var(--text);
-            box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.04);
         }
         .message.user {
-            background: var(--bubble-user);
+            background: var(--navy);
             align-self: flex-end;
-            border-bottom-right-radius: 4px;
+            border-radius: 16px 4px 16px 16px;
             color: #fff;
         }
         .message.system {
             align-self: center;
             font-size: 12px;
             color: var(--text-muted);
-            padding: 6px 16px;
-            background: rgba(0,0,0,0.04);
+            padding: 6px 18px;
+            background: rgba(0,0,0,0.03);
             border-radius: 20px;
+            font-weight: 500;
         }
         .quotation {
             background: var(--surface);
             border: 1px solid var(--border);
-            padding: 16px;
-            border-radius: 12px;
-            font-family: 'Inter', monospace;
+            border-left: 3px solid var(--gold);
+            padding: 20px;
+            border-radius: 4px 12px 12px 12px;
             font-size: 13px;
             white-space: pre-wrap;
             align-self: flex-start;
             max-width: 85%;
-            line-height: 1.6;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+            line-height: 1.7;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.04);
         }
 
         .input-area {
             background: var(--surface);
             border-top: 1px solid var(--border);
-            padding: 12px 16px;
+            padding: 14px 16px;
             display: flex;
             gap: 10px;
             align-items: center;
         }
         .input-area input {
             flex: 1;
-            padding: 10px 16px;
+            padding: 12px 18px;
             border: 1px solid var(--border);
             border-radius: 24px;
             font-size: 14px;
             font-family: inherit;
             outline: none;
             background: var(--bg);
-            transition: border-color 0.15s;
+            transition: all 0.2s;
         }
-        .input-area input:focus { border-color: var(--primary); background: #fff; }
+        .input-area input:focus { border-color: var(--gold); background: #fff; box-shadow: 0 0 0 3px rgba(201,165,90,0.08); }
         .input-area button {
-            width: 40px;
-            height: 40px;
+            width: 42px;
+            height: 42px;
             border: none;
-            background: var(--primary);
+            background: var(--navy);
             color: white;
             border-radius: 50%;
             cursor: pointer;
             display: flex;
             align-items: center;
             justify-content: center;
-            transition: background 0.15s;
+            transition: all 0.2s;
             flex-shrink: 0;
         }
-        .input-area button:hover { background: var(--primary-light); }
-        .input-area button:disabled { opacity: 0.4; cursor: not-allowed; }
-        .input-area button svg { width: 18px; height: 18px; }
+        .input-area button:hover { background: var(--navy-light); transform: scale(1.05); }
+        .input-area button:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
+        .input-area button svg { width: 17px; height: 17px; }
         .typing {
             font-size: 13px;
             color: var(--text-muted);
-            padding: 4px 14px;
+            padding: 4px 16px;
             font-weight: 400;
+        }
+        .typing::after {
+            content: '';
+            animation: dots 1.5s infinite;
+        }
+        @keyframes dots {
+            0% { content: ''; }
+            25% { content: '.'; }
+            50% { content: '..'; }
+            75% { content: '...'; }
         }
     </style>
 </head>
@@ -213,7 +227,7 @@
 
             const typing = document.createElement("div");
             typing.className = "typing";
-            typing.textContent = "Escribiendo...";
+            typing.textContent = "Escribiendo";
             typing.id = "typing";
             document.getElementById("chat").appendChild(typing);
             scrollToBottom();
@@ -273,10 +287,10 @@
                         if (data.attachments && data.attachments.length > 0) {
                             data.attachments.forEach(att => {
                                 const el = document.createElement("div");
-                                el.style.cssText = "align-self:flex-start;margin:4px 0;";
-                                el.innerHTML = `<a href="${att.url}" target="_blank" style="display:inline-flex;align-items:center;gap:6px;background:#f5f5f3;border:1px solid #e2e0dc;padding:8px 14px;border-radius:8px;text-decoration:none;color:#1a1a1a;font-size:13px;font-family:Inter,sans-serif;">
-                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width:16px;height:16px;color:#8a8a8a;">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3 3 0 1119.5 7.372L8.552 18.32m.009-.01l-.01.01m5.699-9.941l-7.81 7.81a1.5 1.5 0 002.112 2.13" />
+                                el.style.cssText = "align-self:flex-start;margin:4px 0;animation:fadeUp 0.3s ease;";
+                                el.innerHTML = `<a href="${att.url}" target="_blank" style="display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid #e4e2de;padding:10px 16px;border-radius:10px;text-decoration:none;color:#0f1628;font-size:13px;font-family:'DM Sans',sans-serif;font-weight:500;transition:all 0.2s;" onmouseover="this.style.borderColor='#c9a55a';this.style.boxShadow='0 2px 8px rgba(201,165,90,0.12)'" onmouseout="this.style.borderColor='#e4e2de';this.style.boxShadow='none'">
+                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width:16px;height:16px;color:#c9a55a;">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
                                     </svg>
                                     ${att.name}</a>`;
                                 chat.appendChild(el);
