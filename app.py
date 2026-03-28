@@ -10,9 +10,11 @@ from twilio.twiml.messaging_response import MessagingResponse
 load_dotenv(override=True)
 
 from chat import TravelAgent
+from db import init_db, load_conversation, save_conversation, load_all_conversations
 
 app = Flask(__name__)
 agent = TravelAgent()
+init_db()
 
 # Twilio setup
 twilio_client = TwilioClient(
@@ -21,9 +23,6 @@ twilio_client = TwilioClient(
 )
 TWILIO_WHATSAPP_NUMBER = os.getenv("TWILIO_WHATSAPP_NUMBER", "whatsapp:+14155238886")
 
-# Store conversations in memory (per session, for testing)
-conversations = {}
-
 
 def check_followups():
     """Background thread that checks for pending quotes and sends follow-up messages."""
@@ -31,7 +30,7 @@ def check_followups():
         import time
         time.sleep(60)  # Check every minute
         now = datetime.now()
-        for sid, convo in list(conversations.items()):
+        for sid, convo in load_all_conversations().items():
             if not convo.get("quote_ready") or convo.get("prices_submitted"):
                 continue
 
@@ -52,6 +51,7 @@ def check_followups():
                 convo["followup_messages"] = convo.get("followup_messages", [])
                 convo["followup_messages"].append(msg)
                 convo["followups_sent"] = 1
+                save_conversation(sid, convo)
 
             # 24-hour follow-up (using 60 seconds for testing, change back to hours=24)
             elif elapsed > timedelta(seconds=60) and followups_sent == 1:
@@ -62,6 +62,7 @@ def check_followups():
                 convo["followup_messages"] = convo.get("followup_messages", [])
                 convo["followup_messages"].append(msg)
                 convo["followups_sent"] = 2
+                save_conversation(sid, convo)
 
 
 # Start follow-up checker in background
@@ -86,11 +87,12 @@ def chat():
     session_id = data.get("session_id", "default")
     message = data.get("message", "")
 
-    if session_id not in conversations:
-        conversations[session_id] = agent.new_conversation()
+    convo = load_conversation(session_id)
+    if convo is None:
+        convo = agent.new_conversation()
 
-    convo = conversations[session_id]
     response = agent.respond(convo, message)
+    save_conversation(session_id, convo)
 
     return jsonify({
         "response": response,
@@ -111,20 +113,21 @@ def whatsapp_webhook():
     # Use phone number as session ID
     session_id = f"wa_{from_number.replace('whatsapp:', '').replace('+', '')}"
 
-    if session_id not in conversations:
-        conversations[session_id] = agent.new_conversation()
-        conversations[session_id]["whatsapp_number"] = from_number
-
-    convo = conversations[session_id]
+    convo = load_conversation(session_id)
+    if convo is None:
+        convo = agent.new_conversation()
+        convo["whatsapp_number"] = from_number
 
     try:
         response_text = agent.respond(convo, body)
+        save_conversation(session_id, convo)
         send_whatsapp_message(from_number, response_text)
 
         # Send quotation if just delivered
         if convo.get("quotation") and not convo.get("wa_quotation_sent"):
             send_whatsapp_message(from_number, convo["quotation"])
             convo["wa_quotation_sent"] = True
+            save_conversation(session_id, convo)
     except Exception as e:
         print(f"WhatsApp webhook error: {e}")
         send_whatsapp_message(from_number, "Disculpa, tuve un problema. ¿Podrías repetir tu mensaje?")
@@ -148,7 +151,7 @@ def send_whatsapp_message(to_number, message):
 def pending_quotes():
     """Returns quote requests waiting for agent to input prices."""
     pending = []
-    for sid, convo in conversations.items():
+    for sid, convo in load_all_conversations().items():
         if convo.get("quote_ready") and not convo.get("prices_submitted"):
             pending.append({
                 "session_id": sid,
@@ -164,10 +167,10 @@ def submit_prices():
     session_id = data.get("session_id")
     prices = data.get("prices", [])
 
-    if session_id not in conversations:
+    convo = load_conversation(session_id)
+    if convo is None:
         return jsonify({"error": "Conversation not found"}), 404
 
-    convo = conversations[session_id]
     convo["prices_submitted"] = True
     convo["prices"] = prices
 
@@ -181,6 +184,13 @@ def submit_prices():
         "content": f"[SISTEMA: Se le envió esta cotización al cliente:]\n{quotation}\n\n[INSTRUCCIÓN CRÍTICA: La cotización YA fue entregada. A partir de ahora NUNCA generes ###QUOTE_REQUEST###. Si el cliente dice que le gusta, le interesa, o quiere reservar, responde: '¡Excelente elección! Te comunico con uno de nuestros agentes para finalizar tu reservación. Te contactará en breve.' Si quiere cambios, responde: 'Entendido, le pido a nuestro equipo que busque más opciones. Te avisamos pronto.' NUNCA vuelvas a generar JSON.]"
     })
 
+    # Send quotation via WhatsApp if this is a WhatsApp conversation
+    wa_number = convo.get("whatsapp_number")
+    if wa_number:
+        send_whatsapp_message(wa_number, quotation)
+        convo["wa_quotation_sent"] = True
+
+    save_conversation(session_id, convo)
     return jsonify({"quotation": quotation})
 
 
@@ -191,7 +201,8 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 @app.route("/api/upload-attachment/<session_id>", methods=["POST"])
 def upload_attachment(session_id):
     """Agent uploads a file attachment for the client."""
-    if session_id not in conversations:
+    convo = load_conversation(session_id)
+    if convo is None:
         return jsonify({"error": "Conversation not found"}), 404
 
     if "file" not in request.files:
@@ -209,12 +220,13 @@ def upload_attachment(session_id):
     file.save(filepath)
 
     # Store attachment info in conversation
-    if "attachments" not in conversations[session_id]:
-        conversations[session_id]["attachments"] = []
-    conversations[session_id]["attachments"].append({
+    if "attachments" not in convo:
+        convo["attachments"] = []
+    convo["attachments"].append({
         "original_name": file.filename,
         "saved_name": safe_name,
     })
+    save_conversation(session_id, convo)
 
     return jsonify({"success": True, "filename": file.filename})
 
@@ -228,7 +240,7 @@ def download_attachment(filename):
 
     # Find original name
     original_name = filename
-    for convo in conversations.values():
+    for convo in load_all_conversations().values():
         for att in convo.get("attachments", []):
             if att["saved_name"] == filename:
                 original_name = att["original_name"]
@@ -240,12 +252,14 @@ def download_attachment(filename):
 @app.route("/api/get-quotation/<session_id>", methods=["GET"])
 def get_quotation(session_id):
     """Client polls for their quotation and follow-up messages."""
-    if session_id not in conversations:
+    convo = load_conversation(session_id)
+    if convo is None:
         return jsonify({"ready": False, "followup_messages": []})
 
-    convo = conversations[session_id]
     # Collect and clear pending follow-up messages
     followups = convo.pop("followup_messages", [])
+    if followups:
+        save_conversation(session_id, convo)
 
     if convo.get("quotation"):
         attachments = [
@@ -259,10 +273,10 @@ def get_quotation(session_id):
 @app.route("/api/quotation-pdf/<session_id>", methods=["GET"])
 def quotation_pdf(session_id):
     """Generate and return a PDF of the quotation."""
-    if session_id not in conversations:
+    convo = load_conversation(session_id)
+    if convo is None:
         return jsonify({"error": "Not found"}), 404
 
-    convo = conversations[session_id]
     if not convo.get("quotation"):
         return jsonify({"error": "No quotation yet"}), 404
 
