@@ -3,68 +3,180 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login - Viajes Bumeran Polaris</title>
+    <title>Acceso - Viajes Bumeran Polaris</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --primary: #0f4c3a;
+            --primary-light: #1a6b52;
+            --accent: #c8a962;
+            --bg: #fafaf8;
+            --text: #1a1a1a;
+            --text-muted: #6b6b6b;
+            --border: #e2e0dc;
+            --error: #b91c1c;
+            --white: #ffffff;
+        }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: #075e54;
-            height: 100vh;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg);
+            min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
+            color: var(--text);
         }
-        .login-card {
-            background: white;
-            border-radius: 16px;
-            padding: 40px;
-            width: 360px;
-            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
-            text-align: center;
-        }
-        .logo { font-size: 48px; margin-bottom: 12px; }
-        h1 { color: #075e54; font-size: 20px; margin-bottom: 4px; }
-        .subtitle { color: #666; font-size: 14px; margin-bottom: 30px; }
-        input[type="password"] {
+        .login-wrapper {
+            display: flex;
             width: 100%;
-            padding: 12px 16px;
-            border: 2px solid #ddd;
-            border-radius: 8px;
-            font-size: 16px;
-            outline: none;
-            margin-bottom: 16px;
-            transition: border-color 0.2s;
+            max-width: 960px;
+            min-height: 540px;
+            background: var(--white);
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
+            margin: 24px;
         }
-        input[type="password"]:focus { border-color: #075e54; }
-        button {
+        .login-brand {
+            flex: 1;
+            background: linear-gradient(160deg, var(--primary) 0%, #0a3328 100%);
+            color: var(--white);
+            padding: 60px 48px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .login-brand h2 {
+            font-size: 28px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+            line-height: 1.2;
+        }
+        .login-brand .tagline {
+            font-size: 15px;
+            font-weight: 300;
+            opacity: 0.7;
+            margin-top: 8px;
+            letter-spacing: 0.3px;
+        }
+        .brand-decoration {
+            width: 48px;
+            height: 3px;
+            background: var(--accent);
+            border-radius: 2px;
+            margin-top: 24px;
+        }
+        .brand-footer {
+            font-size: 12px;
+            opacity: 0.4;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+        .login-form-side {
+            flex: 1;
+            padding: 60px 48px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        .login-form-side h1 {
+            font-size: 22px;
+            font-weight: 600;
+            margin-bottom: 6px;
+            letter-spacing: -0.3px;
+        }
+        .login-form-side .subtitle {
+            font-size: 14px;
+            color: var(--text-muted);
+            margin-bottom: 36px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        .form-group label {
+            display: block;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-muted);
+            margin-bottom: 6px;
+            letter-spacing: 0.2px;
+        }
+        .form-group input {
+            width: 100%;
+            padding: 12px 14px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            font-size: 15px;
+            font-family: inherit;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+            background: var(--bg);
+        }
+        .form-group input:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(15,76,58,0.08);
+            background: var(--white);
+        }
+        .error-msg {
+            font-size: 13px;
+            color: var(--error);
+            margin-bottom: 16px;
+            padding: 10px 14px;
+            background: #fef2f2;
+            border: 1px solid #fecaca;
+            border-radius: 8px;
+        }
+        .submit-btn {
             width: 100%;
             padding: 12px;
-            background: #075e54;
-            color: white;
+            background: var(--primary);
+            color: var(--white);
             border: none;
             border-radius: 8px;
-            font-size: 16px;
+            font-size: 15px;
+            font-weight: 500;
+            font-family: inherit;
             cursor: pointer;
             transition: background 0.2s;
+            letter-spacing: 0.2px;
         }
-        button:hover { background: #064e46; }
-        .error {
-            color: #dc3545;
-            font-size: 14px;
-            margin-bottom: 12px;
+        .submit-btn:hover { background: var(--primary-light); }
+        .submit-btn:active { transform: scale(0.995); }
+
+        @media (max-width: 720px) {
+            .login-wrapper { flex-direction: column; max-width: 420px; min-height: auto; }
+            .login-brand { padding: 36px 32px; }
+            .login-form-side { padding: 36px 32px; }
+            .brand-footer { display: none; }
         }
     </style>
 </head>
 <body>
-    <form class="login-card" method="POST">
-        <div class="logo">✈️</div>
-        <h1>Viajes Bumeran Polaris</h1>
-        <p class="subtitle">Panel de Agente</p>
-        {% if error %}
-        <p class="error">Contraseña incorrecta</p>
-        {% endif %}
-        <input type="password" name="password" placeholder="Contraseña" autofocus>
-        <button type="submit">Entrar</button>
-    </form>
+    <div class="login-wrapper">
+        <div class="login-brand">
+            <div>
+                <h2>Viajes Bumeran<br>Polaris</h2>
+                <p class="tagline">Sistema de gestion de cotizaciones</p>
+                <div class="brand-decoration"></div>
+            </div>
+            <p class="brand-footer">Panel de agente</p>
+        </div>
+        <div class="login-form-side">
+            <h1>Iniciar sesion</h1>
+            <p class="subtitle">Ingresa tus credenciales para acceder al panel</p>
+            {% if error %}
+            <div class="error-msg">Credenciales incorrectas. Intenta de nuevo.</div>
+            {% endif %}
+            <form method="POST">
+                <div class="form-group">
+                    <label for="password">Contrasena</label>
+                    <input type="password" id="password" name="password" placeholder="Ingresa tu contrasena" autofocus>
+                </div>
+                <button type="submit" class="submit-btn">Acceder</button>
+            </form>
+        </div>
+    </div>
 </body>
 </html>

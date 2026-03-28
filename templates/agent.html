@@ -4,269 +4,431 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Panel de Agente - Viajes Bumeran Polaris</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --primary: #0f4c3a;
+            --primary-light: #1a6b52;
+            --primary-subtle: #e8f0ed;
+            --accent: #c8a962;
+            --bg: #f5f5f3;
+            --surface: #ffffff;
+            --text: #1a1a1a;
+            --text-secondary: #4a4a4a;
+            --text-muted: #8a8a8a;
+            --border: #e2e0dc;
+            --border-light: #eeece8;
+            --success: #166534;
+            --success-bg: #f0fdf4;
+            --warning-bg: #fffbeb;
+            --warning-border: #f59e0b;
+            --warning-text: #78350f;
+            --radius: 10px;
+            --shadow-sm: 0 1px 2px rgba(0,0,0,0.04);
+            --shadow: 0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
+            --shadow-md: 0 4px 12px rgba(0,0,0,0.06);
+        }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: #f0f2f5;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg);
+            color: var(--text);
             min-height: 100vh;
         }
+
+        /* Navbar */
         .navbar {
-            background: #075e54;
-            color: white;
-            padding: 14px 24px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            padding: 0 32px;
+            height: 56px;
             display: flex;
             align-items: center;
             justify-content: space-between;
             position: sticky;
             top: 0;
             z-index: 100;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
         }
-        .navbar-left { display: flex; align-items: center; gap: 12px; }
-        .navbar-left span { font-size: 22px; }
-        .navbar h1 { font-size: 18px; font-weight: 600; }
-        .navbar-right { display: flex; align-items: center; gap: 16px; }
+        .nav-left { display: flex; align-items: center; gap: 16px; }
+        .nav-logo {
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--primary);
+            letter-spacing: -0.3px;
+        }
+        .nav-divider {
+            width: 1px;
+            height: 20px;
+            background: var(--border);
+        }
+        .nav-title {
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--text-secondary);
+        }
+        .nav-right { display: flex; align-items: center; gap: 16px; }
         .badge {
-            background: #25d366;
-            color: white;
-            padding: 4px 12px;
-            border-radius: 20px;
-            font-size: 13px;
+            font-size: 12px;
             font-weight: 600;
+            padding: 4px 10px;
+            border-radius: 20px;
+            letter-spacing: 0.2px;
         }
-        .badge.empty { background: #6b7280; }
-        .logout-btn {
-            background: rgba(255,255,255,0.15);
-            color: white;
-            border: none;
-            padding: 6px 14px;
-            border-radius: 6px;
+        .badge.active { background: var(--primary); color: #fff; }
+        .badge.empty { background: var(--border-light); color: var(--text-muted); }
+        .nav-link {
             font-size: 13px;
-            cursor: pointer;
+            color: var(--text-muted);
             text-decoration: none;
+            font-weight: 500;
+            transition: color 0.15s;
         }
-        .logout-btn:hover { background: rgba(255,255,255,0.25); }
+        .nav-link:hover { color: var(--text); }
 
-        .container { max-width: 900px; margin: 0 auto; padding: 24px 16px; }
+        /* Container */
+        .container {
+            max-width: 840px;
+            margin: 0 auto;
+            padding: 32px 20px;
+        }
 
-        .no-quotes {
+        /* Empty state */
+        .empty-state {
             text-align: center;
-            color: #6b7280;
-            padding: 80px 20px;
-            font-size: 16px;
+            padding: 80px 24px;
         }
-        .no-quotes .icon { font-size: 48px; margin-bottom: 16px; opacity: 0.5; }
-        .no-quotes .pulse {
+        .empty-state .empty-icon {
+            width: 48px;
+            height: 48px;
+            background: var(--border-light);
+            border-radius: 12px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 16px;
+        }
+        .empty-state .empty-icon svg { width: 24px; height: 24px; color: var(--text-muted); }
+        .empty-state h3 {
+            font-size: 15px;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+        .empty-state p {
+            font-size: 14px;
+            color: var(--text-muted);
+        }
+        .live-dot {
             display: inline-block;
-            width: 8px; height: 8px;
-            background: #25d366;
+            width: 6px;
+            height: 6px;
+            background: var(--primary);
             border-radius: 50%;
             margin-left: 6px;
-            animation: pulse 2s infinite;
+            animation: blink 2.5s infinite;
         }
-        @keyframes pulse {
-            0%, 100% { opacity: 1; transform: scale(1); }
-            50% { opacity: 0.4; transform: scale(1.3); }
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.2; }
         }
 
-        .quote-card {
-            background: white;
-            border-radius: 12px;
+        /* Quote card */
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
             margin-bottom: 20px;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
             overflow: hidden;
-            border: 1px solid #e5e7eb;
+            box-shadow: var(--shadow-sm);
             transition: box-shadow 0.2s;
         }
-        .quote-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        .card:hover { box-shadow: var(--shadow-md); }
 
-        .card-header {
-            background: linear-gradient(135deg, #075e54, #128C7E);
-            color: white;
-            padding: 16px 20px;
+        .card-top {
+            padding: 20px 24px;
             display: flex;
             justify-content: space-between;
-            align-items: center;
+            align-items: flex-start;
+            border-bottom: 1px solid var(--border-light);
         }
-        .card-header h3 { font-size: 16px; font-weight: 600; }
-        .card-header .channel {
-            background: rgba(255,255,255,0.2);
-            padding: 3px 10px;
-            border-radius: 12px;
+        .card-top h3 {
+            font-size: 17px;
+            font-weight: 600;
+            letter-spacing: -0.2px;
+        }
+        .card-top .meta {
             font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+        .channel-tag {
+            font-size: 11px;
+            font-weight: 500;
+            padding: 3px 10px;
+            border-radius: 6px;
+            background: var(--primary-subtle);
+            color: var(--primary);
+            letter-spacing: 0.3px;
+            text-transform: uppercase;
+            white-space: nowrap;
         }
 
-        .card-body { padding: 20px; }
+        .card-body { padding: 20px 24px; }
 
+        /* Info grid */
         .info-grid {
             display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 12px;
-            margin-bottom: 16px;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 16px;
+            margin-bottom: 20px;
         }
-        .info-item { font-size: 14px; }
-        .info-item .label {
+        .info-cell {}
+        .info-label {
+            font-size: 11px;
             font-weight: 600;
-            color: #374151;
-            font-size: 12px;
+            color: var(--text-muted);
             text-transform: uppercase;
             letter-spacing: 0.5px;
-            margin-bottom: 2px;
+            margin-bottom: 3px;
         }
-        .info-item .value { color: #4b5563; }
-
-        .platforms {
-            background: #fef3c7;
-            border: 1px solid #fbbf24;
-            padding: 12px 16px;
-            border-radius: 8px;
-            margin-bottom: 16px;
+        .info-value {
             font-size: 14px;
+            color: var(--text-secondary);
+            font-weight: 400;
+        }
+
+        /* Provider suggestions */
+        .suggest-bar {
+            background: var(--warning-bg);
+            border: 1px solid var(--warning-border);
+            border-radius: 8px;
+            padding: 10px 14px;
+            margin-bottom: 20px;
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 10px;
+            flex-wrap: wrap;
         }
-        .platforms strong { color: #92400e; }
-        .platform-tag {
-            display: inline-block;
-            background: #fff;
-            border: 1px solid #d1d5db;
-            padding: 2px 8px;
-            border-radius: 4px;
+        .suggest-label {
             font-size: 12px;
-            margin: 2px;
-        }
-
-        .divider {
-            border: none;
-            border-top: 1px solid #e5e7eb;
-            margin: 16px 0;
-        }
-
-        .price-section h4 {
-            font-size: 15px;
-            color: #075e54;
-            margin-bottom: 12px;
             font-weight: 600;
+            color: var(--warning-text);
+            white-space: nowrap;
+        }
+        .suggest-tag {
+            font-size: 12px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            padding: 3px 10px;
+            border-radius: 5px;
+            color: var(--text-secondary);
         }
 
-        .price-option {
-            background: #f9fafb;
-            border: 1px solid #e5e7eb;
+        /* Section divider */
+        .section-divider {
+            border: none;
+            border-top: 1px solid var(--border-light);
+            margin: 20px 0;
+        }
+        .section-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text);
+            margin-bottom: 14px;
+            letter-spacing: -0.1px;
+        }
+
+        /* Price option */
+        .price-block {
+            background: var(--bg);
+            border: 1px solid var(--border-light);
+            border-radius: 8px;
             padding: 16px;
-            border-radius: 10px;
             margin-bottom: 12px;
+        }
+        .price-block-header {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid var(--border-light);
+        }
+        .price-grid {
             display: grid;
             grid-template-columns: 1fr 1fr 1fr;
             gap: 12px;
         }
-        .price-option .field label {
-            font-size: 12px;
-            color: #6b7280;
+        .field {}
+        .field label {
             display: block;
-            margin-bottom: 4px;
+            font-size: 12px;
             font-weight: 500;
+            color: var(--text-muted);
+            margin-bottom: 4px;
         }
-        .price-option input, .price-option select {
+        .field input, .field select {
             width: 100%;
-            padding: 8px 10px;
-            border: 1px solid #d1d5db;
+            padding: 9px 12px;
+            border: 1px solid var(--border);
             border-radius: 6px;
             font-size: 14px;
+            font-family: inherit;
             outline: none;
-            transition: border-color 0.2s;
+            background: var(--surface);
+            transition: border-color 0.15s, box-shadow 0.15s;
         }
-        .price-option input:focus, .price-option select:focus { border-color: #075e54; }
-
-        .notes-field { grid-column: span 3; }
-
-        .option-number {
-            grid-column: span 3;
-            font-size: 13px;
-            font-weight: 600;
-            color: #075e54;
-            padding-bottom: 4px;
-            border-bottom: 1px solid #e5e7eb;
-            margin-bottom: 4px;
+        .field input:focus, .field select:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(15,76,58,0.06);
         }
+        .field-full { grid-column: 1 / -1; }
 
-        .add-option {
+        .add-btn {
             background: none;
-            border: 2px dashed #d1d5db;
-            color: #6b7280;
-            padding: 12px;
-            border-radius: 10px;
+            border: 1px dashed var(--border);
+            color: var(--text-muted);
+            padding: 10px;
+            border-radius: 8px;
             width: 100%;
             cursor: pointer;
-            font-size: 14px;
-            margin-bottom: 16px;
-            transition: all 0.2s;
-        }
-        .add-option:hover { border-color: #075e54; color: #075e54; }
-
-        .file-section {
-            background: #f9fafb;
-            border: 1px solid #e5e7eb;
-            border-radius: 10px;
-            padding: 16px;
-            margin-bottom: 16px;
-        }
-        .file-section h4 { font-size: 14px; color: #374151; margin-bottom: 8px; }
-        .file-input {
             font-size: 13px;
+            font-family: inherit;
+            font-weight: 500;
+            margin-bottom: 20px;
+            transition: all 0.15s;
         }
-        .uploaded-list { font-size: 12px; color: #059669; margin-top: 6px; }
+        .add-btn:hover { border-color: var(--primary); color: var(--primary); }
 
+        /* File section */
+        .file-section {
+            background: var(--bg);
+            border: 1px solid var(--border-light);
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 20px;
+        }
+        .file-section label {
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            display: block;
+            margin-bottom: 8px;
+        }
+        .file-input { font-size: 13px; font-family: inherit; }
+        .uploaded-list { font-size: 12px; color: var(--success); margin-top: 6px; }
+
+        /* Submit */
         .submit-btn {
-            background: linear-gradient(135deg, #075e54, #128C7E);
-            color: white;
-            border: none;
-            padding: 14px 30px;
-            border-radius: 10px;
-            font-size: 16px;
-            font-weight: 600;
-            cursor: pointer;
             width: 100%;
-            transition: opacity 0.2s;
+            padding: 12px;
+            background: var(--primary);
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            font-size: 15px;
+            font-weight: 500;
+            font-family: inherit;
+            cursor: pointer;
+            transition: background 0.15s;
+            letter-spacing: 0.1px;
         }
-        .submit-btn:hover { opacity: 0.9; }
-        .submit-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .submit-btn:hover { background: var(--primary-light); }
+        .submit-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
-        .success {
+        /* Success */
+        .success-state {
             text-align: center;
-            padding: 40px 20px;
+            padding: 48px 24px;
         }
-        .success .icon { font-size: 48px; margin-bottom: 12px; }
-        .success h3 { color: #059669; font-size: 18px; margin-bottom: 4px; }
-        .success p { color: #6b7280; font-size: 14px; }
+        .success-state .check {
+            width: 48px; height: 48px;
+            background: var(--success-bg);
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 16px;
+        }
+        .success-state .check svg { width: 24px; height: 24px; color: var(--success); }
+        .success-state h3 { font-size: 16px; font-weight: 600; color: var(--success); margin-bottom: 4px; }
+        .success-state p { font-size: 14px; color: var(--text-muted); }
+
+        /* Overlay notification */
+        .notify-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5);
+            backdrop-filter: blur(4px);
+            z-index: 9999;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .notify-card {
+            background: var(--surface);
+            border-radius: 14px;
+            padding: 40px 48px;
+            text-align: center;
+            max-width: 440px;
+            box-shadow: 0 24px 48px rgba(0,0,0,0.15);
+        }
+        .notify-card h2 { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
+        .notify-card p { font-size: 15px; color: var(--text-secondary); margin-bottom: 4px; }
+        .notify-card .changes {
+            text-align: left;
+            background: var(--bg);
+            border-radius: 8px;
+            padding: 12px 16px;
+            margin: 16px 0;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+        .notify-card button {
+            background: var(--primary);
+            color: #fff;
+            border: none;
+            padding: 10px 32px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 500;
+            font-family: inherit;
+            cursor: pointer;
+            margin-top: 16px;
+        }
+        .notify-card button:hover { background: var(--primary-light); }
 
         @media (max-width: 640px) {
-            .info-grid { grid-template-columns: 1fr; }
-            .price-option { grid-template-columns: 1fr; }
-            .notes-field, .option-number { grid-column: span 1; }
-            .container { padding: 16px 8px; }
+            .navbar { padding: 0 16px; }
+            .info-grid { grid-template-columns: 1fr 1fr; }
+            .price-grid { grid-template-columns: 1fr; }
+            .field-full { grid-column: 1; }
+            .container { padding: 20px 12px; }
         }
     </style>
 </head>
 <body>
     <nav class="navbar">
-        <div class="navbar-left">
-            <span>✈️</span>
-            <h1>Panel de Agente</h1>
+        <div class="nav-left">
+            <span class="nav-logo">Viajes Bumeran Polaris</span>
+            <div class="nav-divider"></div>
+            <span class="nav-title">Cotizaciones</span>
         </div>
-        <div class="navbar-right">
+        <div class="nav-right">
             <span class="badge empty" id="quote-badge">0 pendientes</span>
-            <a href="/logout" class="logout-btn">Cerrar sesion</a>
+            <a href="/logout" class="nav-link">Salir</a>
         </div>
     </nav>
 
     <div class="container">
         <div id="quotes-container">
-            <div class="no-quotes" id="no-quotes">
-                <div class="icon">📋</div>
-                <div>No hay cotizaciones pendientes<span class="pulse"></span></div>
-                <div style="font-size:13px; margin-top:8px; color:#9ca3af;">Se actualiza automaticamente</div>
+            <div class="empty-state" id="no-quotes">
+                <div class="empty-icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V19.5a2.25 2.25 0 002.25 2.25h.75" />
+                    </svg>
+                </div>
+                <h3>Sin cotizaciones pendientes</h3>
+                <p>Las nuevas solicitudes apareceran aqui<span class="live-dot"></span></p>
             </div>
         </div>
     </div>
@@ -279,64 +441,44 @@
             "Assist Card", "Compranet", "Cafe Mega Travel", "Nefertari", "Otro"
         ];
 
-        const PROVIDER_CATEGORIES = {
-            hotel_general: ["Travel Inn", "Hotel DO", "Expedia TAAP", "Lomas Travel", "Cafe Mega Travel"],
-            mexico_caribbean: ["Xiinbal", "Ruta Maya", "AOL Xcaret", "RIU PRO", "Azabache"],
-            flights_domestic: ["Magnicharters"],
-            international: ["Euromundo", "Europamundo", "Nefertari"],
-            all_inclusive: ["RIU PRO", "Barcelo Pro", "AOL Xcaret"],
-            insurance: ["Assist Card"],
-            booking: ["Imacop", "Sierra Madre", "Compranet"],
-        };
-
         function suggestPlatforms(destino, tipo) {
             const dest = (destino || "").toLowerCase();
             const tripType = (tipo || "").toLowerCase();
             const suggestions = new Set();
 
-            const mexicoBeach = ["cancun", "cancún", "playa del carmen", "los cabos", "puerto vallarta",
-                "riviera maya", "tulum", "huatulco", "ixtapa", "acapulco", "mazatlan", "mazatlán",
-                "cozumel", "cabo san lucas", "riviera nayarit", "manzanillo"];
-            const mexicoOther = ["ciudad de mexico", "cdmx", "oaxaca", "san miguel", "guanajuato",
-                "merida", "mérida", "guadalajara", "monterrey", "puebla", "chiapas"];
-
+            const mexicoBeach = ["cancun","cancún","playa del carmen","los cabos","puerto vallarta",
+                "riviera maya","tulum","huatulco","ixtapa","acapulco","mazatlan","mazatlán",
+                "cozumel","cabo san lucas","riviera nayarit","manzanillo"];
+            const mexicoOther = ["ciudad de mexico","cdmx","oaxaca","san miguel","guanajuato",
+                "merida","mérida","guadalajara","monterrey","puebla","chiapas"];
             const isMexicoBeach = mexicoBeach.some(d => dest.includes(d));
             const isMexicoOther = mexicoOther.some(d => dest.includes(d));
-
-            const isEurope = ["europa", "españa", "francia", "italia", "londres", "paris",
-                "roma", "barcelona", "amsterdam", "alemania", "grecia", "portugal"].some(d => dest.includes(d));
-
-            const isCaribbean = ["cuba", "republica dominicana", "dominicana", "punta cana",
-                "jamaica", "aruba", "bahamas", "san andres"].some(d => dest.includes(d));
+            const isEurope = ["europa","españa","francia","italia","londres","paris",
+                "roma","barcelona","amsterdam","alemania","grecia","portugal"].some(d => dest.includes(d));
+            const isCaribbean = ["cuba","republica dominicana","dominicana","punta cana",
+                "jamaica","aruba","bahamas","san andres"].some(d => dest.includes(d));
 
             if (isMexicoBeach) {
-                ["Travel Inn", "Hotel DO", "Expedia TAAP"].forEach(p => suggestions.add(p));
-                if (tripType.includes("todo incluido") || tripType.includes("all inclusive")) {
-                    suggestions.add("RIU PRO");
-                    suggestions.add("AOL Xcaret");
-                }
-                if (tripType.includes("vuelo") || tripType.includes("flight")) {
-                    suggestions.add("Magnicharters");
-                }
+                ["Travel Inn","Hotel DO","Expedia TAAP"].forEach(p => suggestions.add(p));
+                if (tripType.includes("todo incluido")) { suggestions.add("RIU PRO"); suggestions.add("AOL Xcaret"); }
+                if (tripType.includes("vuelo")) { suggestions.add("Magnicharters"); }
             } else if (isMexicoOther) {
-                ["Travel Inn", "Hotel DO", "Expedia TAAP"].forEach(p => suggestions.add(p));
+                ["Travel Inn","Hotel DO","Expedia TAAP"].forEach(p => suggestions.add(p));
             } else if (isEurope) {
-                ["Euromundo", "Europamundo", "Expedia TAAP"].forEach(p => suggestions.add(p));
+                ["Euromundo","Europamundo","Expedia TAAP"].forEach(p => suggestions.add(p));
             } else if (isCaribbean) {
-                ["Expedia TAAP", "Hotel DO", "RIU PRO", "Barcelo Pro"].forEach(p => suggestions.add(p));
+                ["Expedia TAAP","Hotel DO","RIU PRO","Barcelo Pro"].forEach(p => suggestions.add(p));
             } else {
-                ["Expedia TAAP", "Hotel DO", "Travel Inn"].forEach(p => suggestions.add(p));
+                ["Expedia TAAP","Hotel DO","Travel Inn"].forEach(p => suggestions.add(p));
             }
-
             return Array.from(suggestions).slice(0, 5);
         }
 
         function formatDate(dateStr) {
-            const meses = ["", "enero", "febrero", "marzo", "abril", "mayo", "junio",
-                          "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+            const meses = ["","ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
             try {
-                const [y, m, d] = dateStr.split("-").map(Number);
-                return `${d} de ${meses[m]} ${y}`;
+                const [y,m,d] = dateStr.split("-").map(Number);
+                return `${d} ${meses[m]} ${y}`;
             } catch { return dateStr; }
         }
 
@@ -346,61 +488,55 @@
             const isWhatsApp = quote.session_id.startsWith("wa_");
 
             return `
-                <div class="quote-card" id="card-${quote.session_id}">
-                    <div class="card-header">
-                        <h3>${q.nombre_cliente || "Cliente"}</h3>
-                        <span class="channel">${isWhatsApp ? "📱 WhatsApp" : "💬 Web Chat"}</span>
+                <div class="card" id="card-${quote.session_id}">
+                    <div class="card-top">
+                        <div>
+                            <h3>${q.nombre_cliente || "Cliente"}</h3>
+                            <div class="meta">${q.destino} &middot; ${formatDate(q.fecha_ida)} - ${formatDate(q.fecha_vuelta)}</div>
+                        </div>
+                        <span class="channel-tag">${isWhatsApp ? "WhatsApp" : "Web"}</span>
                     </div>
                     <div class="card-body">
                         <div class="info-grid">
-                            <div class="info-item">
-                                <div class="label">Destino</div>
-                                <div class="value">${q.destino}</div>
+                            <div class="info-cell">
+                                <div class="info-label">Viajeros</div>
+                                <div class="info-value">${q.adultos} adultos${q.ninos ? ', ' + q.ninos + ' ninos' : ''}</div>
                             </div>
-                            <div class="info-item">
-                                <div class="label">Fechas</div>
-                                <div class="value">${formatDate(q.fecha_ida)} al ${formatDate(q.fecha_vuelta)}</div>
+                            <div class="info-cell">
+                                <div class="info-label">Categoria</div>
+                                <div class="info-value">${q.categoria_hotel || 'No especificada'}</div>
                             </div>
-                            <div class="info-item">
-                                <div class="label">Viajeros</div>
-                                <div class="value">${q.adultos} adultos${q.ninos ? ', ' + q.ninos + ' ninos' : ''}</div>
+                            <div class="info-cell">
+                                <div class="info-label">Tipo</div>
+                                <div class="info-value">${q.tipo}</div>
                             </div>
-                            <div class="info-item">
-                                <div class="label">Categoria</div>
-                                <div class="value">${q.categoria_hotel || 'No especificada'}</div>
-                            </div>
-                            <div class="info-item">
-                                <div class="label">Tipo</div>
-                                <div class="value">${q.tipo}</div>
-                            </div>
-                            <div class="info-item">
-                                <div class="label">Preferencias</div>
-                                <div class="value">${q.preferencias || 'Ninguna'}</div>
-                            </div>
+                            ${q.preferencias && q.preferencias.toLowerCase() !== 'ninguna' ? `
+                            <div class="info-cell" style="grid-column: 1 / -1;">
+                                <div class="info-label">Preferencias</div>
+                                <div class="info-value">${q.preferencias}</div>
+                            </div>` : ''}
                         </div>
 
-                        <div class="platforms">
-                            <strong>Revisar en:</strong>
-                            <div>${platforms.map(p => `<span class="platform-tag">${p}</span>`).join(" ")}</div>
+                        <div class="suggest-bar">
+                            <span class="suggest-label">Consultar:</span>
+                            ${platforms.map(p => `<span class="suggest-tag">${p}</span>`).join("")}
                         </div>
 
-                        <hr class="divider">
+                        <hr class="section-divider">
+                        <div class="section-title">Opciones de precio</div>
 
-                        <div class="price-section">
-                            <h4>Opciones de precio</h4>
-                            <div id="options-${quote.session_id}">
-                                ${renderPriceOption(quote.session_id, 1)}
-                            </div>
-                            <button class="add-option" onclick="addOption('${quote.session_id}')">+ Agregar otra opcion</button>
-
-                            <div class="file-section">
-                                <h4>Adjuntar archivos</h4>
-                                <input type="file" id="files-${quote.session_id}" class="file-input" multiple accept=".pdf,.png,.jpg,.jpeg,.webp">
-                                <div id="uploaded-${quote.session_id}" class="uploaded-list"></div>
-                            </div>
-
-                            <button class="submit-btn" onclick="submitPrices('${quote.session_id}')">Enviar cotizacion al cliente</button>
+                        <div id="options-${quote.session_id}">
+                            ${renderPriceOption(quote.session_id, 1)}
                         </div>
+                        <button class="add-btn" onclick="addOption('${quote.session_id}')">+ Agregar opcion</button>
+
+                        <div class="file-section">
+                            <label>Archivos adjuntos</label>
+                            <input type="file" id="files-${quote.session_id}" class="file-input" multiple accept=".pdf,.png,.jpg,.jpeg,.webp">
+                            <div id="uploaded-${quote.session_id}" class="uploaded-list"></div>
+                        </div>
+
+                        <button class="submit-btn" onclick="submitPrices('${quote.session_id}')">Enviar cotizacion</button>
                     </div>
                 </div>
             `;
@@ -411,48 +547,47 @@
         function renderPriceOption(sessionId, num) {
             optionCounts[sessionId] = num;
             const providerOptions = PROVIDERS.map(p => `<option value="${p}">${p}</option>`).join("");
-
             return `
-                <div class="price-option" id="opt-${sessionId}-${num}">
-                    <div class="option-number">Opcion ${num}</div>
-                    <div class="field">
-                        <label>Proveedor</label>
-                        <select name="provider">${providerOptions}</select>
+                <div class="price-block" id="opt-${sessionId}-${num}">
+                    <div class="price-block-header">Opcion ${num}</div>
+                    <div class="price-grid">
+                        <div class="field">
+                            <label>Proveedor</label>
+                            <select name="provider">${providerOptions}</select>
+                        </div>
+                        <div class="field">
+                            <label>Hotel</label>
+                            <input type="text" name="hotel" placeholder="Nombre del hotel">
+                        </div>
+                        <div class="field">
+                            <label>Precio hotel / persona</label>
+                            <input type="text" name="price_per_person" placeholder="$0,000">
+                        </div>
+                        <div class="field">
+                            <label>Aerolinea</label>
+                            <input type="text" name="flight_airline" placeholder="Dejar vacio si no aplica">
+                        </div>
+                        <div class="field">
+                            <label>Precio vuelo / persona</label>
+                            <input type="text" name="flight_price" placeholder="$0,000">
+                        </div>
+                        <div class="field">
+                            <label>Notas</label>
+                            <input type="text" name="notes" placeholder="Opcional">
+                        </div>
                     </div>
-                    <div class="field">
-                        <label>Hotel</label>
-                        <input type="text" name="hotel" placeholder="Nombre del hotel">
-                    </div>
-                    <div class="field">
-                        <label>Precio hotel / persona</label>
-                        <input type="text" name="price_per_person" placeholder="$0,000">
-                    </div>
-                    <div class="field">
-                        <label>Aerolinea</label>
-                        <input type="text" name="flight_airline" placeholder="Ej: Volaris (vacio si no aplica)">
-                    </div>
-                    <div class="field">
-                        <label>Precio vuelo / persona</label>
-                        <input type="text" name="flight_price" placeholder="$0,000">
-                    </div>
-                    <div class="field">
-                        <label>Notas</label>
-                        <input type="text" name="notes" placeholder="Notas adicionales (opcional)">
-                    </div>
-                    <div class="notes-field"></div>
                 </div>
             `;
         }
 
         function addOption(sessionId) {
             const count = (optionCounts[sessionId] || 1) + 1;
-            const container = document.getElementById(`options-${sessionId}`);
-            container.insertAdjacentHTML("beforeend", renderPriceOption(sessionId, count));
+            document.getElementById(`options-${sessionId}`).insertAdjacentHTML("beforeend", renderPriceOption(sessionId, count));
         }
 
         async function submitPrices(sessionId) {
             const card = document.getElementById(`card-${sessionId}`);
-            const options = card.querySelectorAll(".price-option");
+            const options = card.querySelectorAll(".price-block");
             const prices = [];
 
             options.forEach(opt => {
@@ -462,20 +597,12 @@
                 const flightAirline = opt.querySelector('[name="flight_airline"]')?.value || "";
                 const flightPrice = opt.querySelector('[name="flight_price"]')?.value || "";
                 const notes = opt.querySelector('[name="notes"]')?.value || "";
-
                 if (hotel && pricePerPerson) {
-                    prices.push({
-                        provider, hotel, price_per_person: pricePerPerson,
-                        flight_airline: flightAirline, flight_price: flightPrice,
-                        notes
-                    });
+                    prices.push({ provider, hotel, price_per_person: pricePerPerson, flight_airline: flightAirline, flight_price: flightPrice, notes });
                 }
             });
 
-            if (prices.length === 0) {
-                alert("Ingresa al menos una opcion con hotel y precio.");
-                return;
-            }
+            if (prices.length === 0) { alert("Ingresa al menos una opcion con hotel y precio."); return; }
 
             const btn = card.querySelector(".submit-btn");
             btn.disabled = true;
@@ -485,37 +612,32 @@
                 const fileInput = document.getElementById(`files-${sessionId}`);
                 if (fileInput && fileInput.files.length > 0) {
                     for (const file of fileInput.files) {
-                        const formData = new FormData();
-                        formData.append("file", file);
-                        await fetch(`/api/upload-attachment/${sessionId}`, {
-                            method: "POST",
-                            body: formData,
-                        });
+                        const fd = new FormData();
+                        fd.append("file", file);
+                        await fetch(`/api/upload-attachment/${sessionId}`, { method: "POST", body: fd });
                     }
                 }
-
                 const res = await fetch("/api/submit-prices", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ session_id: sessionId, prices }),
                 });
+                if (res.status === 401) { window.location.href = "/login"; return; }
 
-                if (res.status === 401) {
-                    window.location.href = "/login";
-                    return;
-                }
-
-                const data = await res.json();
                 card.querySelector(".card-body").innerHTML = `
-                    <div class="success">
-                        <div class="icon">✅</div>
+                    <div class="success-state">
+                        <div class="check">
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+                            </svg>
+                        </div>
                         <h3>Cotizacion enviada</h3>
-                        <p>El cliente recibira su cotizacion por el canal correspondiente.</p>
+                        <p>El cliente recibira la cotizacion en su canal de contacto.</p>
                     </div>
                 `;
             } catch (err) {
                 btn.disabled = false;
-                btn.textContent = "Enviar cotizacion al cliente";
+                btn.textContent = "Enviar cotizacion";
                 alert("Error al enviar. Intenta de nuevo.");
             }
         }
@@ -526,89 +648,68 @@
 
         function notifyAgent(clientName, destino, changes = []) {
             if ("Notification" in window && Notification.permission === "granted") {
-                const n = new Notification("Nueva solicitud de cotizacion", {
-                    body: `${clientName} quiere viajar a ${destino}`,
-                    requireInteraction: true,
-                });
+                const n = new Notification("Nueva solicitud", { body: `${clientName} — ${destino}`, requireInteraction: true });
                 n.onclick = () => { window.focus(); n.close(); };
             }
 
-            let soundCount = 0;
-            const playSound = () => {
+            // Sound
+            let count = 0;
+            const play = () => {
                 try {
                     const ctx = new (window.AudioContext || window.webkitAudioContext)();
-                    const osc = ctx.createOscillator();
-                    const gain = ctx.createGain();
-                    osc.connect(gain);
-                    gain.connect(ctx.destination);
-                    osc.frequency.value = 800;
-                    gain.gain.value = 0.3;
-                    osc.start();
-                    osc.stop(ctx.currentTime + 0.2);
+                    const o = ctx.createOscillator(); const g = ctx.createGain();
+                    o.connect(g); g.connect(ctx.destination);
+                    o.frequency.value = 800; g.gain.value = 0.2;
+                    o.start(); o.stop(ctx.currentTime + 0.15);
                     setTimeout(() => {
-                        const osc2 = ctx.createOscillator();
-                        const gain2 = ctx.createGain();
-                        osc2.connect(gain2);
-                        gain2.connect(ctx.destination);
-                        osc2.frequency.value = 1000;
-                        gain2.gain.value = 0.3;
-                        osc2.start();
-                        osc2.stop(ctx.currentTime + 0.3);
-                    }, 250);
+                        const o2 = ctx.createOscillator(); const g2 = ctx.createGain();
+                        o2.connect(g2); g2.connect(ctx.destination);
+                        o2.frequency.value = 1000; g2.gain.value = 0.2;
+                        o2.start(); o2.stop(ctx.currentTime + 0.2);
+                    }, 200);
                 } catch(e) {}
-                soundCount++;
-                if (soundCount < 3) setTimeout(playSound, 1000);
+                count++;
+                if (count < 2) setTimeout(play, 800);
             };
-            playSound();
+            play();
 
+            // Overlay
             const isUpdate = changes.length > 0;
             const changesHtml = isUpdate
-                ? `<div style="text-align:left;background:#f0f9ff;border-radius:8px;padding:12px 16px;margin:15px 0;font-size:14px;">
-                     <strong style="color:#075e54;">Cambios:</strong><br>
-                     ${changes.map(c => `<div style="margin:4px 0;">${c}</div>`).join("")}
-                   </div>`
-                : "";
+                ? `<div class="changes">${changes.map(c => `<div style="margin:3px 0;">${c}</div>`).join("")}</div>` : "";
 
             const overlay = document.createElement("div");
             overlay.id = "notify-overlay";
-            overlay.style.cssText = "position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:9999;display:flex;align-items:center;justify-content:center;";
+            overlay.className = "notify-overlay";
             overlay.innerHTML = `
-                <div style="background:white;border-radius:16px;padding:40px 50px;text-align:center;max-width:500px;box-shadow:0 20px 60px rgba(0,0,0,0.3);">
-                    <div style="font-size:60px;margin-bottom:15px;">${isUpdate ? "🔄" : "✈️"}</div>
-                    <h2 style="color:#075e54;margin-bottom:10px;">${isUpdate ? "Solicitud Actualizada" : "Nueva Solicitud"}</h2>
-                    <p style="font-size:18px;color:#333;margin-bottom:5px;"><strong>${clientName}</strong></p>
-                    <p style="font-size:16px;color:#666;margin-bottom:15px;">Quiere viajar a <strong>${destino}</strong></p>
+                <div class="notify-card">
+                    <h2>${isUpdate ? "Solicitud actualizada" : "Nueva solicitud"}</h2>
+                    <p><strong>${clientName}</strong></p>
+                    <p>${destino}</p>
                     ${changesHtml}
-                    <button onclick="document.getElementById('notify-overlay').remove()" style="background:#075e54;color:white;border:none;padding:12px 40px;border-radius:8px;font-size:16px;cursor:pointer;">Ver solicitud</button>
+                    <button onclick="document.getElementById('notify-overlay').remove()">Ver solicitud</button>
                 </div>
             `;
             document.body.appendChild(overlay);
 
-            let originalTitle = document.title;
-            let flashCount = 0;
-            const flashInterval = setInterval(() => {
-                document.title = flashCount % 2 === 0 ? "NUEVA SOLICITUD" : originalTitle;
-                flashCount++;
-                if (flashCount > 20) {
-                    clearInterval(flashInterval);
-                    document.title = originalTitle;
-                }
-            }, 500);
+            let orig = document.title, fc = 0;
+            const fi = setInterval(() => {
+                document.title = fc % 2 === 0 ? "Nueva solicitud" : orig;
+                fc++;
+                if (fc > 16) { clearInterval(fi); document.title = orig; }
+            }, 600);
         }
 
         function updateBadge(count) {
-            const badge = document.getElementById("quote-badge");
-            badge.textContent = `${count} pendiente${count !== 1 ? 's' : ''}`;
-            badge.className = count > 0 ? "badge" : "badge empty";
+            const b = document.getElementById("quote-badge");
+            b.textContent = `${count} pendiente${count !== 1 ? 's' : ''}`;
+            b.className = count > 0 ? "badge active" : "badge empty";
         }
 
         async function pollQuotes() {
             try {
                 const res = await fetch("/api/pending-quotes");
-                if (res.status === 401) {
-                    window.location.href = "/login";
-                    return;
-                }
+                if (res.status === 401) { window.location.href = "/login"; return; }
                 const quotes = await res.json();
                 const container = document.getElementById("quotes-container");
                 const noQuotes = document.getElementById("no-quotes");
@@ -618,35 +719,27 @@
                 if (quotes.length > 0) {
                     if (noQuotes) noQuotes.style.display = "none";
                     quotes.forEach(q => {
-                        const existingCard = document.getElementById(`card-${q.session_id}`);
-                        const requestHash = JSON.stringify(q.quote_request);
+                        const existing = document.getElementById(`card-${q.session_id}`);
+                        const hash = JSON.stringify(q.quote_request);
                         const name = q.quote_request.nombre_cliente || "Cliente";
                         const dest = q.quote_request.destino || "destino";
 
-                        if (!existingCard) {
+                        if (!existing) {
                             container.insertAdjacentHTML("beforeend", renderQuoteCard(q));
-                            document.getElementById(`card-${q.session_id}`).dataset.hash = requestHash;
+                            document.getElementById(`card-${q.session_id}`).dataset.hash = hash;
                             notifyAgent(name, dest);
-                        } else if (existingCard.dataset.hash !== requestHash) {
-                            const oldRequest = JSON.parse(existingCard.dataset.hash);
-                            const newRequest = q.quote_request;
+                        } else if (existing.dataset.hash !== hash) {
+                            const oldReq = JSON.parse(existing.dataset.hash);
+                            const newReq = q.quote_request;
                             const changes = [];
-                            const fieldNames = {
-                                destino: "Destino", fecha_ida: "Fecha ida", fecha_vuelta: "Fecha vuelta",
-                                adultos: "Adultos", ninos: "Ninos", categoria_hotel: "Categoria",
-                                tipo: "Tipo", preferencias: "Preferencias", nombre_cliente: "Cliente"
-                            };
-                            for (const key of Object.keys(fieldNames)) {
-                                const oldVal = String(oldRequest[key] || "");
-                                const newVal = String(newRequest[key] || "");
-                                if (oldVal !== newVal) {
-                                    changes.push(`<b>${fieldNames[key]}:</b> ${oldVal || "(vacio)"} → ${newVal}`);
-                                }
+                            const fields = { destino:"Destino", fecha_ida:"Ida", fecha_vuelta:"Vuelta", adultos:"Adultos", ninos:"Ninos", categoria_hotel:"Categoria", tipo:"Tipo", preferencias:"Preferencias", nombre_cliente:"Cliente" };
+                            for (const k of Object.keys(fields)) {
+                                if (String(oldReq[k]||"") !== String(newReq[k]||""))
+                                    changes.push(`<b>${fields[k]}:</b> ${oldReq[k]||"—"} → ${newReq[k]}`);
                             }
-
-                            existingCard.outerHTML = renderQuoteCard(q);
-                            document.getElementById(`card-${q.session_id}`).dataset.hash = requestHash;
-                            notifyAgent(name, dest + " (actualizado)", changes);
+                            existing.outerHTML = renderQuoteCard(q);
+                            document.getElementById(`card-${q.session_id}`).dataset.hash = hash;
+                            notifyAgent(name, dest, changes);
                         }
                     });
                 } else {

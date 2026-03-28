@@ -3,126 +3,179 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Viajes Bumeran Polaris - Chat</title>
+    <title>Viajes Bumeran Polaris</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --primary: #0f4c3a;
+            --primary-light: #1a6b52;
+            --accent: #c8a962;
+            --bg: #f0ede8;
+            --surface: #ffffff;
+            --bubble-bot: #ffffff;
+            --bubble-user: #0f4c3a;
+            --text: #1a1a1a;
+            --text-muted: #8a8a8a;
+            --border: #e2e0dc;
+        }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: #e5ddd5;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg);
             height: 100vh;
             display: flex;
             flex-direction: column;
         }
         .header {
-            background: #075e54;
-            color: white;
-            padding: 15px 20px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            padding: 14px 20px;
             display: flex;
             align-items: center;
-            gap: 12px;
+            gap: 14px;
         }
-        .header .avatar {
-            width: 40px;
-            height: 40px;
-            background: #25d366;
-            border-radius: 50%;
+        .header-icon {
+            width: 38px;
+            height: 38px;
+            background: var(--primary);
+            border-radius: 10px;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 20px;
         }
-        .header .info h2 { font-size: 16px; font-weight: 500; }
-        .header .info p { font-size: 12px; opacity: 0.8; }
+        .header-icon svg { width: 20px; height: 20px; color: #fff; }
+        .header-text h2 {
+            font-size: 15px;
+            font-weight: 600;
+            color: var(--text);
+            letter-spacing: -0.2px;
+        }
+        .header-text p {
+            font-size: 12px;
+            color: var(--primary-light);
+            font-weight: 500;
+        }
+
         .chat-container {
             flex: 1;
             overflow-y: auto;
-            padding: 20px;
+            padding: 24px 20px;
             display: flex;
             flex-direction: column;
-            gap: 8px;
+            gap: 6px;
         }
         .message {
-            max-width: 75%;
-            padding: 8px 12px;
-            border-radius: 8px;
+            max-width: 72%;
+            padding: 10px 14px;
+            border-radius: 14px;
             font-size: 14px;
-            line-height: 1.4;
+            line-height: 1.5;
             word-wrap: break-word;
             white-space: pre-wrap;
         }
         .message.bot {
-            background: white;
+            background: var(--bubble-bot);
             align-self: flex-start;
-            border-top-left-radius: 0;
+            border-bottom-left-radius: 4px;
+            color: var(--text);
+            box-shadow: 0 1px 2px rgba(0,0,0,0.04);
         }
         .message.user {
-            background: #dcf8c6;
+            background: var(--bubble-user);
             align-self: flex-end;
-            border-top-right-radius: 0;
+            border-bottom-right-radius: 4px;
+            color: #fff;
         }
         .message.system {
-            background: #fff3cd;
             align-self: center;
             font-size: 12px;
+            color: var(--text-muted);
             padding: 6px 16px;
+            background: rgba(0,0,0,0.04);
             border-radius: 20px;
         }
         .quotation {
-            background: #f0f9ff;
-            border: 1px solid #0ea5e9;
-            padding: 12px;
-            border-radius: 8px;
-            font-family: monospace;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            padding: 16px;
+            border-radius: 12px;
+            font-family: 'Inter', monospace;
             font-size: 13px;
             white-space: pre-wrap;
             align-self: flex-start;
             max-width: 85%;
+            line-height: 1.6;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.04);
         }
+
         .input-area {
-            background: #f0f0f0;
-            padding: 10px 15px;
+            background: var(--surface);
+            border-top: 1px solid var(--border);
+            padding: 12px 16px;
             display: flex;
             gap: 10px;
             align-items: center;
         }
         .input-area input {
             flex: 1;
-            padding: 10px 15px;
-            border: none;
-            border-radius: 25px;
+            padding: 10px 16px;
+            border: 1px solid var(--border);
+            border-radius: 24px;
             font-size: 14px;
+            font-family: inherit;
             outline: none;
+            background: var(--bg);
+            transition: border-color 0.15s;
         }
+        .input-area input:focus { border-color: var(--primary); background: #fff; }
         .input-area button {
-            width: 45px;
-            height: 45px;
+            width: 40px;
+            height: 40px;
             border: none;
-            background: #075e54;
+            background: var(--primary);
             color: white;
             border-radius: 50%;
-            font-size: 18px;
             cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.15s;
+            flex-shrink: 0;
         }
-        .input-area button:hover { background: #064e46; }
-        .input-area button:disabled { background: #999; cursor: not-allowed; }
-        .typing { font-style: italic; color: #999; font-size: 12px; padding: 4px 12px; }
+        .input-area button:hover { background: var(--primary-light); }
+        .input-area button:disabled { opacity: 0.4; cursor: not-allowed; }
+        .input-area button svg { width: 18px; height: 18px; }
+        .typing {
+            font-size: 13px;
+            color: var(--text-muted);
+            padding: 4px 14px;
+            font-weight: 400;
+        }
     </style>
 </head>
 <body>
     <div class="header">
-        <div class="avatar">✈️</div>
-        <div class="info">
+        <div class="header-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
+            </svg>
+        </div>
+        <div class="header-text">
             <h2>Viajes Bumeran Polaris</h2>
-            <p>En línea</p>
+            <p>En linea</p>
         </div>
     </div>
 
-    <div class="chat-container" id="chat">
-    </div>
+    <div class="chat-container" id="chat"></div>
 
     <div class="input-area">
         <input type="text" id="messageInput" placeholder="Escribe un mensaje..." autocomplete="off">
-        <button id="sendBtn" onclick="sendMessage()">➤</button>
+        <button id="sendBtn" onclick="sendMessage()">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
+            </svg>
+        </button>
     </div>
 
     <script>
@@ -130,7 +183,6 @@
         let waitingForQuote = false;
         let quotationDelivered = false;
 
-        // Send initial greeting so the AI starts the conversation
         async function initChat() {
             try {
                 const res = await fetch("/api/chat", {
@@ -141,7 +193,7 @@
                 const data = await res.json();
                 addMessage(data.response, "bot");
             } catch (err) {
-                addMessage("¡Hola! Bienvenido a Viajes Bumeran Polaris. ¿En qué te puedo ayudar?", "bot");
+                addMessage("Bienvenido a Viajes Bumeran Polaris. ¿En que te puedo ayudar?", "bot");
             }
         }
         initChat();
@@ -173,18 +225,17 @@
                     body: JSON.stringify({ session_id: sessionId, message }),
                 });
                 const data = await res.json();
-
                 document.getElementById("typing")?.remove();
                 addMessage(data.response, "bot");
 
                 if (data.quote_ready && !waitingForQuote && !quotationDelivered) {
                     waitingForQuote = true;
-                    addMessage("Tu solicitud fue enviada a nuestro equipo. Te notificaremos cuando tu cotización esté lista.", "system");
+                    addMessage("Tu solicitud fue enviada a nuestro equipo. Te notificaremos cuando tu cotizacion este lista.", "system");
                     pollForQuotation();
                 }
             } catch (err) {
                 document.getElementById("typing")?.remove();
-                addMessage("Error de conexión. Intenta de nuevo.", "system");
+                addMessage("Error de conexion. Intenta de nuevo.", "system");
             }
 
             document.getElementById("sendBtn").disabled = false;
@@ -212,28 +263,26 @@
                 try {
                     const res = await fetch(`/api/get-quotation/${sessionId}`);
                     const data = await res.json();
-                    // Show any follow-up messages
                     if (data.followup_messages) {
                         data.followup_messages.forEach(msg => addMessage(msg, "bot"));
                     }
-
                     if (data.ready) {
                         clearInterval(interval);
                         addMessage(data.quotation, "quotation");
-
                         const chat = document.getElementById("chat");
-
-                        // Show attachments if any
                         if (data.attachments && data.attachments.length > 0) {
                             data.attachments.forEach(att => {
-                                const attDiv = document.createElement("div");
-                                attDiv.style.cssText = "align-self: flex-start; margin: 3px 0;";
-                                attDiv.innerHTML = `<a href="${att.url}" target="_blank" style="display:inline-block;background:#0ea5e9;color:white;padding:8px 16px;border-radius:20px;text-decoration:none;font-size:13px;">📎 ${att.name}</a>`;
-                                chat.appendChild(attDiv);
+                                const el = document.createElement("div");
+                                el.style.cssText = "align-self:flex-start;margin:4px 0;";
+                                el.innerHTML = `<a href="${att.url}" target="_blank" style="display:inline-flex;align-items:center;gap:6px;background:#f5f5f3;border:1px solid #e2e0dc;padding:8px 14px;border-radius:8px;text-decoration:none;color:#1a1a1a;font-size:13px;font-family:Inter,sans-serif;">
+                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width:16px;height:16px;color:#8a8a8a;">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3 3 0 1119.5 7.372L8.552 18.32m.009-.01l-.01.01m5.699-9.941l-7.81 7.81a1.5 1.5 0 002.112 2.13" />
+                                    </svg>
+                                    ${att.name}</a>`;
+                                chat.appendChild(el);
                             });
                         }
-
-                        addMessage("¡Tu cotización está lista!", "system");
+                        addMessage("Tu cotizacion esta lista.", "system");
                         scrollToBottom();
                         waitingForQuote = false;
                         quotationDelivered = true;
