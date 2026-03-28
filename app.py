@@ -193,9 +193,6 @@ def submit_prices():
         for att in convo.get("attachments", []):
             att_url = f"{base_url}/api/download/{att['saved_name']}"
             send_whatsapp_message(wa_number, f"📎 {att['original_name']}:\n{att_url}")
-        # Send auto-generated PDF quotation
-        pdf_url = f"{base_url}/api/quotation-pdf/{session_id}"
-        send_whatsapp_message(wa_number, f"📄 Descarga tu cotización en PDF aquí:\n{pdf_url}")
         convo["wa_quotation_sent"] = True
 
     save_conversation(session_id, convo)
