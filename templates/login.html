@@ -5,196 +5,194 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Acceso - Viajes Bumeran Polaris</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=Playfair+Display:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
     <style>
         *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
         :root {
-            --navy: #0f1628;
-            --navy-light: #1a2240;
-            --navy-mid: #232d4a;
-            --gold: #c9a55a;
-            --gold-light: #e0c882;
-            --gold-subtle: rgba(201,165,90,0.08);
-            --surface: #ffffff;
-            --bg: #f7f6f3;
-            --text: #0f1628;
-            --text-muted: #7c7e85;
-            --border: #e4e2de;
-            --error: #c44040;
+            --black: #111111;
+            --charcoal: #2a2a2a;
+            --ivory: #f8f6f1;
+            --ivory-dark: #efece5;
+            --white: #ffffff;
+            --stone: #c4bfb4;
+            --stone-dark: #9a958a;
+            --emerald: #2d6b5a;
+            --emerald-light: #3a8a72;
+            --text: #111111;
+            --text-muted: #8a8580;
+            --border: #ddd9d0;
+            --error: #9b3030;
         }
         body {
-            font-family: 'DM Sans', -apple-system, sans-serif;
-            background: var(--navy);
+            font-family: 'DM Sans', sans-serif;
+            background: var(--black);
             min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
         }
-        .login-wrapper {
+        .wrapper {
             display: flex;
             width: 100%;
-            max-width: 1000px;
-            min-height: 580px;
-            border-radius: 20px;
+            max-width: 1020px;
+            min-height: 600px;
             overflow: hidden;
-            box-shadow: 0 32px 64px rgba(0,0,0,0.4);
             margin: 24px;
         }
-        .brand-side {
-            flex: 1.1;
-            background: linear-gradient(170deg, #0f1628 0%, #1a2240 50%, #0d1220 100%);
-            padding: 56px 48px;
+        .brand {
+            flex: 1.15;
+            background: var(--black);
+            padding: 64px 56px;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
             position: relative;
-            overflow: hidden;
         }
-        .brand-side::before {
+        .brand::after {
             content: '';
             position: absolute;
-            top: -60%;
-            right: -40%;
-            width: 500px;
-            height: 500px;
-            background: radial-gradient(circle, rgba(201,165,90,0.06) 0%, transparent 70%);
-            pointer-events: none;
+            right: 0;
+            top: 10%;
+            bottom: 10%;
+            width: 1px;
+            background: linear-gradient(to bottom, transparent, rgba(196,191,180,0.15), transparent);
         }
-        .brand-top {}
-        .brand-label {
-            font-size: 11px;
-            font-weight: 600;
-            letter-spacing: 3px;
+        .brand-overline {
+            font-family: 'DM Sans', sans-serif;
+            font-size: 10px;
+            font-weight: 500;
+            letter-spacing: 4px;
             text-transform: uppercase;
-            color: var(--gold);
-            margin-bottom: 24px;
+            color: var(--stone-dark);
+            margin-bottom: 40px;
         }
         .brand-title {
-            font-family: 'Playfair Display', Georgia, serif;
-            font-size: 36px;
-            font-weight: 600;
-            color: #fff;
-            line-height: 1.15;
+            font-family: 'Cormorant Garamond', Georgia, serif;
+            font-size: 44px;
+            font-weight: 300;
+            color: var(--ivory);
+            line-height: 1.1;
             letter-spacing: -0.5px;
         }
-        .brand-accent {
-            width: 40px;
-            height: 2px;
-            background: var(--gold);
-            margin-top: 28px;
+        .brand-title em {
+            font-style: italic;
+            color: var(--stone);
         }
-        .brand-tagline {
-            font-size: 15px;
-            color: rgba(255,255,255,0.4);
+        .brand-line {
+            width: 32px;
+            height: 1px;
+            background: var(--stone-dark);
+            margin-top: 32px;
+        }
+        .brand-desc {
+            font-family: 'DM Sans', sans-serif;
+            font-size: 13px;
+            color: var(--stone-dark);
             margin-top: 20px;
-            line-height: 1.6;
-            font-weight: 300;
+            line-height: 1.7;
+            letter-spacing: 0.2px;
         }
         .brand-bottom {
-            font-size: 11px;
-            color: rgba(255,255,255,0.2);
-            letter-spacing: 2px;
+            font-size: 10px;
+            color: rgba(196,191,180,0.25);
+            letter-spacing: 3px;
             text-transform: uppercase;
         }
 
         .form-side {
-            flex: 0.9;
-            background: var(--surface);
-            padding: 56px 48px;
+            flex: 0.85;
+            background: var(--ivory);
+            padding: 64px 52px;
             display: flex;
             flex-direction: column;
             justify-content: center;
+            border-radius: 0 20px 20px 0;
         }
         .form-side h1 {
-            font-family: 'Playfair Display', Georgia, serif;
-            font-size: 26px;
-            font-weight: 600;
+            font-family: 'Cormorant Garamond', Georgia, serif;
+            font-size: 30px;
+            font-weight: 400;
             color: var(--text);
-            margin-bottom: 8px;
+            margin-bottom: 6px;
             letter-spacing: -0.3px;
         }
-        .form-subtitle {
-            font-size: 14px;
+        .form-sub {
+            font-size: 13px;
             color: var(--text-muted);
-            margin-bottom: 40px;
+            margin-bottom: 44px;
+            letter-spacing: 0.2px;
         }
-        .form-group { margin-bottom: 24px; }
+        .form-group { margin-bottom: 28px; }
         .form-group label {
             display: block;
-            font-size: 12px;
-            font-weight: 600;
+            font-size: 11px;
+            font-weight: 500;
             color: var(--text-muted);
             margin-bottom: 8px;
-            letter-spacing: 0.5px;
+            letter-spacing: 1.5px;
             text-transform: uppercase;
         }
         .form-group input {
             width: 100%;
-            padding: 14px 16px;
-            border: 1px solid var(--border);
-            border-radius: 10px;
-            font-size: 15px;
-            font-family: inherit;
+            padding: 14px 0;
+            border: none;
+            border-bottom: 1px solid var(--border);
+            font-size: 16px;
+            font-family: 'DM Sans', sans-serif;
             outline: none;
-            background: var(--bg);
-            transition: all 0.25s ease;
+            background: transparent;
+            color: var(--text);
+            transition: border-color 0.3s;
         }
-        .form-group input:focus {
-            border-color: var(--gold);
-            background: #fff;
-            box-shadow: 0 0 0 4px var(--gold-subtle);
-        }
+        .form-group input::placeholder { color: var(--stone); }
+        .form-group input:focus { border-color: var(--black); }
         .error-msg {
             font-size: 13px;
             color: var(--error);
             margin-bottom: 20px;
-            padding: 12px 16px;
-            background: #fdf2f2;
-            border: 1px solid #f5d5d5;
-            border-radius: 10px;
         }
         .submit-btn {
             width: 100%;
-            padding: 14px;
-            background: var(--navy);
-            color: #fff;
+            padding: 16px;
+            background: var(--black);
+            color: var(--ivory);
             border: none;
-            border-radius: 10px;
-            font-size: 15px;
-            font-weight: 600;
-            font-family: inherit;
+            font-size: 13px;
+            font-weight: 500;
+            font-family: 'DM Sans', sans-serif;
             cursor: pointer;
-            letter-spacing: 0.3px;
-            transition: all 0.25s ease;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            transition: all 0.3s;
         }
-        .submit-btn:hover { background: var(--navy-light); transform: translateY(-1px); box-shadow: 0 4px 12px rgba(15,22,40,0.3); }
-        .submit-btn:active { transform: translateY(0); }
+        .submit-btn:hover { background: var(--charcoal); }
 
         @media (max-width: 720px) {
-            .login-wrapper { flex-direction: column; max-width: 440px; min-height: auto; }
-            .brand-side { padding: 40px 32px; }
-            .brand-title { font-size: 28px; }
-            .form-side { padding: 40px 32px; }
+            .wrapper { flex-direction: column; max-width: 440px; }
+            .brand { padding: 40px 36px; }
+            .brand::after { display: none; }
+            .brand-title { font-size: 32px; }
+            .form-side { padding: 40px 36px; border-radius: 0 0 20px 20px; }
             .brand-bottom { display: none; }
         }
     </style>
 </head>
 <body>
-    <div class="login-wrapper">
-        <div class="brand-side">
-            <div class="brand-top">
-                <div class="brand-label">Panel de agente</div>
-                <h2 class="brand-title">Viajes Bumeran<br>Polaris</h2>
-                <div class="brand-accent"></div>
-                <p class="brand-tagline">Sistema de gestion<br>de cotizaciones</p>
+    <div class="wrapper">
+        <div class="brand">
+            <div>
+                <div class="brand-overline">Panel de agente</div>
+                <h2 class="brand-title">Viajes<br>Bumeran<br><em>Polaris</em></h2>
+                <div class="brand-line"></div>
+                <p class="brand-desc">Sistema de gestion<br>de cotizaciones</p>
             </div>
             <p class="brand-bottom">Tu aventura comienza aqui</p>
         </div>
         <div class="form-side">
             <h1>Bienvenido</h1>
-            <p class="form-subtitle">Ingresa tu contrasena para continuar</p>
+            <p class="form-sub">Ingresa tu contrasena para continuar</p>
             {% if error %}
-            <div class="error-msg">Contrasena incorrecta. Intenta de nuevo.</div>
+            <div class="error-msg">Contrasena incorrecta</div>
             {% endif %}
             <form method="POST">
                 <div class="form-group">

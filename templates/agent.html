@@ -3,45 +3,39 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Panel de Agente - Viajes Bumeran Polaris</title>
+    <title>Cotizaciones - Viajes Bumeran Polaris</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=Playfair+Display:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
     <style>
         *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
         :root {
-            --navy: #0f1628;
-            --navy-light: #1a2240;
-            --navy-mid: #232d4a;
-            --gold: #c9a55a;
-            --gold-light: #e0c882;
-            --gold-subtle: rgba(201,165,90,0.06);
-            --gold-border: rgba(201,165,90,0.2);
-            --bg: #f7f6f3;
-            --surface: #ffffff;
-            --surface-alt: #faf9f7;
-            --text: #0f1628;
-            --text-secondary: #3d3f47;
-            --text-muted: #8b8d95;
-            --border: #e4e2de;
-            --border-light: #eeecea;
-            --success: #2d7d5f;
-            --success-bg: #f0f8f4;
-            --warning-bg: #fdf8ef;
-            --warning-border: #e8d5a8;
-            --warning-text: #7a6530;
+            --black: #111111;
+            --charcoal: #2a2a2a;
+            --ivory: #f8f6f1;
+            --ivory-dark: #efece5;
+            --white: #ffffff;
+            --stone: #c4bfb4;
+            --stone-dark: #9a958a;
+            --emerald: #2d6b5a;
+            --emerald-light: #3a8a72;
+            --emerald-subtle: rgba(45,107,90,0.06);
+            --text: #111111;
+            --text-secondary: #3d3b38;
+            --text-muted: #8a8580;
+            --border: #ddd9d0;
+            --border-light: #ebe8e1;
         }
         body {
-            font-family: 'DM Sans', -apple-system, sans-serif;
-            background: var(--bg);
+            font-family: 'DM Sans', sans-serif;
+            background: var(--ivory);
             color: var(--text);
             min-height: 100vh;
         }
 
-        /* Navbar */
         .navbar {
-            background: var(--navy);
-            padding: 0 32px;
-            height: 56px;
+            background: var(--black);
+            padding: 0 36px;
+            height: 54px;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -51,332 +45,206 @@
         }
         .nav-left { display: flex; align-items: center; gap: 16px; }
         .nav-logo {
-            font-size: 14px;
-            font-weight: 600;
-            color: #fff;
-            letter-spacing: -0.2px;
+            font-family: 'Cormorant Garamond', Georgia, serif;
+            font-size: 16px;
+            font-weight: 400;
+            color: var(--ivory);
+            letter-spacing: 0.5px;
         }
-        .nav-divider { width: 1px; height: 18px; background: rgba(255,255,255,0.15); }
-        .nav-title { font-size: 13px; font-weight: 400; color: rgba(255,255,255,0.5); }
+        .nav-sep { width: 1px; height: 16px; background: rgba(255,255,255,0.1); }
+        .nav-title { font-size: 12px; font-weight: 400; color: var(--stone-dark); letter-spacing: 1px; text-transform: uppercase; }
         .nav-right { display: flex; align-items: center; gap: 20px; }
         .badge {
-            font-size: 12px;
-            font-weight: 600;
-            padding: 4px 12px;
-            border-radius: 20px;
-            letter-spacing: 0.2px;
+            font-size: 11px; font-weight: 600; padding: 4px 14px;
+            border-radius: 20px; letter-spacing: 0.5px;
         }
-        .badge.active { background: var(--gold); color: var(--navy); }
-        .badge.empty { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.4); }
-        .nav-link {
-            font-size: 13px;
-            color: rgba(255,255,255,0.4);
-            text-decoration: none;
-            font-weight: 500;
-            transition: color 0.2s;
-        }
-        .nav-link:hover { color: rgba(255,255,255,0.8); }
+        .badge.active { background: var(--emerald); color: #fff; }
+        .badge.empty { background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.3); }
+        .nav-link { font-size: 12px; color: var(--stone-dark); text-decoration: none; letter-spacing: 1px; text-transform: uppercase; transition: color 0.2s; }
+        .nav-link:hover { color: var(--ivory); }
 
-        .container { max-width: 860px; margin: 0 auto; padding: 32px 20px; }
+        .container { max-width: 840px; margin: 0 auto; padding: 40px 20px; }
 
-        /* Empty state */
-        .empty-state { text-align: center; padding: 100px 24px; }
-        .empty-icon {
-            width: 56px; height: 56px;
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 14px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            margin-bottom: 20px;
+        .empty-state { text-align: center; padding: 120px 24px; }
+        .empty-state h3 {
+            font-family: 'Cormorant Garamond', Georgia, serif;
+            font-size: 22px; font-weight: 400; margin-bottom: 8px; color: var(--text);
         }
-        .empty-icon svg { width: 24px; height: 24px; color: var(--text-muted); }
-        .empty-state h3 { font-size: 16px; font-weight: 600; margin-bottom: 6px; color: var(--text); }
-        .empty-state p { font-size: 14px; color: var(--text-muted); }
+        .empty-state p { font-size: 13px; color: var(--stone-dark); letter-spacing: 0.3px; }
         .live-dot {
-            display: inline-block; width: 6px; height: 6px;
-            background: var(--gold); border-radius: 50%;
+            display: inline-block; width: 5px; height: 5px;
+            background: var(--emerald); border-radius: 50%;
             margin-left: 6px; animation: blink 2.5s infinite;
         }
-        @keyframes blink { 0%,100% { opacity:1; } 50% { opacity:0.2; } }
+        @keyframes blink { 0%,100% { opacity:1; } 50% { opacity:0.15; } }
 
-        /* Card */
         .card {
-            background: var(--surface);
+            background: var(--white);
             border: 1px solid var(--border);
-            border-radius: 14px;
-            margin-bottom: 24px;
-            overflow: hidden;
-            transition: box-shadow 0.25s ease;
+            border-radius: 2px;
+            margin-bottom: 28px;
+            transition: box-shadow 0.3s;
         }
-        .card:hover { box-shadow: 0 8px 24px rgba(0,0,0,0.06); }
+        .card:hover { box-shadow: 0 12px 32px rgba(0,0,0,0.05); }
 
         .card-top {
-            padding: 24px 28px 20px;
+            padding: 28px 32px 24px;
             border-bottom: 1px solid var(--border-light);
             display: flex;
             justify-content: space-between;
             align-items: flex-start;
         }
         .card-top h3 {
-            font-family: 'Playfair Display', Georgia, serif;
-            font-size: 20px;
-            font-weight: 600;
-            letter-spacing: -0.3px;
-            color: var(--text);
+            font-family: 'Cormorant Garamond', Georgia, serif;
+            font-size: 24px; font-weight: 400; letter-spacing: -0.3px;
         }
-        .card-top .meta {
-            font-size: 13px;
-            color: var(--text-muted);
-            margin-top: 3px;
-        }
+        .card-top .meta { font-size: 13px; color: var(--text-muted); margin-top: 4px; letter-spacing: 0.2px; }
         .channel-tag {
-            font-size: 11px;
-            font-weight: 600;
-            padding: 4px 12px;
-            border-radius: 6px;
-            letter-spacing: 0.5px;
-            text-transform: uppercase;
-            white-space: nowrap;
+            font-size: 10px; font-weight: 600; padding: 4px 12px;
+            letter-spacing: 1.5px; text-transform: uppercase;
         }
-        .channel-tag.wa { background: #e8f5e9; color: #2e7d32; }
-        .channel-tag.web { background: var(--gold-subtle); color: var(--gold); border: 1px solid var(--gold-border); }
+        .channel-tag.wa { background: var(--emerald-subtle); color: var(--emerald); border: 1px solid rgba(45,107,90,0.15); }
+        .channel-tag.web { background: var(--ivory); color: var(--text-muted); border: 1px solid var(--border); }
 
-        .card-body { padding: 24px 28px; }
+        .card-body { padding: 28px 32px; }
 
-        /* Info grid */
-        .info-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 20px;
-            margin-bottom: 24px;
-        }
+        .info-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-bottom: 28px; }
         .info-label {
-            font-size: 10px;
-            font-weight: 600;
-            color: var(--text-muted);
-            text-transform: uppercase;
-            letter-spacing: 1px;
-            margin-bottom: 4px;
+            font-size: 10px; font-weight: 500; color: var(--stone-dark);
+            text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 5px;
         }
-        .info-value { font-size: 14px; color: var(--text-secondary); }
+        .info-value { font-size: 14px; color: var(--text-secondary); line-height: 1.5; }
 
-        /* Provider suggestions */
         .suggest-bar {
-            background: var(--warning-bg);
-            border: 1px solid var(--warning-border);
-            border-radius: 10px;
-            padding: 12px 16px;
-            margin-bottom: 24px;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            flex-wrap: wrap;
-        }
-        .suggest-label { font-size: 12px; font-weight: 600; color: var(--warning-text); white-space: nowrap; }
-        .suggest-tag {
-            font-size: 12px;
-            background: var(--surface);
-            border: 1px solid var(--border);
-            padding: 4px 10px;
-            border-radius: 6px;
-            color: var(--text-secondary);
-            font-weight: 500;
-        }
-
-        .section-divider { border: none; border-top: 1px solid var(--border-light); margin: 24px 0; }
-        .section-title {
-            font-size: 13px;
-            font-weight: 600;
-            color: var(--text-muted);
-            text-transform: uppercase;
-            letter-spacing: 1px;
-            margin-bottom: 16px;
-        }
-
-        /* Price block */
-        .price-block {
-            background: var(--surface-alt);
+            background: var(--ivory);
             border: 1px solid var(--border-light);
-            border-radius: 10px;
-            padding: 20px;
-            margin-bottom: 12px;
+            padding: 14px 18px;
+            margin-bottom: 28px;
+            display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+        }
+        .suggest-label { font-size: 10px; font-weight: 600; color: var(--stone-dark); letter-spacing: 1.5px; text-transform: uppercase; white-space: nowrap; }
+        .suggest-tag {
+            font-size: 12px; background: var(--white); border: 1px solid var(--border);
+            padding: 4px 12px; color: var(--text-secondary); font-weight: 500;
+        }
+
+        .section-line { border: none; border-top: 1px solid var(--border-light); margin: 28px 0; }
+        .section-label {
+            font-size: 10px; font-weight: 500; color: var(--stone-dark);
+            text-transform: uppercase; letter-spacing: 2px; margin-bottom: 18px;
+        }
+
+        .price-block {
+            background: var(--ivory);
+            border: 1px solid var(--border-light);
+            padding: 22px;
+            margin-bottom: 14px;
         }
         .price-block-header {
-            font-size: 11px;
-            font-weight: 600;
-            color: var(--gold);
-            text-transform: uppercase;
-            letter-spacing: 1.5px;
-            margin-bottom: 16px;
-            padding-bottom: 10px;
+            font-family: 'Cormorant Garamond', Georgia, serif;
+            font-size: 15px; font-weight: 500; color: var(--text);
+            margin-bottom: 18px; padding-bottom: 12px;
             border-bottom: 1px solid var(--border-light);
-        }
-        .price-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr 1fr;
-            gap: 14px;
-        }
-        .field label {
-            display: block;
-            font-size: 11px;
-            font-weight: 600;
-            color: var(--text-muted);
-            margin-bottom: 5px;
-            letter-spacing: 0.3px;
-            text-transform: uppercase;
-        }
-        .field input, .field select {
-            width: 100%;
-            padding: 10px 12px;
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            font-size: 14px;
-            font-family: inherit;
-            outline: none;
-            background: var(--surface);
-            transition: all 0.2s;
-        }
-        .field input:focus, .field select:focus {
-            border-color: var(--gold);
-            box-shadow: 0 0 0 3px var(--gold-subtle);
-        }
-        .field input::placeholder { color: #c0bfbc; }
-
-        .add-btn {
-            background: none;
-            border: 1.5px dashed var(--border);
-            color: var(--text-muted);
-            padding: 12px;
-            border-radius: 10px;
-            width: 100%;
-            cursor: pointer;
-            font-size: 13px;
-            font-family: inherit;
-            font-weight: 500;
-            margin-bottom: 24px;
-            transition: all 0.2s;
-        }
-        .add-btn:hover { border-color: var(--gold); color: var(--gold); }
-
-        .file-section {
-            background: var(--surface-alt);
-            border: 1px solid var(--border-light);
-            border-radius: 10px;
-            padding: 18px 20px;
-            margin-bottom: 24px;
-        }
-        .file-section label {
-            font-size: 11px;
-            font-weight: 600;
-            color: var(--text-muted);
-            display: block;
-            margin-bottom: 10px;
-            text-transform: uppercase;
             letter-spacing: 0.5px;
         }
-        .file-input { font-size: 13px; font-family: inherit; }
+        .price-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+        .field label {
+            display: block; font-size: 10px; font-weight: 500;
+            color: var(--stone-dark); margin-bottom: 6px;
+            letter-spacing: 1px; text-transform: uppercase;
+        }
+        .field input, .field select {
+            width: 100%; padding: 11px 0; border: none;
+            border-bottom: 1px solid var(--border);
+            font-size: 14px; font-family: 'DM Sans', sans-serif;
+            outline: none; background: transparent; color: var(--text);
+            transition: border-color 0.25s;
+        }
+        .field input:focus, .field select:focus { border-color: var(--black); }
+        .field input::placeholder { color: var(--stone); }
+        .field select { cursor: pointer; }
+
+        .add-btn {
+            background: none; border: 1px dashed var(--border);
+            color: var(--stone-dark); padding: 14px;
+            width: 100%; cursor: pointer; font-size: 13px;
+            font-family: inherit; font-weight: 500; margin-bottom: 28px;
+            letter-spacing: 0.5px; transition: all 0.2s;
+        }
+        .add-btn:hover { border-color: var(--black); color: var(--text); }
+
+        .file-section {
+            background: var(--ivory); border: 1px solid var(--border-light);
+            padding: 20px 22px; margin-bottom: 28px;
+        }
+        .file-section label {
+            font-size: 10px; font-weight: 500; color: var(--stone-dark);
+            display: block; margin-bottom: 10px;
+            text-transform: uppercase; letter-spacing: 1.5px;
+        }
+        .file-input { font-size: 13px; font-family: inherit; color: var(--text-secondary); }
 
         .submit-btn {
-            width: 100%;
-            padding: 14px;
-            background: var(--navy);
-            color: #fff;
-            border: none;
-            border-radius: 10px;
-            font-size: 15px;
-            font-weight: 600;
-            font-family: inherit;
-            cursor: pointer;
-            letter-spacing: 0.2px;
-            transition: all 0.25s;
+            width: 100%; padding: 16px;
+            background: var(--black); color: var(--ivory);
+            border: none; font-size: 12px; font-weight: 500;
+            font-family: 'DM Sans', sans-serif; cursor: pointer;
+            letter-spacing: 2.5px; text-transform: uppercase;
+            transition: all 0.3s;
         }
-        .submit-btn:hover { background: var(--navy-light); transform: translateY(-1px); box-shadow: 0 4px 16px rgba(15,22,40,0.25); }
-        .submit-btn:active { transform: translateY(0); }
-        .submit-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
+        .submit-btn:hover { background: var(--charcoal); }
+        .submit-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 
-        /* Success */
-        .success-state { text-align: center; padding: 48px 24px; }
-        .success-state .check {
-            width: 52px; height: 52px;
-            background: var(--success-bg);
-            border-radius: 50%;
-            display: inline-flex; align-items: center; justify-content: center;
-            margin-bottom: 16px;
+        .success-state { text-align: center; padding: 56px 24px; }
+        .success-state h3 {
+            font-family: 'Cormorant Garamond', Georgia, serif;
+            font-size: 20px; font-weight: 400; color: var(--emerald); margin-bottom: 6px;
         }
-        .success-state .check svg { width: 24px; height: 24px; color: var(--success); }
-        .success-state h3 { font-size: 17px; font-weight: 600; color: var(--success); margin-bottom: 4px; }
-        .success-state p { font-size: 14px; color: var(--text-muted); }
+        .success-state p { font-size: 13px; color: var(--text-muted); }
+        .success-state .check-line { width: 32px; height: 1px; background: var(--emerald); margin: 0 auto 20px; }
 
-        /* Overlay */
         .notify-overlay {
             position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(15,22,40,0.6);
-            backdrop-filter: blur(6px);
-            z-index: 9999;
-            display: flex; align-items: center; justify-content: center;
-            animation: fadeIn 0.2s ease;
+            background: rgba(17,17,17,0.5); backdrop-filter: blur(8px);
+            z-index: 9999; display: flex; align-items: center; justify-content: center;
+            animation: fadeIn 0.25s ease;
         }
-        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
         .notify-card {
-            background: var(--surface);
-            border-radius: 16px;
-            padding: 44px 52px;
-            text-align: center;
-            max-width: 440px;
-            box-shadow: 0 32px 64px rgba(0,0,0,0.2);
-            animation: scaleIn 0.25s ease;
+            background: var(--white); padding: 52px 56px;
+            text-align: center; max-width: 420px;
+            box-shadow: 0 32px 64px rgba(0,0,0,0.15);
+            animation: rise 0.3s ease;
         }
-        @keyframes scaleIn { from { opacity:0; transform: scale(0.95); } to { opacity:1; transform: scale(1); } }
-        .notify-card .notify-label {
-            font-size: 10px;
-            font-weight: 600;
-            letter-spacing: 2px;
-            text-transform: uppercase;
-            color: var(--gold);
-            margin-bottom: 16px;
+        @keyframes rise { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
+        .notify-card .overline {
+            font-size: 10px; font-weight: 500; letter-spacing: 3px;
+            text-transform: uppercase; color: var(--emerald); margin-bottom: 20px;
         }
         .notify-card h2 {
-            font-family: 'Playfair Display', Georgia, serif;
-            font-size: 22px;
-            font-weight: 600;
-            margin-bottom: 4px;
-            color: var(--text);
+            font-family: 'Cormorant Garamond', Georgia, serif;
+            font-size: 26px; font-weight: 400; margin-bottom: 4px; color: var(--text);
         }
-        .notify-card p { font-size: 15px; color: var(--text-muted); margin-bottom: 4px; }
+        .notify-card p { font-size: 14px; color: var(--text-muted); }
         .notify-card .changes {
-            text-align: left;
-            background: var(--surface-alt);
-            border: 1px solid var(--border-light);
-            border-radius: 10px;
-            padding: 14px 18px;
-            margin: 20px 0;
-            font-size: 13px;
-            color: var(--text-secondary);
-            line-height: 1.7;
+            text-align: left; background: var(--ivory); padding: 16px 20px;
+            margin: 24px 0; font-size: 13px; color: var(--text-secondary); line-height: 1.8;
         }
         .notify-card button {
-            background: var(--navy);
-            color: #fff;
-            border: none;
-            padding: 12px 36px;
-            border-radius: 10px;
-            font-size: 14px;
-            font-weight: 600;
-            font-family: inherit;
-            cursor: pointer;
-            margin-top: 20px;
-            transition: all 0.2s;
+            background: var(--black); color: var(--ivory); border: none;
+            padding: 14px 40px; font-size: 11px; font-weight: 500;
+            font-family: 'DM Sans', sans-serif; cursor: pointer;
+            letter-spacing: 2px; text-transform: uppercase;
+            margin-top: 24px; transition: background 0.2s;
         }
-        .notify-card button:hover { background: var(--navy-light); }
+        .notify-card button:hover { background: var(--charcoal); }
 
         @media (max-width: 640px) {
             .navbar { padding: 0 16px; }
             .info-grid { grid-template-columns: 1fr 1fr; }
             .price-grid { grid-template-columns: 1fr; }
-            .container { padding: 20px 12px; }
-            .card-top, .card-body { padding: 18px 20px; }
+            .container { padding: 24px 12px; }
+            .card-top, .card-body { padding: 20px 22px; }
         }
     </style>
 </head>
@@ -384,7 +252,7 @@
     <nav class="navbar">
         <div class="nav-left">
             <span class="nav-logo">Viajes Bumeran Polaris</span>
-            <div class="nav-divider"></div>
+            <div class="nav-sep"></div>
             <span class="nav-title">Cotizaciones</span>
         </div>
         <div class="nav-right">
@@ -396,11 +264,6 @@
     <div class="container">
         <div id="quotes-container">
             <div class="empty-state" id="no-quotes">
-                <div class="empty-icon">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V19.5a2.25 2.25 0 002.25 2.25h.75" />
-                    </svg>
-                </div>
                 <h3>Sin cotizaciones pendientes</h3>
                 <p>Las nuevas solicitudes apareceran aqui<span class="live-dot"></span></p>
             </div>
@@ -408,224 +271,113 @@
     </div>
 
     <script>
-        const PROVIDERS = [
-            "Travel Inn", "Hotel DO", "Expedia TAAP", "Euromundo", "Europamundo",
-            "Magnicharters", "Ruta Maya", "RIU PRO", "AOL Xcaret", "Azabache",
-            "Imacop", "Sierra Madre", "Lomas Travel", "Xiinbal", "Barcelo Pro",
-            "Assist Card", "Compranet", "Cafe Mega Travel", "Nefertari", "Otro"
-        ];
+        const PROVIDERS = ["Travel Inn","Hotel DO","Expedia TAAP","Euromundo","Europamundo","Magnicharters","Ruta Maya","RIU PRO","AOL Xcaret","Azabache","Imacop","Sierra Madre","Lomas Travel","Xiinbal","Barcelo Pro","Assist Card","Compranet","Cafe Mega Travel","Nefertari","Otro"];
 
         function suggestPlatforms(destino, tipo) {
-            const dest = (destino || "").toLowerCase();
-            const tripType = (tipo || "").toLowerCase();
-            const suggestions = new Set();
-            const mexicoBeach = ["cancun","cancún","playa del carmen","los cabos","puerto vallarta","riviera maya","tulum","huatulco","ixtapa","acapulco","mazatlan","mazatlán","cozumel","cabo san lucas","riviera nayarit","manzanillo"];
-            const mexicoOther = ["ciudad de mexico","cdmx","oaxaca","san miguel","guanajuato","merida","mérida","guadalajara","monterrey","puebla","chiapas"];
-            const isMexicoBeach = mexicoBeach.some(d => dest.includes(d));
-            const isMexicoOther = mexicoOther.some(d => dest.includes(d));
-            const isEurope = ["europa","españa","francia","italia","londres","paris","roma","barcelona","amsterdam","alemania","grecia","portugal"].some(d => dest.includes(d));
-            const isCaribbean = ["cuba","republica dominicana","dominicana","punta cana","jamaica","aruba","bahamas","san andres"].some(d => dest.includes(d));
-
-            if (isMexicoBeach) {
-                ["Travel Inn","Hotel DO","Expedia TAAP"].forEach(p => suggestions.add(p));
-                if (tripType.includes("todo incluido")) { suggestions.add("RIU PRO"); suggestions.add("AOL Xcaret"); }
-                if (tripType.includes("vuelo")) { suggestions.add("Magnicharters"); }
-            } else if (isMexicoOther) {
-                ["Travel Inn","Hotel DO","Expedia TAAP"].forEach(p => suggestions.add(p));
-            } else if (isEurope) {
-                ["Euromundo","Europamundo","Expedia TAAP"].forEach(p => suggestions.add(p));
-            } else if (isCaribbean) {
-                ["Expedia TAAP","Hotel DO","RIU PRO","Barcelo Pro"].forEach(p => suggestions.add(p));
-            } else {
-                ["Expedia TAAP","Hotel DO","Travel Inn"].forEach(p => suggestions.add(p));
-            }
-            return Array.from(suggestions).slice(0, 5);
+            const dest = (destino||"").toLowerCase(), tripType = (tipo||"").toLowerCase();
+            const s = new Set();
+            const mb=["cancun","cancún","playa del carmen","los cabos","puerto vallarta","riviera maya","tulum","huatulco","ixtapa","acapulco","mazatlan","mazatlán","cozumel","cabo san lucas","riviera nayarit","manzanillo"];
+            const mo=["ciudad de mexico","cdmx","oaxaca","san miguel","guanajuato","merida","mérida","guadalajara","monterrey","puebla","chiapas"];
+            const eu=["europa","españa","francia","italia","londres","paris","roma","barcelona","amsterdam","alemania","grecia","portugal"];
+            const ca=["cuba","republica dominicana","dominicana","punta cana","jamaica","aruba","bahamas","san andres"];
+            if(mb.some(d=>dest.includes(d))){["Travel Inn","Hotel DO","Expedia TAAP"].forEach(p=>s.add(p));if(tripType.includes("todo incluido")){s.add("RIU PRO");s.add("AOL Xcaret");}if(tripType.includes("vuelo"))s.add("Magnicharters");}
+            else if(mo.some(d=>dest.includes(d)))["Travel Inn","Hotel DO","Expedia TAAP"].forEach(p=>s.add(p));
+            else if(eu.some(d=>dest.includes(d)))["Euromundo","Europamundo","Expedia TAAP"].forEach(p=>s.add(p));
+            else if(ca.some(d=>dest.includes(d)))["Expedia TAAP","Hotel DO","RIU PRO","Barcelo Pro"].forEach(p=>s.add(p));
+            else ["Expedia TAAP","Hotel DO","Travel Inn"].forEach(p=>s.add(p));
+            return Array.from(s).slice(0,5);
         }
 
-        function formatDate(dateStr) {
-            const meses = ["","ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
-            try { const [y,m,d] = dateStr.split("-").map(Number); return `${d} ${meses[m]} ${y}`; }
-            catch { return dateStr; }
-        }
+        function formatDate(d){const m=["","ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];try{const[y,mo,da]=d.split("-").map(Number);return`${da} ${m[mo]} ${y}`;}catch{return d;}}
 
-        function renderQuoteCard(quote) {
-            const q = quote.quote_request;
-            const platforms = suggestPlatforms(q.destino, q.tipo);
-            const isWhatsApp = quote.session_id.startsWith("wa_");
-            const tagClass = isWhatsApp ? "channel-tag wa" : "channel-tag web";
-
-            return `
-                <div class="card" id="card-${quote.session_id}">
-                    <div class="card-top">
-                        <div>
-                            <h3>${q.nombre_cliente || "Cliente"}</h3>
-                            <div class="meta">${q.destino} &middot; ${formatDate(q.fecha_ida)} - ${formatDate(q.fecha_vuelta)}</div>
-                        </div>
-                        <span class="${tagClass}">${isWhatsApp ? "WhatsApp" : "Web"}</span>
+        function renderQuoteCard(q) {
+            const r=q.quote_request, p=suggestPlatforms(r.destino,r.tipo), wa=q.session_id.startsWith("wa_");
+            return `<div class="card" id="card-${q.session_id}">
+                <div class="card-top">
+                    <div><h3>${r.nombre_cliente||"Cliente"}</h3><div class="meta">${r.destino} &middot; ${formatDate(r.fecha_ida)} &ndash; ${formatDate(r.fecha_vuelta)}</div></div>
+                    <span class="channel-tag ${wa?"wa":"web"}">${wa?"WhatsApp":"Web"}</span>
+                </div>
+                <div class="card-body">
+                    <div class="info-grid">
+                        <div><div class="info-label">Viajeros</div><div class="info-value">${r.adultos} adultos${r.ninos?", "+r.ninos+" ninos":""}</div></div>
+                        <div><div class="info-label">Categoria</div><div class="info-value">${r.categoria_hotel||"No especificada"}</div></div>
+                        <div><div class="info-label">Tipo</div><div class="info-value">${r.tipo}</div></div>
+                        ${r.preferencias&&r.preferencias.toLowerCase()!=="ninguna"?`<div style="grid-column:1/-1"><div class="info-label">Preferencias</div><div class="info-value">${r.preferencias}</div></div>`:""}
                     </div>
-                    <div class="card-body">
-                        <div class="info-grid">
-                            <div><div class="info-label">Viajeros</div><div class="info-value">${q.adultos} adultos${q.ninos ? ', ' + q.ninos + ' ninos' : ''}</div></div>
-                            <div><div class="info-label">Categoria</div><div class="info-value">${q.categoria_hotel || 'No especificada'}</div></div>
-                            <div><div class="info-label">Tipo</div><div class="info-value">${q.tipo}</div></div>
-                            ${q.preferencias && q.preferencias.toLowerCase() !== 'ninguna' ? `<div style="grid-column:1/-1"><div class="info-label">Preferencias</div><div class="info-value">${q.preferencias}</div></div>` : ''}
-                        </div>
-                        <div class="suggest-bar">
-                            <span class="suggest-label">Consultar:</span>
-                            ${platforms.map(p => `<span class="suggest-tag">${p}</span>`).join("")}
-                        </div>
-                        <hr class="section-divider">
-                        <div class="section-title">Opciones de precio</div>
-                        <div id="options-${quote.session_id}">${renderPriceOption(quote.session_id, 1)}</div>
-                        <button class="add-btn" onclick="addOption('${quote.session_id}')">+ Agregar opcion</button>
-                        <div class="file-section">
-                            <label>Archivos adjuntos</label>
-                            <input type="file" id="files-${quote.session_id}" class="file-input" multiple accept=".pdf,.png,.jpg,.jpeg,.webp">
-                        </div>
-                        <button class="submit-btn" onclick="submitPrices('${quote.session_id}')">Enviar cotizacion</button>
-                    </div>
-                </div>`;
+                    <div class="suggest-bar"><span class="suggest-label">Consultar</span>${p.map(x=>`<span class="suggest-tag">${x}</span>`).join("")}</div>
+                    <hr class="section-line"><div class="section-label">Opciones de precio</div>
+                    <div id="options-${q.session_id}">${renderPriceOption(q.session_id,1)}</div>
+                    <button class="add-btn" onclick="addOption('${q.session_id}')">+ Agregar opcion</button>
+                    <div class="file-section"><label>Archivos adjuntos</label><input type="file" id="files-${q.session_id}" class="file-input" multiple accept=".pdf,.png,.jpg,.jpeg,.webp"></div>
+                    <button class="submit-btn" onclick="submitPrices('${q.session_id}')">Enviar cotizacion</button>
+                </div></div>`;
         }
 
-        let optionCounts = {};
-        function renderPriceOption(sessionId, num) {
-            optionCounts[sessionId] = num;
-            const opts = PROVIDERS.map(p => `<option value="${p}">${p}</option>`).join("");
-            return `
-                <div class="price-block" id="opt-${sessionId}-${num}">
-                    <div class="price-block-header">Opcion ${num}</div>
-                    <div class="price-grid">
-                        <div class="field"><label>Proveedor</label><select name="provider">${opts}</select></div>
-                        <div class="field"><label>Hotel</label><input type="text" name="hotel" placeholder="Nombre del hotel"></div>
-                        <div class="field"><label>Precio hotel / persona</label><input type="text" name="price_per_person" placeholder="$0,000"></div>
-                        <div class="field"><label>Aerolinea</label><input type="text" name="flight_airline" placeholder="Dejar vacio si no aplica"></div>
-                        <div class="field"><label>Precio vuelo / persona</label><input type="text" name="flight_price" placeholder="$0,000"></div>
-                        <div class="field"><label>Notas</label><input type="text" name="notes" placeholder="Opcional"></div>
-                    </div>
-                </div>`;
+        let oc={};
+        function renderPriceOption(sid,num){
+            oc[sid]=num;const opts=PROVIDERS.map(p=>`<option value="${p}">${p}</option>`).join("");
+            return `<div class="price-block" id="opt-${sid}-${num}">
+                <div class="price-block-header">Opcion ${num}</div>
+                <div class="price-grid">
+                    <div class="field"><label>Proveedor</label><select name="provider">${opts}</select></div>
+                    <div class="field"><label>Hotel</label><input type="text" name="hotel" placeholder="Nombre del hotel"></div>
+                    <div class="field"><label>Precio hotel / persona</label><input type="text" name="price_per_person" placeholder="$0,000"></div>
+                    <div class="field"><label>Aerolinea</label><input type="text" name="flight_airline" placeholder="Dejar vacio si no aplica"></div>
+                    <div class="field"><label>Precio vuelo / persona</label><input type="text" name="flight_price" placeholder="$0,000"></div>
+                    <div class="field"><label>Notas</label><input type="text" name="notes" placeholder="Opcional"></div>
+                </div></div>`;
         }
 
-        function addOption(sessionId) {
-            const count = (optionCounts[sessionId] || 1) + 1;
-            document.getElementById(`options-${sessionId}`).insertAdjacentHTML("beforeend", renderPriceOption(sessionId, count));
+        function addOption(sid){const c=(oc[sid]||1)+1;document.getElementById(`options-${sid}`).insertAdjacentHTML("beforeend",renderPriceOption(sid,c));}
+
+        async function submitPrices(sid){
+            const card=document.getElementById(`card-${sid}`),opts=card.querySelectorAll(".price-block"),prices=[];
+            opts.forEach(o=>{const pv=o.querySelector('[name="provider"]').value,h=o.querySelector('[name="hotel"]').value,pp=o.querySelector('[name="price_per_person"]').value,fa=o.querySelector('[name="flight_airline"]')?.value||"",fp=o.querySelector('[name="flight_price"]')?.value||"",n=o.querySelector('[name="notes"]')?.value||"";if(h&&pp)prices.push({provider:pv,hotel:h,price_per_person:pp,flight_airline:fa,flight_price:fp,notes:n});});
+            if(!prices.length){alert("Ingresa al menos una opcion.");return;}
+            const btn=card.querySelector(".submit-btn");btn.disabled=true;btn.textContent="Enviando...";
+            try{
+                const fi=document.getElementById(`files-${sid}`);
+                if(fi&&fi.files.length>0)for(const f of fi.files){const fd=new FormData();fd.append("file",f);await fetch(`/api/upload-attachment/${sid}`,{method:"POST",body:fd});}
+                const res=await fetch("/api/submit-prices",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:sid,prices})});
+                if(res.status===401){window.location.href="/login";return;}
+                card.querySelector(".card-body").innerHTML=`<div class="success-state"><div class="check-line"></div><h3>Cotizacion enviada</h3><p>El cliente recibira su cotizacion en el canal correspondiente.</p></div>`;
+            }catch(e){btn.disabled=false;btn.textContent="Enviar cotizacion";alert("Error al enviar.");}
         }
 
-        async function submitPrices(sessionId) {
-            const card = document.getElementById(`card-${sessionId}`);
-            const options = card.querySelectorAll(".price-block");
-            const prices = [];
-            options.forEach(opt => {
-                const provider = opt.querySelector('[name="provider"]').value;
-                const hotel = opt.querySelector('[name="hotel"]').value;
-                const pp = opt.querySelector('[name="price_per_person"]').value;
-                const fa = opt.querySelector('[name="flight_airline"]')?.value || "";
-                const fp = opt.querySelector('[name="flight_price"]')?.value || "";
-                const n = opt.querySelector('[name="notes"]')?.value || "";
-                if (hotel && pp) prices.push({ provider, hotel, price_per_person: pp, flight_airline: fa, flight_price: fp, notes: n });
-            });
-            if (!prices.length) { alert("Ingresa al menos una opcion con hotel y precio."); return; }
+        if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();
 
-            const btn = card.querySelector(".submit-btn");
-            btn.disabled = true; btn.textContent = "Enviando...";
-            try {
-                const fi = document.getElementById(`files-${sessionId}`);
-                if (fi && fi.files.length > 0) {
-                    for (const f of fi.files) { const fd = new FormData(); fd.append("file", f); await fetch(`/api/upload-attachment/${sessionId}`, { method:"POST", body:fd }); }
-                }
-                const res = await fetch("/api/submit-prices", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ session_id:sessionId, prices }) });
-                if (res.status === 401) { window.location.href = "/login"; return; }
-                card.querySelector(".card-body").innerHTML = `
-                    <div class="success-state">
-                        <div class="check"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg></div>
-                        <h3>Cotizacion enviada</h3>
-                        <p>El cliente recibira su cotizacion en el canal correspondiente.</p>
-                    </div>`;
-            } catch (err) { btn.disabled = false; btn.textContent = "Enviar cotizacion"; alert("Error al enviar."); }
+        function notifyAgent(name,dest,changes=[]){
+            if("Notification" in window&&Notification.permission==="granted"){const n=new Notification("Nueva solicitud",{body:`${name} — ${dest}`,requireInteraction:true});n.onclick=()=>{window.focus();n.close();};}
+            try{const ctx=new(window.AudioContext||window.webkitAudioContext)();[523.25,659.25,783.99].forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type="sine";o.frequency.value=f;o.connect(g);g.connect(ctx.destination);const t=ctx.currentTime+i*0.15;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.1,t+0.03);g.gain.exponentialRampToValueAtTime(0.001,t+0.6);o.start(t);o.stop(t+0.6);});}catch(e){}
+            const isUp=changes.length>0,ch=isUp?`<div class="changes">${changes.map(c=>`<div style="margin:3px 0">${c}</div>`).join("")}</div>`:"";
+            const ov=document.createElement("div");ov.id="notify-overlay";ov.className="notify-overlay";
+            ov.innerHTML=`<div class="notify-card"><div class="overline">${isUp?"Actualizacion":"Nueva solicitud"}</div><h2>${name}</h2><p>${dest}</p>${ch}<button onclick="document.getElementById('notify-overlay').remove()">Ver solicitud</button></div>`;
+            document.body.appendChild(ov);
+            let orig=document.title,fc=0;const fi=setInterval(()=>{document.title=fc%2===0?"Nueva solicitud":orig;fc++;if(fc>16){clearInterval(fi);document.title=orig;}},600);
         }
 
-        if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+        function updateBadge(c){const b=document.getElementById("quote-badge");b.textContent=`${c} pendiente${c!==1?"s":""}`;b.className=c>0?"badge active":"badge empty";}
 
-        function notifyAgent(clientName, destino, changes = []) {
-            if ("Notification" in window && Notification.permission === "granted") {
-                const n = new Notification("Nueva solicitud", { body: `${clientName} — ${destino}`, requireInteraction: true });
-                n.onclick = () => { window.focus(); n.close(); };
-            }
-            // Chime
-            try {
-                const ctx = new (window.AudioContext || window.webkitAudioContext)();
-                [523.25, 659.25, 783.99].forEach((freq, i) => {
-                    const o = ctx.createOscillator(); const g = ctx.createGain();
-                    o.type = "sine"; o.frequency.value = freq; o.connect(g); g.connect(ctx.destination);
-                    const t = ctx.currentTime + i * 0.15;
-                    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.1, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
-                    o.start(t); o.stop(t + 0.6);
-                });
-            } catch(e) {}
-
-            const isUpdate = changes.length > 0;
-            const changesHtml = isUpdate ? `<div class="changes">${changes.map(c => `<div style="margin:3px 0;">${c}</div>`).join("")}</div>` : "";
-            const overlay = document.createElement("div");
-            overlay.id = "notify-overlay"; overlay.className = "notify-overlay";
-            overlay.innerHTML = `
-                <div class="notify-card">
-                    <div class="notify-label">${isUpdate ? "Actualizacion" : "Nueva solicitud"}</div>
-                    <h2>${clientName}</h2>
-                    <p>${destino}</p>
-                    ${changesHtml}
-                    <button onclick="document.getElementById('notify-overlay').remove()">Ver solicitud</button>
-                </div>`;
-            document.body.appendChild(overlay);
-
-            let orig = document.title, fc = 0;
-            const fi = setInterval(() => { document.title = fc % 2 === 0 ? "Nueva solicitud" : orig; fc++; if (fc > 16) { clearInterval(fi); document.title = orig; } }, 600);
-        }
-
-        function updateBadge(count) {
-            const b = document.getElementById("quote-badge");
-            b.textContent = `${count} pendiente${count !== 1 ? 's' : ''}`;
-            b.className = count > 0 ? "badge active" : "badge empty";
-        }
-
-        async function pollQuotes() {
-            try {
-                const res = await fetch("/api/pending-quotes");
-                if (res.status === 401) { window.location.href = "/login"; return; }
-                const quotes = await res.json();
-                const container = document.getElementById("quotes-container");
-                const noQuotes = document.getElementById("no-quotes");
+        async function pollQuotes(){
+            try{
+                const res=await fetch("/api/pending-quotes");if(res.status===401){window.location.href="/login";return;}
+                const quotes=await res.json(),container=document.getElementById("quotes-container"),nq=document.getElementById("no-quotes");
                 updateBadge(quotes.length);
-                if (quotes.length > 0) {
-                    if (noQuotes) noQuotes.style.display = "none";
-                    quotes.forEach(q => {
-                        const existing = document.getElementById(`card-${q.session_id}`);
-                        const hash = JSON.stringify(q.quote_request);
-                        const name = q.quote_request.nombre_cliente || "Cliente";
-                        const dest = q.quote_request.destino || "destino";
-                        if (!existing) {
-                            container.insertAdjacentHTML("beforeend", renderQuoteCard(q));
-                            document.getElementById(`card-${q.session_id}`).dataset.hash = hash;
-                            notifyAgent(name, dest);
-                        } else if (existing.dataset.hash !== hash) {
-                            const oldReq = JSON.parse(existing.dataset.hash);
-                            const newReq = q.quote_request;
-                            const changes = [];
-                            const fields = { destino:"Destino", fecha_ida:"Fecha ida", fecha_vuelta:"Fecha vuelta", adultos:"Adultos", ninos:"Ninos", categoria_hotel:"Categoria", tipo:"Tipo", nombre_cliente:"Cliente" };
-                            for (const k of Object.keys(fields)) {
-                                const oldVal = String(oldReq[k] || "").trim().toLowerCase();
-                                const newVal = String(newReq[k] || "").trim().toLowerCase();
-                                if (oldVal !== newVal) changes.push(`<b>${fields[k]}:</b> ${String(newReq[k] || "").trim()}`);
-                            }
-                            existing.outerHTML = renderQuoteCard(q);
-                            document.getElementById(`card-${q.session_id}`).dataset.hash = hash;
-                            notifyAgent(name, dest, changes);
+                if(quotes.length>0){
+                    if(nq)nq.style.display="none";
+                    quotes.forEach(q=>{
+                        const ex=document.getElementById(`card-${q.session_id}`),hash=JSON.stringify(q.quote_request),nm=q.quote_request.nombre_cliente||"Cliente",ds=q.quote_request.destino||"destino";
+                        if(!ex){container.insertAdjacentHTML("beforeend",renderQuoteCard(q));document.getElementById(`card-${q.session_id}`).dataset.hash=hash;notifyAgent(nm,ds);}
+                        else if(ex.dataset.hash!==hash){
+                            const oldR=JSON.parse(ex.dataset.hash),newR=q.quote_request,ch=[],fl={destino:"Destino",fecha_ida:"Fecha ida",fecha_vuelta:"Fecha vuelta",adultos:"Adultos",ninos:"Ninos",categoria_hotel:"Categoria",tipo:"Tipo",nombre_cliente:"Cliente"};
+                            for(const k of Object.keys(fl)){if(String(oldR[k]||"").trim().toLowerCase()!==String(newR[k]||"").trim().toLowerCase())ch.push(`<b>${fl[k]}:</b> ${String(newR[k]||"").trim()}`);}
+                            ex.outerHTML=renderQuoteCard(q);document.getElementById(`card-${q.session_id}`).dataset.hash=hash;notifyAgent(nm,ds,ch);
                         }
                     });
-                } else { if (noQuotes) noQuotes.style.display = "block"; }
-            } catch (err) {}
+                }else{if(nq)nq.style.display="block";}
+            }catch(e){}
         }
-
-        setInterval(pollQuotes, 3000);
-        pollQuotes();
+        setInterval(pollQuotes,3000);pollQuotes();
     </script>
 </body>
 </html>
