@@ -652,26 +652,25 @@
                 n.onclick = () => { window.focus(); n.close(); };
             }
 
-            // Sound
-            let count = 0;
-            const play = () => {
-                try {
-                    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-                    const o = ctx.createOscillator(); const g = ctx.createGain();
-                    o.connect(g); g.connect(ctx.destination);
-                    o.frequency.value = 800; g.gain.value = 0.2;
-                    o.start(); o.stop(ctx.currentTime + 0.15);
-                    setTimeout(() => {
-                        const o2 = ctx.createOscillator(); const g2 = ctx.createGain();
-                        o2.connect(g2); g2.connect(ctx.destination);
-                        o2.frequency.value = 1000; g2.gain.value = 0.2;
-                        o2.start(); o2.stop(ctx.currentTime + 0.2);
-                    }, 200);
-                } catch(e) {}
-                count++;
-                if (count < 2) setTimeout(play, 800);
-            };
-            play();
+            // Professional chime sound
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const notes = [523.25, 659.25, 783.99]; // C5, E5, G5 major chord arpeggio
+                notes.forEach((freq, i) => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = "sine";
+                    osc.frequency.value = freq;
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    const start = ctx.currentTime + i * 0.15;
+                    gain.gain.setValueAtTime(0, start);
+                    gain.gain.linearRampToValueAtTime(0.12, start + 0.03);
+                    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.6);
+                    osc.start(start);
+                    osc.stop(start + 0.6);
+                });
+            } catch(e) {}
 
             // Overlay
             const isUpdate = changes.length > 0;
@@ -732,10 +731,13 @@
                             const oldReq = JSON.parse(existing.dataset.hash);
                             const newReq = q.quote_request;
                             const changes = [];
-                            const fields = { destino:"Destino", fecha_ida:"Ida", fecha_vuelta:"Vuelta", adultos:"Adultos", ninos:"Ninos", categoria_hotel:"Categoria", tipo:"Tipo", preferencias:"Preferencias", nombre_cliente:"Cliente" };
+                            const fields = { destino:"Destino", fecha_ida:"Fecha ida", fecha_vuelta:"Fecha vuelta", adultos:"Adultos", ninos:"Ninos", categoria_hotel:"Categoria", tipo:"Tipo", preferencias:"Preferencias", nombre_cliente:"Cliente" };
                             for (const k of Object.keys(fields)) {
-                                if (String(oldReq[k]||"") !== String(newReq[k]||""))
-                                    changes.push(`<b>${fields[k]}:</b> ${oldReq[k]||"—"} → ${newReq[k]}`);
+                                const oldVal = String(oldReq[k] || "").trim();
+                                const newVal = String(newReq[k] || "").trim();
+                                if (oldVal !== newVal) {
+                                    changes.push(`<b>${fields[k]}:</b> ${newVal}`);
+                                }
                             }
                             existing.outerHTML = renderQuoteCard(q);
                             document.getElementById(`card-${q.session_id}`).dataset.hash = hash;
