@@ -252,7 +252,6 @@ class TravelAgent:
             total_all = total_pp * total_travelers
 
             lines.append(f"")
-            lines.append(f"─────────────────")
             lines.append(f"*Opcion {i}*")
             lines.append(f"")
             hotel_name = self._title_case(price.get("hotel", "N/A"))
@@ -270,8 +269,6 @@ class TravelAgent:
             if price.get("notes"):
                 lines.append(f"_{price['notes']}_")
 
-        lines.append(f"")
-        lines.append(f"─────────────────")
         lines.append(f"")
         lines.append(f"Responde a este mensaje si te interesa alguna opcion o si necesitas ajustes.")
         lines.append(f"")
