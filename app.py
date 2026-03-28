@@ -1,9 +1,10 @@
-from flask import Flask, render_template, request, jsonify, send_file
+from flask import Flask, render_template, request, jsonify, send_file, session, redirect, url_for
 from dotenv import load_dotenv
 import os
 import io
 import threading
 from datetime import datetime, timedelta
+from functools import wraps
 from twilio.rest import Client as TwilioClient
 from twilio.twiml.messaging_response import MessagingResponse
 
@@ -13,8 +14,22 @@ from chat import TravelAgent
 from db import init_db, load_conversation, save_conversation, load_all_conversations
 
 app = Flask(__name__)
+app.secret_key = os.getenv("SECRET_KEY", os.urandom(24).hex())
 agent = TravelAgent()
 init_db()
+
+AGENT_PASSWORD = os.getenv("AGENT_PASSWORD", "vb2024")
+
+
+def require_auth(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not session.get("authenticated"):
+            if request.is_json:
+                return jsonify({"error": "Unauthorized"}), 401
+            return redirect(url_for("login"))
+        return f(*args, **kwargs)
+    return decorated
 
 # Twilio setup
 twilio_client = TwilioClient(
@@ -42,8 +57,8 @@ def check_followups():
             elapsed = now - requested_time
             followups_sent = convo.get("followups_sent", 0)
 
-            # 4-hour follow-up (using 30 seconds for testing, change back to hours=4)
-            if elapsed > timedelta(seconds=30) and followups_sent == 0:
+            # 4-hour follow-up
+            if elapsed > timedelta(hours=4) and followups_sent == 0:
                 client_name = convo.get("quote_request", {}).get("nombre_cliente", "")
                 name = f" {client_name}" if client_name else ""
                 msg = f"Hola{name}, seguimos trabajando en tu cotización. No te hemos olvidado, te avisamos en cuanto esté lista. 😊"
@@ -53,8 +68,8 @@ def check_followups():
                 convo["followups_sent"] = 1
                 save_conversation(sid, convo)
 
-            # 24-hour follow-up (using 60 seconds for testing, change back to hours=24)
-            elif elapsed > timedelta(seconds=60) and followups_sent == 1:
+            # 24-hour follow-up
+            elif elapsed > timedelta(hours=24) and followups_sent == 1:
                 client_name = convo.get("quote_request", {}).get("nombre_cliente", "")
                 name = f" {client_name}" if client_name else ""
                 msg = f"Hola{name}, tu cotización está tomando un poco más de lo esperado. Nuestro equipo está asegurándose de conseguirte las mejores opciones. Te tendremos noticias pronto. 🙏"
@@ -75,7 +90,24 @@ def index():
     return render_template("index.html")
 
 
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        if request.form.get("password") == AGENT_PASSWORD:
+            session["authenticated"] = True
+            return redirect(url_for("agent_panel"))
+        return render_template("login.html", error=True)
+    return render_template("login.html", error=False)
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
 @app.route("/agent")
+@require_auth
 def agent_panel():
     """Panel for the travel agent to see requests and input prices."""
     return render_template("agent.html")
@@ -148,6 +180,7 @@ def send_whatsapp_message(to_number, message):
 
 
 @app.route("/api/pending-quotes", methods=["GET"])
+@require_auth
 def pending_quotes():
     """Returns quote requests waiting for agent to input prices."""
     pending = []
@@ -161,6 +194,7 @@ def pending_quotes():
 
 
 @app.route("/api/submit-prices", methods=["POST"])
+@require_auth
 def submit_prices():
     """Agent submits prices for a quote request."""
     data = request.json
@@ -204,6 +238,7 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 
 @app.route("/api/upload-attachment/<session_id>", methods=["POST"])
+@require_auth
 def upload_attachment(session_id):
     """Agent uploads a file attachment for the client."""
     convo = load_conversation(session_id)

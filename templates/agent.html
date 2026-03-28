@@ -8,94 +8,266 @@
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: #f5f5f5;
-            padding: 20px;
+            background: #f0f2f5;
+            min-height: 100vh;
         }
-        h1 {
-            color: #075e54;
-            margin-bottom: 5px;
+        .navbar {
+            background: #075e54;
+            color: white;
+            padding: 14px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
         }
-        .subtitle { color: #666; margin-bottom: 20px; font-size: 14px; }
+        .navbar-left { display: flex; align-items: center; gap: 12px; }
+        .navbar-left span { font-size: 22px; }
+        .navbar h1 { font-size: 18px; font-weight: 600; }
+        .navbar-right { display: flex; align-items: center; gap: 16px; }
+        .badge {
+            background: #25d366;
+            color: white;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .badge.empty { background: #6b7280; }
+        .logout-btn {
+            background: rgba(255,255,255,0.15);
+            color: white;
+            border: none;
+            padding: 6px 14px;
+            border-radius: 6px;
+            font-size: 13px;
+            cursor: pointer;
+            text-decoration: none;
+        }
+        .logout-btn:hover { background: rgba(255,255,255,0.25); }
+
+        .container { max-width: 900px; margin: 0 auto; padding: 24px 16px; }
+
         .no-quotes {
             text-align: center;
-            color: #999;
-            padding: 60px 20px;
+            color: #6b7280;
+            padding: 80px 20px;
             font-size: 16px;
         }
+        .no-quotes .icon { font-size: 48px; margin-bottom: 16px; opacity: 0.5; }
+        .no-quotes .pulse {
+            display: inline-block;
+            width: 8px; height: 8px;
+            background: #25d366;
+            border-radius: 50%;
+            margin-left: 6px;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.4; transform: scale(1.3); }
+        }
+
         .quote-card {
             background: white;
             border-radius: 12px;
-            padding: 20px;
             margin-bottom: 20px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+            overflow: hidden;
+            border: 1px solid #e5e7eb;
+            transition: box-shadow 0.2s;
         }
-        .quote-card h3 { color: #075e54; margin-bottom: 12px; }
-        .quote-info { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
-        .quote-info .field { font-size: 14px; }
-        .quote-info .label { font-weight: 600; color: #333; }
-        .quote-info .value { color: #666; }
+        .quote-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+
+        .card-header {
+            background: linear-gradient(135deg, #075e54, #128C7E);
+            color: white;
+            padding: 16px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .card-header h3 { font-size: 16px; font-weight: 600; }
+        .card-header .channel {
+            background: rgba(255,255,255,0.2);
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+        }
+
+        .card-body { padding: 20px; }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .info-item { font-size: 14px; }
+        .info-item .label {
+            font-weight: 600;
+            color: #374151;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 2px;
+        }
+        .info-item .value { color: #4b5563; }
+
         .platforms {
-            background: #fff3cd;
-            padding: 10px 15px;
+            background: #fef3c7;
+            border: 1px solid #fbbf24;
+            padding: 12px 16px;
             border-radius: 8px;
             margin-bottom: 16px;
             font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
         }
-        .platforms strong { color: #856404; }
-        .price-inputs { border-top: 1px solid #eee; padding-top: 16px; }
-        .price-inputs h4 { margin-bottom: 12px; color: #333; }
+        .platforms strong { color: #92400e; }
+        .platform-tag {
+            display: inline-block;
+            background: #fff;
+            border: 1px solid #d1d5db;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            margin: 2px;
+        }
+
+        .divider {
+            border: none;
+            border-top: 1px solid #e5e7eb;
+            margin: 16px 0;
+        }
+
+        .price-section h4 {
+            font-size: 15px;
+            color: #075e54;
+            margin-bottom: 12px;
+            font-weight: 600;
+        }
+
         .price-option {
-            background: #f9f9f9;
-            padding: 12px;
-            border-radius: 8px;
-            margin-bottom: 10px;
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            padding: 16px;
+            border-radius: 10px;
+            margin-bottom: 12px;
             display: grid;
-            grid-template-columns: 1fr 1fr 1fr 1fr;
-            gap: 10px;
-            align-items: end;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 12px;
         }
-        .price-option label { font-size: 12px; color: #666; display: block; margin-bottom: 4px; }
+        .price-option .field label {
+            font-size: 12px;
+            color: #6b7280;
+            display: block;
+            margin-bottom: 4px;
+            font-weight: 500;
+        }
         .price-option input, .price-option select {
             width: 100%;
-            padding: 8px;
-            border: 1px solid #ddd;
+            padding: 8px 10px;
+            border: 1px solid #d1d5db;
             border-radius: 6px;
             font-size: 14px;
+            outline: none;
+            transition: border-color 0.2s;
         }
+        .price-option input:focus, .price-option select:focus { border-color: #075e54; }
+
+        .notes-field { grid-column: span 3; }
+
+        .option-number {
+            grid-column: span 3;
+            font-size: 13px;
+            font-weight: 600;
+            color: #075e54;
+            padding-bottom: 4px;
+            border-bottom: 1px solid #e5e7eb;
+            margin-bottom: 4px;
+        }
+
         .add-option {
             background: none;
-            border: 1px dashed #999;
-            color: #666;
-            padding: 10px;
-            border-radius: 8px;
+            border: 2px dashed #d1d5db;
+            color: #6b7280;
+            padding: 12px;
+            border-radius: 10px;
             width: 100%;
             cursor: pointer;
             font-size: 14px;
-            margin-bottom: 12px;
+            margin-bottom: 16px;
+            transition: all 0.2s;
         }
         .add-option:hover { border-color: #075e54; color: #075e54; }
+
+        .file-section {
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 10px;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+        .file-section h4 { font-size: 14px; color: #374151; margin-bottom: 8px; }
+        .file-input {
+            font-size: 13px;
+        }
+        .uploaded-list { font-size: 12px; color: #059669; margin-top: 6px; }
+
         .submit-btn {
-            background: #075e54;
+            background: linear-gradient(135deg, #075e54, #128C7E);
             color: white;
             border: none;
-            padding: 12px 30px;
-            border-radius: 8px;
+            padding: 14px 30px;
+            border-radius: 10px;
             font-size: 16px;
+            font-weight: 600;
             cursor: pointer;
             width: 100%;
+            transition: opacity 0.2s;
         }
-        .submit-btn:hover { background: #064e46; }
-        .submit-btn:disabled { background: #999; cursor: not-allowed; }
-        .success { color: #28a745; text-align: center; padding: 20px; font-weight: 600; }
+        .submit-btn:hover { opacity: 0.9; }
+        .submit-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .success {
+            text-align: center;
+            padding: 40px 20px;
+        }
+        .success .icon { font-size: 48px; margin-bottom: 12px; }
+        .success h3 { color: #059669; font-size: 18px; margin-bottom: 4px; }
+        .success p { color: #6b7280; font-size: 14px; }
+
+        @media (max-width: 640px) {
+            .info-grid { grid-template-columns: 1fr; }
+            .price-option { grid-template-columns: 1fr; }
+            .notes-field, .option-number { grid-column: span 1; }
+            .container { padding: 16px 8px; }
+        }
     </style>
 </head>
 <body>
-    <h1>📋 Panel de Agente</h1>
-    <p class="subtitle">Aquí aparecen las solicitudes de cotización. Revisa las plataformas indicadas e ingresa los precios.</p>
+    <nav class="navbar">
+        <div class="navbar-left">
+            <span>✈️</span>
+            <h1>Panel de Agente</h1>
+        </div>
+        <div class="navbar-right">
+            <span class="badge empty" id="quote-badge">0 pendientes</span>
+            <a href="/logout" class="logout-btn">Cerrar sesion</a>
+        </div>
+    </nav>
 
-    <div id="quotes-container">
-        <div class="no-quotes" id="no-quotes">
-            No hay cotizaciones pendientes. Se actualiza automáticamente...
+    <div class="container">
+        <div id="quotes-container">
+            <div class="no-quotes" id="no-quotes">
+                <div class="icon">📋</div>
+                <div>No hay cotizaciones pendientes<span class="pulse"></span></div>
+                <div style="font-size:13px; margin-top:8px; color:#9ca3af;">Se actualiza automaticamente</div>
+            </div>
         </div>
     </div>
 
@@ -103,25 +275,17 @@
         const PROVIDERS = [
             "Travel Inn", "Hotel DO", "Expedia TAAP", "Euromundo", "Europamundo",
             "Magnicharters", "Ruta Maya", "RIU PRO", "AOL Xcaret", "Azabache",
-            "Imacop", "Sierra Madre", "Lomas Travel", "Xiinbal", "Barceló Pro",
-            "Assist Card", "Compranet", "Café Mega Travel", "Nefertari", "Otro"
+            "Imacop", "Sierra Madre", "Lomas Travel", "Xiinbal", "Barcelo Pro",
+            "Assist Card", "Compranet", "Cafe Mega Travel", "Nefertari", "Otro"
         ];
 
-        // Provider categories for smart suggestions
         const PROVIDER_CATEGORIES = {
-            // General hotel aggregators - always useful
-            hotel_general: ["Travel Inn", "Hotel DO", "Expedia TAAP", "Lomas Travel", "Café Mega Travel"],
-            // Mexico/Caribbean specialists
+            hotel_general: ["Travel Inn", "Hotel DO", "Expedia TAAP", "Lomas Travel", "Cafe Mega Travel"],
             mexico_caribbean: ["Xiinbal", "Ruta Maya", "AOL Xcaret", "RIU PRO", "Azabache"],
-            // Charter flights for domestic Mexico
             flights_domestic: ["Magnicharters"],
-            // International / Europe tours
             international: ["Euromundo", "Europamundo", "Nefertari"],
-            // All-inclusive chains
-            all_inclusive: ["RIU PRO", "Barceló Pro", "AOL Xcaret"],
-            // Travel insurance
+            all_inclusive: ["RIU PRO", "Barcelo Pro", "AOL Xcaret"],
             insurance: ["Assist Card"],
-            // General booking
             booking: ["Imacop", "Sierra Madre", "Compranet"],
         };
 
@@ -130,24 +294,20 @@
             const tripType = (tipo || "").toLowerCase();
             const suggestions = new Set();
 
-            // Domestic Mexico destinations
-            const mexicoBeach = ["cancún", "cancun", "playa del carmen", "los cabos", "puerto vallarta",
-                "riviera maya", "tulum", "huatulco", "ixtapa", "acapulco", "mazatlán", "mazatlan",
+            const mexicoBeach = ["cancun", "cancún", "playa del carmen", "los cabos", "puerto vallarta",
+                "riviera maya", "tulum", "huatulco", "ixtapa", "acapulco", "mazatlan", "mazatlán",
                 "cozumel", "cabo san lucas", "riviera nayarit", "manzanillo"];
-            const mexicoOther = ["ciudad de méxico", "cdmx", "oaxaca", "san miguel", "guanajuato",
-                "mérida", "merida", "guadalajara", "monterrey", "puebla", "chiapas"];
+            const mexicoOther = ["ciudad de mexico", "cdmx", "oaxaca", "san miguel", "guanajuato",
+                "merida", "mérida", "guadalajara", "monterrey", "puebla", "chiapas"];
 
             const isMexicoBeach = mexicoBeach.some(d => dest.includes(d));
             const isMexicoOther = mexicoOther.some(d => dest.includes(d));
-            const isDomestic = isMexicoBeach || isMexicoOther;
 
-            // Europe
             const isEurope = ["europa", "españa", "francia", "italia", "londres", "paris",
                 "roma", "barcelona", "amsterdam", "alemania", "grecia", "portugal"].some(d => dest.includes(d));
 
-            // Caribbean (non-Mexico)
-            const isCaribbean = ["cuba", "república dominicana", "dominicana", "punta cana",
-                "jamaica", "aruba", "bahamas", "san andrés"].some(d => dest.includes(d));
+            const isCaribbean = ["cuba", "republica dominicana", "dominicana", "punta cana",
+                "jamaica", "aruba", "bahamas", "san andres"].some(d => dest.includes(d));
 
             if (isMexicoBeach) {
                 ["Travel Inn", "Hotel DO", "Expedia TAAP"].forEach(p => suggestions.add(p));
@@ -163,13 +323,11 @@
             } else if (isEurope) {
                 ["Euromundo", "Europamundo", "Expedia TAAP"].forEach(p => suggestions.add(p));
             } else if (isCaribbean) {
-                ["Expedia TAAP", "Hotel DO", "RIU PRO", "Barceló Pro"].forEach(p => suggestions.add(p));
+                ["Expedia TAAP", "Hotel DO", "RIU PRO", "Barcelo Pro"].forEach(p => suggestions.add(p));
             } else {
-                // Unknown destination
                 ["Expedia TAAP", "Hotel DO", "Travel Inn"].forEach(p => suggestions.add(p));
             }
 
-            // Cap at 5 suggestions max
             return Array.from(suggestions).slice(0, 5);
         }
 
@@ -185,35 +343,64 @@
         function renderQuoteCard(quote) {
             const q = quote.quote_request;
             const platforms = suggestPlatforms(q.destino, q.tipo);
-            const includesFlights = (q.tipo || "").toLowerCase().includes("vuelo") ||
-                                    (q.tipo || "").toLowerCase().includes("flight");
+            const isWhatsApp = quote.session_id.startsWith("wa_");
 
             return `
-                <div class="quote-card" id="card-${quote.session_id}" data-includes-flights="${includesFlights}">
-                    <h3>🏖️ Solicitud de ${q.nombre_cliente || "Cliente"}</h3>
-                    <div class="quote-info">
-                        <div class="field"><span class="label">Destino:</span> <span class="value">${q.destino}</span></div>
-                        <div class="field"><span class="label">Fechas:</span> <span class="value">${formatDate(q.fecha_ida)} al ${formatDate(q.fecha_vuelta)}</span></div>
-                        <div class="field"><span class="label">Viajeros:</span> <span class="value">${q.adultos} adultos${q.ninos ? ', ' + q.ninos + ' niños' : ''}</span></div>
-                        <div class="field"><span class="label">Categoría:</span> <span class="value">${q.categoria_hotel || 'No especificada'}</span></div>
-                        <div class="field"><span class="label">Tipo:</span> <span class="value">${q.tipo}</span></div>
-                        <div class="field"><span class="label">Preferencias:</span> <span class="value">${q.preferencias || 'Ninguna'}</span></div>
+                <div class="quote-card" id="card-${quote.session_id}">
+                    <div class="card-header">
+                        <h3>${q.nombre_cliente || "Cliente"}</h3>
+                        <span class="channel">${isWhatsApp ? "📱 WhatsApp" : "💬 Web Chat"}</span>
                     </div>
-                    <div class="platforms">
-                        <strong>📌 Revisar en:</strong> ${platforms.join(", ")}
-                    </div>
-                    <div class="price-inputs">
-                        <h4>Ingresa las opciones de precio:</h4>
-                        <div id="options-${quote.session_id}">
-                            ${renderPriceOption(quote.session_id, 1)}
+                    <div class="card-body">
+                        <div class="info-grid">
+                            <div class="info-item">
+                                <div class="label">Destino</div>
+                                <div class="value">${q.destino}</div>
+                            </div>
+                            <div class="info-item">
+                                <div class="label">Fechas</div>
+                                <div class="value">${formatDate(q.fecha_ida)} al ${formatDate(q.fecha_vuelta)}</div>
+                            </div>
+                            <div class="info-item">
+                                <div class="label">Viajeros</div>
+                                <div class="value">${q.adultos} adultos${q.ninos ? ', ' + q.ninos + ' ninos' : ''}</div>
+                            </div>
+                            <div class="info-item">
+                                <div class="label">Categoria</div>
+                                <div class="value">${q.categoria_hotel || 'No especificada'}</div>
+                            </div>
+                            <div class="info-item">
+                                <div class="label">Tipo</div>
+                                <div class="value">${q.tipo}</div>
+                            </div>
+                            <div class="info-item">
+                                <div class="label">Preferencias</div>
+                                <div class="value">${q.preferencias || 'Ninguna'}</div>
+                            </div>
                         </div>
-                        <button class="add-option" onclick="addOption('${quote.session_id}')">+ Agregar otra opción</button>
-                        <div style="border-top: 1px solid #eee; padding-top: 12px; margin-top: 8px;">
-                            <h4 style="margin-bottom: 8px;">Adjuntar archivos (capturas, PDFs de proveedores):</h4>
-                            <input type="file" id="files-${quote.session_id}" multiple accept=".pdf,.png,.jpg,.jpeg,.webp" style="font-size: 13px; margin-bottom: 8px;">
-                            <div id="uploaded-${quote.session_id}" style="font-size: 12px; color: #28a745;"></div>
+
+                        <div class="platforms">
+                            <strong>Revisar en:</strong>
+                            <div>${platforms.map(p => `<span class="platform-tag">${p}</span>`).join(" ")}</div>
                         </div>
-                        <button class="submit-btn" onclick="submitPrices('${quote.session_id}')">Enviar cotización al cliente</button>
+
+                        <hr class="divider">
+
+                        <div class="price-section">
+                            <h4>Opciones de precio</h4>
+                            <div id="options-${quote.session_id}">
+                                ${renderPriceOption(quote.session_id, 1)}
+                            </div>
+                            <button class="add-option" onclick="addOption('${quote.session_id}')">+ Agregar otra opcion</button>
+
+                            <div class="file-section">
+                                <h4>Adjuntar archivos</h4>
+                                <input type="file" id="files-${quote.session_id}" class="file-input" multiple accept=".pdf,.png,.jpg,.jpeg,.webp">
+                                <div id="uploaded-${quote.session_id}" class="uploaded-list"></div>
+                            </div>
+
+                            <button class="submit-btn" onclick="submitPrices('${quote.session_id}')">Enviar cotizacion al cliente</button>
+                        </div>
                     </div>
                 </div>
             `;
@@ -226,31 +413,33 @@
             const providerOptions = PROVIDERS.map(p => `<option value="${p}">${p}</option>`).join("");
 
             return `
-                <div class="price-option" id="opt-${sessionId}-${num}" style="grid-template-columns: 1fr 1fr 1fr;">
-                    <div>
+                <div class="price-option" id="opt-${sessionId}-${num}">
+                    <div class="option-number">Opcion ${num}</div>
+                    <div class="field">
                         <label>Proveedor</label>
                         <select name="provider">${providerOptions}</select>
                     </div>
-                    <div>
+                    <div class="field">
                         <label>Hotel</label>
                         <input type="text" name="hotel" placeholder="Nombre del hotel">
                     </div>
-                    <div>
-                        <label>Precio hotel por persona</label>
-                        <input type="text" name="price_per_person" placeholder="$0,000 MXN">
+                    <div class="field">
+                        <label>Precio hotel / persona</label>
+                        <input type="text" name="price_per_person" placeholder="$0,000">
                     </div>
-                    <div>
-                        <label>Aerolínea</label>
-                        <input type="text" name="flight_airline" placeholder="Ej: Volaris, Aeroméxico (dejar vacío si no aplica)">
+                    <div class="field">
+                        <label>Aerolinea</label>
+                        <input type="text" name="flight_airline" placeholder="Ej: Volaris (vacio si no aplica)">
                     </div>
-                    <div>
-                        <label>Precio vuelo por persona</label>
-                        <input type="text" name="flight_price" placeholder="$0,000 MXN">
+                    <div class="field">
+                        <label>Precio vuelo / persona</label>
+                        <input type="text" name="flight_price" placeholder="$0,000">
                     </div>
-                    <div style="grid-column: span 3;">
+                    <div class="field">
                         <label>Notas</label>
-                        <input type="text" name="notes" placeholder="Notas adicionales (opcional)" style="width: 100%;">
+                        <input type="text" name="notes" placeholder="Notas adicionales (opcional)">
                     </div>
+                    <div class="notes-field"></div>
                 </div>
             `;
         }
@@ -284,7 +473,7 @@
             });
 
             if (prices.length === 0) {
-                alert("Ingresa al menos una opción con hotel y precio.");
+                alert("Ingresa al menos una opcion con hotel y precio.");
                 return;
             }
 
@@ -293,7 +482,6 @@
             btn.textContent = "Enviando...";
 
             try {
-                // Upload attachments first
                 const fileInput = document.getElementById(`files-${sessionId}`);
                 if (fileInput && fileInput.files.length > 0) {
                     for (const file of fileInput.files) {
@@ -311,31 +499,40 @@
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ session_id: sessionId, prices }),
                 });
+
+                if (res.status === 401) {
+                    window.location.href = "/login";
+                    return;
+                }
+
                 const data = await res.json();
-                card.innerHTML = `<div class="success">✅ Cotización enviada al cliente exitosamente.</div>`;
+                card.querySelector(".card-body").innerHTML = `
+                    <div class="success">
+                        <div class="icon">✅</div>
+                        <h3>Cotizacion enviada</h3>
+                        <p>El cliente recibira su cotizacion por el canal correspondiente.</p>
+                    </div>
+                `;
             } catch (err) {
                 btn.disabled = false;
-                btn.textContent = "Enviar cotización al cliente";
+                btn.textContent = "Enviar cotizacion al cliente";
                 alert("Error al enviar. Intenta de nuevo.");
             }
         }
 
-        // Request browser notification permission on load
         if ("Notification" in window && Notification.permission === "default") {
             Notification.requestPermission();
         }
 
         function notifyAgent(clientName, destino, changes = []) {
-            // Browser notification
             if ("Notification" in window && Notification.permission === "granted") {
-                const n = new Notification("✈️ Nueva solicitud de cotización", {
+                const n = new Notification("Nueva solicitud de cotizacion", {
                     body: `${clientName} quiere viajar a ${destino}`,
                     requireInteraction: true,
                 });
                 n.onclick = () => { window.focus(); n.close(); };
             }
 
-            // Sound notification - repeat 3 times
             let soundCount = 0;
             const playSound = () => {
                 try {
@@ -364,12 +561,11 @@
             };
             playSound();
 
-            // Full-screen overlay popup
             const isUpdate = changes.length > 0;
             const changesHtml = isUpdate
                 ? `<div style="text-align:left;background:#f0f9ff;border-radius:8px;padding:12px 16px;margin:15px 0;font-size:14px;">
                      <strong style="color:#075e54;">Cambios:</strong><br>
-                     ${changes.map(c => `<div style="margin:4px 0;">→ ${c}</div>`).join("")}
+                     ${changes.map(c => `<div style="margin:4px 0;">${c}</div>`).join("")}
                    </div>`
                 : "";
 
@@ -377,22 +573,21 @@
             overlay.id = "notify-overlay";
             overlay.style.cssText = "position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:9999;display:flex;align-items:center;justify-content:center;";
             overlay.innerHTML = `
-                <div style="background:white;border-radius:16px;padding:40px 50px;text-align:center;max-width:500px;box-shadow:0 20px 60px rgba(0,0,0,0.3);animation:popIn 0.3s ease;">
+                <div style="background:white;border-radius:16px;padding:40px 50px;text-align:center;max-width:500px;box-shadow:0 20px 60px rgba(0,0,0,0.3);">
                     <div style="font-size:60px;margin-bottom:15px;">${isUpdate ? "🔄" : "✈️"}</div>
                     <h2 style="color:#075e54;margin-bottom:10px;">${isUpdate ? "Solicitud Actualizada" : "Nueva Solicitud"}</h2>
                     <p style="font-size:18px;color:#333;margin-bottom:5px;"><strong>${clientName}</strong></p>
-                    <p style="font-size:16px;color:#666;margin-bottom:5px;">Quiere viajar a <strong>${destino}</strong></p>
+                    <p style="font-size:16px;color:#666;margin-bottom:15px;">Quiere viajar a <strong>${destino}</strong></p>
                     ${changesHtml}
                     <button onclick="document.getElementById('notify-overlay').remove()" style="background:#075e54;color:white;border:none;padding:12px 40px;border-radius:8px;font-size:16px;cursor:pointer;">Ver solicitud</button>
                 </div>
             `;
             document.body.appendChild(overlay);
 
-            // Flash the page title
             let originalTitle = document.title;
             let flashCount = 0;
             const flashInterval = setInterval(() => {
-                document.title = flashCount % 2 === 0 ? "🔔 NUEVA SOLICITUD" : originalTitle;
+                document.title = flashCount % 2 === 0 ? "NUEVA SOLICITUD" : originalTitle;
                 flashCount++;
                 if (flashCount > 20) {
                     clearInterval(flashInterval);
@@ -401,12 +596,24 @@
             }, 500);
         }
 
+        function updateBadge(count) {
+            const badge = document.getElementById("quote-badge");
+            badge.textContent = `${count} pendiente${count !== 1 ? 's' : ''}`;
+            badge.className = count > 0 ? "badge" : "badge empty";
+        }
+
         async function pollQuotes() {
             try {
                 const res = await fetch("/api/pending-quotes");
+                if (res.status === 401) {
+                    window.location.href = "/login";
+                    return;
+                }
                 const quotes = await res.json();
                 const container = document.getElementById("quotes-container");
                 const noQuotes = document.getElementById("no-quotes");
+
+                updateBadge(quotes.length);
 
                 if (quotes.length > 0) {
                     if (noQuotes) noQuotes.style.display = "none";
@@ -417,25 +624,23 @@
                         const dest = q.quote_request.destino || "destino";
 
                         if (!existingCard) {
-                            // New request
                             container.insertAdjacentHTML("beforeend", renderQuoteCard(q));
                             document.getElementById(`card-${q.session_id}`).dataset.hash = requestHash;
                             notifyAgent(name, dest);
                         } else if (existingCard.dataset.hash !== requestHash) {
-                            // Updated request - find changes
                             const oldRequest = JSON.parse(existingCard.dataset.hash);
                             const newRequest = q.quote_request;
                             const changes = [];
                             const fieldNames = {
                                 destino: "Destino", fecha_ida: "Fecha ida", fecha_vuelta: "Fecha vuelta",
-                                adultos: "Adultos", ninos: "Niños", categoria_hotel: "Categoría",
+                                adultos: "Adultos", ninos: "Ninos", categoria_hotel: "Categoria",
                                 tipo: "Tipo", preferencias: "Preferencias", nombre_cliente: "Cliente"
                             };
                             for (const key of Object.keys(fieldNames)) {
                                 const oldVal = String(oldRequest[key] || "");
                                 const newVal = String(newRequest[key] || "");
                                 if (oldVal !== newVal) {
-                                    changes.push(`<b>${fieldNames[key]}:</b> ${oldVal || "(vacío)"} → ${newVal}`);
+                                    changes.push(`<b>${fieldNames[key]}:</b> ${oldVal || "(vacio)"} → ${newVal}`);
                                 }
                             }
 
