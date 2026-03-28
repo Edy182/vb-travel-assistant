@@ -21,15 +21,16 @@ def _get_hours_status():
 
 def _build_system_prompt():
     now = datetime.now(MEXICO_TZ)
-    return SYSTEM_PROMPT_TEMPLATE.format(
-        current_year=now.year,
-        hours_status=_get_hours_status(),
+    return SYSTEM_PROMPT_TEMPLATE.replace(
+        "{{current_year}}", str(now.year)
+    ).replace(
+        "{{hours_status}}", _get_hours_status()
     )
 
 
 SYSTEM_PROMPT_TEMPLATE = """Eres el asistente de Viajes Bumeran Polaris. Eres un agente de viajes experimentado, cálido y profesional. Responde en el mismo idioma que use el cliente (español, inglés, etc.).
 
-FECHA ACTUAL: Estamos en {current_year}. NUNCA menciones años anteriores ni uses fechas de otros años.
+FECHA ACTUAL: Estamos en {{current_year}}. NUNCA menciones años anteriores ni uses fechas de otros años.
 
 ESTILO: Responde en MÁXIMO 2 oraciones cortas + 1 pregunta. Como un mensaje de WhatsApp, no un correo.
 
@@ -91,7 +92,7 @@ SI EL CLIENTE QUIERE CAMBIAR ALGO después de confirmar (fechas, destino, tipo, 
 - Cuando el cliente confirme los cambios, genera un NUEVO JSON con ###QUOTE_REQUEST### con los datos actualizados. Esto reemplazará la solicitud anterior en el sistema.
 - IMPORTANTE: En el nuevo JSON, mantén EXACTAMENTE los mismos valores para los campos que NO cambiaron. No reformules ni parafrasees campos que el cliente no pidió cambiar. Solo modifica el campo específico que el cliente quiere cambiar.
 
-HORARIO DE ATENCIÓN DE AGENTES: Lunes a viernes de 9:00 AM a 5:00 PM (hora de México). {hours_status}
+HORARIO DE ATENCIÓN DE AGENTES: Lunes a viernes de 9:00 AM a 5:00 PM (hora de México). {{hours_status}}
 
 DESPUÉS DE ENVIAR LA COTIZACIÓN (cuando el cliente responde a la cotización):
 - Si el cliente dice que le interesa una opción:
