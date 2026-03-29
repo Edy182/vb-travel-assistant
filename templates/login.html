@@ -9,13 +9,13 @@
     <style>
         *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
         :root {
-            --primary: #2D5A4F;
-            --primary-dark: #1e3d36;
-            --accent: #C85A54;
-            --cream: #FAF8F3;
-            --charcoal: #1a2e28;
+            --primary: #5D3A5C;
+            --primary-dark: #3d2440;
+            --accent: #C97D4D;
+            --cream: #F9F7F3;
+            --charcoal: #2a1a2a;
             --white: #ffffff;
-            --text: #1a2e28;
+            --text: #2a1a2a;
             --text-muted: #7a756e;
             --border: #ddd5ca;
             --error: #B85C3C;
@@ -40,7 +40,7 @@
         }
         .brand {
             flex: 1.1;
-            background: linear-gradient(170deg, #1a2e28 0%, #0f1e19 60%, #1a2e28 100%);
+            background: linear-gradient(170deg, #2a1a2a 0%, #1a0f1a 60%, #2a1a2a 100%);
             padding: 60px 52px;
             display: flex;
             flex-direction: column;
@@ -55,7 +55,7 @@
             left: -20%;
             width: 400px;
             height: 400px;
-            background: radial-gradient(circle, rgba(200,90,84,0.08) 0%, transparent 70%);
+            background: radial-gradient(circle, rgba(201,125,77,0.1) 0%, transparent 70%);
             pointer-events: none;
         }
         .brand::after {
@@ -65,7 +65,7 @@
             right: -20%;
             width: 500px;
             height: 500px;
-            background: radial-gradient(circle, rgba(45,90,79,0.08) 0%, transparent 70%);
+            background: radial-gradient(circle, rgba(93,58,92,0.08) 0%, transparent 70%);
             pointer-events: none;
         }
         .brand-overline {
@@ -147,7 +147,7 @@
         .form-group input:focus {
             border-color: var(--primary);
             background: #fff;
-            box-shadow: 0 0 0 4px rgba(45,90,79,0.08);
+            box-shadow: 0 0 0 4px rgba(93,58,92,0.08);
         }
         .error-msg {
             font-size: 13px;
@@ -172,7 +172,7 @@
             letter-spacing: 0.5px;
             transition: all 0.25s;
         }
-        .submit-btn:hover { background: var(--primary-dark); transform: translateY(-1px); box-shadow: 0 6px 20px rgba(26,46,40,0.3); }
+        .submit-btn:hover { background: var(--primary-dark); transform: translateY(-1px); box-shadow: 0 6px 20px rgba(42,26,42,0.3); }
         .submit-btn:active { transform: translateY(0); }
 
         @media (max-width: 720px) {
