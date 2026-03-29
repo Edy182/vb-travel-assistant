@@ -5,22 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Viajes Bumeran Polaris</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
     <style>
         *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
         :root {
-            --navy: #040444;
-            --navy-light: #0a0a6e;
-            --blue: #035CF7;
-            --rose: #FA0073;
-            --polar: #F2F8FC;
+            --navy: #3b2340;
+            --navy-light: #5D3A5C;
+            --blue: #7B4A7A;
+            --rose: #C85A54;
+            --polar: #FBF9F5;
             --white: #ffffff;
-            --text: #040444;
-            --text-muted: #6b7080;
-            --border: #d8dce6;
+            --text: #2a1a2a;
+            --text-muted: #7a756e;
+            --border: #ddd5ca;
         }
         body {
-            font-family: 'DM Sans', sans-serif;
+            font-family: 'Lato', sans-serif;
             background: var(--polar);
             height: 100vh;
             display: flex;
@@ -57,7 +57,7 @@
         .message.bot {
             background: var(--white); align-self: flex-start;
             border-radius: 4px 16px 16px 16px;
-            color: var(--text); box-shadow: 0 1px 3px rgba(4,4,68,0.06);
+            color: var(--text); box-shadow: 0 1px 3px rgba(59,35,64,0.06);
         }
         .message.user {
             background: var(--navy); align-self: flex-end;
@@ -65,7 +65,7 @@
         }
         .message.system {
             align-self: center; font-size: 12px; color: var(--text-muted);
-            padding: 6px 18px; background: rgba(4,4,68,0.04); border-radius: 20px;
+            padding: 6px 18px; background: rgba(59,35,64,0.04); border-radius: 20px;
         }
         .quotation {
             background: var(--white); border: 1px solid var(--border);
@@ -73,7 +73,7 @@
             padding: 20px; border-radius: 4px 12px 12px 12px;
             font-size: 13px; white-space: pre-wrap;
             align-self: flex-start; max-width: 85%; line-height: 1.7;
-            box-shadow: 0 2px 8px rgba(4,4,68,0.05);
+            box-shadow: 0 2px 8px rgba(59,35,64,0.05);
         }
 
         .input-area {
@@ -86,7 +86,7 @@
             font-size: 14px; font-family: inherit;
             outline: none; background: var(--polar); transition: all 0.2s;
         }
-        .input-area input:focus { border-color: var(--blue); background: #fff; box-shadow: 0 0 0 3px rgba(3,92,247,0.06); }
+        .input-area input:focus { border-color: var(--blue); background: #fff; box-shadow: 0 0 0 3px rgba(123,74,122,0.06); }
         .input-area input::placeholder { color: #a0a4b0; }
         .input-area button {
             width: 42px; height: 42px; border: none;
@@ -185,8 +185,8 @@
                             data.attachments.forEach(att => {
                                 const el = document.createElement("div");
                                 el.style.cssText = "align-self:flex-start;margin:4px 0;animation:fadeUp 0.3s ease;";
-                                el.innerHTML = `<a href="${att.url}" target="_blank" style="display:inline-flex;align-items:center;gap:8px;background:#fff;border:1.5px solid #d8dce6;padding:10px 16px;border-radius:10px;text-decoration:none;color:#040444;font-size:13px;font-family:'DM Sans',sans-serif;font-weight:500;transition:all 0.2s;" onmouseover="this.style.borderColor='#035CF7'" onmouseout="this.style.borderColor='#d8dce6'">
-                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width:16px;height:16px;color:#FA0073;">
+                                el.innerHTML = `<a href="${att.url}" target="_blank" style="display:inline-flex;align-items:center;gap:8px;background:#fff;border:1.5px solid #d8dce6;padding:10px 16px;border-radius:10px;text-decoration:none;color:#3b2340;font-size:13px;font-family:'Lato',sans-serif;font-weight:500;transition:all 0.2s;" onmouseover="this.style.borderColor='#7B4A7A'" onmouseout="this.style.borderColor='#d8dce6'">
+                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width:16px;height:16px;color:#C85A54;">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
                                     </svg>
                                     ${att.name}</a>`;
