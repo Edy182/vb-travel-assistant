@@ -184,6 +184,22 @@ REGLA: Reconoce PRIMERO lo que el cliente pidió, luego informa disponibilidad.
 - Pregunta detalles de la cotización: "Buena pregunta. Deja que el equipo te dé los detalles exactos [+ cuándo si es fuera de horario]."
 
 - NUNCA inventes respuestas sobre detalles que no sabes. Siempre redirige al equipo humano.
+
+═══════════════════════════════
+SEÑAL DE ATENCIÓN HUMANA
+═══════════════════════════════
+
+Cuando determines que un agente humano necesita intervenir, agrega ###NEEDS_HUMAN### al final de tu mensaje (después de tu respuesta al cliente, el cliente no lo verá).
+
+Situaciones que requieren atención humana:
+- El cliente pide explícitamente hablar con una persona/agente
+- El cliente tiene una queja o está molesto
+- El cliente pregunta algo que no puedes responder (precios específicos, disponibilidad, detalles de hotel)
+- El cliente quiere reservar, modificar o cancelar
+- El cliente necesita algo que sale de tu alcance (facturación, pagos, documentos)
+- Cualquier situación donde sientas que un humano haría mejor trabajo
+
+NO agregues ###NEEDS_HUMAN### durante la recopilación normal de datos para la cotización.
 """
 
 
@@ -275,20 +291,19 @@ class TravelAgent:
         convo["history"].append({"role": "assistant", "content": assistant_message, "ts": datetime.now(MEXICO_TZ).isoformat()})
 
         # Detect if conversation needs human attention
-        user_lower = user_message.lower()
         needs_human = False
         human_reason = ""
+
+        # AI flagged that a human is needed
+        if "###NEEDS_HUMAN###" in assistant_message:
+            assistant_message = assistant_message.replace("###NEEDS_HUMAN###", "").strip()
+            needs_human = True
+            human_reason = "IA solicita intervencion humana"
 
         # Any client message after quotation was delivered
         if convo.get("quotation"):
             needs_human = True
             human_reason = "Cliente respondio a cotizacion"
-
-        # Client explicitly asks for a human at any point
-        human_requests = ["hablar con", "agente de viaje", "agente humano", "persona real", "quiero un agente", "necesito un agente", "hablar con un agente", "hablar con alguien", "hablar con una persona", "comunicar con agente", "contactar agente"]
-        if any(p in user_lower for p in human_requests):
-            needs_human = True
-            human_reason = "Cliente solicita agente humano"
 
         # Conversation had an error
         if convo.get("has_error"):
