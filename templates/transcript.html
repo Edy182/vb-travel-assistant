@@ -140,6 +140,7 @@
                 <option value="perdido">Perdido</option>
             </select>
             <span class="channel-tag" id="channel-tag"></span>
+            <button onclick="deleteData()" style="padding:6px 12px;background:none;border:1.5px solid #dc2626;color:#dc2626;border-radius:6px;font-size:11px;font-family:inherit;font-weight:600;cursor:pointer;text-transform:uppercase;letter-spacing:0.5px;">Borrar datos</button>
         </div>
     </div>
 
@@ -218,6 +219,21 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ session_id: sessionId, status })
             });
+        }
+
+        async function deleteData() {
+            if (!confirm("Se eliminaran todos los datos de esta conversacion y se notificara al cliente. ¿Continuar?")) return;
+            const res = await fetch("/api/delete-data", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ session_id: sessionId })
+            });
+            if (res.ok) {
+                alert("Datos eliminados.");
+                window.location.href = "/agent";
+            } else {
+                alert("Error al eliminar.");
+            }
         }
 
         async function sendReply() {

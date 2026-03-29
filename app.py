@@ -11,7 +11,7 @@ from twilio.twiml.messaging_response import MessagingResponse
 load_dotenv(override=True)
 
 from chat import TravelAgent
-from db import init_db, load_conversation, save_conversation, load_all_conversations, log_error, load_errors
+from db import init_db, load_conversation, save_conversation, load_all_conversations, log_error, load_errors, delete_conversation
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY", os.urandom(24).hex())
@@ -365,6 +365,25 @@ def update_status():
         return jsonify({"error": "Conversation not found"}), 404
     convo["lead_status"] = status
     save_conversation(session_id, convo)
+    return jsonify({"success": True})
+
+
+@app.route("/api/delete-data", methods=["POST"])
+@require_auth
+def delete_data():
+    """Delete all conversation data for a client (ARCO compliance)."""
+    data = request.json
+    session_id = data.get("session_id")
+    convo = load_conversation(session_id)
+    if convo is None:
+        return jsonify({"error": "Conversation not found"}), 404
+
+    # Send confirmation via WhatsApp before deleting
+    wa_number = convo.get("whatsapp_number")
+    if wa_number:
+        send_whatsapp_message(wa_number, "Tus datos han sido eliminados de nuestro sistema. Si necesitas algo en el futuro, no dudes en contactarnos.")
+
+    delete_conversation(session_id)
     return jsonify({"success": True})
 
 

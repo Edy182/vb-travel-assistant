@@ -105,6 +105,19 @@ def load_errors(limit=50):
         _pool.putconn(conn)
 
 
+def delete_conversation(session_id):
+    if _pool is None:
+        _in_memory.pop(session_id, None)
+        return
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM conversations WHERE session_id = %s", (session_id,))
+        conn.commit()
+    finally:
+        _pool.putconn(conn)
+
+
 def load_all_conversations():
     if _pool is None:
         return dict(_in_memory)
