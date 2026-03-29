@@ -276,7 +276,7 @@ class TravelAgent:
                 # Add system note so the AI knows the quote was already generated
                 convo["history"].append({
                     "role": "assistant",
-                    "content": "[SISTEMA: La solicitud de cotización ya fue enviada al equipo. No generes otro JSON. Si el cliente pide hablar con un agente, responde apropiadamente.]",
+                    "content": "[SISTEMA: La solicitud de cotización ya fue enviada al equipo. NUNCA vuelvas a generar ###QUOTE_REQUEST###. El equipo está buscando precios. Si el cliente dice algo, responde conversacionalmente: si pregunta cuánto tardará, di que el equipo está trabajando en ello. Si pide cambios, pregunta qué quiere cambiar. Si pide hablar con un agente, maneja según el horario. NO repitas el mensaje de 'buscando opciones'.]",
                     "ts": datetime.now(MEXICO_TZ).isoformat(),
                 })
             except (json.JSONDecodeError, IndexError):
@@ -288,24 +288,19 @@ class TravelAgent:
             if not assistant_message:
                 assistant_message = "¡Gracias! Nuestro equipo se pondrá en contacto contigo para los siguientes pasos."
 
-        convo["history"].append({"role": "assistant", "content": assistant_message, "ts": datetime.now(MEXICO_TZ).isoformat()})
-
-        # Detect if conversation needs human attention
+        # Detect and strip human attention marker
         needs_human = False
         human_reason = ""
 
-        # AI flagged that a human is needed
         if "###NEEDS_HUMAN###" in assistant_message:
             assistant_message = assistant_message.replace("###NEEDS_HUMAN###", "").strip()
             needs_human = True
             human_reason = "IA solicita intervencion humana"
 
-        # Any client message after quotation was delivered
         if convo.get("quotation"):
             needs_human = True
             human_reason = "Cliente respondio a cotizacion"
 
-        # Conversation had an error
         if convo.get("has_error"):
             needs_human = True
             human_reason = "Error en conversacion"
@@ -314,6 +309,9 @@ class TravelAgent:
             convo["needs_human"] = True
             convo["human_handled"] = False
             convo["human_reason"] = human_reason
+
+        # Append CLEAN message to history (after all stripping)
+        convo["history"].append({"role": "assistant", "content": assistant_message, "ts": datetime.now(MEXICO_TZ).isoformat()})
 
         return assistant_message
 
