@@ -285,7 +285,7 @@ class TravelAgent:
             human_reason = "Cliente respondio a cotizacion"
 
         # Client explicitly asks for a human at any point
-        human_requests = ["hablar con un agente", "hablar con alguien", "hablar con una persona", "agente humano", "persona real", "quiero un agente", "necesito un agente", "comunicar con agente"]
+        human_requests = ["hablar con", "agente de viaje", "agente humano", "persona real", "quiero un agente", "necesito un agente", "hablar con un agente", "hablar con alguien", "hablar con una persona", "comunicar con agente", "contactar agente"]
         if any(p in user_lower for p in human_requests):
             needs_human = True
             human_reason = "Cliente solicita agente humano"
