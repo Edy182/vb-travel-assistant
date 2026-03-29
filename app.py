@@ -11,7 +11,7 @@ from twilio.twiml.messaging_response import MessagingResponse
 load_dotenv(override=True)
 
 from chat import TravelAgent
-from db import init_db, load_conversation, save_conversation, load_all_conversations
+from db import init_db, load_conversation, save_conversation, load_all_conversations, log_error, load_errors
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY", os.urandom(24).hex())
@@ -113,6 +113,50 @@ def agent_panel():
     return render_template("agent.html")
 
 
+@app.route("/errors")
+@require_auth
+def errors_panel():
+    """Panel to see conversation errors and stuck clients."""
+    return render_template("errors.html")
+
+
+@app.route("/api/errors", methods=["GET"])
+@require_auth
+def get_errors():
+    """Returns recent errors and conversations that need attention."""
+    errors = load_errors(50)
+    # Also find conversations with errors or stuck in limbo
+    stuck = []
+    for sid, convo in load_all_conversations().items():
+        needs_attention = False
+        reason = ""
+        if convo.get("has_error"):
+            needs_attention = True
+            reason = "Error: " + convo.get("last_error", "Unknown")
+        elif convo.get("quote_ready") and not convo.get("prices_submitted"):
+            requested_at = convo.get("quote_requested_at", "")
+            if requested_at:
+                from datetime import datetime
+                try:
+                    req_time = datetime.fromisoformat(requested_at)
+                    if (datetime.now() - req_time).total_seconds() > 86400:
+                        needs_attention = True
+                        reason = "Cotizacion pendiente hace mas de 24h"
+                except (ValueError, TypeError):
+                    pass
+        if needs_attention:
+            quote_req = convo.get("quote_request", {})
+            stuck.append({
+                "session_id": sid,
+                "client_name": quote_req.get("nombre_cliente", "Desconocido"),
+                "channel": "WhatsApp" if sid.startswith("wa_") else "Web",
+                "reason": reason,
+                "history_length": len(convo.get("history", [])),
+                "last_message": convo.get("history", [{}])[-1].get("content", "")[:100] if convo.get("history") else "",
+            })
+    return jsonify({"errors": errors, "stuck": stuck})
+
+
 @app.route("/history")
 @require_auth
 def history_panel():
@@ -196,7 +240,16 @@ def whatsapp_webhook():
             save_conversation(session_id, convo)
     except Exception as e:
         print(f"WhatsApp webhook error: {e}")
-        send_whatsapp_message(from_number, "Disculpa, tuve un problema. ¿Podrías repetir tu mensaje?")
+        log_error(session_id, "whatsapp_error", str(e), {
+            "from": from_number,
+            "body": body,
+            "history_length": len(convo.get("history", [])),
+        })
+        # Mark conversation as having an error so agent can see it
+        convo["has_error"] = True
+        convo["last_error"] = str(e)
+        save_conversation(session_id, convo)
+        send_whatsapp_message(from_number, "Disculpa, tuve un problema tecnico. Tu informacion esta guardada y un agente te contactara pronto para ayudarte.")
 
     return str(MessagingResponse())
 

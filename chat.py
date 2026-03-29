@@ -228,7 +228,9 @@ class TravelAgent:
             assistant_message = response.content[0].text
         except Exception as e:
             print(f"Anthropic API error: {e}")
-            return self._mock_respond(convo, user_message)
+            # Remove the user message we just added since we failed to respond
+            convo["history"].pop()
+            raise
 
         # Check if the response contains a quote request
         # Don't process new JSON if quotation was already delivered to client

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitoreo - Viajes Bumeran Polaris</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=Playfair+Display:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --navy: #040444;
+            --blue: #035CF7;
+            --blue-subtle: rgba(3,92,247,0.06);
+            --rose: #FA0073;
+            --rose-subtle: rgba(250,0,115,0.06);
+            --polar: #F2F8FC;
+            --white: #ffffff;
+            --text: #040444;
+            --text-secondary: #2d2d5a;
+            --text-muted: #6b7080;
+            --border: #d8dce6;
+            --border-light: #e8ecf2;
+            --error: #dc2626;
+            --error-bg: #fef2f2;
+            --error-border: #fecaca;
+            --warning: #d97706;
+            --warning-bg: #fffbeb;
+            --warning-border: #fde68a;
+        }
+        body { font-family: 'DM Sans', sans-serif; background: var(--polar); color: var(--text); min-height: 100vh; }
+
+        .navbar {
+            background: var(--navy); padding: 0 36px; height: 54px;
+            display: flex; align-items: center; justify-content: space-between;
+            position: sticky; top: 0; z-index: 100;
+        }
+        .nav-left { display: flex; align-items: center; gap: 16px; }
+        .nav-logo { font-size: 14px; font-weight: 600; color: #fff; }
+        .nav-sep { width: 1px; height: 16px; background: rgba(255,255,255,0.12); }
+        .nav-tab {
+            font-size: 13px; color: rgba(255,255,255,0.4); text-decoration: none;
+            font-weight: 500; padding: 16px 0; border-bottom: 2px solid transparent;
+        }
+        .nav-tab:hover { color: rgba(255,255,255,0.7); }
+        .nav-tab.active { color: #fff; border-bottom-color: var(--rose); }
+        .nav-right { display: flex; align-items: center; gap: 20px; }
+        .nav-link { font-size: 13px; color: rgba(255,255,255,0.35); text-decoration: none; font-weight: 500; }
+        .nav-link:hover { color: rgba(255,255,255,0.8); }
+
+        .container { max-width: 900px; margin: 0 auto; padding: 36px 20px; }
+
+        .section-header {
+            font-family: 'Playfair Display', Georgia, serif;
+            font-size: 20px; font-weight: 600; margin-bottom: 20px;
+        }
+
+        .empty { text-align: center; padding: 60px 24px; color: var(--text-muted); font-size: 14px; }
+
+        .card {
+            background: var(--white); border: 1.5px solid var(--border);
+            border-radius: 12px; margin-bottom: 12px; padding: 18px 22px;
+        }
+        .card.error { border-left: 3px solid var(--error); }
+        .card.warning { border-left: 3px solid var(--warning); }
+        .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .card-top h4 { font-size: 14px; font-weight: 600; }
+        .card-top .time { font-size: 12px; color: var(--text-muted); }
+        .card-tag {
+            font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 4px;
+            text-transform: uppercase; letter-spacing: 0.5px;
+        }
+        .card-tag.error { background: var(--error-bg); color: var(--error); }
+        .card-tag.warning { background: var(--warning-bg); color: var(--warning); }
+        .card-detail { font-size: 13px; color: var(--text-secondary); margin-bottom: 4px; }
+        .card-detail .label { color: var(--text-muted); }
+        .card-msg {
+            font-size: 12px; color: var(--text-muted); background: var(--polar);
+            border: 1px solid var(--border-light); border-radius: 6px;
+            padding: 8px 12px; margin-top: 8px; font-style: italic;
+        }
+
+        .refresh-note { font-size: 12px; color: var(--text-muted); text-align: center; margin-top: 20px; }
+
+        @media (max-width: 640px) { .navbar { padding: 0 16px; } .container { padding: 20px 12px; } }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-left">
+            <span class="nav-logo">Viajes Bumeran Polaris</span>
+            <div class="nav-sep"></div>
+            <a href="/agent" class="nav-tab">Pendientes</a>
+            <a href="/history" class="nav-tab">Historial</a>
+            <a href="/errors" class="nav-tab active">Monitoreo</a>
+        </div>
+        <div class="nav-right">
+            <a href="/logout" class="nav-link">Salir</a>
+        </div>
+    </nav>
+
+    <div class="container">
+        <h2 class="section-header">Conversaciones que necesitan atencion</h2>
+        <div id="stuck-container"><div class="empty">Cargando...</div></div>
+
+        <h2 class="section-header" style="margin-top:40px;">Errores recientes</h2>
+        <div id="errors-container"><div class="empty">Cargando...</div></div>
+
+        <p class="refresh-note">Se actualiza cada 10 segundos</p>
+    </div>
+
+    <script>
+        function timeAgo(isoStr) {
+            if (!isoStr) return "";
+            const d = new Date(isoStr);
+            const now = new Date();
+            const diff = Math.floor((now - d) / 1000);
+            if (diff < 60) return "hace " + diff + "s";
+            if (diff < 3600) return "hace " + Math.floor(diff/60) + "min";
+            if (diff < 86400) return "hace " + Math.floor(diff/3600) + "h";
+            return "hace " + Math.floor(diff/86400) + "d";
+        }
+
+        function renderStuck(items) {
+            const c = document.getElementById("stuck-container");
+            if (!items.length) { c.innerHTML = '<div class="empty">Sin conversaciones con problemas</div>'; return; }
+            c.innerHTML = items.map(s => `
+                <div class="card ${s.reason.startsWith('Error') ? 'error' : 'warning'}">
+                    <div class="card-top">
+                        <h4>${s.client_name} (${s.channel})</h4>
+                        <span class="card-tag ${s.reason.startsWith('Error') ? 'error' : 'warning'}">${s.reason.startsWith('Error') ? 'Error' : 'Atencion'}</span>
+                    </div>
+                    <div class="card-detail"><span class="label">Session:</span> ${s.session_id}</div>
+                    <div class="card-detail"><span class="label">Razon:</span> ${s.reason}</div>
+                    <div class="card-detail"><span class="label">Mensajes:</span> ${s.history_length}</div>
+                    ${s.last_message ? `<div class="card-msg">"${s.last_message}"</div>` : ''}
+                </div>
+            `).join("");
+        }
+
+        function renderErrors(items) {
+            const c = document.getElementById("errors-container");
+            if (!items.length) { c.innerHTML = '<div class="empty">Sin errores recientes</div>'; return; }
+            c.innerHTML = items.map(e => `
+                <div class="card error">
+                    <div class="card-top">
+                        <h4>${e.error_type}</h4>
+                        <span class="time">${timeAgo(e.created_at)}</span>
+                    </div>
+                    <div class="card-detail"><span class="label">Session:</span> ${e.session_id || '—'}</div>
+                    <div class="card-detail"><span class="label">Error:</span> ${e.error_msg}</div>
+                </div>
+            `).join("");
+        }
+
+        async function loadData() {
+            try {
+                const res = await fetch("/api/errors");
+                if (res.status === 401) { window.location.href = "/login"; return; }
+                const data = await res.json();
+                renderStuck(data.stuck);
+                renderErrors(data.errors);
+            } catch(e) {}
+        }
+
+        loadData();
+        setInterval(loadData, 10000);
+    </script>
+</body>
+</html>
