@@ -275,25 +275,29 @@ class TravelAgent:
         convo["history"].append({"role": "assistant", "content": assistant_message, "ts": datetime.now(MEXICO_TZ).isoformat()})
 
         # Detect if conversation needs human attention
-        msg_lower = assistant_message.lower()
         user_lower = user_message.lower()
         needs_human = False
         human_reason = ""
 
-        # Bot is handing off to a human
-        handoff_phrases = ["te comunico con", "un agente", "nuestro equipo te contactar", "te contactaran"]
-        if any(p in msg_lower for p in handoff_phrases) and convo.get("quotation"):
+        # Any client message after quotation was delivered
+        if convo.get("quotation"):
             needs_human = True
             human_reason = "Cliente respondio a cotizacion"
 
-        # Client explicitly asks for a human
-        human_requests = ["hablar con un agente", "hablar con alguien", "hablar con una persona", "agente humano", "persona real"]
+        # Client explicitly asks for a human at any point
+        human_requests = ["hablar con un agente", "hablar con alguien", "hablar con una persona", "agente humano", "persona real", "quiero un agente", "necesito un agente", "comunicar con agente"]
         if any(p in user_lower for p in human_requests):
             needs_human = True
             human_reason = "Cliente solicita agente humano"
 
+        # Conversation had an error
+        if convo.get("has_error"):
+            needs_human = True
+            human_reason = "Error en conversacion"
+
         if needs_human:
             convo["needs_human"] = True
+            convo["human_handled"] = False
             convo["human_reason"] = human_reason
 
         return assistant_message
