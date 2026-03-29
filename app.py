@@ -282,6 +282,29 @@ def pending_quotes():
     return jsonify(pending)
 
 
+@app.route("/api/needs-attention", methods=["GET"])
+@require_auth
+def needs_attention():
+    """Returns conversations that need human agent attention."""
+    attention = []
+    for sid, convo in load_all_conversations().items():
+        if convo.get("needs_human") and not convo.get("human_handled"):
+            quote_req = convo.get("quote_request", {})
+            last_msg = ""
+            for m in reversed(convo.get("history", [])):
+                if m["role"] == "user":
+                    last_msg = m["content"][:100]
+                    break
+            attention.append({
+                "session_id": sid,
+                "client_name": quote_req.get("nombre_cliente", "Cliente"),
+                "reason": convo.get("human_reason", ""),
+                "last_message": last_msg,
+                "channel": "WhatsApp" if sid.startswith("wa_") else "Web",
+            })
+    return jsonify(attention)
+
+
 @app.route("/api/submit-prices", methods=["POST"])
 @require_auth
 def submit_prices():
@@ -354,6 +377,10 @@ def get_transcript(session_id):
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"error": "Not found"}), 404
+    # Mark as handled when agent views the transcript
+    if convo.get("needs_human") and not convo.get("human_handled"):
+        convo["human_handled"] = True
+        save_conversation(session_id, convo)
     quote_req = convo.get("quote_request", {})
     return jsonify({
         "session_id": session_id,

@@ -267,6 +267,29 @@ class TravelAgent:
                 assistant_message = "¡Gracias! Nuestro equipo se pondrá en contacto contigo para los siguientes pasos."
 
         convo["history"].append({"role": "assistant", "content": assistant_message, "ts": datetime.now(MEXICO_TZ).isoformat()})
+
+        # Detect if conversation needs human attention
+        msg_lower = assistant_message.lower()
+        user_lower = user_message.lower()
+        needs_human = False
+        human_reason = ""
+
+        # Bot is handing off to a human
+        handoff_phrases = ["te comunico con", "un agente", "nuestro equipo te contactar", "te contactaran"]
+        if any(p in msg_lower for p in handoff_phrases) and convo.get("quotation"):
+            needs_human = True
+            human_reason = "Cliente respondio a cotizacion"
+
+        # Client explicitly asks for a human
+        human_requests = ["hablar con un agente", "hablar con alguien", "hablar con una persona", "agente humano", "persona real"]
+        if any(p in user_lower for p in human_requests):
+            needs_human = True
+            human_reason = "Cliente solicita agente humano"
+
+        if needs_human:
+            convo["needs_human"] = True
+            convo["human_reason"] = human_reason
+
         return assistant_message
 
     def _mock_respond(self, convo, user_message):
