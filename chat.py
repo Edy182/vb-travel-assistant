@@ -257,6 +257,12 @@ class TravelAgent:
                     f"Nuestro equipo ya está buscando las mejores opciones para tu viaje a {destino}. "
                     f"Te avisamos por aquí en cuanto tengamos tu cotización. 😊"
                 )
+                # Add system note so the AI knows the quote was already generated
+                convo["history"].append({
+                    "role": "assistant",
+                    "content": "[SISTEMA: La solicitud de cotización ya fue enviada al equipo. No generes otro JSON. Si el cliente pide hablar con un agente, responde apropiadamente.]",
+                    "ts": datetime.now(MEXICO_TZ).isoformat(),
+                })
             except (json.JSONDecodeError, IndexError):
                 pass
 
