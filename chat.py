@@ -204,10 +204,11 @@ class TravelAgent:
             "prices_submitted": False,
             "prices": None,
             "quotation": None,
+            "lead_status": "nuevo",
         }
 
     def respond(self, convo, user_message):
-        convo["history"].append({"role": "user", "content": user_message})
+        convo["history"].append({"role": "user", "content": user_message, "ts": datetime.now(MEXICO_TZ).isoformat()})
 
         if not self.client:
             return self._mock_respond(convo, user_message)
@@ -265,7 +266,7 @@ class TravelAgent:
             if not assistant_message:
                 assistant_message = "¡Gracias! Nuestro equipo se pondrá en contacto contigo para los siguientes pasos."
 
-        convo["history"].append({"role": "assistant", "content": assistant_message})
+        convo["history"].append({"role": "assistant", "content": assistant_message, "ts": datetime.now(MEXICO_TZ).isoformat()})
         return assistant_message
 
     def _mock_respond(self, convo, user_message):
@@ -296,7 +297,7 @@ class TravelAgent:
             }
             resp = "¡Perfecto! Estoy buscando las mejores opciones para tu viaje. Te tendré una cotización en unos minutos."
 
-        convo["history"].append({"role": "assistant", "content": resp})
+        convo["history"].append({"role": "assistant", "content": resp, "ts": datetime.now(MEXICO_TZ).isoformat()})
         return resp
 
     @staticmethod

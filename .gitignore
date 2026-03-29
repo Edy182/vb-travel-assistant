@@ -5,3 +5,4 @@ __pycache__/
 .claude/
 docs/*.pdf
 uploads/
+prompt_export.txt

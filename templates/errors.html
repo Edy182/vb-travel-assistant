@@ -93,6 +93,7 @@
             <a href="/agent" class="nav-tab">Pendientes</a>
             <a href="/history" class="nav-tab">Historial</a>
             <a href="/errors" class="nav-tab active">Monitoreo</a>
+            <a href="/metrics" class="nav-tab">Metricas</a>
         </div>
         <div class="nav-right">
             <a href="/logout" class="nav-link">Salir</a>
@@ -134,6 +135,7 @@
                     <div class="card-detail"><span class="label">Razon:</span> ${s.reason}</div>
                     <div class="card-detail"><span class="label">Mensajes:</span> ${s.history_length}</div>
                     ${s.last_message ? `<div class="card-msg">"${s.last_message}"</div>` : ''}
+                    <a href="/transcript/${s.session_id}" style="font-size:12px;color:var(--blue);text-decoration:none;font-weight:500;display:inline-block;margin-top:8px;">Ver conversacion</a>
                 </div>
             `).join("");
         }

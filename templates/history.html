@@ -190,6 +190,7 @@
             <a href="/agent" class="nav-tab">Pendientes</a>
             <a href="/history" class="nav-tab active">Historial</a>
             <a href="/errors" class="nav-tab">Monitoreo</a>
+            <a href="/metrics" class="nav-tab">Metricas</a>
         </div>
         <div class="nav-right">
             <a href="/logout" class="nav-link">Salir</a>
@@ -260,6 +261,7 @@
                     <td class="hide-mobile">${formatDate(q.fecha_ida)} — ${formatDate(q.fecha_vuelta)}</td>
                     <td class="hide-mobile"><span class="td-channel ${chClass}">${q.channel}</span></td>
                     <td class="td-total">${formatPrice(total)}</td>
+                    <td class="hide-mobile"><span class="td-channel ${q.lead_status === 'reservado' ? 'wa' : q.lead_status === 'perdido' ? 'lost' : ''}" style="${q.lead_status === 'perdido' ? 'background:#fef2f2;color:#dc2626' : q.lead_status === 'reservado' ? '' : 'background:var(--blue-subtle);color:var(--blue)'}">${q.lead_status || 'cotizado'}</span></td>
                 </tr>`;
             }).join("");
 
@@ -272,6 +274,7 @@
                             <th class="hide-mobile">Fechas</th>
                             <th class="hide-mobile">Canal</th>
                             <th>Total</th>
+                            <th class="hide-mobile">Estado</th>
                         </tr></thead>
                         <tbody>${rows}</tbody>
                     </table>
@@ -318,6 +321,8 @@
                     </div>
                     <hr class="modal-divider">
                     ${optionsHtml}
+                    <hr class="modal-divider">
+                    <a href="/transcript/${q.session_id}" style="font-size:13px;color:var(--blue);text-decoration:none;font-weight:500;">Ver conversacion completa</a>
                 </div>`;
             document.body.appendChild(overlay);
         }

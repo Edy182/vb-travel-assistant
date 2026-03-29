@@ -185,6 +185,7 @@ def quote_history():
                 "prices": convo.get("prices", []),
                 "channel": "WhatsApp" if sid.startswith("wa_") else "Web",
                 "quote_requested_at": convo.get("quote_requested_at", ""),
+                "lead_status": convo.get("lead_status", "cotizado"),
             })
     # Sort by most recent first
     completed.sort(key=lambda x: x.get("quote_requested_at", ""), reverse=True)
@@ -276,6 +277,7 @@ def pending_quotes():
             pending.append({
                 "session_id": sid,
                 "quote_request": convo["quote_request"],
+                "lead_status": convo.get("lead_status", "nuevo"),
             })
     return jsonify(pending)
 
@@ -294,6 +296,7 @@ def submit_prices():
 
     convo["prices_submitted"] = True
     convo["prices"] = prices
+    convo["lead_status"] = "cotizado"
 
     # Generate the quotation response
     quotation = agent.generate_quotation(convo, prices)
@@ -318,6 +321,128 @@ def submit_prices():
 
     save_conversation(session_id, convo)
     return jsonify({"quotation": quotation})
+
+
+@app.route("/api/update-status", methods=["POST"])
+@require_auth
+def update_status():
+    """Agent updates the lead status of a conversation."""
+    data = request.json
+    session_id = data.get("session_id")
+    status = data.get("status")
+    if status not in ("nuevo", "cotizado", "reservado", "perdido"):
+        return jsonify({"error": "Invalid status"}), 400
+    convo = load_conversation(session_id)
+    if convo is None:
+        return jsonify({"error": "Conversation not found"}), 404
+    convo["lead_status"] = status
+    save_conversation(session_id, convo)
+    return jsonify({"success": True})
+
+
+@app.route("/transcript/<session_id>")
+@require_auth
+def transcript_page(session_id):
+    """View full conversation transcript."""
+    return render_template("transcript.html")
+
+
+@app.route("/api/transcript/<session_id>", methods=["GET"])
+@require_auth
+def get_transcript(session_id):
+    """Returns full conversation history."""
+    convo = load_conversation(session_id)
+    if convo is None:
+        return jsonify({"error": "Not found"}), 404
+    quote_req = convo.get("quote_request", {})
+    return jsonify({
+        "session_id": session_id,
+        "lead_status": convo.get("lead_status", "nuevo"),
+        "client_name": quote_req.get("nombre_cliente", "Cliente"),
+        "destino": quote_req.get("destino", ""),
+        "whatsapp_number": convo.get("whatsapp_number", ""),
+        "channel": "WhatsApp" if session_id.startswith("wa_") else "Web",
+        "messages": [{"role": m["role"], "content": m["content"], "ts": m.get("ts")} for m in convo.get("history", [])],
+    })
+
+
+@app.route("/api/send-reply", methods=["POST"])
+@require_auth
+def send_reply():
+    """Agent sends a direct message to the client."""
+    data = request.json
+    session_id = data.get("session_id")
+    message = data.get("message", "").strip()
+    if not message:
+        return jsonify({"error": "Empty message"}), 400
+    convo = load_conversation(session_id)
+    if convo is None:
+        return jsonify({"error": "Conversation not found"}), 404
+
+    from datetime import datetime
+    import pytz
+    mexico_tz = pytz.timezone("America/Mexico_City")
+
+    convo["history"].append({
+        "role": "assistant",
+        "content": f"[AGENTE] {message}",
+        "ts": datetime.now(mexico_tz).isoformat(),
+    })
+
+    if session_id.startswith("wa_") and convo.get("whatsapp_number"):
+        try:
+            send_whatsapp_message(convo["whatsapp_number"], message)
+        except Exception as e:
+            log_error(session_id, "send_reply_error", str(e), {"message": message})
+            save_conversation(session_id, convo)
+            return jsonify({"error": "No se pudo enviar. La ventana de 24 horas puede haber expirado."}), 400
+
+    save_conversation(session_id, convo)
+    return jsonify({"success": True})
+
+
+@app.route("/metrics")
+@require_auth
+def metrics_page():
+    return render_template("metrics.html")
+
+
+@app.route("/api/metrics", methods=["GET"])
+@require_auth
+def get_metrics():
+    """Returns dashboard metrics."""
+    convos = load_all_conversations()
+    total = len(convos)
+    by_status = {"nuevo": 0, "cotizado": 0, "reservado": 0, "perdido": 0}
+    quotes_sent = 0
+    destinations = {}
+    quotes_by_date = {}
+
+    for sid, convo in convos.items():
+        status = convo.get("lead_status", "nuevo")
+        by_status[status] = by_status.get(status, 0) + 1
+        if convo.get("prices_submitted"):
+            quotes_sent += 1
+        dest = (convo.get("quote_request") or {}).get("destino", "")
+        if dest:
+            destinations[dest] = destinations.get(dest, 0) + 1
+        req_at = convo.get("quote_requested_at", "")
+        if req_at:
+            date_key = req_at[:10]
+            quotes_by_date[date_key] = quotes_by_date.get(date_key, 0) + 1
+
+    top_destinations = sorted(destinations.items(), key=lambda x: -x[1])[:10]
+    conversion = round(by_status["reservado"] / total * 100, 1) if total > 0 else 0
+    daily = sorted(quotes_by_date.items())[-30:]
+
+    return jsonify({
+        "total": total,
+        "by_status": by_status,
+        "quotes_sent": quotes_sent,
+        "conversion_rate": conversion,
+        "top_destinations": [{"destino": d, "count": c} for d, c in top_destinations],
+        "daily": [{"date": d, "count": c} for d, c in daily],
+    })
 
 
 UPLOAD_FOLDER = os.path.join(os.path.dirname(__file__), "uploads")
