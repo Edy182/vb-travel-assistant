@@ -190,7 +190,7 @@
             <a href="/agent" class="nav-tab">Pendientes</a>
             <a href="/history" class="nav-tab active">Historial</a>
             <a href="/errors" class="nav-tab">Monitoreo</a>
-            <a href="/metrics" class="nav-tab">Metricas</a>
+            <a href="/metrics" class="nav-tab">Métricas</a>
         </div>
         <div class="nav-right">
             <a href="/logout" class="nav-link">Salir</a>
@@ -199,7 +199,7 @@
 
     <div class="container">
         <div class="header-row">
-            <h2>Historial de cotizaciones</h2>
+            <h2>Historial de cotizaciónes</h2>
             <span class="stat" id="total-stat"></span>
         </div>
 
@@ -209,8 +209,8 @@
 
         <div id="content">
             <div class="empty-state" id="empty">
-                <h3>Sin cotizaciones completadas</h3>
-                <p>Las cotizaciones enviadas apareceran aqui.</p>
+                <h3>Sin cotizaciónes completadas</h3>
+                <p>Las cotizaciónes enviadas apareceran aqui.</p>
             </div>
         </div>
     </div>
@@ -248,7 +248,7 @@
 
         function renderTable(quotes) {
             if (!quotes.length) {
-                document.getElementById("content").innerHTML = `<div class="empty-state"><h3>Sin resultados</h3><p>No se encontraron cotizaciones.</p></div>`;
+                document.getElementById("content").innerHTML = `<div class="empty-state"><h3>Sin resultados</h3><p>No se encontraron cotizaciónes.</p></div>`;
                 return;
             }
 
@@ -322,7 +322,7 @@
                     <hr class="modal-divider">
                     ${optionsHtml}
                     <hr class="modal-divider">
-                    <a href="/transcript/${q.session_id}" style="font-size:13px;color:var(--blue);text-decoration:none;font-weight:500;">Ver conversacion completa</a>
+                    <a href="/transcript/${q.session_id}" style="font-size:13px;color:var(--blue);text-decoration:none;font-weight:500;">Ver conversación completa</a>
                 </div>`;
             document.body.appendChild(overlay);
         }
@@ -341,7 +341,7 @@
                 const res = await fetch("/api/quote-history");
                 if (res.status === 401) { window.location.href = "/login"; return; }
                 allQuotes = await res.json();
-                document.getElementById("total-stat").innerHTML = `<strong>${allQuotes.length}</strong> cotizacion${allQuotes.length !== 1 ? "es" : ""}`;
+                document.getElementById("total-stat").innerHTML = `<strong>${allQuotes.length}</strong> cotización${allQuotes.length !== 1 ? "es" : ""}`;
                 renderTable(allQuotes);
             } catch (e) {}
         }

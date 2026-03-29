@@ -93,7 +93,7 @@
             <a href="/agent" class="nav-tab">Pendientes</a>
             <a href="/history" class="nav-tab">Historial</a>
             <a href="/errors" class="nav-tab active">Monitoreo</a>
-            <a href="/metrics" class="nav-tab">Metricas</a>
+            <a href="/metrics" class="nav-tab">Métricas</a>
         </div>
         <div class="nav-right">
             <a href="/logout" class="nav-link">Salir</a>
@@ -101,7 +101,7 @@
     </nav>
 
     <div class="container">
-        <h2 class="section-header">Conversaciones que necesitan atencion</h2>
+        <h2 class="section-header">Conversaciónes que necesitan atención</h2>
         <div id="stuck-container"><div class="empty">Cargando...</div></div>
 
         <h2 class="section-header" style="margin-top:40px;">Errores recientes</h2>
@@ -124,7 +124,7 @@
 
         function renderStuck(items) {
             const c = document.getElementById("stuck-container");
-            if (!items.length) { c.innerHTML = '<div class="empty">Sin conversaciones con problemas</div>'; return; }
+            if (!items.length) { c.innerHTML = '<div class="empty">Sin conversaciónes con problemas</div>'; return; }
             c.innerHTML = items.map(s => `
                 <div class="card ${s.reason.startsWith('Error') ? 'error' : 'warning'}">
                     <div class="card-top">
@@ -135,7 +135,7 @@
                     <div class="card-detail"><span class="label">Razon:</span> ${s.reason}</div>
                     <div class="card-detail"><span class="label">Mensajes:</span> ${s.history_length}</div>
                     ${s.last_message ? `<div class="card-msg">"${s.last_message}"</div>` : ''}
-                    <a href="/transcript/${s.session_id}" style="font-size:12px;color:var(--blue);text-decoration:none;font-weight:500;display:inline-block;margin-top:8px;">Ver conversacion</a>
+                    <a href="/transcript/${s.session_id}" style="font-size:12px;color:var(--blue);text-decoration:none;font-weight:500;display:inline-block;margin-top:8px;">Ver conversación</a>
                 </div>
             `).join("");
         }

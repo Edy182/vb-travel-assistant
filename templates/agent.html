@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cotizaciones - Viajes Bumeran Polaris</title>
+    <title>Cotizaciónes - Viajes Bumeran Polaris</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
     <style>
@@ -252,7 +252,7 @@
             <a href="/agent" class="nav-tab active">Pendientes</a>
             <a href="/history" class="nav-tab">Historial</a>
             <a href="/errors" class="nav-tab">Monitoreo</a>
-            <a href="/metrics" class="nav-tab">Metricas</a>
+            <a href="/metrics" class="nav-tab">Métricas</a>
         </div>
         <div class="nav-right">
             <span class="badge empty" id="quote-badge">0 pendientes</span>
@@ -269,7 +269,7 @@
                         <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V19.5a2.25 2.25 0 002.25 2.25h.75" />
                     </svg>
                 </div>
-                <h3>Sin cotizaciones pendientes</h3>
+                <h3>Sin cotizaciónes pendientes</h3>
                 <p>Las nuevas solicitudes apareceran aqui<span class="live-dot"></span></p>
             </div>
         </div>
@@ -306,13 +306,13 @@
                         <div><div class="info-label">Tipo</div><div class="info-value">${r.tipo}</div></div>
                         ${r.preferencias&&r.preferencias.toLowerCase()!=="ninguna"?`<div style="grid-column:1/-1"><div class="info-label">Preferencias</div><div class="info-value">${r.preferencias}</div></div>`:""}
                     </div>
-                    <hr class="section-divider"><div class="section-title">Opciones de precio</div>
+                    <hr class="section-divider"><div class="section-title">Opciónes de precio</div>
                     <div id="options-${q.session_id}">${renderPriceOption(q.session_id,1)}</div>
-                    <button class="add-btn" onclick="addOption('${q.session_id}')">+ Agregar opcion</button>
+                    <button class="add-btn" onclick="addOption('${q.session_id}')">+ Agregar opción</button>
                     <div class="file-section"><label>Archivos adjuntos</label><input type="file" id="files-${q.session_id}" class="file-input" multiple accept=".pdf,.png,.jpg,.jpeg,.webp"></div>
                     <div style="display:flex;gap:10px;align-items:center;">
-                        <button class="submit-btn" style="flex:1" onclick="submitPrices('${q.session_id}')">Enviar cotizacion</button>
-                        <a href="/transcript/${q.session_id}" style="font-size:12px;color:var(--blue);text-decoration:none;white-space:nowrap;font-weight:500;">Ver conversacion</a>
+                        <button class="submit-btn" style="flex:1" onclick="submitPrices('${q.session_id}')">Enviar cotización</button>
+                        <a href="/transcript/${q.session_id}" style="font-size:12px;color:var(--blue);text-decoration:none;white-space:nowrap;font-weight:500;">Ver conversación</a>
                     </div>
                 </div></div>`;
         }
@@ -321,14 +321,14 @@
         function renderPriceOption(sid,num){
             oc[sid]=num;const opts=PROVIDERS.map(p=>`<option value="${p}">${p}</option>`).join("");
             return `<div class="price-block" id="opt-${sid}-${num}">
-                <div class="price-block-header">Opcion ${num}</div>
+                <div class="price-block-header">Opción ${num}</div>
                 <div class="price-grid">
                     <div class="field"><label>Proveedor</label><select name="provider">${opts}</select></div>
                     <div class="field"><label>Hotel</label><input type="text" name="hotel" placeholder="Nombre del hotel"></div>
                     <div class="field"><label>Precio hotel / persona</label><input type="text" name="price_per_person" placeholder="$0,000"></div>
                     <div class="field"><label>Aerolinea</label><input type="text" name="flight_airline" placeholder="Dejar vacio si no aplica"></div>
                     <div class="field"><label>Precio vuelo / persona</label><input type="text" name="flight_price" placeholder="$0,000"></div>
-                    <div class="field"><label>Notas</label><input type="text" name="notes" placeholder="Opcional"></div>
+                    <div class="field"><label>Notas</label><input type="text" name="notes" placeholder="Opciónal"></div>
                 </div></div>`;
         }
 
@@ -337,15 +337,15 @@
         async function submitPrices(sid){
             const card=document.getElementById(`card-${sid}`),opts=card.querySelectorAll(".price-block"),prices=[];
             opts.forEach(o=>{const pv=o.querySelector('[name="provider"]').value,h=o.querySelector('[name="hotel"]').value,pp=o.querySelector('[name="price_per_person"]').value,fa=o.querySelector('[name="flight_airline"]')?.value||"",fp=o.querySelector('[name="flight_price"]')?.value||"",n=o.querySelector('[name="notes"]')?.value||"";if(h&&pp)prices.push({provider:pv,hotel:h,price_per_person:pp,flight_airline:fa,flight_price:fp,notes:n});});
-            if(!prices.length){alert("Ingresa al menos una opcion.");return;}
+            if(!prices.length){alert("Ingresa al menos una opción.");return;}
             const btn=card.querySelector(".submit-btn");btn.disabled=true;btn.textContent="Enviando...";
             try{
                 const fi=document.getElementById(`files-${sid}`);
                 if(fi&&fi.files.length>0)for(const f of fi.files){const fd=new FormData();fd.append("file",f);await fetch(`/api/upload-attachment/${sid}`,{method:"POST",body:fd});}
                 const res=await fetch("/api/submit-prices",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:sid,prices})});
                 if(res.status===401){window.location.href="/login";return;}
-                card.querySelector(".card-body").innerHTML=`<div class="success-state"><div class="check"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg></div><h3>Cotizacion enviada</h3><p>El cliente recibira su cotizacion en el canal correspondiente.</p></div>`;
-            }catch(e){btn.disabled=false;btn.textContent="Enviar cotizacion";alert("Error al enviar.");}
+                card.querySelector(".card-body").innerHTML=`<div class="success-state"><div class="check"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg></div><h3>Cotización enviada</h3><p>El cliente recibira su cotización en el canal correspondiente.</p></div>`;
+            }catch(e){btn.disabled=false;btn.textContent="Enviar cotización";alert("Error al enviar.");}
         }
 
         if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();
@@ -391,7 +391,7 @@
                 const c=document.getElementById("attention-container");
                 if(items.length===0){c.style.display="none";return;}
                 c.style.display="block";
-                c.innerHTML=`<div style="font-size:12px;font-weight:600;color:var(--rose);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:12px;">Requieren atencion</div>`+
+                c.innerHTML=`<div style="font-size:12px;font-weight:600;color:var(--rose);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:12px;">Requieren atención</div>`+
                 items.map(a=>`
                     <div style="background:var(--white);border:1.5px solid var(--rose);border-radius:12px;padding:16px 20px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;">
                         <div>

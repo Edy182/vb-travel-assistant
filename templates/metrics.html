@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Metricas - Viajes Bumeran Polaris</title>
+    <title>Métricas - Viajes Bumeran Polaris</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
     <style>
@@ -105,7 +105,7 @@
             <a href="/agent" class="nav-tab">Pendientes</a>
             <a href="/history" class="nav-tab">Historial</a>
             <a href="/errors" class="nav-tab">Monitoreo</a>
-            <a href="/metrics" class="nav-tab active">Metricas</a>
+            <a href="/metrics" class="nav-tab active">Métricas</a>
         </div>
         <div class="nav-right">
             <a href="/logout" class="nav-link">Salir</a>
@@ -114,8 +114,8 @@
 
     <div class="container">
         <div class="stat-grid" id="stats">
-            <div class="stat-card"><div class="label">Conversaciones</div><div class="value" id="s-total">-</div></div>
-            <div class="stat-card"><div class="label">Cotizaciones enviadas</div><div class="value" id="s-quotes">-</div></div>
+            <div class="stat-card"><div class="label">Conversaciónes</div><div class="value" id="s-total">-</div></div>
+            <div class="stat-card"><div class="label">Cotizaciónes enviadas</div><div class="value" id="s-quotes">-</div></div>
             <div class="stat-card"><div class="label">Reservaciones</div><div class="value" id="s-reservados">-</div></div>
             <div class="stat-card"><div class="label">Conversion</div><div class="value" id="s-conversion">-</div><div class="sub">reservado / total</div></div>
         </div>
@@ -126,7 +126,7 @@
         </div>
 
         <div class="section">
-            <h3>Cotizaciones por dia</h3>
+            <h3>Cotizaciónes por dia</h3>
             <div class="daily-chart" id="daily-chart"><div class="empty">Sin datos</div></div>
         </div>
 
@@ -171,7 +171,7 @@
                     const maxDest = d.top_destinations[0].count;
                     document.getElementById("destinations").innerHTML = `
                         <div class="dest-table"><table>
-                            <thead><tr><th>Destino</th><th>Cotizaciones</th><th></th></tr></thead>
+                            <thead><tr><th>Destino</th><th>Cotizaciónes</th><th></th></tr></thead>
                             <tbody>${d.top_destinations.map(x => `
                                 <tr><td>${x.destino}</td><td>${x.count}</td><td><div class="dest-bar" style="width:${x.count/maxDest*100}%"></div></td></tr>
                             `).join("")}</tbody>
