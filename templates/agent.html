@@ -39,6 +39,45 @@
     <script>
         const PROVIDERS=["Travel Inn","Hotel DO","Expedia TAAP","Euromundo","Europamundo","Magnicharters","Ruta Maya","RIU PRO","AOL Xcaret","Azabache","Imacop","Sierra Madre","Lomas Travel","Xiinbal","Barcelo Pro","Assist Card","Compranet","Cafe Mega Travel","Nefertari","Otro"];
         function formatDate(d){if(!d||d==="undefined")return"";const m=["","ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];try{const[y,mo,da]=d.split("-").map(Number);if(!y||!mo||!da)return d;return`${da} ${m[mo]} ${y}`;}catch{return d||"";}}
+        function formatMoney(n){return"$"+Math.round(n).toLocaleString("es-MX");}
+        function renderSupplierResults(q){
+            const results=q.supplier_results||[];
+            const source=q.supplier_source||"none";
+            if(source==="none")return`<div style="background:var(--warm-subtle);border:1px solid rgba(242,140,40,0.15);border-radius:var(--r);padding:14px 18px;margin-bottom:20px;"><div style="font-size:11px;font-weight:600;color:var(--warm);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">Buscando precios...</div><div style="font-size:13px;color:var(--text-muted);">Consultando proveedores autom&aacute;ticamente<span class="live-dot"></span></div></div>`;
+            if(!results.length)return`<div style="background:var(--bg-warm);border:1px solid var(--border);border-radius:var(--r);padding:14px 18px;margin-bottom:20px;"><div style="font-size:13px;color:var(--text-muted);">No se encontraron opciones autom&aacute;ticas. Ingresa precios manualmente.</div></div>`;
+            const label=source==="travelgatex"?"TravelgateX":"Sugerencias";
+            let html=`<div style="background:var(--green-subtle);border:1px solid rgba(16,185,129,0.15);border-radius:var(--r-md);padding:18px 20px;margin-bottom:20px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                    <div style="font-size:11px;font-weight:600;color:var(--green);text-transform:uppercase;letter-spacing:0.5px;">${label} &mdash; ${results.length} opciones encontradas</div>
+                    <button class="btn btn-ghost btn-sm" onclick="refreshSupplier('${q.session_id}')" style="height:28px;font-size:11px;">Buscar de nuevo</button>
+                </div>`;
+            results.forEach((r,i)=>{
+                const pp=r.price_per_person||Math.round(r.price_total/((q.quote_request.adultos||2)+(q.quote_request.ninos||0)));
+                html+=`<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;${i<results.length-1?'border-bottom:1px solid rgba(16,185,129,0.1);':''}">
+                    <div style="flex:1;min-width:0;">
+                        <div style="font-size:14px;font-weight:600;color:var(--text);">${r.hotel_name}</div>
+                        <div style="font-size:12px;color:var(--text-muted);">${r.board||""}${r.stars?" &middot; "+r.stars+" estrellas":""}${r.refundable?" &middot; Reembolsable":""}</div>
+                    </div>
+                    <div style="text-align:right;margin:0 14px;">
+                        <div style="font-size:15px;font-weight:700;color:var(--text);">${formatMoney(pp)}</div>
+                        <div style="font-size:11px;color:var(--text-faint);">por persona</div>
+                    </div>
+                    <button class="btn btn-teal btn-sm" style="height:30px;font-size:11px;" onclick='useSupplierOption("${q.session_id}",${JSON.stringify(r).replace(/'/g,"&#39;")})'>Usar</button>
+                </div>`;
+            });
+            html+=`</div>`;
+            return html;
+        }
+        function useSupplierOption(sid,opt){
+            const card=document.getElementById("card-"+sid);
+            const opts=card.querySelectorAll(".price-block");
+            const last=opts[opts.length-1];
+            const pp=opt.price_per_person||Math.round(opt.price_total/2);
+            last.querySelector('[name="hotel"]').value=opt.hotel_name;
+            last.querySelector('[name="price_per_person"]').value="$"+Math.round(pp).toLocaleString("es-MX");
+            last.querySelector('[name="notes"]').value=(opt.board||"")+(opt.refundable?" - Reembolsable":"");
+        }
+        async function refreshSupplier(sid){try{await fetch("/api/search-suppliers/"+sid,{method:"POST"});setTimeout(pollQuotes,2000);}catch(e){}}
         function renderQuoteCard(q){
             const r=q.quote_request,wa=q.session_id.startsWith("wa_");
             return `<div class="card" id="card-${q.session_id}" style="margin-bottom:16px">
@@ -52,6 +91,7 @@
                         ${r.ciudad_salida?`<div><div class="info-label">Salida</div><div class="info-value">${r.ciudad_salida}</div></div>`:""}
                     </div>
                     <hr class="divider">
+                    ${renderSupplierResults(q)}
                     <div class="section-label">Opciones de precio</div>
                     <div style="font-size:13px;color:var(--text-faint);margin-bottom:14px;font-style:italic;">Sugerido: 2-3 opciones (econ&oacute;mica, intermedia, premium)</div>
                     <div id="options-${q.session_id}">${renderPriceOption(q.session_id,1)}</div>
