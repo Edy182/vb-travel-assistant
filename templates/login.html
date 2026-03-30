@@ -4,209 +4,80 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Acceso - Viajes Bumeran Polaris</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
     <style>
-        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
-        :root {
-            --primary: #7B4A7A;
-            --primary-dark: #5D3A5C;
-            --accent: #E09455;
-            --cream: #FBF9F5;
-            --charcoal: #f0ebe6;
-            --white: #ffffff;
-            --text: #2a1a2a;
-            --text-muted: #7a756e;
-            --border: #ddd5ca;
-            --error: #B85C3C;
+        body { display: flex; align-items: center; justify-content: center; }
+        .login-wrap {
+            display: flex; width: 100%; max-width: 960px; min-height: 560px;
+            border-radius: var(--r-xl); overflow: hidden;
+            box-shadow: var(--shadow-lg); margin: 24px;
+            border: 1px solid var(--border);
         }
-        body {
-            font-family: 'Lato', -apple-system, sans-serif;
-            background: var(--charcoal);
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
+        .login-brand {
+            flex: 1.1; background: var(--navy);
+            padding: 56px 48px; display: flex; flex-direction: column;
+            justify-content: space-between; position: relative; overflow: hidden;
         }
-        .wrapper {
-            display: flex;
-            width: 100%;
-            max-width: 1000px;
-            min-height: 580px;
-            border-radius: 20px;
-            overflow: hidden;
-            box-shadow: 0 32px 64px rgba(0,0,0,0.4);
-            margin: 24px;
-        }
-        .brand {
-            flex: 1.1;
-            background: linear-gradient(170deg, #3b2340 0%, #2a1830 60%, #3b2340 100%);
-            padding: 60px 52px;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            position: relative;
-            overflow: hidden;
-        }
-        .brand::before {
-            content: '';
-            position: absolute;
-            bottom: -20%;
-            left: -20%;
-            width: 400px;
-            height: 400px;
-            background: radial-gradient(circle, rgba(201,125,77,0.1) 0%, transparent 70%);
+        .login-brand::before {
+            content: ''; position: absolute; bottom: -30%; right: -20%;
+            width: 400px; height: 400px;
+            background: radial-gradient(circle, var(--teal-subtle) 0%, transparent 70%);
             pointer-events: none;
         }
-        .brand::after {
-            content: '';
-            position: absolute;
-            top: -30%;
-            right: -20%;
-            width: 500px;
-            height: 500px;
-            background: radial-gradient(circle, rgba(93,58,92,0.08) 0%, transparent 70%);
+        .login-brand::after {
+            content: ''; position: absolute; top: -20%; left: -10%;
+            width: 300px; height: 300px;
+            background: radial-gradient(circle, var(--gold-subtle) 0%, transparent 70%);
             pointer-events: none;
         }
-        .brand-overline {
-            font-size: 10px;
-            font-weight: 600;
-            letter-spacing: 4px;
-            text-transform: uppercase;
-            color: var(--primary);
-            margin-bottom: 36px;
-        }
-        .brand-title {
-            font-family: 'Montserrat', sans-serif;
-            font-size: 40px;
-            font-weight: 600;
-            color: #fff;
-            line-height: 1.15;
-            letter-spacing: -0.5px;
-        }
-        .brand-line {
-            width: 40px;
-            height: 2px;
-            background: linear-gradient(to right, var(--primary), var(--accent));
-            margin-top: 28px;
-        }
-        .brand-desc {
-            font-size: 14px;
-            color: rgba(255,255,255,0.4);
-            margin-top: 20px;
-            line-height: 1.6;
-        }
-        .brand-bottom {
-            font-size: 10px;
-            color: rgba(255,255,255,0.15);
-            letter-spacing: 3px;
-            text-transform: uppercase;
-        }
+        .brand-label { font-size: 10px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase; color: var(--teal); margin-bottom: 32px; }
+        .brand-title { font-size: 36px; font-weight: 700; color: var(--text-bright); line-height: 1.15; letter-spacing: -0.5px; }
+        .brand-line { width: 40px; height: 2px; background: linear-gradient(to right, var(--teal), var(--gold)); margin-top: 24px; border-radius: 1px; }
+        .brand-desc { font-size: 14px; color: var(--text-dim); margin-top: 16px; line-height: 1.6; }
+        .brand-foot { font-size: 10px; color: var(--text-faint); letter-spacing: 2px; text-transform: uppercase; }
 
-        .form-side {
-            flex: 0.9;
-            background: var(--white);
-            padding: 60px 52px;
-            display: flex;
-            flex-direction: column;
+        .login-form {
+            flex: 0.9; background: var(--navy-surface);
+            padding: 56px 48px; display: flex; flex-direction: column;
             justify-content: center;
         }
-        .form-side h1 {
-            font-family: 'Montserrat', sans-serif;
-            font-size: 28px;
-            font-weight: 600;
-            color: var(--text);
-            margin-bottom: 6px;
-        }
-        .form-sub {
-            font-size: 14px;
-            color: var(--text-muted);
-            margin-bottom: 40px;
-        }
-        .form-group { margin-bottom: 24px; }
-        .form-group label {
-            display: block;
-            font-size: 11px;
-            font-weight: 600;
-            color: var(--text-muted);
-            margin-bottom: 8px;
-            letter-spacing: 1px;
-            text-transform: uppercase;
-        }
-        .form-group input {
-            width: 100%;
-            padding: 14px 16px;
-            border: 1.5px solid var(--border);
-            border-radius: 10px;
-            font-size: 15px;
-            font-family: inherit;
-            outline: none;
-            background: var(--cream);
-            transition: all 0.25s;
-        }
-        .form-group input:focus {
-            border-color: var(--primary);
-            background: #fff;
-            box-shadow: 0 0 0 4px rgba(93,58,92,0.08);
-        }
-        .error-msg {
-            font-size: 13px;
-            color: var(--error);
-            margin-bottom: 20px;
-            padding: 12px 16px;
-            background: #fef2f2;
-            border: 1px solid #fdd;
-            border-radius: 10px;
-        }
-        .submit-btn {
-            width: 100%;
-            padding: 15px;
-            background: var(--charcoal);
-            color: #fff;
-            border: none;
-            border-radius: 10px;
-            font-size: 14px;
-            font-weight: 600;
-            font-family: inherit;
-            cursor: pointer;
-            letter-spacing: 0.5px;
-            transition: all 0.25s;
-        }
-        .submit-btn:hover { background: var(--primary-dark); transform: translateY(-1px); box-shadow: 0 6px 20px rgba(42,26,42,0.3); }
-        .submit-btn:active { transform: translateY(0); }
+        .login-form h1 { font-size: 24px; font-weight: 600; color: var(--text-bright); margin-bottom: 6px; }
+        .login-form .sub { font-size: 14px; color: var(--text-dim); margin-bottom: 36px; }
+        .login-form .field { margin-bottom: 24px; }
+        .error-msg { font-size: 13px; color: var(--red); margin-bottom: 16px; padding: 10px 14px; background: var(--red-subtle); border: 1px solid rgba(248,113,113,0.2); border-radius: var(--r); }
 
         @media (max-width: 720px) {
-            .wrapper { flex-direction: column; max-width: 440px; }
-            .brand { padding: 40px 32px; }
-            .brand-title { font-size: 30px; }
-            .form-side { padding: 40px 32px; }
-            .brand-bottom { display: none; }
+            .login-wrap { flex-direction: column; max-width: 440px; }
+            .login-brand { padding: 36px 28px; }
+            .brand-title { font-size: 28px; }
+            .login-form { padding: 36px 28px; }
+            .brand-foot { display: none; }
         }
     </style>
 </head>
 <body>
-    <div class="wrapper">
-        <div class="brand">
+    <div class="login-wrap">
+        <div class="login-brand">
             <div>
-                <div class="brand-overline">Panel de agente</div>
+                <div class="brand-label">Panel de agente</div>
                 <h2 class="brand-title">Viajes Bumeran<br>Polaris</h2>
                 <div class="brand-line"></div>
-                <p class="brand-desc">Sistema de gesti&#243;n<br>de cotizaciones</p>
+                <p class="brand-desc">Sistema de gesti&oacute;n<br>de cotizaciones</p>
             </div>
-            <p class="brand-bottom">Tu aventura comienza aqu&#237;</p>
+            <p class="brand-foot">Tu aventura comienza aqu&iacute;</p>
         </div>
-        <div class="form-side">
+        <div class="login-form">
             <h1>Bienvenido</h1>
-            <p class="form-sub">Ingresa tu contrase&#241;a para continuar</p>
+            <p class="sub">Ingresa tu contrase&ntilde;a para continuar</p>
             {% if error %}
-            <div class="error-msg">Contrase&#241;a incorrecta</div>
+            <div class="error-msg">Contrase&ntilde;a incorrecta</div>
             {% endif %}
             <form method="POST">
-                <div class="form-group">
-                    <label>Contrase&#241;a</label>
-                    <input type="password" name="password" placeholder="Ingresa tu contrase&#241;a" autofocus>
+                <div class="field">
+                    <label class="field-label">Contrase&ntilde;a</label>
+                    <input class="field-input" type="password" name="password" placeholder="Ingresa tu contrase&ntilde;a" autofocus>
                 </div>
-                <button type="submit" class="submit-btn">Acceder</button>
+                <button type="submit" class="btn btn-primary btn-full btn-lg" style="font-size:14px;letter-spacing:0.3px;">Acceder</button>
             </form>
         </div>
     </div>
