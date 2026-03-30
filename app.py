@@ -131,6 +131,145 @@ def errors_panel():
     return render_template("errors.html")
 
 
+@app.route("/monitor")
+@require_auth
+def monitor_panel():
+    """Panel to monitor ALL conversations with quality flags."""
+    return render_template("monitor.html")
+
+
+def analyze_conversation_quality(history):
+    """Detect quality issues in a conversation using heuristics."""
+    flags = []
+    if not history:
+        return flags
+
+    user_msgs = [m for m in history if m["role"] == "user"]
+    bot_msgs = [m for m in history if m["role"] == "assistant" and not m.get("content", "").startswith("[SISTEMA") and not m.get("content", "").startswith("[AGENTE")]
+
+    # 1. Frustration keywords
+    frustration_words = [
+        "no entiendes", "no me entiendes", "ya te dije", "otra vez",
+        "no es lo que", "no eso no", "te estoy diciendo", "no funciona",
+        "eso ya lo dije", "repito", "no sirve", "no me ayudas",
+        "mal", "error", "incorrecto", "equivocado",
+    ]
+    for msg in user_msgs:
+        content_lower = msg.get("content", "").lower()
+        for keyword in frustration_words:
+            if keyword in content_lower:
+                flags.append({"type": "frustration", "label": "Cliente frustrado", "detail": f'"{keyword}" detectado'})
+                break
+        if flags and flags[-1]["type"] == "frustration":
+            break  # One flag is enough
+
+    # 2. Customer repeated a question (similar messages)
+    if len(user_msgs) >= 3:
+        for i in range(1, len(user_msgs)):
+            prev = user_msgs[i-1].get("content", "").lower().strip()
+            curr = user_msgs[i].get("content", "").lower().strip()
+            if len(prev) > 10 and len(curr) > 10:
+                # Simple similarity: check if >60% of words overlap
+                prev_words = set(prev.split())
+                curr_words = set(curr.split())
+                if prev_words and curr_words:
+                    overlap = len(prev_words & curr_words) / max(len(prev_words), len(curr_words))
+                    if overlap > 0.6:
+                        flags.append({"type": "repeated", "label": "Mensaje repetido", "detail": "El cliente repitio algo similar"})
+                        break
+
+    # 3. AI looping (giving very similar responses)
+    if len(bot_msgs) >= 2:
+        for i in range(1, len(bot_msgs)):
+            prev = bot_msgs[i-1].get("content", "").lower().strip()
+            curr = bot_msgs[i].get("content", "").lower().strip()
+            if len(prev) > 20 and len(curr) > 20:
+                prev_words = set(prev.split())
+                curr_words = set(curr.split())
+                if prev_words and curr_words:
+                    overlap = len(prev_words & curr_words) / max(len(prev_words), len(curr_words))
+                    if overlap > 0.7:
+                        flags.append({"type": "looping", "label": "IA repitiendo", "detail": "Respuestas muy similares detectadas"})
+                        break
+
+    # 4. Unusually long conversation without quote
+    user_count = len(user_msgs)
+    if user_count > 12:
+        flags.append({"type": "long", "label": "Conversacion larga", "detail": f"{user_count} mensajes del cliente sin cotizacion"})
+    elif user_count > 8:
+        flags.append({"type": "long_warning", "label": "Conversacion extensa", "detail": f"{user_count} mensajes del cliente"})
+
+    return flags
+
+
+@app.route("/api/monitor", methods=["GET"])
+@require_auth
+def get_monitor():
+    """Returns ALL conversations with quality flags and preview."""
+    conversations = []
+    for sid, convo in load_all_conversations().items():
+        history = convo.get("history", [])
+        quote_req = convo.get("quote_request", {})
+
+        # Get last 4 messages for preview (skip system messages)
+        visible_msgs = [m for m in history if not m.get("content", "").startswith("[SISTEMA")]
+        preview = visible_msgs[-4:] if len(visible_msgs) > 4 else visible_msgs
+
+        # Quality flags
+        flags = analyze_conversation_quality(history)
+
+        # Add error flag
+        if convo.get("has_error"):
+            flags.insert(0, {"type": "error", "label": "Error", "detail": convo.get("last_error", "")[:80]})
+
+        # Add needs-human flag
+        if convo.get("needs_human") and not convo.get("human_handled"):
+            flags.insert(0, {"type": "human", "label": "Pide agente", "detail": convo.get("human_reason", "")})
+
+        # Determine stage
+        if convo.get("prices_submitted"):
+            stage = "cotizado"
+        elif convo.get("quote_ready"):
+            stage = "esperando_precios"
+        elif convo.get("needs_human"):
+            stage = "necesita_agente"
+        else:
+            stage = "en_curso"
+
+        # First and last message timestamps
+        first_ts = history[0].get("ts", "") if history else ""
+        last_ts = history[-1].get("ts", "") if history else ""
+
+        conversations.append({
+            "session_id": sid,
+            "client_name": quote_req.get("nombre_cliente", ""),
+            "destino": quote_req.get("destino", ""),
+            "channel": "WhatsApp" if sid.startswith("wa_") else "Web",
+            "stage": stage,
+            "lead_status": convo.get("lead_status", "nuevo"),
+            "msg_count": len(history),
+            "user_msg_count": len([m for m in history if m["role"] == "user"]),
+            "first_ts": first_ts,
+            "last_ts": last_ts,
+            "flags": flags,
+            "preview": [{"role": m["role"], "content": m["content"][:200], "ts": m.get("ts")} for m in preview],
+        })
+
+    # Sort: flagged first, then by most recent activity
+    conversations.sort(key=lambda c: (
+        -len(c["flags"]),  # More flags = higher priority
+        -(1 if any(f["type"] in ("error", "frustration", "human") for f in c["flags"]) else 0),
+        c["last_ts"] or "",
+    ), reverse=False)
+    # Reverse because we want most recent last_ts at top within same flag count
+    conversations.sort(key=lambda c: (
+        -len(c["flags"]),
+        -(1 if any(f["type"] in ("error", "frustration", "human") for f in c["flags"]) else 0),
+    ))
+
+    return jsonify(conversations)
+
+
 @app.route("/api/errors", methods=["GET"])
 @require_auth
 def get_errors():

@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitor - Viajes Bumeran Polaris</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <style>
+        .monitor-filters {
+            display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; align-items: center;
+        }
+        .filter-btn {
+            padding: 6px 14px; border-radius: var(--r-full);
+            font-size: 12px; font-weight: 600; font-family: inherit;
+            border: 1.5px solid var(--border); background: var(--surface);
+            color: var(--text-muted); cursor: pointer; transition: all var(--ease);
+        }
+        .filter-btn:hover { border-color: var(--teal); color: var(--teal); }
+        .filter-btn.active { background: var(--deep); color: #fff; border-color: var(--deep); }
+        .filter-count {
+            font-size: 10px; font-weight: 700; padding: 1px 6px;
+            border-radius: var(--r-full); background: rgba(0,0,0,0.1);
+            margin-left: 4px;
+        }
+        .filter-btn.active .filter-count { background: rgba(255,255,255,0.2); }
+
+        .convo-card {
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: var(--r-md); margin-bottom: 12px;
+            box-shadow: var(--shadow-xs); transition: all var(--ease);
+            overflow: hidden;
+        }
+        .convo-card:hover { box-shadow: var(--shadow-md); border-color: var(--border-strong); }
+        .convo-card.has-flags { border-left: 4px solid var(--amber); }
+        .convo-card.has-critical { border-left: 4px solid var(--red); }
+
+        .convo-header {
+            padding: 14px 20px; display: flex; justify-content: space-between;
+            align-items: center; cursor: pointer; gap: 12px;
+        }
+        .convo-header:hover { background: var(--bg-warm); }
+
+        .convo-left { flex: 1; min-width: 0; }
+        .convo-name {
+            font-size: 15px; font-weight: 600; color: var(--text);
+            display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+        }
+        .convo-meta {
+            font-size: 12px; color: var(--text-muted); margin-top: 3px;
+            display: flex; gap: 12px; flex-wrap: wrap;
+        }
+
+        .convo-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+
+        .flag-pill {
+            display: inline-flex; align-items: center; gap: 4px;
+            padding: 3px 10px; border-radius: var(--r-full);
+            font-size: 10px; font-weight: 700; letter-spacing: 0.3px;
+        }
+        .flag-error { background: var(--red-subtle); color: var(--red); }
+        .flag-frustration { background: var(--red-subtle); color: var(--red); }
+        .flag-human { background: var(--warm-subtle); color: #b06520; }
+        .flag-looping { background: var(--amber-subtle); color: var(--amber); }
+        .flag-repeated { background: var(--amber-subtle); color: var(--amber); }
+        .flag-long { background: var(--coral-subtle); color: var(--coral); }
+        .flag-long_warning { background: var(--teal-subtle); color: var(--teal); }
+
+        .convo-preview {
+            display: none; padding: 0 20px 16px;
+            border-top: 1px solid var(--border);
+        }
+        .convo-preview.open { display: block; }
+
+        .preview-msgs { padding: 12px 0; }
+        .preview-msg {
+            padding: 6px 0; font-size: 13px; line-height: 1.5;
+        }
+        .preview-msg .role {
+            font-weight: 700; font-size: 11px; text-transform: uppercase;
+            letter-spacing: 0.5px; margin-right: 6px;
+        }
+        .preview-msg .role-user { color: var(--deep); }
+        .preview-msg .role-assistant { color: var(--teal); }
+        .preview-msg .preview-content {
+            color: var(--text-secondary); word-break: break-word;
+        }
+        .preview-msg .preview-ts {
+            font-size: 10px; color: var(--text-faint); margin-left: 8px;
+        }
+
+        .preview-actions {
+            display: flex; gap: 8px; padding-top: 8px;
+            border-top: 1px solid var(--border);
+        }
+
+        .stage-dot {
+            width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0;
+        }
+        .stage-en_curso { background: var(--teal); }
+        .stage-esperando_precios { background: var(--amber); animation: pulse 2s infinite; }
+        .stage-necesita_agente { background: var(--red); animation: pulse 1.5s infinite; }
+        .stage-cotizado { background: var(--green); }
+
+        .summary-bar {
+            display: flex; gap: 16px; margin-bottom: 20px; flex-wrap: wrap;
+        }
+        .summary-item {
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: var(--r); padding: 10px 16px;
+            font-size: 13px; color: var(--text-secondary);
+            display: flex; align-items: center; gap: 8px;
+        }
+        .summary-num {
+            font-family: 'Playfair Display', Georgia, serif;
+            font-size: 22px; color: var(--text);
+        }
+
+        .expand-icon {
+            width: 20px; height: 20px; color: var(--text-faint);
+            transition: transform var(--ease); flex-shrink: 0;
+        }
+        .convo-card.expanded .expand-icon { transform: rotate(180deg); }
+    </style>
+</head>
+<body>
+    <nav class="topnav">
+        <span class="topnav-brand">Viajes Bumeran Polaris</span>
+        <div class="topnav-links">
+            <a href="/agent">Pendientes</a>
+            <a href="/history">Historial</a>
+            <a href="/metrics">M&eacute;tricas</a>
+            <a href="/errors">Errores</a>
+            <a href="/monitor" class="active">Monitor</a>
+        </div>
+        <div class="topnav-right"><a href="/logout">Cerrar sesi&oacute;n</a></div>
+    </nav>
+    <div class="page-header">
+        <h2>Monitor de conversaciones</h2>
+        <p class="desc">Todas las conversaciones en tiempo real con alertas de calidad</p>
+    </div>
+    <div class="content">
+        <div class="summary-bar" id="summary"></div>
+        <input type="text" class="search-input" id="search" placeholder="Buscar por nombre o destino...">
+        <div class="monitor-filters" id="filters"></div>
+        <div id="conversations">
+            <div class="empty-state" style="padding:40px"><p>Cargando...</p></div>
+        </div>
+        <p style="font-size:12px;color:var(--text-faint);text-align:center;margin-top:24px;">Se actualiza cada 8 segundos<span class="live-dot"></span></p>
+    </div>
+    <script>
+        let allConvos = [];
+        let currentFilter = "all";
+
+        function timeAgo(s) {
+            if (!s) return "";
+            const d = Math.floor((new Date() - new Date(s)) / 1000);
+            if (d < 0) return "ahora";
+            if (d < 60) return "hace " + d + "s";
+            if (d < 3600) return "hace " + Math.floor(d / 60) + "min";
+            if (d < 86400) return "hace " + Math.floor(d / 3600) + "h";
+            return "hace " + Math.floor(d / 86400) + "d";
+        }
+
+        function stageLabel(s) {
+            const map = {
+                "en_curso": "En curso",
+                "esperando_precios": "Esperando precios",
+                "necesita_agente": "Necesita agente",
+                "cotizado": "Cotizado",
+            };
+            return map[s] || s;
+        }
+
+        function renderFlags(flags) {
+            return flags.map(f =>
+                `<span class="flag-pill flag-${f.type}" title="${f.detail}">${f.label}</span>`
+            ).join("");
+        }
+
+        function renderPreview(msgs) {
+            if (!msgs.length) return '<p style="color:var(--text-faint);font-size:13px;">Sin mensajes</p>';
+            return msgs.map(m => {
+                const isSystem = m.content.startsWith("[SISTEMA") || m.content.startsWith("[AGENTE");
+                if (isSystem) return "";
+                const role = m.role === "user" ? "Cliente" : "IA";
+                const roleClass = m.role === "user" ? "role-user" : "role-assistant";
+                const ts = m.ts ? `<span class="preview-ts">${timeAgo(m.ts)}</span>` : "";
+                return `<div class="preview-msg">
+                    <span class="role ${roleClass}">${role}</span>
+                    <span class="preview-content">${m.content}</span>${ts}
+                </div>`;
+            }).filter(Boolean).join("");
+        }
+
+        function renderConvo(c) {
+            const hasCritical = c.flags.some(f => ["error", "frustration", "human"].includes(f.type));
+            const hasFlags = c.flags.length > 0;
+            const cardClass = hasCritical ? "has-critical" : hasFlags ? "has-flags" : "";
+            const name = c.client_name || "Cliente sin nombre";
+
+            return `<div class="convo-card ${cardClass}" id="convo-${c.session_id}">
+                <div class="convo-header" onclick="togglePreview('${c.session_id}')">
+                    <div class="convo-left">
+                        <div class="convo-name">
+                            <span class="stage-dot stage-${c.stage}" title="${stageLabel(c.stage)}"></span>
+                            ${name}
+                            <span class="tag ${c.channel === 'WhatsApp' ? 'tag-wa' : 'tag-web'}">${c.channel}</span>
+                            <span class="tag tag-${c.lead_status}">${c.lead_status}</span>
+                            ${renderFlags(c.flags)}
+                        </div>
+                        <div class="convo-meta">
+                            ${c.destino ? `<span>${c.destino}</span>` : ""}
+                            <span>${c.msg_count} msgs (${c.user_msg_count} cliente)</span>
+                            <span>${stageLabel(c.stage)}</span>
+                            ${c.last_ts ? `<span>${timeAgo(c.last_ts)}</span>` : ""}
+                        </div>
+                    </div>
+                    <div class="convo-right">
+                        <svg class="expand-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" /></svg>
+                    </div>
+                </div>
+                <div class="convo-preview" id="preview-${c.session_id}">
+                    <div class="preview-msgs">${renderPreview(c.preview)}</div>
+                    <div class="preview-actions">
+                        <a href="/transcript/${c.session_id}" class="btn btn-teal btn-sm">Ver conversacion completa</a>
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        function togglePreview(sid) {
+            const card = document.getElementById("convo-" + sid);
+            const preview = document.getElementById("preview-" + sid);
+            card.classList.toggle("expanded");
+            preview.classList.toggle("open");
+        }
+
+        function getFilterCounts() {
+            const counts = { all: allConvos.length, flagged: 0, en_curso: 0, esperando_precios: 0, necesita_agente: 0, cotizado: 0 };
+            allConvos.forEach(c => {
+                if (c.flags.length > 0) counts.flagged++;
+                counts[c.stage] = (counts[c.stage] || 0) + 1;
+            });
+            return counts;
+        }
+
+        function renderFilters() {
+            const counts = getFilterCounts();
+            const filters = [
+                { key: "all", label: "Todas" },
+                { key: "flagged", label: "Con alertas" },
+                { key: "en_curso", label: "En curso" },
+                { key: "esperando_precios", label: "Esperando precios" },
+                { key: "necesita_agente", label: "Necesita agente" },
+                { key: "cotizado", label: "Cotizado" },
+            ];
+            document.getElementById("filters").innerHTML = filters.map(f =>
+                `<button class="filter-btn ${currentFilter === f.key ? 'active' : ''}" onclick="setFilter('${f.key}')">${f.label}<span class="filter-count">${counts[f.key] || 0}</span></button>`
+            ).join("");
+        }
+
+        function setFilter(key) {
+            currentFilter = key;
+            renderFilters();
+            renderList();
+        }
+
+        function renderSummary() {
+            const counts = getFilterCounts();
+            const flagged = allConvos.filter(c => c.flags.length > 0).length;
+            document.getElementById("summary").innerHTML = `
+                <div class="summary-item"><span class="summary-num">${allConvos.length}</span> Total</div>
+                <div class="summary-item"><span class="summary-num" style="color:var(--teal)">${counts.en_curso || 0}</span> En curso</div>
+                <div class="summary-item"><span class="summary-num" style="color:var(--amber)">${counts.esperando_precios || 0}</span> Esperando</div>
+                <div class="summary-item"><span class="summary-num" style="color:${flagged > 0 ? 'var(--red)' : 'var(--green)'}">${flagged}</span> Con alertas</div>
+            `;
+        }
+
+        function renderList() {
+            const search = document.getElementById("search").value.toLowerCase();
+            let filtered = allConvos;
+
+            if (currentFilter === "flagged") {
+                filtered = filtered.filter(c => c.flags.length > 0);
+            } else if (currentFilter !== "all") {
+                filtered = filtered.filter(c => c.stage === currentFilter);
+            }
+
+            if (search) {
+                filtered = filtered.filter(c =>
+                    (c.client_name || "").toLowerCase().includes(search) ||
+                    (c.destino || "").toLowerCase().includes(search) ||
+                    c.session_id.toLowerCase().includes(search)
+                );
+            }
+
+            const container = document.getElementById("conversations");
+            if (!filtered.length) {
+                container.innerHTML = '<div class="empty-state" style="padding:40px"><p>Sin conversaciones</p></div>';
+                return;
+            }
+            container.innerHTML = filtered.map(renderConvo).join("");
+        }
+
+        async function load() {
+            try {
+                const r = await fetch("/api/monitor");
+                if (r.status === 401) { window.location.href = "/login"; return; }
+                allConvos = await r.json();
+                renderSummary();
+                renderFilters();
+                renderList();
+            } catch (e) {}
+        }
+
+        document.getElementById("search").addEventListener("input", renderList);
+        load();
+        setInterval(load, 8000);
+    </script>
+</body>
+</html>
