@@ -290,13 +290,13 @@
         else ["Expedia TAAP","Hotel DO","Travel Inn"].forEach(p=>s.add(p));
         return Array.from(s).slice(0,5);}
 
-        function formatDate(d){const m=["","ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];try{const[y,mo,da]=d.split("-").map(Number);return`${da} ${m[mo]} ${y}`;}catch{return d;}}
+        function formatDate(d){if(!d||d==="undefined")return"";const m=["","ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];try{const[y,mo,da]=d.split("-").map(Number);if(!y||!mo||!da)return d;return`${da} ${m[mo]} ${y}`;}catch{return d||"";}}
 
         function renderQuoteCard(q){
             const r=q.quote_request,p=suggestPlatforms(r.destino,r.tipo),wa=q.session_id.startsWith("wa_");
             return `<div class="card" id="card-${q.session_id}">
                 <div class="card-top">
-                    <div><h3>${r.nombre_cliente||"Cliente"}</h3><div class="meta">${r.destino} &middot; ${formatDate(r.fecha_ida)} &ndash; ${formatDate(r.fecha_vuelta)}</div></div>
+                    <div><h3>${r.nombre_cliente||"Cliente"}</h3><div class="meta">${r.destino}${r.fecha_ida?` &middot; ${formatDate(r.fecha_ida)} &ndash; ${formatDate(r.fecha_vuelta)}`:""}</div></div>
                     <span class="channel-tag ${wa?"wa":"web"}">${wa?"WhatsApp":"Web"}</span>
                 </div>
                 <div class="card-body">
@@ -371,7 +371,7 @@
                     if(nq)nq.style.display="none";
                     quotes.forEach(q=>{
                         const ex=document.getElementById(`card-${q.session_id}`),hash=JSON.stringify(q.quote_request),nm=q.quote_request.nombre_cliente||"Cliente",ds=q.quote_request.destino||"destino";
-                        if(!ex){container.insertAdjacentHTML("beforeend",renderQuoteCard(q));document.getElementById(`card-${q.session_id}`).dataset.hash=hash;notifyAgent(nm,ds);}
+                        if(!ex){container.insertAdjacentHTML("beforeend",renderQuoteCard(q));document.getElementById(`card-${q.session_id}`).dataset.hash=hash;const known=JSON.parse(sessionStorage.getItem("knownQuotes")||"[]");if(!known.includes(q.session_id)){notifyAgent(nm,ds);known.push(q.session_id);sessionStorage.setItem("knownQuotes",JSON.stringify(known));}}
                         else if(ex.dataset.hash!==hash){
                             const oldR=JSON.parse(ex.dataset.hash),newR=q.quote_request,ch=[],fl={destino:"Destino",fecha_ida:"Fecha ida",fecha_vuelta:"Fecha vuelta",adultos:"Adultos",ninos:"Ninos",categoria_hotel:"Categoria",tipo:"Tipo",nombre_cliente:"Cliente"};
                             for(const k of Object.keys(fl)){if(String(oldR[k]||"").trim().toLowerCase()!==String(newR[k]||"").trim().toLowerCase())ch.push(`<b>${fl[k]}:</b> ${String(newR[k]||"").trim()}`);}
