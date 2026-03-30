@@ -19,6 +19,7 @@ agent = TravelAgent()
 init_db()
 
 AGENT_PASSWORD = os.getenv("AGENT_PASSWORD", "vb2024")
+NOTIFY_NUMBERS = [n.strip() for n in os.getenv("NOTIFY_NUMBERS", "").split(",") if n.strip()]
 
 
 def require_auth(f):
@@ -240,9 +241,26 @@ def whatsapp_webhook():
         convo["whatsapp_number"] = from_number
 
     try:
+        was_quote_ready = convo.get("quote_ready", False)
+        was_needs_human = convo.get("needs_human", False)
+
         response_text = agent.respond(convo, body)
         save_conversation(session_id, convo)
         send_whatsapp_message(from_number, response_text)
+
+        # Notify agents on new quote request
+        if convo.get("quote_ready") and not was_quote_ready:
+            quote_req = convo.get("quote_request", {})
+            client = quote_req.get("nombre_cliente", "Cliente")
+            dest = quote_req.get("destino", "")
+            notify_agents(f"Nueva solicitud de cotizacion:\n*{client}* - {dest}\n\nRevisa el panel de agente.")
+
+        # Notify agents when human attention needed
+        if convo.get("needs_human") and not was_needs_human:
+            quote_req = convo.get("quote_request", {})
+            client = quote_req.get("nombre_cliente", "Cliente")
+            reason = convo.get("human_reason", "")
+            notify_agents(f"Atencion requerida:\n*{client}* - {reason}\n\nRevisa el panel de agente.")
 
         # Send quotation if just delivered
         if convo.get("quotation") and not convo.get("wa_quotation_sent"):
@@ -263,6 +281,15 @@ def whatsapp_webhook():
         send_whatsapp_message(from_number, "Disculpa, tuve un problema tecnico. Tu informacion esta guardada y un agente te contactara pronto para ayudarte.")
 
     return str(MessagingResponse())
+
+
+def notify_agents(message):
+    """Send WhatsApp notification to agent personal numbers."""
+    for number in NOTIFY_NUMBERS:
+        try:
+            send_whatsapp_message(number, message)
+        except Exception as e:
+            print(f"Notify error to {number}: {e}")
 
 
 def send_whatsapp_message(to_number, message):
