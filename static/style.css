@@ -672,6 +672,7 @@ tbody td { padding: 16px 20px; font-size: 15px; color: var(--text-secondary); }
 /* ═══════════════════════════════════
    SECTION HELPERS
    ═══════════════════════════════════ */
+.mobile-nav { display: none; }
 .divider { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
 .section-label {
     font-size: 11px; font-weight: 600;
@@ -712,28 +713,37 @@ tbody td { padding: 16px 20px; font-size: 15px; color: var(--text-secondary); }
    ═══════════════════════════════════ */
 @media (max-width: 768px) {
     .topnav {
-        padding: 0;
+        padding: 0 12px;
         height: 44px;
-        overflow-x: auto;
-        overflow-y: hidden;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
         flex-wrap: nowrap;
     }
-    .topnav::-webkit-scrollbar { display: none; }
     .topnav-brand { display: none; }
-    .topnav-links {
-        flex: 1;
-        gap: 0;
-        padding-left: 4px;
+    .topnav-links { display: none; }
+    .topnav-right { margin-left: auto; font-size: 11px; }
+    .mobile-nav {
+        display: flex;
+        flex-direction: column;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        padding: 6px 0;
     }
-    .topnav-links a {
-        padding: 0 12px;
-        font-size: 12px;
-        height: 44px;
-        flex-shrink: 0;
+    .mobile-nav a {
+        display: flex;
+        align-items: center;
+        padding: 10px 18px;
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--text-muted);
+        text-decoration: none;
+        transition: all var(--ease);
     }
-    .topnav-right { padding-right: 12px; font-size: 11px; flex-shrink: 0; }
+    .mobile-nav a:hover { background: var(--bg-warm); }
+    .mobile-nav a.active {
+        color: var(--teal);
+        font-weight: 600;
+        border-left: 3px solid var(--teal);
+        background: var(--teal-subtle);
+    }
     .content { padding: 14px; }
     .page-header { padding: 16px 14px; }
     .page-header h2 { font-size: 24px; }
