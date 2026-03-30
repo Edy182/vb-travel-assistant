@@ -1,12 +1,12 @@
 {
-  "name": "Viajes Bumeran Polaris",
-  "short_name": "VB Polaris",
+  "name": "VB Control",
+  "short_name": "VB Control",
   "description": "Panel de agente - Viajes Bumeran Polaris",
   "start_url": "/agent",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#003366",
-  "theme_color": "#003366",
+  "background_color": "#0a2530",
+  "theme_color": "#1a4a5e",
   "orientation": "any",
   "icons": [
     {
