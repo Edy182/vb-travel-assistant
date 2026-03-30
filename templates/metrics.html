@@ -3,183 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Métricas - Viajes Bumeran Polaris</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
-    <style>
-        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
-        :root {
-            --navy: #3b2340;
-            --blue: #7B4A7A;
-            --blue-subtle: rgba(123,74,122,0.06);
-            --rose: #C85A54;
-            --polar: #FBF9F5;
-            --white: #ffffff;
-            --text: #2a1a2a;
-            --text-secondary: #3d2a3d;
-            --text-muted: #7a756e;
-            --border: #ddd5ca;
-            --border-light: #ebe5dc;
-        }
-        body { font-family: 'Lato', sans-serif; background: var(--polar); color: var(--text); min-height: 100vh; }
-
-        .navbar {
-            background: var(--navy); padding: 0 36px; height: 54px;
-            display: flex; align-items: center; justify-content: space-between;
-            position: sticky; top: 0; z-index: 100;
-        }
-        .nav-left { display: flex; align-items: center; gap: 16px; }
-        .nav-logo { font-size: 14px; font-weight: 600; color: #fff; }
-        .nav-sep { width: 1px; height: 16px; background: rgba(255,255,255,0.12); }
-        .nav-tab {
-            font-size: 13px; color: rgba(255,255,255,0.4); text-decoration: none;
-            font-weight: 500; padding: 16px 0; border-bottom: 2px solid transparent;
-        }
-        .nav-tab:hover { color: rgba(255,255,255,0.7); }
-        .nav-tab.active { color: #fff; border-bottom-color: var(--rose); }
-        .nav-right { display: flex; align-items: center; gap: 20px; }
-        .nav-link { font-size: 13px; color: rgba(255,255,255,0.35); text-decoration: none; font-weight: 500; }
-        .nav-link:hover { color: rgba(255,255,255,0.8); }
-
-        .container { max-width: 900px; margin: 0 auto; padding: 36px 20px; }
-
-        .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 36px; }
-        .stat-card {
-            background: var(--white); border: 1.5px solid var(--border);
-            border-radius: 12px; padding: 22px 24px;
-        }
-        .stat-card .label { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
-        .stat-card .value { font-family: 'Montserrat', serif; font-size: 32px; font-weight: 600; }
-        .stat-card .sub { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
-
-        .section { margin-bottom: 36px; }
-        .section h3 { font-size: 14px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 16px; }
-
-        .funnel { display: flex; gap: 8px; align-items: end; }
-        .funnel-bar { border-radius: 8px 8px 0 0; min-width: 80px; text-align: center; padding: 12px 16px; color: #fff; font-weight: 600; font-size: 20px; }
-        .funnel-bar .flabel { font-size: 11px; font-weight: 500; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
-        .funnel-nuevo { background: var(--blue); }
-        .funnel-cotizado { background: var(--navy); }
-        .funnel-reservado { background: #16a34a; }
-        .funnel-perdido { background: var(--rose); }
-
-        .dest-table {
-            background: var(--white); border: 1.5px solid var(--border);
-            border-radius: 12px; overflow: hidden;
-        }
-        .dest-table table { width: 100%; border-collapse: collapse; }
-        .dest-table th {
-            font-size: 10px; font-weight: 600; color: var(--text-muted);
-            text-transform: uppercase; letter-spacing: 1px;
-            padding: 14px 20px; text-align: left; background: var(--polar);
-            border-bottom: 1.5px solid var(--border);
-        }
-        .dest-table td { padding: 14px 20px; font-size: 14px; border-bottom: 1px solid var(--border-light); }
-        .dest-table tr:last-child td { border-bottom: none; }
-        .dest-bar { height: 6px; background: var(--blue); border-radius: 3px; margin-top: 4px; }
-
-        .daily-chart { display: flex; align-items: end; gap: 4px; height: 120px; background: var(--white); border: 1.5px solid var(--border); border-radius: 12px; padding: 20px; }
-        .daily-bar { flex: 1; background: var(--blue); border-radius: 4px 4px 0 0; min-height: 2px; position: relative; }
-        .daily-bar:hover { background: var(--rose); }
-        .daily-bar .tip {
-            display: none; position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
-            background: var(--navy); color: #fff; padding: 4px 8px; border-radius: 4px;
-            font-size: 10px; white-space: nowrap; margin-bottom: 4px;
-        }
-        .daily-bar:hover .tip { display: block; }
-
-        .empty { text-align: center; padding: 40px; color: var(--text-muted); font-size: 14px; }
-
-        @media (max-width: 640px) {
-            .stat-grid { grid-template-columns: 1fr 1fr; }
-            .navbar { padding: 0 16px; }
-            .container { padding: 20px 12px; }
-        }
-    </style>
+    <title>M&eacute;tricas - Viajes Bumeran Polaris</title>
+    <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-    <nav class="navbar">
-        <div class="nav-left">
-            <span class="nav-logo">Viajes Bumeran Polaris</span>
-            <div class="nav-sep"></div>
-            <a href="/agent" class="nav-tab">Pendientes</a>
-            <a href="/history" class="nav-tab">Historial</a>
-            <a href="/errors" class="nav-tab">Monitoreo</a>
-            <a href="/metrics" class="nav-tab active">Métricas</a>
-        </div>
-        <div class="nav-right">
-            <a href="/logout" class="nav-link">Salir</a>
-        </div>
-    </nav>
-
-    <div class="container">
-        <div class="stat-grid" id="stats">
-            <div class="stat-card"><div class="label">Conversaciónes</div><div class="value" id="s-total">-</div></div>
-            <div class="stat-card"><div class="label">Cotizaciónes enviadas</div><div class="value" id="s-quotes">-</div></div>
-            <div class="stat-card"><div class="label">Reservaciones</div><div class="value" id="s-reservados">-</div></div>
-            <div class="stat-card"><div class="label">Conversion</div><div class="value" id="s-conversion">-</div><div class="sub">reservado / total</div></div>
-        </div>
-
-        <div class="section">
-            <h3>Embudo de ventas</h3>
-            <div class="funnel" id="funnel"></div>
-        </div>
-
-        <div class="section">
-            <h3>Cotizaciónes por dia</h3>
-            <div class="daily-chart" id="daily-chart"><div class="empty">Sin datos</div></div>
-        </div>
-
-        <div class="section">
-            <h3>Destinos mas populares</h3>
-            <div id="destinations"><div class="empty">Sin datos</div></div>
-        </div>
+    <nav class="topnav"><span class="topnav-brand">Viajes Bumeran Polaris</span><div class="topnav-links"><a href="/agent">Pendientes</a><a href="/history">Historial</a><a href="/metrics" class="active">M&eacute;tricas</a><a href="/errors">Monitoreo</a></div><div class="topnav-right"><a href="/logout">Cerrar sesi&oacute;n</a></div></nav>
+    <div class="page-header"><h2>M&eacute;tricas</h2><p class="desc">Resumen de operaci&oacute;n</p></div>
+    <div class="content">
+        <div class="stat-grid" style="margin-bottom:32px"><div class="stat-card"><div class="label">Conversaciones</div><div class="value" id="s-total">-</div></div><div class="stat-card"><div class="label">Cotizaciones</div><div class="value" id="s-quotes">-</div></div><div class="stat-card"><div class="label">Reservaciones</div><div class="value" id="s-res">-</div></div><div class="stat-card"><div class="label">Conversi&oacute;n</div><div class="value" id="s-conv">-</div><div class="sub">reservado / total</div></div></div>
+        <div style="margin-bottom:32px"><div class="section-label">Embudo de ventas</div><div class="funnel" id="funnel"></div></div>
+        <div style="margin-bottom:32px"><div class="section-label">Cotizaciones por d&iacute;a</div><div class="daily-chart" id="daily"><div class="empty-state" style="padding:20px"><p>Sin datos</p></div></div></div>
+        <div><div class="section-label">Destinos populares</div><div id="dest"><div class="empty-state" style="padding:20px"><p>Sin datos</p></div></div></div>
     </div>
-
     <script>
-        async function loadMetrics() {
-            try {
-                const res = await fetch("/api/metrics");
-                if (res.status === 401) { window.location.href = "/login"; return; }
-                const d = await res.json();
-
-                document.getElementById("s-total").textContent = d.total;
-                document.getElementById("s-quotes").textContent = d.quotes_sent;
-                document.getElementById("s-reservados").textContent = d.by_status.reservado || 0;
-                document.getElementById("s-conversion").textContent = d.conversion_rate + "%";
-
-                // Funnel
-                const funnel = document.getElementById("funnel");
-                const maxF = Math.max(d.by_status.nuevo, d.by_status.cotizado, d.by_status.reservado, d.by_status.perdido, 1);
-                funnel.innerHTML = [
-                    { key: "nuevo", label: "Nuevos", val: d.by_status.nuevo },
-                    { key: "cotizado", label: "Cotizados", val: d.by_status.cotizado },
-                    { key: "reservado", label: "Reservados", val: d.by_status.reservado },
-                    { key: "perdido", label: "Perdidos", val: d.by_status.perdido },
-                ].map(f => `<div class="funnel-bar funnel-${f.key}" style="height:${Math.max(f.val/maxF*150, 40)}px">${f.val}<div class="flabel">${f.label}</div></div>`).join("");
-
-                // Daily chart
-                if (d.daily.length > 0) {
-                    const maxD = Math.max(...d.daily.map(x => x.count), 1);
-                    document.getElementById("daily-chart").innerHTML = d.daily.map(x =>
-                        `<div class="daily-bar" style="height:${Math.max(x.count/maxD*100,2)}%"><div class="tip">${x.date}: ${x.count}</div></div>`
-                    ).join("");
-                }
-
-                // Destinations
-                if (d.top_destinations.length > 0) {
-                    const maxDest = d.top_destinations[0].count;
-                    document.getElementById("destinations").innerHTML = `
-                        <div class="dest-table"><table>
-                            <thead><tr><th>Destino</th><th>Cotizaciónes</th><th></th></tr></thead>
-                            <tbody>${d.top_destinations.map(x => `
-                                <tr><td>${x.destino}</td><td>${x.count}</td><td><div class="dest-bar" style="width:${x.count/maxDest*100}%"></div></td></tr>
-                            `).join("")}</tbody>
-                        </table></div>`;
-                }
-            } catch(e) { console.error(e); }
-        }
-        loadMetrics();
+        async function load(){try{const r=await fetch("/api/metrics");if(r.status===401){window.location.href="/login";return;}const d=await r.json();document.getElementById("s-total").textContent=d.total;document.getElementById("s-quotes").textContent=d.quotes_sent;document.getElementById("s-res").textContent=d.by_status.reservado||0;document.getElementById("s-conv").textContent=d.conversion_rate+"%";const mx=Math.max(d.by_status.nuevo,d.by_status.cotizado,d.by_status.reservado,d.by_status.perdido,1);document.getElementById("funnel").innerHTML=[{k:"nuevo",l:"Nuevos",v:d.by_status.nuevo},{k:"cotizado",l:"Cotizados",v:d.by_status.cotizado},{k:"reservado",l:"Reservados",v:d.by_status.reservado},{k:"perdido",l:"Perdidos",v:d.by_status.perdido}].map(f=>`<div class="funnel-bar funnel-${f.k}" style="height:${Math.max(f.v/mx*160,40)}px">${f.v}<div class="flabel">${f.l}</div></div>`).join("");if(d.daily.length>0){const m=Math.max(...d.daily.map(x=>x.count),1);document.getElementById("daily").innerHTML=d.daily.map(x=>`<div class="daily-bar" style="height:${Math.max(x.count/m*100,2)}%"><div class="tip">${x.date}: ${x.count}</div></div>`).join("");}if(d.top_destinations.length>0){const m=d.top_destinations[0].count;document.getElementById("dest").innerHTML=`<div class="table-wrap"><table><thead><tr><th>Destino</th><th>Cotizaciones</th><th></th></tr></thead><tbody>${d.top_destinations.map(x=>`<tr><td>${x.destino}</td><td>${x.count}</td><td><div class="dest-bar" style="width:${x.count/m*100}%"></div></td></tr>`).join("")}</tbody></table></div>`;}}catch(e){}}
+        load();
     </script>
 </body>
 </html>

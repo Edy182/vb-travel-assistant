@@ -3,277 +3,57 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Conversación - Viajes Bumeran Polaris</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+    <title>Conversaci&oacute;n - Viajes Bumeran Polaris</title>
+    <link rel="stylesheet" href="/static/style.css">
     <style>
-        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
-        :root {
-            --navy: #3b2340;
-            --blue: #7B4A7A;
-            --blue-subtle: rgba(123,74,122,0.06);
-            --rose: #C85A54;
-            --polar: #FBF9F5;
-            --white: #ffffff;
-            --text: #2a1a2a;
-            --text-secondary: #3d2a3d;
-            --text-muted: #7a756e;
-            --border: #ddd5ca;
-            --border-light: #ebe5dc;
-            --success: #16a34a;
-        }
-        body { font-family: 'Lato', sans-serif; background: var(--polar); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; }
-
-        .navbar {
-            background: var(--navy); padding: 0 36px; height: 54px;
-            display: flex; align-items: center; justify-content: space-between;
-            position: sticky; top: 0; z-index: 100;
-        }
-        .nav-left { display: flex; align-items: center; gap: 16px; }
-        .nav-logo { font-size: 14px; font-weight: 600; color: #fff; }
-        .nav-sep { width: 1px; height: 16px; background: rgba(255,255,255,0.12); }
-        .nav-back { font-size: 13px; color: rgba(255,255,255,0.5); text-decoration: none; }
-        .nav-back:hover { color: #fff; }
-
-        .header-bar {
-            background: var(--white); border-bottom: 1px solid var(--border);
-            padding: 18px 36px; display: flex; justify-content: space-between; align-items: center;
-        }
-        .header-bar h2 { font-size: 18px; font-weight: 600; }
-        .header-bar .meta { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+        body { display: flex; flex-direction: column; }
+        .header-bar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 18px 32px; display: flex; justify-content: space-between; align-items: center; }
+        .header-bar h2 { font-family: 'Playfair Display', Georgia, serif; font-size: 22px; font-weight: 400; }
+        .header-bar .meta { font-size: 13px; color: var(--text-muted); margin-top: 3px; }
         .header-right { display: flex; align-items: center; gap: 12px; }
-        .status-select {
-            padding: 6px 12px; border: 1.5px solid var(--border); border-radius: 6px;
-            font-size: 12px; font-family: inherit; font-weight: 600; outline: none;
-            text-transform: uppercase; letter-spacing: 0.5px; cursor: pointer;
-        }
-        .channel-tag {
-            font-size: 10px; font-weight: 600; padding: 4px 10px; border-radius: 5px;
-            letter-spacing: 0.5px; text-transform: uppercase;
-        }
-        .channel-tag.wa { background: #e8f5e9; color: #2e7d32; }
-        .channel-tag.web { background: var(--blue-subtle); color: var(--blue); }
-
-        .chat-area {
-            flex: 1; overflow-y: auto; padding: 24px 36px;
-            display: flex; flex-direction: column; gap: 6px;
-            max-width: 800px; margin: 0 auto; width: 100%;
-        }
-        .msg {
-            max-width: 75%; padding: 10px 16px; font-size: 14px;
-            line-height: 1.55; word-wrap: break-word; white-space: pre-wrap;
-            position: relative;
-        }
-        .msg .ts {
-            font-size: 10px; color: var(--text-muted); margin-top: 4px;
-            display: block;
-        }
-        .msg.user {
-            background: var(--navy); color: #fff; align-self: flex-end;
-            border-radius: 16px 4px 16px 16px;
-        }
-        .msg.user .ts { color: rgba(255,255,255,0.5); }
-        .msg.assistant {
-            background: var(--white); border: 1px solid var(--border-light);
-            align-self: flex-start; border-radius: 4px 16px 16px 16px;
-        }
-        .msg.agent {
-            background: #f0fdf4; border: 1px solid #bbf7d0;
-            align-self: flex-start; border-radius: 4px 16px 16px 16px;
-        }
-        .msg.agent .agent-badge {
-            font-size: 10px; font-weight: 600; color: var(--success);
-            text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px;
-        }
-        .msg.system {
-            align-self: center; font-size: 11px; color: var(--text-muted);
-            padding: 4px 14px; max-width: 90%; display: none;
-        }
-
-        .reply-area {
-            background: var(--white); border-top: 1px solid var(--border);
-            padding: 16px 36px; display: flex; gap: 12px; align-items: center;
-            max-width: 800px; margin: 0 auto; width: 100%;
-        }
-        .reply-area input {
-            flex: 1; padding: 12px 16px; border: 1.5px solid var(--border);
-            border-radius: 10px; font-size: 14px; font-family: inherit;
-            outline: none; background: var(--polar);
-        }
-        .reply-area input:focus { border-color: var(--blue); background: #fff; }
-        .reply-area input::placeholder { color: #a0a4b0; }
-        .reply-area button {
-            padding: 12px 24px; background: var(--navy); color: #fff;
-            border: none; border-radius: 10px; font-size: 13px;
-            font-weight: 600; font-family: inherit; cursor: pointer;
-            letter-spacing: 0.3px; white-space: nowrap;
-        }
-        .reply-area button:hover { background: #5D3A5C; }
-        .reply-area button:disabled { opacity: 0.4; cursor: not-allowed; }
-        .reply-error { color: #dc2626; font-size: 12px; margin-top: 6px; padding: 0 36px; }
-
-        @media (max-width: 640px) {
-            .navbar, .header-bar, .reply-area { padding-left: 16px; padding-right: 16px; }
-            .chat-area { padding: 16px; }
-        }
+        .quick-replies { padding: 8px 32px; background: var(--bg-warm); border-bottom: 1px solid var(--border); display: flex; gap: 8px; flex-wrap: wrap; }
+        .quick-reply { padding: 6px 14px; border-radius: var(--r-full); border: 1px solid var(--border); background: var(--surface); font-size: 12px; font-family: inherit; color: var(--text-secondary); cursor: pointer; transition: all var(--ease); white-space: nowrap; }
+        .quick-reply:hover { border-color: var(--teal); color: var(--teal); background: var(--teal-subtle); }
+        .reply-error { color: var(--red); font-size: 12px; margin-top: 6px; padding: 0 32px; }
     </style>
 </head>
 <body>
-    <nav class="navbar">
-        <div class="nav-left">
-            <span class="nav-logo">Viajes Bumeran Polaris</span>
-            <div class="nav-sep"></div>
-            <a href="/agent" class="nav-back">Volver al panel</a>
-        </div>
+    <nav class="topnav">
+        <span class="topnav-brand">Viajes Bumeran Polaris</span>
+        <div class="topnav-links"><a href="/agent">Pendientes</a><a href="/history">Historial</a></div>
+        <div class="topnav-right"><a href="/agent">&larr; Volver al panel</a></div>
     </nav>
-
     <div class="header-bar" id="header">
-        <div>
-            <h2 id="client-name">Cargando...</h2>
-            <div class="meta" id="client-meta"></div>
-        </div>
+        <div><h2 id="client-name">Cargando...</h2><div class="meta" id="client-meta"></div></div>
         <div class="header-right">
-            <select class="status-select" id="status-select" onchange="updateStatus()">
-                <option value="nuevo">Nuevo</option>
-                <option value="cotizado">Cotizado</option>
-                <option value="reservado">Reservado</option>
-                <option value="perdido">Perdido</option>
-            </select>
-            <span class="channel-tag" id="channel-tag"></span>
-            <button onclick="deleteData()" style="padding:6px 12px;background:none;border:1.5px solid #dc2626;color:#dc2626;border-radius:6px;font-size:11px;font-family:inherit;font-weight:600;cursor:pointer;text-transform:uppercase;letter-spacing:0.5px;">Borrar datos</button>
+            <select class="status-select" id="status-select" onchange="updateStatus()"><option value="nuevo">Nuevo</option><option value="cotizado">Cotizado</option><option value="reservado">Reservado</option><option value="perdido">Perdido</option></select>
+            <span class="tag" id="channel-tag"></span>
+            <button class="btn btn-danger btn-sm" onclick="deleteData()">Borrar datos</button>
         </div>
     </div>
-
+    <div class="quick-replies" id="quick-replies">
+        <button class="quick-reply" onclick="useQuickReply('Estamos trabajando en tu cotizaci\u00f3n, te avisamos pronto.')">Trabajando en cotizaci&oacute;n</button>
+        <button class="quick-reply" onclick="useQuickReply('Te confirmo que encontramos opciones, te env\u00edo los detalles.')">Opciones encontradas</button>
+        <button class="quick-reply" onclick="useQuickReply('Nuestro equipo te contactar\u00e1 el lunes a primera hora.')">Contacto el lunes</button>
+        <button class="quick-reply" onclick="useQuickReply('Gracias por tu preferencia, fue un placer atenderte.')">Gracias</button>
+        <button class="quick-reply" onclick="useQuickReply('\u00bfTe gustar\u00eda que te busquemos m\u00e1s opciones?')">M&aacute;s opciones?</button>
+    </div>
     <div class="chat-area" id="chat"></div>
-
-    <div class="reply-area" id="reply-area">
+    <div class="reply-bar" id="reply-area">
         <input type="text" id="reply-input" placeholder="Escribe un mensaje al cliente..." onkeypress="if(event.key==='Enter')sendReply()">
-        <button onclick="sendReply()" id="reply-btn">Enviar</button>
+        <button class="btn btn-primary" onclick="sendReply()" id="reply-btn">Enviar</button>
     </div>
     <div class="reply-error" id="reply-error"></div>
-
     <script>
-        const sessionId = window.location.pathname.split("/transcript/")[1];
-        let conversationData = null;
-
-        function formatTime(ts) {
-            if (!ts) return "";
-            try {
-                const d = new Date(ts);
-                return d.toLocaleString("es-MX", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" });
-            } catch { return ""; }
-        }
-
-        function renderMessages(messages) {
-            const chat = document.getElementById("chat");
-            chat.innerHTML = "";
-            messages.forEach(m => {
-                const div = document.createElement("div");
-                const isSystem = m.content.startsWith("[SISTEMA:") || m.content.startsWith("[INSTRUCCIÓN");
-                const isAgent = m.role === "assistant" && m.content.startsWith("[AGENTE]");
-
-                if (isSystem) {
-                    div.className = "msg system";
-                    div.textContent = m.content;
-                } else if (isAgent) {
-                    div.className = "msg agent";
-                    div.innerHTML = `<div class="agent-badge">Agente</div>${m.content.replace("[AGENTE] ", "")}${m.ts ? `<span class="ts">${formatTime(m.ts)}</span>` : ""}`;
-                } else {
-                    div.className = `msg ${m.role}`;
-                    div.innerHTML = `${m.content}${m.ts ? `<span class="ts">${formatTime(m.ts)}</span>` : ""}`;
-                }
-                chat.appendChild(div);
-            });
-            chat.scrollTop = chat.scrollHeight;
-        }
-
-        async function loadTranscript() {
-            try {
-                const res = await fetch(`/api/transcript/${sessionId}`);
-                if (res.status === 401) { window.location.href = "/login"; return; }
-                const data = await res.json();
-                conversationData = data;
-
-                document.getElementById("client-name").textContent = data.client_name;
-                document.getElementById("client-meta").textContent = data.destino ? `${data.destino}` : sessionId;
-                document.getElementById("status-select").value = data.lead_status;
-
-                const tag = document.getElementById("channel-tag");
-                tag.textContent = data.channel;
-                tag.className = `channel-tag ${data.channel === "WhatsApp" ? "wa" : "web"}`;
-
-                if (data.channel !== "WhatsApp") {
-                    document.getElementById("reply-input").placeholder = "Solo disponible para WhatsApp";
-                    document.getElementById("reply-input").disabled = true;
-                    document.getElementById("reply-btn").disabled = true;
-                }
-
-                renderMessages(data.messages);
-            } catch (e) { console.error(e); }
-        }
-
-        async function updateStatus() {
-            const status = document.getElementById("status-select").value;
-            await fetch("/api/update-status", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ session_id: sessionId, status })
-            });
-        }
-
-        async function deleteData() {
-            if (!confirm("Se eliminaran todos los datos de esta conversación y se notificara al cliente. ¿Continuar?")) return;
-            const res = await fetch("/api/delete-data", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ session_id: sessionId })
-            });
-            if (res.ok) {
-                alert("Datos eliminados.");
-                window.location.href = "/agent";
-            } else {
-                alert("Error al eliminar.");
-            }
-        }
-
-        async function sendReply() {
-            const input = document.getElementById("reply-input");
-            const msg = input.value.trim();
-            if (!msg) return;
-
-            const btn = document.getElementById("reply-btn");
-            btn.disabled = true;
-            document.getElementById("reply-error").textContent = "";
-
-            try {
-                const res = await fetch("/api/send-reply", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ session_id: sessionId, message: msg })
-                });
-                const data = await res.json();
-                if (!res.ok) {
-                    document.getElementById("reply-error").textContent = data.error || "Error al enviar";
-                } else {
-                    input.value = "";
-                    // Add message locally
-                    const chat = document.getElementById("chat");
-                    const div = document.createElement("div");
-                    div.className = "msg agent";
-                    div.innerHTML = `<div class="agent-badge">Agente</div>${msg}<span class="ts">Ahora</span>`;
-                    chat.appendChild(div);
-                    chat.scrollTop = chat.scrollHeight;
-                }
-            } catch (e) {
-                document.getElementById("reply-error").textContent = "Error de conexion";
-            }
-            btn.disabled = false;
-            input.focus();
-        }
-
-        loadTranscript();
-        // Refresh every 5 seconds to show new messages
-        setInterval(loadTranscript, 5000);
+        const sessionId=window.location.pathname.split("/transcript/")[1];
+        function formatTime(ts){if(!ts)return"";try{return new Date(ts).toLocaleString("es-MX",{hour:"2-digit",minute:"2-digit",day:"numeric",month:"short"});}catch{return"";}}
+        function useQuickReply(text){document.getElementById("reply-input").value=text;document.getElementById("reply-input").focus();}
+        function renderMessages(msgs){const chat=document.getElementById("chat");chat.innerHTML="";msgs.forEach(m=>{const div=document.createElement("div");const isSys=m.content.startsWith("[SISTEMA:")||m.content.startsWith("[INSTRUCCI");const isAg=m.role==="assistant"&&m.content.startsWith("[AGENTE]");if(isSys){div.className="msg msg-system";div.style.display="none";}else if(isAg){div.className="msg msg-agent";div.innerHTML=`<div class="agent-badge">Agente</div>${m.content.replace("[AGENTE] ","")}${m.ts?`<span class="ts">${formatTime(m.ts)}</span>`:""}`;}else{div.className=`msg msg-${m.role==="user"?"user":"bot"}`;div.innerHTML=`${m.content}${m.ts?`<span class="ts">${formatTime(m.ts)}</span>`:""}`;}chat.appendChild(div);});chat.scrollTop=chat.scrollHeight;}
+        async function loadTranscript(){try{const res=await fetch(`/api/transcript/${sessionId}`);if(res.status===401){window.location.href="/login";return;}const d=await res.json();document.getElementById("client-name").textContent=d.client_name;document.getElementById("client-meta").textContent=d.destino||sessionId;document.getElementById("status-select").value=d.lead_status;const t=document.getElementById("channel-tag");t.textContent=d.channel;t.className=`tag ${d.channel==="WhatsApp"?"tag-wa":"tag-web"}`;if(d.channel!=="WhatsApp"){document.getElementById("reply-input").placeholder="Solo disponible para WhatsApp";document.getElementById("reply-input").disabled=true;document.getElementById("reply-btn").disabled=true;document.getElementById("quick-replies").style.display="none";}renderMessages(d.messages);}catch(e){}}
+        async function updateStatus(){await fetch("/api/update-status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:sessionId,status:document.getElementById("status-select").value})});}
+        async function deleteData(){if(!confirm("Se eliminar\u00e1n todos los datos. \u00bfContinuar?"))return;const r=await fetch("/api/delete-data",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:sessionId})});if(r.ok){alert("Datos eliminados.");window.location.href="/agent";}else alert("Error.");}
+        async function sendReply(){const input=document.getElementById("reply-input"),msg=input.value.trim();if(!msg)return;const btn=document.getElementById("reply-btn");btn.disabled=true;document.getElementById("reply-error").textContent="";try{const r=await fetch("/api/send-reply",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:sessionId,message:msg})});const d=await r.json();if(!r.ok)document.getElementById("reply-error").textContent=d.error||"Error";else{input.value="";const chat=document.getElementById("chat"),div=document.createElement("div");div.className="msg msg-agent";div.innerHTML=`<div class="agent-badge">Agente</div>${msg}<span class="ts">Ahora</span>`;chat.appendChild(div);chat.scrollTop=chat.scrollHeight;}}catch(e){document.getElementById("reply-error").textContent="Error de conexi\u00f3n";}btn.disabled=false;input.focus();}
+        loadTranscript();setInterval(loadTranscript,5000);
     </script>
 </body>
 </html>

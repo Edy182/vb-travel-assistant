@@ -7,76 +7,34 @@
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-    <aside class="sidebar">
-        <div class="sidebar-brand">
-            <h1>Viajes Bumeran Polaris</h1>
-            <span class="subtitle">Panel de agente</span>
+    <nav class="topnav">
+        <span class="topnav-brand">Viajes Bumeran Polaris</span>
+        <div class="topnav-links">
+            <a href="/agent" class="active">Pendientes <span class="topnav-badge" id="badge-nav" style="display:none">0</span></a>
+            <a href="/history">Historial</a>
+            <a href="/metrics">M&eacute;tricas</a>
+            <a href="/errors">Monitoreo</a>
         </div>
-        <nav class="sidebar-nav">
-            <div class="sidebar-section">Operaci&oacute;n</div>
-            <a href="/agent" class="active">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 13.5h3.86a2.25 2.25 0 011.59.66l2.6 2.6a2.25 2.25 0 001.59.66H18a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0018 4.5H6A2.25 2.25 0 003.75 6.75v3.56" /></svg>
-                Pendientes
-                <span class="nav-badge" id="quote-badge-nav" style="display:none">0</span>
-            </a>
-            <a href="/history">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                Historial
-            </a>
-            <div class="sidebar-section">An&aacute;lisis</div>
-            <a href="/metrics">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" /></svg>
-                M&eacute;tricas
-            </a>
-            <a href="/errors">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126z" /></svg>
-                Monitoreo
-            </a>
-        </nav>
-        <div class="sidebar-footer">
-            <a href="/logout">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" /></svg>
-                Cerrar sesi&oacute;n
-            </a>
-        </div>
-    </aside>
-
-    <div class="main">
-        <div class="page-top">
-            <div>
-                <h2>Cotizaciones pendientes</h2>
-                <p class="desc">Solicitudes esperando precios</p>
-            </div>
-        </div>
-        <div class="content">
-            <div id="attention-container"></div>
-            <div id="quotes-container">
-                <div class="empty-state" id="no-quotes">
-                    <div class="icon">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 13.5h3.86a2.25 2.25 0 011.59.66l2.6 2.6a2.25 2.25 0 001.59.66H18a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0018 4.5H6A2.25 2.25 0 003.75 6.75v3.56" /></svg>
-                    </div>
-                    <h3>Sin cotizaciones pendientes</h3>
-                    <p>Las nuevas solicitudes aparecer&aacute;n aqu&iacute;<span class="live-dot"></span></p>
-                </div>
+        <div class="topnav-right"><a href="/logout">Cerrar sesi&oacute;n</a></div>
+    </nav>
+    <div class="page-header"><h2>Cotizaciones pendientes</h2><p class="desc">Solicitudes esperando precios</p></div>
+    <div class="content">
+        <div id="attention-container"></div>
+        <div id="quotes-container">
+            <div class="empty-state" id="no-quotes">
+                <div class="icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 13.5h3.86a2.25 2.25 0 011.59.66l2.6 2.6a2.25 2.25 0 001.59.66H18a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0018 4.5H6A2.25 2.25 0 003.75 6.75v3.56" /></svg></div>
+                <h3>Sin cotizaciones pendientes</h3>
+                <p>Las nuevas solicitudes aparecer&aacute;n aqu&iacute;<span class="live-dot"></span></p>
             </div>
         </div>
     </div>
-
     <script>
-        const PROVIDERS = ["Travel Inn","Hotel DO","Expedia TAAP","Euromundo","Europamundo","Magnicharters","Ruta Maya","RIU PRO","AOL Xcaret","Azabache","Imacop","Sierra Madre","Lomas Travel","Xiinbal","Barcelo Pro","Assist Card","Compranet","Cafe Mega Travel","Nefertari","Otro"];
-
+        const PROVIDERS=["Travel Inn","Hotel DO","Expedia TAAP","Euromundo","Europamundo","Magnicharters","Ruta Maya","RIU PRO","AOL Xcaret","Azabache","Imacop","Sierra Madre","Lomas Travel","Xiinbal","Barcelo Pro","Assist Card","Compranet","Cafe Mega Travel","Nefertari","Otro"];
         function formatDate(d){if(!d||d==="undefined")return"";const m=["","ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];try{const[y,mo,da]=d.split("-").map(Number);if(!y||!mo||!da)return d;return`${da} ${m[mo]} ${y}`;}catch{return d||"";}}
-
         function renderQuoteCard(q){
             const r=q.quote_request,wa=q.session_id.startsWith("wa_");
             return `<div class="card" id="card-${q.session_id}" style="margin-bottom:16px">
-                <div class="card-head">
-                    <div>
-                        <h3>${r.nombre_cliente||"Cliente"}</h3>
-                        <div class="meta">${r.destino}${r.fecha_ida?` &middot; ${formatDate(r.fecha_ida)} &ndash; ${formatDate(r.fecha_vuelta)}`:""}</div>
-                    </div>
-                    <span class="tag ${wa?"tag-wa":"tag-web"}">${wa?"WhatsApp":"Web"}</span>
-                </div>
+                <div class="card-head"><div><h3>${r.nombre_cliente||"Cliente"}</h3><div class="meta">${r.destino}${r.fecha_ida?` &middot; ${formatDate(r.fecha_ida)} &ndash; ${formatDate(r.fecha_vuelta)}`:""}</div></div><span class="tag ${wa?"tag-wa":"tag-web"}">${wa?"WhatsApp":"Web"}</span></div>
                 <div class="card-body">
                     <div class="info-grid">
                         <div><div class="info-label">Viajeros</div><div class="info-value">${r.adultos} adultos${r.ninos?", "+r.ninos+" ni&ntilde;os":""}</div></div>
@@ -87,18 +45,16 @@
                     </div>
                     <hr class="divider">
                     <div class="section-label">Opciones de precio</div>
-                    <div style="font-size:12px;color:var(--text-faint);margin-bottom:14px;font-style:italic;">Sugerido: 2-3 opciones (econ&oacute;mica, intermedia, premium)</div>
+                    <div style="font-size:13px;color:var(--text-faint);margin-bottom:14px;font-style:italic;">Sugerido: 2-3 opciones (econ&oacute;mica, intermedia, premium)</div>
                     <div id="options-${q.session_id}">${renderPriceOption(q.session_id,1)}</div>
                     <button class="add-btn" onclick="addOption('${q.session_id}')">+ Agregar opci&oacute;n</button>
-                    <div class="file-section"><label>Archivos adjuntos</label><input type="file" id="files-${q.session_id}" multiple accept=".pdf,.png,.jpg,.jpeg,.webp" style="font-size:13px;font-family:inherit;color:var(--text);"></div>
+                    <div class="file-section"><label>Archivos adjuntos</label><input type="file" id="files-${q.session_id}" multiple accept=".pdf,.png,.jpg,.jpeg,.webp" style="font-size:14px;font-family:inherit;color:var(--text);"></div>
                     <div style="display:flex;gap:10px;align-items:center;">
                         <button class="btn btn-primary btn-full" onclick="submitPrices('${q.session_id}')">Enviar cotizaci&oacute;n</button>
                         <a href="/transcript/${q.session_id}" class="btn btn-ghost btn-sm" style="flex-shrink:0">Ver chat</a>
                     </div>
-                </div>
-            </div>`;
+                </div></div>`;
         }
-
         let oc={};
         function renderPriceOption(sid,num){
             oc[sid]=num;const opts=PROVIDERS.map(p=>`<option value="${p}">${p}</option>`).join("");
@@ -113,80 +69,43 @@
                     <div class="field"><label class="field-label">Notas</label><input class="field-input" type="text" name="notes" placeholder="Opcional"></div>
                 </div></div>`;
         }
-
         function addOption(sid){const c=(oc[sid]||1)+1;document.getElementById(`options-${sid}`).insertAdjacentHTML("beforeend",renderPriceOption(sid,c));}
-
         async function submitPrices(sid){
             const card=document.getElementById(`card-${sid}`),opts=card.querySelectorAll(".price-block"),prices=[];
             opts.forEach(o=>{const pv=o.querySelector('[name="provider"]').value,h=o.querySelector('[name="hotel"]').value,pp=o.querySelector('[name="price_per_person"]').value,fa=o.querySelector('[name="flight_airline"]')?.value||"",fp=o.querySelector('[name="flight_price"]')?.value||"",n=o.querySelector('[name="notes"]')?.value||"";if(h&&pp)prices.push({provider:pv,hotel:h,price_per_person:pp,flight_airline:fa,flight_price:fp,notes:n});});
             if(!prices.length){alert("Ingresa al menos una opci\u00f3n.");return;}
             const btn=card.querySelector(".btn-primary");btn.disabled=true;btn.textContent="Enviando...";
             try{
-                const fi=document.getElementById(`files-${sid}`);
-                if(fi&&fi.files.length>0)for(const f of fi.files){const fd=new FormData();fd.append("file",f);await fetch(`/api/upload-attachment/${sid}`,{method:"POST",body:fd});}
+                const fi=document.getElementById(`files-${sid}`);if(fi&&fi.files.length>0)for(const f of fi.files){const fd=new FormData();fd.append("file",f);await fetch(`/api/upload-attachment/${sid}`,{method:"POST",body:fd});}
                 const res=await fetch("/api/submit-prices",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:sid,prices})});
                 if(res.status===401){window.location.href="/login";return;}
-                card.querySelector(".card-body").innerHTML=`<div class="success-state"><div class="check"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg></div><h3>Cotizaci&oacute;n enviada</h3><p>El cliente recibir&aacute; su cotizaci&oacute;n en el canal correspondiente.</p></div>`;
+                card.querySelector(".card-body").innerHTML=`<div class="success-state"><div class="check"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg></div><h3>Cotizaci&oacute;n enviada</h3><p>El cliente recibir&aacute; su cotizaci&oacute;n.</p></div>`;
             }catch(e){btn.disabled=false;btn.textContent="Enviar cotizaci\u00f3n";alert("Error al enviar.");}
         }
-
         if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();
-
         function notifyAgent(name,dest,changes=[]){
             if("Notification" in window&&Notification.permission==="granted"){const n=new Notification("Nueva solicitud",{body:`${name} \u2014 ${dest}`,requireInteraction:true});n.onclick=()=>{window.focus();n.close();};}
             try{const ctx=new(window.AudioContext||window.webkitAudioContext)();[523.25,659.25,783.99].forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type="sine";o.frequency.value=f;o.connect(g);g.connect(ctx.destination);const t=ctx.currentTime+i*0.15;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.1,t+0.03);g.gain.exponentialRampToValueAtTime(0.001,t+0.6);o.start(t);o.stop(t+0.6);});}catch(e){}
-            const isUp=changes.length>0,ch=isUp?`<div style="text-align:left;background:var(--navy-light);border:1px solid var(--border);border-radius:var(--r);padding:12px 16px;margin:16px 0;font-size:13px;color:var(--text);line-height:1.7;">${changes.map(c=>`<div style="margin:3px 0">${c}</div>`).join("")}</div>`:"";
+            const isUp=changes.length>0,ch=isUp?`<div style="background:var(--bg-warm);border:1px solid var(--border);border-radius:var(--r);padding:12px 16px;margin:16px 0;font-size:13px;color:var(--text-secondary);line-height:1.7;text-align:left;">${changes.map(c=>`<div style="margin:3px 0">${c}</div>`).join("")}</div>`:"";
             const ov=document.createElement("div");ov.id="notify-overlay";ov.className="overlay";
-            ov.innerHTML=`<div class="modal" style="text-align:center;padding:40px 48px;"><div style="font-size:10px;font-weight:600;letter-spacing:3px;text-transform:uppercase;color:var(--gold);margin-bottom:16px;">${isUp?"Actualizaci\u00f3n":"Nueva solicitud"}</div><h2>${name}</h2><p>${dest}</p>${ch}<button class="btn btn-primary" style="margin-top:20px;" onclick="document.getElementById('notify-overlay').remove()">Ver solicitud</button></div>`;
+            ov.innerHTML=`<div class="modal" style="text-align:center;padding:40px 48px;"><div style="font-size:10px;font-weight:600;letter-spacing:3px;text-transform:uppercase;color:var(--warm);margin-bottom:16px;">${isUp?"Actualizaci\u00f3n":"Nueva solicitud"}</div><h2>${name}</h2><p>${dest}</p>${ch}<button class="btn btn-primary" style="margin-top:20px;" onclick="document.getElementById('notify-overlay').remove()">Ver solicitud</button></div>`;
             document.body.appendChild(ov);
             let orig=document.title,fc=0;const fi=setInterval(()=>{document.title=fc%2===0?"Nueva solicitud":orig;fc++;if(fc>16){clearInterval(fi);document.title=orig;}},600);
         }
-
-        function updateBadge(c){
-            const b=document.getElementById("quote-badge-nav");
-            if(c>0){b.style.display="inline";b.textContent=c;}else{b.style.display="none";}
-        }
-
+        function updateBadge(c){const b=document.getElementById("badge-nav");if(c>0){b.style.display="inline";b.textContent=c;}else{b.style.display="none";}}
         async function pollQuotes(){
             try{
                 const res=await fetch("/api/pending-quotes");if(res.status===401){window.location.href="/login";return;}
                 const quotes=await res.json(),container=document.getElementById("quotes-container"),nq=document.getElementById("no-quotes");
                 updateBadge(quotes.length);
-                if(quotes.length>0){
-                    if(nq)nq.style.display="none";
-                    quotes.forEach(q=>{
-                        const ex=document.getElementById(`card-${q.session_id}`),hash=JSON.stringify(q.quote_request),nm=q.quote_request.nombre_cliente||"Cliente",ds=q.quote_request.destino||"destino";
-                        if(!ex){container.insertAdjacentHTML("beforeend",renderQuoteCard(q));document.getElementById(`card-${q.session_id}`).dataset.hash=hash;const known=JSON.parse(sessionStorage.getItem("knownQuotes")||"[]");if(!known.includes(q.session_id)){notifyAgent(nm,ds);known.push(q.session_id);sessionStorage.setItem("knownQuotes",JSON.stringify(known));}}
-                        else if(ex.dataset.hash!==hash){
-                            const oldR=JSON.parse(ex.dataset.hash),newR=q.quote_request,ch=[],fl={destino:"Destino",fecha_ida:"Fecha ida",fecha_vuelta:"Fecha vuelta",adultos:"Adultos",ninos:"Ni\u00f1os",categoria_hotel:"Categor\u00eda",tipo:"Tipo",nombre_cliente:"Cliente"};
-                            for(const k of Object.keys(fl)){if(String(oldR[k]||"").trim().toLowerCase()!==String(newR[k]||"").trim().toLowerCase())ch.push(`<b>${fl[k]}:</b> ${String(newR[k]||"").trim()}`);}
-                            ex.outerHTML=renderQuoteCard(q);document.getElementById(`card-${q.session_id}`).dataset.hash=hash;notifyAgent(nm,ds,ch);
-                        }
-                    });
-                }else{if(nq)nq.style.display="block";}
+                if(quotes.length>0){if(nq)nq.style.display="none";quotes.forEach(q=>{const ex=document.getElementById(`card-${q.session_id}`),hash=JSON.stringify(q.quote_request),nm=q.quote_request.nombre_cliente||"Cliente",ds=q.quote_request.destino||"destino";if(!ex){container.insertAdjacentHTML("beforeend",renderQuoteCard(q));document.getElementById(`card-${q.session_id}`).dataset.hash=hash;const known=JSON.parse(sessionStorage.getItem("knownQuotes")||"[]");if(!known.includes(q.session_id)){notifyAgent(nm,ds);known.push(q.session_id);sessionStorage.setItem("knownQuotes",JSON.stringify(known));}}else if(ex.dataset.hash!==hash){const oldR=JSON.parse(ex.dataset.hash),newR=q.quote_request,ch=[],fl={destino:"Destino",fecha_ida:"Fecha ida",fecha_vuelta:"Fecha vuelta",adultos:"Adultos",ninos:"Ni\u00f1os",categoria_hotel:"Categor\u00eda",tipo:"Tipo",nombre_cliente:"Cliente"};for(const k of Object.keys(fl)){if(String(oldR[k]||"").trim().toLowerCase()!==String(newR[k]||"").trim().toLowerCase())ch.push(`<b>${fl[k]}:</b> ${String(newR[k]||"").trim()}`);}ex.outerHTML=renderQuoteCard(q);document.getElementById(`card-${q.session_id}`).dataset.hash=hash;notifyAgent(nm,ds,ch);}});}else{if(nq)nq.style.display="block";}
             }catch(e){}
         }
         setInterval(pollQuotes,3000);pollQuotes();
-
         async function pollAttention(){
-            try{
-                const res=await fetch("/api/needs-attention");if(res.status===401)return;
-                const items=await res.json();const c=document.getElementById("attention-container");
-                if(!items.length){c.innerHTML="";return;}
-                c.innerHTML=items.map(a=>`
-                    <div class="attention-card">
-                        <div>
-                            <div style="font-size:14px;font-weight:600;color:var(--text-bright);">${a.client_name} <span class="tag tag-${a.channel==='WhatsApp'?'wa':'web'}" style="margin-left:6px">${a.channel}</span></div>
-                            <div style="font-size:13px;color:var(--gold);margin-top:3px;">${a.reason}</div>
-                            ${a.last_message?`<div style="font-size:12px;color:var(--text-dim);margin-top:4px;">"${a.last_message}"</div>`:''}
-                        </div>
-                        <a href="/transcript/${a.session_id}" class="btn btn-gold btn-sm">Responder</a>
-                    </div>
-                `).join("");
-                if(!window._lastAtt)window._lastAtt=0;
-                if(items.length>window._lastAtt){try{const ctx=new(window.AudioContext||window.webkitAudioContext)();[440,554.37,659.25].forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type="sine";o.frequency.value=f;o.connect(g);g.connect(ctx.destination);const t=ctx.currentTime+i*0.12;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.08,t+0.02);g.gain.exponentialRampToValueAtTime(0.001,t+0.4);o.start(t);o.stop(t+0.4);});}catch(e){}}
-                window._lastAtt=items.length;
-            }catch(e){}
+            try{const res=await fetch("/api/needs-attention");if(res.status===401)return;const items=await res.json();const c=document.getElementById("attention-container");if(!items.length){c.innerHTML="";return;}
+            c.innerHTML=items.map(a=>`<div class="attention-card"><div><div style="font-size:15px;font-weight:600;color:var(--text);">${a.client_name} <span class="tag tag-${a.channel==='WhatsApp'?'wa':'web'}" style="margin-left:6px">${a.channel}</span></div><div style="font-size:13px;color:var(--warm);margin-top:3px;">${a.reason}</div>${a.last_message?`<div style="font-size:13px;color:var(--text-muted);margin-top:4px;">"${a.last_message}"</div>`:''}</div><a href="/transcript/${a.session_id}" class="btn btn-warm btn-sm">Responder</a></div>`).join("");
+            if(!window._lastAtt)window._lastAtt=0;if(items.length>window._lastAtt){try{const ctx=new(window.AudioContext||window.webkitAudioContext)();[440,554.37,659.25].forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type="sine";o.frequency.value=f;o.connect(g);g.connect(ctx.destination);const t=ctx.currentTime+i*0.12;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.08,t+0.02);g.gain.exponentialRampToValueAtTime(0.001,t+0.4);o.start(t);o.stop(t+0.4);});}catch(e){}}window._lastAtt=items.length;}catch(e){}
         }
         setInterval(pollAttention,5000);pollAttention();
     </script>
