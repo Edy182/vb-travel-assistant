@@ -35,8 +35,8 @@
     --red-subtle: rgba(239,68,68,0.06);
 
     /* Surfaces */
-    --bg: #faf8f6;
-    --bg-warm: #f5f0eb;
+    --bg: #f5f0eb;
+    --bg-warm: #eee7de;
     --surface: #ffffff;
     --surface-hover: #fefdfb;
 
@@ -76,8 +76,8 @@ body {
     font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     background: var(--bg);
     color: var(--text);
-    font-size: 14px;
-    line-height: 1.6;
+    font-size: 15px;
+    line-height: 1.65;
     min-height: 100vh;
     -webkit-font-smoothing: antialiased;
 }
@@ -100,7 +100,7 @@ body {
 }
 .topnav-brand {
     font-family: 'DM Serif Display', Georgia, serif;
-    font-size: 17px;
+    font-size: 19px;
     color: #fff;
     margin-right: 32px;
     letter-spacing: -0.3px;
@@ -120,7 +120,7 @@ body {
     height: 100%;
     color: rgba(255,255,255,0.45);
     text-decoration: none;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 500;
     border-bottom: 2px solid transparent;
     transition: all var(--ease);
@@ -164,7 +164,7 @@ body {
 }
 .page-header h2 {
     font-family: 'DM Serif Display', Georgia, serif;
-    font-size: 26px;
+    font-size: 30px;
     font-weight: 400;
     color: var(--text);
     letter-spacing: -0.3px;
@@ -208,7 +208,7 @@ body {
 }
 .card-head h3 {
     font-family: 'DM Serif Display', Georgia, serif;
-    font-size: 20px;
+    font-size: 22px;
     font-weight: 400;
     color: var(--text);
 }
@@ -340,7 +340,7 @@ body {
     letter-spacing: 0.8px;
     margin-bottom: 4px;
 }
-.info-value { font-size: 14px; color: var(--text-secondary); }
+.info-value { font-size: 15px; color: var(--text-secondary); }
 
 /* ═══════════════════════════════════
    STAT CARDS
@@ -358,7 +358,7 @@ body {
 .stat-card .label { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 8px; }
 .stat-card .value {
     font-family: 'DM Serif Display', Georgia, serif;
-    font-size: 34px;
+    font-size: 38px;
     font-weight: 400;
     color: var(--text);
     letter-spacing: -1px;
@@ -385,7 +385,7 @@ thead th {
 tbody tr { border-bottom: 1px solid var(--border); transition: background var(--ease); cursor: pointer; }
 tbody tr:last-child { border-bottom: none; }
 tbody tr:hover { background: var(--bg-warm); }
-tbody td { padding: 15px 20px; font-size: 14px; color: var(--text-secondary); }
+tbody td { padding: 16px 20px; font-size: 15px; color: var(--text-secondary); }
 .td-bright { color: var(--text); font-weight: 600; }
 
 /* ═══════════════════════════════════
