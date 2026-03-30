@@ -9,12 +9,34 @@ import json
 from datetime import datetime
 
 
+import anthropic
+
 TRAVELGATE_URL = "https://api.travelgate.com"
 TRAVELGATE_API_KEY = os.getenv("TRAVELGATE_API_KEY", "")
 TRAVELGATE_CLIENT = os.getenv("TRAVELGATE_CLIENT", "")
 TRAVELGATE_ACCESS_CODES = [
     a.strip() for a in os.getenv("TRAVELGATE_ACCESS_CODES", "").split(",") if a.strip()
 ]
+
+
+def _should_include_flights(tipo, ciudad_salida):
+    """Use AI to determine if the customer wants flights included."""
+    if ciudad_salida:
+        return True
+    if not tipo:
+        return True  # Default to including flights
+    try:
+        client = anthropic.Anthropic()
+        resp = client.messages.create(
+            model="claude-haiku-4-5-20251001",
+            max_tokens=1,
+            messages=[{"role": "user", "content": f'The customer requested this trip type: "{tipo}". Does this include flights? Answer only "y" or "n".'}],
+        )
+        answer = resp.content[0].text.strip().lower()
+        return answer.startswith("y")
+    except Exception as e:
+        print(f"Flight detection error: {e}")
+        return True  # Default to including flights
 
 
 def search_hotels(quote_request):
@@ -148,7 +170,8 @@ def _search_mock(quote_request):
     ninos = quote_request.get("ninos", 0)
     total_pax = adultos + ninos
     tipo = (quote_request.get("tipo") or "").lower()
-    include_flights = "vuelo" in tipo or "flight" in tipo
+    ciudad_salida = (quote_request.get("ciudad_salida") or "").strip()
+    include_flights = _should_include_flights(tipo, ciudad_salida)
 
     # Determine board type from tipo
     if "todo incluido" in tipo or "all inclusive" in tipo:
