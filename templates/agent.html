@@ -306,7 +306,8 @@
                         <div><div class="info-label">Tipo</div><div class="info-value">${r.tipo}</div></div>
                         ${r.preferencias&&r.preferencias.toLowerCase()!=="ninguna"?`<div style="grid-column:1/-1"><div class="info-label">Preferencias</div><div class="info-value">${r.preferencias}</div></div>`:""}
                     </div>
-                    <hr class="section-divider"><div class="section-title">Opciónes de precio</div>
+                    <hr class="section-divider"><div class="section-title">Opciones de precio</div>
+                    <div style="font-size:12px;color:var(--text-muted);margin-bottom:14px;font-style:italic;">Sugerido: 2-3 opciones (econ&oacute;mica, intermedia, premium)</div>
                     <div id="options-${q.session_id}">${renderPriceOption(q.session_id,1)}</div>
                     <button class="add-btn" onclick="addOption('${q.session_id}')">+ Agregar opción</button>
                     <div class="file-section"><label>Archivos adjuntos</label><input type="file" id="files-${q.session_id}" class="file-input" multiple accept=".pdf,.png,.jpg,.jpeg,.webp"></div>
