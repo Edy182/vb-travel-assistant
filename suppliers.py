@@ -147,36 +147,82 @@ def _search_mock(quote_request):
     adultos = quote_request.get("adultos", 2)
     ninos = quote_request.get("ninos", 0)
     total_pax = adultos + ninos
-    categoria = (quote_request.get("categoria_hotel") or "").lower()
+    tipo = (quote_request.get("tipo") or "").lower()
+    include_flights = "vuelo" in tipo or "flight" in tipo
 
-    # Mock hotel database by destination
-    hotels = {
+    # Determine board type from tipo
+    if "todo incluido" in tipo or "all inclusive" in tipo:
+        default_board = "AI"
+    elif "desayuno" in tipo:
+        default_board = "BB"
+    else:
+        default_board = "AI"  # Default to all-inclusive for Mexican destinations
+
+    # Mock hotel database by destination — multiple providers per hotel
+    hotels_db = {
         "cancun": [
-            {"hotel_name": "Grand Palladium Costa Mujeres", "board": "AI", "base_pp": 4200, "stars": 5},
-            {"hotel_name": "Hotel Xcaret Arte", "board": "AI", "base_pp": 6800, "stars": 5},
-            {"hotel_name": "Hyatt Zilara Cancun", "board": "AI", "base_pp": 5100, "stars": 5},
-            {"hotel_name": "Barcelo Maya Grand Resort", "board": "AI", "base_pp": 3600, "stars": 4},
-            {"hotel_name": "RIU Cancun", "board": "AI", "base_pp": 3200, "stars": 4},
-            {"hotel_name": "Oasis Palm", "board": "AI", "base_pp": 2100, "stars": 3},
+            {"hotel_name": "Grand Palladium Costa Mujeres", "base_pp": 4200, "stars": 5, "zone": "Costa Mujeres", "provider": "Hotel DO"},
+            {"hotel_name": "Hotel Xcaret Arte", "base_pp": 6800, "stars": 5, "zone": "Playa del Carmen", "provider": "Expedia TAAP"},
+            {"hotel_name": "Hyatt Zilara Cancun", "base_pp": 5100, "stars": 5, "zone": "Zona Hotelera", "provider": "Hotel DO"},
+            {"hotel_name": "Secrets The Vine Cancun", "base_pp": 5600, "stars": 5, "zone": "Zona Hotelera", "provider": "Travel Inn"},
+            {"hotel_name": "Barcelo Maya Grand Resort", "base_pp": 3600, "stars": 4, "zone": "Riviera Maya", "provider": "Barcelo Pro"},
+            {"hotel_name": "RIU Cancun", "base_pp": 3200, "stars": 4, "zone": "Zona Hotelera", "provider": "RIU PRO"},
+            {"hotel_name": "Dreams Sands Cancun", "base_pp": 3800, "stars": 4, "zone": "Zona Hotelera", "provider": "Hotel DO"},
+            {"hotel_name": "Oasis Palm", "base_pp": 2100, "stars": 3, "zone": "Zona Hotelera", "provider": "Travel Inn"},
+            {"hotel_name": "GR Solaris Cancun", "base_pp": 2500, "stars": 4, "zone": "Zona Hotelera", "provider": "Euromundo"},
         ],
         "los cabos": [
-            {"hotel_name": "Marquis Los Cabos", "board": "AI", "base_pp": 7500, "stars": 5},
-            {"hotel_name": "Hyatt Ziva Los Cabos", "board": "AI", "base_pp": 5200, "stars": 5},
-            {"hotel_name": "RIU Palace Baja California", "board": "AI", "base_pp": 3800, "stars": 4},
-            {"hotel_name": "Sandos Finisterra", "board": "AI", "base_pp": 2900, "stars": 4},
+            {"hotel_name": "Marquis Los Cabos", "base_pp": 7500, "stars": 5, "zone": "San Jose del Cabo", "provider": "Hotel DO"},
+            {"hotel_name": "Hyatt Ziva Los Cabos", "base_pp": 5200, "stars": 5, "zone": "San Jose del Cabo", "provider": "Travel Inn"},
+            {"hotel_name": "Grand Velas Los Cabos", "base_pp": 9200, "stars": 5, "zone": "San Jose del Cabo", "provider": "Expedia TAAP"},
+            {"hotel_name": "RIU Palace Baja California", "base_pp": 3800, "stars": 4, "zone": "Cabo San Lucas", "provider": "RIU PRO"},
+            {"hotel_name": "Sandos Finisterra", "base_pp": 2900, "stars": 4, "zone": "Cabo San Lucas", "provider": "Hotel DO"},
+            {"hotel_name": "Pueblo Bonito Rose", "base_pp": 3400, "stars": 4, "zone": "Cabo San Lucas", "provider": "Travel Inn"},
         ],
         "riviera maya": [
-            {"hotel_name": "Hotel Xcaret Mexico", "board": "AI", "base_pp": 6200, "stars": 5},
-            {"hotel_name": "Grand Velas Riviera Maya", "board": "AI", "base_pp": 8500, "stars": 5},
-            {"hotel_name": "Barcelo Maya Palace", "board": "AI", "base_pp": 3400, "stars": 4},
-            {"hotel_name": "RIU Tequila", "board": "AI", "base_pp": 2800, "stars": 4},
-            {"hotel_name": "Iberostar Paraiso Beach", "board": "AI", "base_pp": 3100, "stars": 4},
+            {"hotel_name": "Hotel Xcaret Mexico", "base_pp": 6200, "stars": 5, "zone": "Playa del Carmen", "provider": "Expedia TAAP"},
+            {"hotel_name": "Grand Velas Riviera Maya", "base_pp": 8500, "stars": 5, "zone": "Playa del Carmen", "provider": "Hotel DO"},
+            {"hotel_name": "Secrets Akumal", "base_pp": 5400, "stars": 5, "zone": "Akumal", "provider": "Travel Inn"},
+            {"hotel_name": "Barcelo Maya Palace", "base_pp": 3400, "stars": 4, "zone": "Puerto Aventuras", "provider": "Barcelo Pro"},
+            {"hotel_name": "RIU Tequila", "base_pp": 2800, "stars": 4, "zone": "Playacar", "provider": "RIU PRO"},
+            {"hotel_name": "Iberostar Paraiso Beach", "base_pp": 3100, "stars": 4, "zone": "Playacar", "provider": "Hotel DO"},
+            {"hotel_name": "Dreams Riviera Cancun", "base_pp": 4100, "stars": 5, "zone": "Puerto Morelos", "provider": "Euromundo"},
+        ],
+        "playa del carmen": [
+            {"hotel_name": "Hotel Xcaret Mexico", "base_pp": 6200, "stars": 5, "zone": "Playa del Carmen", "provider": "Expedia TAAP"},
+            {"hotel_name": "Grand Hyatt Playa del Carmen", "base_pp": 4800, "stars": 5, "zone": "Playa del Carmen", "provider": "Hotel DO"},
+            {"hotel_name": "The Fives Beach Hotel", "base_pp": 3900, "stars": 5, "zone": "Playa del Carmen", "provider": "Travel Inn"},
+            {"hotel_name": "Sandos Playacar", "base_pp": 2700, "stars": 4, "zone": "Playacar", "provider": "Hotel DO"},
+            {"hotel_name": "Allegro Playacar", "base_pp": 2200, "stars": 4, "zone": "Playacar", "provider": "Euromundo"},
+        ],
+        "huatulco": [
+            {"hotel_name": "Secrets Huatulco", "base_pp": 4800, "stars": 5, "zone": "Bahia de Tangolunda", "provider": "Hotel DO"},
+            {"hotel_name": "Las Brisas Huatulco", "base_pp": 3500, "stars": 5, "zone": "Bahia de Tangolunda", "provider": "Travel Inn"},
+            {"hotel_name": "Barcelo Huatulco", "base_pp": 2600, "stars": 4, "zone": "Bahia de Tangolunda", "provider": "Barcelo Pro"},
+            {"hotel_name": "Dreams Huatulco", "base_pp": 3200, "stars": 4, "zone": "Bahia de Tangolunda", "provider": "Euromundo"},
+        ],
+        "puerto vallarta": [
+            {"hotel_name": "Grand Velas Riviera Nayarit", "base_pp": 7800, "stars": 5, "zone": "Nuevo Vallarta", "provider": "Hotel DO"},
+            {"hotel_name": "Secrets Vallarta Bay", "base_pp": 4600, "stars": 5, "zone": "Zona Hotelera", "provider": "Travel Inn"},
+            {"hotel_name": "Hard Rock Hotel Vallarta", "base_pp": 4200, "stars": 5, "zone": "Nuevo Vallarta", "provider": "Expedia TAAP"},
+            {"hotel_name": "RIU Vallarta", "base_pp": 2800, "stars": 4, "zone": "Nuevo Vallarta", "provider": "RIU PRO"},
+            {"hotel_name": "Barcelo Puerto Vallarta", "base_pp": 2400, "stars": 4, "zone": "Zona Hotelera", "provider": "Barcelo Pro"},
+            {"hotel_name": "Sunscape Puerto Vallarta", "base_pp": 2100, "stars": 3, "zone": "Zona Hotelera", "provider": "Hotel DO"},
         ],
     }
 
+    # Mock flight prices by departure city
+    flight_prices = {
+        "cdmx": {"cancun": 2800, "los cabos": 3200, "riviera maya": 2800, "playa del carmen": 2800, "huatulco": 2400, "puerto vallarta": 2200},
+        "mexico": {"cancun": 2800, "los cabos": 3200, "riviera maya": 2800, "playa del carmen": 2800, "huatulco": 2400, "puerto vallarta": 2200},
+        "guadalajara": {"cancun": 3400, "los cabos": 2600, "riviera maya": 3400, "playa del carmen": 3400, "huatulco": 3000, "puerto vallarta": 1200},
+        "monterrey": {"cancun": 3000, "los cabos": 3600, "riviera maya": 3000, "playa del carmen": 3000, "huatulco": 3800, "puerto vallarta": 2800},
+    }
+    default_flight = 3000  # Default roundtrip per person
+
     # Find best match for destination
     matched = []
-    for key, hotel_list in hotels.items():
+    for key, hotel_list in hotels_db.items():
         if key in destino or destino in key:
             matched = hotel_list
             break
@@ -184,18 +230,11 @@ def _search_mock(quote_request):
     # Fallback generic hotels
     if not matched:
         matched = [
-            {"hotel_name": f"Hotel Premium {destino.title()}", "board": "BB", "base_pp": 3500, "stars": 5},
-            {"hotel_name": f"Hotel Comfort {destino.title()}", "board": "BB", "base_pp": 2200, "stars": 4},
-            {"hotel_name": f"Hotel Basico {destino.title()}", "board": "RO", "base_pp": 1400, "stars": 3},
+            {"hotel_name": f"Hotel Premium {destino.title()}", "base_pp": 4500, "stars": 5, "zone": destino.title(), "provider": "Hotel DO"},
+            {"hotel_name": f"Hotel Superior {destino.title()}", "base_pp": 3200, "stars": 4, "zone": destino.title(), "provider": "Travel Inn"},
+            {"hotel_name": f"Hotel Comfort {destino.title()}", "base_pp": 2200, "stars": 4, "zone": destino.title(), "provider": "Expedia TAAP"},
+            {"hotel_name": f"Hotel Economico {destino.title()}", "base_pp": 1400, "stars": 3, "zone": destino.title(), "provider": "Euromundo"},
         ]
-
-    # Filter by category
-    if "5" in categoria or "lujo" in categoria:
-        matched = [h for h in matched if h["stars"] >= 5] or matched
-    elif "4" in categoria:
-        matched = [h for h in matched if h["stars"] >= 4] or matched
-    elif "3" in categoria:
-        matched = [h for h in matched if h["stars"] >= 3] or matched
 
     # Calculate nights
     try:
@@ -207,22 +246,42 @@ def _search_mock(quote_request):
 
     nights = max(nights, 1)
 
+    # Calculate flight price
+    flight_pp = 0
+    if include_flights:
+        ciudad = (quote_request.get("ciudad_salida") or "cdmx").lower()
+        for city_key, routes in flight_prices.items():
+            if city_key in ciudad or ciudad in city_key:
+                for dest_key, price in routes.items():
+                    if dest_key in destino or destino in dest_key:
+                        flight_pp = price
+                        break
+                break
+        if not flight_pp:
+            flight_pp = default_flight
+
     board_labels = {"AI": "Todo Incluido", "BB": "Desayuno", "RO": "Solo Habitacion", "HB": "Media Pension"}
 
     results = []
     for h in matched:
-        price_pp = h["base_pp"] * nights
+        hotel_pp = h["base_pp"] * nights
+        total_pp = hotel_pp + flight_pp
         results.append({
             "hotel_name": h["hotel_name"],
             "hotel_code": f"MOCK_{h['hotel_name'][:6].upper().replace(' ', '')}",
-            "board": board_labels.get(h["board"], h["board"]),
-            "price_total": price_pp * total_pax,
-            "price_per_person": price_pp,
+            "board": board_labels.get(default_board, default_board),
+            "price_hotel_pp": hotel_pp,
+            "price_flight_pp": flight_pp,
+            "price_per_person": total_pp,
+            "price_total": total_pp * total_pax,
             "price_currency": "MXN",
-            "refundable": True,
-            "rooms": [f"Habitacion doble - {nights} noches"],
-            "supplier": "demo",
+            "refundable": h["stars"] >= 4,
+            "rooms": [f"Habitacion doble — {nights} noches"],
+            "supplier": h.get("provider", "demo"),
             "stars": h["stars"],
+            "zone": h.get("zone", ""),
+            "nights": nights,
+            "flight_included": include_flights,
             "option_id": f"mock_{h['hotel_name'][:10].lower().replace(' ', '_')}",
         })
 
