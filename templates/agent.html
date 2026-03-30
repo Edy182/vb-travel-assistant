@@ -3,274 +3,61 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cotizaciónes - Viajes Bumeran Polaris</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
-    <style>
-        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
-        :root {
-            --navy: #3b2340;
-            --navy-light: #5D3A5C;
-            --blue: #7B4A7A;
-            --blue-subtle: rgba(123,74,122,0.06);
-            --rose: #C85A54;
-            --rose-subtle: rgba(200,90,84,0.06);
-            --rose-border: rgba(200,90,84,0.15);
-            --polar: #FBF9F5;
-            --white: #ffffff;
-            --text: #2a1a2a;
-            --text-secondary: #3d2a3d;
-            --text-muted: #7a756e;
-            --border: #ddd5ca;
-            --border-light: #ebe5dc;
-            --success: #2D7D5F;
-            --success-bg: #f0f8f4;
-            --warning-bg: #fff8f0;
-            --warning-border: #f0d8b5;
-            --warning-text: #8a5a20;
-        }
-        body {
-            font-family: 'Lato', sans-serif;
-            background: var(--polar);
-            color: var(--text);
-            min-height: 100vh;
-        }
-
-        .navbar {
-            background: var(--navy);
-            padding: 0 36px; height: 54px;
-            display: flex; align-items: center; justify-content: space-between;
-            position: sticky; top: 0; z-index: 100;
-        }
-        .nav-left { display: flex; align-items: center; gap: 16px; }
-        .nav-logo { font-size: 14px; font-weight: 600; color: #fff; letter-spacing: -0.2px; }
-        .nav-sep { width: 1px; height: 16px; background: rgba(255,255,255,0.12); }
-        .nav-title { font-size: 13px; font-weight: 400; color: rgba(255,255,255,0.4); }
-        .nav-right { display: flex; align-items: center; gap: 20px; }
-        .badge { font-size: 11px; font-weight: 600; padding: 4px 14px; border-radius: 20px; }
-        .badge.active { background: var(--rose); color: #fff; }
-        .badge.empty { background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.3); }
-        .nav-tab {
-            font-size: 13px; color: rgba(255,255,255,0.4); text-decoration: none;
-            font-weight: 500; transition: color 0.2s; padding: 16px 0;
-            border-bottom: 2px solid transparent;
-        }
-        .nav-tab:hover { color: rgba(255,255,255,0.7); }
-        .nav-tab.active { color: #fff; border-bottom-color: var(--rose); }
-        .nav-link { font-size: 13px; color: rgba(255,255,255,0.35); text-decoration: none; font-weight: 500; transition: color 0.2s; }
-        .nav-link:hover { color: rgba(255,255,255,0.8); }
-
-        .container { max-width: 860px; margin: 0 auto; padding: 36px 20px; }
-
-        .empty-state { text-align: center; padding: 100px 24px; }
-        .empty-icon {
-            width: 56px; height: 56px; background: var(--white);
-            border: 1.5px solid var(--border); border-radius: 14px;
-            display: inline-flex; align-items: center; justify-content: center;
-            margin-bottom: 20px;
-        }
-        .empty-icon svg { width: 24px; height: 24px; color: var(--blue); }
-        .empty-state h3 { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
-        .empty-state p { font-size: 14px; color: var(--text-muted); }
-        .live-dot {
-            display: inline-block; width: 6px; height: 6px;
-            background: var(--rose); border-radius: 50%;
-            margin-left: 6px; animation: blink 2s infinite;
-        }
-        @keyframes blink { 0%,100% { opacity:1; } 50% { opacity:0.15; } }
-
-        .card {
-            background: var(--white); border: 1.5px solid var(--border);
-            border-radius: 14px; margin-bottom: 24px; overflow: hidden;
-            transition: all 0.25s;
-        }
-        .card:hover { border-color: var(--blue); box-shadow: 0 8px 28px rgba(123,74,122,0.06); }
-
-        .card-top {
-            padding: 24px 28px 20px;
-            border-bottom: 1px solid var(--border-light);
-            display: flex; justify-content: space-between; align-items: flex-start;
-        }
-        .card-top h3 {
-            font-family: 'Montserrat', Georgia, serif;
-            font-size: 22px; font-weight: 600; letter-spacing: -0.3px;
-        }
-        .card-top .meta { font-size: 13px; color: var(--text-muted); margin-top: 3px; }
-        .channel-tag {
-            font-size: 10px; font-weight: 600; padding: 4px 12px; border-radius: 6px;
-            letter-spacing: 0.8px; text-transform: uppercase;
-        }
-        .channel-tag.wa { background: #e8f5e9; color: #2e7d32; }
-        .channel-tag.web { background: var(--blue-subtle); color: var(--blue); border: 1px solid rgba(123,74,122,0.12); }
-
-        .card-body { padding: 24px 28px; }
-
-        .info-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-bottom: 24px; }
-        .info-label {
-            font-size: 10px; font-weight: 600; color: var(--text-muted);
-            text-transform: uppercase; letter-spacing: 1.2px; margin-bottom: 4px;
-        }
-        .info-value { font-size: 14px; color: var(--text-secondary); }
-
-        .suggest-bar {
-            background: var(--warning-bg); border: 1px solid var(--warning-border);
-            border-radius: 10px; padding: 12px 16px; margin-bottom: 24px;
-            display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-        }
-        .suggest-label { font-size: 11px; font-weight: 600; color: var(--warning-text); white-space: nowrap; }
-        .suggest-tag {
-            font-size: 12px; background: var(--white); border: 1px solid var(--border);
-            padding: 4px 10px; border-radius: 6px; color: var(--text-secondary); font-weight: 500;
-        }
-
-        .section-divider { border: none; border-top: 1px solid var(--border-light); margin: 24px 0; }
-        .section-title {
-            font-size: 12px; font-weight: 600; color: var(--rose);
-            text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 16px;
-        }
-
-        .price-block {
-            background: var(--polar); border: 1.5px solid var(--border-light);
-            border-radius: 10px; padding: 20px; margin-bottom: 12px;
-        }
-        .price-block-header {
-            font-size: 11px; font-weight: 600; color: var(--navy);
-            text-transform: uppercase; letter-spacing: 1.5px;
-            margin-bottom: 16px; padding-bottom: 10px;
-            border-bottom: 1px solid var(--border-light);
-        }
-        .price-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
-        .field label {
-            display: block; font-size: 10px; font-weight: 600;
-            color: var(--text-muted); margin-bottom: 5px;
-            letter-spacing: 0.5px; text-transform: uppercase;
-        }
-        .field input, .field select {
-            width: 100%; padding: 10px 12px;
-            border: 1.5px solid var(--border); border-radius: 8px;
-            font-size: 14px; font-family: inherit; outline: none;
-            background: var(--white); transition: all 0.2s;
-        }
-        .field input:focus, .field select:focus {
-            border-color: var(--blue);
-            box-shadow: 0 0 0 3px var(--blue-subtle);
-        }
-        .field input::placeholder { color: #b0b4c0; }
-
-        .add-btn {
-            background: none; border: 1.5px dashed var(--border);
-            color: var(--text-muted); padding: 12px; border-radius: 10px;
-            width: 100%; cursor: pointer; font-size: 13px;
-            font-family: inherit; font-weight: 500; margin-bottom: 24px;
-            transition: all 0.2s;
-        }
-        .add-btn:hover { border-color: var(--rose); color: var(--rose); }
-
-        .file-section {
-            background: var(--polar); border: 1.5px solid var(--border-light);
-            border-radius: 10px; padding: 18px 20px; margin-bottom: 24px;
-        }
-        .file-section label {
-            font-size: 10px; font-weight: 600; color: var(--text-muted);
-            display: block; margin-bottom: 10px;
-            text-transform: uppercase; letter-spacing: 1px;
-        }
-        .file-input { font-size: 13px; font-family: inherit; }
-
-        .submit-btn {
-            width: 100%; padding: 14px;
-            background: linear-gradient(135deg, var(--navy) 0%, var(--navy-light) 100%);
-            color: #fff; border: none; border-radius: 10px;
-            font-size: 14px; font-weight: 600; font-family: inherit;
-            cursor: pointer; letter-spacing: 0.3px; transition: all 0.25s;
-        }
-        .submit-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(59,35,64,0.25); }
-        .submit-btn:active { transform: translateY(0); }
-        .submit-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
-
-        .success-state { text-align: center; padding: 48px 24px; }
-        .success-state .check {
-            width: 52px; height: 52px; background: var(--success-bg); border-radius: 50%;
-            display: inline-flex; align-items: center; justify-content: center;
-            margin-bottom: 16px;
-        }
-        .success-state .check svg { width: 24px; height: 24px; color: var(--success); }
-        .success-state h3 { font-size: 17px; font-weight: 600; color: var(--success); margin-bottom: 4px; }
-        .success-state p { font-size: 14px; color: var(--text-muted); }
-
-        .notify-overlay {
-            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(59,35,64,0.5); backdrop-filter: blur(8px);
-            z-index: 9999; display: flex; align-items: center; justify-content: center;
-            animation: fadeIn 0.2s ease;
-        }
-        @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
-        .notify-card {
-            background: var(--white); border-radius: 16px;
-            padding: 48px 52px; text-align: center; max-width: 440px;
-            box-shadow: 0 32px 64px rgba(59,35,64,0.2);
-            animation: scaleIn 0.25s ease;
-        }
-        @keyframes scaleIn { from { opacity:0; transform:scale(0.95); } to { opacity:1; transform:scale(1); } }
-        .notify-card .overline {
-            font-size: 10px; font-weight: 600; letter-spacing: 3px;
-            text-transform: uppercase; color: var(--rose); margin-bottom: 16px;
-        }
-        .notify-card h2 {
-            font-family: 'Montserrat', Georgia, serif;
-            font-size: 24px; font-weight: 600; margin-bottom: 4px;
-        }
-        .notify-card p { font-size: 15px; color: var(--text-muted); }
-        .notify-card .changes {
-            text-align: left; background: var(--polar);
-            border: 1px solid var(--border-light); border-radius: 10px;
-            padding: 14px 18px; margin: 20px 0;
-            font-size: 13px; color: var(--text-secondary); line-height: 1.7;
-        }
-        .notify-card button {
-            background: var(--navy); color: #fff; border: none;
-            padding: 12px 36px; border-radius: 10px;
-            font-size: 14px; font-weight: 600; font-family: inherit;
-            cursor: pointer; margin-top: 24px; transition: all 0.2s;
-        }
-        .notify-card button:hover { background: var(--navy-light); }
-
-        @media (max-width: 640px) {
-            .navbar { padding: 0 16px; }
-            .info-grid { grid-template-columns: 1fr 1fr; }
-            .price-grid { grid-template-columns: 1fr; }
-            .container { padding: 20px 12px; }
-            .card-top, .card-body { padding: 18px 20px; }
-        }
-    </style>
+    <title>Pendientes - Viajes Bumeran Polaris</title>
+    <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-    <nav class="navbar">
-        <div class="nav-left">
-            <span class="nav-logo">Viajes Bumeran Polaris</span>
-            <div class="nav-sep"></div>
-            <a href="/agent" class="nav-tab active">Pendientes</a>
-            <a href="/history" class="nav-tab">Historial</a>
-            <a href="/errors" class="nav-tab">Monitoreo</a>
-            <a href="/metrics" class="nav-tab">Métricas</a>
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <h1>Viajes Bumeran Polaris</h1>
+            <span class="subtitle">Panel de agente</span>
         </div>
-        <div class="nav-right">
-            <span class="badge empty" id="quote-badge">0 pendientes</span>
-            <a href="/logout" class="nav-link">Salir</a>
+        <nav class="sidebar-nav">
+            <div class="sidebar-section">Operaci&oacute;n</div>
+            <a href="/agent" class="active">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 13.5h3.86a2.25 2.25 0 011.59.66l2.6 2.6a2.25 2.25 0 001.59.66H18a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0018 4.5H6A2.25 2.25 0 003.75 6.75v3.56" /></svg>
+                Pendientes
+                <span class="nav-badge" id="quote-badge-nav" style="display:none">0</span>
+            </a>
+            <a href="/history">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                Historial
+            </a>
+            <div class="sidebar-section">An&aacute;lisis</div>
+            <a href="/metrics">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" /></svg>
+                M&eacute;tricas
+            </a>
+            <a href="/errors">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126z" /></svg>
+                Monitoreo
+            </a>
+        </nav>
+        <div class="sidebar-footer">
+            <a href="/logout">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" /></svg>
+                Cerrar sesi&oacute;n
+            </a>
         </div>
-    </nav>
+    </aside>
 
-    <div class="container">
-        <div id="attention-container" style="display:none;margin-bottom:28px;"></div>
-        <div id="quotes-container">
-            <div class="empty-state" id="no-quotes">
-                <div class="empty-icon">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V19.5a2.25 2.25 0 002.25 2.25h.75" />
-                    </svg>
+    <div class="main">
+        <div class="page-top">
+            <div>
+                <h2>Cotizaciones pendientes</h2>
+                <p class="desc">Solicitudes esperando precios</p>
+            </div>
+        </div>
+        <div class="content">
+            <div id="attention-container"></div>
+            <div id="quotes-container">
+                <div class="empty-state" id="no-quotes">
+                    <div class="icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 13.5h3.86a2.25 2.25 0 011.59.66l2.6 2.6a2.25 2.25 0 001.59.66H18a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0018 4.5H6A2.25 2.25 0 003.75 6.75v3.56" /></svg>
+                    </div>
+                    <h3>Sin cotizaciones pendientes</h3>
+                    <p>Las nuevas solicitudes aparecer&aacute;n aqu&iacute;<span class="live-dot"></span></p>
                 </div>
-                <h3>Sin cotizaciónes pendientes</h3>
-                <p>Las nuevas solicitudes apareceran aqui<span class="live-dot"></span></p>
             </div>
         </div>
     </div>
@@ -278,58 +65,52 @@
     <script>
         const PROVIDERS = ["Travel Inn","Hotel DO","Expedia TAAP","Euromundo","Europamundo","Magnicharters","Ruta Maya","RIU PRO","AOL Xcaret","Azabache","Imacop","Sierra Madre","Lomas Travel","Xiinbal","Barcelo Pro","Assist Card","Compranet","Cafe Mega Travel","Nefertari","Otro"];
 
-        function suggestPlatforms(d,t){const dest=(d||"").toLowerCase(),tp=(t||"").toLowerCase(),s=new Set();
-        const mb=["cancun","cancún","playa del carmen","los cabos","puerto vallarta","riviera maya","tulum","huatulco","ixtapa","acapulco","mazatlan","mazatlán","cozumel","cabo san lucas","riviera nayarit","manzanillo"];
-        const mo=["ciudad de mexico","cdmx","oaxaca","san miguel","guanajuato","merida","mérida","guadalajara","monterrey","puebla","chiapas"];
-        const eu=["europa","españa","francia","italia","londres","paris","roma","barcelona","amsterdam","alemania","grecia","portugal"];
-        const ca=["cuba","republica dominicana","dominicana","punta cana","jamaica","aruba","bahamas","san andres"];
-        if(mb.some(x=>dest.includes(x))){["Travel Inn","Hotel DO","Expedia TAAP"].forEach(p=>s.add(p));if(tp.includes("todo incluido")){s.add("RIU PRO");s.add("AOL Xcaret");}if(tp.includes("vuelo"))s.add("Magnicharters");}
-        else if(mo.some(x=>dest.includes(x)))["Travel Inn","Hotel DO","Expedia TAAP"].forEach(p=>s.add(p));
-        else if(eu.some(x=>dest.includes(x)))["Euromundo","Europamundo","Expedia TAAP"].forEach(p=>s.add(p));
-        else if(ca.some(x=>dest.includes(x)))["Expedia TAAP","Hotel DO","RIU PRO","Barcelo Pro"].forEach(p=>s.add(p));
-        else ["Expedia TAAP","Hotel DO","Travel Inn"].forEach(p=>s.add(p));
-        return Array.from(s).slice(0,5);}
-
         function formatDate(d){if(!d||d==="undefined")return"";const m=["","ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];try{const[y,mo,da]=d.split("-").map(Number);if(!y||!mo||!da)return d;return`${da} ${m[mo]} ${y}`;}catch{return d||"";}}
 
         function renderQuoteCard(q){
-            const r=q.quote_request,p=suggestPlatforms(r.destino,r.tipo),wa=q.session_id.startsWith("wa_");
-            return `<div class="card" id="card-${q.session_id}">
-                <div class="card-top">
-                    <div><h3>${r.nombre_cliente||"Cliente"}</h3><div class="meta">${r.destino}${r.fecha_ida?` &middot; ${formatDate(r.fecha_ida)} &ndash; ${formatDate(r.fecha_vuelta)}`:""}</div></div>
-                    <span class="channel-tag ${wa?"wa":"web"}">${wa?"WhatsApp":"Web"}</span>
+            const r=q.quote_request,wa=q.session_id.startsWith("wa_");
+            return `<div class="card" id="card-${q.session_id}" style="margin-bottom:16px">
+                <div class="card-head">
+                    <div>
+                        <h3>${r.nombre_cliente||"Cliente"}</h3>
+                        <div class="meta">${r.destino}${r.fecha_ida?` &middot; ${formatDate(r.fecha_ida)} &ndash; ${formatDate(r.fecha_vuelta)}`:""}</div>
+                    </div>
+                    <span class="tag ${wa?"tag-wa":"tag-web"}">${wa?"WhatsApp":"Web"}</span>
                 </div>
                 <div class="card-body">
                     <div class="info-grid">
-                        <div><div class="info-label">Viajeros</div><div class="info-value">${r.adultos} adultos${r.ninos?", "+r.ninos+" ninos":""}</div></div>
-                        <div><div class="info-label">Categoria</div><div class="info-value">${r.categoria_hotel||"No especificada"}</div></div>
+                        <div><div class="info-label">Viajeros</div><div class="info-value">${r.adultos} adultos${r.ninos?", "+r.ninos+" ni&ntilde;os":""}</div></div>
+                        <div><div class="info-label">Categor&iacute;a</div><div class="info-value">${r.categoria_hotel||"No especificada"}</div></div>
                         <div><div class="info-label">Tipo</div><div class="info-value">${r.tipo}</div></div>
                         ${r.preferencias&&r.preferencias.toLowerCase()!=="ninguna"?`<div style="grid-column:1/-1"><div class="info-label">Preferencias</div><div class="info-value">${r.preferencias}</div></div>`:""}
+                        ${r.ciudad_salida?`<div><div class="info-label">Salida</div><div class="info-value">${r.ciudad_salida}</div></div>`:""}
                     </div>
-                    <hr class="section-divider"><div class="section-title">Opciones de precio</div>
-                    <div style="font-size:12px;color:var(--text-muted);margin-bottom:14px;font-style:italic;">Sugerido: 2-3 opciones (econ&oacute;mica, intermedia, premium)</div>
+                    <hr class="divider">
+                    <div class="section-label">Opciones de precio</div>
+                    <div style="font-size:12px;color:var(--text-faint);margin-bottom:14px;font-style:italic;">Sugerido: 2-3 opciones (econ&oacute;mica, intermedia, premium)</div>
                     <div id="options-${q.session_id}">${renderPriceOption(q.session_id,1)}</div>
-                    <button class="add-btn" onclick="addOption('${q.session_id}')">+ Agregar opción</button>
-                    <div class="file-section"><label>Archivos adjuntos</label><input type="file" id="files-${q.session_id}" class="file-input" multiple accept=".pdf,.png,.jpg,.jpeg,.webp"></div>
+                    <button class="add-btn" onclick="addOption('${q.session_id}')">+ Agregar opci&oacute;n</button>
+                    <div class="file-section"><label>Archivos adjuntos</label><input type="file" id="files-${q.session_id}" multiple accept=".pdf,.png,.jpg,.jpeg,.webp" style="font-size:13px;font-family:inherit;color:var(--text);"></div>
                     <div style="display:flex;gap:10px;align-items:center;">
-                        <button class="submit-btn" style="flex:1" onclick="submitPrices('${q.session_id}')">Enviar cotización</button>
-                        <a href="/transcript/${q.session_id}" style="font-size:12px;color:var(--blue);text-decoration:none;white-space:nowrap;font-weight:500;">Ver conversación</a>
+                        <button class="btn btn-primary btn-full" onclick="submitPrices('${q.session_id}')">Enviar cotizaci&oacute;n</button>
+                        <a href="/transcript/${q.session_id}" class="btn btn-ghost btn-sm" style="flex-shrink:0">Ver chat</a>
                     </div>
-                </div></div>`;
+                </div>
+            </div>`;
         }
 
         let oc={};
         function renderPriceOption(sid,num){
             oc[sid]=num;const opts=PROVIDERS.map(p=>`<option value="${p}">${p}</option>`).join("");
             return `<div class="price-block" id="opt-${sid}-${num}">
-                <div class="price-block-header">Opción ${num}</div>
+                <div class="price-block-head">Opci&oacute;n ${num}</div>
                 <div class="price-grid">
-                    <div class="field"><label>Proveedor</label><select name="provider">${opts}</select></div>
-                    <div class="field"><label>Hotel</label><input type="text" name="hotel" placeholder="Nombre del hotel"></div>
-                    <div class="field"><label>Precio hotel / persona</label><input type="text" name="price_per_person" placeholder="$0,000"></div>
-                    <div class="field"><label>Aerolinea</label><input type="text" name="flight_airline" placeholder="Dejar vacio si no aplica"></div>
-                    <div class="field"><label>Precio vuelo / persona</label><input type="text" name="flight_price" placeholder="$0,000"></div>
-                    <div class="field"><label>Notas</label><input type="text" name="notes" placeholder="Opciónal"></div>
+                    <div class="field"><label class="field-label">Proveedor</label><select class="field-select" name="provider">${opts}</select></div>
+                    <div class="field"><label class="field-label">Hotel</label><input class="field-input" type="text" name="hotel" placeholder="Nombre del hotel"></div>
+                    <div class="field"><label class="field-label">Precio hotel / persona</label><input class="field-input" type="text" name="price_per_person" placeholder="$0,000"></div>
+                    <div class="field"><label class="field-label">Aerol&iacute;nea</label><input class="field-input" type="text" name="flight_airline" placeholder="Dejar vac&iacute;o si no aplica"></div>
+                    <div class="field"><label class="field-label">Precio vuelo / persona</label><input class="field-input" type="text" name="flight_price" placeholder="$0,000"></div>
+                    <div class="field"><label class="field-label">Notas</label><input class="field-input" type="text" name="notes" placeholder="Opcional"></div>
                 </div></div>`;
         }
 
@@ -338,30 +119,33 @@
         async function submitPrices(sid){
             const card=document.getElementById(`card-${sid}`),opts=card.querySelectorAll(".price-block"),prices=[];
             opts.forEach(o=>{const pv=o.querySelector('[name="provider"]').value,h=o.querySelector('[name="hotel"]').value,pp=o.querySelector('[name="price_per_person"]').value,fa=o.querySelector('[name="flight_airline"]')?.value||"",fp=o.querySelector('[name="flight_price"]')?.value||"",n=o.querySelector('[name="notes"]')?.value||"";if(h&&pp)prices.push({provider:pv,hotel:h,price_per_person:pp,flight_airline:fa,flight_price:fp,notes:n});});
-            if(!prices.length){alert("Ingresa al menos una opción.");return;}
-            const btn=card.querySelector(".submit-btn");btn.disabled=true;btn.textContent="Enviando...";
+            if(!prices.length){alert("Ingresa al menos una opci\u00f3n.");return;}
+            const btn=card.querySelector(".btn-primary");btn.disabled=true;btn.textContent="Enviando...";
             try{
                 const fi=document.getElementById(`files-${sid}`);
                 if(fi&&fi.files.length>0)for(const f of fi.files){const fd=new FormData();fd.append("file",f);await fetch(`/api/upload-attachment/${sid}`,{method:"POST",body:fd});}
                 const res=await fetch("/api/submit-prices",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:sid,prices})});
                 if(res.status===401){window.location.href="/login";return;}
-                card.querySelector(".card-body").innerHTML=`<div class="success-state"><div class="check"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg></div><h3>Cotización enviada</h3><p>El cliente recibira su cotización en el canal correspondiente.</p></div>`;
-            }catch(e){btn.disabled=false;btn.textContent="Enviar cotización";alert("Error al enviar.");}
+                card.querySelector(".card-body").innerHTML=`<div class="success-state"><div class="check"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg></div><h3>Cotizaci&oacute;n enviada</h3><p>El cliente recibir&aacute; su cotizaci&oacute;n en el canal correspondiente.</p></div>`;
+            }catch(e){btn.disabled=false;btn.textContent="Enviar cotizaci\u00f3n";alert("Error al enviar.");}
         }
 
         if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();
 
         function notifyAgent(name,dest,changes=[]){
-            if("Notification" in window&&Notification.permission==="granted"){const n=new Notification("Nueva solicitud",{body:`${name} — ${dest}`,requireInteraction:true});n.onclick=()=>{window.focus();n.close();};}
+            if("Notification" in window&&Notification.permission==="granted"){const n=new Notification("Nueva solicitud",{body:`${name} \u2014 ${dest}`,requireInteraction:true});n.onclick=()=>{window.focus();n.close();};}
             try{const ctx=new(window.AudioContext||window.webkitAudioContext)();[523.25,659.25,783.99].forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type="sine";o.frequency.value=f;o.connect(g);g.connect(ctx.destination);const t=ctx.currentTime+i*0.15;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.1,t+0.03);g.gain.exponentialRampToValueAtTime(0.001,t+0.6);o.start(t);o.stop(t+0.6);});}catch(e){}
-            const isUp=changes.length>0,ch=isUp?`<div class="changes">${changes.map(c=>`<div style="margin:3px 0">${c}</div>`).join("")}</div>`:"";
-            const ov=document.createElement("div");ov.id="notify-overlay";ov.className="notify-overlay";
-            ov.innerHTML=`<div class="notify-card"><div class="overline">${isUp?"Actualizacion":"Nueva solicitud"}</div><h2>${name}</h2><p>${dest}</p>${ch}<button onclick="document.getElementById('notify-overlay').remove()">Ver solicitud</button></div>`;
+            const isUp=changes.length>0,ch=isUp?`<div style="text-align:left;background:var(--navy-light);border:1px solid var(--border);border-radius:var(--r);padding:12px 16px;margin:16px 0;font-size:13px;color:var(--text);line-height:1.7;">${changes.map(c=>`<div style="margin:3px 0">${c}</div>`).join("")}</div>`:"";
+            const ov=document.createElement("div");ov.id="notify-overlay";ov.className="overlay";
+            ov.innerHTML=`<div class="modal" style="text-align:center;padding:40px 48px;"><div style="font-size:10px;font-weight:600;letter-spacing:3px;text-transform:uppercase;color:var(--gold);margin-bottom:16px;">${isUp?"Actualizaci\u00f3n":"Nueva solicitud"}</div><h2>${name}</h2><p>${dest}</p>${ch}<button class="btn btn-primary" style="margin-top:20px;" onclick="document.getElementById('notify-overlay').remove()">Ver solicitud</button></div>`;
             document.body.appendChild(ov);
             let orig=document.title,fc=0;const fi=setInterval(()=>{document.title=fc%2===0?"Nueva solicitud":orig;fc++;if(fc>16){clearInterval(fi);document.title=orig;}},600);
         }
 
-        function updateBadge(c){const b=document.getElementById("quote-badge");b.textContent=`${c} pendiente${c!==1?"s":""}`;b.className=c>0?"badge active":"badge empty";}
+        function updateBadge(c){
+            const b=document.getElementById("quote-badge-nav");
+            if(c>0){b.style.display="inline";b.textContent=c;}else{b.style.display="none";}
+        }
 
         async function pollQuotes(){
             try{
@@ -374,7 +158,7 @@
                         const ex=document.getElementById(`card-${q.session_id}`),hash=JSON.stringify(q.quote_request),nm=q.quote_request.nombre_cliente||"Cliente",ds=q.quote_request.destino||"destino";
                         if(!ex){container.insertAdjacentHTML("beforeend",renderQuoteCard(q));document.getElementById(`card-${q.session_id}`).dataset.hash=hash;const known=JSON.parse(sessionStorage.getItem("knownQuotes")||"[]");if(!known.includes(q.session_id)){notifyAgent(nm,ds);known.push(q.session_id);sessionStorage.setItem("knownQuotes",JSON.stringify(known));}}
                         else if(ex.dataset.hash!==hash){
-                            const oldR=JSON.parse(ex.dataset.hash),newR=q.quote_request,ch=[],fl={destino:"Destino",fecha_ida:"Fecha ida",fecha_vuelta:"Fecha vuelta",adultos:"Adultos",ninos:"Ninos",categoria_hotel:"Categoria",tipo:"Tipo",nombre_cliente:"Cliente"};
+                            const oldR=JSON.parse(ex.dataset.hash),newR=q.quote_request,ch=[],fl={destino:"Destino",fecha_ida:"Fecha ida",fecha_vuelta:"Fecha vuelta",adultos:"Adultos",ninos:"Ni\u00f1os",categoria_hotel:"Categor\u00eda",tipo:"Tipo",nombre_cliente:"Cliente"};
                             for(const k of Object.keys(fl)){if(String(oldR[k]||"").trim().toLowerCase()!==String(newR[k]||"").trim().toLowerCase())ch.push(`<b>${fl[k]}:</b> ${String(newR[k]||"").trim()}`);}
                             ex.outerHTML=renderQuoteCard(q);document.getElementById(`card-${q.session_id}`).dataset.hash=hash;notifyAgent(nm,ds,ch);
                         }
@@ -386,30 +170,22 @@
 
         async function pollAttention(){
             try{
-                const res=await fetch("/api/needs-attention");
-                if(res.status===401)return;
-                const items=await res.json();
-                const c=document.getElementById("attention-container");
-                if(items.length===0){c.style.display="none";return;}
-                c.style.display="block";
-                c.innerHTML=`<div style="font-size:12px;font-weight:600;color:var(--rose);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:12px;">Requieren atención</div>`+
-                items.map(a=>`
-                    <div style="background:var(--white);border:1.5px solid var(--rose);border-radius:12px;padding:16px 20px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;">
+                const res=await fetch("/api/needs-attention");if(res.status===401)return;
+                const items=await res.json();const c=document.getElementById("attention-container");
+                if(!items.length){c.innerHTML="";return;}
+                c.innerHTML=items.map(a=>`
+                    <div class="attention-card">
                         <div>
-                            <div style="font-size:15px;font-weight:600;">${a.client_name} <span style="font-size:11px;font-weight:500;color:var(--text-muted);margin-left:6px;">${a.channel}</span></div>
-                            <div style="font-size:13px;color:var(--rose);margin-top:2px;">${a.reason}</div>
-                            ${a.last_message?`<div style="font-size:12px;color:var(--text-muted);margin-top:4px;font-style:italic;">"${a.last_message}"</div>`:''}
+                            <div style="font-size:14px;font-weight:600;color:var(--text-bright);">${a.client_name} <span class="tag tag-${a.channel==='WhatsApp'?'wa':'web'}" style="margin-left:6px">${a.channel}</span></div>
+                            <div style="font-size:13px;color:var(--gold);margin-top:3px;">${a.reason}</div>
+                            ${a.last_message?`<div style="font-size:12px;color:var(--text-dim);margin-top:4px;">"${a.last_message}"</div>`:''}
                         </div>
-                        <a href="/transcript/${a.session_id}" style="font-size:12px;color:var(--white);background:var(--rose);text-decoration:none;padding:8px 16px;border-radius:8px;font-weight:600;white-space:nowrap;">Responder</a>
+                        <a href="/transcript/${a.session_id}" class="btn btn-gold btn-sm">Responder</a>
                     </div>
                 `).join("");
-
-                // Sound for new attention items
-                if(!window._lastAttentionCount)window._lastAttentionCount=0;
-                if(items.length>window._lastAttentionCount){
-                    try{const ctx=new(window.AudioContext||window.webkitAudioContext)();[440,554.37,659.25].forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type="sine";o.frequency.value=f;o.connect(g);g.connect(ctx.destination);const t=ctx.currentTime+i*0.12;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.08,t+0.02);g.gain.exponentialRampToValueAtTime(0.001,t+0.4);o.start(t);o.stop(t+0.4);});}catch(e){}
-                }
-                window._lastAttentionCount=items.length;
+                if(!window._lastAtt)window._lastAtt=0;
+                if(items.length>window._lastAtt){try{const ctx=new(window.AudioContext||window.webkitAudioContext)();[440,554.37,659.25].forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type="sine";o.frequency.value=f;o.connect(g);g.connect(ctx.destination);const t=ctx.currentTime+i*0.12;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.08,t+0.02);g.gain.exponentialRampToValueAtTime(0.001,t+0.4);o.start(t);o.stop(t+0.4);});}catch(e){}}
+                window._lastAtt=items.length;
             }catch(e){}
         }
         setInterval(pollAttention,5000);pollAttention();
