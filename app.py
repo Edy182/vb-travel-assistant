@@ -98,6 +98,20 @@ def serve_icon():
     return send_file(os.path.join("static", "apple-touch-icon.png"), mimetype="image/png")
 
 
+@app.route("/sw.js")
+def serve_sw():
+    """Serve service worker from root so its scope covers the entire app."""
+    from flask import make_response
+    resp = make_response(send_file(os.path.join("static", "sw.js"), mimetype="application/javascript"))
+    resp.headers["Service-Worker-Allowed"] = "/"
+    return resp
+
+
+@app.route("/manifest.json")
+def serve_manifest():
+    return send_file(os.path.join("static", "manifest.json"), mimetype="application/json")
+
+
 @app.route("/privacy")
 def privacy():
     return render_template("privacy.html")
