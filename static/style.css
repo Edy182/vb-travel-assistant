@@ -2,14 +2,14 @@
    VIAJES BUMERAN POLARIS — Design System v3
    Light theme. Warm. Travel-forward. Premium.
    ═══════════════════════════════════════════════════════════════ */
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap');
 
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
 :root {
     /* Core */
-    --deep: #1b1340;
-    --deep-light: #2a1f5c;
+    --deep: #0f2b3c;
+    --deep-light: #17405a;
 
     /* Teal — sky, water, travel */
     --teal: #0891b2;
@@ -18,8 +18,8 @@
     --teal-ring: rgba(8,145,178,0.15);
 
     /* Warm — hospitality, sun, gold */
-    --warm: #e8853a;
-    --warm-light: #f0a060;
+    --warm: #d97236;
+    --warm-light: #e89050;
     --warm-subtle: rgba(232,133,58,0.07);
 
     /* Coral — accent, energy */
@@ -35,27 +35,27 @@
     --red-subtle: rgba(239,68,68,0.06);
 
     /* Surfaces */
-    --bg: #f8f5f1;
-    --bg-warm: #f0ebe4;
+    --bg: #eef2f7;
+    --bg-warm: #e4eaf1;
     --surface: #ffffff;
     --surface-hover: #fefdfb;
 
     /* Text */
-    --text: #1b1340;
-    --text-secondary: #4a4260;
-    --text-muted: #8a8498;
-    --text-faint: #b5b0c0;
+    --text: #0f2b3c;
+    --text-secondary: #2d4a5c;
+    --text-muted: #6b8494;
+    --text-faint: #9cb0be;
 
     /* Borders */
-    --border: #ebe6e0;
-    --border-strong: #d8d0c8;
+    --border: #d8e0e8;
+    --border-strong: #c0ccd8;
     --border-focus: var(--teal);
 
     /* Shadows — warm tint */
-    --shadow-xs: 0 1px 2px rgba(27,19,64,0.04);
-    --shadow-sm: 0 1px 3px rgba(27,19,64,0.05), 0 1px 2px rgba(27,19,64,0.03);
-    --shadow-md: 0 4px 12px rgba(27,19,64,0.06), 0 2px 4px rgba(27,19,64,0.03);
-    --shadow-lg: 0 12px 32px rgba(27,19,64,0.08), 0 4px 8px rgba(27,19,64,0.03);
+    --shadow-xs: 0 1px 2px rgba(15,43,60,0.04);
+    --shadow-sm: 0 1px 3px rgba(15,43,60,0.05), 0 1px 2px rgba(15,43,60,0.03);
+    --shadow-md: 0 4px 12px rgba(15,43,60,0.06), 0 2px 4px rgba(15,43,60,0.03);
+    --shadow-lg: 0 12px 32px rgba(15,43,60,0.08), 0 4px 8px rgba(15,43,60,0.03);
     --shadow-glow-teal: 0 0 20px rgba(8,145,178,0.1);
     --shadow-glow-warm: 0 0 20px rgba(232,133,58,0.1);
 
@@ -73,7 +73,7 @@
 }
 
 body {
-    font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Sora', -apple-system, BlinkMacSystemFont, sans-serif;
     background: var(--bg);
     color: var(--text);
     font-size: 16px;
@@ -99,7 +99,7 @@ body {
     gap: 0;
 }
 .topnav-brand {
-    font-family: 'Libre Baskerville', Georgia, serif;
+    font-family: 'Playfair Display', Georgia, serif;
     font-size: 19px;
     color: #fff;
     margin-right: 32px;
@@ -163,7 +163,7 @@ body {
     border-bottom: 1px solid var(--border);
 }
 .page-header h2 {
-    font-family: 'Libre Baskerville', Georgia, serif;
+    font-family: 'Playfair Display', Georgia, serif;
     font-size: 34px;
     font-weight: 400;
     color: var(--text);
@@ -207,7 +207,7 @@ body {
     align-items: center;
 }
 .card-head h3 {
-    font-family: 'Libre Baskerville', Georgia, serif;
+    font-family: 'Playfair Display', Georgia, serif;
     font-size: 24px;
     font-weight: 400;
     color: var(--text);
@@ -357,7 +357,7 @@ body {
 .stat-card:hover { box-shadow: var(--shadow-md); }
 .stat-card .label { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 8px; }
 .stat-card .value {
-    font-family: 'Libre Baskerville', Georgia, serif;
+    font-family: 'Playfair Display', Georgia, serif;
     font-size: 38px;
     font-weight: 400;
     color: var(--text);
@@ -399,7 +399,7 @@ tbody td { padding: 16px 20px; font-size: 15px; color: var(--text-secondary); }
     margin-bottom: 12px;
 }
 .price-block-head {
-    font-family: 'Libre Baskerville', Georgia, serif;
+    font-family: 'Playfair Display', Georgia, serif;
     font-size: 15px;
     color: var(--warm);
     margin-bottom: 16px;
@@ -456,7 +456,7 @@ tbody td { padding: 16px 20px; font-size: 15px; color: var(--text-secondary); }
    ═══════════════════════════════════ */
 .overlay {
     position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-    background: rgba(27,19,64,0.35);
+    background: rgba(15,43,60,0.35);
     backdrop-filter: blur(8px);
     z-index: 9999;
     display: flex; align-items: center; justify-content: center;
@@ -474,7 +474,7 @@ tbody td { padding: 16px 20px; font-size: 15px; color: var(--text-secondary); }
 }
 @keyframes slideUp { from { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
 .modal h2 {
-    font-family: 'Libre Baskerville', Georgia, serif;
+    font-family: 'Playfair Display', Georgia, serif;
     font-size: 22px; font-weight: 400; color: var(--text); margin-bottom: 6px;
 }
 .modal p { font-size: 14px; color: var(--text-muted); }
@@ -617,10 +617,10 @@ tbody td { padding: 16px 20px; font-size: 15px; color: var(--text-secondary); }
     min-width: 90px; text-align: center;
     padding: 16px 18px; color: #fff;
     font-weight: 700; font-size: 24px;
-    font-family: 'Libre Baskerville', Georgia, serif;
+    font-family: 'Playfair Display', Georgia, serif;
 }
 .funnel-bar .flabel {
-    font-family: 'Outfit', sans-serif;
+    font-family: 'Sora', sans-serif;
     font-size: 10px; font-weight: 600;
     margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px;
 }
