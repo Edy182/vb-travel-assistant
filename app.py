@@ -91,6 +91,13 @@ def index():
     return render_template("index.html")
 
 
+@app.route("/apple-touch-icon.png")
+@app.route("/apple-touch-icon-precomposed.png")
+@app.route("/favicon.ico")
+def serve_icon():
+    return send_file(os.path.join("static", "apple-touch-icon.png"), mimetype="image/png")
+
+
 @app.route("/privacy")
 def privacy():
     return render_template("privacy.html")
