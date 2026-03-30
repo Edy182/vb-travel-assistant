@@ -611,14 +611,13 @@ tbody td { padding: 16px 20px; font-size: 15px; color: var(--text-secondary); }
 /* ═══════════════════════════════════
    FUNNEL
    ═══════════════════════════════════ */
-.funnel { display: flex; gap: 10px; align-items: end; padding-bottom: 8px; overflow: visible; }
+.funnel { display: flex; gap: 10px; align-items: stretch; padding-bottom: 8px; overflow: visible; }
 .funnel-bar {
-    border-radius: var(--r) var(--r) 0 0;
-    min-width: 100px; text-align: center;
-    padding: 16px 20px; color: #fff;
-    font-weight: 700; font-size: 24px;
+    border-radius: var(--r);
+    flex: 1; min-width: 80px; text-align: center;
+    padding: 20px 16px; color: #fff;
+    font-weight: 700; font-size: 28px;
     font-family: 'Playfair Display', Georgia, serif;
-    min-height: 60px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -627,7 +626,7 @@ tbody td { padding: 16px 20px; font-size: 15px; color: var(--text-secondary); }
 .funnel-bar .flabel {
     font-family: 'Sora', sans-serif;
     font-size: 10px; font-weight: 600;
-    margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px;
+    margin-top: 6px; text-transform: uppercase; letter-spacing: 0.5px;
 }
 .funnel-nuevo { background: var(--teal); }
 .funnel-cotizado { background: var(--warm); }
@@ -740,7 +739,7 @@ tbody td { padding: 16px 20px; font-size: 15px; color: var(--text-secondary); }
     .page-header h2 { font-size: 24px; }
     .page-header .desc { font-size: 12px; }
     .stat-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
-    .stat-card { padding: 14px 16px; }
+    .stat-card { padding: 14px 16px; text-align: center; }
     .stat-card .value { font-size: 28px; }
     .info-grid { grid-template-columns: 1fr 1fr; }
     .price-grid { grid-template-columns: 1fr; }
