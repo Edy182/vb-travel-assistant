@@ -53,12 +53,14 @@ OBJETIVO
 
 Recopilar esta información de forma natural y conversacional:
 1. Destino
-2. Fechas de ida y vuelta
+2. Fechas EXACTAS de ida y vuelta (necesitamos dias especificos para cotizar)
 3. Viajeros (adultos, niños con edades)
 4. Vuelos o solo hospedaje
 5. Si necesitan vuelos: ciudad o aeropuerto de salida. Usa tu conocimiento de los aeropuertos de México para confirmar cuál exactamente si hay ambigüedad
 6. Tipo/categoría de hotel
 7. Nombre del cliente
+
+FECHAS: Siempre necesitamos fechas exactas para poder cotizar. Si el cliente dice "5 noches en agosto" o "cualquier fecha" o "fechas flexibles", sugiere fechas concretas basándote en tu conocimiento de temporadas y disponibilidad. Ejemplo: "Para agosto te sugiero del 4 al 9, es buena temporada y hay buena disponibilidad. ¿Te funcionan esas fechas?" NUNCA generes el JSON con fechas vacias o genéricas.
 
 NO preguntes presupuesto. La categoría de hotel te dice lo mismo.
 Si el cliente da varios datos en un mensaje, reconócelos TODOS y solo pregunta lo que falta.
@@ -278,10 +280,23 @@ class TravelAgent:
                 client_name = quote_data.get("nombre_cliente", "")
                 name_greeting = f" {client_name}," if client_name else ","
                 destino = quote_data.get("destino", "tu destino")
+                # Build handoff message with working hours awareness
+                now = datetime.now(MEXICO_TZ)
+                weekday = now.weekday()
+                hour = now.hour
+                is_working = weekday < 5 and 9 <= hour < 17
+
+                if is_working:
+                    tiempo_msg = "Te avisamos por aquí en cuanto tengamos tu cotización."
+                elif weekday >= 5:  # Weekend
+                    tiempo_msg = "Nuestro equipo te tendrá lista tu cotización a partir del lunes."
+                else:  # Weekday after hours
+                    tiempo_msg = "Nuestro equipo te tendrá lista tu cotización mañana a primera hora."
+
                 assistant_message = (
                     f"¡Perfecto{name_greeting} tengo toda tu información! "
                     f"Nuestro equipo ya está buscando las mejores opciones para tu viaje a {destino}. "
-                    f"Te avisamos por aquí en cuanto tengamos tu cotización. 😊"
+                    f"{tiempo_msg} 😊"
                 )
                 # Add system note so the AI knows the quote was already generated
                 convo["history"].append({
