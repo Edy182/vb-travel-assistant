@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Design Preview - Viajes Bumeran Polaris</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <style>
+        .preview-section {
+            margin-bottom: 48px;
+        }
+        .preview-section > h2 {
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--teal);
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            margin-bottom: 20px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--border);
+        }
+        .color-grid {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 12px;
+        }
+        .color-swatch {
+            border-radius: var(--r-md);
+            overflow: hidden;
+            border: 1px solid var(--border);
+        }
+        .color-swatch .swatch {
+            height: 64px;
+        }
+        .color-swatch .label {
+            padding: 8px 10px;
+            font-size: 11px;
+            color: var(--text-dim);
+            background: var(--navy-surface);
+        }
+        .color-swatch .label strong {
+            display: block;
+            color: var(--text);
+            font-size: 12px;
+            margin-bottom: 2px;
+        }
+        .btn-row {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+        .tag-row {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .demo-cards {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+        }
+        .chat-demo {
+            background: var(--navy-deep);
+            border-radius: var(--r-md);
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-width: 500px;
+        }
+        .form-demo {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 14px;
+        }
+        .font-demo h3 { font-size: 24px; font-weight: 700; color: var(--text-bright); margin-bottom: 4px; }
+        .font-demo h4 { font-size: 18px; font-weight: 600; color: var(--text-bright); margin-bottom: 4px; }
+        .font-demo p { font-size: 14px; color: var(--text); margin-bottom: 4px; }
+        .font-demo small { font-size: 12px; color: var(--text-dim); }
+    </style>
+</head>
+<body>
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <h1>Viajes Bumer&aacute;n Polaris</h1>
+            <span class="subtitle">Panel de agente</span>
+        </div>
+        <nav class="sidebar-nav">
+            <div class="sidebar-section">Operaci&oacute;n</div>
+            <a href="#" class="active">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 13.5h3.86a2.25 2.25 0 011.59.66l2.6 2.6a2.25 2.25 0 001.59.66H18a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0018 4.5H6A2.25 2.25 0 003.75 6.75v3.56" /></svg>
+                Pendientes
+                <span class="nav-badge">3</span>
+            </a>
+            <a href="#">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                Historial
+            </a>
+            <div class="sidebar-section">An&aacute;lisis</div>
+            <a href="#">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" /></svg>
+                M&eacute;tricas
+            </a>
+            <a href="#">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126z" /></svg>
+                Monitoreo
+            </a>
+        </nav>
+        <div class="sidebar-footer">
+            <a href="#">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" /></svg>
+                Cerrar sesi&oacute;n
+            </a>
+        </div>
+    </aside>
+
+    <div class="main">
+        <div class="page-top">
+            <div>
+                <h2>Design Preview</h2>
+                <p class="desc">Vista previa del sistema de dise&ntilde;o completo</p>
+            </div>
+        </div>
+        <div class="content">
+
+            <!-- COLORS -->
+            <div class="preview-section">
+                <h2>Paleta de colores</h2>
+                <div class="color-grid">
+                    <div class="color-swatch"><div class="swatch" style="background:#0c1017"></div><div class="label"><strong>Navy Deep</strong>#0c1017</div></div>
+                    <div class="color-swatch"><div class="swatch" style="background:#111827"></div><div class="label"><strong>Navy</strong>#111827</div></div>
+                    <div class="color-swatch"><div class="swatch" style="background:#1e2a3a"></div><div class="label"><strong>Navy Light</strong>#1e2a3a</div></div>
+                    <div class="color-swatch"><div class="swatch" style="background:#38bdf8"></div><div class="label"><strong>Teal</strong>#38bdf8</div></div>
+                    <div class="color-swatch"><div class="swatch" style="background:#f0b866"></div><div class="label"><strong>Gold</strong>#f0b866</div></div>
+                    <div class="color-swatch"><div class="swatch" style="background:#1a2332"></div><div class="label"><strong>Surface</strong>#1a2332</div></div>
+                </div>
+                <div class="color-grid" style="margin-top:12px">
+                    <div class="color-swatch"><div class="swatch" style="background:#34d399"></div><div class="label"><strong>Green</strong>#34d399</div></div>
+                    <div class="color-swatch"><div class="swatch" style="background:#fbbf24"></div><div class="label"><strong>Amber</strong>#fbbf24</div></div>
+                    <div class="color-swatch"><div class="swatch" style="background:#f87171"></div><div class="label"><strong>Red</strong>#f87171</div></div>
+                    <div class="color-swatch"><div class="swatch" style="background:#f1f5f9"></div><div class="label"><strong>Text Bright</strong>#f1f5f9</div></div>
+                    <div class="color-swatch"><div class="swatch" style="background:#cbd5e1"></div><div class="label"><strong>Text</strong>#cbd5e1</div></div>
+                    <div class="color-swatch"><div class="swatch" style="background:#64748b"></div><div class="label"><strong>Text Dim</strong>#64748b</div></div>
+                </div>
+            </div>
+
+            <!-- TYPOGRAPHY -->
+            <div class="preview-section">
+                <h2>Tipograf&iacute;a (Inter)</h2>
+                <div class="font-demo">
+                    <h3>Cotizaciones pendientes</h3>
+                    <h4>Canc&uacute;n &middot; 15 jul &ndash; 20 jul 2026</h4>
+                    <p>Nuestro equipo ya est&aacute; buscando las mejores opciones para tu viaje. Te avisamos en cuanto tengamos tu cotizaci&oacute;n.</p>
+                    <small>VIAJEROS &middot; CATEGOR&Iacute;A &middot; TIPO &middot; PREFERENCIAS</small>
+                </div>
+            </div>
+
+            <!-- BUTTONS -->
+            <div class="preview-section">
+                <h2>Botones</h2>
+                <div class="btn-row">
+                    <button class="btn btn-primary">Enviar cotizaci&oacute;n</button>
+                    <button class="btn btn-gold">Responder</button>
+                    <button class="btn btn-ghost">Ver chat</button>
+                    <button class="btn btn-danger">Borrar datos</button>
+                    <button class="btn btn-primary btn-sm">Peque&ntilde;o</button>
+                    <button class="btn btn-primary" disabled>Deshabilitado</button>
+                </div>
+            </div>
+
+            <!-- TAGS -->
+            <div class="preview-section">
+                <h2>Etiquetas</h2>
+                <div class="tag-row">
+                    <span class="tag tag-wa">WhatsApp</span>
+                    <span class="tag tag-web">Web</span>
+                    <span class="tag tag-nuevo">Nuevo</span>
+                    <span class="tag tag-cotizado">Cotizado</span>
+                    <span class="tag tag-reservado">Reservado</span>
+                    <span class="tag tag-perdido">Perdido</span>
+                </div>
+            </div>
+
+            <!-- STAT CARDS -->
+            <div class="preview-section">
+                <h2>Estad&iacute;sticas</h2>
+                <div class="stat-grid">
+                    <div class="stat-card"><div class="label">Conversaciones</div><div class="value">47</div></div>
+                    <div class="stat-card"><div class="label">Cotizaciones</div><div class="value">23</div></div>
+                    <div class="stat-card"><div class="label">Reservaciones</div><div class="value">8</div></div>
+                    <div class="stat-card"><div class="label">Conversi&oacute;n</div><div class="value">17%</div><div class="sub">reservado / total</div></div>
+                </div>
+            </div>
+
+            <!-- CARDS -->
+            <div class="preview-section">
+                <h2>Tarjetas de cotizaci&oacute;n</h2>
+                <div class="demo-cards">
+                    <div class="card">
+                        <div class="card-head">
+                            <div>
+                                <h3>Mar&iacute;a L&oacute;pez</h3>
+                                <div class="meta">Canc&uacute;n &middot; 15 jul &ndash; 20 jul 2026</div>
+                            </div>
+                            <span class="tag tag-wa">WhatsApp</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="info-grid">
+                                <div><div class="info-label">Viajeros</div><div class="info-value">2 adultos</div></div>
+                                <div><div class="info-label">Categor&iacute;a</div><div class="info-value">5 estrellas</div></div>
+                                <div><div class="info-label">Tipo</div><div class="info-value">Todo incluido</div></div>
+                            </div>
+                            <hr class="divider">
+                            <div style="display:flex;gap:10px;">
+                                <button class="btn btn-primary" style="flex:1">Enviar cotizaci&oacute;n</button>
+                                <button class="btn btn-ghost btn-sm">Ver chat</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <div class="card-head">
+                            <div>
+                                <h3>Roberto Garc&iacute;a</h3>
+                                <div class="meta">Riviera Maya &middot; 10 abr &ndash; 17 abr 2026</div>
+                            </div>
+                            <span class="tag tag-web">Web</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="info-grid">
+                                <div><div class="info-label">Viajeros</div><div class="info-value">4 adultos, 2 ni&ntilde;os</div></div>
+                                <div><div class="info-label">Categor&iacute;a</div><div class="info-value">4 estrellas</div></div>
+                                <div><div class="info-label">Tipo</div><div class="info-value">Hotel + vuelo</div></div>
+                            </div>
+                            <hr class="divider">
+                            <div style="display:flex;gap:10px;">
+                                <button class="btn btn-primary" style="flex:1">Enviar cotizaci&oacute;n</button>
+                                <button class="btn btn-ghost btn-sm">Ver chat</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ATTENTION ALERT -->
+            <div class="preview-section">
+                <h2>Alertas de atenci&oacute;n</h2>
+                <div class="attention-card">
+                    <div>
+                        <div style="font-size:14px;font-weight:600;color:var(--text-bright);">Vanesa <span class="tag tag-wa" style="margin-left:6px">WhatsApp</span></div>
+                        <div style="font-size:13px;color:var(--gold);margin-top:3px;">Cliente respondi&oacute; a cotizaci&oacute;n</div>
+                        <div style="font-size:12px;color:var(--text-dim);margin-top:4px;">"Me gusta la opci&oacute;n 1, c&oacute;mo procedo?"</div>
+                    </div>
+                    <button class="btn btn-gold btn-sm">Responder</button>
+                </div>
+                <div class="attention-card">
+                    <div>
+                        <div style="font-size:14px;font-weight:600;color:var(--text-bright);">Edgar <span class="tag tag-wa" style="margin-left:6px">WhatsApp</span></div>
+                        <div style="font-size:13px;color:var(--gold);margin-top:3px;">IA solicita intervenci&oacute;n humana</div>
+                        <div style="font-size:12px;color:var(--text-dim);margin-top:4px;">"Quiero hablar con un agente de viajes"</div>
+                    </div>
+                    <button class="btn btn-gold btn-sm">Responder</button>
+                </div>
+            </div>
+
+            <!-- FORM INPUTS -->
+            <div class="preview-section">
+                <h2>Formularios</h2>
+                <div class="price-block">
+                    <div class="price-block-head">Opci&oacute;n 1</div>
+                    <div class="form-demo">
+                        <div class="field"><label class="field-label">Proveedor</label><select class="field-select"><option>Travel Inn</option><option>Hotel DO</option><option>Expedia TAAP</option></select></div>
+                        <div class="field"><label class="field-label">Hotel</label><input class="field-input" type="text" placeholder="Nombre del hotel"></div>
+                        <div class="field"><label class="field-label">Precio hotel / persona</label><input class="field-input" type="text" placeholder="$0,000"></div>
+                        <div class="field"><label class="field-label">Aerol&iacute;nea</label><input class="field-input" type="text" placeholder="Volaris, Aerom&eacute;xico..."></div>
+                    </div>
+                </div>
+                <button class="add-btn">+ Agregar opci&oacute;n</button>
+                <div class="file-section">
+                    <label>Archivos adjuntos</label>
+                    <input type="file" multiple style="font-size:13px;font-family:inherit;color:var(--text);">
+                </div>
+            </div>
+
+            <!-- CHAT MESSAGES -->
+            <div class="preview-section">
+                <h2>Mensajes de chat</h2>
+                <div class="chat-demo">
+                    <div class="msg msg-bot">
+                        &iexcl;Hola! Bienvenido a Viajes Bumer&aacute;n Polaris. Tus datos se usan &uacute;nicamente para preparar tu cotizaci&oacute;n. &iquest;A d&oacute;nde te gustar&iacute;a viajar?
+                        <span class="ts">29 mar, 02:05 p.m.</span>
+                    </div>
+                    <div class="msg msg-user">
+                        Canc&uacute;n, 2 adultos, todo incluido, julio del 15 al 20
+                        <span class="ts">29 mar, 02:06 p.m.</span>
+                    </div>
+                    <div class="msg msg-bot">
+                        &iexcl;Canc&uacute;n en julio, excelente! Tengo casi todo: 2 adultos, todo incluido, del 15 al 20 de julio. &iquest;Necesitan vuelos o solo hospedaje?
+                        <span class="ts">29 mar, 02:06 p.m.</span>
+                    </div>
+                    <div class="msg msg-agent">
+                        <div class="agent-badge">Agente</div>
+                        Mar&iacute;a, te confirmo que encontramos una excelente opci&oacute;n en el Grand Oasis. Te env&iacute;o los detalles.
+                        <span class="ts">29 mar, 03:15 p.m.</span>
+                    </div>
+                    <div class="msg msg-system">Tu cotizaci&oacute;n est&aacute; lista.</div>
+                </div>
+            </div>
+
+            <!-- TABLE -->
+            <div class="preview-section">
+                <h2>Tabla de historial</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr>
+                            <th>Cliente</th>
+                            <th>Destino</th>
+                            <th>Fechas</th>
+                            <th>Canal</th>
+                            <th>Estado</th>
+                            <th>Total</th>
+                        </tr></thead>
+                        <tbody>
+                            <tr><td class="td-bright">Mar&iacute;a L&oacute;pez</td><td>Canc&uacute;n</td><td>15 jul &ndash; 20 jul</td><td><span class="tag tag-wa">WhatsApp</span></td><td><span class="tag tag-reservado">Reservado</span></td><td class="td-bright">$23,400 MXN</td></tr>
+                            <tr><td class="td-bright">Roberto Garc&iacute;a</td><td>Riviera Maya</td><td>10 abr &ndash; 17 abr</td><td><span class="tag tag-web">Web</span></td><td><span class="tag tag-cotizado">Cotizado</span></td><td class="td-bright">$45,200 MXN</td></tr>
+                            <tr><td class="td-bright">Vanesa Torres</td><td>Puerto Rico</td><td>19 may &ndash; 23 may</td><td><span class="tag tag-wa">WhatsApp</span></td><td><span class="tag tag-perdido">Perdido</span></td><td class="td-bright">$38,900 MXN</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- EMPTY STATE -->
+            <div class="preview-section">
+                <h2>Estado vac&iacute;o</h2>
+                <div class="card">
+                    <div class="empty-state">
+                        <div class="icon">
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 13.5h3.86a2.25 2.25 0 011.59.66l2.6 2.6a2.25 2.25 0 001.59.66H18a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0018 4.5H6A2.25 2.25 0 003.75 6.75v3.56" /></svg>
+                        </div>
+                        <h3>Sin cotizaciones pendientes</h3>
+                        <p>Las nuevas solicitudes aparecer&aacute;n aqu&iacute;<span class="live-dot"></span></p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SUCCESS STATE -->
+            <div class="preview-section">
+                <h2>Estado de &eacute;xito</h2>
+                <div class="card">
+                    <div class="success-state">
+                        <div class="check"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg></div>
+                        <h3>Cotizaci&oacute;n enviada</h3>
+                        <p>El cliente recibir&aacute; su cotizaci&oacute;n en el canal correspondiente.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- FUNNEL -->
+            <div class="preview-section">
+                <h2>Embudo de ventas</h2>
+                <div class="funnel">
+                    <div class="funnel-bar funnel-nuevo" style="height:160px">12<div class="flabel">Nuevos</div></div>
+                    <div class="funnel-bar funnel-cotizado" style="height:120px">8<div class="flabel">Cotizados</div></div>
+                    <div class="funnel-bar funnel-reservado" style="height:60px">3<div class="flabel">Reservados</div></div>
+                    <div class="funnel-bar funnel-perdido" style="height:40px">1<div class="flabel">Perdidos</div></div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</body>
+</html>

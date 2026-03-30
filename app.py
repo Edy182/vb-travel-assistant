@@ -95,6 +95,11 @@ def privacy():
     return render_template("privacy.html")
 
 
+@app.route("/design-preview")
+def design_preview():
+    return render_template("design_preview.html")
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
