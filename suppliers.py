@@ -39,13 +39,24 @@ def _should_include_flights(tipo, ciudad_salida):
         return True  # Default to including flights
 
 
+TRAVELINN_USER = os.getenv("TRAVELINN_USER", "")
+TRAVELINN_PASS = os.getenv("TRAVELINN_PASS", "")
+
+
 def search_hotels(quote_request):
     """
     Search hotel availability based on a quote_request dict.
-    Returns a list of hotel options with pricing.
+    Priority: TravelgateX API > Travel Inn browser > Mock data
     """
     if TRAVELGATE_API_KEY and TRAVELGATE_CLIENT and TRAVELGATE_ACCESS_CODES:
         return _search_travelgate(quote_request)
+    elif TRAVELINN_USER and TRAVELINN_PASS:
+        try:
+            from browser_agent import search_travelinn
+            return search_travelinn(quote_request)
+        except Exception as e:
+            print(f"TravelInn browser search failed: {e}, falling back to mock")
+            return _search_mock(quote_request)
     else:
         return _search_mock(quote_request)
 
