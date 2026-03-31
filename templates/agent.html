@@ -89,7 +89,10 @@
             const fpp=opt.price_flight_pp||0;
             last.querySelector('[name="hotel"]').value=opt.hotel_name;
             last.querySelector('[name="price_per_person"]').value="$"+Math.round(hpp).toLocaleString("es-MX");
-            if(fpp&&last.querySelector('[name="flight_price"]'))last.querySelector('[name="flight_price"]').value="$"+Math.round(fpp).toLocaleString("es-MX");
+            if(fpp){
+                if(last.querySelector('[name="flight_price"]'))last.querySelector('[name="flight_price"]').value="$"+Math.round(fpp).toLocaleString("es-MX");
+                if(last.querySelector('[name="flight_airline"]'))last.querySelector('[name="flight_airline"]').value=opt.airline||"Por confirmar";
+            }
             if(opt.supplier){const sel=last.querySelector('[name="provider"]');for(let o of sel.options){if(o.value.toLowerCase().includes(opt.supplier.toLowerCase().split(" ")[0])){sel.value=o.value;break;}}}
             const notes=[];if(opt.board)notes.push(opt.board);if(opt.refundable)notes.push("Reembolsable");if(opt.zone)notes.push(opt.zone);
             last.querySelector('[name="notes"]').value=notes.join(" - ");

@@ -269,8 +269,10 @@ def _search_mock(quote_request):
 
     nights = max(nights, 1)
 
-    # Calculate flight price
+    # Calculate flight price and assign airline
     flight_pp = 0
+    flight_airline = ""
+    mock_airlines = ["Aeromexico", "Volaris", "VivaAerobus", "Magnicharters"]
     if include_flights:
         ciudad = (quote_request.get("ciudad_salida") or "cdmx").lower()
         for city_key, routes in flight_prices.items():
@@ -282,6 +284,8 @@ def _search_mock(quote_request):
                 break
         if not flight_pp:
             flight_pp = default_flight
+        import hashlib
+        flight_airline = mock_airlines[int(hashlib.md5(destino.encode()).hexdigest(), 16) % len(mock_airlines)]
 
     board_labels = {"AI": "Todo Incluido", "BB": "Desayuno", "RO": "Solo Habitacion", "HB": "Media Pension"}
 
@@ -305,6 +309,7 @@ def _search_mock(quote_request):
             "zone": h.get("zone", ""),
             "nights": nights,
             "flight_included": include_flights,
+            "airline": flight_airline if include_flights else "",
             "option_id": f"mock_{h['hotel_name'][:10].lower().replace(' ', '_')}",
         })
 
