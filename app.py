@@ -12,7 +12,6 @@ load_dotenv(override=True)
 
 from chat import TravelAgent
 from db import init_db, load_conversation, save_conversation, load_all_conversations, log_error, load_errors, delete_conversation
-from suppliers import search_hotels
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY", os.urandom(24).hex())
@@ -374,18 +373,8 @@ def chat():
     if convo is None:
         convo = agent.new_conversation()
 
-    was_quote_ready = convo.get("quote_ready", False)
     response = agent.respond(convo, message)
     save_conversation(session_id, convo)
-
-    # Auto-search suppliers when quote becomes ready (web chat)
-    if convo.get("quote_ready") and not was_quote_ready:
-        quote_req = convo.get("quote_request", {})
-        threading.Thread(
-            target=_auto_search_suppliers,
-            args=(session_id, quote_req),
-            daemon=True,
-        ).start()
 
     return jsonify({
         "response": response,
@@ -419,18 +408,12 @@ def whatsapp_webhook():
         save_conversation(session_id, convo)
         send_whatsapp_message(from_number, response_text)
 
-        # Notify agents and auto-search suppliers on new quote request
+        # Notify agents on new quote request
         if convo.get("quote_ready") and not was_quote_ready:
             quote_req = convo.get("quote_request", {})
             client = quote_req.get("nombre_cliente", "Cliente")
             dest = quote_req.get("destino", "")
             notify_agents(f"Nueva solicitud de cotizacion:\n*{client}* - {dest}\n\nRevisa el panel de agente.")
-            # Auto-search suppliers in background
-            threading.Thread(
-                target=_auto_search_suppliers,
-                args=(session_id, quote_req),
-                daemon=True,
-            ).start()
 
         # Notify agents when human attention needed
         if convo.get("needs_human") and not was_needs_human:
@@ -481,50 +464,6 @@ def send_whatsapp_message(to_number, message):
         print(f"Twilio send error: {e}")
 
 
-def _auto_search_suppliers(session_id, quote_request):
-    """Background task: search suppliers and store results in conversation."""
-    try:
-        print(f"Auto-searching suppliers for {session_id}...")
-        results = search_hotels(quote_request)
-        convo = load_conversation(session_id)
-        if convo:
-            convo["supplier_results"] = results
-            convo["supplier_searched_at"] = datetime.now().isoformat()
-            save_conversation(session_id, convo)
-            print(f"Supplier search done for {session_id}: {len(results.get('results', []))} options found")
-    except Exception as e:
-        print(f"Supplier search error for {session_id}: {e}")
-
-
-@app.route("/api/supplier-results/<session_id>", methods=["GET"])
-@require_auth
-def get_supplier_results(session_id):
-    """Returns auto-fetched supplier results for a quote."""
-    convo = load_conversation(session_id)
-    if convo is None:
-        return jsonify({"error": "Not found"}), 404
-    results = convo.get("supplier_results", {"results": [], "errors": [], "source": "none"})
-    return jsonify(results)
-
-
-@app.route("/api/search-suppliers/<session_id>", methods=["POST"])
-@require_auth
-def trigger_supplier_search(session_id):
-    """Manually trigger a supplier search for a quote."""
-    convo = load_conversation(session_id)
-    if convo is None:
-        return jsonify({"error": "Not found"}), 404
-    if not convo.get("quote_request"):
-        return jsonify({"error": "No quote request"}), 400
-    # Run search in background
-    threading.Thread(
-        target=_auto_search_suppliers,
-        args=(session_id, convo["quote_request"]),
-        daemon=True,
-    ).start()
-    return jsonify({"status": "searching"})
-
-
 @app.route("/api/pending-quotes", methods=["GET"])
 @require_auth
 def pending_quotes():
@@ -532,13 +471,10 @@ def pending_quotes():
     pending = []
     for sid, convo in load_all_conversations().items():
         if convo.get("quote_ready") and not convo.get("prices_submitted"):
-            supplier_results = convo.get("supplier_results", {})
             pending.append({
                 "session_id": sid,
                 "quote_request": convo["quote_request"],
                 "lead_status": convo.get("lead_status", "nuevo"),
-                "supplier_results": supplier_results.get("results", []),
-                "supplier_source": supplier_results.get("source", "none"),
             })
     return jsonify(pending)
 
