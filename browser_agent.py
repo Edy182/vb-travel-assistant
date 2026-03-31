@@ -105,7 +105,7 @@ def search_travelinn(quote_request, max_results=10):
             time.sleep(1)
 
             # Dismiss any popup/modal
-            for selector in ['button:has-text("Cerrar")', 'button:has-text("OK")', 'button:has-text("Aceptar")', '.close', '[aria-label="Close"]', 'button:has-text("×")', '.modal-close', '[data-dismiss="modal"]']:
+            for selector in ['button:has-text("Cerrar")', 'button:has-text("OK")', 'button:has-text("Aceptar")', '.close', '[aria-label="Close"]', 'button:has-text("×")', '.modal-close', '[data-dismiss="modal"]', 'a:has-text("no me intersa")', 'a:has-text("no me interesa")', 'button:has-text("no me intersa")', 'button:has-text("no me interesa")']:
                 try:
                     popup_btn = page.query_selector(selector)
                     if popup_btn and popup_btn.is_visible():
@@ -315,22 +315,82 @@ def search_travelinn(quote_request, max_results=10):
             print(f"[TravelInn] Results page URL: {page.url}")
             print("[TravelInn] Saved results screenshot + HTML")
 
-            # Step 4: Scrape results
-            print("[TravelInn] Scraping results...")
-            hotel_cards = page.query_selector_all('.hotel-item')
-            print(f"[TravelInn] Found {len(hotel_cards)} hotel cards")
+            # Step 4: Use AI vision to extract hotel data
+            print("[TravelInn] Extracting hotel data with AI vision...")
 
-            if not hotel_cards:
-                page.screenshot(path="static/debug_travelinn.png")
-                errors.append("No hotel results found on page")
+            # Take a full-page screenshot to capture all visible hotels
+            page.screenshot(path="static/travelinn_results.png", full_page=True)
+            results_data = _ai_extract_hotel_list(page, "static/travelinn_results.png")
+
+            if not results_data:
+                errors.append("AI could not extract hotels from results page")
             else:
-                for card in hotel_cards[:max_results]:
+                # Click into top hotels to get room-level details
+                hotel_links = page.query_selector_all('.hotel-item .hotNam a, .hotel-item .botAzu')
+                for i, hotel_summary in enumerate(results_data[:max_results]):
                     try:
-                        hotel = _scrape_hotel_card(card, nights)
-                        if hotel:
-                            results.append(hotel)
+                        # Click "Elegir" or hotel name to see rooms
+                        elegir_btns = page.query_selector_all('.hotel-item .botAzu')
+                        if i < len(elegir_btns):
+                            elegir_btns[i].click()
+                            page.wait_for_load_state("networkidle", timeout=30000)
+                            time.sleep(3)
+
+                            # Dismiss any popups on detail page
+                            for sel in ['.close', 'a:has-text("no me intersa")', 'a:has-text("no me interesa")', 'button:has-text("Cerrar")', '[data-dismiss="modal"]']:
+                                try:
+                                    btn = page.query_selector(sel)
+                                    if btn and btn.is_visible():
+                                        btn.click()
+                                        time.sleep(0.5)
+                                        break
+                                except:
+                                    pass
+
+                            # Scroll down to rooms section
+                            page.evaluate("() => { const el = document.querySelector('[id*=\"habitaciones\"], [class*=\"habitaciones\"], [class*=\"room\"]'); if (el) el.scrollIntoView(); else window.scrollBy(0, 600); }")
+                            time.sleep(2)
+
+                            # Screenshot the hotel detail/rooms page
+                            detail_path = f"static/travelinn_hotel_{i}.png"
+                            page.screenshot(path=detail_path, full_page=False)
+
+                            # AI extracts room details
+                            rooms = _ai_extract_rooms(detail_path, hotel_summary.get("hotel_name", ""))
+                            hotel_summary["rooms"] = rooms
+                            hotel_summary["nights"] = nights
+                            hotel_summary["supplier"] = "Travel Inn"
+                            hotel_summary["price_currency"] = "MXN"
+                            results.append(hotel_summary)
+
+                            # Go back to results
+                            page.go_back()
+                            page.wait_for_load_state("networkidle", timeout=30000)
+                            time.sleep(2)
+                            # Wait for hotel cards to reload
+                            try:
+                                page.wait_for_selector('.hotel-item', timeout=10000)
+                            except:
+                                time.sleep(3)
+                        else:
+                            hotel_summary["rooms"] = []
+                            hotel_summary["nights"] = nights
+                            hotel_summary["supplier"] = "Travel Inn"
+                            hotel_summary["price_currency"] = "MXN"
+                            results.append(hotel_summary)
                     except Exception as e:
-                        print(f"[TravelInn] Error scraping card: {e}")
+                        print(f"[TravelInn] Error getting details for hotel {i}: {e}")
+                        hotel_summary["rooms"] = []
+                        hotel_summary["nights"] = nights
+                        hotel_summary["supplier"] = "Travel Inn"
+                        hotel_summary["price_currency"] = "MXN"
+                        results.append(hotel_summary)
+                        try:
+                            page.go_back()
+                            page.wait_for_load_state("networkidle", timeout=15000)
+                            time.sleep(2)
+                        except:
+                            pass
 
         except Exception as e:
             print(f"[TravelInn] Error: {e}")
@@ -342,10 +402,130 @@ def search_travelinn(quote_request, max_results=10):
         finally:
             browser.close()
 
+    # Post-scrape filtering based on customer preferences
+    categoria = (quote_request.get("categoria_hotel") or "").lower()
+    tipo = (quote_request.get("tipo") or "").lower()
+
+    if results:
+        filtered = results
+
+        # Filter by stars if customer specified
+        if "5" in categoria or "lujo" in categoria:
+            star_filtered = [r for r in filtered if r.get("stars", 0) >= 5]
+            if star_filtered:
+                filtered = star_filtered
+        elif "4" in categoria:
+            star_filtered = [r for r in filtered if r.get("stars", 0) >= 4]
+            if star_filtered:
+                filtered = star_filtered
+        elif "3" in categoria:
+            star_filtered = [r for r in filtered if r.get("stars", 0) >= 3]
+            if star_filtered:
+                filtered = star_filtered
+
+        # Filter by all-inclusive if requested
+        if "todo incluido" in tipo or "all inclusive" in tipo:
+            ai_filtered = [r for r in filtered if r.get("board") == "Todo Incluido"]
+            if ai_filtered:
+                filtered = ai_filtered
+
+        results = filtered
+
     results.sort(key=lambda x: x.get("price_per_night", 0))
     print(f"[TravelInn] Done: {len(results)} results, {len(errors)} errors")
 
     return {"results": results, "errors": errors, "source": "travelinn"}
+
+
+def _ai_extract_hotel_list(page, screenshot_path):
+    """Use Claude vision to extract hotel list from results page screenshot."""
+    import anthropic
+    import base64
+
+    with open(screenshot_path, "rb") as f:
+        img_data = base64.standard_b64encode(f.read()).decode("utf-8")
+
+    client = anthropic.Anthropic()
+    resp = client.messages.create(
+        model="claude-haiku-4-5-20251001",
+        max_tokens=2000,
+        messages=[{
+            "role": "user",
+            "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": img_data}},
+                {"type": "text", "text": """Extract all visible hotels from this travel agency search results page.
+For each hotel return a JSON object with:
+- hotel_name: full name
+- stars: number (1-5)
+- zone: location/zone
+- price_per_night: number (MXN, no symbols)
+- price_total: total price number (MXN)
+- board: meal plan if visible (e.g. "Todo Incluido" or "")
+- refundable: true if "Cancelación GRATIS" visible, false otherwise
+- discount: discount percentage if shown (e.g. "31%") or ""
+
+Return ONLY a JSON array, no other text. Example:
+[{"hotel_name":"Hotel X","stars":5,"zone":"Cancún","price_per_night":6981,"price_total":48864,"board":"Todo Incluido","refundable":true,"discount":"31%"}]"""}
+            ]
+        }]
+    )
+
+    try:
+        import json
+        text = resp.content[0].text.strip()
+        # Find JSON array in response
+        start = text.index("[")
+        end = text.rindex("]") + 1
+        hotels = json.loads(text[start:end])
+        print(f"[TravelInn AI] Extracted {len(hotels)} hotels from results page")
+        return hotels
+    except Exception as e:
+        print(f"[TravelInn AI] Failed to parse hotel list: {e}")
+        return []
+
+
+def _ai_extract_rooms(screenshot_path, hotel_name):
+    """Use Claude vision to extract room types and prices from hotel detail page."""
+    import anthropic
+    import base64
+
+    with open(screenshot_path, "rb") as f:
+        img_data = base64.standard_b64encode(f.read()).decode("utf-8")
+
+    client = anthropic.Anthropic()
+    resp = client.messages.create(
+        model="claude-haiku-4-5-20251001",
+        max_tokens=2000,
+        messages=[{
+            "role": "user",
+            "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": img_data}},
+                {"type": "text", "text": f"""This is the room details page for "{hotel_name}".
+Extract all visible room types with their prices.
+For each room return a JSON object with:
+- room_type: name (e.g. "Estándar 2 camas", "Crown Club", "Suite")
+- board: meal plan (e.g. "Todo incluido", "Desayuno", "Solo habitación")
+- price_total: total price in MXN (number only)
+- cancellation: cancellation policy text (e.g. "Cancelación GRATIS", "Aplican cargos")
+- badge: category badge if visible (e.g. "Gold", "Elite") or ""
+
+Return ONLY a JSON array. Example:
+[{{"room_type":"Estándar 2 camas","board":"Todo incluido","price_total":39912,"cancellation":"Aplican cargos","badge":"Gold"}}]"""}
+            ]
+        }]
+    )
+
+    try:
+        import json
+        text = resp.content[0].text.strip()
+        start = text.index("[")
+        end = text.rindex("]") + 1
+        rooms = json.loads(text[start:end])
+        print(f"[TravelInn AI] Extracted {len(rooms)} rooms for {hotel_name}")
+        return rooms
+    except Exception as e:
+        print(f"[TravelInn AI] Failed to parse rooms for {hotel_name}: {e}")
+        return []
 
 
 def _scrape_hotel_card(card, nights):
@@ -401,12 +581,29 @@ def _scrape_hotel_card(card, nights):
     if badge_el:
         hotel["badge"] = badge_el.inner_text().strip()
 
-    # Board/meal plan — check hotel name for "Todo Incluido"
+    # Board/meal plan — check hotel name and room details
     name = hotel.get("hotel_name", "")
     if "todo incluido" in name.lower() or "all inclusive" in name.lower():
         hotel["board"] = "Todo Incluido"
     else:
-        hotel["board"] = ""
+        # Check if the room/card mentions meal plan
+        card_text = card.inner_text().lower()
+        if "todo incluido" in card_text:
+            hotel["board"] = "Todo Incluido"
+        elif "desayuno" in card_text:
+            hotel["board"] = "Desayuno"
+        else:
+            hotel["board"] = ""
+
+    # Discount percentage
+    discount_el = card.query_selector('[class*="discount"], [class*="Discount"], .badge-discount')
+    if discount_el:
+        hotel["discount"] = discount_el.inner_text().strip()
+
+    # Original price (before discount)
+    orig_price_el = card.query_selector('[class*="old-price"], [class*="before"], .price-old, [style*="line-through"]')
+    if orig_price_el:
+        hotel["original_price"] = _parse_price(orig_price_el.inner_text())
 
     # Highlights
     highlights_el = card.query_selector('[class*="card-highlights"], [class*="card-label"]')
