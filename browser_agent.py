@@ -473,17 +473,28 @@ def search_travelinn(quote_request, max_results=10):
                             time.sleep(2)
                             prev_tab = hab_tabs[i]
 
-                            # Scroll down a bit to see the rooms below the tab
-                            page.evaluate("() => window.scrollBy(0, 150)")
-                            time.sleep(1)
+                            # Take multiple screenshots scrolling down to capture all rooms
+                            all_rooms = []
+                            for scroll_pass in range(3):  # Up to 3 scrolls
+                                if scroll_pass > 0:
+                                    page.evaluate("() => window.scrollBy(0, 600)")
+                                    time.sleep(1)
+                                room_path = f"static/travelinn_rooms_{i}_{scroll_pass}.png"
+                                page.screenshot(path=room_path, full_page=False)
+                                new_rooms = _ai_extract_rooms(room_path, results[i].get("hotel_name", ""))
 
-                            # Screenshot
-                            room_path = f"static/travelinn_rooms_{i}.png"
-                            page.screenshot(path=room_path, full_page=False)
+                                # Add only rooms we haven't seen yet (by room_type + price)
+                                for nr in new_rooms:
+                                    key = (nr.get("room_type", ""), nr.get("price_total", 0))
+                                    if not any((r.get("room_type", ""), r.get("price_total", 0)) == key for r in all_rooms):
+                                        all_rooms.append(nr)
 
-                            rooms = _ai_extract_rooms(room_path, results[i].get("hotel_name", ""))
-                            results[i]["rooms"] = rooms
-                            print(f"[TravelInn] Got {len(rooms)} rooms")
+                                # Stop scrolling if no new rooms found
+                                if not new_rooms:
+                                    break
+
+                            results[i]["rooms"] = all_rooms
+                            print(f"[TravelInn] Got {len(all_rooms)} rooms")
                         except Exception as e:
                             print(f"[TravelInn] Room error for hotel {i}: {e}")
 
