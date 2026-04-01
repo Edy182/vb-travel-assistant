@@ -273,15 +273,23 @@ def search_travelinn(quote_request, max_results=10):
                 time.sleep(0.3)
                 page.type(dest_id, dest_search, delay=100)
                 time.sleep(2)
+                # Debug: screenshot + check what autocomplete looks like
+                page.screenshot(path="static/debug_dest.png")
+                visible_menus = page.evaluate("() => document.querySelectorAll('.ui-menu, .ui-autocomplete').length")
+                print(f"[TravelInn] Visible autocomplete menus: {visible_menus}")
                 suggestion = page.query_selector('.ui-menu-item a, .ui-menu-item')
-                if suggestion:
+                if suggestion and suggestion.is_visible():
                     suggestion.click()
                     print(f"[TravelInn] Destination selected: {suggestion.inner_text().strip()[:50]}")
                 else:
+                    # Try Tab to move to next field (some autocompletes accept on blur)
                     page.keyboard.press("ArrowDown")
-                    time.sleep(0.3)
+                    time.sleep(0.5)
                     page.keyboard.press("Enter")
-                    print("[TravelInn] Destination: used keyboard")
+                    time.sleep(1)
+                    # Check if destination was set
+                    dest_val = page.evaluate(f"() => document.querySelector('{dest_id}').value")
+                    print(f"[TravelInn] Destination field value: {dest_val}")
                 time.sleep(1)
             else:
                 # Hotels tab — find by placeholder
