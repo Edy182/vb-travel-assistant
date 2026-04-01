@@ -452,23 +452,38 @@ def search_travelinn(quote_request, max_results=10):
                     hab_tabs = page.query_selector_all('a:has-text("Habitaciones"), span:has-text("Habitaciones")')
                     print(f"[TravelInn] Found {len(hab_tabs)} Habitaciones tabs")
                     room_limit = min(max_results, len(results), len(hab_tabs))
+                    prev_tab = None
                     for i in range(room_limit):
                         try:
-                            print(f"[TravelInn] Getting rooms for: {results[i].get('hotel_name', '?')[:35]}")
-                            hab_tabs[i].scroll_into_view_if_needed()
+                            hotel_name = results[i].get('hotel_name', '?')[:35]
+                            print(f"[TravelInn] Getting rooms for: {hotel_name}")
+
+                            # Collapse previous hotel's rooms first
+                            if prev_tab:
+                                try:
+                                    prev_tab.click()
+                                    time.sleep(0.5)
+                                except:
+                                    pass
+
+                            # Scroll this tab into view and click to expand
+                            hab_tabs[i].evaluate("(el) => el.scrollIntoView({block: 'start'})")
                             time.sleep(0.5)
                             hab_tabs[i].click()
                             time.sleep(2)
+                            prev_tab = hab_tabs[i]
+
+                            # Scroll down a bit to see the rooms below the tab
+                            page.evaluate("() => window.scrollBy(0, 150)")
+                            time.sleep(1)
+
+                            # Screenshot
                             room_path = f"static/travelinn_rooms_{i}.png"
                             page.screenshot(path=room_path, full_page=False)
+
                             rooms = _ai_extract_rooms(room_path, results[i].get("hotel_name", ""))
                             results[i]["rooms"] = rooms
                             print(f"[TravelInn] Got {len(rooms)} rooms")
-                            try:
-                                hab_tabs[i].click()
-                                time.sleep(0.5)
-                            except:
-                                pass
                         except Exception as e:
                             print(f"[TravelInn] Room error for hotel {i}: {e}")
 
@@ -674,13 +689,23 @@ def _scrape_hotel_card(card, nights):
         match = re.search(r'icon-(\d)-star', rate_html)
         if match:
             hotel["stars"] = int(match.group(1))
-    # Fallback: check hotel name for common star indicators
+    # Fallback: use AI to detect stars if not found via CSS
     if hotel["stars"] == 0:
-        name_lower = hotel.get("hotel_name", "").lower()
-        if "grand" in name_lower or "secrets" in name_lower or "hyatt" in name_lower:
-            hotel["stars"] = 5
-        elif "palace" in name_lower or "paradise" in name_lower:
-            hotel["stars"] = 4
+        # Check the full card HTML for any star indicator
+        card_html = card.inner_html()
+        import re
+        star_match = re.search(r'icon-(\d)-star|(\d)\s*(?:estrellas|stars)|rating["\s:]+(\d)', card_html)
+        if star_match:
+            hotel["stars"] = int(star_match.group(1) or star_match.group(2) or star_match.group(3))
+        else:
+            # Name-based fallback
+            name_lower = hotel.get("hotel_name", "").lower()
+            if any(w in name_lower for w in ["grand", "secrets", "hyatt", "dreams", "breathless", "excellence"]):
+                hotel["stars"] = 5
+            elif any(w in name_lower for w in ["palace", "paradise", "riu", "barcelo", "occidental", "krystal"]):
+                hotel["stars"] = 4
+            elif any(w in name_lower for w in ["oasis", "all ritmo"]):
+                hotel["stars"] = 4
 
     # Zone
     zone_el = card.query_selector('p.light, .card-hotel-info p')
@@ -688,10 +713,18 @@ def _scrape_hotel_card(card, nights):
         zone_text = zone_el.inner_text().strip()
         hotel["zone"] = zone_text.replace("Zona: ", "").replace("Zona:", "").strip()
 
-    # Price per night
+    # Price (main displayed price)
     price_el = card.query_selector('.HotPri')
     if price_el:
         hotel["price_per_night"] = _parse_price(price_el.inner_text())
+
+    # Price type — "por noche" (hotels) or "por persona" (packages)
+    spec_el = card.query_selector('.spec')
+    if spec_el:
+        spec_text = spec_el.inner_text().strip().lower()
+        hotel["price_type"] = "por_persona" if "persona" in spec_text else "por_noche"
+    else:
+        hotel["price_type"] = "por_noche"
 
     # Total price
     total_el = card.query_selector('.total-price')
