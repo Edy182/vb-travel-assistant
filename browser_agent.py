@@ -500,12 +500,39 @@ def search_travelinn(quote_request, max_results=10):
                                 page.evaluate("() => window.scrollBy(0, 100)")
                                 time.sleep(0.5)
 
-                                flight_path = f"static/travelinn_flight_{i}.png"
-                                page.screenshot(path=flight_path, full_page=False)
-                                flights = _ai_extract_package_flights(flight_path, results[i].get("hotel_name", ""))
-                                results[i]["flight_details"] = flights
-                                print(f"[TravelInn]   Flights: {len(flights)}")
-                                # Collapse
+                                # Click "Cambiar vuelo" to see full flight details with airline
+                                cambiar_btn = page.query_selector('a:has-text("Cambiar vuelo"), button:has-text("Cambiar vuelo")')
+                                if cambiar_btn and cambiar_btn.is_visible():
+                                    cambiar_btn.click()
+                                    time.sleep(3)
+                                    # Screenshot the flight selection modal/page
+                                    flight_path = f"static/travelinn_flight_{i}.png"
+                                    page.screenshot(path=flight_path, full_page=False)
+                                    flights = _ai_extract_package_flights(flight_path, results[i].get("hotel_name", ""))
+                                    results[i]["flight_details"] = flights
+                                    print(f"[TravelInn]   Flights: {len(flights)}")
+                                    # Close the modal — try back button first, then close button
+                                    page.go_back()
+                                    try:
+                                        page.wait_for_selector('.hotel-item', timeout=10000)
+                                    except:
+                                        pass
+                                    time.sleep(2)
+                                    # Remove any leftover modals
+                                    page.evaluate("() => { document.querySelectorAll('.modal-backdrop, .modal.show').forEach(e => e.remove()); document.body.classList.remove('modal-open'); document.body.style.overflow = 'auto'; }")
+                                    time.sleep(0.5)
+                                    # Re-query tabs since DOM may have changed
+                                    hab_tabs = page.query_selector_all('a:has-text("Habitaciones"), span:has-text("Habitaciones")')
+                                    flight_tabs = page.query_selector_all('a:has-text("Detalles de vuelo")') if search_mode == "paquetes" else []
+                                else:
+                                    # Fallback: screenshot the basic flight tab
+                                    flight_path = f"static/travelinn_flight_{i}.png"
+                                    page.screenshot(path=flight_path, full_page=False)
+                                    flights = _ai_extract_package_flights(flight_path, results[i].get("hotel_name", ""))
+                                    results[i]["flight_details"] = flights
+                                    print(f"[TravelInn]   Flights: {len(flights)} (basic)")
+
+                                # Collapse flight tab
                                 try: flight_tabs[i].click(); time.sleep(0.3)
                                 except: pass
                             except Exception as e:
