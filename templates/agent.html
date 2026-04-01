@@ -43,41 +43,63 @@
         function renderSupplierResults(q){
             const results=q.supplier_results||[];
             const source=q.supplier_source||"none";
-            if(source==="none")return`<div style="background:var(--warm-subtle);border:1px solid rgba(242,140,40,0.15);border-radius:var(--r);padding:14px 18px;margin-bottom:20px;"><div style="font-size:11px;font-weight:600;color:var(--warm);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">Buscando precios...</div><div style="font-size:13px;color:var(--text-muted);">Consultando proveedores autom&aacute;ticamente<span class="live-dot"></span></div></div>`;
+            if(source==="none"||source==="searching")return`<div style="background:var(--warm-subtle);border:1px solid rgba(242,140,40,0.15);border-radius:var(--r);padding:14px 18px;margin-bottom:20px;"><div style="font-size:11px;font-weight:600;color:var(--warm);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">Buscando precios en Travel Inn...</div><div style="font-size:13px;color:var(--text-muted);">Esto puede tomar 1-2 minutos<span class="live-dot"></span></div></div>`;
+            if(source==="error")return`<div style="background:var(--red-subtle);border:1px solid rgba(239,68,68,0.15);border-radius:var(--r);padding:14px 18px;margin-bottom:20px;"><div style="font-size:13px;color:var(--red);">Error al buscar precios.</div><button class="btn btn-ghost btn-sm" style="margin-top:8px;" onclick="refreshSupplier('${q.session_id}')">Reintentar</button></div>`;
             if(!results.length)return`<div style="background:var(--bg-warm);border:1px solid var(--border);border-radius:var(--r);padding:14px 18px;margin-bottom:20px;"><div style="font-size:13px;color:var(--text-muted);">No se encontraron opciones autom&aacute;ticas. Ingresa precios manualmente.</div><button class="btn btn-ghost btn-sm" style="margin-top:8px;" onclick="refreshSupplier('${q.session_id}')">Buscar de nuevo</button></div>`;
-            const label=source==="travelgatex"?"TravelgateX":"Precios de proveedores";
+            const isFlights=results[0]&&results[0].airline;
+            const label=source==="travelinn"?"Travel Inn":source==="travelgatex"?"TravelgateX":"Proveedores";
             let html=`<div style="background:var(--green-subtle);border:1px solid rgba(16,185,129,0.15);border-radius:var(--r-md);padding:18px 20px;margin-bottom:20px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-                    <div style="font-size:11px;font-weight:600;color:var(--green);text-transform:uppercase;letter-spacing:0.5px;">${label} &mdash; ${results.length} opciones</div>
+                    <div style="font-size:11px;font-weight:600;color:var(--green);text-transform:uppercase;letter-spacing:0.5px;">${label} &mdash; ${results.length} ${isFlights?"vuelos":"hoteles"}</div>
                     <button class="btn btn-ghost btn-sm" id="refresh-${q.session_id}" onclick="refreshSupplier('${q.session_id}')" style="height:28px;font-size:11px;">Buscar de nuevo</button>
                 </div>`;
-            results.forEach((r,i)=>{
-                const hpp=r.price_hotel_pp||r.price_per_person||0;
-                const fpp=r.price_flight_pp||0;
-                const pp=r.price_per_person||hpp+fpp;
-                const stars="★".repeat(r.stars||0);
-                const details=[];
-                if(r.board)details.push(r.board);
-                if(r.zone)details.push(r.zone);
-                if(r.nights)details.push(r.nights+" noches");
-                if(r.refundable)details.push("Reembolsable");
-                const priceBreakdown=[];
-                if(hpp)priceBreakdown.push("Hotel: "+formatMoney(hpp));
-                if(fpp)priceBreakdown.push("Vuelo: "+formatMoney(fpp));
-                html+=`<div style="display:flex;align-items:center;padding:12px 0;gap:12px;${i<results.length-1?'border-bottom:1px solid rgba(16,185,129,0.1);':''}">
-                    <div style="flex:1;min-width:0;">
-                        <div style="font-size:14px;font-weight:600;color:var(--text);">${r.hotel_name} <span style="color:var(--warm);font-size:12px;">${stars}</span></div>
-                        <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${details.join(" &middot; ")}</div>
-                        <div style="font-size:11px;color:var(--text-faint);margin-top:2px;">${r.supplier||""} ${priceBreakdown.length?(" &middot; "+priceBreakdown.join(" + ")):""}</div>
-                    </div>
-                    <div style="text-align:right;flex-shrink:0;">
-                        <div style="font-size:16px;font-weight:700;color:var(--text);">${formatMoney(pp)}</div>
-                        <div style="font-size:10px;color:var(--text-faint);">por persona</div>
-                        <div style="font-size:11px;color:var(--text-muted);">Total: ${formatMoney(r.price_total||pp*2)}</div>
-                    </div>
-                    <button class="btn btn-teal btn-sm" style="height:32px;font-size:11px;flex-shrink:0;" onclick='useSupplierOption("${q.session_id}",${JSON.stringify(r).replace(/'/g,"&#39;")})'>Usar</button>
-                </div>`;
-            });
+            if(isFlights){
+                results.forEach((r,i)=>{
+                    html+=`<div style="display:flex;align-items:center;padding:10px 0;gap:12px;${i<results.length-1?'border-bottom:1px solid rgba(16,185,129,0.1);':''}">
+                        <div style="flex:1;">
+                            <div style="font-size:14px;font-weight:600;">${r.airline||"?"}</div>
+                            <div style="font-size:12px;color:var(--text-muted);">${r.departure_time||""} - ${r.arrival_time||""} &middot; ${r.stops===0?"Directo":r.stops+" escala(s)"} &middot; ${r.route||""}</div>
+                        </div>
+                        <div style="text-align:right;flex-shrink:0;">
+                            <div style="font-size:16px;font-weight:700;">${formatMoney(r.price_per_person||0)}</div>
+                            <div style="font-size:10px;color:var(--text-faint);">por persona</div>
+                        </div>
+                        <button class="btn btn-teal btn-sm" style="height:30px;font-size:11px;" onclick='useFlightOption("${q.session_id}",${JSON.stringify(r).replace(/'/g,"&#39;")})'>Usar</button>
+                    </div>`;
+                });
+            } else {
+                results.forEach((r,i)=>{
+                    const rec=r.recommended_room||{};
+                    const room=rec.room_type?rec:((r.rooms||[])[0]||{});
+                    const price=room.price_total||r.price_per_night||0;
+                    const priceLabel=r.price_type==="por_persona"?"por persona":"por noche";
+                    const stars="★".repeat(r.stars||0);
+                    const cancel=(room.cancellation||"").toLowerCase();
+                    const isFreeCancel=cancel.includes("gratis")||cancel.includes("free");
+                    const details=[];
+                    if(r.board)details.push(r.board);
+                    if(r.zone)details.push(r.zone);
+                    if(r.nights)details.push(r.nights+" noches");
+                    if(room.room_type)details.push(room.room_type);
+                    const roomCount=(r.rooms||[]).length;
+                    html+=`<div style="display:flex;align-items:center;padding:12px 0;gap:12px;${i<results.length-1?'border-bottom:1px solid rgba(16,185,129,0.1);':''}">
+                        <div style="flex:1;min-width:0;">
+                            <div style="font-size:14px;font-weight:600;color:var(--text);">${r.hotel_name||"?"} <span style="color:var(--warm);font-size:12px;">${stars}</span></div>
+                            <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${details.join(" &middot; ")}</div>
+                            <div style="font-size:11px;margin-top:2px;">
+                                ${isFreeCancel?'<span style="color:var(--green);font-weight:600;">Cancelaci&oacute;n GRATIS</span>':'<span style="color:var(--text-faint);">'+(room.cancellation||"")+'</span>'}
+                                ${roomCount>1?` &middot; <span style="color:var(--text-faint);">${roomCount} habitaciones</span>`:""}
+                            </div>
+                        </div>
+                        <div style="text-align:right;flex-shrink:0;">
+                            <div style="font-size:16px;font-weight:700;color:var(--text);">${formatMoney(r.price_per_night||0)}</div>
+                            <div style="font-size:10px;color:var(--text-faint);">${priceLabel}</div>
+                            ${r.price_total?`<div style="font-size:11px;color:var(--text-muted);">Total: ${formatMoney(r.price_total)}</div>`:""}
+                        </div>
+                        <button class="btn btn-teal btn-sm" style="height:32px;font-size:11px;flex-shrink:0;" onclick='useSupplierOption("${q.session_id}",${JSON.stringify(r).replace(/'/g,"&#39;")})'>Usar</button>
+                    </div>`;
+                });
+            }
             html+=`</div>`;
             return html;
         }
@@ -85,17 +107,25 @@
             const card=document.getElementById("card-"+sid);
             const opts=card.querySelectorAll(".price-block");
             const last=opts[opts.length-1];
-            const hpp=opt.price_hotel_pp||opt.price_per_person||0;
-            const fpp=opt.price_flight_pp||0;
-            last.querySelector('[name="hotel"]').value=opt.hotel_name;
-            last.querySelector('[name="price_per_person"]').value="$"+Math.round(hpp).toLocaleString("es-MX");
-            if(fpp){
-                if(last.querySelector('[name="flight_price"]'))last.querySelector('[name="flight_price"]').value="$"+Math.round(fpp).toLocaleString("es-MX");
-                if(last.querySelector('[name="flight_airline"]'))last.querySelector('[name="flight_airline"]').value=opt.airline||"Por confirmar";
-            }
+            const rec=opt.recommended_room||{};
+            const room=rec.room_type?rec:((opt.rooms||[])[0]||{});
+            const price=room.price_total||opt.price_per_night||0;
+            last.querySelector('[name="hotel"]').value=opt.hotel_name+(room.room_type?" - "+room.room_type:"");
+            last.querySelector('[name="price_per_person"]').value="$"+Math.round(price).toLocaleString("es-MX");
             if(opt.supplier){const sel=last.querySelector('[name="provider"]');for(let o of sel.options){if(o.value.toLowerCase().includes(opt.supplier.toLowerCase().split(" ")[0])){sel.value=o.value;break;}}}
-            const notes=[];if(opt.board)notes.push(opt.board);if(opt.refundable)notes.push("Reembolsable");if(opt.zone)notes.push(opt.zone);
+            const notes=[];
+            if(room.board||opt.board)notes.push(room.board||opt.board);
+            if(room.cancellation)notes.push(room.cancellation);
+            if(opt.zone)notes.push(opt.zone);
             last.querySelector('[name="notes"]').value=notes.join(" - ");
+        }
+        function useFlightOption(sid,opt){
+            const card=document.getElementById("card-"+sid);
+            const opts=card.querySelectorAll(".price-block");
+            const last=opts[opts.length-1];
+            if(last.querySelector('[name="flight_airline"]'))last.querySelector('[name="flight_airline"]').value=opt.airline||"";
+            if(last.querySelector('[name="flight_price"]'))last.querySelector('[name="flight_price"]').value="$"+Math.round(opt.price_per_person||0).toLocaleString("es-MX");
+            if(last.querySelector('[name="notes"]'))last.querySelector('[name="notes"]').value=(opt.departure_time||"")+" - "+(opt.arrival_time||"")+" "+(opt.stops===0?"Directo":opt.stops+" escala(s)");
         }
         async function refreshSupplier(sid){
             const btn=document.getElementById("refresh-"+sid);

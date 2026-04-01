@@ -484,16 +484,28 @@ def send_whatsapp_message(to_number, message):
 def _auto_search_suppliers(session_id, quote_request):
     """Background task: search suppliers and store results in conversation."""
     try:
+        # Mark as searching
+        convo = load_conversation(session_id)
+        if convo:
+            convo["supplier_status"] = "searching"
+            save_conversation(session_id, convo)
+
         print(f"Auto-searching suppliers for {session_id}...")
         results = search_hotels(quote_request)
         convo = load_conversation(session_id)
         if convo:
             convo["supplier_results"] = results
+            convo["supplier_status"] = "done"
             convo["supplier_searched_at"] = datetime.now().isoformat()
             save_conversation(session_id, convo)
             print(f"Supplier search done for {session_id}: {len(results.get('results', []))} options found")
     except Exception as e:
         print(f"Supplier search error for {session_id}: {e}")
+        convo = load_conversation(session_id)
+        if convo:
+            convo["supplier_status"] = "error"
+            convo["supplier_results"] = {"results": [], "errors": [str(e)], "source": "error"}
+            save_conversation(session_id, convo)
 
 
 @app.route("/api/supplier-results/<session_id>", methods=["GET"])
@@ -538,7 +550,7 @@ def pending_quotes():
                 "quote_request": convo["quote_request"],
                 "lead_status": convo.get("lead_status", "nuevo"),
                 "supplier_results": supplier_results.get("results", []),
-                "supplier_source": supplier_results.get("source", "none"),
+                "supplier_source": convo.get("supplier_status", "none") if not supplier_results.get("results") else supplier_results.get("source", "none"),
             })
     return jsonify(pending)
 
