@@ -15,6 +15,44 @@ TRAVELINN_USER = os.getenv("TRAVELINN_USER", "")
 TRAVELINN_PASS = os.getenv("TRAVELINN_PASS", "")
 
 
+def _fill_autocomplete(page, selector, text):
+    """Fill an autocomplete input by selector and select the first suggestion."""
+    import time
+    el = page.query_selector(selector)
+    if el:
+        _fill_autocomplete_el(page, el, text)
+
+
+def _fill_autocomplete_el(page, el, text):
+    """Fill an autocomplete input element and select the first suggestion."""
+    import time
+    el.click()
+    time.sleep(0.3)
+    el.fill("")
+    time.sleep(0.3)
+    el.type(text, delay=100)
+    time.sleep(1)
+    try:
+        page.wait_for_selector('.ui-menu-item, .autocomplete-suggestion, .tt-suggestion, [role="option"]', timeout=5000)
+        time.sleep(0.5)
+    except:
+        print(f"[TravelInn] Autocomplete didn't appear for '{text}', retrying...")
+        el.fill("")
+        time.sleep(0.3)
+        el.type(text, delay=150)
+        time.sleep(3)
+    suggestion = page.query_selector('.ui-menu-item a, .ui-menu-item, .autocomplete-suggestion')
+    if suggestion:
+        suggestion.click()
+        print(f"[TravelInn] Selected: {suggestion.inner_text().strip()[:50]}")
+    else:
+        page.keyboard.press("ArrowDown")
+        time.sleep(0.3)
+        page.keyboard.press("Enter")
+        print(f"[TravelInn] Used keyboard for: {text}")
+    time.sleep(1)
+
+
 def _navigate_datepicker(page, target_year, target_month):
     """Navigate jQuery UI datepicker to the target month/year by clicking next."""
     import time
@@ -64,6 +102,12 @@ def search_travelinn(quote_request, max_results=10):
     adultos = quote_request.get("adultos", 2)
     ninos = quote_request.get("ninos", 0)
     habitaciones = 1
+    tipo = (quote_request.get("tipo") or "").lower()
+    ciudad_salida = (quote_request.get("ciudad_salida") or "").strip()
+
+    # Determine if flights should be included
+    from suppliers import _should_include_flights
+    include_flights = _should_include_flights(tipo, ciudad_salida)
 
     # Convert dates from YYYY-MM-DD to DD/MM/YYYY for the portal
     try:
@@ -105,7 +149,7 @@ def search_travelinn(quote_request, max_results=10):
             time.sleep(1)
 
             # Dismiss any popup/modal
-            for selector in ['button:has-text("Cerrar")', 'button:has-text("OK")', 'button:has-text("Aceptar")', '.close', '[aria-label="Close"]', 'button:has-text("×")', '.modal-close', '[data-dismiss="modal"]', 'a:has-text("no me intersa")', 'a:has-text("no me interesa")', 'button:has-text("no me intersa")', 'button:has-text("no me interesa")']:
+            for selector in ['.close', 'a:has-text("no me intersa")', 'a:has-text("no me interesa")', 'button:has-text("Cerrar")', 'button:has-text("OK")', 'button:has-text("Aceptar")', '[aria-label="Close"]', 'button:has-text("×")', '.modal-close', '[data-dismiss="modal"]']:
                 try:
                     popup_btn = page.query_selector(selector)
                     if popup_btn and popup_btn.is_visible():
@@ -115,6 +159,13 @@ def search_travelinn(quote_request, max_results=10):
                         break
                 except:
                     pass
+            # Force remove any modal backdrops that block clicks
+            page.evaluate("""() => {
+                document.querySelectorAll('.modal-backdrop, .modal.show').forEach(el => el.remove());
+                document.body.classList.remove('modal-open');
+                document.body.style.overflow = 'auto';
+            }""")
+            time.sleep(0.5)
 
             # Check if we need to log in (look for login form)
             login_form = page.query_selector('input[type="email"], input[name="email"], input[name="username"], input[id="email"]')
@@ -160,104 +211,113 @@ def search_travelinn(quote_request, max_results=10):
             # Step 2: Fill search form
             print(f"[TravelInn] Searching: {destino}, {check_in} - {check_out}, {adultos} adults...")
 
-            # Make sure we're on the hotel search tab
-            hotel_tab = page.query_selector('a:has-text("Hoteles"), [href*="hotel"]')
-            if hotel_tab:
-                hotel_tab.click()
+            # Select the right search tab based on trip type
+            if include_flights:
+                tab = page.query_selector('a:has-text("Paquetes"), [href*="paquete"]')
+                tab_name = "Paquetes"
+            else:
+                tab = page.query_selector('a:has-text("Hoteles"), [href*="hotel"]')
+                tab_name = "Hoteles"
+            if tab:
+                tab.click()
                 time.sleep(1)
+                print(f"[TravelInn] Selected tab: {tab_name}")
 
-            # Step A: Fill destination (needs autocomplete interaction)
-            # Debug: find the actual destination input
-            dest_debug = page.evaluate("""() => {
-                const inputs = document.querySelectorAll('input, [contenteditable], [role="textbox"], [role="combobox"], [role="searchbox"]');
-                return Array.from(inputs).slice(0, 30).map(i => ({tag: i.tagName, id: i.id, name: i.name || '', type: i.type || '', placeholder: i.placeholder || '', cls: (i.className || '').substring(0, 60)}));
-            }""")
-            print(f"[TravelInn] Text inputs found: {dest_debug}")
+            # Form IDs depend on the selected tab
+            if include_flights:
+                origin_id = '#ap_origin_flightPackage'
+                dest_id = '#ap_dest_flightPackage'
+                checkin_id = '#ap_flightPackage_start'
+                checkout_id = '#ap_flightPackage_end'
+            else:
+                origin_id = None
+                dest_id = None  # Hotels tab uses placeholder-based input
+                checkin_id = '#ap_dest_start'
+                checkout_id = '#ap_dest_end'
 
-            # Wait for the destination input to be available
-            try:
-                page.wait_for_selector('input[placeholder*="Ciudad"], input[placeholder*="zona"], input[placeholder*="hotel"]', timeout=10000)
-            except:
-                print("[TravelInn] Destination input not found, waiting more...")
-                time.sleep(3)
-            dest_input = page.query_selector('input[placeholder*="Ciudad"]')
-            if not dest_input:
-                dest_input = page.query_selector('input[placeholder*="zona"]')
-            if not dest_input:
-                dest_input = page.query_selector('input[placeholder*="hotel"]')
-            if dest_input:
-                dest_input.click()
-                time.sleep(0.3)
-                dest_input.fill("")
-                time.sleep(0.3)
-                # Type slowly to trigger autocomplete
-                dest_input.type(destino, delay=100)
-                time.sleep(1)
-                # Wait for autocomplete dropdown to appear
+            # Step A: Fill origin (Paquetes only)
+            if include_flights and ciudad_salida:
+                print(f"[TravelInn] Setting origin: {ciudad_salida}")
+                _fill_autocomplete(page, origin_id, ciudad_salida)
+
+            # Step B: Fill destination
+            print(f"[TravelInn] Setting destination: {destino}")
+            if dest_id:
+                _fill_autocomplete(page, dest_id, destino)
+            else:
+                # Hotels tab — find by placeholder
                 try:
-                    page.wait_for_selector('.ui-menu-item, .autocomplete-suggestion, .tt-suggestion, [role="option"]', timeout=5000)
-                    time.sleep(0.5)
+                    page.wait_for_selector('input[placeholder*="Ciudad"], input[placeholder*="zona"]', timeout=10000)
                 except:
-                    print("[TravelInn] Autocomplete didn't appear, retrying...")
-                    dest_input.fill("")
-                    time.sleep(0.3)
-                    dest_input.type(destino, delay=150)
                     time.sleep(3)
-                # Click first suggestion
-                suggestion = page.query_selector('.ui-menu-item a, .ui-menu-item, .autocomplete-suggestion, .tt-suggestion, [role="option"]')
-                if suggestion:
-                    suggestion.click()
-                    print(f"[TravelInn] Selected destination: {suggestion.inner_text().strip()[:50]}")
-                else:
-                    page.keyboard.press("ArrowDown")
-                    time.sleep(0.3)
-                    page.keyboard.press("Enter")
-                    print("[TravelInn] Used keyboard to select destination")
-                time.sleep(1)
+                dest_input = page.query_selector('input[placeholder*="Ciudad"]') or page.query_selector('input[placeholder*="zona"]')
+                if dest_input:
+                    _fill_autocomplete_el(page, dest_input, destino)
 
-            # Step B: Set dates by clicking the calendar
+            # Step C: Set dates by clicking the calendar
             ci_day = int(check_in.split('/')[0])
-            ci_month = int(check_in.split('/')[1]) - 1  # 0-indexed
+            ci_month = int(check_in.split('/')[1]) - 1
             ci_year = int(check_in.split('/')[2])
             co_day = int(check_out.split('/')[0])
             co_month = int(check_out.split('/')[1]) - 1
             co_year = int(check_out.split('/')[2])
 
-            print(f"[TravelInn] Setting check-in: {check_in}")
-            # Click check-in field to open calendar
-            page.click('#ap_dest_start')
+            print(f"[TravelInn] Setting dates: {check_in} - {check_out}")
+            page.click(checkin_id)
             time.sleep(1)
-
-            # Navigate to the correct month
             _navigate_datepicker(page, ci_year, ci_month)
-            # Click the day
             page.click(f'td[data-month="{ci_month}"][data-year="{ci_year}"] a:text-is("{ci_day}")')
             time.sleep(1)
 
-            print(f"[TravelInn] Setting check-out: {check_out}")
-            # The check-out calendar should open automatically after selecting check-in
-            # If not, click it
-            checkout_visible = page.evaluate("() => $('#ptw-ui-datepicker-div').is(':visible')")
+            checkout_visible = page.evaluate("() => $('.ui-datepicker:visible').length > 0")
             if not checkout_visible:
-                page.click('#ap_dest_end')
+                page.click(checkout_id)
                 time.sleep(1)
-
             _navigate_datepicker(page, co_year, co_month)
             page.click(f'td[data-month="{co_month}"][data-year="{co_year}"] a:text-is("{co_day}")')
             time.sleep(1)
 
             page.screenshot(path="static/debug_before_search.png")
-            print("[TravelInn] Dates set, screenshot saved")
+            print("[TravelInn] Dates set")
 
-            # Step C: Set occupancy (rooms, adults, children)
-            print(f"[TravelInn] Setting occupancy: {adultos} adults, {ninos} children")
+            # Step C: Set occupancy by clicking the dropdowns directly
+            print(f"[TravelInn] Setting occupancy: {habitaciones} rooms, {adultos} adults, {ninos} children")
+            # Dump all selects to find the right ones
+            selects_info = page.evaluate("""() => {
+                var selects = document.querySelectorAll('select:not([style*="display: none"])');
+                return Array.from(selects).map(s => ({
+                    id: s.id, name: s.name, cls: (s.className||'').substring(0,40),
+                    options: Array.from(s.options).map(o => o.value).join(','),
+                    visible: s.offsetParent !== null
+                }));
+            }""")
+            print(f"[TravelInn] Selects found: {selects_info}")
+
+            # Set values using the select elements directly
             page.evaluate(f"""() => {{
                 var selects = document.querySelectorAll('select');
+                var set = 0;
                 selects.forEach(s => {{
-                    var id = (s.id || s.name || s.className || '').toLowerCase();
-                    if (id.match(/adult|adulto/)) {{ s.value = '{adultos}'; s.dispatchEvent(new Event('change', {{bubbles: true}})); }}
-                    if (id.match(/minor|menor|child|nino/)) {{ s.value = '{ninos}'; s.dispatchEvent(new Event('change', {{bubbles: true}})); }}
-                    if (id.match(/room|habit/)) {{ s.value = '{habitaciones}'; s.dispatchEvent(new Event('change', {{bubbles: true}})); }}
+                    if (!s.offsetParent) return; // skip hidden
+                    var opts = Array.from(s.options).map(o => o.value);
+                    // Rooms: typically first select with 1-4 options
+                    if (set === 0 && opts.includes('1') && opts.length <= 10) {{
+                        s.value = '{habitaciones}';
+                        s.dispatchEvent(new Event('change', {{bubbles: true}}));
+                        set = 1;
+                    }}
+                    // Adults: second select
+                    else if (set === 1 && opts.includes('2')) {{
+                        s.value = '{adultos}';
+                        s.dispatchEvent(new Event('change', {{bubbles: true}}));
+                        set = 2;
+                    }}
+                    // Children: third select
+                    else if (set === 2 && opts.includes('0')) {{
+                        s.value = '{ninos}';
+                        s.dispatchEvent(new Event('change', {{bubbles: true}}));
+                        set = 3;
+                    }}
                 }});
             }}""")
             time.sleep(1)
@@ -265,12 +325,24 @@ def search_travelinn(quote_request, max_results=10):
             # Set children ages if needed
             if ninos > 0:
                 edades = quote_request.get("edades_ninos", [])
-                time.sleep(1)
+                time.sleep(2)  # Wait for age dropdowns to appear
                 for i in range(ninos):
                     age = edades[i] if i < len(edades) else 8
                     page.evaluate(f"""() => {{
-                        var ageSelects = document.querySelectorAll('select[id*="age"], select[name*="age"], select[id*="edad"], select[name*="edad"]');
-                        if (ageSelects[{i}]) {{ ageSelects[{i}].value = '{age}'; ageSelects[{i}].dispatchEvent(new Event('change', {{bubbles: true}})); }}
+                        // Age selects appear after children count is set
+                        var ageSelects = document.querySelectorAll('select[id*="age"], select[name*="age"], select[id*="edad"], select[name*="edad"], select[class*="age"], select[class*="edad"]');
+                        if (ageSelects.length === 0) {{
+                            // Try finding by option values (0-17 range)
+                            var allSelects = document.querySelectorAll('select');
+                            ageSelects = Array.from(allSelects).filter(s => {{
+                                var opts = Array.from(s.options).map(o => parseInt(o.value));
+                                return opts.includes(0) && opts.includes(17) && s.offsetParent;
+                            }});
+                        }}
+                        if (ageSelects[{i}]) {{
+                            ageSelects[{i}].value = '{age}';
+                            ageSelects[{i}].dispatchEvent(new Event('change', {{bubbles: true}}));
+                        }}
                     }}""")
                     time.sleep(0.3)
 
@@ -325,72 +397,37 @@ def search_travelinn(quote_request, max_results=10):
             if not results_data:
                 errors.append("AI could not extract hotels from results page")
             else:
-                # Click into top hotels to get room-level details
-                hotel_links = page.query_selector_all('.hotel-item .hotNam a, .hotel-item .botAzu')
+                # For each hotel, click "Habitaciones" to expand rooms in place
+                hotel_cards = page.query_selector_all('.hotel-item')
                 for i, hotel_summary in enumerate(results_data[:max_results]):
-                    try:
-                        # Click "Elegir" or hotel name to see rooms
-                        elegir_btns = page.query_selector_all('.hotel-item .botAzu')
-                        if i < len(elegir_btns):
-                            elegir_btns[i].click()
-                            page.wait_for_load_state("networkidle", timeout=30000)
-                            time.sleep(3)
+                    hotel_summary["nights"] = nights
+                    hotel_summary["supplier"] = "Travel Inn"
+                    hotel_summary["price_currency"] = "MXN"
 
-                            # Dismiss any popups on detail page
-                            for sel in ['.close', 'a:has-text("no me intersa")', 'a:has-text("no me interesa")', 'button:has-text("Cerrar")', '[data-dismiss="modal"]']:
-                                try:
-                                    btn = page.query_selector(sel)
-                                    if btn and btn.is_visible():
-                                        btn.click()
-                                        time.sleep(0.5)
-                                        break
-                                except:
-                                    pass
-
-                            # Scroll down to rooms section
-                            page.evaluate("() => { const el = document.querySelector('[id*=\"habitaciones\"], [class*=\"habitaciones\"], [class*=\"room\"]'); if (el) el.scrollIntoView(); else window.scrollBy(0, 600); }")
-                            time.sleep(2)
-
-                            # Screenshot the hotel detail/rooms page
-                            detail_path = f"static/travelinn_hotel_{i}.png"
-                            page.screenshot(path=detail_path, full_page=False)
-
-                            # AI extracts room details
-                            rooms = _ai_extract_rooms(detail_path, hotel_summary.get("hotel_name", ""))
-                            hotel_summary["rooms"] = rooms
-                            hotel_summary["nights"] = nights
-                            hotel_summary["supplier"] = "Travel Inn"
-                            hotel_summary["price_currency"] = "MXN"
-                            results.append(hotel_summary)
-
-                            # Go back to results
-                            page.go_back()
-                            page.wait_for_load_state("networkidle", timeout=30000)
-                            time.sleep(2)
-                            # Wait for hotel cards to reload
-                            try:
-                                page.wait_for_selector('.hotel-item', timeout=10000)
-                            except:
-                                time.sleep(3)
-                        else:
-                            hotel_summary["rooms"] = []
-                            hotel_summary["nights"] = nights
-                            hotel_summary["supplier"] = "Travel Inn"
-                            hotel_summary["price_currency"] = "MXN"
-                            results.append(hotel_summary)
-                    except Exception as e:
-                        print(f"[TravelInn] Error getting details for hotel {i}: {e}")
-                        hotel_summary["rooms"] = []
-                        hotel_summary["nights"] = nights
-                        hotel_summary["supplier"] = "Travel Inn"
-                        hotel_summary["price_currency"] = "MXN"
-                        results.append(hotel_summary)
+                    if i < len(hotel_cards):
                         try:
-                            page.go_back()
-                            page.wait_for_load_state("networkidle", timeout=15000)
-                            time.sleep(2)
-                        except:
-                            pass
+                            # Click "Habitaciones" tab on this hotel card
+                            hab_btn = hotel_cards[i].query_selector('a:has-text("Habitaciones"), button:has-text("Habitaciones"), [class*="tab"]:has-text("Habitaciones")')
+                            if hab_btn:
+                                hab_btn.click()
+                                time.sleep(2)
+
+                                # Screenshot just this hotel card area with rooms expanded
+                                card_path = f"static/travelinn_rooms_{i}.png"
+                                hotel_cards[i].screenshot(path=card_path)
+
+                                # AI extracts room details
+                                rooms = _ai_extract_rooms(card_path, hotel_summary.get("hotel_name", ""))
+                                hotel_summary["rooms"] = rooms
+                            else:
+                                hotel_summary["rooms"] = []
+                        except Exception as e:
+                            print(f"[TravelInn] Error getting rooms for hotel {i}: {e}")
+                            hotel_summary["rooms"] = []
+                    else:
+                        hotel_summary["rooms"] = []
+
+                    results.append(hotel_summary)
 
         except Exception as e:
             print(f"[TravelInn] Error: {e}")
@@ -654,6 +691,8 @@ if __name__ == "__main__":
         "fecha_vuelta": "2026-04-14",
         "adultos": 2,
         "ninos": 0,
+        "tipo": "hotel + vuelo",
+        "ciudad_salida": "Ciudad de Mexico",
     })
     print(f"\nSource: {result['source']}")
     print(f"Errors: {result['errors']}")
