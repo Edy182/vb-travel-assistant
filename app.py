@@ -379,6 +379,7 @@ def chat():
     save_conversation(session_id, convo)
 
     # Auto-search suppliers when quote becomes ready (web chat)
+    print(f"[Chat] session={session_id} quote_ready={convo.get('quote_ready')} was={was_quote_ready}", flush=True)
     if convo.get("quote_ready") and not was_quote_ready:
         quote_req = convo.get("quote_request", {})
         threading.Thread(
@@ -483,6 +484,7 @@ def send_whatsapp_message(to_number, message):
 
 def _auto_search_suppliers(session_id, quote_request):
     """Background task: search suppliers and store results in conversation."""
+    import sys
     try:
         # Mark as searching
         convo = load_conversation(session_id)
@@ -490,8 +492,14 @@ def _auto_search_suppliers(session_id, quote_request):
             convo["supplier_status"] = "searching"
             save_conversation(session_id, convo)
 
-        print(f"Auto-searching suppliers for {session_id}...")
-        results = search_hotels(quote_request)
+        print(f"Auto-searching suppliers for {session_id}...", flush=True)
+        import traceback
+        try:
+            results = search_hotels(quote_request)
+        except Exception as search_err:
+            print(f"search_hotels CRASHED: {search_err}", flush=True)
+            traceback.print_exc()
+            raise
         convo = load_conversation(session_id)
         if convo:
             convo["supplier_results"] = results
