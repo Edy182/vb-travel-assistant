@@ -451,7 +451,7 @@ def search_travelinn(quote_request, max_results=10):
                     # Get room details via Habitaciones tabs
                     hab_tabs = page.query_selector_all('a:has-text("Habitaciones"), span:has-text("Habitaciones")')
                     print(f"[TravelInn] Found {len(hab_tabs)} Habitaciones tabs")
-                    room_limit = min(5, len(results), len(hab_tabs))
+                    room_limit = min(max_results, len(results), len(hab_tabs))
                     for i in range(room_limit):
                         try:
                             print(f"[TravelInn] Getting rooms for: {results[i].get('hotel_name', '?')[:35]}")
@@ -781,7 +781,7 @@ if __name__ == "__main__":
         "fecha_vuelta": "2026-04-14",
         "adultos": 2,
         "ninos": 0,
-        "tipo": "solo vuelo",
+        "tipo": "hotel + vuelo",
         "ciudad_salida": "Ciudad de Mexico",
     })
     print(f"\nSource: {result['source']}")
@@ -794,3 +794,5 @@ if __name__ == "__main__":
             rooms = r.get("rooms", [])
             room_str = f" | {len(rooms)} rooms" if rooms else ""
             print(f"  {r.get('hotel_name', '?')} - ${r.get('price_per_night', 0):,.0f}/noche - {r.get('stars', '?')}*{room_str}")
+            for room in rooms:
+                print(f"    -> {room.get('room_type','?')} | {room.get('board','')} | ${room.get('price_total',0):,.0f} | {room.get('cancellation','')}")
