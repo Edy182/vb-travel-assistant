@@ -473,25 +473,26 @@ def search_travelinn(quote_request, max_results=10):
                             time.sleep(2)
                             prev_tab = hab_tabs[i]
 
-                            # Take multiple screenshots scrolling down to capture all rooms
+                            # Take screenshot, scroll, take another — combine rooms
                             all_rooms = []
-                            for scroll_pass in range(2):  # Up to 2 scrolls
+                            prev_count = -1
+                            for scroll_pass in range(3):
                                 if scroll_pass > 0:
-                                    page.evaluate("() => window.scrollBy(0, 600)")
-                                    time.sleep(1)
+                                    page.evaluate("() => window.scrollBy(0, 500)")
+                                    time.sleep(0.8)
                                 room_path = f"static/travelinn_rooms_{i}_{scroll_pass}.png"
                                 page.screenshot(path=room_path, full_page=False)
                                 new_rooms = _ai_extract_rooms(room_path, results[i].get("hotel_name", ""))
 
-                                # Add only rooms we haven't seen yet (by room_type + price)
                                 for nr in new_rooms:
                                     key = (nr.get("room_type", ""), nr.get("price_total", 0))
                                     if not any((r.get("room_type", ""), r.get("price_total", 0)) == key for r in all_rooms):
                                         all_rooms.append(nr)
 
-                                # Stop scrolling if no new rooms found
-                                if not new_rooms:
+                                # Stop if no new rooms found or same count as before
+                                if len(all_rooms) == prev_count or (scroll_pass > 0 and not new_rooms):
                                     break
+                                prev_count = len(all_rooms)
 
                             results[i]["rooms"] = all_rooms
                             print(f"[TravelInn] Got {len(all_rooms)} rooms")
@@ -740,15 +741,17 @@ def _ai_extract_package_flights(screenshot_path, hotel_name):
             "role": "user",
             "content": [
                 {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": img_data}},
-                {"type": "text", "text": f"""This shows flight details for the package "{hotel_name}".
-Extract all visible flight options (outbound and return).
-For each flight return a JSON object with:
+                {"type": "text", "text": f"""This shows flight details for the travel package "{hotel_name}".
+Extract ALL visible flight information (outbound "ida" and return "vuelta").
+Look carefully for: airline logo/name, departure and arrival times, airport codes, number of stops.
+The airline name might be shown as a logo or text near the flight times.
+For each flight segment return a JSON object with:
 - direction: "ida" or "vuelta"
-- airline: airline name
-- departure_time: departure time
-- arrival_time: arrival time
-- duration: flight duration if shown
-- stops: number of stops (0=direct)
+- airline: airline name (e.g. "Aeromexico", "Volaris", "VivaAerobus") - look for logos or text
+- departure_time: departure time (e.g. "21:05")
+- arrival_time: arrival time (e.g. "00:10")
+- duration: flight duration if shown (e.g. "3h 05m")
+- stops: number of stops (0=direct, 1, 2)
 - departure_airport: airport code (e.g. "MEX")
 - arrival_airport: airport code (e.g. "CUN")
 
@@ -967,7 +970,7 @@ if __name__ == "__main__":
         "edades_ninos": [5],
         "tipo": "hotel + vuelo",
         "ciudad_salida": "Ciudad de Mexico",
-    }, max_results=2)
+    }, max_results=10)
     print(f"\nSource: {result['source']}")
     print(f"Errors: {result['errors']}")
     print(f"Results: {len(result['results'])}")
