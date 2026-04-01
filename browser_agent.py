@@ -235,15 +235,54 @@ def search_travelinn(quote_request, max_results=10):
                 checkin_id = '#ap_dest_start'
                 checkout_id = '#ap_dest_end'
 
-            # Step A: Fill origin (Paquetes only)
+            # Step A: Fill origin (Paquetes only) — then destination
             if include_flights and ciudad_salida:
-                print(f"[TravelInn] Setting origin: {ciudad_salida}")
-                _fill_autocomplete(page, origin_id, ciudad_salida)
+                origin_search = ciudad_salida.split(",")[0].strip()
+                if "cdmx" in origin_search.lower() or "ciudad de m" in origin_search.lower() or "mexico" in origin_search.lower():
+                    origin_search = "Ciudad de"
+                print(f"[TravelInn] Setting origin: {origin_search}")
+                # Wait for origin field to be ready and click it explicitly
+                page.wait_for_selector(origin_id, timeout=5000)
+                page.click(origin_id)
+                time.sleep(0.5)
+                page.fill(origin_id, "")
+                time.sleep(0.3)
+                page.type(origin_id, origin_search, delay=100)
+                time.sleep(2)
+                # Select first autocomplete result
+                suggestion = page.query_selector('.ui-menu-item a, .ui-menu-item')
+                if suggestion:
+                    suggestion.click()
+                    print(f"[TravelInn] Origin selected: {suggestion.inner_text().strip()[:50]}")
+                else:
+                    page.keyboard.press("ArrowDown")
+                    time.sleep(0.3)
+                    page.keyboard.press("Enter")
+                    print("[TravelInn] Origin: used keyboard")
+                time.sleep(1)
 
             # Step B: Fill destination
-            print(f"[TravelInn] Setting destination: {destino}")
+            # Remove accents for better autocomplete matching
+            dest_search = destino.replace("á","a").replace("é","e").replace("í","i").replace("ó","o").replace("ú","u").replace("ñ","n")
+            print(f"[TravelInn] Setting destination: {dest_search}")
             if dest_id:
-                _fill_autocomplete(page, dest_id, destino)
+                page.wait_for_selector(dest_id, timeout=5000)
+                page.click(dest_id)
+                time.sleep(0.5)
+                page.fill(dest_id, "")
+                time.sleep(0.3)
+                page.type(dest_id, dest_search, delay=100)
+                time.sleep(2)
+                suggestion = page.query_selector('.ui-menu-item a, .ui-menu-item')
+                if suggestion:
+                    suggestion.click()
+                    print(f"[TravelInn] Destination selected: {suggestion.inner_text().strip()[:50]}")
+                else:
+                    page.keyboard.press("ArrowDown")
+                    time.sleep(0.3)
+                    page.keyboard.press("Enter")
+                    print("[TravelInn] Destination: used keyboard")
+                time.sleep(1)
             else:
                 # Hotels tab — find by placeholder
                 try:
@@ -346,12 +385,18 @@ def search_travelinn(quote_request, max_results=10):
                     }}""")
                     time.sleep(0.3)
 
-            # Click search
-            search_btn = page.query_selector('button:has-text("Buscar"), input[value*="Buscar"], .btn-search, button.search-btn')
+            # Click search button
+            search_btn = page.query_selector('button:has-text("Buscar hotel + vuelo")') if include_flights else None
+            if not search_btn:
+                search_btn = page.query_selector('button:has-text("Buscar hoteles")')
+            if not search_btn:
+                search_btn = page.query_selector('button:has-text("Buscar"), input[value*="Buscar"]')
             if search_btn:
                 search_btn.click()
+                print(f"[TravelInn] Clicked search button")
             else:
                 page.keyboard.press("Enter")
+                print("[TravelInn] Pressed Enter to search")
 
             # Step 3: Wait for results — prices load asynchronously via Angular
             print("[TravelInn] Waiting for results...")
