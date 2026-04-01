@@ -475,7 +475,7 @@ def search_travelinn(quote_request, max_results=10):
 
                             # Take multiple screenshots scrolling down to capture all rooms
                             all_rooms = []
-                            for scroll_pass in range(3):  # Up to 3 scrolls
+                            for scroll_pass in range(2):  # Up to 2 scrolls
                                 if scroll_pass > 0:
                                     page.evaluate("() => window.scrollBy(0, 600)")
                                     time.sleep(1)
@@ -967,7 +967,7 @@ if __name__ == "__main__":
         "edades_ninos": [5],
         "tipo": "hotel + vuelo",
         "ciudad_salida": "Ciudad de Mexico",
-    }, max_results=3)
+    }, max_results=2)
     print(f"\nSource: {result['source']}")
     print(f"Errors: {result['errors']}")
     print(f"Results: {len(result['results'])}")
