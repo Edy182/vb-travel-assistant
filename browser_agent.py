@@ -954,12 +954,17 @@ def _parse_price(text):
 if __name__ == "__main__":
     # Quick test — change tipo to test different modes:
     # "solo hotel", "hotel + vuelo", "solo vuelo"
+    # Test 1: Paquetes with 2 adults + 1 child age 5
+    print("=" * 60)
+    print("TEST: Paquetes - 2 adults, 1 child (5), CDMX - Cancun")
+    print("=" * 60)
     result = search_travelinn({
         "destino": "Cancún",
         "fecha_ida": "2026-04-07",
         "fecha_vuelta": "2026-04-14",
         "adultos": 2,
-        "ninos": 0,
+        "ninos": 1,
+        "edades_ninos": [5],
         "tipo": "hotel + vuelo",
         "ciudad_salida": "Ciudad de Mexico",
     }, max_results=3)
