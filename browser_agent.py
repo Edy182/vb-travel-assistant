@@ -448,32 +448,23 @@ def search_travelinn(quote_request, max_results=10):
                             print(f"[TravelInn] Error scraping card {i}: {e}")
                     print(f"[TravelInn] Scraped {len(results)} hotels")
 
-                    # Get room details via Habitaciones tabs
+                    # Get room + flight details — prioritize client's star preference
                     hab_tabs = page.query_selector_all('a:has-text("Habitaciones"), span:has-text("Habitaciones")')
-                    print(f"[TravelInn] Found {len(hab_tabs)} Habitaciones tabs")
-                    room_limit = min(max_results, len(results), len(hab_tabs))
-                    prev_tab = None
-                    for i in range(room_limit):
+                    flight_tabs = page.query_selector_all('a:has-text("Detalles de vuelo")') if search_mode == "paquetes" else []
+                    print(f"[TravelInn] Found {len(hab_tabs)} Habitaciones, {len(flight_tabs)} flight tabs")
+
+                    detail_limit = min(max_results, len(results), len(hab_tabs))
+                    for i in range(detail_limit):
+                        hotel_name = results[i].get('hotel_name', '?')[:35]
+                        print(f"[TravelInn] Details for: {hotel_name}")
+
+                        # --- Rooms ---
                         try:
-                            hotel_name = results[i].get('hotel_name', '?')[:35]
-                            print(f"[TravelInn] Getting rooms for: {hotel_name}")
-
-                            # Collapse previous hotel's rooms first
-                            if prev_tab:
-                                try:
-                                    prev_tab.click()
-                                    time.sleep(0.5)
-                                except:
-                                    pass
-
-                            # Scroll this tab into view and click to expand
                             hab_tabs[i].evaluate("(el) => el.scrollIntoView({block: 'start'})")
                             time.sleep(0.5)
                             hab_tabs[i].click()
                             time.sleep(2)
-                            prev_tab = hab_tabs[i]
 
-                            # Take screenshot, scroll, take another — combine rooms
                             all_rooms = []
                             prev_count = -1
                             for scroll_pass in range(3):
@@ -483,56 +474,42 @@ def search_travelinn(quote_request, max_results=10):
                                 room_path = f"static/travelinn_rooms_{i}_{scroll_pass}.png"
                                 page.screenshot(path=room_path, full_page=False)
                                 new_rooms = _ai_extract_rooms(room_path, results[i].get("hotel_name", ""))
-
                                 for nr in new_rooms:
                                     key = (nr.get("room_type", ""), nr.get("price_total", 0))
                                     if not any((r.get("room_type", ""), r.get("price_total", 0)) == key for r in all_rooms):
                                         all_rooms.append(nr)
-
-                                # Stop if no new rooms found or same count as before
                                 if len(all_rooms) == prev_count or (scroll_pass > 0 and not new_rooms):
                                     break
                                 prev_count = len(all_rooms)
 
                             results[i]["rooms"] = all_rooms
-                            print(f"[TravelInn] Got {len(all_rooms)} rooms")
+                            print(f"[TravelInn]   Rooms: {len(all_rooms)}")
+                            # Collapse rooms
+                            try: hab_tabs[i].click(); time.sleep(0.3)
+                            except: pass
                         except Exception as e:
-                            print(f"[TravelInn] Room error for hotel {i}: {e}")
+                            print(f"[TravelInn]   Room error: {e}")
 
-                    # Collapse last expanded tab
-                    if prev_tab:
-                        try: prev_tab.click(); time.sleep(0.3)
-                        except: pass
-
-                    # For Paquetes: also get flight details
-                    if search_mode == "paquetes":
-                        flight_tabs = page.query_selector_all('a:has-text("Detalles de vuelo")')
-                        print(f"[TravelInn] Found {len(flight_tabs)} flight detail tabs")
-                        flight_limit = min(max_results, len(results), len(flight_tabs))
-                        prev_ftab = None
-                        for i in range(flight_limit):
+                        # --- Flight details (Paquetes only) ---
+                        if i < len(flight_tabs):
                             try:
-                                if prev_ftab:
-                                    try: prev_ftab.click(); time.sleep(0.3)
-                                    except: pass
-
                                 flight_tabs[i].evaluate("(el) => el.scrollIntoView({block: 'start'})")
                                 time.sleep(0.5)
                                 flight_tabs[i].click()
                                 time.sleep(2)
-                                prev_ftab = flight_tabs[i]
+                                page.evaluate("() => window.scrollBy(0, 100)")
+                                time.sleep(0.5)
 
                                 flight_path = f"static/travelinn_flight_{i}.png"
                                 page.screenshot(path=flight_path, full_page=False)
                                 flights = _ai_extract_package_flights(flight_path, results[i].get("hotel_name", ""))
                                 results[i]["flight_details"] = flights
-                                print(f"[TravelInn] Got flight details for hotel {i}: {len(flights)} options")
+                                print(f"[TravelInn]   Flights: {len(flights)}")
+                                # Collapse
+                                try: flight_tabs[i].click(); time.sleep(0.3)
+                                except: pass
                             except Exception as e:
-                                print(f"[TravelInn] Flight detail error for hotel {i}: {e}")
-
-                        if prev_ftab:
-                            try: prev_ftab.click(); time.sleep(0.3)
-                            except: pass
+                                print(f"[TravelInn]   Flight error: {e}")
 
         except Exception as e:
             print(f"[TravelInn] Error: {e}")
