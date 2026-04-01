@@ -211,27 +211,37 @@ def search_travelinn(quote_request, max_results=10):
             # Step 2: Fill search form
             print(f"[TravelInn] Searching: {destino}, {check_in} - {check_out}, {adultos} adults...")
 
-            # Select the right search tab based on trip type
-            if include_flights:
-                tab = page.query_selector('a:has-text("Paquetes"), [href*="paquete"]')
-                tab_name = "Paquetes"
+            # Determine search mode
+            flights_only = "solo vuelo" in tipo or "only flight" in tipo or ("vuelo" in tipo and "hotel" not in tipo and "paquete" not in tipo)
+            if flights_only:
+                search_mode = "vuelos"
+            elif include_flights:
+                search_mode = "paquetes"
             else:
-                tab = page.query_selector('a:has-text("Hoteles"), [href*="hotel"]')
-                tab_name = "Hoteles"
+                search_mode = "hoteles"
+
+            # Select the right tab
+            tab_map = {"hoteles": "Hoteles", "paquetes": "Paquetes", "vuelos": "Vuelos"}
+            tab = page.query_selector(f'a:has-text("{tab_map[search_mode]}")')
             if tab:
                 tab.click()
                 time.sleep(1)
-                print(f"[TravelInn] Selected tab: {tab_name}")
+                print(f"[TravelInn] Selected tab: {tab_map[search_mode]}")
 
             # Form IDs depend on the selected tab
-            if include_flights:
+            if search_mode == "vuelos":
+                origin_id = '#ap_origin_flight'
+                dest_id = '#ap_dest_flight'
+                checkin_id = '#ap_flight_start'
+                checkout_id = '#ap_flight_end'
+            elif search_mode == "paquetes":
                 origin_id = '#ap_origin_flightPackage'
                 dest_id = '#ap_dest_flightPackage'
                 checkin_id = '#ap_flightPackage_start'
                 checkout_id = '#ap_flightPackage_end'
             else:
                 origin_id = None
-                dest_id = None  # Hotels tab uses placeholder-based input
+                dest_id = None
                 checkin_id = '#ap_dest_start'
                 checkout_id = '#ap_dest_end'
 
@@ -328,17 +338,23 @@ def search_travelinn(quote_request, max_results=10):
             print("[TravelInn] Dates set")
 
             # Step C: Set occupancy using Playwright's native select_option
-            prefix = "FlightPackage" if include_flights else "Hotel"
             print(f"[TravelInn] Setting occupancy: {habitaciones} rooms, {adultos} adults, {ninos} children")
 
             try:
-                page.select_option(f'#ap_booker_{prefix}_rooms', str(habitaciones))
-                time.sleep(0.5)
-                page.select_option(f'#ap_booker_{prefix}_adults0', str(adultos))
-                time.sleep(0.5)
-                page.select_option(f'#ap_booker_{prefix}_minors0', str(ninos))
-                time.sleep(0.5)
-                print("[TravelInn] Occupancy set via native select_option")
+                if search_mode == "vuelos":
+                    page.select_option('#ap_booker_flight_adults1', str(adultos))
+                    time.sleep(0.3)
+                    page.select_option('#ap_booker_flight_minors1', str(ninos))
+                    time.sleep(0.3)
+                else:
+                    prefix = "FlightPackage" if search_mode == "paquetes" else "Hotel"
+                    page.select_option(f'#ap_booker_{prefix}_rooms', str(habitaciones))
+                    time.sleep(0.3)
+                    page.select_option(f'#ap_booker_{prefix}_adults0', str(adultos))
+                    time.sleep(0.3)
+                    page.select_option(f'#ap_booker_{prefix}_minors0', str(ninos))
+                    time.sleep(0.3)
+                print("[TravelInn] Occupancy set")
             except Exception as e:
                 print(f"[TravelInn] Occupancy set error: {e}")
 
@@ -346,9 +362,7 @@ def search_travelinn(quote_request, max_results=10):
             if ninos > 0:
                 edades = quote_request.get("edades_ninos", [])
                 time.sleep(1)
-                age_selects = page.query_selector_all(f'select.ap_{prefix}_year')
-                if not age_selects:
-                    age_selects = page.query_selector_all('select.ap_age')
+                age_selects = page.query_selector_all('select.ap_age:visible') or page.query_selector_all('select.ap_age')
                 print(f"[TravelInn] Found {len(age_selects)} age selects")
                 for i in range(min(ninos, len(age_selects))):
                     age = edades[i] if i < len(edades) else 8
@@ -359,9 +373,8 @@ def search_travelinn(quote_request, max_results=10):
                         pass
 
             # Click search button
-            search_btn = page.query_selector('button:has-text("Buscar hotel + vuelo")') if include_flights else None
-            if not search_btn:
-                search_btn = page.query_selector('button:has-text("Buscar hoteles")')
+            btn_text = {"hoteles": "Buscar hoteles", "paquetes": "Buscar hotel + vuelo", "vuelos": "Buscar vuelos"}
+            search_btn = page.query_selector(f'button:has-text("{btn_text[search_mode]}")')
             if not search_btn:
                 search_btn = page.query_selector('button:has-text("Buscar"), input[value*="Buscar"]')
             if search_btn:
@@ -405,56 +418,59 @@ def search_travelinn(quote_request, max_results=10):
             print(f"[TravelInn] Results page URL: {page.url}")
             print("[TravelInn] Saved results screenshot + HTML")
 
-            # Step 4: Scrape hotels from DOM (fast, reliable) + AI for rooms
-            print("[TravelInn] Scraping results...")
-            hotel_cards = page.query_selector_all('.hotel-item')
-            print(f"[TravelInn] Found {len(hotel_cards)} hotel cards")
+            # Step 4: Scrape results
+            # For Vuelos: use AI vision (different page structure)
+            if search_mode == "vuelos":
+                print("[TravelInn] Extracting flight results with AI vision...")
+                page.screenshot(path="static/travelinn_flights.png", full_page=False)
+                results = _ai_extract_flights("static/travelinn_flights.png")
+                for r in results:
+                    r["supplier"] = "Travel Inn"
+                    r["price_currency"] = "MXN"
 
-            if not hotel_cards:
-                page.screenshot(path="static/debug_travelinn.png")
-                errors.append("No hotel results found")
+            # For Hoteles/Paquetes: CSS scraper
             else:
-                # Scrape basic info from each card
-                for i, card in enumerate(hotel_cards[:max_results]):
-                    try:
-                        hotel = _scrape_hotel_card(card, nights)
-                        if hotel:
-                            hotel["rooms"] = []
-                            results.append(hotel)
-                    except Exception as e:
-                        print(f"[TravelInn] Error scraping card {i}: {e}")
-                print(f"[TravelInn] Scraped {len(results)} hotels")
+                print("[TravelInn] Scraping results...")
+                hotel_cards = page.query_selector_all('.hotel-item')
+                print(f"[TravelInn] Found {len(hotel_cards)} hotel cards")
 
-                # Get room details by clicking "Habitaciones" tab (sits BELOW each card, not inside it)
-                # Find all Habitaciones links/tabs on the page
-                hab_tabs = page.query_selector_all('a:has-text("Habitaciones"), span:has-text("Habitaciones")')
-                print(f"[TravelInn] Found {len(hab_tabs)} Habitaciones tabs on page")
-
-                room_limit = min(5, len(results), len(hab_tabs))
-                for i in range(room_limit):
-                    try:
-                        print(f"[TravelInn] Getting rooms for: {results[i].get('hotel_name', '?')[:35]}")
-                        hab_tabs[i].scroll_into_view_if_needed()
-                        time.sleep(0.5)
-                        hab_tabs[i].click()
-                        time.sleep(2)
-
-                        # Screenshot the area around this tab (rooms appear below it)
-                        room_path = f"static/travelinn_rooms_{i}.png"
-                        page.screenshot(path=room_path, full_page=False)
-
-                        rooms = _ai_extract_rooms(room_path, results[i].get("hotel_name", ""))
-                        results[i]["rooms"] = rooms
-                        print(f"[TravelInn] Got {len(rooms)} rooms")
-
-                        # Collapse
+                if not hotel_cards:
+                    page.screenshot(path="static/debug_travelinn.png")
+                    errors.append("No hotel results found")
+                else:
+                    for i, card in enumerate(hotel_cards[:max_results]):
                         try:
-                            hab_tabs[i].click()
+                            hotel = _scrape_hotel_card(card, nights)
+                            if hotel:
+                                hotel["rooms"] = []
+                                results.append(hotel)
+                        except Exception as e:
+                            print(f"[TravelInn] Error scraping card {i}: {e}")
+                    print(f"[TravelInn] Scraped {len(results)} hotels")
+
+                    # Get room details via Habitaciones tabs
+                    hab_tabs = page.query_selector_all('a:has-text("Habitaciones"), span:has-text("Habitaciones")')
+                    print(f"[TravelInn] Found {len(hab_tabs)} Habitaciones tabs")
+                    room_limit = min(5, len(results), len(hab_tabs))
+                    for i in range(room_limit):
+                        try:
+                            print(f"[TravelInn] Getting rooms for: {results[i].get('hotel_name', '?')[:35]}")
+                            hab_tabs[i].scroll_into_view_if_needed()
                             time.sleep(0.5)
-                        except:
-                            pass
-                    except Exception as e:
-                        print(f"[TravelInn] Room expansion error for hotel {i}: {e}")
+                            hab_tabs[i].click()
+                            time.sleep(2)
+                            room_path = f"static/travelinn_rooms_{i}.png"
+                            page.screenshot(path=room_path, full_page=False)
+                            rooms = _ai_extract_rooms(room_path, results[i].get("hotel_name", ""))
+                            results[i]["rooms"] = rooms
+                            print(f"[TravelInn] Got {len(rooms)} rooms")
+                            try:
+                                hab_tabs[i].click()
+                                time.sleep(0.5)
+                            except:
+                                pass
+                        except Exception as e:
+                            print(f"[TravelInn] Room error for hotel {i}: {e}")
 
         except Exception as e:
             print(f"[TravelInn] Error: {e}")
@@ -592,6 +608,52 @@ Return ONLY a JSON array. Example:
         return []
 
 
+def _ai_extract_flights(screenshot_path):
+    """Use Claude vision to extract flight results from screenshot."""
+    import anthropic
+    import base64
+
+    with open(screenshot_path, "rb") as f:
+        img_data = base64.standard_b64encode(f.read()).decode("utf-8")
+
+    client = anthropic.Anthropic()
+    resp = client.messages.create(
+        model="claude-haiku-4-5-20251001",
+        max_tokens=2000,
+        messages=[{
+            "role": "user",
+            "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": img_data}},
+                {"type": "text", "text": """Extract all visible flights from this travel agency flight search results page.
+For each flight return a JSON object with:
+- airline: airline name
+- departure_time: departure time
+- arrival_time: arrival time
+- duration: flight duration
+- stops: number of stops (0=direct, 1, 2)
+- price_per_person: price per person in MXN (number only)
+- price_total: total price in MXN (number only)
+- route: origin - destination (e.g. "MEX - CUN")
+
+Return ONLY a JSON array. Example:
+[{"airline":"Aeromexico","departure_time":"08:30","arrival_time":"11:45","duration":"3h 15m","stops":0,"price_per_person":2800,"price_total":5600,"route":"MEX - CUN"}]"""}
+            ]
+        }]
+    )
+
+    try:
+        import json
+        text = resp.content[0].text.strip()
+        start = text.index("[")
+        end = text.rindex("]") + 1
+        flights = json.loads(text[start:end])
+        print(f"[TravelInn AI] Extracted {len(flights)} flights")
+        return flights
+    except Exception as e:
+        print(f"[TravelInn AI] Failed to parse flights: {e}")
+        return []
+
+
 def _scrape_hotel_card(card, nights):
     """Extract hotel info from a PriceAgencies .hotel-item card."""
     hotel = {}
@@ -711,18 +773,24 @@ def _parse_price(text):
 
 
 if __name__ == "__main__":
-    # Quick test
+    # Quick test — change tipo to test different modes:
+    # "solo hotel", "hotel + vuelo", "solo vuelo"
     result = search_travelinn({
         "destino": "Cancún",
         "fecha_ida": "2026-04-07",
         "fecha_vuelta": "2026-04-14",
         "adultos": 2,
         "ninos": 0,
-        "tipo": "hotel + vuelo",
+        "tipo": "solo vuelo",
         "ciudad_salida": "Ciudad de Mexico",
     })
     print(f"\nSource: {result['source']}")
     print(f"Errors: {result['errors']}")
     print(f"Results: {len(result['results'])}")
     for r in result["results"]:
-        print(f"  {r.get('hotel_name', '?')} - ${r.get('price_per_night', 0):,.0f}/noche - {r.get('stars', '?')}*")
+        if r.get("airline"):
+            print(f"  {r['airline']} | {r.get('departure_time','')} - {r.get('arrival_time','')} | {r.get('stops',0)} stops | ${r.get('price_per_person',0):,.0f}/persona | {r.get('route','')}")
+        else:
+            rooms = r.get("rooms", [])
+            room_str = f" | {len(rooms)} rooms" if rooms else ""
+            print(f"  {r.get('hotel_name', '?')} - ${r.get('price_per_night', 0):,.0f}/noche - {r.get('stars', '?')}*{room_str}")
