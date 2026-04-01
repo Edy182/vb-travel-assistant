@@ -498,6 +498,41 @@ def search_travelinn(quote_request, max_results=10):
                         except Exception as e:
                             print(f"[TravelInn] Room error for hotel {i}: {e}")
 
+                    # Collapse last expanded tab
+                    if prev_tab:
+                        try: prev_tab.click(); time.sleep(0.3)
+                        except: pass
+
+                    # For Paquetes: also get flight details
+                    if search_mode == "paquetes":
+                        flight_tabs = page.query_selector_all('a:has-text("Detalles de vuelo")')
+                        print(f"[TravelInn] Found {len(flight_tabs)} flight detail tabs")
+                        flight_limit = min(max_results, len(results), len(flight_tabs))
+                        prev_ftab = None
+                        for i in range(flight_limit):
+                            try:
+                                if prev_ftab:
+                                    try: prev_ftab.click(); time.sleep(0.3)
+                                    except: pass
+
+                                flight_tabs[i].evaluate("(el) => el.scrollIntoView({block: 'start'})")
+                                time.sleep(0.5)
+                                flight_tabs[i].click()
+                                time.sleep(2)
+                                prev_ftab = flight_tabs[i]
+
+                                flight_path = f"static/travelinn_flight_{i}.png"
+                                page.screenshot(path=flight_path, full_page=False)
+                                flights = _ai_extract_package_flights(flight_path, results[i].get("hotel_name", ""))
+                                results[i]["flight_details"] = flights
+                                print(f"[TravelInn] Got flight details for hotel {i}: {len(flights)} options")
+                            except Exception as e:
+                                print(f"[TravelInn] Flight detail error for hotel {i}: {e}")
+
+                        if prev_ftab:
+                            try: prev_ftab.click(); time.sleep(0.3)
+                            except: pass
+
         except Exception as e:
             print(f"[TravelInn] Error: {e}")
             errors.append(str(e))
@@ -687,6 +722,51 @@ Return ONLY the JSON object of the chosen room, nothing else."""}]
         if free:
             return sorted(free, key=lambda r: r.get("price_total", 0))[0]
         return sorted(rooms, key=lambda r: r.get("price_total", 0))[0]
+
+
+def _ai_extract_package_flights(screenshot_path, hotel_name):
+    """Use Claude vision to extract flight details from a Paquetes detail tab."""
+    import anthropic
+    import base64
+
+    with open(screenshot_path, "rb") as f:
+        img_data = base64.standard_b64encode(f.read()).decode("utf-8")
+
+    client = anthropic.Anthropic()
+    resp = client.messages.create(
+        model="claude-haiku-4-5-20251001",
+        max_tokens=1500,
+        messages=[{
+            "role": "user",
+            "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": img_data}},
+                {"type": "text", "text": f"""This shows flight details for the package "{hotel_name}".
+Extract all visible flight options (outbound and return).
+For each flight return a JSON object with:
+- direction: "ida" or "vuelta"
+- airline: airline name
+- departure_time: departure time
+- arrival_time: arrival time
+- duration: flight duration if shown
+- stops: number of stops (0=direct)
+- departure_airport: airport code (e.g. "MEX")
+- arrival_airport: airport code (e.g. "CUN")
+
+Return ONLY a JSON array."""}
+            ]
+        }]
+    )
+
+    try:
+        import json
+        text = resp.content[0].text.strip()
+        start = text.index("[")
+        end = text.rindex("]") + 1
+        flights = json.loads(text[start:end])
+        return flights
+    except Exception as e:
+        print(f"[TravelInn AI] Failed to parse package flights: {e}")
+        return []
 
 
 def _ai_extract_flights(screenshot_path):
@@ -882,7 +962,7 @@ if __name__ == "__main__":
         "ninos": 0,
         "tipo": "hotel + vuelo",
         "ciudad_salida": "Ciudad de Mexico",
-    })
+    }, max_results=3)
     print(f"\nSource: {result['source']}")
     print(f"Errors: {result['errors']}")
     print(f"Results: {len(result['results'])}")
@@ -895,3 +975,5 @@ if __name__ == "__main__":
             print(f"  {r.get('hotel_name', '?')} - ${r.get('price_per_night', 0):,.0f}/noche - {r.get('stars', '?')}*{room_str}")
             for room in rooms:
                 print(f"    -> {room.get('room_type','?')} | {room.get('board','')} | ${room.get('price_total',0):,.0f} | {room.get('cancellation','')}")
+            for flight in r.get("flight_details", []):
+                print(f"    >> {flight.get('direction','?')} | {flight.get('airline','')} | {flight.get('departure_time','')}-{flight.get('arrival_time','')} | {flight.get('departure_airport','')}-{flight.get('arrival_airport','')} | {flight.get('stops',0)} stops")
