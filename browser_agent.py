@@ -526,6 +526,29 @@ def search_travelinn(quote_request, max_results=10):
 
         results = filtered
 
+    # For each hotel, pick the best room: cheapest with free cancellation
+    # Unless client specified preferences
+    preferencias = (quote_request.get("preferencias") or "").lower()
+    for hotel in results:
+        rooms = hotel.get("rooms", [])
+        if len(rooms) <= 1:
+            continue
+
+        # If client has preferences, use AI to pick the best match
+        if preferencias:
+            hotel["recommended_room"] = _ai_pick_room(rooms, preferencias)
+        else:
+            # Default: cheapest room with free cancellation
+            free_cancel = [r for r in rooms if "gratis" in (r.get("cancellation") or "").lower() or "free" in (r.get("cancellation") or "").lower()]
+            if free_cancel:
+                # Sort by price, pick cheapest free-cancel
+                free_cancel.sort(key=lambda r: r.get("price_total", 0))
+                hotel["recommended_room"] = free_cancel[0]
+            else:
+                # No free cancellation available, pick cheapest
+                rooms_sorted = sorted(rooms, key=lambda r: r.get("price_total", 0))
+                hotel["recommended_room"] = rooms_sorted[0]
+
     results.sort(key=lambda x: x.get("price_per_night", 0))
     print(f"[TravelInn] Done: {len(results)} results, {len(errors)} errors")
 
@@ -621,6 +644,38 @@ Return ONLY a JSON array. Example:
     except Exception as e:
         print(f"[TravelInn AI] Failed to parse rooms for {hotel_name}: {e}")
         return []
+
+
+def _ai_pick_room(rooms, preferences):
+    """Use AI to pick the best room based on client preferences."""
+    import anthropic
+    import json
+
+    rooms_text = json.dumps(rooms, ensure_ascii=False, indent=2)
+    client = anthropic.Anthropic()
+    try:
+        resp = client.messages.create(
+            model="claude-haiku-4-5-20251001",
+            max_tokens=500,
+            messages=[{"role": "user", "content": f"""Given these hotel room options:
+{rooms_text}
+
+The client's preferences are: "{preferences}"
+
+Pick the single best room that matches their preferences. Prefer free cancellation when possible.
+Return ONLY the JSON object of the chosen room, nothing else."""}]
+        )
+        text = resp.content[0].text.strip()
+        start = text.index("{")
+        end = text.rindex("}") + 1
+        return json.loads(text[start:end])
+    except Exception as e:
+        print(f"[TravelInn AI] Room pick error: {e}")
+        # Fallback: cheapest with free cancel
+        free = [r for r in rooms if "gratis" in (r.get("cancellation") or "").lower()]
+        if free:
+            return sorted(free, key=lambda r: r.get("price_total", 0))[0]
+        return sorted(rooms, key=lambda r: r.get("price_total", 0))[0]
 
 
 def _ai_extract_flights(screenshot_path):
