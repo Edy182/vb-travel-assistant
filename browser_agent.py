@@ -443,8 +443,12 @@ def search_travelinn(quote_request, max_results=10):
             # Step 4: Use AI vision to extract hotel data
             print("[TravelInn] Extracting hotel data with AI vision...")
 
-            # Take a full-page screenshot to capture all visible hotels
-            page.screenshot(path="static/travelinn_results.png", full_page=True)
+            # Scroll down a bit to ensure hotels are loaded, then take viewport screenshot
+            page.evaluate("() => window.scrollBy(0, 200)")
+            time.sleep(1)
+            page.evaluate("() => window.scrollTo(0, 0)")
+            time.sleep(0.5)
+            page.screenshot(path="static/travelinn_results.png", full_page=False)
             results_data = _ai_extract_hotel_list(page, "static/travelinn_results.png")
 
             if not results_data:
@@ -452,33 +456,37 @@ def search_travelinn(quote_request, max_results=10):
             else:
                 # For each hotel, click "Habitaciones" to expand rooms in place
                 hotel_cards = page.query_selector_all('.hotel-item')
+                print(f"[TravelInn] Found {len(hotel_cards)} hotel cards in DOM, {len(results_data)} from AI")
+
+                # Only get rooms for Hoteles tab (Paquetes already shows per-person total)
+                room_limit = 0 if include_flights else min(5, len(results_data), len(hotel_cards))
                 for i, hotel_summary in enumerate(results_data[:max_results]):
                     hotel_summary["nights"] = nights
                     hotel_summary["supplier"] = "Travel Inn"
                     hotel_summary["price_currency"] = "MXN"
+                    hotel_summary["rooms"] = []
 
-                    if i < len(hotel_cards):
+                    if i < room_limit and i < len(hotel_cards):
                         try:
-                            # Click "Habitaciones" tab on this hotel card
-                            hab_btn = hotel_cards[i].query_selector('a:has-text("Habitaciones"), button:has-text("Habitaciones"), [class*="tab"]:has-text("Habitaciones")')
+                            card = hotel_cards[i]
+                            # Try clicking "Habitaciones" tab on this card
+                            hab_btn = card.query_selector('a:has-text("Habitaciones"), button:has-text("Habitaciones")')
                             if hab_btn:
+                                print(f"[TravelInn] Expanding rooms for hotel {i}: {hotel_summary.get('hotel_name', '?')[:30]}")
                                 hab_btn.click()
                                 time.sleep(2)
 
-                                # Screenshot just this hotel card area with rooms expanded
+                                # Screenshot just this hotel card with rooms
                                 card_path = f"static/travelinn_rooms_{i}.png"
-                                hotel_cards[i].screenshot(path=card_path)
+                                card.screenshot(path=card_path)
 
-                                # AI extracts room details
                                 rooms = _ai_extract_rooms(card_path, hotel_summary.get("hotel_name", ""))
                                 hotel_summary["rooms"] = rooms
+                                print(f"[TravelInn] Got {len(rooms)} rooms for hotel {i}")
                             else:
-                                hotel_summary["rooms"] = []
+                                print(f"[TravelInn] No Habitaciones button for hotel {i}")
                         except Exception as e:
                             print(f"[TravelInn] Error getting rooms for hotel {i}: {e}")
-                            hotel_summary["rooms"] = []
-                    else:
-                        hotel_summary["rooms"] = []
 
                     results.append(hotel_summary)
 
