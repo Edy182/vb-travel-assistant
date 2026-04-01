@@ -327,71 +327,36 @@ def search_travelinn(quote_request, max_results=10):
             page.screenshot(path="static/debug_before_search.png")
             print("[TravelInn] Dates set")
 
-            # Step C: Set occupancy by clicking the dropdowns directly
+            # Step C: Set occupancy using Playwright's native select_option
+            prefix = "FlightPackage" if include_flights else "Hotel"
             print(f"[TravelInn] Setting occupancy: {habitaciones} rooms, {adultos} adults, {ninos} children")
-            # Dump all selects to find the right ones
-            selects_info = page.evaluate("""() => {
-                var selects = document.querySelectorAll('select:not([style*="display: none"])');
-                return Array.from(selects).map(s => ({
-                    id: s.id, name: s.name, cls: (s.className||'').substring(0,40),
-                    options: Array.from(s.options).map(o => o.value).join(','),
-                    visible: s.offsetParent !== null
-                }));
-            }""")
-            print(f"[TravelInn] Selects found: {selects_info}")
 
-            # Set values using the select elements directly
-            page.evaluate(f"""() => {{
-                var selects = document.querySelectorAll('select');
-                var set = 0;
-                selects.forEach(s => {{
-                    if (!s.offsetParent) return; // skip hidden
-                    var opts = Array.from(s.options).map(o => o.value);
-                    // Rooms: typically first select with 1-4 options
-                    if (set === 0 && opts.includes('1') && opts.length <= 10) {{
-                        s.value = '{habitaciones}';
-                        s.dispatchEvent(new Event('change', {{bubbles: true}}));
-                        set = 1;
-                    }}
-                    // Adults: second select
-                    else if (set === 1 && opts.includes('2')) {{
-                        s.value = '{adultos}';
-                        s.dispatchEvent(new Event('change', {{bubbles: true}}));
-                        set = 2;
-                    }}
-                    // Children: third select
-                    else if (set === 2 && opts.includes('0')) {{
-                        s.value = '{ninos}';
-                        s.dispatchEvent(new Event('change', {{bubbles: true}}));
-                        set = 3;
-                    }}
-                }});
-            }}""")
-            time.sleep(1)
+            try:
+                page.select_option(f'#ap_booker_{prefix}_rooms', str(habitaciones))
+                time.sleep(0.5)
+                page.select_option(f'#ap_booker_{prefix}_adults0', str(adultos))
+                time.sleep(0.5)
+                page.select_option(f'#ap_booker_{prefix}_minors0', str(ninos))
+                time.sleep(0.5)
+                print("[TravelInn] Occupancy set via native select_option")
+            except Exception as e:
+                print(f"[TravelInn] Occupancy set error: {e}")
 
             # Set children ages if needed
             if ninos > 0:
                 edades = quote_request.get("edades_ninos", [])
-                time.sleep(2)  # Wait for age dropdowns to appear
-                for i in range(ninos):
+                time.sleep(1)
+                age_selects = page.query_selector_all(f'select.ap_{prefix}_year')
+                if not age_selects:
+                    age_selects = page.query_selector_all('select.ap_age')
+                print(f"[TravelInn] Found {len(age_selects)} age selects")
+                for i in range(min(ninos, len(age_selects))):
                     age = edades[i] if i < len(edades) else 8
-                    page.evaluate(f"""() => {{
-                        // Age selects appear after children count is set
-                        var ageSelects = document.querySelectorAll('select[id*="age"], select[name*="age"], select[id*="edad"], select[name*="edad"], select[class*="age"], select[class*="edad"]');
-                        if (ageSelects.length === 0) {{
-                            // Try finding by option values (0-17 range)
-                            var allSelects = document.querySelectorAll('select');
-                            ageSelects = Array.from(allSelects).filter(s => {{
-                                var opts = Array.from(s.options).map(o => parseInt(o.value));
-                                return opts.includes(0) && opts.includes(17) && s.offsetParent;
-                            }});
-                        }}
-                        if (ageSelects[{i}]) {{
-                            ageSelects[{i}].value = '{age}';
-                            ageSelects[{i}].dispatchEvent(new Event('change', {{bubbles: true}}));
-                        }}
-                    }}""")
-                    time.sleep(0.3)
+                    try:
+                        age_selects[i].select_option(str(age))
+                        time.sleep(0.3)
+                    except:
+                        pass
 
             # Click search button
             search_btn = page.query_selector('button:has-text("Buscar hotel + vuelo")') if include_flights else None
@@ -460,41 +425,36 @@ def search_travelinn(quote_request, max_results=10):
                         print(f"[TravelInn] Error scraping card {i}: {e}")
                 print(f"[TravelInn] Scraped {len(results)} hotels")
 
-                # For Hoteles: try to expand rooms via Habitaciones click
-                if not include_flights and results:
-                    # Debug: dump clickable elements in first card
-                    first_card_links = hotel_cards[0].evaluate("""(el) => {
-                        return Array.from(el.querySelectorAll('a, button, [ng-click], [data-toggle], span[class*="tab"]')).map(a => ({
-                            tag: a.tagName, text: a.textContent.trim().substring(0, 40),
-                            cls: (a.className||'').substring(0, 50)
-                        }));
-                    }""")
-                    print(f"[TravelInn] Card clickable elements: {first_card_links}")
+                # Get room details by clicking "Habitaciones" tab (sits BELOW each card, not inside it)
+                # Find all Habitaciones links/tabs on the page
+                hab_tabs = page.query_selector_all('a:has-text("Habitaciones"), span:has-text("Habitaciones")')
+                print(f"[TravelInn] Found {len(hab_tabs)} Habitaciones tabs on page")
 
-                    for i in range(min(5, len(results), len(hotel_cards))):
-                        card = hotel_cards[i]
+                room_limit = min(5, len(results), len(hab_tabs))
+                for i in range(room_limit):
+                    try:
+                        print(f"[TravelInn] Getting rooms for: {results[i].get('hotel_name', '?')[:35]}")
+                        hab_tabs[i].scroll_into_view_if_needed()
+                        time.sleep(0.5)
+                        hab_tabs[i].click()
+                        time.sleep(2)
+
+                        # Screenshot the area around this tab (rooms appear below it)
+                        room_path = f"static/travelinn_rooms_{i}.png"
+                        page.screenshot(path=room_path, full_page=False)
+
+                        rooms = _ai_extract_rooms(room_path, results[i].get("hotel_name", ""))
+                        results[i]["rooms"] = rooms
+                        print(f"[TravelInn] Got {len(rooms)} rooms")
+
+                        # Collapse
                         try:
-                            # Try various selectors for the Habitaciones expand
-                            hab_btn = card.query_selector('a:has-text("Habitaciones")')
-                            if not hab_btn:
-                                hab_btn = card.query_selector('[ng-click*="Habitaciones"], [ng-click*="habitaciones"], [ng-click*="room"]')
-                            if not hab_btn:
-                                hab_btn = card.query_selector('.nav-link:has-text("Habitaciones"), .tab:has-text("Habitaciones")')
-                            if hab_btn:
-                                print(f"[TravelInn] Expanding rooms for: {results[i].get('hotel_name', '?')[:30]}")
-                                hab_btn.scroll_into_view_if_needed()
-                                time.sleep(0.3)
-                                hab_btn.click()
-                                time.sleep(2)
-                                card_path = f"static/travelinn_rooms_{i}.png"
-                                card.screenshot(path=card_path)
-                                rooms = _ai_extract_rooms(card_path, results[i].get("hotel_name", ""))
-                                results[i]["rooms"] = rooms
-                                print(f"[TravelInn] Got {len(rooms)} rooms")
-                                hab_btn.click()  # collapse
-                                time.sleep(0.5)
-                        except Exception as e:
-                            print(f"[TravelInn] Room expansion error for hotel {i}: {e}")
+                            hab_tabs[i].click()
+                            time.sleep(0.5)
+                        except:
+                            pass
+                    except Exception as e:
+                        print(f"[TravelInn] Room expansion error for hotel {i}: {e}")
 
         except Exception as e:
             print(f"[TravelInn] Error: {e}")
