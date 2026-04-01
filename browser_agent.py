@@ -440,55 +440,61 @@ def search_travelinn(quote_request, max_results=10):
             print(f"[TravelInn] Results page URL: {page.url}")
             print("[TravelInn] Saved results screenshot + HTML")
 
-            # Step 4: Use AI vision to extract hotel data
-            print("[TravelInn] Extracting hotel data with AI vision...")
+            # Step 4: Scrape hotels from DOM (fast, reliable) + AI for rooms
+            print("[TravelInn] Scraping results...")
+            hotel_cards = page.query_selector_all('.hotel-item')
+            print(f"[TravelInn] Found {len(hotel_cards)} hotel cards")
 
-            # Scroll down a bit to ensure hotels are loaded, then take viewport screenshot
-            page.evaluate("() => window.scrollBy(0, 200)")
-            time.sleep(1)
-            page.evaluate("() => window.scrollTo(0, 0)")
-            time.sleep(0.5)
-            page.screenshot(path="static/travelinn_results.png", full_page=False)
-            results_data = _ai_extract_hotel_list(page, "static/travelinn_results.png")
-
-            if not results_data:
-                errors.append("AI could not extract hotels from results page")
+            if not hotel_cards:
+                page.screenshot(path="static/debug_travelinn.png")
+                errors.append("No hotel results found")
             else:
-                # For each hotel, click "Habitaciones" to expand rooms in place
-                hotel_cards = page.query_selector_all('.hotel-item')
-                print(f"[TravelInn] Found {len(hotel_cards)} hotel cards in DOM, {len(results_data)} from AI")
+                # Scrape basic info from each card
+                for i, card in enumerate(hotel_cards[:max_results]):
+                    try:
+                        hotel = _scrape_hotel_card(card, nights)
+                        if hotel:
+                            hotel["rooms"] = []
+                            results.append(hotel)
+                    except Exception as e:
+                        print(f"[TravelInn] Error scraping card {i}: {e}")
+                print(f"[TravelInn] Scraped {len(results)} hotels")
 
-                # Only get rooms for Hoteles tab (Paquetes already shows per-person total)
-                room_limit = 0 if include_flights else min(5, len(results_data), len(hotel_cards))
-                for i, hotel_summary in enumerate(results_data[:max_results]):
-                    hotel_summary["nights"] = nights
-                    hotel_summary["supplier"] = "Travel Inn"
-                    hotel_summary["price_currency"] = "MXN"
-                    hotel_summary["rooms"] = []
+                # For Hoteles: try to expand rooms via Habitaciones click
+                if not include_flights and results:
+                    # Debug: dump clickable elements in first card
+                    first_card_links = hotel_cards[0].evaluate("""(el) => {
+                        return Array.from(el.querySelectorAll('a, button, [ng-click], [data-toggle], span[class*="tab"]')).map(a => ({
+                            tag: a.tagName, text: a.textContent.trim().substring(0, 40),
+                            cls: (a.className||'').substring(0, 50)
+                        }));
+                    }""")
+                    print(f"[TravelInn] Card clickable elements: {first_card_links}")
 
-                    if i < room_limit and i < len(hotel_cards):
+                    for i in range(min(5, len(results), len(hotel_cards))):
+                        card = hotel_cards[i]
                         try:
-                            card = hotel_cards[i]
-                            # Try clicking "Habitaciones" tab on this card
-                            hab_btn = card.query_selector('a:has-text("Habitaciones"), button:has-text("Habitaciones")')
+                            # Try various selectors for the Habitaciones expand
+                            hab_btn = card.query_selector('a:has-text("Habitaciones")')
+                            if not hab_btn:
+                                hab_btn = card.query_selector('[ng-click*="Habitaciones"], [ng-click*="habitaciones"], [ng-click*="room"]')
+                            if not hab_btn:
+                                hab_btn = card.query_selector('.nav-link:has-text("Habitaciones"), .tab:has-text("Habitaciones")')
                             if hab_btn:
-                                print(f"[TravelInn] Expanding rooms for hotel {i}: {hotel_summary.get('hotel_name', '?')[:30]}")
+                                print(f"[TravelInn] Expanding rooms for: {results[i].get('hotel_name', '?')[:30]}")
+                                hab_btn.scroll_into_view_if_needed()
+                                time.sleep(0.3)
                                 hab_btn.click()
                                 time.sleep(2)
-
-                                # Screenshot just this hotel card with rooms
                                 card_path = f"static/travelinn_rooms_{i}.png"
                                 card.screenshot(path=card_path)
-
-                                rooms = _ai_extract_rooms(card_path, hotel_summary.get("hotel_name", ""))
-                                hotel_summary["rooms"] = rooms
-                                print(f"[TravelInn] Got {len(rooms)} rooms for hotel {i}")
-                            else:
-                                print(f"[TravelInn] No Habitaciones button for hotel {i}")
+                                rooms = _ai_extract_rooms(card_path, results[i].get("hotel_name", ""))
+                                results[i]["rooms"] = rooms
+                                print(f"[TravelInn] Got {len(rooms)} rooms")
+                                hab_btn.click()  # collapse
+                                time.sleep(0.5)
                         except Exception as e:
-                            print(f"[TravelInn] Error getting rooms for hotel {i}: {e}")
-
-                    results.append(hotel_summary)
+                            print(f"[TravelInn] Room expansion error for hotel {i}: {e}")
 
         except Exception as e:
             print(f"[TravelInn] Error: {e}")
