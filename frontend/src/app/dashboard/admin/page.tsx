@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { getTenants, createTenant } from "@/lib/api";
 import { Users, Plus, X, Building2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
 
 interface Tenant {
@@ -46,7 +47,7 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="min-h-screen">
+    <PageTransition><div className="min-h-screen">
       <AnimatedGradient variant="purple" intensity="soft" />
 
       <div
@@ -187,5 +188,6 @@ export default function AdminPage() {
         </div>
       </div>
     </div>
+    </PageTransition>
   );
 }

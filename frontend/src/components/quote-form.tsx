@@ -7,7 +7,6 @@ import {
   Send,
   Plus,
   X,
-  ChevronDown,
   Check,
   Loader2,
   Hotel,
@@ -15,6 +14,8 @@ import {
   FileText,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 
 const ease = [0.23, 1, 0.32, 1] as const;
 
@@ -183,7 +184,7 @@ export function QuoteForm({ sessionId, clientName, onSubmitted }: QuoteFormProps
                     placeholder="Nombre del hotel"
                     value={opt.hotel}
                     onChange={(e) => updateOption(i, "hotel", e.target.value)}
-                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                    className="h-9 rounded-lg border-black/[0.1] bg-white text-[13px] placeholder-[#ccc] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#635bff]/40 focus-visible:ring-[#635bff]/10"
                     aria-label="Hotel"
                   />
                 </FormField>
@@ -221,7 +222,7 @@ export function QuoteForm({ sessionId, clientName, onSubmitted }: QuoteFormProps
                     placeholder="Opcional"
                     value={opt.notes}
                     onChange={(e) => updateOption(i, "notes", e.target.value)}
-                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                    className="h-9 rounded-lg border-black/[0.1] bg-white text-[13px] placeholder-[#ccc] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#635bff]/40 focus-visible:ring-[#635bff]/10"
                     aria-label="Notas"
                   />
                 </FormField>

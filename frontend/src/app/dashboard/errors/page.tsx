@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { getErrors } from "@/lib/api";
 import { AlertTriangle, Bug, Clock, CheckCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
 
 interface ErrorItem {
@@ -36,7 +37,7 @@ export default function ErrorsPage() {
   }, []);
 
   return (
-    <div className="min-h-screen">
+    <PageTransition><div className="min-h-screen">
       <AnimatedGradient variant="error" intensity="soft" />
 
       <div
@@ -138,5 +139,6 @@ export default function ErrorsPage() {
         )}
       </div>
     </div>
+    </PageTransition>
   );
 }

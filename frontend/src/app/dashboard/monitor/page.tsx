@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { getMonitor } from "@/lib/api";
 import { Eye, AlertTriangle, MessageSquare, Clock, Shield } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
 
 interface ConvoItem {
@@ -46,7 +47,7 @@ export default function MonitorPage() {
   }, []);
 
   return (
-    <div className="min-h-screen">
+    <PageTransition><div className="min-h-screen">
       <AnimatedGradient variant="emerald" intensity="soft" />
 
       <div
@@ -148,5 +149,6 @@ export default function MonitorPage() {
         ))}
       </div>
     </div>
+    </PageTransition>
   );
 }

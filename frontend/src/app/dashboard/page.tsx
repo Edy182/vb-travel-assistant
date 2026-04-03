@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { QuoteCardSkeleton } from "@/components/shimmer-skeleton";
 import { QuoteForm } from "@/components/quote-form";
+import { PageTransition } from "@/components/page-transition";
 
 interface QuoteRequest {
   destino: string;
@@ -80,6 +81,7 @@ export default function PendingQuotesPage() {
   }, []);
 
   return (
+    <PageTransition>
     <div className="min-h-screen">
       <AnimatedGradient variant="default" intensity="soft" />
       {/* Header — glassmorphic sticky */}
@@ -291,6 +293,7 @@ export default function PendingQuotesPage() {
         </div>
       </div>
     </div>
+    </PageTransition>
   );
 }
 

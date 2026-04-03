@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { getQuoteHistory } from "@/lib/api";
 import { Clock, Search, MapPin, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
 
 interface HistoryItem {
@@ -56,7 +57,7 @@ export default function HistoryPage() {
   );
 
   return (
-    <div className="min-h-screen">
+    <PageTransition><div className="min-h-screen">
       <AnimatedGradient variant="warm" intensity="soft" />
 
       <div
@@ -164,5 +165,6 @@ export default function HistoryPage() {
         )}
       </div>
     </div>
+    </PageTransition>
   );
 }

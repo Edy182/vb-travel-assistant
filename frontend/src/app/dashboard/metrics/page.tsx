@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { getMetrics } from "@/lib/api";
 import { TrendingUp, Users, FileText, Target } from "lucide-react";
 import { AnimatedGradient } from "@/components/animated-gradient";
+import { PageTransition } from "@/components/page-transition";
 
 interface Metrics {
   total: number;
@@ -37,7 +38,7 @@ export default function MetricsPage() {
   const maxDaily = data ? Math.max(...data.daily.map((d) => d.count), 1) : 1;
 
   return (
-    <div className="min-h-screen">
+    <PageTransition><div className="min-h-screen">
       <AnimatedGradient variant="cool" intensity="soft" />
 
       <div
@@ -173,5 +174,6 @@ export default function MetricsPage() {
         )}
       </div>
     </div>
+    </PageTransition>
   );
 }
