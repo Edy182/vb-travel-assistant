@@ -658,8 +658,16 @@ def chat():
     if convo is None:
         convo = agent.new_conversation()
 
+    was_quote_ready = convo.get("quote_ready", False)
     response = agent.respond(convo, message)
     save_conversation(session_id, convo, tenant_id=tenant_id)
+
+    # Notify tenant when new quote is ready (web chat)
+    if convo.get("quote_ready") and not was_quote_ready and tenant:
+        quote_req = convo.get("quote_request", {})
+        client = quote_req.get("nombre_cliente", "Cliente")
+        dest = quote_req.get("destino", "")
+        notify_agents(f"Nueva solicitud de cotizacion (Web):\n*{client}* - {dest}\n\nRevisa el panel de agente.", tenant)
 
     return jsonify({
         "response": response,
