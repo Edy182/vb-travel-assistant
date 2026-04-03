@@ -1,0 +1,113 @@
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5007";
+
+async function fetchAPI(path: string, options?: RequestInit) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    credentials: "include",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options?.headers,
+    },
+  });
+  if (res.status === 401) {
+    if (typeof window !== "undefined") {
+      window.location.href = "/login";
+    }
+    throw new Error("Unauthorized");
+  }
+  return res;
+}
+
+export async function login(email: string, password: string) {
+  const res = await fetch(`${API_BASE}/login`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ email, password }),
+  });
+  return res;
+}
+
+export async function getPendingQuotes() {
+  const res = await fetchAPI("/api/pending-quotes");
+  return res.json();
+}
+
+export async function getNeedsAttention() {
+  const res = await fetchAPI("/api/needs-attention");
+  return res.json();
+}
+
+export async function submitPrices(sessionId: string, prices: unknown[]) {
+  const res = await fetchAPI("/api/submit-prices", {
+    method: "POST",
+    body: JSON.stringify({ session_id: sessionId, prices }),
+  });
+  return res.json();
+}
+
+export async function getQuoteHistory() {
+  const res = await fetchAPI("/api/quote-history");
+  return res.json();
+}
+
+export async function getMetrics() {
+  const res = await fetchAPI("/api/metrics");
+  return res.json();
+}
+
+export async function getMonitor() {
+  const res = await fetchAPI("/api/monitor");
+  return res.json();
+}
+
+export async function getErrors() {
+  const res = await fetchAPI("/api/errors");
+  return res.json();
+}
+
+export async function getTranscript(sessionId: string) {
+  const res = await fetchAPI(`/api/transcript/${sessionId}`);
+  return res.json();
+}
+
+export async function sendReply(sessionId: string, message: string) {
+  const res = await fetchAPI("/api/send-reply", {
+    method: "POST",
+    body: JSON.stringify({ session_id: sessionId, message }),
+  });
+  return res.json();
+}
+
+export async function updateStatus(sessionId: string, status: string) {
+  const res = await fetchAPI("/api/update-status", {
+    method: "POST",
+    body: JSON.stringify({ session_id: sessionId, status }),
+  });
+  return res.json();
+}
+
+export async function getTenants() {
+  const res = await fetchAPI("/api/tenants");
+  return res.json();
+}
+
+export async function createTenant(data: Record<string, unknown>) {
+  const res = await fetchAPI("/api/tenants", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+  return res.json();
+}
+
+export async function getSubscription() {
+  const res = await fetchAPI("/api/subscription");
+  return res.json();
+}
+
+export async function refreshSupplier(sessionId: string) {
+  const res = await fetchAPI(`/api/search-suppliers/${sessionId}`, {
+    method: "POST",
+  });
+  return res.json();
+}
