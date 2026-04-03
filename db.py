@@ -30,6 +30,10 @@ def init_db():
                     travelinn_user      TEXT DEFAULT '',
                     travelinn_pass      TEXT DEFAULT '',
                     notify_numbers      TEXT DEFAULT '',
+                    stripe_customer_id  TEXT DEFAULT '',
+                    stripe_subscription_id TEXT DEFAULT '',
+                    subscription_status TEXT DEFAULT 'inactive',
+                    subscription_plan   TEXT DEFAULT '',
                     is_admin        BOOLEAN DEFAULT FALSE,
                     active          BOOLEAN DEFAULT TRUE,
                     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -56,6 +60,19 @@ def init_db():
                 CREATE INDEX IF NOT EXISTS idx_conversations_tenant
                 ON conversations(tenant_id)
             """)
+            # Migration: add stripe columns to tenants if missing
+            for col, default in [
+                ("stripe_customer_id", "''"),
+                ("stripe_subscription_id", "''"),
+                ("subscription_status", "'inactive'"),
+                ("subscription_plan", "''"),
+            ]:
+                cur.execute(f"""
+                    DO $$ BEGIN
+                        ALTER TABLE tenants ADD COLUMN {col} TEXT DEFAULT {default};
+                    EXCEPTION WHEN duplicate_column THEN NULL;
+                    END $$
+                """)
             # Migration: add tenant_id to error_log if missing
             cur.execute("""
                 DO $$ BEGIN
@@ -207,7 +224,8 @@ def update_tenant(tenant_id, **fields):
         fields["password_hash"] = generate_password_hash(fields.pop("password"))
     allowed = ["name", "email", "password_hash", "twilio_account_sid", "twilio_auth_token",
                "twilio_phone", "travelinn_user", "travelinn_pass", "notify_numbers",
-               "is_admin", "active", "slug"]
+               "stripe_customer_id", "stripe_subscription_id", "subscription_status",
+               "subscription_plan", "is_admin", "active", "slug"]
     updates = {k: v for k, v in fields.items() if k in allowed}
     if not updates:
         return

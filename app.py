@@ -8,8 +8,14 @@ from functools import wraps
 from twilio.rest import Client as TwilioClient
 from twilio.twiml.messaging_response import MessagingResponse
 from werkzeug.security import check_password_hash
+import stripe
 
 load_dotenv(override=True)
+
+stripe.api_key = os.getenv("STRIPE_SECRET_KEY", "")
+STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "")
+STRIPE_PRICE_BASIC = os.getenv("STRIPE_PRICE_BASIC", "")  # $699 MXN plan
+STRIPE_PRICE_PRO = os.getenv("STRIPE_PRICE_PRO", "")      # $999 MXN plan
 
 from chat import TravelAgent
 from db import (init_db, load_conversation, save_conversation, load_all_conversations,
@@ -950,6 +956,143 @@ def api_update_tenant(tid):
         return jsonify({"success": True})
     except Exception as e:
         return jsonify({"error": str(e)}), 400
+
+
+# ═══════════════════════════════════
+# STRIPE SUBSCRIPTION
+# ═══════════════════════════════════
+
+@app.route("/subscribe/<plan>")
+@require_auth
+def subscribe(plan):
+    """Redirect tenant to Stripe Checkout for subscription."""
+    tenant = get_current_tenant()
+    if not tenant:
+        return redirect(url_for("login"))
+
+    price_id = STRIPE_PRICE_BASIC if plan == "basic" else STRIPE_PRICE_PRO if plan == "pro" else None
+    if not price_id:
+        return "Invalid plan", 400
+
+    try:
+        # Create or reuse Stripe customer
+        customer_id = tenant.get("stripe_customer_id", "")
+        if not customer_id:
+            customer = stripe.Customer.create(
+                email=tenant["email"],
+                name=tenant["name"],
+                metadata={"tenant_id": str(tenant["id"]), "slug": tenant["slug"]},
+            )
+            customer_id = customer.id
+            update_tenant(tenant["id"], stripe_customer_id=customer_id)
+
+        checkout_session = stripe.checkout.Session.create(
+            mode="subscription",
+            customer=customer_id,
+            payment_method_types=["card"],
+            line_items=[{"price": price_id, "quantity": 1}],
+            success_url=request.host_url.rstrip("/") + "/subscription/success?session_id={CHECKOUT_SESSION_ID}",
+            cancel_url=request.host_url.rstrip("/") + "/subscription/cancel",
+            metadata={"tenant_id": str(tenant["id"]), "plan": plan},
+        )
+        return redirect(checkout_session.url, code=303)
+    except Exception as e:
+        print(f"Stripe checkout error: {e}")
+        return f"Error: {e}", 500
+
+
+@app.route("/subscription/success")
+@require_auth
+def subscription_success():
+    return render_template("subscription_success.html")
+
+
+@app.route("/subscription/cancel")
+@require_auth
+def subscription_cancel():
+    return redirect(url_for("agent_panel"))
+
+
+@app.route("/stripe-webhook", methods=["POST"])
+def stripe_webhook():
+    """Handle Stripe webhook events for subscription lifecycle."""
+    payload = request.get_data()
+    sig = request.headers.get("Stripe-Signature", "")
+
+    try:
+        if STRIPE_WEBHOOK_SECRET:
+            event = stripe.Webhook.construct_event(payload, sig, STRIPE_WEBHOOK_SECRET)
+        else:
+            event = stripe.Event.construct_from(
+                stripe.util.json.loads(payload), stripe.api_key
+            )
+    except Exception as e:
+        print(f"Stripe webhook error: {e}")
+        return "Invalid signature", 400
+
+    event_type = event["type"]
+    data = event["data"]["object"]
+
+    if event_type == "checkout.session.completed":
+        tenant_id = int(data.get("metadata", {}).get("tenant_id", 0))
+        plan = data.get("metadata", {}).get("plan", "basic")
+        subscription_id = data.get("subscription", "")
+        customer_id = data.get("customer", "")
+        if tenant_id:
+            update_tenant(tenant_id,
+                stripe_customer_id=customer_id,
+                stripe_subscription_id=subscription_id,
+                subscription_status="active",
+                subscription_plan=plan,
+                active=True,
+            )
+            print(f"Stripe: tenant {tenant_id} subscribed to {plan}")
+
+    elif event_type == "invoice.payment_succeeded":
+        subscription_id = data.get("subscription", "")
+        # Keep subscription active
+        if subscription_id:
+            for t in list_tenants():
+                full = get_tenant(t["id"])
+                if full and full.get("stripe_subscription_id") == subscription_id:
+                    update_tenant(t["id"], subscription_status="active")
+                    break
+
+    elif event_type == "invoice.payment_failed":
+        subscription_id = data.get("subscription", "")
+        if subscription_id:
+            for t in list_tenants():
+                full = get_tenant(t["id"])
+                if full and full.get("stripe_subscription_id") == subscription_id:
+                    update_tenant(t["id"], subscription_status="past_due")
+                    print(f"Stripe: tenant {t['id']} payment failed")
+                    break
+
+    elif event_type == "customer.subscription.deleted":
+        subscription_id = data.get("id", "")
+        if subscription_id:
+            for t in list_tenants():
+                full = get_tenant(t["id"])
+                if full and full.get("stripe_subscription_id") == subscription_id:
+                    update_tenant(t["id"], subscription_status="cancelled", active=False)
+                    print(f"Stripe: tenant {t['id']} subscription cancelled")
+                    break
+
+    return "", 200
+
+
+@app.route("/api/subscription", methods=["GET"])
+@require_auth
+def get_subscription():
+    """Get current tenant's subscription status."""
+    tenant = get_current_tenant()
+    if not tenant:
+        return jsonify({"error": "Not found"}), 404
+    return jsonify({
+        "status": tenant.get("subscription_status", "inactive"),
+        "plan": tenant.get("subscription_plan", ""),
+        "stripe_customer_id": tenant.get("stripe_customer_id", ""),
+    })
 
 
 if __name__ == "__main__":
