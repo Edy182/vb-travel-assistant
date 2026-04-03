@@ -35,27 +35,24 @@ export default function LoginPage() {
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f6f6f6]">
-      {/* Stripe-style gradient mesh background */}
-      <div className="pointer-events-none absolute inset-0">
-        {/* Main gradient blobs */}
+      {/* Animated gradient mesh background */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div
-          className="absolute -right-[200px] -top-[100px] h-[700px] w-[700px] rounded-full opacity-70 blur-[80px]"
-          style={{ background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)" }}
+          className="absolute -right-[200px] -top-[100px] h-[700px] w-[700px] rounded-full animate-blob1"
+          style={{ background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)", opacity: 0.7, filter: "blur(80px)" }}
         />
         <div
-          className="absolute -bottom-[200px] -left-[100px] h-[600px] w-[600px] rounded-full opacity-60 blur-[80px]"
-          style={{ background: "linear-gradient(135deg, #f093fb 0%, #f5576c 100%)" }}
+          className="absolute -bottom-[200px] -left-[100px] h-[600px] w-[600px] rounded-full animate-blob2"
+          style={{ background: "linear-gradient(135deg, #f093fb 0%, #f5576c 100%)", opacity: 0.6, filter: "blur(80px)" }}
         />
         <div
-          className="absolute bottom-[10%] right-[20%] h-[400px] w-[400px] rounded-full opacity-50 blur-[80px]"
-          style={{ background: "linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)" }}
+          className="absolute bottom-[10%] right-[20%] h-[400px] w-[400px] rounded-full animate-blob3"
+          style={{ background: "linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)", opacity: 0.5, filter: "blur(80px)" }}
         />
         <div
-          className="absolute left-[30%] top-[10%] h-[350px] w-[350px] rounded-full opacity-40 blur-[80px]"
-          style={{ background: "linear-gradient(135deg, #fa709a 0%, #fee140 100%)" }}
+          className="absolute left-[30%] top-[10%] h-[350px] w-[350px] rounded-full animate-blob4"
+          style={{ background: "linear-gradient(135deg, #fa709a 0%, #fee140 100%)", opacity: 0.4, filter: "blur(80px)" }}
         />
-        {/* Subtle noise overlay */}
-        <div className="absolute inset-0 opacity-[0.03]" style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E\")" }} />
       </div>
 
       {/* Login card */}
