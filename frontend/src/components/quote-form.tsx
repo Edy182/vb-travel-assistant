@@ -1,0 +1,289 @@
+"use client";
+
+import { useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { submitPrices } from "@/lib/api";
+import {
+  Send,
+  Plus,
+  X,
+  ChevronDown,
+  Check,
+  Loader2,
+  Hotel,
+  Plane,
+  FileText,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+
+const ease = [0.23, 1, 0.32, 1] as const;
+
+const PROVIDERS = [
+  "Travel Inn", "Hotel DO", "Expedia TAAP", "Euromundo", "Europamundo",
+  "Magnicharters", "Ruta Maya", "RIU PRO", "AOL Xcaret", "Azabache",
+  "Imacop", "Sierra Madre", "Lomas Travel", "Xiinbal", "Barcelo Pro",
+  "Assist Card", "Compranet", "Cafe Mega Travel", "Nefertari", "Otro",
+];
+
+interface PriceOption {
+  provider: string;
+  hotel: string;
+  price_per_person: string;
+  flight_airline: string;
+  flight_schedule: string;
+  notes: string;
+}
+
+const emptyOption: PriceOption = {
+  provider: "Travel Inn",
+  hotel: "",
+  price_per_person: "",
+  flight_airline: "",
+  flight_schedule: "",
+  notes: "",
+};
+
+interface QuoteFormProps {
+  sessionId: string;
+  clientName: string;
+  onSubmitted: () => void;
+}
+
+export function QuoteForm({ sessionId, clientName, onSubmitted }: QuoteFormProps) {
+  const [options, setOptions] = useState<PriceOption[]>([{ ...emptyOption }]);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+
+  function updateOption(index: number, field: keyof PriceOption, value: string) {
+    const updated = [...options];
+    updated[index] = { ...updated[index], [field]: value };
+    setOptions(updated);
+  }
+
+  function addOption() {
+    setOptions([...options, { ...emptyOption }]);
+  }
+
+  function removeOption(index: number) {
+    if (options.length <= 1) return;
+    setOptions(options.filter((_, i) => i !== index));
+  }
+
+  async function handleSubmit() {
+    const valid = options.filter((o) => o.hotel && o.price_per_person);
+    if (valid.length === 0) return;
+    setSubmitting(true);
+    try {
+      await submitPrices(sessionId, valid);
+      setSubmitted(true);
+      onSubmitted();
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (submitted) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ ease }}
+        className="flex flex-col items-center py-12"
+      >
+        <div
+          className="flex h-14 w-14 items-center justify-center rounded-2xl"
+          style={{
+            background: "linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)",
+            boxShadow: "0 4px 12px rgba(67,233,123,0.3)",
+          }}
+        >
+          <Check className="h-7 w-7 text-white" strokeWidth={2.5} />
+        </div>
+        <h3 className="mt-5 text-[16px] font-semibold text-[#0a0a0a]">
+          Cotización enviada
+        </h3>
+        <p className="mt-1 text-[13px] text-[#999]">
+          {clientName} recibirá su cotización
+        </p>
+      </motion.div>
+    );
+  }
+
+  return (
+    <div className="space-y-4" role="form" aria-label="Formulario de cotización">
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">
+          Opciones de precio
+        </p>
+        <p className="text-[11px] text-[#bbb]">
+          Sugerido: 2-3 opciones
+        </p>
+      </div>
+
+      <AnimatePresence>
+        {options.map((opt, i) => (
+          <motion.div
+            key={i}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ ease }}
+            className="rounded-xl border border-black/[0.06] bg-white/80 p-5 backdrop-blur-sm"
+            style={{ boxShadow: "0 1px 4px rgba(0,0,0,0.02)" }}
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <span className="text-[13px] font-semibold text-[#635bff]">
+                Opción {i + 1}
+              </span>
+              {options.length > 1 && (
+                <button
+                  onClick={() => removeOption(i)}
+                  className="rounded-md p-1 text-[#ccc] transition-colors hover:bg-red-50 hover:text-red-400"
+                  aria-label="Eliminar opción"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {/* Provider */}
+              <FormField label="Proveedor" icon={<Hotel />}>
+                <select
+                  value={opt.provider}
+                  onChange={(e) => updateOption(i, "provider", e.target.value)}
+                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                  aria-label="Proveedor"
+                >
+                  {PROVIDERS.map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </select>
+              </FormField>
+
+              {/* Price */}
+              <FormField label="Precio paquete" icon={<FileText />}>
+                <input
+                  type="text"
+                  placeholder="$0,000"
+                  value={opt.price_per_person}
+                  onChange={(e) => updateOption(i, "price_per_person", e.target.value)}
+                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] font-semibold text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                  aria-label="Precio paquete"
+                />
+              </FormField>
+
+              {/* Hotel */}
+              <div className="col-span-2">
+                <FormField label="Hotel / Habitación">
+                  <input
+                    type="text"
+                    placeholder="Nombre del hotel"
+                    value={opt.hotel}
+                    onChange={(e) => updateOption(i, "hotel", e.target.value)}
+                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                    aria-label="Hotel"
+                  />
+                </FormField>
+              </div>
+
+              {/* Airline */}
+              <FormField label="Aerolínea" icon={<Plane />}>
+                <input
+                  type="text"
+                  placeholder="Sin vuelo"
+                  value={opt.flight_airline}
+                  onChange={(e) => updateOption(i, "flight_airline", e.target.value)}
+                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                  aria-label="Aerolínea"
+                />
+              </FormField>
+
+              {/* Schedule */}
+              <FormField label="Horario vuelo">
+                <input
+                  type="text"
+                  placeholder="Ida / Regreso"
+                  value={opt.flight_schedule}
+                  onChange={(e) => updateOption(i, "flight_schedule", e.target.value)}
+                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                  aria-label="Horario vuelo"
+                />
+              </FormField>
+
+              {/* Notes */}
+              <div className="col-span-2">
+                <FormField label="Notas">
+                  <input
+                    type="text"
+                    placeholder="Opcional"
+                    value={opt.notes}
+                    onChange={(e) => updateOption(i, "notes", e.target.value)}
+                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                    aria-label="Notas"
+                  />
+                </FormField>
+              </div>
+            </div>
+          </motion.div>
+        ))}
+      </AnimatePresence>
+
+      {/* Add option */}
+      <motion.button
+        onClick={addOption}
+        className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-black/[0.1] text-[13px] font-medium text-[#aaa] transition-all duration-200 hover:border-[#635bff]/30 hover:text-[#635bff]"
+        whileHover={{ scale: 1.005 }}
+        whileTap={{ scale: 0.995 }}
+      >
+        <Plus className="h-4 w-4" />
+        Agregar opción
+      </motion.button>
+
+      {/* Submit */}
+      <motion.button
+        onClick={handleSubmit}
+        disabled={submitting || !options.some((o) => o.hotel && o.price_per_person)}
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-[14px] font-semibold text-white disabled:opacity-40"
+        style={{
+          background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
+          boxShadow: "0 2px 8px rgba(99,91,255,0.3)",
+        }}
+        whileHover={{ scale: 1.005 }}
+        whileTap={{ scale: 0.98 }}
+        transition={{ duration: 0.15, ease }}
+      >
+        {submitting ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <>
+            <Send className="h-4 w-4" />
+            Enviar cotización
+          </>
+        )}
+      </motion.button>
+    </div>
+  );
+}
+
+function FormField({
+  label,
+  icon,
+  children,
+}: {
+  label: string;
+  icon?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#bbb]">
+        {icon && <span className="[&>svg]:h-3 [&>svg]:w-3 [&>svg]:stroke-[1.5]">{icon}</span>}
+        {label}
+      </div>
+      {children}
+    </div>
+  );
+}

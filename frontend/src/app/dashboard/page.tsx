@@ -15,6 +15,7 @@ import {
 import { cn } from "@/lib/utils";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { QuoteCardSkeleton } from "@/components/shimmer-skeleton";
+import { QuoteForm } from "@/components/quote-form";
 
 interface QuoteRequest {
   destino: string;
@@ -266,6 +267,17 @@ export default function PendingQuotesPage() {
                           <p className="mt-1 text-[13px] text-[#444]">{r.preferencias}</p>
                         </div>
                       )}
+
+                      {/* Quote form */}
+                      <div className="mt-6 border-t border-black/[0.04] pt-6">
+                        <QuoteForm
+                          sessionId={q.session_id}
+                          clientName={r.nombre_cliente || "Cliente"}
+                          onSubmitted={() => {
+                            setQuotes(quotes.filter((qq) => qq.session_id !== q.session_id));
+                          }}
+                        />
+                      </div>
                     </div>
                   </div>
                 </motion.div>
