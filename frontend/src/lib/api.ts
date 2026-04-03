@@ -1,8 +1,5 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5007";
-
 async function fetchAPI(path: string, options?: RequestInit) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    credentials: "include",
+  const res = await fetch(path, {
     ...options,
     headers: {
       "Content-Type": "application/json",
@@ -10,7 +7,7 @@ async function fetchAPI(path: string, options?: RequestInit) {
     },
   });
   if (res.status === 401) {
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && !path.includes("/auth/")) {
       window.location.href = "/login";
     }
     throw new Error("Unauthorized");
@@ -19,13 +16,21 @@ async function fetchAPI(path: string, options?: RequestInit) {
 }
 
 export async function login(email: string, password: string) {
-  const res = await fetch(`${API_BASE}/login`, {
+  const res = await fetch("/login-api", {
     method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ email, password }),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
   });
   return res;
+}
+
+export async function checkAuth() {
+  try {
+    const res = await fetchAPI("/api/auth/check");
+    return res.json();
+  } catch {
+    return { authenticated: false };
+  }
 }
 
 export async function getPendingQuotes() {
@@ -102,12 +107,5 @@ export async function createTenant(data: Record<string, unknown>) {
 
 export async function getSubscription() {
   const res = await fetchAPI("/api/subscription");
-  return res.json();
-}
-
-export async function refreshSupplier(sessionId: string) {
-  const res = await fetchAPI(`/api/search-suppliers/${sessionId}`, {
-    method: "POST",
-  });
   return res.json();
 }

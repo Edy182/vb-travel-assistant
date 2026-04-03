@@ -20,8 +20,9 @@ export default function LoginPage() {
     setError(false);
     try {
       const res = await login(email, password);
-      if (res.redirected || res.ok) {
-        router.push("/");
+      const data = await res.json();
+      if (data.success) {
+        router.push("/dashboard");
       } else {
         setError(true);
       }

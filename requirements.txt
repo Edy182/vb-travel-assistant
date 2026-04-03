@@ -8,3 +8,4 @@ twilio
 psycopg2-binary
 pytz
 stripe
+flask-cors

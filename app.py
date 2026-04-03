@@ -8,6 +8,7 @@ from functools import wraps
 from twilio.rest import Client as TwilioClient
 from twilio.twiml.messaging_response import MessagingResponse
 from werkzeug.security import check_password_hash
+from flask_cors import CORS
 import stripe
 
 load_dotenv(override=True)
@@ -25,6 +26,13 @@ from db import (init_db, load_conversation, save_conversation, load_all_conversa
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY", os.urandom(24).hex())
+CORS(app, supports_credentials=True, origins=[
+    "http://localhost:3000",
+    "http://localhost:3001",
+    os.getenv("FRONTEND_URL", ""),
+])
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = False
 agent = TravelAgent()
 init_db()
 
@@ -208,17 +216,40 @@ def design_preview():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        email = (request.form.get("email") or "").strip().lower()
-        password = request.form.get("password") or ""
+        # Support both form data and JSON
+        if request.is_json:
+            data = request.json
+            email = (data.get("email") or "").strip().lower()
+            password = data.get("password") or ""
+        else:
+            email = (request.form.get("email") or "").strip().lower()
+            password = request.form.get("password") or ""
         tenant = get_tenant_by_email(email)
         if tenant and check_password_hash(tenant["password_hash"], password):
             session["authenticated"] = True
             session["tenant_id"] = tenant["id"]
             session["is_admin"] = tenant.get("is_admin", False)
             session["tenant_name"] = tenant.get("name", "")
+            if request.is_json:
+                return jsonify({"success": True, "tenant_name": tenant["name"], "is_admin": tenant.get("is_admin", False)})
             return redirect(url_for("agent_panel"))
+        if request.is_json:
+            return jsonify({"success": False, "error": "Invalid credentials"}), 401
         return render_template("login.html", error=True)
     return render_template("login.html", error=False)
+
+
+@app.route("/api/auth/check", methods=["GET"])
+def auth_check():
+    """Check if the current session is authenticated."""
+    if session.get("authenticated"):
+        return jsonify({
+            "authenticated": True,
+            "tenant_id": session.get("tenant_id"),
+            "tenant_name": session.get("tenant_name", ""),
+            "is_admin": session.get("is_admin", False),
+        })
+    return jsonify({"authenticated": False}), 401
 
 
 @app.route("/logout")
