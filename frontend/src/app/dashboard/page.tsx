@@ -166,6 +166,8 @@ export default function PendingQuotesPage() {
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.5, ease }}
             className="flex flex-col items-center justify-center py-32"
+            role="status"
+            aria-label="Sin cotizaciones pendientes"
           >
             <div
               className="flex h-16 w-16 items-center justify-center rounded-2xl"
@@ -201,7 +203,9 @@ export default function PendingQuotesPage() {
                   transition={{ delay: i * 0.05, duration: 0.5, ease }}
                 >
                   <div
-                    className="group rounded-2xl border border-white/60 bg-white/70 backdrop-blur-xl transition-all duration-300 hover:bg-white/90 hover:shadow-[0_8px_30px_rgba(0,0,0,0.06)]"
+                    role="article"
+                    aria-label={`Cotización de ${r.nombre_cliente || 'Cliente'} para ${r.destino}`}
+                    className="group rounded-2xl border border-white/60 bg-white/70 backdrop-blur-xl transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white/90 hover:shadow-[0_8px_30px_rgba(0,0,0,0.06)]"
                     style={{
                       boxShadow: "0 2px 8px rgba(0,0,0,0.03), inset 0 1px 0 rgba(255,255,255,0.5)",
                     }}

@@ -41,6 +41,8 @@ export function Sidebar() {
       style={{
         boxShadow: "1px 0 12px rgba(0,0,0,0.03), inset -1px 0 0 rgba(255,255,255,0.5)",
       }}
+      role="navigation"
+      aria-label="Navegación principal"
     >
       {/* Brand */}
       <div className="flex h-16 items-center gap-3 px-6">
@@ -80,8 +82,11 @@ export function Sidebar() {
                   <Link
                     key={item.href}
                     href={item.href}
+                    aria-label={item.label}
+                    aria-current={isActive ? "page" : undefined}
                     className={cn(
-                      "group relative flex h-9 items-center gap-3 rounded-lg px-3 text-[13px] font-medium transition-all duration-200",
+                      "group relative flex h-9 items-center gap-3 rounded-lg px-3 text-[13px] font-medium",
+                      "transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
                       isActive
                         ? "text-[#0a0a0a]"
                         : "text-[#888] hover:text-[#555]"
