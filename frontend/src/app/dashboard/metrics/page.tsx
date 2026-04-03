@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { getMetrics } from "@/lib/api";
 import { TrendingUp, Users, FileText, Target } from "lucide-react";
+import { AnimatedGradient } from "@/components/animated-gradient";
 
 interface Metrics {
   total: number;
@@ -37,11 +38,7 @@ export default function MetricsPage() {
 
   return (
     <div className="min-h-screen">
-      {/* Cool blue gradient for metrics */}
-      <div className="pointer-events-none fixed left-[30%] top-0 -z-10 h-[600px] w-[600px] rounded-full opacity-15 blur-[140px]"
-        style={{ background: "linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)" }} />
-      <div className="pointer-events-none fixed bottom-0 right-0 -z-10 h-[400px] w-[400px] rounded-full opacity-10 blur-[140px]"
-        style={{ background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)" }} />
+      <AnimatedGradient variant="cool" intensity="soft" />
 
       <div
         className="sticky top-0 z-30 border-b border-white/60 px-8 py-5 backdrop-blur-2xl"

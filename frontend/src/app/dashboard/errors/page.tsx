@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { getErrors } from "@/lib/api";
 import { AlertTriangle, Bug, Clock, CheckCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AnimatedGradient } from "@/components/animated-gradient";
 
 interface ErrorItem {
   id: number;
@@ -36,11 +37,7 @@ export default function ErrorsPage() {
 
   return (
     <div className="min-h-screen">
-      {/* Red/amber gradient for errors */}
-      <div className="pointer-events-none fixed right-[5%] top-[20%] -z-10 h-[500px] w-[500px] rounded-full opacity-12 blur-[140px]"
-        style={{ background: "linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%)" }} />
-      <div className="pointer-events-none fixed bottom-[20%] left-[10%] -z-10 h-[400px] w-[400px] rounded-full opacity-10 blur-[140px]"
-        style={{ background: "linear-gradient(135deg, #f6d365 0%, #fda085 100%)" }} />
+      <AnimatedGradient variant="error" intensity="soft" />
 
       <div
         className="sticky top-0 z-30 border-b border-white/60 px-8 py-5 backdrop-blur-2xl"

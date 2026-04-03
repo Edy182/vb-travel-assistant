@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { getQuoteHistory } from "@/lib/api";
 import { Clock, Search, MapPin, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AnimatedGradient } from "@/components/animated-gradient";
 
 interface HistoryItem {
   session_id: string;
@@ -56,9 +57,7 @@ export default function HistoryPage() {
 
   return (
     <div className="min-h-screen">
-      {/* Warm gradient accent for history */}
-      <div className="pointer-events-none fixed right-0 top-0 -z-10 h-[500px] w-[500px] rounded-full opacity-12 blur-[140px]"
-        style={{ background: "linear-gradient(135deg, #f6d365 0%, #fda085 100%)" }} />
+      <AnimatedGradient variant="warm" intensity="soft" />
 
       <div
         className="sticky top-0 z-30 border-b border-white/60 px-8 py-5 backdrop-blur-2xl"

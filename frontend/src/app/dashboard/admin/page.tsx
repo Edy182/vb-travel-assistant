@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { getTenants, createTenant } from "@/lib/api";
 import { Users, Plus, X, Building2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AnimatedGradient } from "@/components/animated-gradient";
 
 interface Tenant {
   id: number;
@@ -46,11 +47,7 @@ export default function AdminPage() {
 
   return (
     <div className="min-h-screen">
-      {/* Purple/indigo gradient for admin */}
-      <div className="pointer-events-none fixed left-[20%] top-[5%] -z-10 h-[500px] w-[500px] rounded-full opacity-15 blur-[140px]"
-        style={{ background: "linear-gradient(135deg, #a855f7 0%, #6366f1 100%)" }} />
-      <div className="pointer-events-none fixed bottom-[10%] right-[15%] -z-10 h-[400px] w-[400px] rounded-full opacity-10 blur-[140px]"
-        style={{ background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)" }} />
+      <AnimatedGradient variant="purple" intensity="soft" />
 
       <div
         className="sticky top-0 z-30 border-b border-white/60 px-8 py-5 backdrop-blur-2xl"

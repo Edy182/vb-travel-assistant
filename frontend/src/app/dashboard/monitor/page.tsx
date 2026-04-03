@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { getMonitor } from "@/lib/api";
 import { Eye, AlertTriangle, MessageSquare, Clock, Shield } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AnimatedGradient } from "@/components/animated-gradient";
 
 interface ConvoItem {
   session_id: string;
@@ -46,11 +47,7 @@ export default function MonitorPage() {
 
   return (
     <div className="min-h-screen">
-      {/* Dark emerald/teal gradient for monitor */}
-      <div className="pointer-events-none fixed right-[10%] top-[10%] -z-10 h-[500px] w-[500px] rounded-full opacity-12 blur-[140px]"
-        style={{ background: "linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)" }} />
-      <div className="pointer-events-none fixed bottom-[10%] left-[20%] -z-10 h-[400px] w-[400px] rounded-full opacity-10 blur-[140px]"
-        style={{ background: "linear-gradient(135deg, #0cebeb 0%, #20e3b2 50%, #29ffc6 100%)" }} />
+      <AnimatedGradient variant="emerald" intensity="soft" />
 
       <div
         className="sticky top-0 z-30 border-b border-white/60 px-8 py-5 backdrop-blur-2xl"

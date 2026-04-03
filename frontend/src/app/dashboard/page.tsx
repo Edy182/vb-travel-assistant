@@ -13,6 +13,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AnimatedGradient } from "@/components/animated-gradient";
+import { QuoteCardSkeleton } from "@/components/shimmer-skeleton";
 
 interface QuoteRequest {
   destino: string;
@@ -78,6 +80,7 @@ export default function PendingQuotesPage() {
 
   return (
     <div className="min-h-screen">
+      <AnimatedGradient variant="default" intensity="soft" />
       {/* Header — glassmorphic sticky */}
       <div
         className="sticky top-0 z-30 border-b border-white/60 px-8 py-5 backdrop-blur-2xl"
@@ -146,31 +149,11 @@ export default function PendingQuotesPage() {
           ))}
         </AnimatePresence>
 
-        {/* Loading skeletons */}
+        {/* Loading skeletons with shimmer */}
         {loading && (
           <div className="space-y-4">
-            {[1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className="animate-pulse rounded-2xl border border-white/60 bg-white/60 p-6 backdrop-blur-xl"
-                style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
-              >
-                <div className="flex items-center gap-3">
-                  <div className="h-11 w-11 rounded-full bg-gradient-to-br from-gray-100 to-gray-50" />
-                  <div>
-                    <div className="h-4 w-32 rounded-md bg-gray-100" />
-                    <div className="mt-2 h-3 w-48 rounded-md bg-gray-50" />
-                  </div>
-                </div>
-                <div className="mt-6 grid grid-cols-4 gap-6">
-                  {[1, 2, 3, 4].map((j) => (
-                    <div key={j}>
-                      <div className="h-2.5 w-12 rounded bg-gray-50" />
-                      <div className="mt-2 h-3.5 w-20 rounded bg-gray-100" />
-                    </div>
-                  ))}
-                </div>
-              </div>
+            {[0, 1, 2].map((i) => (
+              <QuoteCardSkeleton key={i} delay={i * 0.05} />
             ))}
           </div>
         )}
