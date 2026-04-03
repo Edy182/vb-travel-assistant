@@ -163,7 +163,7 @@ export default function LoginPage() {
               type="submit"
               disabled={loading}
               className="relative mt-2 h-10 w-full rounded-lg bg-[#635bff] text-[14px] font-semibold text-white disabled:opacity-50"
-              whileHover={{ brightness: 1.05 }}
+              whileHover={{ opacity: 0.9 }}
               whileTap={{ scale: 0.98 }}
               transition={{ duration: 0.15, ease: [0.23, 1, 0.32, 1] }}
               style={{
