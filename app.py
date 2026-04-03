@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, jsonify, send_file, session, redirect, url_for
+from flask import Flask, render_template, request, jsonify, send_file, session, redirect, url_for, g
 from dotenv import load_dotenv
 import os
 import io
@@ -7,20 +7,25 @@ from datetime import datetime, timedelta
 from functools import wraps
 from twilio.rest import Client as TwilioClient
 from twilio.twiml.messaging_response import MessagingResponse
+from werkzeug.security import check_password_hash
 
 load_dotenv(override=True)
 
 from chat import TravelAgent
-from db import init_db, load_conversation, save_conversation, load_all_conversations, log_error, load_errors, delete_conversation
+from db import (init_db, load_conversation, save_conversation, load_all_conversations,
+                log_error, load_errors, delete_conversation, get_conversation_tenant_id,
+                get_tenant, get_tenant_by_email, get_tenant_by_twilio_phone,
+                get_tenant_by_slug, list_tenants, create_tenant, update_tenant)
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY", os.urandom(24).hex())
 agent = TravelAgent()
 init_db()
 
-AGENT_PASSWORD = os.getenv("AGENT_PASSWORD", "vb2024")
-NOTIFY_NUMBERS = [n.strip() for n in os.getenv("NOTIFY_NUMBERS", "").split(",") if n.strip()]
 
+# ═══════════════════════════════════
+# AUTH & TENANT HELPERS
+# ═══════════════════════════════════
 
 def require_auth(f):
     @wraps(f)
@@ -32,33 +37,100 @@ def require_auth(f):
         return f(*args, **kwargs)
     return decorated
 
-# Twilio setup
-twilio_client = TwilioClient(
-    os.getenv("TWILIO_ACCOUNT_SID"),
-    os.getenv("TWILIO_AUTH_TOKEN"),
-)
-TWILIO_WHATSAPP_NUMBER = os.getenv("TWILIO_WHATSAPP_NUMBER", "whatsapp:+14155238886")
 
+def require_admin(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not session.get("is_admin"):
+            return jsonify({"error": "Forbidden"}), 403
+        return f(*args, **kwargs)
+    return decorated
+
+
+def get_current_tenant():
+    """Get current tenant from session, cached in g."""
+    if hasattr(g, '_tenant'):
+        return g._tenant
+    tenant_id = session.get("tenant_id")
+    if not tenant_id:
+        return None
+    g._tenant = get_tenant(tenant_id)
+    return g._tenant
+
+
+def get_tenant_id():
+    """Get current tenant_id from session."""
+    return session.get("tenant_id")
+
+
+# ═══════════════════════════════════
+# TWILIO CLIENT CACHE (per-tenant)
+# ═══════════════════════════════════
+
+_twilio_clients = {}
+
+
+def get_twilio_client(tenant):
+    """Get or create a cached Twilio client for a tenant."""
+    if not tenant:
+        return None
+    key = tenant["id"]
+    if key not in _twilio_clients:
+        sid = tenant.get("twilio_account_sid", "")
+        token = tenant.get("twilio_auth_token", "")
+        if sid and token:
+            _twilio_clients[key] = TwilioClient(sid, token)
+        else:
+            return None
+    return _twilio_clients[key]
+
+
+def send_whatsapp_message(to_number, message, tenant):
+    """Send a WhatsApp message via the tenant's Twilio account."""
+    client = get_twilio_client(tenant)
+    if not client:
+        print(f"No Twilio client for tenant {tenant.get('id') if tenant else 'None'}")
+        return
+    try:
+        client.messages.create(
+            body=message,
+            from_=tenant.get("twilio_phone", ""),
+            to=to_number,
+        )
+    except Exception as e:
+        print(f"Twilio send error: {e}")
+
+
+def notify_agents(message, tenant):
+    """Send WhatsApp notification to tenant's agent numbers."""
+    numbers = [n.strip() for n in (tenant.get("notify_numbers", "") or "").split(",") if n.strip()]
+    for number in numbers:
+        try:
+            send_whatsapp_message(number, message, tenant)
+        except Exception as e:
+            print(f"Notify error to {number}: {e}")
+
+
+# ═══════════════════════════════════
+# BACKGROUND FOLLOW-UP THREAD
+# ═══════════════════════════════════
 
 def check_followups():
     """Background thread that checks for pending quotes and sends follow-up messages."""
     while True:
         import time
-        time.sleep(60)  # Check every minute
+        time.sleep(60)
         now = datetime.now()
         for sid, convo in load_all_conversations().items():
             if not convo.get("quote_ready") or convo.get("prices_submitted"):
                 continue
-
             requested_at = convo.get("quote_requested_at")
             if not requested_at:
                 continue
-
             requested_time = datetime.fromisoformat(requested_at)
             elapsed = now - requested_time
             followups_sent = convo.get("followups_sent", 0)
 
-            # 4-hour follow-up
             if elapsed > timedelta(hours=4) and followups_sent == 0:
                 client_name = convo.get("quote_request", {}).get("nombre_cliente", "")
                 name = f" {client_name}" if client_name else ""
@@ -69,7 +141,6 @@ def check_followups():
                 convo["followups_sent"] = 1
                 save_conversation(sid, convo)
 
-            # 24-hour follow-up
             elif elapsed > timedelta(hours=24) and followups_sent == 1:
                 client_name = convo.get("quote_request", {}).get("nombre_cliente", "")
                 name = f" {client_name}" if client_name else ""
@@ -81,10 +152,13 @@ def check_followups():
                 save_conversation(sid, convo)
 
 
-# Start follow-up checker in background
 followup_thread = threading.Thread(target=check_followups, daemon=True)
 followup_thread.start()
 
+
+# ═══════════════════════════════════
+# STATIC / PUBLIC ROUTES
+# ═══════════════════════════════════
 
 @app.route("/")
 def index():
@@ -100,7 +174,6 @@ def serve_icon():
 
 @app.route("/sw.js")
 def serve_sw():
-    """Serve service worker from root so its scope covers the entire app."""
     from flask import make_response
     resp = make_response(send_file(os.path.join("static", "sw.js"), mimetype="application/javascript"))
     resp.headers["Service-Worker-Allowed"] = "/"
@@ -122,11 +195,21 @@ def design_preview():
     return render_template("design_preview.html")
 
 
+# ═══════════════════════════════════
+# AUTH ROUTES
+# ═══════════════════════════════════
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        if request.form.get("password") == AGENT_PASSWORD:
+        email = (request.form.get("email") or "").strip().lower()
+        password = request.form.get("password") or ""
+        tenant = get_tenant_by_email(email)
+        if tenant and check_password_hash(tenant["password_hash"], password):
             session["authenticated"] = True
+            session["tenant_id"] = tenant["id"]
+            session["is_admin"] = tenant.get("is_admin", False)
+            session["tenant_name"] = tenant.get("name", "")
             return redirect(url_for("agent_panel"))
         return render_template("login.html", error=True)
     return render_template("login.html", error=False)
@@ -138,26 +221,49 @@ def logout():
     return redirect(url_for("login"))
 
 
+# ═══════════════════════════════════
+# AGENT PANEL ROUTES
+# ═══════════════════════════════════
+
 @app.route("/agent")
 @require_auth
 def agent_panel():
-    """Panel for the travel agent to see requests and input prices."""
     return render_template("agent.html")
 
 
 @app.route("/errors")
 @require_auth
 def errors_panel():
-    """Panel to see conversation errors and stuck clients."""
     return render_template("errors.html")
 
 
 @app.route("/monitor")
 @require_auth
 def monitor_panel():
-    """Panel to monitor ALL conversations with quality flags."""
     return render_template("monitor.html")
 
+
+@app.route("/history")
+@require_auth
+def history_panel():
+    return render_template("history.html")
+
+
+@app.route("/metrics")
+@require_auth
+def metrics_page():
+    return render_template("metrics.html")
+
+
+@app.route("/transcript/<session_id>")
+@require_auth
+def transcript_page(session_id):
+    return render_template("transcript.html")
+
+
+# ═══════════════════════════════════
+# CONVERSATION QUALITY ANALYSIS
+# ═══════════════════════════════════
 
 def analyze_conversation_quality(history):
     """Detect quality issues in a conversation using heuristics."""
@@ -168,7 +274,6 @@ def analyze_conversation_quality(history):
     user_msgs = [m for m in history if m["role"] == "user"]
     bot_msgs = [m for m in history if m["role"] == "assistant" and not m.get("content", "").startswith("[SISTEMA") and not m.get("content", "").startswith("[AGENTE")]
 
-    # 1. Frustration keywords
     frustration_words = [
         "no entiendes", "no me entiendes", "ya te dije", "otra vez",
         "no es lo que", "no eso no", "te estoy diciendo", "no funciona",
@@ -182,15 +287,13 @@ def analyze_conversation_quality(history):
                 flags.append({"type": "frustration", "label": "Cliente frustrado", "detail": f'"{keyword}" detectado'})
                 break
         if flags and flags[-1]["type"] == "frustration":
-            break  # One flag is enough
+            break
 
-    # 2. Customer repeated a question (similar messages)
     if len(user_msgs) >= 3:
         for i in range(1, len(user_msgs)):
             prev = user_msgs[i-1].get("content", "").lower().strip()
             curr = user_msgs[i].get("content", "").lower().strip()
             if len(prev) > 10 and len(curr) > 10:
-                # Simple similarity: check if >60% of words overlap
                 prev_words = set(prev.split())
                 curr_words = set(curr.split())
                 if prev_words and curr_words:
@@ -199,7 +302,6 @@ def analyze_conversation_quality(history):
                         flags.append({"type": "repeated", "label": "Mensaje repetido", "detail": "El cliente repitio algo similar"})
                         break
 
-    # 3. AI looping (giving very similar responses)
     if len(bot_msgs) >= 2:
         for i in range(1, len(bot_msgs)):
             prev = bot_msgs[i-1].get("content", "").lower().strip()
@@ -213,7 +315,6 @@ def analyze_conversation_quality(history):
                         flags.append({"type": "looping", "label": "IA repitiendo", "detail": "Respuestas muy similares detectadas"})
                         break
 
-    # 4. Unusually long conversation without quote
     user_count = len(user_msgs)
     if user_count > 12:
         flags.append({"type": "long", "label": "Conversacion larga", "detail": f"{user_count} mensajes del cliente sin cotizacion"})
@@ -223,253 +324,16 @@ def analyze_conversation_quality(history):
     return flags
 
 
-@app.route("/api/monitor", methods=["GET"])
-@require_auth
-def get_monitor():
-    """Returns ALL conversations with quality flags and preview."""
-    conversations = []
-    for sid, convo in load_all_conversations().items():
-        history = convo.get("history", [])
-        quote_req = convo.get("quote_request", {})
-
-        # Get last 4 messages for preview (skip system messages)
-        visible_msgs = [m for m in history if not m.get("content", "").startswith("[SISTEMA")]
-        preview = visible_msgs[-4:] if len(visible_msgs) > 4 else visible_msgs
-
-        # Quality flags
-        flags = analyze_conversation_quality(history)
-
-        # Add error flag
-        if convo.get("has_error"):
-            flags.insert(0, {"type": "error", "label": "Error", "detail": convo.get("last_error", "")[:80]})
-
-        # Add needs-human flag
-        if convo.get("needs_human") and not convo.get("human_handled"):
-            flags.insert(0, {"type": "human", "label": "Pide agente", "detail": convo.get("human_reason", "")})
-
-        # Determine stage
-        if convo.get("prices_submitted"):
-            stage = "cotizado"
-        elif convo.get("quote_ready"):
-            stage = "esperando_precios"
-        elif convo.get("needs_human"):
-            stage = "necesita_agente"
-        else:
-            stage = "en_curso"
-
-        # First and last message timestamps
-        first_ts = history[0].get("ts", "") if history else ""
-        last_ts = history[-1].get("ts", "") if history else ""
-
-        conversations.append({
-            "session_id": sid,
-            "client_name": quote_req.get("nombre_cliente", ""),
-            "destino": quote_req.get("destino", ""),
-            "channel": "WhatsApp" if sid.startswith("wa_") else "Web",
-            "stage": stage,
-            "lead_status": convo.get("lead_status", "nuevo"),
-            "msg_count": len(history),
-            "user_msg_count": len([m for m in history if m["role"] == "user"]),
-            "first_ts": first_ts,
-            "last_ts": last_ts,
-            "flags": flags,
-            "preview": [{"role": m["role"], "content": m["content"][:200], "ts": m.get("ts")} for m in preview],
-        })
-
-    # Sort: flagged first, then by most recent activity
-    conversations.sort(key=lambda c: (
-        -len(c["flags"]),  # More flags = higher priority
-        -(1 if any(f["type"] in ("error", "frustration", "human") for f in c["flags"]) else 0),
-        c["last_ts"] or "",
-    ), reverse=False)
-    # Reverse because we want most recent last_ts at top within same flag count
-    conversations.sort(key=lambda c: (
-        -len(c["flags"]),
-        -(1 if any(f["type"] in ("error", "frustration", "human") for f in c["flags"]) else 0),
-    ))
-
-    return jsonify(conversations)
-
-
-@app.route("/api/errors", methods=["GET"])
-@require_auth
-def get_errors():
-    """Returns recent errors and conversations that need attention."""
-    errors = load_errors(50)
-    # Also find conversations with errors or stuck in limbo
-    stuck = []
-    for sid, convo in load_all_conversations().items():
-        needs_attention = False
-        reason = ""
-        if convo.get("has_error"):
-            needs_attention = True
-            reason = "Error: " + convo.get("last_error", "Unknown")
-        elif convo.get("quote_ready") and not convo.get("prices_submitted"):
-            requested_at = convo.get("quote_requested_at", "")
-            if requested_at:
-                from datetime import datetime
-                try:
-                    req_time = datetime.fromisoformat(requested_at)
-                    if (datetime.now() - req_time).total_seconds() > 86400:
-                        needs_attention = True
-                        reason = "Cotizacion pendiente hace mas de 24h"
-                except (ValueError, TypeError):
-                    pass
-        if needs_attention:
-            quote_req = convo.get("quote_request", {})
-            stuck.append({
-                "session_id": sid,
-                "client_name": quote_req.get("nombre_cliente", "Desconocido"),
-                "channel": "WhatsApp" if sid.startswith("wa_") else "Web",
-                "reason": reason,
-                "history_length": len(convo.get("history", [])),
-                "last_message": convo.get("history", [{}])[-1].get("content", "")[:100] if convo.get("history") else "",
-            })
-    return jsonify({"errors": errors, "stuck": stuck})
-
-
-@app.route("/history")
-@require_auth
-def history_panel():
-    """Panel for the travel agent to see past quotations."""
-    return render_template("history.html")
-
-
-@app.route("/api/quote-history", methods=["GET"])
-@require_auth
-def quote_history():
-    """Returns all completed quotes."""
-    completed = []
-    for sid, convo in load_all_conversations().items():
-        if convo.get("prices_submitted") and convo.get("quotation"):
-            quote_req = convo.get("quote_request", {})
-            completed.append({
-                "session_id": sid,
-                "client_name": quote_req.get("nombre_cliente", "Cliente"),
-                "destino": quote_req.get("destino", ""),
-                "fecha_ida": quote_req.get("fecha_ida", ""),
-                "fecha_vuelta": quote_req.get("fecha_vuelta", ""),
-                "adultos": quote_req.get("adultos", 0),
-                "ninos": quote_req.get("ninos", 0),
-                "tipo": quote_req.get("tipo", ""),
-                "categoria": quote_req.get("categoria_hotel", ""),
-                "prices": convo.get("prices", []),
-                "channel": "WhatsApp" if sid.startswith("wa_") else "Web",
-                "quote_requested_at": convo.get("quote_requested_at", ""),
-                "lead_status": convo.get("lead_status", "cotizado"),
-            })
-    # Sort by most recent first
-    completed.sort(key=lambda x: x.get("quote_requested_at", ""), reverse=True)
-    return jsonify(completed)
-
-
-@app.route("/api/chat", methods=["POST"])
-def chat():
-    data = request.json
-    session_id = data.get("session_id", "default")
-    message = data.get("message", "")
-
-    convo = load_conversation(session_id)
-    if convo is None:
-        convo = agent.new_conversation()
-
-    response = agent.respond(convo, message)
-    save_conversation(session_id, convo)
-
-    return jsonify({
-        "response": response,
-        "quote_ready": convo.get("quote_ready", False),
-        "quote_request": convo.get("quote_request", None),
-    })
-
-
-@app.route("/whatsapp", methods=["POST"])
-def whatsapp_webhook():
-    """Receive incoming WhatsApp messages via Twilio."""
-    from_number = request.form.get("From", "")
-    body = request.form.get("Body", "").strip()
-
-    if not body:
-        return str(MessagingResponse())
-
-    # Use phone number as session ID
-    session_id = f"wa_{from_number.replace('whatsapp:', '').replace('+', '')}"
-
-    convo = load_conversation(session_id)
-    if convo is None:
-        convo = agent.new_conversation()
-        convo["whatsapp_number"] = from_number
-
-    try:
-        was_quote_ready = convo.get("quote_ready", False)
-        was_needs_human = convo.get("needs_human", False)
-
-        response_text = agent.respond(convo, body)
-        save_conversation(session_id, convo)
-        send_whatsapp_message(from_number, response_text)
-
-        # Notify agents on new quote request
-        if convo.get("quote_ready") and not was_quote_ready:
-            quote_req = convo.get("quote_request", {})
-            client = quote_req.get("nombre_cliente", "Cliente")
-            dest = quote_req.get("destino", "")
-            notify_agents(f"Nueva solicitud de cotizacion:\n*{client}* - {dest}\n\nRevisa el panel de agente.")
-
-        # Notify agents when human attention needed
-        if convo.get("needs_human") and not was_needs_human:
-            quote_req = convo.get("quote_request", {})
-            client = quote_req.get("nombre_cliente", "Cliente")
-            reason = convo.get("human_reason", "")
-            notify_agents(f"Atencion requerida:\n*{client}* - {reason}\n\nRevisa el panel de agente.")
-
-        # Send quotation if just delivered
-        if convo.get("quotation") and not convo.get("wa_quotation_sent"):
-            send_whatsapp_message(from_number, convo["quotation"])
-            convo["wa_quotation_sent"] = True
-            save_conversation(session_id, convo)
-    except Exception as e:
-        print(f"WhatsApp webhook error: {e}")
-        log_error(session_id, "whatsapp_error", str(e), {
-            "from": from_number,
-            "body": body,
-            "history_length": len(convo.get("history", [])),
-        })
-        # Mark conversation as having an error so agent can see it
-        convo["has_error"] = True
-        convo["last_error"] = str(e)
-        save_conversation(session_id, convo)
-        send_whatsapp_message(from_number, "Disculpa, tuve un problema tecnico. Tu informacion esta guardada y un agente te contactara pronto para ayudarte.")
-
-    return str(MessagingResponse())
-
-
-def notify_agents(message):
-    """Send WhatsApp notification to agent personal numbers."""
-    for number in NOTIFY_NUMBERS:
-        try:
-            send_whatsapp_message(number, message)
-        except Exception as e:
-            print(f"Notify error to {number}: {e}")
-
-
-def send_whatsapp_message(to_number, message):
-    """Send a WhatsApp message via Twilio."""
-    try:
-        twilio_client.messages.create(
-            body=message,
-            from_=TWILIO_WHATSAPP_NUMBER,
-            to=to_number,
-        )
-    except Exception as e:
-        print(f"Twilio send error: {e}")
-
+# ═══════════════════════════════════
+# API ENDPOINTS (scoped by tenant)
+# ═══════════════════════════════════
 
 @app.route("/api/pending-quotes", methods=["GET"])
 @require_auth
 def pending_quotes():
-    """Returns quote requests waiting for agent to input prices."""
+    tenant_id = get_tenant_id()
     pending = []
-    for sid, convo in load_all_conversations().items():
+    for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
         if convo.get("quote_ready") and not convo.get("prices_submitted"):
             pending.append({
                 "session_id": sid,
@@ -482,9 +346,9 @@ def pending_quotes():
 @app.route("/api/needs-attention", methods=["GET"])
 @require_auth
 def needs_attention():
-    """Returns conversations that need human agent attention."""
+    tenant_id = get_tenant_id()
     attention = []
-    for sid, convo in load_all_conversations().items():
+    for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
         if convo.get("needs_human") and not convo.get("human_handled"):
             quote_req = convo.get("quote_request", {})
             last_msg = ""
@@ -505,7 +369,6 @@ def needs_attention():
 @app.route("/api/submit-prices", methods=["POST"])
 @require_auth
 def submit_prices():
-    """Agent submits prices for a quote request."""
     data = request.json
     session_id = data.get("session_id")
     prices = data.get("prices", [])
@@ -518,11 +381,9 @@ def submit_prices():
     convo["prices"] = prices
     convo["lead_status"] = "cotizado"
 
-    # Generate the quotation response
     quotation = agent.generate_quotation(convo, prices)
     convo["quotation"] = quotation
 
-    # Add quotation to conversation history so the AI knows it was sent
     convo["history"].append({
         "role": "assistant",
         "content": f"[SISTEMA: Se le envió esta cotización al cliente:]\n{quotation}\n\n[INSTRUCCIÓN CRÍTICA: La cotización YA fue entregada. A partir de ahora NUNCA generes ###QUOTE_REQUEST###. Si el cliente dice que le gusta, le interesa, o quiere reservar, responde: '¡Excelente elección! Te comunico con uno de nuestros agentes para finalizar tu reservación. Te contactará en breve.' Si quiere cambios, responde: 'Entendido, le pido a nuestro equipo que busque más opciones. Te avisamos pronto.' NUNCA vuelvas a generar JSON.]"
@@ -531,12 +392,12 @@ def submit_prices():
     # Send quotation via WhatsApp if this is a WhatsApp conversation
     wa_number = convo.get("whatsapp_number")
     if wa_number:
-        send_whatsapp_message(wa_number, quotation)
+        tenant = get_current_tenant()
+        send_whatsapp_message(wa_number, quotation, tenant)
         base_url = request.host_url.rstrip("/")
-        # Send download links for agent-attached files (provider PDFs, screenshots)
         for att in convo.get("attachments", []):
             att_url = f"{base_url}/api/download/{att['saved_name']}"
-            send_whatsapp_message(wa_number, f"📎 {att['original_name']}:\n{att_url}")
+            send_whatsapp_message(wa_number, f"📎 {att['original_name']}:\n{att_url}", tenant)
         convo["wa_quotation_sent"] = True
 
     save_conversation(session_id, convo)
@@ -546,7 +407,6 @@ def submit_prices():
 @app.route("/api/update-status", methods=["POST"])
 @require_auth
 def update_status():
-    """Agent updates the lead status of a conversation."""
     data = request.json
     session_id = data.get("session_id")
     status = data.get("status")
@@ -563,37 +423,25 @@ def update_status():
 @app.route("/api/delete-data", methods=["POST"])
 @require_auth
 def delete_data():
-    """Delete all conversation data for a client (ARCO compliance)."""
     data = request.json
     session_id = data.get("session_id")
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"error": "Conversation not found"}), 404
-
-    # Send confirmation via WhatsApp before deleting
     wa_number = convo.get("whatsapp_number")
     if wa_number:
-        send_whatsapp_message(wa_number, "Tus datos han sido eliminados de nuestro sistema. Si necesitas algo en el futuro, no dudes en contactarnos.")
-
+        tenant = get_current_tenant()
+        send_whatsapp_message(wa_number, "Tus datos han sido eliminados de nuestro sistema. Si necesitas algo en el futuro, no dudes en contactarnos.", tenant)
     delete_conversation(session_id)
     return jsonify({"success": True})
-
-
-@app.route("/transcript/<session_id>")
-@require_auth
-def transcript_page(session_id):
-    """View full conversation transcript."""
-    return render_template("transcript.html")
 
 
 @app.route("/api/transcript/<session_id>", methods=["GET"])
 @require_auth
 def get_transcript(session_id):
-    """Returns full conversation history."""
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"error": "Not found"}), 404
-    # Mark as handled when agent views the transcript
     if convo.get("needs_human") and not convo.get("human_handled"):
         convo["human_handled"] = True
         save_conversation(session_id, convo)
@@ -612,7 +460,6 @@ def get_transcript(session_id):
 @app.route("/api/send-reply", methods=["POST"])
 @require_auth
 def send_reply():
-    """Agent sends a direct message to the client."""
     data = request.json
     session_id = data.get("session_id")
     message = data.get("message", "").strip()
@@ -622,7 +469,6 @@ def send_reply():
     if convo is None:
         return jsonify({"error": "Conversation not found"}), 404
 
-    from datetime import datetime
     import pytz
     mexico_tz = pytz.timezone("America/Mexico_City")
 
@@ -634,9 +480,10 @@ def send_reply():
 
     if session_id.startswith("wa_") and convo.get("whatsapp_number"):
         try:
-            send_whatsapp_message(convo["whatsapp_number"], message)
+            tenant = get_current_tenant()
+            send_whatsapp_message(convo["whatsapp_number"], message, tenant)
         except Exception as e:
-            log_error(session_id, "send_reply_error", str(e), {"message": message})
+            log_error(session_id, "send_reply_error", str(e), {"message": message}, tenant_id=get_tenant_id())
             save_conversation(session_id, convo)
             return jsonify({"error": "No se pudo enviar. La ventana de 24 horas puede haber expirado."}), 400
 
@@ -644,23 +491,124 @@ def send_reply():
     return jsonify({"success": True})
 
 
-@app.route("/metrics")
+@app.route("/api/monitor", methods=["GET"])
 @require_auth
-def metrics_page():
-    return render_template("metrics.html")
+def get_monitor():
+    tenant_id = get_tenant_id()
+    conversations = []
+    for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
+        history = convo.get("history", [])
+        quote_req = convo.get("quote_request", {})
+        visible_msgs = [m for m in history if not m.get("content", "").startswith("[SISTEMA")]
+        preview = visible_msgs[-4:] if len(visible_msgs) > 4 else visible_msgs
+        flags = analyze_conversation_quality(history)
+        if convo.get("has_error"):
+            flags.insert(0, {"type": "error", "label": "Error", "detail": convo.get("last_error", "")[:80]})
+        if convo.get("needs_human") and not convo.get("human_handled"):
+            flags.insert(0, {"type": "human", "label": "Pide agente", "detail": convo.get("human_reason", "")})
+        if convo.get("prices_submitted"):
+            stage = "cotizado"
+        elif convo.get("quote_ready"):
+            stage = "esperando_precios"
+        elif convo.get("needs_human"):
+            stage = "necesita_agente"
+        else:
+            stage = "en_curso"
+        first_ts = history[0].get("ts", "") if history else ""
+        last_ts = history[-1].get("ts", "") if history else ""
+        conversations.append({
+            "session_id": sid,
+            "client_name": quote_req.get("nombre_cliente", ""),
+            "destino": quote_req.get("destino", ""),
+            "channel": "WhatsApp" if sid.startswith("wa_") else "Web",
+            "stage": stage,
+            "lead_status": convo.get("lead_status", "nuevo"),
+            "msg_count": len(history),
+            "user_msg_count": len([m for m in history if m["role"] == "user"]),
+            "first_ts": first_ts,
+            "last_ts": last_ts,
+            "flags": flags,
+            "preview": [{"role": m["role"], "content": m["content"][:200], "ts": m.get("ts")} for m in preview],
+        })
+    conversations.sort(key=lambda c: (
+        -len(c["flags"]),
+        -(1 if any(f["type"] in ("error", "frustration", "human") for f in c["flags"]) else 0),
+    ))
+    return jsonify(conversations)
+
+
+@app.route("/api/errors", methods=["GET"])
+@require_auth
+def get_errors():
+    tenant_id = get_tenant_id()
+    errors = load_errors(50, tenant_id=tenant_id)
+    stuck = []
+    for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
+        needs_attention = False
+        reason = ""
+        if convo.get("has_error"):
+            needs_attention = True
+            reason = "Error: " + convo.get("last_error", "Unknown")
+        elif convo.get("quote_ready") and not convo.get("prices_submitted"):
+            requested_at = convo.get("quote_requested_at", "")
+            if requested_at:
+                try:
+                    req_time = datetime.fromisoformat(requested_at)
+                    if (datetime.now() - req_time).total_seconds() > 86400:
+                        needs_attention = True
+                        reason = "Cotizacion pendiente hace mas de 24h"
+                except (ValueError, TypeError):
+                    pass
+        if needs_attention:
+            quote_req = convo.get("quote_request", {})
+            stuck.append({
+                "session_id": sid,
+                "client_name": quote_req.get("nombre_cliente", "Desconocido"),
+                "channel": "WhatsApp" if sid.startswith("wa_") else "Web",
+                "reason": reason,
+                "history_length": len(convo.get("history", [])),
+                "last_message": convo.get("history", [{}])[-1].get("content", "")[:100] if convo.get("history") else "",
+            })
+    return jsonify({"errors": errors, "stuck": stuck})
+
+
+@app.route("/api/quote-history", methods=["GET"])
+@require_auth
+def quote_history():
+    tenant_id = get_tenant_id()
+    completed = []
+    for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
+        if convo.get("prices_submitted") and convo.get("quotation"):
+            quote_req = convo.get("quote_request", {})
+            completed.append({
+                "session_id": sid,
+                "client_name": quote_req.get("nombre_cliente", "Cliente"),
+                "destino": quote_req.get("destino", ""),
+                "fecha_ida": quote_req.get("fecha_ida", ""),
+                "fecha_vuelta": quote_req.get("fecha_vuelta", ""),
+                "adultos": quote_req.get("adultos", 0),
+                "ninos": quote_req.get("ninos", 0),
+                "tipo": quote_req.get("tipo", ""),
+                "categoria": quote_req.get("categoria_hotel", ""),
+                "prices": convo.get("prices", []),
+                "channel": "WhatsApp" if sid.startswith("wa_") else "Web",
+                "quote_requested_at": convo.get("quote_requested_at", ""),
+                "lead_status": convo.get("lead_status", "cotizado"),
+            })
+    completed.sort(key=lambda x: x.get("quote_requested_at", ""), reverse=True)
+    return jsonify(completed)
 
 
 @app.route("/api/metrics", methods=["GET"])
 @require_auth
 def get_metrics():
-    """Returns dashboard metrics."""
-    convos = load_all_conversations()
+    tenant_id = get_tenant_id()
+    convos = load_all_conversations(tenant_id=tenant_id)
     total = len(convos)
     by_status = {"nuevo": 0, "cotizado": 0, "reservado": 0, "perdido": 0}
     quotes_sent = 0
     destinations = {}
     quotes_by_date = {}
-
     for sid, convo in convos.items():
         status = convo.get("lead_status", "nuevo")
         by_status[status] = by_status.get(status, 0) + 1
@@ -673,11 +621,9 @@ def get_metrics():
         if req_at:
             date_key = req_at[:10]
             quotes_by_date[date_key] = quotes_by_date.get(date_key, 0) + 1
-
     top_destinations = sorted(destinations.items(), key=lambda x: -x[1])[:10]
     conversion = round(by_status["reservado"] / total * 100, 1) if total > 0 else 0
     daily = sorted(quotes_by_date.items())[-30:]
-
     return jsonify({
         "total": total,
         "by_status": by_status,
@@ -688,74 +634,108 @@ def get_metrics():
     })
 
 
-UPLOAD_FOLDER = os.path.join(os.path.dirname(__file__), "uploads")
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+# ═══════════════════════════════════
+# CHAT (web widget — public)
+# ═══════════════════════════════════
 
+@app.route("/api/chat", methods=["POST"])
+def chat():
+    data = request.json
+    session_id = data.get("session_id", "default")
+    message = data.get("message", "")
+    tenant_slug = data.get("tenant", "admin")
 
-@app.route("/api/upload-attachment/<session_id>", methods=["POST"])
-@require_auth
-def upload_attachment(session_id):
-    """Agent uploads a file attachment for the client."""
+    tenant = get_tenant_by_slug(tenant_slug)
+    tenant_id = tenant["id"] if tenant else None
+
     convo = load_conversation(session_id)
     if convo is None:
-        return jsonify({"error": "Conversation not found"}), 404
+        convo = agent.new_conversation()
 
-    if "file" not in request.files:
-        return jsonify({"error": "No file provided"}), 400
+    response = agent.respond(convo, message)
+    save_conversation(session_id, convo, tenant_id=tenant_id)
 
-    file = request.files["file"]
-    if file.filename == "":
-        return jsonify({"error": "No file selected"}), 400
-
-    # Save with session prefix to avoid collisions
-    import uuid
-    ext = os.path.splitext(file.filename)[1]
-    safe_name = f"{session_id}_{uuid.uuid4().hex[:8]}{ext}"
-    filepath = os.path.join(UPLOAD_FOLDER, safe_name)
-    file.save(filepath)
-
-    # Store attachment info in conversation
-    if "attachments" not in convo:
-        convo["attachments"] = []
-    convo["attachments"].append({
-        "original_name": file.filename,
-        "saved_name": safe_name,
+    return jsonify({
+        "response": response,
+        "quote_ready": convo.get("quote_ready", False),
+        "quote_request": convo.get("quote_request", None),
     })
-    save_conversation(session_id, convo)
-
-    return jsonify({"success": True, "filename": file.filename})
 
 
-@app.route("/api/download/<filename>", methods=["GET"])
-def download_attachment(filename):
-    """Client downloads an attachment."""
-    filepath = os.path.join(UPLOAD_FOLDER, filename)
-    if not os.path.exists(filepath):
-        return jsonify({"error": "File not found"}), 404
+# ═══════════════════════════════════
+# WHATSAPP WEBHOOK (resolves tenant from To number)
+# ═══════════════════════════════════
 
-    # Find original name
-    original_name = filename
-    for convo in load_all_conversations().values():
-        for att in convo.get("attachments", []):
-            if att["saved_name"] == filename:
-                original_name = att["original_name"]
-                break
+@app.route("/whatsapp", methods=["POST"])
+def whatsapp_webhook():
+    from_number = request.form.get("From", "")
+    to_number = request.form.get("To", "")
+    body = request.form.get("Body", "").strip()
 
-    return send_file(filepath, as_attachment=True, download_name=original_name)
+    if not body:
+        return str(MessagingResponse())
+
+    # Resolve tenant from the Twilio number that received the message
+    tenant = get_tenant_by_twilio_phone(to_number)
+    if not tenant:
+        print(f"WhatsApp: no tenant for To={to_number}")
+        return str(MessagingResponse())
+
+    tenant_id = tenant["id"]
+    session_id = f"wa_{tenant_id}_{from_number.replace('whatsapp:', '').replace('+', '')}"
+
+    convo = load_conversation(session_id)
+    if convo is None:
+        convo = agent.new_conversation()
+        convo["whatsapp_number"] = from_number
+
+    try:
+        was_quote_ready = convo.get("quote_ready", False)
+        was_needs_human = convo.get("needs_human", False)
+
+        response_text = agent.respond(convo, body)
+        save_conversation(session_id, convo, tenant_id=tenant_id)
+        send_whatsapp_message(from_number, response_text, tenant)
+
+        if convo.get("quote_ready") and not was_quote_ready:
+            quote_req = convo.get("quote_request", {})
+            client = quote_req.get("nombre_cliente", "Cliente")
+            dest = quote_req.get("destino", "")
+            notify_agents(f"Nueva solicitud de cotizacion:\n*{client}* - {dest}\n\nRevisa el panel de agente.", tenant)
+
+        if convo.get("needs_human") and not was_needs_human:
+            quote_req = convo.get("quote_request", {})
+            client = quote_req.get("nombre_cliente", "Cliente")
+            reason = convo.get("human_reason", "")
+            notify_agents(f"Atencion requerida:\n*{client}* - {reason}\n\nRevisa el panel de agente.", tenant)
+
+        if convo.get("quotation") and not convo.get("wa_quotation_sent"):
+            send_whatsapp_message(from_number, convo["quotation"], tenant)
+            convo["wa_quotation_sent"] = True
+            save_conversation(session_id, convo, tenant_id=tenant_id)
+
+    except Exception as e:
+        print(f"WhatsApp webhook error: {e}")
+        log_error(session_id, "whatsapp_error", str(e), {
+            "from": from_number, "body": body,
+            "history_length": len(convo.get("history", [])),
+        }, tenant_id=tenant_id)
+        convo["has_error"] = True
+        convo["last_error"] = str(e)
+        save_conversation(session_id, convo, tenant_id=tenant_id)
+        send_whatsapp_message(from_number, "Disculpa, tuve un problema tecnico. Tu informacion esta guardada y un agente te contactara pronto para ayudarte.", tenant)
+
+    return str(MessagingResponse())
 
 
 @app.route("/api/get-quotation/<session_id>", methods=["GET"])
 def get_quotation(session_id):
-    """Client polls for their quotation and follow-up messages."""
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"ready": False, "followup_messages": []})
-
-    # Collect and clear pending follow-up messages
     followups = convo.pop("followup_messages", [])
     if followups:
         save_conversation(session_id, convo)
-
     if convo.get("quotation"):
         attachments = [
             {"name": att["original_name"], "url": f"/api/download/{att['saved_name']}"}
@@ -765,17 +745,68 @@ def get_quotation(session_id):
     return jsonify({"ready": False, "followup_messages": followups, "attachments": []})
 
 
+# ═══════════════════════════════════
+# FILE UPLOADS
+# ═══════════════════════════════════
+
+UPLOAD_FOLDER = os.path.join(os.path.dirname(__file__), "uploads")
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+
+@app.route("/api/upload-attachment/<session_id>", methods=["POST"])
+@require_auth
+def upload_attachment(session_id):
+    convo = load_conversation(session_id)
+    if convo is None:
+        return jsonify({"error": "Conversation not found"}), 404
+    if "file" not in request.files:
+        return jsonify({"error": "No file provided"}), 400
+    file = request.files["file"]
+    if file.filename == "":
+        return jsonify({"error": "No file selected"}), 400
+    import uuid
+    ext = os.path.splitext(file.filename)[1]
+    safe_name = f"{session_id}_{uuid.uuid4().hex[:8]}{ext}"
+    filepath = os.path.join(UPLOAD_FOLDER, safe_name)
+    file.save(filepath)
+    if "attachments" not in convo:
+        convo["attachments"] = []
+    convo["attachments"].append({
+        "original_name": file.filename,
+        "saved_name": safe_name,
+    })
+    save_conversation(session_id, convo)
+    return jsonify({"success": True, "filename": file.filename})
+
+
+@app.route("/api/download/<filename>", methods=["GET"])
+def download_attachment(filename):
+    filepath = os.path.join(UPLOAD_FOLDER, filename)
+    if not os.path.exists(filepath):
+        return jsonify({"error": "File not found"}), 404
+    original_name = filename
+    for convo in load_all_conversations().values():
+        for att in convo.get("attachments", []):
+            if att["saved_name"] == filename:
+                original_name = att["original_name"]
+                break
+    return send_file(filepath, as_attachment=True, download_name=original_name)
+
+
+# ═══════════════════════════════════
+# PDF GENERATION
+# ═══════════════════════════════════
+
 @app.route("/api/quotation-pdf/<session_id>", methods=["GET"])
 def quotation_pdf(session_id):
-    """Generate and return a PDF of the quotation."""
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"error": "Not found"}), 404
-
     if not convo.get("quotation"):
         return jsonify({"error": "No quotation yet"}), 404
 
     from fpdf import FPDF
+    from chat import TravelAgent
 
     quote = convo.get("quote_request", {})
     prices = convo.get("prices", [])
@@ -787,14 +818,12 @@ def quotation_pdf(session_id):
     pdf.add_page()
     pdf.set_auto_page_break(auto=True, margin=15)
 
-    # Header
     pdf.set_font("Helvetica", "B", 20)
-    pdf.cell(0, 15, "VIAJES BUMERAN POLARIS", ln=True, align="C")
+    pdf.cell(0, 15, "POLARIS", ln=True, align="C")
     pdf.set_font("Helvetica", "", 10)
-    pdf.cell(0, 6, "Tu aventura comienza aqui", ln=True, align="C")
+    pdf.cell(0, 6, "Travel AI Platform", ln=True, align="C")
     pdf.ln(10)
 
-    # Client info
     pdf.set_font("Helvetica", "B", 12)
     pdf.cell(0, 8, "COTIZACION", ln=True)
     pdf.set_draw_color(0, 117, 84)
@@ -806,8 +835,6 @@ def quotation_pdf(session_id):
     client_name = (quote.get("nombre_cliente", "Cliente") or "Cliente").strip().title()
     destino = (quote.get("destino", "") or "").strip().title()
     tipo = quote.get("tipo", "")
-
-    from chat import TravelAgent
     fecha_ida = TravelAgent._format_date(quote.get("fecha_ida", ""))
     fecha_vuelta = TravelAgent._format_date(quote.get("fecha_vuelta", ""))
 
@@ -828,8 +855,6 @@ def quotation_pdf(session_id):
         pdf.cell(0, 7, str(value), ln=True)
 
     pdf.ln(8)
-
-    # Options
     pdf.set_font("Helvetica", "B", 12)
     pdf.cell(0, 8, "OPCIONES", ln=True)
     pdf.set_draw_color(0, 117, 84)
@@ -837,60 +862,94 @@ def quotation_pdf(session_id):
     pdf.ln(5)
 
     for i, price in enumerate(prices, 1):
-        hotel_pp = TravelAgent._parse_price(price.get("price_per_person", ""))
-        flight_pp = TravelAgent._parse_price(price.get("flight_price", ""))
-        total_pp = hotel_pp + flight_pp
-        total_all = total_pp * total_travelers
-
+        total_price = TravelAgent._parse_price(price.get("price_per_person", ""))
         pdf.set_font("Helvetica", "B", 11)
         pdf.cell(0, 7, f"Opcion {i}", ln=True)
-
         pdf.set_font("Helvetica", "", 10)
         hotel_name = (price.get("hotel", "N/A") or "N/A").strip().title()
         pdf.cell(50, 6, "Hotel:", 0)
         pdf.cell(0, 6, hotel_name, ln=True)
-
-        pdf.cell(50, 6, "Precio hotel por persona:", 0)
-        pdf.cell(0, 6, TravelAgent._format_price(hotel_pp), ln=True)
-
         if price.get("flight_airline"):
-            airline = (price["flight_airline"]).strip().title()
+            airline = price["flight_airline"].strip().title()
+            schedule = price.get("flight_schedule", "")
             pdf.cell(50, 6, "Vuelo:", 0)
-            pdf.cell(0, 6, airline, ln=True)
-
-        if flight_pp > 0:
-            pdf.cell(50, 6, "Precio vuelo por persona:", 0)
-            pdf.cell(0, 6, TravelAgent._format_price(flight_pp), ln=True)
-
-        if total_pp > 0:
-            pdf.set_font("Helvetica", "B", 10)
-            pdf.cell(50, 6, "Total por persona:", 0)
-            pdf.cell(0, 6, TravelAgent._format_price(total_pp), ln=True)
-            pdf.cell(50, 7, f"TOTAL ({total_travelers} viajeros):", 0)
-            pdf.cell(0, 7, TravelAgent._format_price(total_all), ln=True)
-
+            pdf.cell(0, 6, f"{airline}" + (f" ({schedule})" if schedule else ""), ln=True)
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.cell(50, 6, "Precio paquete:", 0)
+        pdf.cell(0, 6, TravelAgent._format_price(total_price), ln=True)
         if price.get("notes"):
             pdf.set_font("Helvetica", "I", 9)
             pdf.cell(50, 6, "Notas:", 0)
             pdf.cell(0, 6, price["notes"], ln=True)
-
         pdf.ln(5)
 
-    # Footer
     pdf.ln(10)
     pdf.set_draw_color(0, 117, 84)
     pdf.line(10, pdf.get_y(), 200, pdf.get_y())
     pdf.ln(5)
     pdf.set_font("Helvetica", "I", 9)
     pdf.cell(0, 5, "Precios sujetos a disponibilidad. Cotizacion valida por 48 horas.", ln=True, align="C")
-    pdf.cell(0, 5, "Viajes Bumeran Polaris - Tu aventura comienza aqui", ln=True, align="C")
+    pdf.cell(0, 5, "Polaris - Travel AI Platform", ln=True, align="C")
 
     pdf_bytes = pdf.output()
     buffer = io.BytesIO(pdf_bytes)
     buffer.seek(0)
-
     filename = f"cotizacion_{client_name.replace(' ', '_')}_{destino.replace(' ', '_')}.pdf"
     return send_file(buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
+
+
+# ═══════════════════════════════════
+# ADMIN PANEL
+# ═══════════════════════════════════
+
+@app.route("/admin")
+@require_auth
+@require_admin
+def admin_panel():
+    return render_template("admin.html")
+
+
+@app.route("/api/tenants", methods=["GET"])
+@require_auth
+@require_admin
+def api_list_tenants():
+    return jsonify(list_tenants())
+
+
+@app.route("/api/tenants", methods=["POST"])
+@require_auth
+@require_admin
+def api_create_tenant():
+    data = request.json
+    try:
+        tid = create_tenant(
+            slug=data["slug"],
+            name=data["name"],
+            email=data["email"],
+            password=data["password"],
+            twilio_account_sid=data.get("twilio_account_sid", ""),
+            twilio_auth_token=data.get("twilio_auth_token", ""),
+            twilio_phone=data.get("twilio_phone", ""),
+            travelinn_user=data.get("travelinn_user", ""),
+            travelinn_pass=data.get("travelinn_pass", ""),
+            notify_numbers=data.get("notify_numbers", ""),
+            is_admin=data.get("is_admin", False),
+        )
+        return jsonify({"id": tid})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route("/api/tenants/<int:tid>", methods=["PUT"])
+@require_auth
+@require_admin
+def api_update_tenant(tid):
+    data = request.json
+    try:
+        update_tenant(tid, **data)
+        return jsonify({"success": True})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
 
 
 if __name__ == "__main__":
