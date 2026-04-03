@@ -6,3 +6,9 @@ __pycache__/
 docs/*.pdf
 uploads/
 prompt_export.txt
+# Debug/temp files
+static/debug_*
+static/travelinn_*
+test_output.txt
+travelinn_cookies.json
+vb_poc.db
