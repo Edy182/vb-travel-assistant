@@ -11,7 +11,9 @@ import {
   Star,
   Calendar,
   Sparkles,
+  MessageSquare,
 } from "lucide-react";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { QuoteCardSkeleton } from "@/components/shimmer-skeleton";
@@ -235,12 +237,22 @@ export default function PendingQuotesPage() {
                           </p>
                         </div>
                       </div>
-                      <span className={cn(
-                        "rounded-full px-3 py-1 text-[11px] font-semibold",
-                        isWa ? "bg-emerald-500/10 text-emerald-600" : "bg-[#635bff]/10 text-[#635bff]"
-                      )}>
-                        {isWa ? "WhatsApp" : "Web"}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <Link
+                          href={`/dashboard/transcript/${q.session_id}`}
+                          className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[11px] font-medium text-[#aaa] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
+                          aria-label="Ver conversación"
+                        >
+                          <MessageSquare className="h-3 w-3" />
+                          Chat
+                        </Link>
+                        <span className={cn(
+                          "rounded-full px-3 py-1 text-[11px] font-semibold",
+                          isWa ? "bg-emerald-500/10 text-emerald-600" : "bg-[#635bff]/10 text-[#635bff]"
+                        )}>
+                          {isWa ? "WhatsApp" : "Web"}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="mx-6 h-px bg-black/[0.04]" />
