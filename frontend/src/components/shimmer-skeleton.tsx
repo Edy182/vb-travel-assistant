@@ -94,6 +94,62 @@ export function QuoteCardSkeleton({ delay = 0 }: { delay?: number }) {
   );
 }
 
+export function TravelResultSkeleton({ delay = 0 }: { delay?: number }) {
+  return (
+    <ShimmerSkeleton delay={delay} className="overflow-hidden">
+      {/* 16:9 image area */}
+      <div className="aspect-video w-full bg-slate-100" />
+
+      {/* Content area */}
+      <div className="p-5 space-y-3">
+        {/* Title — widest line */}
+        <div className="h-4 w-[75%] rounded-md bg-slate-100" />
+
+        {/* Location — medium line with icon */}
+        <div className="flex items-center gap-2">
+          <div className="h-3 w-3 rounded-full bg-slate-50" />
+          <div className="h-3 w-[55%] rounded-md bg-slate-50" />
+        </div>
+
+        {/* Stars + meal plan row */}
+        <div className="flex items-center gap-3">
+          <div className="flex gap-0.5">
+            {[1, 2, 3, 4, 5].map((s) => (
+              <div key={s} className="h-3 w-3 rounded bg-slate-50" />
+            ))}
+          </div>
+          <div className="h-3 w-20 rounded-md bg-slate-50" />
+        </div>
+
+        {/* Divider */}
+        <div className="h-px bg-slate-50" />
+
+        {/* Price — bold, right-aligned */}
+        <div className="flex items-end justify-between">
+          <div className="space-y-1.5">
+            <div className="h-2.5 w-24 rounded bg-slate-50" />
+            <div className="h-2.5 w-16 rounded bg-slate-50" />
+          </div>
+          <div className="text-right space-y-1">
+            <div className="ml-auto h-5 w-20 rounded-md bg-slate-100" />
+            <div className="ml-auto h-2.5 w-14 rounded bg-slate-50" />
+          </div>
+        </div>
+      </div>
+    </ShimmerSkeleton>
+  );
+}
+
+export function TravelResultGridSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <TravelResultSkeleton key={i} delay={i * 0.05} />
+      ))}
+    </div>
+  );
+}
+
 export function TableRowSkeleton({ delay = 0 }: { delay?: number }) {
   return (
     <motion.div
