@@ -115,6 +115,17 @@ def init_db():
                     os.getenv("TRAVELINN_PASS", ""),
                 ))
                 print("Seeded admin tenant from env vars")
+            else:
+                # Update existing admin tenant with current env vars
+                admin_email = os.getenv("ADMIN_EMAIL", "")
+                admin_pass = os.getenv("AGENT_PASSWORD", "")
+                if admin_email and admin_pass:
+                    admin_hash = generate_password_hash(admin_pass)
+                    cur.execute("""
+                        UPDATE tenants SET email = %s, password_hash = %s
+                        WHERE is_admin = TRUE AND id = (SELECT MIN(id) FROM tenants WHERE is_admin = TRUE)
+                    """, (admin_email, admin_hash))
+                    print(f"Updated admin tenant: {admin_email}")
         conn.commit()
         print("Database: PostgreSQL (multi-tenant)")
     finally:
