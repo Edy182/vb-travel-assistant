@@ -760,7 +760,9 @@ def whatsapp_webhook():
             save_conversation(session_id, convo, tenant_id=tenant_id)
 
     except Exception as e:
-        print(f"WhatsApp webhook error: {e}")
+        import traceback
+        print(f"WhatsApp webhook error: {e}", flush=True)
+        traceback.print_exc()
         log_error(session_id, "whatsapp_error", str(e), {
             "from": from_number, "body": body,
             "history_length": len(convo.get("history", [])),
