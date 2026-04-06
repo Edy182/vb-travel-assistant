@@ -713,9 +713,14 @@ def chat():
 
 @app.route("/whatsapp", methods=["POST"])
 def whatsapp_webhook():
-    from_number = request.form.get("From", "")
-    to_number = request.form.get("To", "")
+    from_number = request.form.get("From", "").strip()
+    to_number = request.form.get("To", "").strip()
     body = request.form.get("Body", "").strip()
+
+    # Normalize phone number formats
+    if from_number and not from_number.startswith("whatsapp:+"):
+        from_number = "whatsapp:+" + from_number.replace("whatsapp:", "").replace(" ", "").lstrip("+")
+    print(f"WhatsApp: From={from_number} To={to_number} Body={body[:30]}", flush=True)
 
     if not body:
         return str(MessagingResponse())
