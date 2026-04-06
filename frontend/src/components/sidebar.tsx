@@ -13,6 +13,7 @@ import {
   LogOut,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { VoyageWordmark } from "@/components/logo";
 
 const sections = [
   {
@@ -45,21 +46,8 @@ export function Sidebar() {
       aria-label="Navegación principal"
     >
       {/* Brand */}
-      <div className="flex h-16 items-center gap-3 px-6">
-        <div
-          className="flex h-8 w-8 items-center justify-center rounded-lg"
-          style={{
-            background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
-            boxShadow: "0 2px 8px rgba(99,91,255,0.25)",
-          }}
-        >
-          <svg className="h-4 w-4 text-white" viewBox="0 0 24 24" fill="none">
-            <path d="M12 2L2 19.5h20L12 2z" fill="currentColor" />
-          </svg>
-        </div>
-        <span className="text-[16px] font-bold tracking-[-0.03em] text-[#0a0a0a]">
-          voyage
-        </span>
+      <div className="flex h-16 items-center px-6">
+        <VoyageWordmark className="text-[#0a0a0a]" />
       </div>
 
       {/* Nav */}

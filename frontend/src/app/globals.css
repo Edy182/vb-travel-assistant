@@ -52,10 +52,10 @@
   100% { transform: translate(0, 0) scale(1) rotate(0deg); border-radius: 45% 55% 55% 45%; }
 }
 
-.animate-blob1 { animation: blob1 7s ease-in-out infinite; }
-.animate-blob2 { animation: blob2 9s ease-in-out infinite; }
-.animate-blob3 { animation: blob3 8s ease-in-out infinite; }
-.animate-blob4 { animation: blob4 10s ease-in-out infinite; }
+.animate-blob1 { }
+.animate-blob2 { }
+.animate-blob3 { }
+.animate-blob4 { }
 
 @custom-variant dark (&:is(.dark *));
 
