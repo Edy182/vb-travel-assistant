@@ -723,6 +723,19 @@ def whatsapp_webhook():
     # Resolve tenant from the Twilio number that received the message
     tenant = get_tenant_by_twilio_phone(to_number)
     if not tenant:
+        # Fallback: try normalizing the number format
+        normalized = to_number.strip().replace(" ", "")
+        if not normalized.startswith("whatsapp:+"):
+            normalized = "whatsapp:+" + normalized.replace("whatsapp:", "").lstrip("+")
+        tenant = get_tenant_by_twilio_phone(normalized)
+    if not tenant:
+        # Fallback: if only one tenant exists, use it (sandbox mode)
+        from db import list_tenants
+        all_tenants = list_tenants()
+        if len(all_tenants) == 1:
+            tenant = get_tenant(all_tenants[0]["id"])
+            print(f"WhatsApp: fallback to single tenant for To={to_number}")
+    if not tenant:
         print(f"WhatsApp: no tenant for To={to_number}")
         return str(MessagingResponse())
 
