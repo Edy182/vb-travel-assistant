@@ -756,9 +756,13 @@ def whatsapp_webhook():
         was_quote_ready = convo.get("quote_ready", False)
         was_needs_human = convo.get("needs_human", False)
 
+        print(f"WhatsApp: calling AI...", flush=True)
         response_text = agent.respond(convo, body)
+        print(f"WhatsApp: AI responded ({len(response_text)} chars)", flush=True)
         save_conversation(session_id, convo, tenant_id=tenant_id)
+        print(f"WhatsApp: sending to {from_number}", flush=True)
         send_whatsapp_message(from_number, response_text, tenant)
+        print(f"WhatsApp: sent OK", flush=True)
 
         if convo.get("quote_ready") and not was_quote_ready:
             quote_req = convo.get("quote_request", {})
