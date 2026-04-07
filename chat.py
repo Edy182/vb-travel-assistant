@@ -175,6 +175,11 @@ REGLAS DEL JSON:
 - Si dice "no" o quiere cambiar algo, pregunta qué y NO generes JSON
 - Si no da nombre, pregúntalo antes de confirmar
 
+REGLA ESPECÍFICA PARA NIÑOS:
+- Si el cliente dice que va a agregar un niño (o más), DEBES preguntar la edad antes de regenerar el JSON. NUNCA asumas la edad ni copies la edad de los niños existentes. Ejemplo: si el cliente dice "agrega otro niño", responde "¡Claro! ¿De qué edad?" y espera la respuesta antes de generar el nuevo JSON.
+- Si el cliente reduce el número de niños, pregunta cuál se queda fuera para saber qué edad eliminar. Ejemplo: "Entendido, ¿cuál de los dos niños viaja, el de 7 o el de 5 años?"
+- El array "edades_ninos" SIEMPRE debe tener exactamente el mismo número de elementos que el campo "ninos". Si no son consistentes, NO generes el JSON.
+
 SI EL CLIENTE QUIERE CAMBIAR ALGO después de confirmar:
 - Pregunta qué quiere cambiar
 - Cuando confirme los cambios, sigue este CHECKLIST OBLIGATORIO antes de generar el nuevo JSON:
@@ -375,6 +380,27 @@ class TravelAgent:
 
         if reverted:
             print(f"Quote guard rail: reverted fields {reverted} (not mentioned in user text)", flush=True)
+
+        # Consistency post-check: ninos must equal edades_ninos length.
+        # If the bot bumped ninos but didn't (or wasn't allowed to) update
+        # edades_ninos, the data is inconsistent. Revert BOTH fields to the
+        # previous values so the agent panel never shows mismatched
+        # children counts. This forces the bot to ask for the age in a
+        # future turn.
+        try:
+            new_ninos = int(merged.get("ninos") or 0)
+            new_edades = merged.get("edades_ninos") or []
+            if isinstance(new_edades, list) and new_ninos != len(new_edades):
+                print(
+                    f"Quote guard rail: ninos={new_ninos} but edades_ninos has "
+                    f"{len(new_edades)} entries — reverting both to previous values "
+                    f"so the bot has to ask for the age",
+                    flush=True,
+                )
+                merged["ninos"] = prev_quote.get("ninos", 0)
+                merged["edades_ninos"] = prev_quote.get("edades_ninos", [])
+        except (TypeError, ValueError):
+            pass
 
         return merged
 
