@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { getMetrics } from "@/lib/api";
 import { TrendingUp, Users, FileText, Target } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { PageTransition } from "@/components/page-transition";
 import { MetricsCardSkeleton } from "@/components/shimmer-skeleton";
@@ -38,7 +39,28 @@ export default function MetricsPage() {
       ]
     : [];
 
-  const maxDaily = data ? Math.max(...data.daily.map((d) => d.count), 1) : 1;
+  // Build the last 7 days as a fixed grid so the chart never looks
+  // broken with low data. data.daily only includes days that have
+  // counts, so we left-join against the date list.
+  const last7Days = (() => {
+    const out: Array<{ iso: string; label: string; isToday: boolean; count: number }> = [];
+    const dayLabels = ["D", "L", "M", "X", "J", "V", "S"];
+    const todayIso = new Date().toISOString().slice(0, 10);
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const iso = d.toISOString().slice(0, 10);
+      const found = data?.daily.find((x) => x.date === iso);
+      out.push({
+        iso,
+        label: dayLabels[d.getDay()],
+        isToday: iso === todayIso,
+        count: found?.count || 0,
+      });
+    }
+    return out;
+  })();
+  const weekTotal = last7Days.reduce((s, d) => s + d.count, 0);
 
   return (
     <PageTransition><div className="min-h-screen">
@@ -120,37 +142,66 @@ export default function MetricsPage() {
           </motion.div>
         )}
 
-        {/* Daily chart */}
-        {data && data.daily.length > 0 && (
+        {/* Weekly view — last 7 days as a fixed 7-cell grid. Each cell
+            shows the day-of-week label and the count, with today
+            emphasized. Doesn't look broken with low data because every
+            day always has a cell, even if its count is zero. */}
+        {data && (
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.3, ease }}
           >
-            <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Cotizaciones por día</p>
+            <div className="mb-3 flex items-baseline justify-between">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">
+                Últimos 7 días
+              </p>
+              <p className="text-[11px] font-medium text-[#888]">
+                <span className="font-bold text-[#0a0a0a]">{weekTotal}</span>
+                {" cotización"}{weekTotal !== 1 ? "es" : ""} esta semana
+              </p>
+            </div>
             <div
-              className="flex items-end justify-start gap-1.5 rounded-2xl border border-white/60 bg-white/60 p-6 backdrop-blur-xl"
-              style={{ height: 140, boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
+              className="rounded-2xl border border-white/60 bg-white/60 p-4 backdrop-blur-xl"
+              style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
             >
-              {data.daily.map((d) => (
-                <div
-                  key={d.date}
-                  role="img"
-                  aria-label={`${d.date}: ${d.count} cotizaciones`}
-                  // 16px wide flat-topped neutral-gray bars. Wider than
-                  // before so they read as "data" not "thin pills", and
-                  // a softer color than voyage purple so the chart feels
-                  // serious-data rather than brand-candy.
-                  className="group relative w-4 shrink-0 rounded-sm bg-[#3f3f46] transition-opacity duration-200 hover:opacity-80"
-                  style={{
-                    height: `${Math.max((d.count / maxDaily) * 100, 3)}%`,
-                  }}
-                >
-                  <div className="absolute -top-7 left-1/2 hidden -translate-x-1/2 rounded-md bg-[#0a0a0a] px-2 py-1 text-[10px] font-medium text-white group-hover:block">
-                    {d.count}
-                  </div>
-                </div>
-              ))}
+              <div className="grid grid-cols-7 gap-2">
+                {last7Days.map((d) => {
+                  const hasCount = d.count > 0;
+                  return (
+                    <div
+                      key={d.iso}
+                      role="group"
+                      aria-label={`${d.iso}: ${d.count} cotizaciones${d.isToday ? ", hoy" : ""}`}
+                      className={cn(
+                        "flex flex-col items-center justify-center rounded-xl border py-3 transition-colors",
+                        d.isToday
+                          ? "border-[#3f3f46]/30 bg-[#3f3f46]/[0.04]"
+                          : hasCount
+                            ? "border-black/[0.05] bg-white/40"
+                            : "border-black/[0.03] bg-white/20"
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "text-[10px] font-semibold uppercase tracking-[0.08em]",
+                          d.isToday ? "text-[#3f3f46]" : "text-[#bbb]"
+                        )}
+                      >
+                        {d.label}
+                      </span>
+                      <span
+                        className={cn(
+                          "mt-1 text-[20px] font-bold tracking-[-0.03em]",
+                          hasCount ? "text-[#0a0a0a]" : "text-[#ddd]"
+                        )}
+                      >
+                        {d.count}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </motion.div>
         )}
