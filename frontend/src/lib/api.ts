@@ -105,6 +105,14 @@ export async function createTenant(data: Record<string, unknown>) {
   return res.json();
 }
 
+export async function updateTenant(id: number, data: Record<string, unknown>) {
+  const res = await fetchAPI(`/api/tenants/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+  return res.json();
+}
+
 export async function getSubscription() {
   const res = await fetchAPI("/api/subscription");
   return res.json();

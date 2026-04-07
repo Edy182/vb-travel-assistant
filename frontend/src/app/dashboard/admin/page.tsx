@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { getTenants, createTenant } from "@/lib/api";
-import { Users, Plus, X, Building2 } from "lucide-react";
+import { getTenants, createTenant, updateTenant } from "@/lib/api";
+import { Plus, X, Building2, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
@@ -20,12 +20,28 @@ interface Tenant {
 
 const ease = [0.23, 1, 0.32, 1] as const;
 
+type EditForm = {
+  name: string;
+  slug: string;
+  email: string;
+  password: string;
+  twilio_account_sid: string;
+  twilio_auth_token: string;
+  twilio_phone: string;
+  notify_numbers: string;
+};
+
+const emptyForm: EditForm = { name: "", slug: "", email: "", password: "", twilio_account_sid: "", twilio_auth_token: "", twilio_phone: "", notify_numbers: "" };
+
 export default function AdminPage() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ name: "", slug: "", email: "", password: "", twilio_account_sid: "", twilio_auth_token: "", twilio_phone: "", notify_numbers: "" });
+  const [form, setForm] = useState<EditForm>(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editForm, setEditForm] = useState<EditForm>(emptyForm);
+  const [editSaving, setEditSaving] = useState(false);
 
   async function load() {
     try { setTenants(await getTenants()); } catch (e) { console.error(e); }
@@ -40,10 +56,48 @@ export default function AdminPage() {
     try {
       await createTenant(form);
       setShowForm(false);
-      setForm({ name: "", slug: "", email: "", password: "", twilio_account_sid: "", twilio_auth_token: "", twilio_phone: "", notify_numbers: "" });
+      setForm(emptyForm);
       load();
     } catch (err) { console.error(err); }
     finally { setSaving(false); }
+  }
+
+  function openEdit(t: Tenant) {
+    setEditingId(t.id);
+    setEditForm({
+      name: t.name || "",
+      slug: t.slug || "",
+      email: t.email || "",
+      password: "",
+      twilio_account_sid: "",
+      twilio_auth_token: "",
+      twilio_phone: "",
+      notify_numbers: "",
+    });
+  }
+
+  function closeEdit() {
+    setEditingId(null);
+    setEditForm(emptyForm);
+  }
+
+  async function handleEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (editingId == null) return;
+    setEditSaving(true);
+    try {
+      // Only send fields the user actually filled in (so we don't blank
+      // out Twilio creds or password just because the form was empty).
+      const payload: Record<string, unknown> = {};
+      (Object.keys(editForm) as (keyof EditForm)[]).forEach((k) => {
+        const v = editForm[k];
+        if (v !== "" && v != null) payload[k] = v;
+      });
+      await updateTenant(editingId, payload);
+      closeEdit();
+      load();
+    } catch (err) { console.error(err); }
+    finally { setEditSaving(false); }
   }
 
   return (
@@ -181,12 +235,104 @@ export default function AdminPage() {
                   )}>
                     {t.active ? "Activo" : "Inactivo"}
                   </span>
+                  <motion.button
+                    onClick={() => openEdit(t)}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.08] bg-white text-[#444] hover:bg-[#f7f7f7]"
+                    whileHover={{ scale: 1.05 }}
+                    whileTap={{ scale: 0.95 }}
+                    aria-label={`Editar ${t.name}`}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </motion.button>
                 </div>
               </div>
             </motion.div>
           ))}
         </div>
       </div>
+
+      {/* Edit modal */}
+      <AnimatePresence>
+        {editingId != null && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm p-4"
+            onClick={closeEdit}
+          >
+            <motion.form
+              onSubmit={handleEdit}
+              onClick={(e) => e.stopPropagation()}
+              initial={{ opacity: 0, y: 12, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.98 }}
+              transition={{ ease }}
+              className="w-full max-w-xl rounded-2xl border border-white/60 bg-white p-6 shadow-2xl"
+            >
+              <div className="mb-5 flex items-center justify-between">
+                <h2 className="text-[16px] font-bold tracking-[-0.02em] text-[#0a0a0a]">Editar franquicia</h2>
+                <button
+                  type="button"
+                  onClick={closeEdit}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-[#666] hover:bg-[#f7f7f7]"
+                  aria-label="Cerrar"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <p className="mb-4 text-[11px] text-[#888]">
+                Deja un campo en blanco para no modificarlo. La contraseña y las credenciales de Twilio solo se actualizan si las escribes.
+              </p>
+
+              <div className="grid grid-cols-2 gap-4">
+                {[
+                  { key: "name", label: "Nombre", placeholder: "Viajes Bumeran CDMX" },
+                  { key: "slug", label: "Slug", placeholder: "bumeran-cdmx" },
+                  { key: "email", label: "Email", placeholder: "agente@email.com" },
+                  { key: "password", label: "Nueva contraseña", placeholder: "(dejar vacío para no cambiar)", type: "password" },
+                  { key: "twilio_phone", label: "WhatsApp número", placeholder: "whatsapp:+1..." },
+                  { key: "notify_numbers", label: "Notificar a", placeholder: "whatsapp:+52..." },
+                  { key: "twilio_account_sid", label: "Twilio SID", placeholder: "AC..." },
+                  { key: "twilio_auth_token", label: "Twilio token", placeholder: "(dejar vacío para no cambiar)", type: "password" },
+                ].map((field) => (
+                  <div key={field.key}>
+                    <label className="mb-1.5 block text-[12px] font-medium text-[#444]">{field.label}</label>
+                    <input
+                      type={field.type || "text"}
+                      placeholder={field.placeholder}
+                      value={editForm[field.key as keyof EditForm]}
+                      onChange={(e) => setEditForm({ ...editForm, [field.key]: e.target.value })}
+                      className="h-10 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#bbb] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-6 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={closeEdit}
+                  className="h-10 rounded-lg border border-black/[0.08] bg-white px-4 text-[13px] font-medium text-[#444] hover:bg-[#f7f7f7]"
+                >
+                  Cancelar
+                </button>
+                <motion.button
+                  type="submit"
+                  disabled={editSaving}
+                  className="h-10 rounded-lg bg-[#635bff] px-6 text-[13px] font-semibold text-white disabled:opacity-50"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  style={{ boxShadow: "0 1px 3px rgba(99,91,255,0.3)" }}
+                >
+                  {editSaving ? "Guardando..." : "Guardar"}
+                </motion.button>
+              </div>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
     </PageTransition>
   );
