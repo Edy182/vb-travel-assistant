@@ -208,29 +208,91 @@ function fmtSimple(v: unknown): string {
   return String(v);
 }
 
-// Each entry in this list is a logical field. The `read` function turns
-// the QuoteRequest into a human string. If two reads differ, we emit a
-// diff line "label: before → after".
+// Each entry is a logical field with:
+//  - read(qr): human-readable rendering used to detect a change
+//  - describe(name, prev, curr): natural-language sentence shown in the
+//    notification when this field changed. The customer's name is the
+//    subject of the sentence ("Julián ya no quiere... ahora quiere...").
+//
+// Templates handle three cases via the helper buildSentence():
+//  - Both prev and curr defined → "{name} ya no {action(prev)}, ahora {action(curr)}"
+//  - Only curr defined → "{name} ahora {action(curr)}"
+//  - Only prev defined → "{name} ya no {action(prev)}"
+
+const UNSET = "sin definir";
+const isSet = (s: string) => s && s !== UNSET;
+
+function buildSentence(
+  name: string,
+  prev: string,
+  curr: string,
+  action: (val: string) => string
+): string {
+  const havePrev = isSet(prev);
+  const haveCurr = isSet(curr);
+  if (havePrev && haveCurr) return `${name} ya no ${action(prev)}, ahora ${action(curr)}`;
+  if (haveCurr) return `${name} ahora ${action(curr)}`;
+  if (havePrev) return `${name} ya no ${action(prev)}`;
+  return `${name} actualizó los datos`;
+}
+
 const LOGICAL_FIELDS: Array<{
-  label: string;
   read: (qr: QuoteRequest) => string;
+  describe: (name: string, prev: string, curr: string) => string;
 }> = [
-  { label: "viajeros", read: fmtViajeros },
-  { label: "fechas",   read: fmtFechas },
-  { label: "destino",  read: (qr) => fmtSimple(qr.destino) },
-  { label: "salida",   read: (qr) => fmtSimple(qr.ciudad_salida) },
-  { label: "categoría",read: (qr) => fmtSimple(qr.categoria_hotel) },
-  { label: "tipo",     read: (qr) => fmtSimple(qr.tipo) },
-  { label: "nombre",   read: (qr) => fmtSimple(qr.nombre_cliente) },
-  { label: "preferencias", read: (qr) => fmtSimple(qr.preferencias) },
+  {
+    read: fmtViajeros,
+    // Viajeros never goes to "sin definir" — there are always at least
+    // some adults — so the both-defined branch is the common case.
+    describe: (name, prev, curr) =>
+      `${name} ya no viaja como ${prev}, ahora viaja como ${curr}`,
+  },
+  {
+    read: fmtFechas,
+    describe: (name, prev, curr) =>
+      buildSentence(name, prev, curr, (v) => `viaja del ${v}`),
+  },
+  {
+    read: (qr) => fmtSimple(qr.destino),
+    describe: (name, prev, curr) =>
+      buildSentence(name, prev, curr, (v) => `quiere ir a ${v}`),
+  },
+  {
+    read: (qr) => fmtSimple(qr.ciudad_salida),
+    describe: (name, prev, curr) =>
+      buildSentence(name, prev, curr, (v) => `sale desde ${v}`),
+  },
+  {
+    read: (qr) => fmtSimple(qr.categoria_hotel),
+    describe: (name, prev, curr) =>
+      buildSentence(name, prev, curr, (v) => `busca hotel ${v}`),
+  },
+  {
+    read: (qr) => fmtSimple(qr.tipo),
+    describe: (name, prev, curr) =>
+      buildSentence(name, prev, curr, (v) => `quiere ${v}`),
+  },
+  {
+    read: (qr) => fmtSimple(qr.nombre_cliente),
+    describe: (_name, prev, curr) =>
+      isSet(prev) && isSet(curr)
+        ? `Ahora se llama ${curr} (antes ${prev})`
+        : isSet(curr)
+          ? `Ahora se identifica como ${curr}`
+          : `Quitó su nombre`,
+  },
+  {
+    read: (qr) => fmtSimple(qr.preferencias),
+    describe: (name) => `${name} actualizó sus preferencias`,
+  },
 ];
 
-function diffQuoteRequests(prev: QuoteRequest, curr: QuoteRequest): string[] {
+function diffQuoteRequests(name: string, prev: QuoteRequest, curr: QuoteRequest): string[] {
   const diffs: string[] = [];
   for (const f of LOGICAL_FIELDS) {
     const a = f.read(prev);
     const b = f.read(curr);
-    if (a !== b) diffs.push(`${f.label}: ${a} → ${b}`);
+    if (a !== b) diffs.push(f.describe(name, a, b));
   }
   return diffs;
 }
@@ -333,7 +395,8 @@ export function NotificationsHost() {
           const previouslyHadQuote =
             previous && previous.quote_requested_at && previous.quote_requested_at !== "";
           if (previouslyHadQuote) {
-            const diffs = diffQuoteRequests(previous!.quote_request || {}, c.quote_request || {});
+            const name = c.client_name || "El cliente";
+            const diffs = diffQuoteRequests(name, previous!.quote_request || {}, c.quote_request || {});
             changedQuotes.push({ convo: c, diffs });
           } else {
             brandNewQuotes.push(c);
