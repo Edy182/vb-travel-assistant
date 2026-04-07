@@ -73,6 +73,16 @@ def init_db():
                     EXCEPTION WHEN duplicate_column THEN NULL;
                     END $$
                 """)
+            # Migration: add auto_scrape_enabled flag for the supplier
+            # browser-agent integration. Default false so the scraper
+            # only runs for tenants that explicitly opt in via SQL or
+            # the admin UI.
+            cur.execute("""
+                DO $$ BEGIN
+                    ALTER TABLE tenants ADD COLUMN auto_scrape_enabled BOOLEAN DEFAULT FALSE;
+                EXCEPTION WHEN duplicate_column THEN NULL;
+                END $$
+            """)
             # Migration: add tenant_id to error_log if missing
             cur.execute("""
                 DO $$ BEGIN
@@ -228,7 +238,7 @@ def update_tenant(tenant_id, **fields):
     allowed = ["name", "email", "password_hash", "twilio_account_sid", "twilio_auth_token",
                "twilio_phone", "travelinn_user", "travelinn_pass", "notify_numbers",
                "stripe_customer_id", "stripe_subscription_id", "subscription_status",
-               "subscription_plan", "is_admin", "active", "slug"]
+               "subscription_plan", "is_admin", "active", "slug", "auto_scrape_enabled"]
     updates = {k: v for k, v in fields.items() if k in allowed}
     if not updates:
         return

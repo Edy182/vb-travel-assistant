@@ -23,6 +23,11 @@ from db import (init_db, load_conversation, save_conversation, load_all_conversa
                 log_error, load_errors, delete_conversation, get_conversation_tenant_id,
                 get_tenant, get_tenant_by_email, get_tenant_by_twilio_phone,
                 get_tenant_by_slug, list_tenants, create_tenant, update_tenant)
+# Supplier integration. search_hotels routes between TravelgateX (API),
+# TravelInn browser scraper, and mock data depending on what credentials
+# are configured. The browser scraper itself is imported lazily inside
+# suppliers.py so the module loads even when playwright isn't installed.
+from suppliers import search_hotels
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY", os.urandom(24).hex())
@@ -129,6 +134,79 @@ def notify_agents(message, tenant):
             send_whatsapp_message(number, message, tenant)
         except Exception as e:
             print(f"Notify error to {number}: {e}")
+
+
+# ═══════════════════════════════════
+# SUPPLIER AUTO-SEARCH (browser-agent integration)
+# ═══════════════════════════════════
+#
+# Lifted verbatim from the dev branch. When the bot extracts a
+# quote_request, this kicks off a background thread that calls
+# suppliers.search_hotels(quote_request). The result is stored in
+# the conversation under "supplier_results" so the agent panel can
+# read it via /api/supplier-results/<sid>.
+#
+# Status flow: searching -> done | error
+# Gated per-tenant by tenant.auto_scrape_enabled (default false).
+
+def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
+    """Background task: search suppliers and store results in conversation."""
+    try:
+        convo = load_conversation(session_id)
+        if convo:
+            convo["supplier_status"] = "searching"
+            save_conversation(session_id, convo, tenant_id=tenant_id)
+
+        print(f"Auto-searching suppliers for {session_id}...", flush=True)
+        import traceback
+        try:
+            results = search_hotels(quote_request)
+        except Exception as search_err:
+            print(f"search_hotels CRASHED: {search_err}", flush=True)
+            traceback.print_exc()
+            raise
+
+        convo = load_conversation(session_id)
+        if convo:
+            convo["supplier_results"] = results
+            convo["supplier_status"] = "done"
+            convo["supplier_searched_at"] = datetime.now().isoformat()
+            save_conversation(session_id, convo, tenant_id=tenant_id)
+            print(
+                f"Supplier search done for {session_id}: "
+                f"{len(results.get('results', []))} options "
+                f"(source: {results.get('source', 'unknown')})",
+                flush=True,
+            )
+    except Exception as e:
+        print(f"Supplier search error for {session_id}: {e}", flush=True)
+        try:
+            convo = load_conversation(session_id)
+            if convo:
+                convo["supplier_status"] = "error"
+                convo["supplier_results"] = {
+                    "results": [],
+                    "errors": [str(e)],
+                    "source": "error",
+                }
+                save_conversation(session_id, convo, tenant_id=tenant_id)
+        except Exception:
+            pass
+
+
+def _maybe_kick_supplier_search(tenant, session_id, quote_request):
+    """Fire the background supplier search ONLY if the tenant has
+    auto_scrape_enabled. Centralized so both the web chat and the
+    WhatsApp webhook can call this without duplicating the gate.
+    """
+    if not tenant or not tenant.get("auto_scrape_enabled"):
+        return
+    import threading
+    threading.Thread(
+        target=_auto_search_suppliers,
+        args=(session_id, quote_request, tenant.get("id")),
+        daemon=True,
+    ).start()
 
 
 # ═══════════════════════════════════
@@ -526,6 +604,43 @@ def unarchive_conversation(session_id):
     return jsonify({"success": True})
 
 
+# ── Supplier auto-search endpoints (browser-agent integration) ──
+
+@app.route("/api/supplier-results/<session_id>", methods=["GET"])
+@require_auth
+def get_supplier_results(session_id):
+    """Returns auto-fetched supplier results for a quote (or status)."""
+    convo = load_conversation(session_id)
+    if convo is None:
+        return jsonify({"error": "Not found"}), 404
+    return jsonify({
+        "status": convo.get("supplier_status", "none"),
+        "results": convo.get("supplier_results", {"results": [], "errors": [], "source": "none"}),
+        "searched_at": convo.get("supplier_searched_at"),
+    })
+
+
+@app.route("/api/search-suppliers/<session_id>", methods=["POST"])
+@require_auth
+def trigger_supplier_search(session_id):
+    """Manually trigger a supplier search for a quote (agent-initiated).
+    Bypasses the per-tenant flag because the agent is making an explicit
+    decision to run it."""
+    convo = load_conversation(session_id)
+    if convo is None:
+        return jsonify({"error": "Not found"}), 404
+    if not convo.get("quote_request"):
+        return jsonify({"error": "No quote request"}), 400
+    tenant = get_current_tenant() or {}
+    import threading
+    threading.Thread(
+        target=_auto_search_suppliers,
+        args=(session_id, convo["quote_request"], tenant.get("id")),
+        daemon=True,
+    ).start()
+    return jsonify({"status": "searching"})
+
+
 @app.route("/api/send-reply", methods=["POST"])
 @require_auth
 def send_reply():
@@ -740,6 +855,8 @@ def chat():
         client = quote_req.get("nombre_cliente", "Cliente")
         dest = quote_req.get("destino", "")
         notify_agents(f"Nueva solicitud de cotizacion (Web):\n*{client}* - {dest}\n\nRevisa el panel de agente.", tenant)
+        # Auto-search suppliers if the tenant has the flag enabled.
+        _maybe_kick_supplier_search(tenant, session_id, quote_req)
 
     return jsonify({
         "response": response,
@@ -799,6 +916,8 @@ def _process_whatsapp_message(from_number, to_number, body):
             client = quote_req.get("nombre_cliente", "Cliente")
             dest = quote_req.get("destino", "")
             notify_agents(f"Nueva solicitud de cotizacion:\n*{client}* - {dest}\n\nRevisa el panel de agente.", tenant)
+            # Auto-search suppliers if the tenant has the flag enabled.
+            _maybe_kick_supplier_search(tenant, session_id, quote_req)
 
         if convo.get("needs_human") and not was_needs_human:
             quote_req = convo.get("quote_request") or {}
