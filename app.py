@@ -387,7 +387,7 @@ def needs_attention():
     attention = []
     for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
         if convo.get("needs_human") and not convo.get("human_handled"):
-            quote_req = convo.get("quote_request", {})
+            quote_req = convo.get("quote_request") or {}
             last_msg = ""
             for m in reversed(convo.get("history", [])):
                 if m["role"] == "user":
@@ -535,7 +535,7 @@ def get_monitor():
     conversations = []
     for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
         history = convo.get("history", [])
-        quote_req = convo.get("quote_request", {})
+        quote_req = convo.get("quote_request") or {}
         visible_msgs = [m for m in history if not m.get("content", "").startswith("[SISTEMA")]
         preview = visible_msgs[-4:] if len(visible_msgs) > 4 else visible_msgs
         flags = analyze_conversation_quality(history)
@@ -597,7 +597,7 @@ def get_errors():
                 except (ValueError, TypeError):
                     pass
         if needs_attention:
-            quote_req = convo.get("quote_request", {})
+            quote_req = convo.get("quote_request") or {}
             stuck.append({
                 "session_id": sid,
                 "client_name": quote_req.get("nombre_cliente", "Desconocido"),
@@ -616,7 +616,7 @@ def quote_history():
     completed = []
     for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
         if convo.get("prices_submitted") and convo.get("quotation"):
-            quote_req = convo.get("quote_request", {})
+            quote_req = convo.get("quote_request") or {}
             completed.append({
                 "session_id": sid,
                 "client_name": quote_req.get("nombre_cliente", "Cliente"),
@@ -695,7 +695,7 @@ def chat():
 
     # Notify tenant when new quote is ready (web chat)
     if convo.get("quote_ready") and not was_quote_ready and tenant:
-        quote_req = convo.get("quote_request", {})
+        quote_req = convo.get("quote_request") or {}
         client = quote_req.get("nombre_cliente", "Cliente")
         dest = quote_req.get("destino", "")
         notify_agents(f"Nueva solicitud de cotizacion (Web):\n*{client}* - {dest}\n\nRevisa el panel de agente.", tenant)
@@ -765,13 +765,13 @@ def whatsapp_webhook():
         print(f"WhatsApp: sent OK", flush=True)
 
         if convo.get("quote_ready") and not was_quote_ready:
-            quote_req = convo.get("quote_request", {})
+            quote_req = convo.get("quote_request") or {}
             client = quote_req.get("nombre_cliente", "Cliente")
             dest = quote_req.get("destino", "")
             notify_agents(f"Nueva solicitud de cotizacion:\n*{client}* - {dest}\n\nRevisa el panel de agente.", tenant)
 
         if convo.get("needs_human") and not was_needs_human:
-            quote_req = convo.get("quote_request", {})
+            quote_req = convo.get("quote_request") or {}
             client = quote_req.get("nombre_cliente", "Cliente")
             reason = convo.get("human_reason", "")
             notify_agents(f"Atencion requerida:\n*{client}* - {reason}\n\nRevisa el panel de agente.", tenant)
