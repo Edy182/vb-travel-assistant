@@ -30,11 +30,14 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Now copy the rest of the application.
 COPY . .
 
-# Railway sets $PORT at runtime. Bind gunicorn to it.
-ENV PORT=8080
+# Make sure start.sh is executable even when git on Windows didn't
+# preserve the +x bit on commit.
+RUN chmod +x /app/start.sh
+
+# Railway sets $PORT at runtime; start.sh defaults to 8080 if unset.
 EXPOSE 8080
 
-# Single sync worker (matches the previous Procfile setup). The
-# scraper runs in background threads spawned from the request handler,
-# so we don't need multiple workers for the WhatsApp webhook flow.
-CMD ["sh", "-c", "gunicorn app:app --bind 0.0.0.0:$PORT --timeout 120"]
+# JSON exec form pointing at start.sh — no shell variable expansion
+# happens at CMD-time, all of that is deferred to the script. This
+# is robust against any custom start command Railway might inject.
+CMD ["/app/start.sh"]
