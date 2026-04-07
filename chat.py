@@ -343,7 +343,14 @@ class TravelAgent:
                         "viajeros", "pareja", "solo yo", "mi esposa", "mi esposo"],
             "ninos": ["nino", "ninos", "nina", "ninas", "menor", "menores", "hijo", "hija",
                       "hijos", "bebe", "bebes", "infante"],
-            "edades_ninos": ["ano", "anos", "edad", "edades", "cumple"],
+            "edades_ninos": ["ano", "anos", "edad", "edades", "cumple",
+                             # Spanish number words 1-15 cover almost any
+                             # answer like "siete" or "tiene cinco".
+                             "uno", "dos", "tres", "cuatro", "cinco", "seis",
+                             "siete", "ocho", "nueve", "diez", "once", "doce",
+                             "trece", "catorce", "quince",
+                             # Bare digits — match "7" or "es 5" responses.
+                             "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
             "categoria_hotel": ["estrella", "estrellas", "lujo", "categoria", "5 estrellas",
                                 "4 estrellas", "3 estrellas", "boutique"],
             "tipo": ["todo incluido", "ai", "all inclusive", "vuelo", "vuelos", "solo hotel",
