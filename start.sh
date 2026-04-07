@@ -25,24 +25,41 @@ echo "[start.sh] PWD=$(pwd)"
 if [ -n "$TRAVELINN_COOKIES_B64" ]; then
     B64_LEN=$(printf '%s' "$TRAVELINN_COOKIES_B64" | wc -c)
     echo "[start.sh] TRAVELINN_COOKIES_B64 is set (length=${B64_LEN} chars)"
-    if [ -f /app/travelinn_cookies.json ]; then
-        echo "[start.sh] /app/travelinn_cookies.json already exists ($(wc -c < /app/travelinn_cookies.json) bytes) — overwriting from env"
-    fi
-    # Strip whitespace/newlines from the env value before decoding —
-    # Railway's UI sometimes wraps long values across lines on paste.
-    CLEANED_B64=$(printf '%s' "$TRAVELINN_COOKIES_B64" | tr -d '[:space:]')
-    if printf '%s' "$CLEANED_B64" | base64 -d > /app/travelinn_cookies.json 2>/tmp/b64err; then
-        FILE_SIZE=$(wc -c < /app/travelinn_cookies.json)
-        if [ "$FILE_SIZE" -gt 100 ]; then
-            echo "[start.sh] Cookies file written to /app/travelinn_cookies.json (${FILE_SIZE} bytes)"
-        else
-            echo "[start.sh] WARN: decoded file is suspiciously small (${FILE_SIZE} bytes); contents:"
-            cat /app/travelinn_cookies.json
-            rm -f /app/travelinn_cookies.json
-        fi
+
+    # Use Python (already in the image) instead of shell `base64 -d`
+    # because Python's b64decode with validate=False silently ignores
+    # any non-alphabet characters (BOM, terminal CR, copy-paste cruft).
+    # Also strips all whitespace before decoding for safety.
+    if python3 - <<'PYTHON_EOF'
+import os, sys, base64
+raw = os.environ.get("TRAVELINN_COOKIES_B64", "")
+print(f"[start.sh:py] env var raw length = {len(raw)}", file=sys.stderr)
+print(f"[start.sh:py] first 20 chars: {raw[:20]!r}", file=sys.stderr)
+print(f"[start.sh:py] last 20 chars:  {raw[-20:]!r}", file=sys.stderr)
+# Strip ALL whitespace (newlines, CR, spaces, tabs).
+cleaned = "".join(raw.split())
+print(f"[start.sh:py] cleaned length  = {len(cleaned)}", file=sys.stderr)
+# validate=False makes b64decode tolerant of non-alphabet bytes.
+try:
+    data = base64.b64decode(cleaned, validate=False)
+except Exception as e:
+    print(f"[start.sh:py] decode error: {e}", file=sys.stderr)
+    sys.exit(1)
+print(f"[start.sh:py] decoded {len(data)} bytes", file=sys.stderr)
+if len(data) < 100:
+    print(f"[start.sh:py] ERROR: decoded blob too small, refusing to write", file=sys.stderr)
+    sys.exit(2)
+# Sanity-check that the decoded blob looks like a JSON array (cookies).
+if not data.lstrip().startswith(b"["):
+    print(f"[start.sh:py] WARN: decoded blob doesn't start with [, first 60 bytes: {data[:60]!r}", file=sys.stderr)
+with open("/app/travelinn_cookies.json", "wb") as f:
+    f.write(data)
+print(f"[start.sh:py] wrote /app/travelinn_cookies.json", file=sys.stderr)
+PYTHON_EOF
+    then
+        echo "[start.sh] Cookies file written ($(wc -c < /app/travelinn_cookies.json) bytes)"
     else
-        echo "[start.sh] ERROR: base64 decode failed:"
-        cat /tmp/b64err 2>/dev/null
+        echo "[start.sh] ERROR: cookies decode failed (see [start.sh:py] lines above)"
         rm -f /app/travelinn_cookies.json
     fi
 else
