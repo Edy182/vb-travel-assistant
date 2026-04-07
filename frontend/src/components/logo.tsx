@@ -50,8 +50,7 @@ export function VoyageLogo({ size = 24, className = "" }: { size?: number; class
 export function VoyageWordmark({ className = "" }: { className?: string }) {
   return (
     <div className={`flex items-center gap-2.5 ${className}`}>
-      {/* Bumped from 22 to 26 to give the compass more pixels to render in. */}
-      <VoyageLogo size={26} />
+      <VoyageLogo size={22} />
       <span className="text-[16px] font-bold tracking-[-0.03em]">voyage</span>
     </div>
   );
