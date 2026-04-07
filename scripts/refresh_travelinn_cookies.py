@@ -65,10 +65,13 @@ from pathlib import Path
 
 # Auto-load credentials from .env in the project root so the user
 # doesn't have to set env vars manually for every run.
+# override=True so .env always wins, even if the user already has
+# stale TRAVELINN_USER/TRAVELINN_PASS set in their shell from an
+# earlier session (e.g. leftover example placeholders).
 try:
     from dotenv import load_dotenv
     PROJECT_ROOT = Path(__file__).resolve().parent.parent
-    load_dotenv(PROJECT_ROOT / ".env")
+    load_dotenv(PROJECT_ROOT / ".env", override=True)
 except ImportError:
     pass
 
