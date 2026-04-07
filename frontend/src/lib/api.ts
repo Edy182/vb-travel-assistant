@@ -61,8 +61,23 @@ export async function getMetrics() {
   return res.json();
 }
 
-export async function getMonitor() {
-  const res = await fetchAPI("/api/monitor");
+export async function getMonitor(includeArchived = false) {
+  const url = includeArchived ? "/api/monitor?include_archived=1" : "/api/monitor";
+  const res = await fetchAPI(url);
+  return res.json();
+}
+
+export async function archiveConversation(sessionId: string) {
+  const res = await fetchAPI(`/api/conversations/${encodeURIComponent(sessionId)}/archive`, {
+    method: "POST",
+  });
+  return res.json();
+}
+
+export async function unarchiveConversation(sessionId: string) {
+  const res = await fetchAPI(`/api/conversations/${encodeURIComponent(sessionId)}/unarchive`, {
+    method: "POST",
+  });
   return res.json();
 }
 

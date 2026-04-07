@@ -1,0 +1,294 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { toast } from "sonner";
+import { getMonitor, getNeedsAttention } from "@/lib/api";
+
+// ────────────────────────────────────────────────────────────────────────────
+// Notification host
+// ────────────────────────────────────────────────────────────────────────────
+//
+// Why this lives in dashboard/layout.tsx:
+//   - The user can navigate between Monitor, Errors, Admin etc. while a new
+//     event arrives. We want the ping/toast to fire regardless of which page
+//     they're on, so the polling has to live above the routes.
+//
+// What counts as "important":
+//   - A NEW conversation that needs human attention (needs_human flag from
+//     /api/needs-attention).
+//   - A NEW conversation that is ready to be quoted (stage = esperando_precios
+//     from /api/monitor).
+//   - A NEW conversation with an error flag (from /api/monitor).
+//
+// "New" = the session_id wasn't in our localStorage seen-set the previous
+// poll. We seed the seen-set on the very first poll so we don't ping for
+// the entire backlog the first time the dashboard opens.
+//
+// Mute toggle and last-seen sets are persisted in localStorage so they
+// survive page reloads.
+
+const POLL_MS = 12000;
+const SEEN_KEYS = {
+  needsHuman: "voyage:notif:seen:needs_human",
+  quoteReady: "voyage:notif:seen:quote_ready",
+  error: "voyage:notif:seen:error",
+} as const;
+const MUTED_KEY = "voyage:notif:muted";
+const PERM_PROMPTED_KEY = "voyage:notif:browser_perm_prompted";
+
+function loadSet(key: string): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return new Set();
+    return new Set(JSON.parse(raw) as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSet(key: string, set: Set<string>) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(Array.from(set)));
+  } catch {
+    /* quota exceeded — ignore */
+  }
+}
+
+function isMuted(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.localStorage.getItem(MUTED_KEY) === "1";
+}
+
+// Web Audio ping — synthesized so we don't ship an audio file.
+let audioCtx: AudioContext | null = null;
+function playPing() {
+  if (typeof window === "undefined") return;
+  if (isMuted()) return;
+  try {
+    if (!audioCtx) {
+      const Ctx: typeof AudioContext | undefined =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+      audioCtx = new Ctx();
+    }
+    if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    const t = audioCtx.currentTime;
+    // Two short tones — pleasant "bip-bip"
+    [880, 1320].forEach((freq, i) => {
+      const osc = audioCtx!.createOscillator();
+      const gain = audioCtx!.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t + i * 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.18, t + i * 0.18 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.18 + 0.18);
+      osc.connect(gain).connect(audioCtx!.destination);
+      osc.start(t + i * 0.18);
+      osc.stop(t + i * 0.18 + 0.2);
+    });
+  } catch {
+    /* audio blocked — ignore */
+  }
+}
+
+// Browser Notification (only if permission was granted).
+function fireBrowserNotification(title: string, body: string) {
+  if (typeof window === "undefined") return;
+  if (!("Notification" in window)) return;
+  if (Notification.permission !== "granted") return;
+  try {
+    const n = new Notification(title, {
+      body,
+      icon: "/favicon.ico",
+      tag: "voyage-" + Date.now(), // unique so they stack
+    });
+    // Focus the tab when the user clicks the notification
+    n.onclick = () => {
+      window.focus();
+      n.close();
+    };
+  } catch {
+    /* ignore */
+  }
+}
+
+// Tab title flash. We append a "(N)" prefix while the tab is hidden and
+// restore the original title when the user comes back.
+let originalTitle: string | null = null;
+let unreadCount = 0;
+function bumpTitle() {
+  if (typeof document === "undefined") return;
+  if (document.visibilityState === "visible") return;
+  if (originalTitle == null) originalTitle = document.title;
+  unreadCount += 1;
+  document.title = `(${unreadCount}) ${originalTitle}`;
+}
+
+function resetTitle() {
+  if (typeof document === "undefined") return;
+  if (originalTitle == null) return;
+  document.title = originalTitle;
+  unreadCount = 0;
+  originalTitle = null;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+
+interface ConvoMonitor {
+  session_id: string;
+  client_name: string;
+  destino: string;
+  stage: string;
+  flags: Array<{ type: string }>;
+}
+
+interface NeedsAttention {
+  session_id: string;
+  client_name: string;
+  reason: string;
+}
+
+export function NotificationsHost() {
+  // Track first-poll-seeding so we don't ping for the entire backlog
+  // on initial load (only ping for events that arrive AFTER the dashboard
+  // is open).
+  const seededRef = useRef(false);
+
+  useEffect(() => {
+    // Reset the title when the user focuses the tab
+    function onVisible() {
+      if (document.visibilityState === "visible") resetTitle();
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
+
+  useEffect(() => {
+    // Ask for browser notification permission once per browser, lazily.
+    // We only prompt the first time we ever load the dashboard so we
+    // don't nag the user on every visit.
+    if (typeof window === "undefined") return;
+    if (!("Notification" in window)) return;
+    if (Notification.permission !== "default") return;
+    if (window.localStorage.getItem(PERM_PROMPTED_KEY) === "1") return;
+    window.localStorage.setItem(PERM_PROMPTED_KEY, "1");
+    // Defer slightly so it doesn't fire on the very first paint
+    const t = window.setTimeout(() => {
+      Notification.requestPermission().catch(() => {});
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function poll() {
+      try {
+        const [monitor, attention] = await Promise.all([
+          getMonitor(false) as Promise<ConvoMonitor[]>,
+          getNeedsAttention() as Promise<NeedsAttention[]>,
+        ]);
+        if (cancelled) return;
+
+        const seenHuman = loadSet(SEEN_KEYS.needsHuman);
+        const seenQuote = loadSet(SEEN_KEYS.quoteReady);
+        const seenError = loadSet(SEEN_KEYS.error);
+
+        // First poll: just seed the seen-sets and bail. We don't want to
+        // re-notify for things that were already on screen when the
+        // dashboard opened.
+        if (!seededRef.current) {
+          attention.forEach((a) => seenHuman.add(a.session_id));
+          monitor.forEach((c) => {
+            if (c.stage === "esperando_precios") seenQuote.add(c.session_id);
+            if (c.flags.some((f) => f.type === "error")) seenError.add(c.session_id);
+          });
+          saveSet(SEEN_KEYS.needsHuman, seenHuman);
+          saveSet(SEEN_KEYS.quoteReady, seenQuote);
+          saveSet(SEEN_KEYS.error, seenError);
+          seededRef.current = true;
+          return;
+        }
+
+        // Diff: fire a notification for each new id in each category.
+        const newHuman = attention.filter((a) => !seenHuman.has(a.session_id));
+        const newQuotes = monitor.filter(
+          (c) => c.stage === "esperando_precios" && !seenQuote.has(c.session_id)
+        );
+        const newErrors = monitor.filter(
+          (c) => c.flags.some((f) => f.type === "error") && !seenError.has(c.session_id)
+        );
+
+        const totalNew = newHuman.length + newQuotes.length + newErrors.length;
+        if (totalNew > 0) {
+          playPing();
+          newHuman.forEach((a) => {
+            const name = a.client_name || "Cliente";
+            toast(`${name} pide hablar con un agente`, {
+              description: a.reason || "Atencion humana requerida",
+            });
+            fireBrowserNotification("Cliente pide agente", `${name} - ${a.reason || ""}`);
+            bumpTitle();
+            seenHuman.add(a.session_id);
+          });
+          newQuotes.forEach((c) => {
+            const name = c.client_name || "Cliente";
+            const dest = c.destino || "destino sin especificar";
+            toast(`${name} listo para cotizar`, { description: dest });
+            fireBrowserNotification("Listo para cotizar", `${name} - ${dest}`);
+            bumpTitle();
+            seenQuote.add(c.session_id);
+          });
+          newErrors.forEach((c) => {
+            const name = c.client_name || "Cliente";
+            toast.error(`Error en conversacion`, { description: name });
+            fireBrowserNotification("Error en conversacion", name);
+            bumpTitle();
+            seenError.add(c.session_id);
+          });
+          saveSet(SEEN_KEYS.needsHuman, seenHuman);
+          saveSet(SEEN_KEYS.quoteReady, seenQuote);
+          saveSet(SEEN_KEYS.error, seenError);
+        }
+      } catch (e) {
+        // Network blip — don't notify, don't crash. Try again next tick.
+        console.error("notifications poll failed", e);
+      }
+    }
+
+    poll();
+    const interval = window.setInterval(poll, POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  return null;
+}
+
+// Imperative helpers exported for the bell-button toggle in the sidebar.
+export function toggleMuted(): boolean {
+  if (typeof window === "undefined") return false;
+  const next = !isMuted();
+  window.localStorage.setItem(MUTED_KEY, next ? "1" : "0");
+  return next;
+}
+
+export function getMuted(): boolean {
+  return isMuted();
+}
+
+export async function requestNotificationPermission(): Promise<NotificationPermission> {
+  if (typeof window === "undefined") return "denied";
+  if (!("Notification" in window)) return "denied";
+  if (Notification.permission !== "default") return Notification.permission;
+  try {
+    return await Notification.requestPermission();
+  } catch {
+    return "denied";
+  }
+}

@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { getMonitor } from "@/lib/api";
-import { Eye, AlertTriangle, MessageSquare, Clock, Shield } from "lucide-react";
+import { getMonitor, archiveConversation, unarchiveConversation } from "@/lib/api";
+import { Eye, Shield, Archive, ArchiveRestore } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
@@ -19,6 +19,7 @@ interface ConvoItem {
   user_msg_count: number;
   flags: Array<{ type: string; label: string; detail: string }>;
   preview: Array<{ role: string; content: string; ts?: string }>;
+  archived?: boolean;
 }
 
 const stageLabels: Record<string, { label: string; color: string }> = {
@@ -33,18 +34,43 @@ const ease = [0.23, 1, 0.32, 1] as const;
 export default function MonitorPage() {
   const [convos, setConvos] = useState<ConvoItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showArchived, setShowArchived] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     async function load() {
       try {
-        setConvos(await getMonitor());
+        const data = await getMonitor(showArchived);
+        if (!cancelled) setConvos(data);
       } catch (e) { console.error(e); }
-      finally { setLoading(false); }
+      finally { if (!cancelled) setLoading(false); }
     }
     load();
     const interval = setInterval(load, 10000);
-    return () => clearInterval(interval);
-  }, []);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [showArchived]);
+
+  async function handleArchive(sid: string, currentlyArchived: boolean) {
+    setBusyId(sid);
+    // Optimistic: drop the item from view immediately if we're hiding
+    // archived (the typical case). If we're showing archived and the
+    // user clicks unarchive, just toggle the flag locally.
+    setConvos((prev) => {
+      if (!showArchived) return prev.filter((c) => c.session_id !== sid);
+      return prev.map((c) => c.session_id === sid ? { ...c, archived: !currentlyArchived } : c);
+    });
+    try {
+      if (currentlyArchived) await unarchiveConversation(sid);
+      else await archiveConversation(sid);
+    } catch (e) {
+      console.error(e);
+      // Best-effort rollback: refetch
+      try { setConvos(await getMonitor(showArchived)); } catch { /* ignore */ }
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   return (
     <PageTransition><div className="min-h-screen">
@@ -61,9 +87,25 @@ export default function MonitorPage() {
               {loading ? "Cargando..." : `${convos.length} conversación${convos.length !== 1 ? "es" : ""} activa${convos.length !== 1 ? "s" : ""}`}
             </p>
           </div>
-          <div className="flex items-center gap-2.5 rounded-full border border-emerald-200/60 bg-emerald-50/50 px-3 py-1.5">
-            <Eye className="h-3.5 w-3.5 text-emerald-600" />
-            <span className="text-[11px] font-semibold text-emerald-600">Monitoreo activo</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowArchived((v) => !v)}
+              className={cn(
+                "flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition-colors",
+                showArchived
+                  ? "border-purple-300 bg-purple-50 text-purple-700 hover:bg-purple-100"
+                  : "border-black/[0.08] bg-white text-[#666] hover:bg-[#f7f7f7]"
+              )}
+              aria-pressed={showArchived}
+            >
+              {showArchived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
+              {showArchived ? "Viendo archivadas" : "Ver archivadas"}
+            </button>
+            <div className="flex items-center gap-2.5 rounded-full border border-emerald-200/60 bg-emerald-50/50 px-3 py-1.5">
+              <Eye className="h-3.5 w-3.5 text-emerald-600" />
+              <span className="text-[11px] font-semibold text-emerald-600">Monitoreo activo</span>
+            </div>
           </div>
         </div>
       </div>
@@ -129,6 +171,18 @@ export default function MonitorPage() {
                 )}>
                   {stageLabels[c.stage]?.label || c.stage}
                 </span>
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); handleArchive(c.session_id, !!c.archived); }}
+                  disabled={busyId === c.session_id}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#999] transition-colors hover:bg-black/[0.04] hover:text-[#444] disabled:opacity-40"
+                  title={c.archived ? "Restaurar" : "Archivar"}
+                  aria-label={c.archived ? "Restaurar conversación" : "Archivar conversación"}
+                >
+                  {c.archived
+                    ? <ArchiveRestore className="h-3.5 w-3.5" />
+                    : <Archive className="h-3.5 w-3.5" />}
+                </button>
               </div>
 
               {/* Preview messages */}

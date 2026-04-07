@@ -1,4 +1,6 @@
 import { Sidebar } from "@/components/sidebar";
+import { NotificationsHost } from "@/components/notifications-host";
+import { Toaster } from "@/components/ui/sonner";
 
 // Server Component — no "use client"
 export default function DashboardLayout({
@@ -12,6 +14,8 @@ export default function DashboardLayout({
       <main className="ml-[260px] flex-1" role="main" aria-label="Contenido principal">
         {children}
       </main>
+      <NotificationsHost />
+      <Toaster position="top-right" />
     </div>
   );
 }

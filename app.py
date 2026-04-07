@@ -152,7 +152,7 @@ def check_followups():
             followups_sent = convo.get("followups_sent", 0)
 
             if elapsed > timedelta(hours=4) and followups_sent == 0:
-                client_name = convo.get("quote_request", {}).get("nombre_cliente", "")
+                client_name = (convo.get("quote_request") or {}).get("nombre_cliente", "")
                 name = f" {client_name}" if client_name else ""
                 msg = f"Hola{name}, seguimos trabajando en tu cotización. No te hemos olvidado, te avisamos en cuanto esté lista. 😊"
                 convo["history"].append({"role": "assistant", "content": msg})
@@ -162,7 +162,7 @@ def check_followups():
                 save_conversation(sid, convo)
 
             elif elapsed > timedelta(hours=24) and followups_sent == 1:
-                client_name = convo.get("quote_request", {}).get("nombre_cliente", "")
+                client_name = (convo.get("quote_request") or {}).get("nombre_cliente", "")
                 name = f" {client_name}" if client_name else ""
                 msg = f"Hola{name}, tu cotización está tomando un poco más de lo esperado. Nuestro equipo está asegurándose de conseguirte las mejores opciones. Te tendremos noticias pronto. 🙏"
                 convo["history"].append({"role": "assistant", "content": msg})
@@ -392,6 +392,8 @@ def needs_attention():
     tenant_id = get_tenant_id()
     attention = []
     for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
+        if convo.get("archived"):
+            continue
         if convo.get("needs_human") and not convo.get("human_handled"):
             quote_req = convo.get("quote_request") or {}
             last_msg = ""
@@ -488,7 +490,7 @@ def get_transcript(session_id):
     if convo.get("needs_human") and not convo.get("human_handled"):
         convo["human_handled"] = True
         save_conversation(session_id, convo)
-    quote_req = convo.get("quote_request", {})
+    quote_req = convo.get("quote_request") or {}
     return jsonify({
         "session_id": session_id,
         "lead_status": convo.get("lead_status", "nuevo"),
@@ -498,6 +500,30 @@ def get_transcript(session_id):
         "channel": "WhatsApp" if session_id.startswith("wa_") else "Web",
         "messages": [{"role": m["role"], "content": m["content"], "ts": m.get("ts")} for m in convo.get("history", [])],
     })
+
+
+@app.route("/api/conversations/<session_id>/archive", methods=["POST"])
+@require_auth
+def archive_conversation(session_id):
+    convo = load_conversation(session_id)
+    if convo is None:
+        return jsonify({"error": "Not found"}), 404
+    convo["archived"] = True
+    convo["archived_at"] = datetime.now().isoformat()
+    save_conversation(session_id, convo, tenant_id=get_tenant_id())
+    return jsonify({"success": True})
+
+
+@app.route("/api/conversations/<session_id>/unarchive", methods=["POST"])
+@require_auth
+def unarchive_conversation(session_id):
+    convo = load_conversation(session_id)
+    if convo is None:
+        return jsonify({"error": "Not found"}), 404
+    convo["archived"] = False
+    convo.pop("archived_at", None)
+    save_conversation(session_id, convo, tenant_id=get_tenant_id())
+    return jsonify({"success": True})
 
 
 @app.route("/api/send-reply", methods=["POST"])
@@ -538,8 +564,11 @@ def send_reply():
 @require_auth
 def get_monitor():
     tenant_id = get_tenant_id()
+    include_archived = request.args.get("include_archived") in ("1", "true", "yes")
     conversations = []
     for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
+        if convo.get("archived") and not include_archived:
+            continue
         history = convo.get("history", [])
         quote_req = convo.get("quote_request") or {}
         visible_msgs = [m for m in history if not m.get("content", "").startswith("[SISTEMA")]
@@ -572,6 +601,7 @@ def get_monitor():
             "last_ts": last_ts,
             "flags": flags,
             "preview": [{"role": m["role"], "content": m["content"][:200], "ts": m.get("ts")} for m in preview],
+            "archived": bool(convo.get("archived")),
         })
     conversations.sort(key=lambda c: (
         -len(c["flags"]),

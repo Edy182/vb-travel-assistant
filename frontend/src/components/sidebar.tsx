@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
+import { useEffect, useState } from "react";
 import {
   Inbox,
   Clock,
@@ -11,9 +12,12 @@ import {
   AlertTriangle,
   Users,
   LogOut,
+  Bell,
+  BellOff,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { VoyageWordmark } from "@/components/logo";
+import { getMuted, toggleMuted, requestNotificationPermission } from "@/components/notifications-host";
 
 const sections = [
   {
@@ -35,6 +39,21 @@ const sections = [
 
 export function Sidebar() {
   const pathname = usePathname();
+  const [muted, setMuted] = useState(false);
+
+  useEffect(() => {
+    setMuted(getMuted());
+  }, []);
+
+  function handleBellClick() {
+    const next = toggleMuted();
+    setMuted(next);
+    if (!next) {
+      // Unmuting — also try to ensure browser permission is granted so
+      // the user gets the full experience.
+      requestNotificationPermission().catch(() => {});
+    }
+  }
 
   return (
     <aside
@@ -46,8 +65,21 @@ export function Sidebar() {
       aria-label="Navegación principal"
     >
       {/* Brand */}
-      <div className="flex h-16 items-center px-6">
+      <div className="flex h-16 items-center justify-between px-6">
         <VoyageWordmark className="text-[#0a0a0a]" />
+        <button
+          type="button"
+          onClick={handleBellClick}
+          className={cn(
+            "flex h-8 w-8 items-center justify-center rounded-lg transition-colors",
+            muted ? "text-[#bbb] hover:bg-black/[0.04]" : "text-[#635bff] hover:bg-purple-50"
+          )}
+          title={muted ? "Notificaciones silenciadas" : "Notificaciones activas"}
+          aria-label={muted ? "Activar notificaciones" : "Silenciar notificaciones"}
+          aria-pressed={muted}
+        >
+          {muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+        </button>
       </div>
 
       {/* Nav */}
