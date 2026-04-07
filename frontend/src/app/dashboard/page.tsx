@@ -3,41 +3,12 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { getPendingQuotes, getNeedsAttention } from "@/lib/api";
-import {
-  Inbox,
-  Users,
-  Plane,
-  AlertCircle,
-  Star,
-  Calendar,
-  Sparkles,
-  MessageSquare,
-} from "lucide-react";
-import Link from "next/link";
+import { Inbox, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { QuoteCardSkeleton } from "@/components/shimmer-skeleton";
-import { QuoteForm } from "@/components/quote-form";
+import { QuoteCard, type PendingQuote } from "@/components/quote-card";
 import { PageTransition } from "@/components/page-transition";
-
-interface QuoteRequest {
-  destino: string;
-  fecha_ida: string;
-  fecha_vuelta: string;
-  adultos: number;
-  ninos: number;
-  categoria_hotel: string;
-  tipo: string;
-  ciudad_salida: string;
-  preferencias: string;
-  nombre_cliente: string;
-}
-
-interface PendingQuote {
-  session_id: string;
-  quote_request: QuoteRequest;
-  lead_status: string;
-}
 
 interface AttentionItem {
   session_id: string;
@@ -45,17 +16,6 @@ interface AttentionItem {
   reason: string;
   last_message: string;
   channel: string;
-}
-
-function formatDate(d: string) {
-  if (!d) return "";
-  const months = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-  try {
-    const [y, mo, da] = d.split("-").map(Number);
-    return `${da} ${months[mo]} ${y}`;
-  } catch {
-    return d;
-  }
 }
 
 const ease = [0.23, 1, 0.32, 1] as const;
@@ -194,129 +154,18 @@ export default function PendingQuotesPage() {
         {/* Quote cards */}
         <div className="space-y-4">
           <AnimatePresence>
-            {quotes.map((q, i) => {
-              const r = q.quote_request;
-              const isWa = q.session_id.startsWith("wa_");
-              const initials = (r.nombre_cliente || "C")[0].toUpperCase();
-
-              return (
-                <motion.div
-                  key={q.session_id}
-                  initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.05, duration: 0.5, ease }}
-                >
-                  <div
-                    role="article"
-                    aria-label={`Cotización de ${r.nombre_cliente || 'Cliente'} para ${r.destino}`}
-                    className="group rounded-2xl border border-white/60 bg-white/70 backdrop-blur-xl transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white/90 hover:shadow-[0_8px_30px_rgba(0,0,0,0.06)]"
-                    style={{
-                      boxShadow: "0 2px 8px rgba(0,0,0,0.03), inset 0 1px 0 rgba(255,255,255,0.5)",
-                    }}
-                  >
-                    <div className="flex items-center justify-between px-6 py-5">
-                      <div className="flex items-center gap-4">
-                        <div
-                          className="flex h-11 w-11 items-center justify-center rounded-full text-[14px] font-bold text-white"
-                          style={{
-                            background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
-                            boxShadow: "0 2px 8px rgba(99,91,255,0.3)",
-                          }}
-                        >
-                          {initials}
-                        </div>
-                        <div>
-                          <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#0a0a0a]">
-                            {r.nombre_cliente || "Cliente"}
-                          </h3>
-                          <p className="mt-0.5 text-[12px] text-[#999]">
-                            {r.destino}
-                            {r.fecha_ida && (
-                              <span> · {formatDate(r.fecha_ida)} – {formatDate(r.fecha_vuelta)}</span>
-                            )}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Link
-                          href={`/dashboard/transcript/${q.session_id}`}
-                          className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[11px] font-medium text-[#aaa] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
-                          aria-label="Ver conversación"
-                        >
-                          <MessageSquare className="h-3 w-3" />
-                          Chat
-                        </Link>
-                        <span className={cn(
-                          "rounded-full px-3 py-1 text-[11px] font-semibold",
-                          isWa ? "bg-emerald-500/10 text-emerald-600" : "bg-[#635bff]/10 text-[#635bff]"
-                        )}>
-                          {isWa ? "WhatsApp" : "Web"}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="mx-6 h-px bg-black/[0.04]" />
-
-                    <div className="px-6 py-5">
-                      <div className="grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-4">
-                        <Detail icon={<Users />} label="Viajeros" value={`${r.adultos} adultos${r.ninos ? `, ${r.ninos} niños` : ""}`} />
-                        <Detail icon={<Star />} label="Categoría" value={r.categoria_hotel || "—"} />
-                        <Detail icon={<Sparkles />} label="Tipo" value={r.tipo || "—"} />
-                        {r.ciudad_salida ? (
-                          <Detail icon={<Plane />} label="Salida" value={r.ciudad_salida} />
-                        ) : (
-                          <Detail icon={<Calendar />} label="Noches" value={
-                            r.fecha_ida && r.fecha_vuelta
-                              ? `${Math.round((new Date(r.fecha_vuelta).getTime() - new Date(r.fecha_ida).getTime()) / 86400000)}`
-                              : "—"
-                          } />
-                        )}
-                      </div>
-
-                      {r.preferencias && r.preferencias.toLowerCase() !== "ninguna" && (
-                        <div
-                          className="mt-5 rounded-xl px-4 py-3"
-                          style={{
-                            background: "linear-gradient(135deg, rgba(99,91,255,0.04) 0%, rgba(118,75,162,0.03) 100%)",
-                            boxShadow: "inset 0 0 0 1px rgba(99,91,255,0.06)",
-                          }}
-                        >
-                          <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Preferencias</p>
-                          <p className="mt-1 text-[13px] text-[#444]">{r.preferencias}</p>
-                        </div>
-                      )}
-
-                      {/* Quote form */}
-                      <div className="mt-6 border-t border-black/[0.04] pt-6">
-                        <QuoteForm
-                          sessionId={q.session_id}
-                          clientName={r.nombre_cliente || "Cliente"}
-                          onSubmitted={() => {
-                            setQuotes(quotes.filter((qq) => qq.session_id !== q.session_id));
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </motion.div>
-              );
-            })}
+            {quotes.map((q, i) => (
+              <QuoteCard
+                key={q.session_id}
+                quote={q}
+                index={i}
+                onSubmitted={(sid) => setQuotes((prev) => prev.filter((qq) => qq.session_id !== sid))}
+              />
+            ))}
           </AnimatePresence>
         </div>
       </div>
     </div>
     </PageTransition>
-  );
-}
-
-function Detail({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
-  return (
-    <div>
-      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#bbb]">
-        <span className="[&>svg]:h-3 [&>svg]:w-3 [&>svg]:stroke-[1.5]">{icon}</span>
-        {label}
-      </div>
-      <p className="mt-1.5 text-[13px] font-medium text-[#333]">{value}</p>
-    </div>
   );
 }

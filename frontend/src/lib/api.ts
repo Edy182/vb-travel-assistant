@@ -67,6 +67,18 @@ export async function getMonitor(includeArchived = false) {
   return res.json();
 }
 
+export async function getSupplierResults(sessionId: string) {
+  const res = await fetchAPI(`/api/supplier-results/${encodeURIComponent(sessionId)}`);
+  return res.json();
+}
+
+export async function triggerSupplierSearch(sessionId: string) {
+  const res = await fetchAPI(`/api/search-suppliers/${encodeURIComponent(sessionId)}`, {
+    method: "POST",
+  });
+  return res.json();
+}
+
 export async function archiveConversation(sessionId: string) {
   const res = await fetchAPI(`/api/conversations/${encodeURIComponent(sessionId)}/archive`, {
     method: "POST",

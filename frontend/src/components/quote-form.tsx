@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, forwardRef, useImperativeHandle } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { submitPrices } from "@/lib/api";
 import {
@@ -47,10 +47,36 @@ interface QuoteFormProps {
   onSubmitted: () => void;
 }
 
-export function QuoteForm({ sessionId, clientName, onSubmitted }: QuoteFormProps) {
+// Imperative handle exposed via ref so a parent (e.g. QuoteCard) can
+// pre-fill the form when the agent clicks "Usar esta opción" on a
+// scraper-suggested option. The parent gets to add a new option without
+// having to lift the entire options state up.
+export interface QuoteFormHandle {
+  addOption: (partial: Partial<PriceOption>) => void;
+}
+
+export const QuoteForm = forwardRef<QuoteFormHandle, QuoteFormProps>(
+function QuoteForm({ sessionId, clientName, onSubmitted }, ref) {
   const [options, setOptions] = useState<PriceOption[]>([{ ...emptyOption }]);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+
+  useImperativeHandle(ref, () => ({
+    addOption(partial) {
+      setOptions((prev) => {
+        // Replace the first empty option in place; if every option
+        // is already filled, append a new one.
+        const idx = prev.findIndex((o) => !o.hotel && !o.price_per_person);
+        const merged: PriceOption = { ...emptyOption, ...partial };
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = merged;
+          return next;
+        }
+        return [...prev, merged];
+      });
+    },
+  }));
 
   function updateOption(index: number, field: keyof PriceOption, value: string) {
     const updated = [...options];
@@ -264,7 +290,7 @@ export function QuoteForm({ sessionId, clientName, onSubmitted }: QuoteFormProps
       </motion.button>
     </div>
   );
-}
+});
 
 function FormField({
   label,

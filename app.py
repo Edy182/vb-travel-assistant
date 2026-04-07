@@ -456,10 +456,19 @@ def pending_quotes():
     pending = []
     for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
         if convo.get("quote_ready") and not convo.get("prices_submitted"):
+            supplier_results = convo.get("supplier_results") or {}
             pending.append({
                 "session_id": sid,
                 "quote_request": convo["quote_request"],
                 "lead_status": convo.get("lead_status", "nuevo"),
+                # Phase 2: surface the auto-fetched supplier data so the
+                # Pendientes card can render suggestions next to the
+                # manual price form. supplier_status is "searching" |
+                # "done" | "error" | None.
+                "supplier_status": convo.get("supplier_status"),
+                "supplier_results": supplier_results.get("results", []),
+                "supplier_source": supplier_results.get("source"),
+                "supplier_searched_at": convo.get("supplier_searched_at"),
             })
     return jsonify(pending)
 

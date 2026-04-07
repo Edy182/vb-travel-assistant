@@ -1,0 +1,381 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { motion } from "framer-motion";
+import Link from "next/link";
+import {
+  Users,
+  Plane,
+  Star,
+  Calendar,
+  Sparkles,
+  MessageSquare,
+  RefreshCw,
+  Bot,
+  Loader2,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { QuoteForm, type QuoteFormHandle } from "@/components/quote-form";
+import { triggerSupplierSearch } from "@/lib/api";
+
+// ────────────────────────────────────────────────────────────────────────────
+// Per-quote card. Holds:
+//   - the customer's quote_request rendered in the header
+//   - the auto-fetched supplier suggestions (if any)
+//   - the manual QuoteForm with a ref so a click on a suggestion's
+//     "Usar esta opción" pre-fills it without lifting state up
+//
+// Why a separate component instead of inlining in the Pendientes page:
+// each card needs its own QuoteForm ref. Creating refs inside a .map() in
+// the parent is awkward; extracting one component per card is cleaner and
+// also keeps the Pendientes page readable.
+// ────────────────────────────────────────────────────────────────────────────
+
+export interface SupplierResult {
+  hotel_name?: string;
+  hotel_code?: string;
+  board?: string;
+  price_per_person?: number;
+  price_total?: number;
+  price_currency?: string;
+  rooms?: string[];
+  supplier?: string;
+  stars?: number;
+  zone?: string;
+  airline?: string;
+  flight_included?: boolean;
+  option_id?: string;
+}
+
+export interface PendingQuote {
+  session_id: string;
+  quote_request: {
+    destino: string;
+    fecha_ida: string;
+    fecha_vuelta: string;
+    adultos: number;
+    ninos: number;
+    categoria_hotel: string;
+    tipo: string;
+    ciudad_salida: string;
+    preferencias: string;
+    nombre_cliente: string;
+  };
+  lead_status: string;
+  supplier_status?: "searching" | "done" | "error" | null;
+  supplier_results?: SupplierResult[];
+  supplier_source?: string;
+  supplier_searched_at?: string;
+}
+
+function formatDate(d: string) {
+  if (!d) return "";
+  const months = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  try {
+    const [y, mo, da] = d.split("-").map(Number);
+    return `${da} ${months[mo]} ${y}`;
+  } catch {
+    return d;
+  }
+}
+
+function fmtPrice(n?: number) {
+  if (n == null) return "—";
+  return `$${Math.round(n).toLocaleString("es-MX")}`;
+}
+
+const ease = [0.23, 1, 0.32, 1] as const;
+
+interface Props {
+  quote: PendingQuote;
+  index: number;
+  onSubmitted: (sessionId: string) => void;
+}
+
+export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
+  const r = q.quote_request;
+  const isWa = q.session_id.startsWith("wa_");
+  const initials = (r.nombre_cliente || "C")[0].toUpperCase();
+  const formRef = useRef<QuoteFormHandle>(null);
+
+  // Local copy of supplier_status so a manual re-search updates the UI
+  // immediately without waiting for the next poll cycle.
+  const [localStatus, setLocalStatus] = useState(q.supplier_status);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Suggestions come from the parent's polling; just read them. We don't
+  // mirror them in local state — when the parent re-fetches and the
+  // status flips to "done", new results will arrive on the next render.
+  const suggestions = q.supplier_results || [];
+  const status = localStatus ?? q.supplier_status ?? null;
+  const hasSuggestions = status === "done" && suggestions.length > 0;
+
+  function handleUse(option: SupplierResult) {
+    formRef.current?.addOption({
+      provider: option.supplier || "Travel Inn",
+      hotel: option.hotel_name || "",
+      price_per_person: option.price_per_person != null ? String(Math.round(option.price_per_person)) : "",
+      flight_airline: option.airline || "",
+      flight_schedule: "",
+      notes: option.zone || "",
+    });
+  }
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    setLocalStatus("searching");
+    try {
+      await triggerSupplierSearch(q.session_id);
+      // The parent's polling will update the data on the next tick;
+      // we just flipped the status optimistically.
+    } catch (e) {
+      console.error(e);
+      setLocalStatus("error");
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: i * 0.05, duration: 0.5, ease }}
+    >
+      <div
+        role="article"
+        aria-label={`Cotización de ${r.nombre_cliente || "Cliente"} para ${r.destino}`}
+        className="group rounded-2xl border border-white/60 bg-white/70 backdrop-blur-xl transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white/90 hover:shadow-[0_8px_30px_rgba(0,0,0,0.06)]"
+        style={{
+          boxShadow: "0 2px 8px rgba(0,0,0,0.03), inset 0 1px 0 rgba(255,255,255,0.5)",
+        }}
+      >
+        {/* Header — client + chat link + channel badge */}
+        <div className="flex items-center justify-between px-6 py-5">
+          <div className="flex items-center gap-4">
+            <div
+              className="flex h-11 w-11 items-center justify-center rounded-full text-[14px] font-bold text-white"
+              style={{
+                background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
+                boxShadow: "0 2px 8px rgba(99,91,255,0.3)",
+              }}
+            >
+              {initials}
+            </div>
+            <div>
+              <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#0a0a0a]">
+                {r.nombre_cliente || "Cliente"}
+              </h3>
+              <p className="mt-0.5 text-[12px] text-[#999]">
+                {r.destino}
+                {r.fecha_ida && (
+                  <span> · {formatDate(r.fecha_ida)} – {formatDate(r.fecha_vuelta)}</span>
+                )}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link
+              href={`/dashboard/transcript/${q.session_id}`}
+              className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[11px] font-medium text-[#aaa] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
+              aria-label="Ver conversación"
+            >
+              <MessageSquare className="h-3 w-3" />
+              Chat
+            </Link>
+            <span className={cn(
+              "rounded-full px-3 py-1 text-[11px] font-semibold",
+              isWa ? "bg-emerald-500/10 text-emerald-600" : "bg-[#635bff]/10 text-[#635bff]"
+            )}>
+              {isWa ? "WhatsApp" : "Web"}
+            </span>
+          </div>
+        </div>
+
+        <div className="mx-6 h-px bg-black/[0.04]" />
+
+        {/* Trip summary */}
+        <div className="px-6 py-5">
+          <div className="grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-4">
+            <Detail icon={<Users />} label="Viajeros" value={`${r.adultos} adultos${r.ninos ? `, ${r.ninos} niños` : ""}`} />
+            <Detail icon={<Star />} label="Categoría" value={r.categoria_hotel || "—"} />
+            <Detail icon={<Sparkles />} label="Tipo" value={r.tipo || "—"} />
+            {r.ciudad_salida ? (
+              <Detail icon={<Plane />} label="Salida" value={r.ciudad_salida} />
+            ) : (
+              <Detail icon={<Calendar />} label="Noches" value={
+                r.fecha_ida && r.fecha_vuelta
+                  ? `${Math.round((new Date(r.fecha_vuelta).getTime() - new Date(r.fecha_ida).getTime()) / 86400000)}`
+                  : "—"
+              } />
+            )}
+          </div>
+
+          {r.preferencias && r.preferencias.toLowerCase() !== "ninguna" && (
+            <div
+              className="mt-5 rounded-xl px-4 py-3"
+              style={{
+                background: "linear-gradient(135deg, rgba(99,91,255,0.04) 0%, rgba(118,75,162,0.03) 100%)",
+                boxShadow: "inset 0 0 0 1px rgba(99,91,255,0.06)",
+              }}
+            >
+              <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Preferencias</p>
+              <p className="mt-1 text-[13px] text-[#444]">{r.preferencias}</p>
+            </div>
+          )}
+
+          {/* Supplier suggestions block — only renders if the tenant has
+              auto_scrape_enabled and the scraper has produced results. */}
+          {(status || hasSuggestions) && (
+            <div className="mt-6 border-t border-black/[0.04] pt-6">
+              <div className="mb-3 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Bot className="h-3.5 w-3.5 text-[#635bff]" strokeWidth={1.75} />
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#888]">
+                    Sugerencias automáticas
+                  </p>
+                  <SupplierStatusPill
+                    status={status}
+                    source={q.supplier_source}
+                    count={suggestions.length}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRefresh}
+                  disabled={refreshing || status === "searching"}
+                  className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[11px] font-medium text-[#888] transition-colors hover:border-[#635bff]/20 hover:text-[#635bff] disabled:opacity-40"
+                  aria-label="Re-buscar precios"
+                >
+                  {refreshing || status === "searching" ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3 w-3" />
+                  )}
+                  Re-buscar
+                </button>
+              </div>
+
+              {hasSuggestions && (
+                <div className="space-y-2">
+                  {suggestions.slice(0, 5).map((opt, idx) => (
+                    <div
+                      key={opt.option_id || idx}
+                      className="flex items-center gap-3 rounded-xl border border-black/[0.05] bg-white/60 px-4 py-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="truncate text-[13px] font-semibold text-[#0a0a0a]">
+                            {opt.hotel_name || "Hotel"}
+                          </p>
+                          {opt.stars && (
+                            <span className="shrink-0 text-[10px] font-semibold text-amber-500">
+                              {"★".repeat(opt.stars)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-[#888]">
+                          {opt.supplier || ""}
+                          {opt.zone && ` · ${opt.zone}`}
+                          {opt.board && ` · ${opt.board}`}
+                          {opt.airline && ` · ${opt.airline}`}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="text-[14px] font-bold text-[#0a0a0a]">
+                          {fmtPrice(opt.price_per_person)}
+                        </p>
+                        <p className="text-[10px] text-[#aaa]">por persona</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleUse(opt)}
+                        className="shrink-0 rounded-lg border border-[#635bff]/20 bg-[#635bff]/5 px-3 py-1.5 text-[11px] font-semibold text-[#635bff] transition-colors hover:bg-[#635bff] hover:text-white"
+                      >
+                        Usar
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {status === "searching" && !hasSuggestions && (
+                <p className="text-[12px] text-[#888]">
+                  <Loader2 className="mr-1.5 inline h-3 w-3 animate-spin" />
+                  Buscando opciones con los proveedores...
+                </p>
+              )}
+
+              {status === "error" && (
+                <p className="text-[12px] text-red-500">
+                  No pudimos obtener resultados automáticamente. Captura los precios manualmente abajo.
+                </p>
+              )}
+
+              {status === "done" && !hasSuggestions && (
+                <p className="text-[12px] text-[#888]">
+                  Sin resultados automáticos. Captura los precios manualmente abajo.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Manual quote form */}
+          <div className="mt-6 border-t border-black/[0.04] pt-6">
+            <QuoteForm
+              ref={formRef}
+              sessionId={q.session_id}
+              clientName={r.nombre_cliente || "Cliente"}
+              onSubmitted={() => onSubmitted(q.session_id)}
+            />
+          </div>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+function Detail({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+  return (
+    <div>
+      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#bbb]">
+        <span className="[&>svg]:h-3 [&>svg]:w-3 [&>svg]:stroke-[1.5]">{icon}</span>
+        {label}
+      </div>
+      <p className="mt-1.5 text-[13px] font-medium text-[#333]">{value}</p>
+    </div>
+  );
+}
+
+function SupplierStatusPill({
+  status,
+  source,
+  count,
+}: {
+  status: PendingQuote["supplier_status"];
+  source?: string;
+  count: number;
+}) {
+  if (status === "searching") {
+    return (
+      <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-600">
+        Buscando
+      </span>
+    );
+  }
+  if (status === "error") {
+    return (
+      <span className="rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-semibold text-red-500">
+        Error
+      </span>
+    );
+  }
+  if (status === "done") {
+    return (
+      <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600">
+        {count} opciones · {source || "auto"}
+      </span>
+    );
+  }
+  return null;
+}
