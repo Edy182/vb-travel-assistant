@@ -70,8 +70,7 @@ const quickReplyGroups: Array<{ label: string; replies: string[] }> = [
     label: "Cierre de venta",
     replies: [
       "Las opciones están sujetas a disponibilidad, ¿te animas a apartarla hoy?",
-      "Para apartar la reservación necesito una seña del 20%. ¿Te paso los datos?",
-      "¡Excelente elección! Te comparto el link de pago seguro y los datos para tu viaje.",
+      "Te comparto los métodos de pago.",
     ],
   },
   {
@@ -231,19 +230,19 @@ export default function TranscriptPage() {
             className="sticky top-[73px] z-20 border-b border-white/40 px-6 py-3 backdrop-blur-xl"
             style={{ background: "rgba(250,250,250,0.55)" }}
           >
-            <div className="space-y-2">
+            <div className="space-y-3">
               {quickReplyGroups.map((group) => (
-                <div key={group.label} className="flex items-center gap-2">
-                  <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
+                <div key={group.label}>
+                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
                     {group.label}
-                  </span>
-                  <div className="flex flex-1 gap-2 overflow-x-auto">
+                  </p>
+                  <div className="flex flex-wrap gap-2">
                     {group.replies.map((qr) => (
                       <button
                         key={qr}
                         type="button"
                         onClick={() => setReply(qr)}
-                        className="shrink-0 rounded-full border border-black/[0.06] bg-white/60 px-3 py-1.5 text-[11px] font-medium text-[#888] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
+                        className="rounded-full border border-black/[0.06] bg-white/60 px-3 py-1.5 text-[11px] font-medium text-[#888] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
                       >
                         {qr}
                       </button>
