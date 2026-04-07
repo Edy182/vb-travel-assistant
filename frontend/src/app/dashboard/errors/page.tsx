@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { getErrors } from "@/lib/api";
-import { AlertTriangle, Bug, Clock, CheckCircle } from "lucide-react";
+import { Bug, Clock, CheckCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
+import { StuckRowSkeleton, ErrorLogRowSkeleton } from "@/components/shimmer-skeleton";
 
 interface ErrorItem {
   id: number;
@@ -48,15 +49,20 @@ export default function ErrorsPage() {
         <p className="mt-0.5 text-[13px] text-[#888]">Errores recientes y conversaciones atascadas</p>
       </div>
 
-      <div className="p-8 space-y-8">
+      <div className="p-8 space-y-8" aria-busy={loading}>
         {loading && (
-          <div className="space-y-3">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="animate-pulse rounded-2xl border border-white/60 bg-white/50 p-5 backdrop-blur-xl">
-                <div className="h-4 w-40 rounded bg-gray-100" />
-                <div className="mt-2 h-3 w-64 rounded bg-gray-50" />
-              </div>
+          <div role="status" aria-label="Cargando errores" className="space-y-3">
+            {[0, 1, 2].map((i) => (
+              <StuckRowSkeleton key={i} delay={i * 0.05} />
             ))}
+            <div
+              className="rounded-2xl border border-white/60 bg-white/60 backdrop-blur-xl"
+              style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
+            >
+              {[0, 1, 2, 3].map((i) => (
+                <ErrorLogRowSkeleton key={i} delay={0.15 + i * 0.04} />
+              ))}
+            </div>
           </div>
         )}
 
@@ -94,7 +100,7 @@ export default function ErrorsPage() {
                       <div className="min-w-0 flex-1">
                         <p className="text-[14px] font-semibold text-[#0a0a0a]">{s.client_name}</p>
                         <p className="text-[12px] text-amber-600">{s.reason}</p>
-                        {s.last_message && <p className="mt-1 truncate text-[12px] text-[#999]">"{s.last_message}"</p>}
+                        {s.last_message && <p className="mt-1 truncate text-[12px] text-[#999]">&ldquo;{s.last_message}&rdquo;</p>}
                       </div>
                       <span className={cn(
                         "shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold",

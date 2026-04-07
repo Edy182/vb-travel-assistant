@@ -7,6 +7,7 @@ import { Eye, Shield, Archive, ArchiveRestore } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
+import { MonitorRowSkeleton } from "@/components/shimmer-skeleton";
 
 interface ConvoItem {
   session_id: string;
@@ -108,16 +109,16 @@ export default function MonitorPage() {
         </div>
       </div>
 
-      <div className="p-8 space-y-3">
-        {loading && [1, 2, 3, 4].map((i) => (
-          <div key={i} className="animate-pulse rounded-2xl border border-white/60 bg-white/50 p-5 backdrop-blur-xl">
-            <div className="flex items-center gap-3">
-              <div className="h-9 w-9 rounded-full bg-gray-100" />
-              <div className="flex-1"><div className="h-3.5 w-28 rounded bg-gray-100" /><div className="mt-1.5 h-3 w-40 rounded bg-gray-50" /></div>
-              <div className="h-5 w-16 rounded-full bg-gray-50" />
-            </div>
+      <div className="p-8 space-y-3" aria-busy={loading}>
+        {loading && (
+          <div role="status" aria-label="Cargando conversaciones">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="mb-3 last:mb-0">
+                <MonitorRowSkeleton delay={i * 0.05} />
+              </div>
+            ))}
           </div>
-        ))}
+        )}
 
         {!loading && convos.length === 0 && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-col items-center py-32">
@@ -137,6 +138,8 @@ export default function MonitorPage() {
             transition={{ delay: i * 0.03, ease }}
           >
             <div
+              role="article"
+              aria-label={`Conversación de ${c.client_name || "cliente sin nombre"}${c.destino ? ` para ${c.destino}` : ""}, ${c.msg_count} mensajes, etapa ${stageLabels[c.stage]?.label || c.stage}`}
               className={cn(
                 "rounded-2xl border bg-white/70 backdrop-blur-xl transition-all duration-200 hover:bg-white/90 hover:shadow-[0_4px_16px_rgba(0,0,0,0.04)]",
                 c.flags.length > 0 ? "border-amber-200/40" : "border-white/60"

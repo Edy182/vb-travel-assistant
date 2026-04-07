@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import {
   Inbox,
   Clock,
@@ -17,7 +17,13 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { VoyageWordmark } from "@/components/logo";
-import { getMuted, toggleMuted, requestNotificationPermission } from "@/components/notifications-host";
+import {
+  toggleMuted,
+  requestNotificationPermission,
+  subscribeMuted,
+  getMutedSnapshot,
+  getMutedServerSnapshot,
+} from "@/components/notifications-host";
 
 const sections = [
   {
@@ -39,15 +45,14 @@ const sections = [
 
 export function Sidebar() {
   const pathname = usePathname();
-  const [muted, setMuted] = useState(false);
-
-  useEffect(() => {
-    setMuted(getMuted());
-  }, []);
+  // Read mute state via useSyncExternalStore so React re-renders the bell
+  // icon whenever localStorage flips. This is the React-19 pattern for
+  // reading from a non-React data source and avoids the
+  // "setState in useEffect" antipattern.
+  const muted = useSyncExternalStore(subscribeMuted, getMutedSnapshot, getMutedServerSnapshot);
 
   function handleBellClick() {
     const next = toggleMuted();
-    setMuted(next);
     if (!next) {
       // Unmuting — also try to ensure browser permission is granted so
       // the user gets the full experience.

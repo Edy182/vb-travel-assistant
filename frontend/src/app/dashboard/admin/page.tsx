@@ -7,6 +7,7 @@ import { Plus, X, Building2, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
+import { TenantRowSkeleton } from "@/components/shimmer-skeleton";
 
 interface Tenant {
   id: number;
@@ -179,11 +180,11 @@ export default function AdminPage() {
         </AnimatePresence>
 
         {/* Loading */}
-        {loading && [1, 2].map((i) => (
-          <div key={i} className="animate-pulse rounded-2xl border border-white/60 bg-white/50 p-5 backdrop-blur-xl">
-            <div className="flex items-center gap-3"><div className="h-10 w-10 rounded-full bg-gray-100" /><div><div className="h-4 w-32 rounded bg-gray-100" /><div className="mt-1.5 h-3 w-44 rounded bg-gray-50" /></div></div>
+        {loading && (
+          <div role="status" aria-label="Cargando franquicias" aria-busy="true" className="space-y-3">
+            {[0, 1].map((i) => <TenantRowSkeleton key={i} delay={i * 0.05} />)}
           </div>
-        ))}
+        )}
 
         {/* Tenant list */}
         {!loading && tenants.length === 0 && (
@@ -205,6 +206,8 @@ export default function AdminPage() {
               transition={{ delay: i * 0.04, ease }}
             >
               <div
+                role="article"
+                aria-label={`Franquicia ${t.name}${t.is_admin ? ", administrador" : ""}, ${t.active ? "activa" : "inactiva"}`}
                 className="flex items-center gap-4 rounded-2xl border border-white/60 bg-white/70 px-6 py-4 backdrop-blur-xl transition-all duration-200 hover:bg-white/90 hover:shadow-[0_4px_16px_rgba(0,0,0,0.04)]"
                 style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.02)" }}
               >

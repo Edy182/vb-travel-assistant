@@ -492,14 +492,48 @@ export function NotificationsHost() {
   return null;
 }
 
+// ── Mute state external store ──────────────────────────────────────────────
+// The sidebar reads the mute state via useSyncExternalStore (the React-19
+// blessed way to read from a non-React data source). We notify subscribers
+// via a custom event so a click in the sidebar refreshes any other readers
+// without needing a global React context.
+
+const MUTE_EVENT = "voyage:mute-changed";
+const muteListeners = new Set<() => void>();
+
+export function subscribeMuted(cb: () => void): () => void {
+  muteListeners.add(cb);
+  if (typeof window !== "undefined") {
+    window.addEventListener(MUTE_EVENT, cb);
+  }
+  return () => {
+    muteListeners.delete(cb);
+    if (typeof window !== "undefined") {
+      window.removeEventListener(MUTE_EVENT, cb);
+    }
+  };
+}
+
 // Imperative helpers exported for the bell-button toggle in the sidebar.
 export function toggleMuted(): boolean {
   if (typeof window === "undefined") return false;
   const next = !isMuted();
   window.localStorage.setItem(MUTED_KEY, next ? "1" : "0");
+  window.dispatchEvent(new Event(MUTE_EVENT));
   return next;
 }
 
+// Snapshot reader for useSyncExternalStore. Returns the current mute state.
+// During SSR there's no localStorage so we return a stable false.
+export function getMutedSnapshot(): boolean {
+  return isMuted();
+}
+
+export function getMutedServerSnapshot(): boolean {
+  return false;
+}
+
+// Legacy alias kept so older callers still work; prefer the snapshot pair.
 export function getMuted(): boolean {
   return isMuted();
 }

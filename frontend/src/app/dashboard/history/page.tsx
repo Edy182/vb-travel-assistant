@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { getQuoteHistory } from "@/lib/api";
-import { Clock, Search, MapPin, Users } from "lucide-react";
+import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
+import { HistoryRowSkeleton } from "@/components/shimmer-skeleton";
 
 interface HistoryItem {
   session_id: string;
@@ -86,18 +87,15 @@ export default function HistoryPage() {
 
         {/* Loading */}
         {loading && (
-          <div className="space-y-3">
-            {[1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="animate-pulse rounded-xl border border-white/60 bg-white/50 p-4 backdrop-blur-xl">
-                <div className="flex items-center gap-4">
-                  <div className="h-9 w-9 rounded-full bg-gray-100" />
-                  <div className="flex-1">
-                    <div className="h-3.5 w-28 rounded bg-gray-100" />
-                    <div className="mt-1.5 h-3 w-40 rounded bg-gray-50" />
-                  </div>
-                  <div className="h-5 w-16 rounded-full bg-gray-50" />
-                </div>
-              </div>
+          <div
+            role="status"
+            aria-label="Cargando historial"
+            aria-busy="true"
+            className="overflow-hidden rounded-2xl border border-white/60 bg-white/60 backdrop-blur-xl"
+            style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
+          >
+            {[0, 1, 2, 3, 4].map((i) => (
+              <HistoryRowSkeleton key={i} delay={i * 0.04} />
             ))}
           </div>
         )}
@@ -109,13 +107,14 @@ export default function HistoryPage() {
             style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03), inset 0 1px 0 rgba(255,255,255,0.5)" }}
           >
             <table className="w-full">
+              <caption className="sr-only">Historial de cotizaciones por cliente</caption>
               <thead>
                 <tr className="border-b border-black/[0.04]">
-                  <th className="px-5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Cliente</th>
-                  <th className="px-5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Destino</th>
-                  <th className="hidden px-5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa] md:table-cell">Fechas</th>
-                  <th className="hidden px-5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa] md:table-cell">Canal</th>
-                  <th className="px-5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Estado</th>
+                  <th scope="col" className="px-5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Cliente</th>
+                  <th scope="col" className="px-5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Destino</th>
+                  <th scope="col" className="hidden px-5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa] md:table-cell">Fechas</th>
+                  <th scope="col" className="hidden px-5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa] md:table-cell">Canal</th>
+                  <th scope="col" className="px-5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Estado</th>
                 </tr>
               </thead>
               <tbody>

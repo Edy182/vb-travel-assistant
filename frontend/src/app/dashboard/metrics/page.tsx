@@ -6,6 +6,7 @@ import { getMetrics } from "@/lib/api";
 import { TrendingUp, Users, FileText, Target } from "lucide-react";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { PageTransition } from "@/components/page-transition";
+import { MetricsCardSkeleton } from "@/components/shimmer-skeleton";
 
 interface Metrics {
   total: number;
@@ -49,16 +50,15 @@ export default function MetricsPage() {
         <p className="mt-0.5 text-[13px] text-[#888]">Resumen de operación</p>
       </div>
 
-      <div className="p-8 space-y-8">
+      <div className="p-8 space-y-8" aria-busy={loading}>
         {/* Stat cards */}
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div
+          className="grid grid-cols-2 gap-4 lg:grid-cols-4"
+          role={loading ? "status" : undefined}
+          aria-label={loading ? "Cargando métricas" : undefined}
+        >
           {loading
-            ? [1, 2, 3, 4].map((i) => (
-                <div key={i} className="animate-pulse rounded-2xl border border-white/60 bg-white/60 p-5 backdrop-blur-xl" style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}>
-                  <div className="h-3 w-20 rounded bg-gray-100" />
-                  <div className="mt-3 h-8 w-16 rounded bg-gray-100" />
-                </div>
-              ))
+            ? [0, 1, 2, 3].map((i) => <MetricsCardSkeleton key={i} delay={i * 0.05} />)
             : stats.map((s, i) => {
                 const Icon = s.icon;
                 return (
@@ -99,6 +99,8 @@ export default function MetricsPage() {
               ].map((f) => (
                 <div
                   key={f.key}
+                  role="group"
+                  aria-label={`${f.label}: ${data.by_status[f.key] || 0}`}
                   className={`flex flex-1 flex-col items-center justify-center rounded-xl bg-gradient-to-br ${f.gradient} py-5 text-white`}
                   style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.1)" }}
                 >
@@ -125,6 +127,8 @@ export default function MetricsPage() {
               {data.daily.map((d, i) => (
                 <div
                   key={d.date}
+                  role="img"
+                  aria-label={`${d.date}: ${d.count} cotizaciones`}
                   className="group relative flex-1 rounded-t-md transition-colors duration-200"
                   style={{
                     height: `${Math.max((d.count / maxDaily) * 100, 3)}%`,

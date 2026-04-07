@@ -164,3 +164,135 @@ export function TableRowSkeleton({ delay = 0 }: { delay?: number }) {
     </motion.div>
   );
 }
+
+// ────────────────────────────────────────────────────────────────────────────
+// Per-page skeleton components — each one matches the exact structure of
+// its real card/row so the load-in feels seamless. All use the diagonal
+// framer-motion shimmer from ShimmerSkeleton.
+// ────────────────────────────────────────────────────────────────────────────
+
+export function MonitorRowSkeleton({ delay = 0 }: { delay?: number }) {
+  return (
+    <ShimmerSkeleton delay={delay}>
+      <div className="flex items-center gap-4 px-5 py-4">
+        {/* Avatar circle */}
+        <div className="h-9 w-9 shrink-0 rounded-full bg-slate-100" />
+        <div className="min-w-0 flex-1">
+          {/* Client name */}
+          <div className="h-3.5 w-32 rounded bg-slate-100" />
+          {/* Destino · msg count · channel */}
+          <div className="mt-1.5 h-3 w-44 rounded bg-slate-50" />
+        </div>
+        {/* Stage badge */}
+        <div className="h-5 w-20 shrink-0 rounded-full bg-slate-50" />
+        {/* Archive button */}
+        <div className="h-7 w-7 shrink-0 rounded-lg bg-slate-50" />
+      </div>
+    </ShimmerSkeleton>
+  );
+}
+
+export function StuckRowSkeleton({ delay = 0 }: { delay?: number }) {
+  return (
+    <ShimmerSkeleton delay={delay}>
+      <div className="flex items-center gap-4 px-5 py-4">
+        {/* Icon square */}
+        <div className="h-10 w-10 shrink-0 rounded-xl bg-slate-100" />
+        <div className="min-w-0 flex-1">
+          {/* Client name */}
+          <div className="h-3.5 w-28 rounded bg-slate-100" />
+          {/* Reason */}
+          <div className="mt-1.5 h-3 w-40 rounded bg-slate-50" />
+          {/* Last message */}
+          <div className="mt-1.5 h-3 w-56 rounded bg-slate-50" />
+        </div>
+        {/* Channel pill */}
+        <div className="h-5 w-16 shrink-0 rounded-full bg-slate-50" />
+      </div>
+    </ShimmerSkeleton>
+  );
+}
+
+export function ErrorLogRowSkeleton({ delay = 0 }: { delay?: number }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ delay, duration: 0.3, ease }}
+      className="flex items-start gap-3 border-b border-black/[0.03] px-5 py-3.5 last:border-0"
+    >
+      {/* Bug icon */}
+      <div className="mt-0.5 h-4 w-4 shrink-0 rounded bg-slate-100" />
+      <div className="min-w-0 flex-1">
+        {/* Error type */}
+        <div className="h-3 w-28 rounded bg-slate-100" />
+        {/* Error message */}
+        <div className="mt-1.5 h-3 w-64 rounded bg-slate-50" />
+      </div>
+      {/* Timestamp */}
+      <div className="h-3 w-24 shrink-0 rounded bg-slate-50" />
+    </motion.div>
+  );
+}
+
+export function HistoryRowSkeleton({ delay = 0 }: { delay?: number }) {
+  // A skeleton row for the History table. We render it as a flex div
+  // (not a real <tr>) so it can sit above an empty <tbody> while the
+  // real table is fetched.
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ delay, duration: 0.3, ease }}
+      className="flex items-center gap-5 border-b border-black/[0.03] px-5 py-3.5 last:border-0"
+    >
+      {/* Cliente */}
+      <div className="h-3.5 w-28 rounded bg-slate-100" />
+      {/* Destino */}
+      <div className="h-3.5 w-32 rounded bg-slate-50" />
+      {/* Fechas — hidden on mobile in the real table */}
+      <div className="hidden h-3 w-36 rounded bg-slate-50 md:block" />
+      {/* Canal */}
+      <div className="hidden h-5 w-16 rounded-full bg-slate-50 md:block" />
+      {/* Estado */}
+      <div className="ml-auto h-5 w-16 rounded-full bg-slate-50" />
+    </motion.div>
+  );
+}
+
+export function MetricsCardSkeleton({ delay = 0 }: { delay?: number }) {
+  return (
+    <ShimmerSkeleton delay={delay}>
+      <div className="p-5">
+        {/* Icon + label row */}
+        <div className="flex items-center gap-2.5">
+          <div className="h-8 w-8 rounded-lg bg-slate-100" />
+          <div className="h-3 w-24 rounded bg-slate-50" />
+        </div>
+        {/* Big number */}
+        <div className="mt-3 h-8 w-20 rounded bg-slate-100" />
+      </div>
+    </ShimmerSkeleton>
+  );
+}
+
+export function TenantRowSkeleton({ delay = 0 }: { delay?: number }) {
+  return (
+    <ShimmerSkeleton delay={delay}>
+      <div className="flex items-center gap-4 px-6 py-4">
+        {/* Avatar circle */}
+        <div className="h-11 w-11 shrink-0 rounded-full bg-slate-100" />
+        <div className="min-w-0 flex-1">
+          {/* Tenant name */}
+          <div className="h-3.5 w-36 rounded bg-slate-100" />
+          {/* Email · slug */}
+          <div className="mt-1.5 h-3 w-52 rounded bg-slate-50" />
+        </div>
+        {/* Status pill */}
+        <div className="h-5 w-16 shrink-0 rounded-full bg-slate-50" />
+        {/* Edit button */}
+        <div className="h-8 w-8 shrink-0 rounded-lg bg-slate-50" />
+      </div>
+    </ShimmerSkeleton>
+  );
+}
