@@ -215,7 +215,7 @@ class TravelAgent:
     def __init__(self):
         api_key = os.getenv("ANTHROPIC_API_KEY")
         if api_key:
-            self.client = Anthropic(api_key=api_key)
+            self.client = Anthropic(api_key=api_key, timeout=30.0, max_retries=1)
             self.model_name = "claude-sonnet-4-6"
         else:
             self.client = None

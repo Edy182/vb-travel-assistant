@@ -711,20 +711,9 @@ def chat():
 # WHATSAPP WEBHOOK (resolves tenant from To number)
 # ═══════════════════════════════════
 
-@app.route("/whatsapp", methods=["POST"])
-def whatsapp_webhook():
-    from_number = request.form.get("From", "").strip()
-    to_number = request.form.get("To", "").strip()
-    body = request.form.get("Body", "").strip()
-
-    # Normalize phone number formats
-    if from_number and not from_number.startswith("whatsapp:+"):
-        from_number = "whatsapp:+" + from_number.replace("whatsapp:", "").replace(" ", "").lstrip("+")
-    print(f"WhatsApp: From={from_number} To={to_number} Body={body[:30]}", flush=True)
-
-    if not body:
-        return str(MessagingResponse())
-
+def _process_whatsapp_message(from_number, to_number, body):
+    """Background processing for WhatsApp messages so the webhook returns
+    immediately and Twilio doesn't retry on slow AI calls."""
     # Resolve tenant from the Twilio number that received the message
     tenant = get_tenant_by_twilio_phone(to_number)
     if not tenant:
@@ -742,7 +731,7 @@ def whatsapp_webhook():
             print(f"WhatsApp: fallback to single tenant for To={to_number}")
     if not tenant:
         print(f"WhatsApp: no tenant for To={to_number}")
-        return str(MessagingResponse())
+        return
 
     tenant_id = tenant["id"]
     session_id = f"wa_{tenant_id}_{from_number.replace('whatsapp:', '').replace('+', '')}"
@@ -792,7 +781,34 @@ def whatsapp_webhook():
         convo["has_error"] = True
         convo["last_error"] = str(e)
         save_conversation(session_id, convo, tenant_id=tenant_id)
-        send_whatsapp_message(from_number, "Disculpa, tuve un problema tecnico. Tu informacion esta guardada y un agente te contactara pronto para ayudarte.", tenant)
+        try:
+            send_whatsapp_message(from_number, "Disculpa, tuve un problema tecnico. Tu informacion esta guardada y un agente te contactara pronto para ayudarte.", tenant)
+        except Exception:
+            pass
+
+
+@app.route("/whatsapp", methods=["POST"])
+def whatsapp_webhook():
+    from_number = request.form.get("From", "").strip()
+    to_number = request.form.get("To", "").strip()
+    body = request.form.get("Body", "").strip()
+
+    # Normalize phone number formats
+    if from_number and not from_number.startswith("whatsapp:+"):
+        from_number = "whatsapp:+" + from_number.replace("whatsapp:", "").replace(" ", "").lstrip("+")
+    print(f"WhatsApp: From={from_number} To={to_number} Body={body[:30]}", flush=True)
+
+    if not body:
+        return str(MessagingResponse())
+
+    # Hand off to a background thread so we ACK Twilio immediately (15s webhook
+    # timeout). The reply is sent later via Twilio REST API in the worker.
+    import threading
+    threading.Thread(
+        target=_process_whatsapp_message,
+        args=(from_number, to_number, body),
+        daemon=True,
+    ).start()
 
     return str(MessagingResponse())
 
