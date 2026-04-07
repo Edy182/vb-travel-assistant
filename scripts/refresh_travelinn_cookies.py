@@ -63,6 +63,15 @@ import sys
 import time
 from pathlib import Path
 
+# Auto-load credentials from .env in the project root so the user
+# doesn't have to set env vars manually for every run.
+try:
+    from dotenv import load_dotenv
+    PROJECT_ROOT = Path(__file__).resolve().parent.parent
+    load_dotenv(PROJECT_ROOT / ".env")
+except ImportError:
+    pass
+
 try:
     from playwright.sync_api import sync_playwright
 except ImportError:
@@ -78,10 +87,23 @@ COOKIES_PATH = Path(__file__).resolve().parent.parent / "travelinn_cookies.json"
 def main():
     user = os.getenv("TRAVELINN_USER", "").strip()
     password = os.getenv("TRAVELINN_PASS", "").strip()
-    if not user or not password:
-        print("ERROR: TRAVELINN_USER and TRAVELINN_PASS must be set in your environment.")
-        print("  PowerShell: $env:TRAVELINN_USER = 'your_login'")
-        print("  Bash:       export TRAVELINN_USER=your_login")
+
+    # Defensive check — refuse to proceed if the user accidentally left
+    # the literal example placeholders from the docstring.
+    if user in ("your_login", "your_username", "") or password in ("your_password", ""):
+        print("ERROR: TRAVELINN_USER and TRAVELINN_PASS look like example placeholders, not real credentials.")
+        print()
+        print("Either:")
+        print("  1. Make sure your .env file in the project root has REAL TravelInn credentials:")
+        print("       TRAVELINN_USER=<your real login>")
+        print("       TRAVELINN_PASS=<your real password>")
+        print("     This script auto-loads .env via python-dotenv.")
+        print()
+        print("  2. Or set them in your shell BEFORE running the script:")
+        print("       PowerShell: $env:TRAVELINN_USER = '<real login>'")
+        print("                   $env:TRAVELINN_PASS = '<real password>'")
+        print("       Bash:       export TRAVELINN_USER=<real login>")
+        print("                   export TRAVELINN_PASS=<real password>")
         sys.exit(1)
 
     print(f"[refresh] Launching Chrome (visible) to log into {TRAVELINN_URL}")
@@ -139,10 +161,14 @@ def main():
             }""")
             time.sleep(0.5)
 
-            # Step 4 — find and fill the login form using the SAME selectors
-            # that browser_agent.py uses.
+            # Step 4 — find and fill the login form. PriceAgencies (TravelInn)
+            # actually labels its field "Usuario" so we need to also try the
+            # Spanish 'usuario' name attribute, not just the English ones
+            # browser_agent.py was using.
             login_form = page.query_selector(
-                'input[type="email"], input[name="email"], input[name="username"], input[id="email"]'
+                'input[type="email"], input[name="email"], input[name="username"], '
+                'input[name="usuario"], input[id="email"], input[id="usuario"], '
+                'input[placeholder*="suario"]'
             )
             if not login_form:
                 print("[refresh] Could NOT find the login form on the page.")
