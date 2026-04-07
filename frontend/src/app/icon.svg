@@ -1,13 +1,10 @@
 <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="64" height="64" rx="14" fill="#0a0a0a" />
-  <g transform="translate(8 8) scale(0.75)">
-    <path d="M32 2L35 28L32 32L29 28Z" fill="#3b82f6" />
-    <path d="M62 32L36 35L32 32L36 29Z" fill="#3b82f6" />
-    <path d="M32 62L29 36L32 32L35 36Z" fill="#3b82f6" fill-opacity="0.4" />
-    <path d="M2 32L28 29L32 32L28 35Z" fill="#3b82f6" fill-opacity="0.4" />
-    <path d="M50 8L37 27L32 32L35 27Z" fill="#3b82f6" fill-opacity="0.6" />
-    <path d="M56 50L37 35L32 32L37 37Z" fill="#3b82f6" fill-opacity="0.3" />
-    <path d="M14 56L27 37L32 32L29 37Z" fill="#3b82f6" fill-opacity="0.3" />
-    <path d="M8 14L27 29L32 32L27 27Z" fill="#3b82f6" fill-opacity="0.6" />
-  </g>
+  <path d="M32 2L35 28L32 32L29 28Z" fill="#3b82f6" />
+  <path d="M62 32L36 35L32 32L36 29Z" fill="#3b82f6" />
+  <path d="M32 62L29 36L32 32L35 36Z" fill="#3b82f6" fill-opacity="0.4" />
+  <path d="M2 32L28 29L32 32L28 35Z" fill="#3b82f6" fill-opacity="0.4" />
+  <path d="M50 8L37 27L32 32L35 27Z" fill="#3b82f6" fill-opacity="0.6" />
+  <path d="M56 50L37 35L32 32L37 37Z" fill="#3b82f6" fill-opacity="0.3" />
+  <path d="M14 56L27 37L32 32L29 37Z" fill="#3b82f6" fill-opacity="0.3" />
+  <path d="M8 14L27 29L32 32L27 27Z" fill="#3b82f6" fill-opacity="0.6" />
 </svg>

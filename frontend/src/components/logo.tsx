@@ -1,24 +1,48 @@
+// VoyageLogo — compass-rose mark.
+//
+// Why a 256x256 viewBox instead of 64x64:
+//   At small render sizes (the wordmark uses 22-26px) the original
+//   64x64 grid placed shoulder points at 3px from center, which is
+//   below 1 device pixel and forced the browser to anti-alias
+//   half-pixel boundaries — looked blurry on high-DPI screens.
+//   With a 256-unit grid the shoulder math has more precision and
+//   the rasterizer can place sub-pixel anti-aliased edges cleanly.
+//
+// shape-rendering="geometricPrecision" disables per-pixel snapping
+// for the same reason — slower but visibly sharper at icon sizes.
+//
+// The center disc is a focal anchor: small enough that it doesn't
+// dominate, large enough that the eye locks onto a "point" instead
+// of a fuzzy intersection of 8 thin triangles.
+
 export function VoyageLogo({ size = 24, className = "" }: { size?: number; className?: string }) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 64 64"
+      viewBox="0 0 256 256"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
+      shapeRendering="geometricPrecision"
       className={className}
+      aria-hidden="true"
     >
-      {/* 4 cardinal points — long, sharp */}
-      <path d="M32 2L35 28L32 32L29 28Z" fill="currentColor" />
-      <path d="M62 32L36 35L32 32L36 29Z" fill="currentColor" />
-      <path d="M32 62L29 36L32 32L35 36Z" fill="currentColor" opacity="0.4" />
-      <path d="M2 32L28 29L32 32L28 35Z" fill="currentColor" opacity="0.4" />
+      {/* 4 cardinal arms — primary, full color, slightly chunkier than
+          the original 64px design so they survive small render sizes. */}
+      <path d="M128 8 L142 116 L128 128 L114 116 Z" fill="currentColor" />
+      <path d="M248 128 L140 142 L128 128 L140 114 Z" fill="currentColor" />
+      <path d="M128 248 L114 140 L128 128 L142 140 Z" fill="currentColor" fillOpacity="0.4" />
+      <path d="M8 128 L116 114 L128 128 L116 142 Z" fill="currentColor" fillOpacity="0.4" />
 
-      {/* 4 intercardinal points — shorter, thinner */}
-      <path d="M50 8L37 27L32 32L35 27Z" fill="currentColor" opacity="0.6" />
-      <path d="M56 50L37 35L32 32L37 37Z" fill="currentColor" opacity="0.3" />
-      <path d="M14 56L27 37L32 32L29 37Z" fill="currentColor" opacity="0.3" />
-      <path d="M8 14L27 29L32 32L27 27Z" fill="currentColor" opacity="0.6" />
+      {/* 4 intercardinal arms — shorter, thinner, lower opacity to
+          create the depth/parallax effect of a real compass rose. */}
+      <path d="M200 56 L148 108 L128 128 L140 108 Z" fill="currentColor" fillOpacity="0.6" />
+      <path d="M224 200 L148 148 L128 128 L148 140 Z" fill="currentColor" fillOpacity="0.3" />
+      <path d="M56 224 L108 148 L128 128 L116 148 Z" fill="currentColor" fillOpacity="0.3" />
+      <path d="M32 56 L108 108 L128 128 L108 116 Z" fill="currentColor" fillOpacity="0.6" />
+
+      {/* Center anchor — tiny disc the eye can lock onto at any size. */}
+      <circle cx="128" cy="128" r="4" fill="currentColor" />
     </svg>
   );
 }
@@ -26,7 +50,8 @@ export function VoyageLogo({ size = 24, className = "" }: { size?: number; class
 export function VoyageWordmark({ className = "" }: { className?: string }) {
   return (
     <div className={`flex items-center gap-2.5 ${className}`}>
-      <VoyageLogo size={22} />
+      {/* Bumped from 22 to 26 to give the compass more pixels to render in. */}
+      <VoyageLogo size={26} />
       <span className="text-[16px] font-bold tracking-[-0.03em]">voyage</span>
     </div>
   );
