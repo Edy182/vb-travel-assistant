@@ -564,10 +564,13 @@ def send_reply():
 @require_auth
 def get_monitor():
     tenant_id = get_tenant_id()
-    include_archived = request.args.get("include_archived") in ("1", "true", "yes")
+    # include_archived=true means "show the archived view" (only archived).
+    # Default (false) means the active view (only unarchived). The two
+    # views are mutually exclusive, like Gmail's Inbox vs Trash.
+    archived_only = request.args.get("include_archived") in ("1", "true", "yes")
     conversations = []
     for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
-        if convo.get("archived") and not include_archived:
+        if bool(convo.get("archived")) != archived_only:
             continue
         history = convo.get("history", [])
         quote_req = convo.get("quote_request") or {}
