@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { Loader2 } from "lucide-react";
 import { login } from "@/lib/api";
-import { Button } from "@/components/ui/button";
 import { VoyageWordmark } from "@/components/logo";
 
 export default function LoginPage() {
@@ -201,10 +200,10 @@ export default function LoginPage() {
         {/* Footer */}
         <div className="mt-8 flex items-center justify-center gap-4 text-[12px] text-[#999]">
           <span>© Voyage AI</span>
-          <span>·</span>
-          <a href="/privacy" className="hover:text-[#666] transition-colors">Privacidad</a>
-          <span>·</span>
-          <a href="/privacy" className="hover:text-[#666] transition-colors">Términos</a>
+          <span aria-hidden="true">·</span>
+          <a href="/privacy" className="transition-colors hover:text-[#666]">Privacidad</a>
+          <span aria-hidden="true">·</span>
+          <a href="/terms" className="transition-colors hover:text-[#666]">Términos</a>
         </div>
       </motion.div>
     </div>
