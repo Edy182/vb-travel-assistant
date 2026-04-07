@@ -424,7 +424,8 @@ def submit_prices():
     convo["prices"] = prices
     convo["lead_status"] = "cotizado"
 
-    quotation = agent.generate_quotation(convo, prices)
+    current_tenant = get_current_tenant()
+    quotation = agent.generate_quotation(convo, prices, tenant_name=(current_tenant or {}).get("name"))
     convo["quotation"] = quotation
 
     convo["history"].append({
@@ -435,12 +436,11 @@ def submit_prices():
     # Send quotation via WhatsApp if this is a WhatsApp conversation
     wa_number = convo.get("whatsapp_number")
     if wa_number:
-        tenant = get_current_tenant()
-        send_whatsapp_message(wa_number, quotation, tenant)
+        send_whatsapp_message(wa_number, quotation, current_tenant)
         base_url = request.host_url.rstrip("/")
         for att in convo.get("attachments", []):
             att_url = f"{base_url}/api/download/{att['saved_name']}"
-            send_whatsapp_message(wa_number, f"📎 {att['original_name']}:\n{att_url}", tenant)
+            send_whatsapp_message(wa_number, f"📎 {att['original_name']}:\n{att_url}", current_tenant)
         convo["wa_quotation_sent"] = True
 
     save_conversation(session_id, convo)
@@ -696,7 +696,7 @@ def chat():
         convo = agent.new_conversation()
 
     was_quote_ready = convo.get("quote_ready", False)
-    response = agent.respond(convo, message)
+    response = agent.respond(convo, message, tenant_name=(tenant or {}).get("name"))
     save_conversation(session_id, convo, tenant_id=tenant_id)
 
     # Notify tenant when new quote is ready (web chat)
@@ -752,7 +752,7 @@ def _process_whatsapp_message(from_number, to_number, body):
         was_needs_human = convo.get("needs_human", False)
 
         print(f"WhatsApp: calling AI...", flush=True)
-        response_text = agent.respond(convo, body)
+        response_text = agent.respond(convo, body, tenant_name=tenant.get("name"))
         print(f"WhatsApp: AI responded ({len(response_text)} chars)", flush=True)
         save_conversation(session_id, convo, tenant_id=tenant_id)
         print(f"WhatsApp: sending to {from_number}", flush=True)
@@ -899,20 +899,21 @@ def quotation_pdf(session_id):
     from fpdf import FPDF
     from chat import TravelAgent
 
-    quote = convo.get("quote_request", {})
+    quote = convo.get("quote_request") or {}
     prices = convo.get("prices", [])
     adultos = quote.get("adultos", 0)
     ninos = quote.get("ninos", 0)
     total_travelers = adultos + ninos
+
+    pdf_tenant = get_current_tenant() or {}
+    brand = (pdf_tenant.get("name") or "").strip() or "Agencia de Viajes"
 
     pdf = FPDF()
     pdf.add_page()
     pdf.set_auto_page_break(auto=True, margin=15)
 
     pdf.set_font("Helvetica", "B", 20)
-    pdf.cell(0, 15, "POLARIS", ln=True, align="C")
-    pdf.set_font("Helvetica", "", 10)
-    pdf.cell(0, 6, "Travel AI Platform", ln=True, align="C")
+    pdf.cell(0, 15, brand.upper(), ln=True, align="C")
     pdf.ln(10)
 
     pdf.set_font("Helvetica", "B", 12)
@@ -980,7 +981,7 @@ def quotation_pdf(session_id):
     pdf.ln(5)
     pdf.set_font("Helvetica", "I", 9)
     pdf.cell(0, 5, "Precios sujetos a disponibilidad. Cotizacion valida por 48 horas.", ln=True, align="C")
-    pdf.cell(0, 5, "Polaris - Travel AI Platform", ln=True, align="C")
+    pdf.cell(0, 5, brand, ln=True, align="C")
 
     pdf_bytes = pdf.output()
     buffer = io.BytesIO(pdf_bytes)

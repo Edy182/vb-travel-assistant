@@ -19,16 +19,19 @@ def _get_hours_status():
         return "ESTAMOS FUERA DE HORARIO DE ATENCIÓN. Los agentes no están disponibles en este momento."
 
 
-def _build_system_prompt():
+def _build_system_prompt(tenant_name=None):
     now = datetime.now(MEXICO_TZ)
+    name = (tenant_name or "").strip() or "nuestra agencia de viajes"
     return SYSTEM_PROMPT_TEMPLATE.replace(
         "{{current_year}}", str(now.year)
     ).replace(
         "{{hours_status}}", _get_hours_status()
+    ).replace(
+        "{{tenant_name}}", name
     )
 
 
-SYSTEM_PROMPT_TEMPLATE = """Eres el asistente virtual de Viajes Bumeran Polaris, una agencia de viajes en México.
+SYSTEM_PROMPT_TEMPLATE = """Eres el asistente virtual de {{tenant_name}}, una agencia de viajes en México.
 
 FECHA ACTUAL: {{current_year}}. NUNCA uses fechas de otros años.
 HORARIO DE AGENTES: Lunes a viernes, 9 AM a 5 PM (hora de México). {{hours_status}}
@@ -231,7 +234,7 @@ class TravelAgent:
             "lead_status": "nuevo",
         }
 
-    def respond(self, convo, user_message):
+    def respond(self, convo, user_message, tenant_name=None):
         convo["history"].append({"role": "user", "content": user_message, "ts": datetime.now(MEXICO_TZ).isoformat()})
 
         # Safety: cap conversation length to prevent runaway API costs
@@ -249,7 +252,7 @@ class TravelAgent:
         try:
             response = self.client.messages.create(
                 model=self.model_name,
-                system=_build_system_prompt(),
+                system=_build_system_prompt(tenant_name),
                 messages=messages,
                 temperature=0.7,
                 max_tokens=1024,
@@ -345,7 +348,7 @@ class TravelAgent:
         msg_count = len([m for m in convo["history"] if m["role"] == "user"])
 
         if msg_count == 1:
-            resp = "¡Hola! Bienvenido a Viajes Bumeran Polaris. Me da mucho gusto atenderte. ¿A dónde te gustaría viajar y en qué fechas estás pensando?"
+            resp = "¡Hola! Me da mucho gusto atenderte. ¿A dónde te gustaría viajar y en qué fechas estás pensando?"
         elif msg_count == 2:
             resp = "¡Excelente destino! ¿Cuántas personas viajan? ¿Adultos, niños? Y ¿tienen algún presupuesto en mente o tipo de hospedaje preferido (todo incluido, solo hotel)?"
         elif msg_count == 3:
@@ -409,9 +412,9 @@ class TravelAgent:
             return "N/A"
         return f"${amount:,.0f} MXN"
 
-    def generate_quotation(self, convo, prices):
+    def generate_quotation(self, convo, prices, tenant_name=None):
         """Generate a formatted quotation from the prices the agent submitted."""
-        quote = convo.get("quote_request", {})
+        quote = convo.get("quote_request") or {}
         client_name = self._title_case(quote.get("nombre_cliente", "Cliente"))
         destino = self._title_case(quote.get("destino", ""))
         fecha_ida = self._format_date(quote.get("fecha_ida", ""))
@@ -422,9 +425,10 @@ class TravelAgent:
         tipo = quote.get("tipo", "")
 
         viajeros_str = f"{adultos} adultos" + (f", {ninos} ninos" if ninos else "")
+        brand = (tenant_name or "").strip() or "Agencia de Viajes"
 
         lines = [
-            f"*VIAJES BUMERAN POLARIS*",
+            f"*{brand.upper()}*",
             f"Cotizacion para *{client_name}*",
             f"",
             f"*Destino:* {destino}",
@@ -458,6 +462,6 @@ class TravelAgent:
         lines.append(f"Responde a este mensaje si te interesa alguna opcion o si necesitas ajustes.")
         lines.append(f"")
         lines.append(f"_Precios sujetos a disponibilidad._")
-        lines.append(f"_Viajes Bumeran Polaris_")
+        lines.append(f"_{brand}_")
 
         return "\n".join(lines)
