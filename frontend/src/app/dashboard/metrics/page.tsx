@@ -27,12 +27,14 @@ export default function MetricsPage() {
     getMetrics().then(setData).catch(console.error).finally(() => setLoading(false));
   }, []);
 
+  // Stat cards now share a single neutral icon treatment instead of four
+  // bright gradients. The number is the hero, the icon is just a label.
   const stats = data
     ? [
-        { label: "Conversaciones", value: data.total, icon: Users, gradient: "from-[#667eea] to-[#764ba2]" },
-        { label: "Cotizaciones", value: data.quotes_sent, icon: FileText, gradient: "from-[#4facfe] to-[#00f2fe]" },
-        { label: "Reservaciones", value: data.by_status.reservado || 0, icon: Target, gradient: "from-[#43e97b] to-[#38f9d7]" },
-        { label: "Conversión", value: `${data.conversion_rate}%`, icon: TrendingUp, gradient: "from-[#fa709a] to-[#fee140]" },
+        { label: "Conversaciones", value: data.total, icon: Users },
+        { label: "Cotizaciones", value: data.quotes_sent, icon: FileText },
+        { label: "Reservaciones", value: data.by_status.reservado || 0, icon: Target },
+        { label: "Conversión", value: `${data.conversion_rate}%`, icon: TrendingUp },
       ]
     : [];
 
@@ -40,7 +42,7 @@ export default function MetricsPage() {
 
   return (
     <PageTransition><div className="min-h-screen">
-      <AnimatedGradient variant="cool" intensity="soft" />
+      <AnimatedGradient variant="default" intensity="soft" />
 
       <div
         className="sticky top-14 z-30 border-b border-white/60 px-4 py-4 backdrop-blur-2xl md:top-0 md:px-8 md:py-5"
@@ -71,10 +73,10 @@ export default function MetricsPage() {
                     style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03), inset 0 1px 0 rgba(255,255,255,0.5)" }}
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className={`flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br ${s.gradient} shadow-sm`}>
-                        <Icon className="h-4 w-4 text-white" strokeWidth={2} />
+                      <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.06] bg-[#f4f4f5]">
+                        <Icon className="h-4 w-4 text-[#444]" strokeWidth={1.75} />
                       </div>
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#aaa]">{s.label}</p>
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#888]">{s.label}</p>
                     </div>
                     <p className="mt-3 text-[28px] font-bold tracking-[-0.03em] text-[#0a0a0a]">{s.value}</p>
                   </motion.div>
@@ -92,20 +94,26 @@ export default function MetricsPage() {
             <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Embudo de ventas</p>
             <div className="flex gap-3">
               {[
-                { key: "nuevo", label: "Nuevos", gradient: "from-[#4facfe] to-[#00f2fe]" },
-                { key: "cotizado", label: "Cotizados", gradient: "from-[#f6d365] to-[#fda085]" },
-                { key: "reservado", label: "Reservados", gradient: "from-[#43e97b] to-[#38f9d7]" },
-                { key: "perdido", label: "Perdidos", gradient: "from-[#fa709a] to-[#fee140]" },
+                // Subtle semantic tints. Color carries meaning here (neutral
+                // → progress → success → failure) but the values are muted
+                // and the numbers are dark, not white. Premium-data-viz look.
+                { key: "nuevo",     label: "Nuevos",     bg: "bg-[#f4f4f5]",  text: "text-[#0a0a0a]", labelText: "text-[#666]" },
+                { key: "cotizado",  label: "Cotizados",  bg: "bg-[#eef0ff]",  text: "text-[#0a0a0a]", labelText: "text-[#5b53e8]" },
+                { key: "reservado", label: "Reservados", bg: "bg-[#ecfdf5]",  text: "text-[#0a0a0a]", labelText: "text-[#047857]" },
+                { key: "perdido",   label: "Perdidos",   bg: "bg-[#fef2f2]",  text: "text-[#0a0a0a]", labelText: "text-[#b91c1c]" },
               ].map((f) => (
                 <div
                   key={f.key}
                   role="group"
                   aria-label={`${f.label}: ${data.by_status[f.key] || 0}`}
-                  className={`flex flex-1 flex-col items-center justify-center rounded-xl bg-gradient-to-br ${f.gradient} py-5 text-white`}
-                  style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.1)" }}
+                  className={`flex flex-1 flex-col items-center justify-center rounded-xl border border-black/[0.04] ${f.bg} py-5`}
                 >
-                  <span className="text-[24px] font-bold">{data.by_status[f.key] || 0}</span>
-                  <span className="mt-1 text-[10px] font-semibold uppercase tracking-[0.1em] opacity-80">{f.label}</span>
+                  <span className={`text-[24px] font-bold tracking-[-0.03em] ${f.text}`}>
+                    {data.by_status[f.key] || 0}
+                  </span>
+                  <span className={`mt-1 text-[10px] font-semibold uppercase tracking-[0.1em] ${f.labelText}`}>
+                    {f.label}
+                  </span>
                 </div>
               ))}
             </div>
@@ -124,16 +132,14 @@ export default function MetricsPage() {
               className="flex items-end gap-1 rounded-2xl border border-white/60 bg-white/60 p-6 backdrop-blur-xl"
               style={{ height: 180, boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
             >
-              {data.daily.map((d, i) => (
+              {data.daily.map((d) => (
                 <div
                   key={d.date}
                   role="img"
                   aria-label={`${d.date}: ${d.count} cotizaciones`}
-                  className="group relative flex-1 rounded-t-md transition-colors duration-200"
+                  className="group relative flex-1 rounded-t-md bg-[#0a0a0a] transition-opacity duration-200 hover:opacity-80"
                   style={{
                     height: `${Math.max((d.count / maxDaily) * 100, 3)}%`,
-                    background: "linear-gradient(to top, #635bff, #764ba2)",
-                    opacity: 0.7 + (i / data.daily.length) * 0.3,
                   }}
                 >
                   <div className="absolute -top-7 left-1/2 hidden -translate-x-1/2 rounded-md bg-[#0a0a0a] px-2 py-1 text-[10px] font-medium text-white group-hover:block">
@@ -164,10 +170,9 @@ export default function MetricsPage() {
                   <span className="text-[13px] font-semibold text-[#0a0a0a]">{d.count}</span>
                   <div className="h-1.5 w-24 overflow-hidden rounded-full bg-black/[0.04]">
                     <div
-                      className="h-full rounded-full"
+                      className="h-full rounded-full bg-[#0a0a0a]"
                       style={{
                         width: `${(d.count / data.top_destinations[0].count) * 100}%`,
-                        background: "linear-gradient(90deg, #635bff, #764ba2)",
                       }}
                     />
                   </div>
