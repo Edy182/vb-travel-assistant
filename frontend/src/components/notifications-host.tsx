@@ -161,38 +161,76 @@ interface ConvoMonitor {
   quote_request?: QuoteRequest;
 }
 
-// Field labels in Spanish for the change description
-const FIELD_LABELS: Record<keyof QuoteRequest, string> = {
-  destino: "destino",
-  fecha_ida: "fecha de ida",
-  fecha_vuelta: "fecha de vuelta",
-  adultos: "adultos",
-  ninos: "niños",
-  edades_ninos: "edades de niños",
-  categoria_hotel: "categoría",
-  tipo: "tipo de viaje",
-  ciudad_salida: "ciudad de salida",
-  preferencias: "preferencias",
-  nombre_cliente: "nombre",
-};
+// ── Human-readable formatters ──────────────────────────────────────────────
+//
+// Quote-request changes are diffed at a *logical* field level, not the raw
+// database column level. So `adultos`, `ninos`, and `edades_ninos` are
+// grouped into one "viajeros" line, and `fecha_ida`/`fecha_vuelta` into
+// one "fechas" line. We only emit a diff entry for groups whose formatted
+// representation actually changed.
 
-function fmtVal(v: unknown): string {
-  if (v == null || v === "") return "(vacío)";
-  if (Array.isArray(v)) return v.join(", ") || "(vacío)";
+const MONTHS_ES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+function fmtDate(iso?: string): string {
+  if (!iso) return "?";
+  // Accept "YYYY-MM-DD" or full ISO
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!m) return iso;
+  const day = parseInt(m[3], 10);
+  const month = MONTHS_ES[parseInt(m[2], 10) - 1] || "?";
+  return `${day} ${month}`;
+}
+
+function fmtViajeros(qr: QuoteRequest): string {
+  const adultos = qr.adultos ?? 0;
+  const ninos = qr.ninos ?? 0;
+  const edades = qr.edades_ninos ?? [];
+  const adultosStr = adultos === 1 ? "1 adulto" : `${adultos} adultos`;
+  if (ninos === 0) return `${adultosStr} sin niños`;
+  const ninosStr = ninos === 1 ? "1 niño" : `${ninos} niños`;
+  if (edades.length > 0) {
+    return `${adultosStr} + ${ninosStr} (${edades.join(", ")} años)`;
+  }
+  return `${adultosStr} + ${ninosStr}`;
+}
+
+function fmtFechas(qr: QuoteRequest): string {
+  const ida = qr.fecha_ida || "";
+  const vuelta = qr.fecha_vuelta || "";
+  if (!ida && !vuelta) return "sin definir";
+  if (ida && !vuelta) return `desde el ${fmtDate(ida)}`;
+  if (!ida && vuelta) return `hasta el ${fmtDate(vuelta)}`;
+  return `${fmtDate(ida)} al ${fmtDate(vuelta)}`;
+}
+
+function fmtSimple(v: unknown): string {
+  if (v == null || v === "") return "sin definir";
   return String(v);
 }
 
+// Each entry in this list is a logical field. The `read` function turns
+// the QuoteRequest into a human string. If two reads differ, we emit a
+// diff line "label: before → after".
+const LOGICAL_FIELDS: Array<{
+  label: string;
+  read: (qr: QuoteRequest) => string;
+}> = [
+  { label: "viajeros", read: fmtViajeros },
+  { label: "fechas",   read: fmtFechas },
+  { label: "destino",  read: (qr) => fmtSimple(qr.destino) },
+  { label: "salida",   read: (qr) => fmtSimple(qr.ciudad_salida) },
+  { label: "categoría",read: (qr) => fmtSimple(qr.categoria_hotel) },
+  { label: "tipo",     read: (qr) => fmtSimple(qr.tipo) },
+  { label: "nombre",   read: (qr) => fmtSimple(qr.nombre_cliente) },
+  { label: "preferencias", read: (qr) => fmtSimple(qr.preferencias) },
+];
+
 function diffQuoteRequests(prev: QuoteRequest, curr: QuoteRequest): string[] {
   const diffs: string[] = [];
-  const keys = Object.keys(FIELD_LABELS) as (keyof QuoteRequest)[];
-  for (const k of keys) {
-    const a = prev[k];
-    const b = curr[k];
-    const aStr = JSON.stringify(a ?? "");
-    const bStr = JSON.stringify(b ?? "");
-    if (aStr !== bStr) {
-      diffs.push(`${FIELD_LABELS[k]}: ${fmtVal(a)} → ${fmtVal(b)}`);
-    }
+  for (const f of LOGICAL_FIELDS) {
+    const a = f.read(prev);
+    const b = f.read(curr);
+    if (a !== b) diffs.push(`${f.label}: ${a} → ${b}`);
   }
   return diffs;
 }
