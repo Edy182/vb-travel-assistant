@@ -31,17 +31,43 @@ import { triggerSupplierSearch } from "@/lib/api";
 // also keeps the Pendientes page readable.
 // ────────────────────────────────────────────────────────────────────────────
 
+export interface SupplierRoom {
+  name?: string;
+  price?: number;
+  price_total?: number;
+  cancellation?: string;
+  refundable?: boolean;
+  description?: string;
+}
+
+export interface SupplierFlightLeg {
+  direction?: "ida" | "vuelta" | string;
+  airline?: string;
+  departure_time?: string;
+  arrival_time?: string;
+  stops?: number;
+  departure_airport?: string;
+  arrival_airport?: string;
+  route?: string;
+}
+
 export interface SupplierResult {
   hotel_name?: string;
   hotel_code?: string;
   board?: string;
   price_per_person?: number;
+  price_per_night?: number;
   price_total?: number;
   price_currency?: string;
-  rooms?: string[];
+  rooms?: SupplierRoom[] | string[];
+  recommended_room?: SupplierRoom;
+  flight_details?: SupplierFlightLeg[];
   supplier?: string;
   stars?: number;
   zone?: string;
+  badge?: string;
+  highlights?: string;
+  nights?: number;
   airline?: string;
   flight_included?: boolean;
   option_id?: string;
@@ -84,6 +110,66 @@ function fmtPrice(n?: number) {
   return `$${Math.round(n).toLocaleString("es-MX")}`;
 }
 
+function pickRoomLabel(opt: SupplierResult): string {
+  // Prefer the AI-recommended room, then the first room. Rooms can be
+  // either an array of objects (real scraper) or array of strings
+  // (mock fallback / older format).
+  const rec = opt.recommended_room;
+  if (rec && (rec.name || rec.description)) return rec.name || rec.description || "";
+  const rooms = opt.rooms;
+  if (rooms && rooms.length > 0) {
+    const first = rooms[0];
+    if (typeof first === "string") return first;
+    return first.name || first.description || "";
+  }
+  return "";
+}
+
+function fmtFlightSummary(legs?: SupplierFlightLeg[]): string {
+  if (!legs || legs.length === 0) return "";
+  // Group by direction. Show airline once if both legs share it.
+  const ida = legs.find((l) => l.direction === "ida") || legs[0];
+  const vuelta = legs.find((l) => l.direction === "vuelta") || legs[1];
+  const sameAirline = ida?.airline && vuelta?.airline && ida.airline === vuelta.airline;
+  const fmtLeg = (l?: SupplierFlightLeg) => {
+    if (!l) return "";
+    const t = l.departure_time && l.arrival_time
+      ? `${l.departure_time}→${l.arrival_time}`
+      : "";
+    const stops = l.stops === 0 ? " directo" : "";
+    return [t, stops].filter(Boolean).join("");
+  };
+  const idaStr = fmtLeg(ida);
+  const vueltaStr = fmtLeg(vuelta);
+  if (sameAirline) {
+    return [
+      ida?.airline,
+      idaStr && `ida ${idaStr}`,
+      vueltaStr && `vuelta ${vueltaStr}`,
+    ].filter(Boolean).join(" · ");
+  }
+  return [
+    ida && `${ida.airline || ""} ida ${idaStr}`,
+    vuelta && `${vuelta.airline || ""} vuelta ${vueltaStr}`,
+  ].filter(Boolean).join(" · ");
+}
+
+// Build a single line for the QuoteForm's "horario vuelo" field when the
+// agent clicks Usar — agent will see the full ida/vuelta times in the
+// manual form so they can copy-paste into the customer reply if needed.
+function fmtFlightScheduleForForm(legs?: SupplierFlightLeg[]): string {
+  if (!legs || legs.length === 0) return "";
+  const parts: string[] = [];
+  for (const l of legs) {
+    if (!l.departure_time || !l.arrival_time) continue;
+    const dir = l.direction === "vuelta" ? "Vuelta" : "Ida";
+    const stops = l.stops === 0 ? " (directo)" : ` (${l.stops} escala${l.stops && l.stops > 1 ? "s" : ""})`;
+    const route = l.route || `${l.departure_airport || ""}-${l.arrival_airport || ""}`;
+    parts.push(`${dir}: ${route} ${l.departure_time}→${l.arrival_time}${stops}`);
+  }
+  return parts.join(" / ");
+}
+
 const ease = [0.23, 1, 0.32, 1] as const;
 
 interface Props {
@@ -111,12 +197,20 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   const hasSuggestions = status === "done" && suggestions.length > 0;
 
   function handleUse(option: SupplierResult) {
+    // Pull airline from flight_details if present (real scraper),
+    // fall back to top-level airline (mock).
+    const firstLeg = option.flight_details?.[0];
+    const airline = firstLeg?.airline || option.airline || "";
+    const room = pickRoomLabel(option);
+    const hotelLabel = room
+      ? `${option.hotel_name || ""} — ${room}`
+      : option.hotel_name || "";
     formRef.current?.addOption({
       provider: option.supplier || "Travel Inn",
-      hotel: option.hotel_name || "",
+      hotel: hotelLabel,
       price_per_person: option.price_per_person != null ? String(Math.round(option.price_per_person)) : "",
-      flight_airline: option.airline || "",
-      flight_schedule: "",
+      flight_airline: airline,
+      flight_schedule: fmtFlightScheduleForForm(option.flight_details),
       notes: option.zone || "",
     });
   }
@@ -258,44 +352,76 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
 
               {hasSuggestions && (
                 <div className="space-y-2">
-                  {suggestions.slice(0, 5).map((opt, idx) => (
-                    <div
-                      key={opt.option_id || idx}
-                      className="flex items-center gap-3 rounded-xl border border-black/[0.05] bg-white/60 px-4 py-3"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <p className="truncate text-[13px] font-semibold text-[#0a0a0a]">
-                            {opt.hotel_name || "Hotel"}
-                          </p>
-                          {opt.stars && (
-                            <span className="shrink-0 text-[10px] font-semibold text-amber-500">
-                              {"★".repeat(opt.stars)}
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-0.5 text-[11px] text-[#888]">
-                          {opt.supplier || ""}
-                          {opt.zone && ` · ${opt.zone}`}
-                          {opt.board && ` · ${opt.board}`}
-                          {opt.airline && ` · ${opt.airline}`}
-                        </p>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <p className="text-[14px] font-bold text-[#0a0a0a]">
-                          {fmtPrice(opt.price_per_person)}
-                        </p>
-                        <p className="text-[10px] text-[#aaa]">por persona</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleUse(opt)}
-                        className="shrink-0 rounded-lg border border-[#635bff]/20 bg-[#635bff]/5 px-3 py-1.5 text-[11px] font-semibold text-[#635bff] transition-colors hover:bg-[#635bff] hover:text-white"
+                  {suggestions.slice(0, 5).map((opt, idx) => {
+                    const roomLabel = pickRoomLabel(opt);
+                    const flightSummary = fmtFlightSummary(opt.flight_details);
+                    return (
+                      <div
+                        key={opt.option_id || idx}
+                        className="rounded-xl border border-black/[0.05] bg-white/60 px-4 py-3"
                       >
-                        Usar
-                      </button>
-                    </div>
-                  ))}
+                        {/* Top row: hotel name + price + Usar button */}
+                        <div className="flex items-center gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <p className="truncate text-[13px] font-semibold text-[#0a0a0a]">
+                                {opt.hotel_name || "Hotel"}
+                              </p>
+                              {opt.stars ? (
+                                <span className="shrink-0 text-[10px] font-semibold text-amber-500">
+                                  {"★".repeat(opt.stars)}
+                                </span>
+                              ) : null}
+                              {opt.badge ? (
+                                <span className="shrink-0 rounded-full bg-purple-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-600">
+                                  {opt.badge}
+                                </span>
+                              ) : null}
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-[#888]">
+                              {opt.supplier || ""}
+                              {opt.zone && ` · ${opt.zone}`}
+                              {opt.board && ` · ${opt.board}`}
+                              {opt.nights ? ` · ${opt.nights} noche${opt.nights !== 1 ? "s" : ""}` : ""}
+                            </p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <p className="text-[14px] font-bold text-[#0a0a0a]">
+                              {fmtPrice(opt.price_per_person)}
+                            </p>
+                            <p className="text-[10px] text-[#aaa]">por persona</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleUse(opt)}
+                            className="shrink-0 rounded-lg border border-[#635bff]/20 bg-[#635bff]/5 px-3 py-1.5 text-[11px] font-semibold text-[#635bff] transition-colors hover:bg-[#635bff] hover:text-white"
+                          >
+                            Usar
+                          </button>
+                        </div>
+
+                        {/* Room line — if we have one */}
+                        {roomLabel && (
+                          <div className="mt-2 flex items-baseline gap-2 text-[11px]">
+                            <span className="shrink-0 text-[9px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
+                              Habitación
+                            </span>
+                            <span className="truncate text-[#555]">{roomLabel}</span>
+                          </div>
+                        )}
+
+                        {/* Flight line — if we have one */}
+                        {flightSummary && (
+                          <div className="mt-1 flex items-baseline gap-2 text-[11px]">
+                            <span className="shrink-0 text-[9px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
+                              Vuelo
+                            </span>
+                            <span className="truncate text-[#555]">{flightSummary}</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 

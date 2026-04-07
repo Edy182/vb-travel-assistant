@@ -270,8 +270,17 @@ def main():
             print("     [TravelInn] Loaded saved cookies")
             print("     [TravelInn] Done: N results")
         finally:
-            print()
-            input("[refresh] Press Enter to close the browser...")
+            # Skip the interactive prompt when stdin isn't a TTY (e.g.
+            # when this script is run from another tool that captures
+            # output). When run by a human directly in a terminal, it
+            # still waits so they can verify the browser session before
+            # it closes.
+            if sys.stdin.isatty():
+                print()
+                try:
+                    input("[refresh] Press Enter to close the browser...")
+                except (EOFError, KeyboardInterrupt):
+                    pass
             browser.close()
 
 
