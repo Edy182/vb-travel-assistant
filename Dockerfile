@@ -37,7 +37,8 @@ RUN chmod +x /app/start.sh
 # Railway sets $PORT at runtime; start.sh defaults to 8080 if unset.
 EXPOSE 8080
 
-# JSON exec form pointing at start.sh — no shell variable expansion
-# happens at CMD-time, all of that is deferred to the script. This
-# is robust against any custom start command Railway might inject.
-CMD ["/app/start.sh"]
+# ENTRYPOINT (not CMD) so Railway can't override the command. Even if
+# something else tries to pass a custom start command, it would only
+# replace CMD (which is empty) and become args to ENTRYPOINT — and
+# start.sh ignores its args. This is the failsafe.
+ENTRYPOINT ["/app/start.sh"]
