@@ -1,0 +1,33 @@
+# Local dev artifacts that shouldn't bloat the Docker image
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.git/
+.gitignore
+.env
+.env.local
+
+# Frontend (Vercel deploys it separately)
+frontend/
+
+# Local DB and ephemeral state
+vb_poc.db
+travelinn_cookies.json
+test_output.txt
+prompt_export.txt
+
+# Generated artifacts
+voyage_teaching_guide.pdf
+uploads/
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Static assets only used in dev / templates that aren't needed at runtime
+static/debug_*
+static/travelinn_*
+static/ref_*
