@@ -602,6 +602,7 @@ def get_monitor():
             "flags": flags,
             "preview": [{"role": m["role"], "content": m["content"][:200], "ts": m.get("ts")} for m in preview],
             "archived": bool(convo.get("archived")),
+            "quote_requested_at": convo.get("quote_requested_at", ""),
         })
     conversations.sort(key=lambda c: (
         -len(c["flags"]),

@@ -143,6 +143,7 @@ interface ConvoMonitor {
   destino: string;
   stage: string;
   flags: Array<{ type: string }>;
+  quote_requested_at?: string;
 }
 
 interface NeedsAttention {
@@ -194,8 +195,14 @@ export function NotificationsHost() {
         if (cancelled) return;
 
         const seenHuman = loadSet(SEEN_KEYS.needsHuman);
+        // For quote-ready we key on `${session_id}|${quote_requested_at}`
+        // so an updated quote on the same conversation re-fires. Each
+        // new version stamps a new ISO timestamp on the backend.
         const seenQuote = loadSet(SEEN_KEYS.quoteReady);
         const seenError = loadSet(SEEN_KEYS.error);
+
+        const quoteKey = (c: ConvoMonitor) =>
+          `${c.session_id}|${c.quote_requested_at || ""}`;
 
         // First poll: just seed the seen-sets and bail. We don't want to
         // re-notify for things that were already on screen when the
@@ -203,7 +210,7 @@ export function NotificationsHost() {
         if (!seededRef.current) {
           attention.forEach((a) => seenHuman.add(a.session_id));
           monitor.forEach((c) => {
-            if (c.stage === "esperando_precios") seenQuote.add(c.session_id);
+            if (c.stage === "esperando_precios") seenQuote.add(quoteKey(c));
             if (c.flags.some((f) => f.type === "error")) seenError.add(c.session_id);
           });
           saveSet(SEEN_KEYS.needsHuman, seenHuman);
@@ -216,7 +223,7 @@ export function NotificationsHost() {
         // Diff: fire a notification for each new id in each category.
         const newHuman = attention.filter((a) => !seenHuman.has(a.session_id));
         const newQuotes = monitor.filter(
-          (c) => c.stage === "esperando_precios" && !seenQuote.has(c.session_id)
+          (c) => c.stage === "esperando_precios" && !seenQuote.has(quoteKey(c))
         );
         const newErrors = monitor.filter(
           (c) => c.flags.some((f) => f.type === "error") && !seenError.has(c.session_id)
@@ -240,7 +247,7 @@ export function NotificationsHost() {
             toast(`${name} listo para cotizar`, { description: dest });
             fireBrowserNotification("Listo para cotizar", `${name} - ${dest}`);
             bumpTitle();
-            seenQuote.add(c.session_id);
+            seenQuote.add(quoteKey(c));
           });
           newErrors.forEach((c) => {
             const name = c.client_name || "Cliente";
