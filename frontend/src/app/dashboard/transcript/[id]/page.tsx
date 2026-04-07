@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { useParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { getTranscript, sendReply, updateStatus } from "@/lib/api";
@@ -8,7 +8,6 @@ import {
   ArrowLeft,
   Send,
   Loader2,
-  MessageSquare,
   User,
   Bot,
   Shield,
@@ -47,11 +46,41 @@ const statusOptions = [
   { value: "perdido", label: "Perdido", color: "bg-red-500/10 text-red-500 border-red-200/40" },
 ];
 
-const quickReplies = [
-  "Estamos buscando las mejores opciones para ti.",
-  "Tu cotización estará lista pronto.",
-  "¿Tienes alguna preferencia adicional?",
-  "¡Excelente elección! Te comunico con un agente.",
+// Quick replies grouped by stage of the sales conversation. The agent
+// can scan a section and pick the line that matches where the customer
+// currently is. Tone matches the system prompt: warm, direct, WhatsApp-y.
+const quickReplyGroups: Array<{ label: string; replies: string[] }> = [
+  {
+    label: "Mientras preparo la cotización",
+    replies: [
+      "Estoy revisando disponibilidad con varios proveedores, te confirmo en breve.",
+      "Ya tengo dos opciones interesantes para ti, déjame validar precios y te las paso.",
+      "Estoy pidiéndole al hotel un upgrade, dame unos minutos.",
+    ],
+  },
+  {
+    label: "Después de enviar la cotización",
+    replies: [
+      "¿Qué te parecieron las opciones que te envié?",
+      "Ese hotel tiene excelentes reseñas, los huéspedes destacan el servicio y la ubicación.",
+      "Si prefieres algo más económico o de mayor categoría, dímelo y lo busco.",
+    ],
+  },
+  {
+    label: "Cierre de venta",
+    replies: [
+      "Las opciones están sujetas a disponibilidad, ¿te animas a apartarla hoy?",
+      "Para apartar la reservación necesito una seña del 20%. ¿Te paso los datos?",
+      "¡Excelente elección! Te comparto el link de pago seguro y los datos para tu viaje.",
+    ],
+  },
+  {
+    label: "Seguimiento amable",
+    replies: [
+      "Solo paso a saludarte, ¿hay algo más en lo que te pueda ayudar con tu viaje?",
+      "Si necesitas tiempo para decidir, no hay problema. Quedo atento por aquí.",
+    ],
+  },
 ];
 
 export default function TranscriptPage() {
@@ -64,7 +93,10 @@ export default function TranscriptPage() {
   const [replyError, setReplyError] = useState("");
   const chatEndRef = useRef<HTMLDivElement>(null);
 
-  async function load() {
+  // Wrapped in useCallback so the useEffect dependency array can include
+  // it without re-creating it on every render (which would cause a poll
+  // loop). Lets us drop the eslint exhaustive-deps warning cleanly.
+  const load = useCallback(async () => {
     try {
       const d = await getTranscript(id);
       setData(d);
@@ -73,11 +105,11 @@ export default function TranscriptPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [id]);
 
   useEffect(() => {
     load();
-  }, [id]);
+  }, [load]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -95,7 +127,7 @@ export default function TranscriptPage() {
         setReply("");
         load();
       }
-    } catch (e) {
+    } catch {
       setReplyError("Error al enviar");
     } finally {
       setSending(false);
@@ -192,21 +224,32 @@ export default function TranscriptPage() {
           </div>
         </div>
 
-        {/* Quick replies */}
+        {/* Quick replies — grouped by sales stage so the agent can scan a
+            section and pick the line that matches where the customer is. */}
         {data && data.channel === "WhatsApp" && (
           <div
-            className="sticky top-[73px] z-20 border-b border-white/40 px-6 py-2 backdrop-blur-xl"
-            style={{ background: "rgba(250,250,250,0.5)" }}
+            className="sticky top-[73px] z-20 border-b border-white/40 px-6 py-3 backdrop-blur-xl"
+            style={{ background: "rgba(250,250,250,0.55)" }}
           >
-            <div className="flex gap-2 overflow-x-auto">
-              {quickReplies.map((qr) => (
-                <button
-                  key={qr}
-                  onClick={() => setReply(qr)}
-                  className="shrink-0 rounded-full border border-black/[0.06] bg-white/60 px-3 py-1.5 text-[11px] font-medium text-[#888] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
-                >
-                  {qr}
-                </button>
+            <div className="space-y-2">
+              {quickReplyGroups.map((group) => (
+                <div key={group.label} className="flex items-center gap-2">
+                  <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
+                    {group.label}
+                  </span>
+                  <div className="flex flex-1 gap-2 overflow-x-auto">
+                    {group.replies.map((qr) => (
+                      <button
+                        key={qr}
+                        type="button"
+                        onClick={() => setReply(qr)}
+                        className="shrink-0 rounded-full border border-black/[0.06] bg-white/60 px-3 py-1.5 text-[11px] font-medium text-[#888] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
+                      >
+                        {qr}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
           </div>

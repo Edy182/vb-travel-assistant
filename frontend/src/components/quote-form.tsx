@@ -13,9 +13,6 @@ import {
   Plane,
   FileText,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 
 const ease = [0.23, 1, 0.32, 1] as const;
 

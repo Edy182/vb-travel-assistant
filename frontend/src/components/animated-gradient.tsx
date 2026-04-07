@@ -14,10 +14,11 @@ const colors = {
   purple: ["#a855f7", "#6366f1", "#635bff"],
 };
 
-export function AnimatedGradient({ variant = "default", intensity = "soft" }: AnimatedGradientProps) {
+export function AnimatedGradient({ variant = "default" }: AnimatedGradientProps) {
+  // The `intensity` prop is part of the public API but not actually
+  // wired to anything yet — opacity tuning lives inline below. Kept
+  // in the type so callers don't break.
   const c = colors[variant];
-  const opacityScale = { soft: 1, medium: 1.4, strong: 2 };
-  const scale = opacityScale[intensity];
 
   return (
     <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
