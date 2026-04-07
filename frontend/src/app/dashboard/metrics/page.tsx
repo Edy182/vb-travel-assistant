@@ -137,12 +137,11 @@ export default function MetricsPage() {
                   key={d.date}
                   role="img"
                   aria-label={`${d.date}: ${d.count} cotizaciones`}
-                  // Fixed-width bars (instead of flex-1) so a single data
-                  // point doesn't stretch to fill the container. With one
-                  // day you see a single 12px column; with 30 days you see
-                  // a real bar chart. Voyage purple feels like a "data"
-                  // color rather than the previous censor-block black.
-                  className="group relative w-3 shrink-0 rounded-t-md bg-[#635bff] transition-opacity duration-200 hover:opacity-80"
+                  // 16px wide flat-topped neutral-gray bars. Wider than
+                  // before so they read as "data" not "thin pills", and
+                  // a softer color than voyage purple so the chart feels
+                  // serious-data rather than brand-candy.
+                  className="group relative w-4 shrink-0 rounded-sm bg-[#3f3f46] transition-opacity duration-200 hover:opacity-80"
                   style={{
                     height: `${Math.max((d.count / maxDaily) * 100, 3)}%`,
                   }}
@@ -175,7 +174,7 @@ export default function MetricsPage() {
                   <span className="text-[13px] font-semibold text-[#0a0a0a]">{d.count}</span>
                   <div className="h-1.5 w-24 overflow-hidden rounded-full bg-black/[0.04]">
                     <div
-                      className="h-full rounded-full bg-[#635bff]"
+                      className="h-full rounded-full bg-[#3f3f46]"
                       style={{
                         width: `${(d.count / data.top_destinations[0].count) * 100}%`,
                       }}
