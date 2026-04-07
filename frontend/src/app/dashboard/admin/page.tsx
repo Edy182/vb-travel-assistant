@@ -106,7 +106,7 @@ export default function AdminPage() {
       <AnimatedGradient variant="purple" intensity="soft" />
 
       <div
-        className="sticky top-0 z-30 border-b border-white/60 px-8 py-5 backdrop-blur-2xl"
+        className="sticky top-14 z-30 border-b border-white/60 px-4 py-4 backdrop-blur-2xl md:top-0 md:px-8 md:py-5"
         style={{ background: "rgba(250,250,250,0.7)" }}
       >
         <div className="flex items-center justify-between">
@@ -127,7 +127,7 @@ export default function AdminPage() {
         </div>
       </div>
 
-      <div className="p-8 space-y-6">
+      <div className="p-4 space-y-6 md:p-8">
         {/* Add form */}
         <AnimatePresence>
           {showForm && (
@@ -142,7 +142,7 @@ export default function AdminPage() {
                 className="rounded-2xl border border-[#635bff]/20 bg-white/80 p-6 backdrop-blur-xl"
                 style={{ boxShadow: "0 4px 16px rgba(99,91,255,0.06)" }}
               >
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {[
                     { key: "name", label: "Nombre", placeholder: "Viajes Bumeran CDMX" },
                     { key: "slug", label: "Slug", placeholder: "bumeran-cdmx" },

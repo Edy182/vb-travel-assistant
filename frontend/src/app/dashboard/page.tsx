@@ -88,7 +88,7 @@ export default function PendingQuotesPage() {
       <AnimatedGradient variant="default" intensity="soft" />
       {/* Header — glassmorphic sticky */}
       <div
-        className="sticky top-0 z-30 border-b border-white/60 px-8 py-5 backdrop-blur-2xl"
+        className="sticky top-14 z-30 border-b border-white/60 px-4 py-4 backdrop-blur-2xl md:top-0 md:px-8 md:py-5"
         style={{
           background: "rgba(250,250,250,0.7)",
           boxShadow: "0 1px 3px rgba(0,0,0,0.02), inset 0 -1px 0 rgba(255,255,255,0.5)",
@@ -117,7 +117,7 @@ export default function PendingQuotesPage() {
         </div>
       </div>
 
-      <div className="p-8">
+      <div className="p-4 md:p-8">
         {/* Attention alerts */}
         <AnimatePresence>
           {attention.map((a) => (

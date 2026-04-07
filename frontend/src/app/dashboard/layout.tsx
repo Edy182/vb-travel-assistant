@@ -1,21 +1,19 @@
-import { Sidebar } from "@/components/sidebar";
+import { DashboardShell } from "@/components/dashboard-shell";
 import { NotificationsHost } from "@/components/notifications-host";
 import { Toaster } from "@/components/ui/sonner";
 
-// Server Component — no "use client"
+// Server Component — no "use client". DashboardShell is the client island
+// that owns the mobile sidebar drawer state.
 export default function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <div className="relative flex min-h-screen">
-      <Sidebar />
-      <main className="ml-[260px] flex-1" role="main" aria-label="Contenido principal">
-        {children}
-      </main>
+    <>
+      <DashboardShell>{children}</DashboardShell>
       <NotificationsHost />
       <Toaster position="top-right" />
-    </div>
+    </>
   );
 }

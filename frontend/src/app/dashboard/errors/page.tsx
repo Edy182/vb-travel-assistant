@@ -42,14 +42,14 @@ export default function ErrorsPage() {
       <AnimatedGradient variant="error" intensity="soft" />
 
       <div
-        className="sticky top-0 z-30 border-b border-white/60 px-8 py-5 backdrop-blur-2xl"
+        className="sticky top-14 z-30 border-b border-white/60 px-4 py-4 backdrop-blur-2xl md:top-0 md:px-8 md:py-5"
         style={{ background: "rgba(250,250,250,0.7)" }}
       >
         <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Errores</h1>
         <p className="mt-0.5 text-[13px] text-[#888]">Errores recientes y conversaciones atascadas</p>
       </div>
 
-      <div className="p-8 space-y-8" aria-busy={loading}>
+      <div className="p-4 space-y-8 md:p-8" aria-busy={loading}>
         {loading && (
           <div role="status" aria-label="Cargando errores" className="space-y-3">
             {[0, 1, 2].map((i) => (

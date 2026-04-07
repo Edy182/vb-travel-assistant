@@ -62,7 +62,7 @@ export default function HistoryPage() {
       <AnimatedGradient variant="warm" intensity="soft" />
 
       <div
-        className="sticky top-0 z-30 border-b border-white/60 px-8 py-5 backdrop-blur-2xl"
+        className="sticky top-14 z-30 border-b border-white/60 px-4 py-4 backdrop-blur-2xl md:top-0 md:px-8 md:py-5"
         style={{ background: "rgba(250,250,250,0.7)" }}
       >
         <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Historial</h1>
@@ -71,7 +71,7 @@ export default function HistoryPage() {
         </p>
       </div>
 
-      <div className="p-8">
+      <div className="p-4 md:p-8">
         {/* Search */}
         <div className="relative mb-6">
           <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#bbb]" strokeWidth={1.5} />
