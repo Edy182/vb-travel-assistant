@@ -3,19 +3,28 @@ import { cookies } from "next/headers";
 
 const FLASK_URL = process.env.FLASK_URL || "http://localhost:5007";
 
-export async function GET() {
-  // Call Flask logout to clear server session
+export async function GET(request: Request) {
+  // Call Flask logout to clear the server-side session
   const cookieStore = await cookies();
   const sessionCookie = cookieStore.get("session");
 
   if (sessionCookie) {
-    await fetch(`${FLASK_URL}/logout`, {
-      headers: { Cookie: `session=${sessionCookie.value}` },
-    });
+    try {
+      await fetch(`${FLASK_URL}/logout`, {
+        headers: { Cookie: `session=${sessionCookie.value}` },
+      });
+    } catch {
+      // If Flask is unreachable, still log the user out locally — the
+      // worst case is a stale server session that expires on its own.
+    }
   }
 
-  // Clear the session cookie on the browser
-  const res = NextResponse.redirect(new URL("/login", process.env.NEXT_PUBLIC_URL || "http://localhost:3000"));
-  res.cookies.delete("session");
+  // Use the current request's origin for the redirect URL so this works
+  // on every deployment (Vercel preview, prod, localhost) without needing
+  // a NEXT_PUBLIC_URL env var. The previous version hardcoded localhost.
+  const res = NextResponse.redirect(new URL("/login", request.url));
+  // Explicitly overwrite the cookie with an expired one at the same path
+  // Flask used; .delete() alone is sometimes not enough across hosts.
+  res.cookies.set("session", "", { path: "/", maxAge: 0 });
   return res;
 }
