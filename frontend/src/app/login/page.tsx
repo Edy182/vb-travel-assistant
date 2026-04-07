@@ -76,10 +76,10 @@ export default function LoginPage() {
           </div>
 
           <h1 className="text-center text-[22px] font-semibold tracking-[-0.03em] text-[#0a0a0a]">
-            Sign in to your account
+            Inicia sesión en tu cuenta
           </h1>
           <p className="mt-1.5 text-center text-[13px] text-[#666]">
-            Enter your credentials to continue
+            Ingresa tus credenciales para continuar
           </p>
 
           <form onSubmit={handleSubmit} className="mt-8 space-y-3">
@@ -89,14 +89,14 @@ export default function LoginPage() {
                 animate={{ opacity: 1 }}
                 className="rounded-lg border border-red-200 bg-red-50/80 px-3.5 py-2.5 text-[13px] text-red-600"
               >
-                Invalid email or password.
+                Correo o contraseña incorrectos.
               </motion.div>
             )}
 
             {/* Email */}
             <div>
               <label htmlFor="email" className="mb-1.5 block text-[12px] font-medium text-[#444]">
-                Email
+                Correo electrónico
               </label>
               <motion.div
                 className="rounded-lg border transition-all duration-200"
@@ -108,7 +108,7 @@ export default function LoginPage() {
                 <input
                   id="email"
                   type="email"
-                  placeholder="you@company.com"
+                  placeholder="tu@empresa.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   onFocus={() => setFocused("email")}
@@ -116,7 +116,7 @@ export default function LoginPage() {
                   className="h-10 w-full rounded-lg bg-transparent px-3 text-[14px] text-[#0a0a0a] placeholder-[#a0a0a0] outline-none"
                   required
                   autoFocus
-                  aria-label="Email"
+                  aria-label="Correo electrónico"
                 />
               </motion.div>
             </div>
@@ -125,10 +125,10 @@ export default function LoginPage() {
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <label htmlFor="password" className="text-[12px] font-medium text-[#444]">
-                  Password
+                  Contraseña
                 </label>
                 <a href="#" className="text-[12px] font-medium text-[#635bff] hover:text-[#4b45c6]">
-                  Forgot password?
+                  ¿Olvidaste tu contraseña?
                 </a>
               </div>
               <motion.div
@@ -148,7 +148,7 @@ export default function LoginPage() {
                   onBlur={() => setFocused(null)}
                   className="h-10 w-full rounded-lg bg-transparent px-3 text-[14px] text-[#0a0a0a] placeholder-[#a0a0a0] outline-none"
                   required
-                  aria-label="Password"
+                  aria-label="Contraseña"
                 />
               </motion.div>
             </div>
@@ -168,7 +168,7 @@ export default function LoginPage() {
               {loading ? (
                 <Loader2 className="mx-auto h-4 w-4 animate-spin" />
               ) : (
-                "Sign in"
+                "Ingresar"
               )}
             </motion.button>
           </form>
@@ -202,9 +202,9 @@ export default function LoginPage() {
         <div className="mt-8 flex items-center justify-center gap-4 text-[12px] text-[#999]">
           <span>© Voyage AI</span>
           <span>·</span>
-          <a href="/privacy" className="hover:text-[#666] transition-colors">Privacy</a>
+          <a href="/privacy" className="hover:text-[#666] transition-colors">Privacidad</a>
           <span>·</span>
-          <a href="/privacy" className="hover:text-[#666] transition-colors">Terms</a>
+          <a href="/privacy" className="hover:text-[#666] transition-colors">Términos</a>
         </div>
       </motion.div>
     </div>

@@ -104,46 +104,51 @@
 }
 
 :root {
-  --background: #f8fafc;
-  --foreground: #003366;
+  /* Voyage design tokens — drives shadcn/ui primitives so they render
+     in the brand color by default. Pages may still hardcode #635bff
+     inline in some places, but `Button`, `Input`, `Card`, etc. now
+     match the brand without per-component overrides. */
+  --background: #fafafa;
+  --foreground: #0a0a0a;
   --card: #ffffff;
-  --card-foreground: #003366;
+  --card-foreground: #0a0a0a;
   --popover: #ffffff;
-  --popover-foreground: #003366;
-  --primary: #003366;
+  --popover-foreground: #0a0a0a;
+  --primary: #635bff;
   --primary-foreground: #ffffff;
-  --secondary: #f1f5f9;
-  --secondary-foreground: #003366;
-  --muted: #f1f5f9;
-  --muted-foreground: #7799aa;
-  --accent: #0077cc;
-  --accent-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #0a0a0a;
+  --muted: #f4f4f5;
+  --muted-foreground: #888888;
+  --accent: #f4f4f5;
+  --accent-foreground: #0a0a0a;
   --destructive: #ef4444;
-  --border: #e2e8f0;
-  --input: #e2e8f0;
-  --ring: #0077cc;
-  --chart-1: #0077cc;
-  --chart-2: #f28c28;
-  --chart-3: #10b981;
-  --chart-4: #e05a6d;
-  --chart-5: #003366;
+  --border: rgba(0, 0, 0, 0.06);
+  --input: rgba(0, 0, 0, 0.10);
+  --ring: rgba(99, 91, 255, 0.4);
+  --chart-1: #635bff;
+  --chart-2: #764ba2;
+  --chart-3: #43e97b;
+  --chart-4: #fbbf24;
+  --chart-5: #f5576c;
   --radius: 0.625rem;
-  --sidebar: #001d3d;
-  --sidebar-foreground: rgba(255,255,255,0.85);
-  --sidebar-primary: #0077cc;
+  --sidebar: rgba(255, 255, 255, 0.6);
+  --sidebar-foreground: #0a0a0a;
+  --sidebar-primary: #635bff;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgba(0,119,204,0.15);
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: rgba(255,255,255,0.08);
-  --sidebar-ring: #0077cc;
+  --sidebar-accent: rgba(99, 91, 255, 0.08);
+  --sidebar-accent-foreground: #635bff;
+  --sidebar-border: rgba(0, 0, 0, 0.06);
+  --sidebar-ring: rgba(99, 91, 255, 0.4);
 
-  /* Polaris custom tokens */
-  --deep: #003366;
-  --teal: #0077cc;
-  --teal-bright: #0099e6;
-  --warm: #f28c28;
-  --green: #10b981;
-  --coral: #e05a6d;
+  /* Voyage brand tokens — for hand-rolled use in pages.
+     Prefer these over hardcoded hex literals going forward. */
+  --voyage-purple: #635bff;
+  --voyage-purple-deep: #4b45c6;
+  --voyage-purple-soft: rgba(99, 91, 255, 0.08);
+  --voyage-violet: #764ba2;
+  --voyage-ink: #0a0a0a;
+  --voyage-text-soft: #888888;
 }
 
 .dark {
