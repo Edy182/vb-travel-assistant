@@ -129,15 +129,20 @@ export default function MetricsPage() {
           >
             <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Cotizaciones por día</p>
             <div
-              className="flex items-end gap-1 rounded-2xl border border-white/60 bg-white/60 p-6 backdrop-blur-xl"
-              style={{ height: 180, boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
+              className="flex items-end justify-start gap-1.5 rounded-2xl border border-white/60 bg-white/60 p-6 backdrop-blur-xl"
+              style={{ height: 140, boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
             >
               {data.daily.map((d) => (
                 <div
                   key={d.date}
                   role="img"
                   aria-label={`${d.date}: ${d.count} cotizaciones`}
-                  className="group relative flex-1 rounded-t-md bg-[#0a0a0a] transition-opacity duration-200 hover:opacity-80"
+                  // Fixed-width bars (instead of flex-1) so a single data
+                  // point doesn't stretch to fill the container. With one
+                  // day you see a single 12px column; with 30 days you see
+                  // a real bar chart. Voyage purple feels like a "data"
+                  // color rather than the previous censor-block black.
+                  className="group relative w-3 shrink-0 rounded-t-md bg-[#635bff] transition-opacity duration-200 hover:opacity-80"
                   style={{
                     height: `${Math.max((d.count / maxDaily) * 100, 3)}%`,
                   }}
@@ -170,7 +175,7 @@ export default function MetricsPage() {
                   <span className="text-[13px] font-semibold text-[#0a0a0a]">{d.count}</span>
                   <div className="h-1.5 w-24 overflow-hidden rounded-full bg-black/[0.04]">
                     <div
-                      className="h-full rounded-full bg-[#0a0a0a]"
+                      className="h-full rounded-full bg-[#635bff]"
                       style={{
                         width: `${(d.count / data.top_destinations[0].count) * 100}%`,
                       }}
