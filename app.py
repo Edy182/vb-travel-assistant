@@ -103,16 +103,22 @@ def send_whatsapp_message(to_number, message, tenant):
     """Send a WhatsApp message via the tenant's Twilio account."""
     client = get_twilio_client(tenant)
     if not client:
-        print(f"No Twilio client for tenant {tenant.get('id') if tenant else 'None'}")
+        print(f"No Twilio client for tenant {tenant.get('id') if tenant else 'None'}", flush=True)
         return
+    from_number = tenant.get("twilio_phone", "") or ""
+    if from_number and not from_number.startswith("whatsapp:"):
+        from_number = "whatsapp:" + from_number.lstrip("+")
+        if not from_number.startswith("whatsapp:+"):
+            from_number = "whatsapp:+" + from_number[len("whatsapp:"):]
     try:
-        client.messages.create(
+        msg = client.messages.create(
             body=message,
-            from_=tenant.get("twilio_phone", ""),
+            from_=from_number,
             to=to_number,
         )
+        print(f"Twilio send: sid={msg.sid} status={msg.status} from={from_number} to={to_number}", flush=True)
     except Exception as e:
-        print(f"Twilio send error: {e}")
+        print(f"Twilio send error: {e} from={from_number} to={to_number}", flush=True)
 
 
 def notify_agents(message, tenant):
