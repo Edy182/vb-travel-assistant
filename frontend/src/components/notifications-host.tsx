@@ -137,6 +137,20 @@ function resetTitle() {
 
 // ────────────────────────────────────────────────────────────────────────────
 
+interface QuoteRequest {
+  destino?: string;
+  fecha_ida?: string;
+  fecha_vuelta?: string;
+  adultos?: number;
+  ninos?: number;
+  edades_ninos?: number[];
+  categoria_hotel?: string;
+  tipo?: string;
+  ciudad_salida?: string;
+  preferencias?: string;
+  nombre_cliente?: string;
+}
+
 interface ConvoMonitor {
   session_id: string;
   client_name: string;
@@ -144,6 +158,43 @@ interface ConvoMonitor {
   stage: string;
   flags: Array<{ type: string }>;
   quote_requested_at?: string;
+  quote_request?: QuoteRequest;
+}
+
+// Field labels in Spanish for the change description
+const FIELD_LABELS: Record<keyof QuoteRequest, string> = {
+  destino: "destino",
+  fecha_ida: "fecha de ida",
+  fecha_vuelta: "fecha de vuelta",
+  adultos: "adultos",
+  ninos: "niños",
+  edades_ninos: "edades de niños",
+  categoria_hotel: "categoría",
+  tipo: "tipo de viaje",
+  ciudad_salida: "ciudad de salida",
+  preferencias: "preferencias",
+  nombre_cliente: "nombre",
+};
+
+function fmtVal(v: unknown): string {
+  if (v == null || v === "") return "(vacío)";
+  if (Array.isArray(v)) return v.join(", ") || "(vacío)";
+  return String(v);
+}
+
+function diffQuoteRequests(prev: QuoteRequest, curr: QuoteRequest): string[] {
+  const diffs: string[] = [];
+  const keys = Object.keys(FIELD_LABELS) as (keyof QuoteRequest)[];
+  for (const k of keys) {
+    const a = prev[k];
+    const b = curr[k];
+    const aStr = JSON.stringify(a ?? "");
+    const bStr = JSON.stringify(b ?? "");
+    if (aStr !== bStr) {
+      diffs.push(`${FIELD_LABELS[k]}: ${fmtVal(a)} → ${fmtVal(b)}`);
+    }
+  }
+  return diffs;
 }
 
 interface NeedsAttention {
@@ -157,6 +208,9 @@ export function NotificationsHost() {
   // on initial load (only ping for events that arrive AFTER the dashboard
   // is open).
   const seededRef = useRef(false);
+  // Map of session_id -> previous monitor entry, kept across polls so we
+  // can compute a field-level diff when quote_requested_at changes.
+  const prevSnapshotRef = useRef<Map<string, ConvoMonitor>>(new Map());
 
   useEffect(() => {
     // Reset the title when the user focuses the tab
@@ -204,6 +258,11 @@ export function NotificationsHost() {
         const quoteKey = (c: ConvoMonitor) =>
           `${c.session_id}|${c.quote_requested_at || ""}`;
 
+        // Update the snapshot ref AFTER we read it for diffing.
+        const prevSnapshot = prevSnapshotRef.current;
+        const nextSnapshot = new Map<string, ConvoMonitor>();
+        monitor.forEach((c) => nextSnapshot.set(c.session_id, c));
+
         // First poll: just seed the seen-sets and bail. We don't want to
         // re-notify for things that were already on screen when the
         // dashboard opened.
@@ -216,22 +275,48 @@ export function NotificationsHost() {
           saveSet(SEEN_KEYS.needsHuman, seenHuman);
           saveSet(SEEN_KEYS.quoteReady, seenQuote);
           saveSet(SEEN_KEYS.error, seenError);
+          prevSnapshotRef.current = nextSnapshot;
           seededRef.current = true;
           return;
         }
 
         // Diff: fire a notification for each new id in each category.
         const newHuman = attention.filter((a) => !seenHuman.has(a.session_id));
-        const newQuotes = monitor.filter(
+        // Quote events split into "brand-new" (we never had a quote for
+        // this session before) vs "changed" (we had a previous quote and
+        // it just got updated). The latter gets a louder, distinct toast.
+        const quoteEvents = monitor.filter(
           (c) => c.stage === "esperando_precios" && !seenQuote.has(quoteKey(c))
         );
+        const brandNewQuotes: ConvoMonitor[] = [];
+        const changedQuotes: Array<{ convo: ConvoMonitor; diffs: string[] }> = [];
+        for (const c of quoteEvents) {
+          const previous = prevSnapshot.get(c.session_id);
+          const previouslyHadQuote =
+            previous && previous.quote_requested_at && previous.quote_requested_at !== "";
+          if (previouslyHadQuote) {
+            const diffs = diffQuoteRequests(previous!.quote_request || {}, c.quote_request || {});
+            changedQuotes.push({ convo: c, diffs });
+          } else {
+            brandNewQuotes.push(c);
+          }
+        }
         const newErrors = monitor.filter(
           (c) => c.flags.some((f) => f.type === "error") && !seenError.has(c.session_id)
         );
 
-        const totalNew = newHuman.length + newQuotes.length + newErrors.length;
+        const totalNew =
+          newHuman.length + brandNewQuotes.length + changedQuotes.length + newErrors.length;
         if (totalNew > 0) {
-          playPing();
+          // Changed quotes get a double-strength ping (two pings 350ms apart)
+          // so the user can tell by ear that something changed vs was new.
+          if (changedQuotes.length > 0) {
+            playPing();
+            window.setTimeout(() => playPing(), 350);
+          } else {
+            playPing();
+          }
+
           newHuman.forEach((a) => {
             const name = a.client_name || "Cliente";
             toast(`${name} pide hablar con un agente`, {
@@ -241,7 +326,8 @@ export function NotificationsHost() {
             bumpTitle();
             seenHuman.add(a.session_id);
           });
-          newQuotes.forEach((c) => {
+
+          brandNewQuotes.forEach((c) => {
             const name = c.client_name || "Cliente";
             const dest = c.destino || "destino sin especificar";
             toast(`${name} listo para cotizar`, { description: dest });
@@ -249,6 +335,30 @@ export function NotificationsHost() {
             bumpTitle();
             seenQuote.add(quoteKey(c));
           });
+
+          changedQuotes.forEach(({ convo: c, diffs }) => {
+            const name = c.client_name || "Cliente";
+            // Top 2 changes go in the description; fall back to a generic
+            // line if the snapshot diff produced nothing (shouldn't happen
+            // in practice but the fallback makes the UX safer).
+            const top = diffs.slice(0, 2);
+            const more = diffs.length > 2 ? `  +${diffs.length - 2} más` : "";
+            const description =
+              top.length > 0
+                ? top.join("  ·  ") + more
+                : "El cliente actualizó los datos del viaje.";
+            toast.warning(`⚠ Cambio en cotización de ${name}`, {
+              description,
+              duration: 12000,
+            });
+            fireBrowserNotification(
+              `Cambio en cotización de ${name}`,
+              top.join(" · ") || "El cliente actualizó los datos del viaje."
+            );
+            bumpTitle();
+            seenQuote.add(quoteKey(c));
+          });
+
           newErrors.forEach((c) => {
             const name = c.client_name || "Cliente";
             toast.error(`Error en conversacion`, { description: name });
@@ -260,6 +370,10 @@ export function NotificationsHost() {
           saveSet(SEEN_KEYS.quoteReady, seenQuote);
           saveSet(SEEN_KEYS.error, seenError);
         }
+
+        // Always update the snapshot ref so the next poll has the latest
+        // baseline to diff against.
+        prevSnapshotRef.current = nextSnapshot;
       } catch (e) {
         // Network blip — don't notify, don't crash. Try again next tick.
         console.error("notifications poll failed", e);
