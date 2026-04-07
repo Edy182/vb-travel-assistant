@@ -53,13 +53,11 @@ export default function MonitorPage() {
 
   async function handleArchive(sid: string, currentlyArchived: boolean) {
     setBusyId(sid);
-    // Optimistic: drop the item from view immediately if we're hiding
-    // archived (the typical case). If we're showing archived and the
-    // user clicks unarchive, just toggle the flag locally.
-    setConvos((prev) => {
-      if (!showArchived) return prev.filter((c) => c.session_id !== sid);
-      return prev.map((c) => c.session_id === sid ? { ...c, archived: !currentlyArchived } : c);
-    });
+    // Optimistic: in either view, the item should disappear after the
+    // toggle. In the active view ("Ver archivadas" off) you only see
+    // unarchived items, so archiving removes it. In the archived view
+    // you only see archived items, so unarchiving removes it.
+    setConvos((prev) => prev.filter((c) => c.session_id !== sid));
     try {
       if (currentlyArchived) await unarchiveConversation(sid);
       else await archiveConversation(sid);
