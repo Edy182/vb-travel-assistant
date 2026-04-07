@@ -105,7 +105,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
       >
         {/* Brand row — close button only on mobile */}
         <div className="flex h-16 items-center justify-between px-6">
-          <VoyageWordmark className="text-[#0a0a0a]" />
+          <VoyageWordmark className="text-[#3b82f6]" />
           <div className="flex items-center gap-1">
             <button
               type="button"

@@ -38,7 +38,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         >
           <Menu className="h-5 w-5" strokeWidth={1.75} />
         </button>
-        <VoyageWordmark className="text-[#0a0a0a]" />
+        <VoyageWordmark className="text-[#3b82f6]" />
       </div>
 
       <main
