@@ -21,11 +21,12 @@ USAGE
        playwright install chromium
 
 2. Set credentials in your shell (or in a local .env file):
-       export TRAVELINN_USER=your_login
-       export TRAVELINN_PASS=your_password
-   On Windows PowerShell:
-       $env:TRAVELINN_USER = "your_login"
-       $env:TRAVELINN_PASS = "your_password"
+       PowerShell:
+           $env:TRAVELINN_USER = "your_login"
+           $env:TRAVELINN_PASS = "your_password"
+       Bash:
+           export TRAVELINN_USER=your_login
+           export TRAVELINN_PASS=your_password
 
 3. Run this script:
        python scripts/refresh_travelinn_cookies.py
@@ -47,12 +48,19 @@ REPEAT
 ------
 TravelInn cookies typically last 1-7 days. When the scraper logs start
 showing 2FA timeouts again, re-run this script and re-paste.
+
+NOTE
+----
+The login flow below is copied verbatim from browser_agent.py
+(search_travelinn) so the behavior matches what the production scraper
+does. Don't edit one without editing the other.
 """
 
 import base64
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 try:
@@ -72,8 +80,8 @@ def main():
     password = os.getenv("TRAVELINN_PASS", "").strip()
     if not user or not password:
         print("ERROR: TRAVELINN_USER and TRAVELINN_PASS must be set in your environment.")
-        print("       export TRAVELINN_USER=your_login")
-        print("       export TRAVELINN_PASS=your_password")
+        print("  PowerShell: $env:TRAVELINN_USER = 'your_login'")
+        print("  Bash:       export TRAVELINN_USER=your_login")
         sys.exit(1)
 
     print(f"[refresh] Launching Chrome (visible) to log into {TRAVELINN_URL}")
@@ -95,78 +103,125 @@ def main():
         page = context.new_page()
 
         try:
-            page.goto(TRAVELINN_URL, wait_until="domcontentloaded", timeout=30_000)
+            # Step 1 — load with networkidle so the SPA's login form actually renders.
+            print("[refresh] Loading TravelInn...")
+            page.goto(TRAVELINN_URL, wait_until="networkidle", timeout=30_000)
+            time.sleep(1)
 
-            # The login form may appear automatically; if not the user can
-            # click around manually before we wait.
-            try:
-                page.wait_for_selector('input[name="usuario"], input[type="email"], input[name="email"]', timeout=10_000)
-                # Try common selectors for the username field.
-                for selector in [
-                    'input[name="usuario"]',
-                    'input[type="email"]',
-                    'input[name="email"]',
-                ]:
-                    try:
-                        page.fill(selector, user, timeout=2_000)
+            # Step 2 — dismiss any promotional popup that blocks the form.
+            for selector in [
+                '.close',
+                'a:has-text("no me intersa")',
+                'a:has-text("no me interesa")',
+                'button:has-text("Cerrar")',
+                'button:has-text("OK")',
+                'button:has-text("Aceptar")',
+                '[aria-label="Close"]',
+                'button:has-text("×")',
+                '.modal-close',
+                '[data-dismiss="modal"]',
+            ]:
+                try:
+                    btn = page.query_selector(selector)
+                    if btn and btn.is_visible():
+                        btn.click()
+                        time.sleep(0.5)
+                        print(f"[refresh] Dismissed popup with: {selector}")
                         break
-                    except Exception:
-                        continue
-                for selector in [
-                    'input[name="contrasena"]',
-                    'input[name="password"]',
-                    'input[type="password"]',
-                ]:
+                except Exception:
+                    pass
+
+            # Step 3 — force-remove any leftover modal backdrops via JS.
+            page.evaluate("""() => {
+                document.querySelectorAll('.modal-backdrop, .modal.show').forEach(el => el.remove());
+                document.body.classList.remove('modal-open');
+                document.body.style.overflow = 'auto';
+            }""")
+            time.sleep(0.5)
+
+            # Step 4 — find and fill the login form using the SAME selectors
+            # that browser_agent.py uses.
+            login_form = page.query_selector(
+                'input[type="email"], input[name="email"], input[name="username"], input[id="email"]'
+            )
+            if not login_form:
+                print("[refresh] Could NOT find the login form on the page.")
+                print("[refresh] You may already be logged in (cookies still valid),")
+                print("[refresh] or TravelInn changed their HTML. Check the browser window.")
+            else:
+                print("[refresh] Filling login form...")
+                login_form.fill(user)
+                time.sleep(0.5)
+
+                pass_field = page.query_selector('input[type="password"]')
+                if pass_field:
+                    pass_field.fill(password)
+                    time.sleep(0.5)
+
+                login_btn = page.query_selector('button[type="submit"], input[type="submit"]')
+                if login_btn:
+                    login_btn.click()
+                    print("[refresh] Login button clicked. Waiting for response...")
                     try:
-                        page.fill(selector, password, timeout=2_000)
-                        break
+                        page.wait_for_load_state("networkidle", timeout=15_000)
                     except Exception:
-                        continue
-                # Submit
-                for selector in [
-                    'button[type="submit"]',
-                    'input[type="submit"]',
-                    'button:has-text("Ingresar")',
-                    'button:has-text("Iniciar")',
-                ]:
-                    try:
-                        page.click(selector, timeout=2_000)
-                        break
-                    except Exception:
-                        continue
-                print("[refresh] Login form submitted.")
-            except Exception as e:
-                print(f"[refresh] Could not auto-fill login form ({e})")
-                print("[refresh] Please complete the login manually in the visible browser.")
+                        pass
+                    time.sleep(2)
+
+            # Step 5 — check for the verification screen.
+            verify_input = page.query_selector(
+                'input[name*="code"], input[name*="verif"], input[name*="otp"], '
+                'input[placeholder*="código"], input[placeholder*="code"]'
+            )
+            page_text = page.content().lower()
+            needs_verification = (
+                verify_input is not None
+                or "verif" in page_text
+                or "código" in page_text
+                or "codigo" in page_text
+            )
 
             print()
-            print("=" * 70)
-            print("[refresh] CHECK YOUR EMAIL for the TravelInn verification code")
-            print("[refresh] and type it into the BROWSER WINDOW that just opened.")
-            print("[refresh] Waiting up to 5 minutes for you to finish the 2FA flow...")
-            print("=" * 70)
+            if needs_verification:
+                print("=" * 70)
+                print("[refresh] 2FA REQUIRED")
+                print("[refresh] CHECK YOUR EMAIL for the TravelInn verification code")
+                print("[refresh] and type it into the BROWSER WINDOW that just opened.")
+                print("[refresh] Waiting up to 5 minutes for you to finish the 2FA flow...")
+                print("=" * 70)
+            else:
+                print("[refresh] No 2FA prompt detected.")
+                print("[refresh] You may already be logged in, or the form layout changed.")
+                print("[refresh] If the visible browser is on the dashboard, just press Enter")
+                print("[refresh] when prompted at the end. Otherwise complete login manually.")
             print()
 
-            # Wait for any URL change away from the login page, or for a
-            # known post-login element to appear. We give the user up to
-            # 5 minutes to type the code.
+            # Step 6 — wait for the dashboard / search form to appear.
             try:
+                # Try the URL change first (the most common success signal).
                 page.wait_for_url("**/inicio*", timeout=300_000)
+                print("[refresh] URL navigated past login.")
             except Exception:
-                # Even if the URL didn't change, the user may have navigated
-                # to a different page. Don't fail — just continue and dump
-                # whatever cookies are present.
-                print("[refresh] URL didn't change to /inicio. Saving cookies anyway.")
+                # Fall back to waiting for the search form to render.
+                try:
+                    page.wait_for_selector(
+                        'input[placeholder*="Ciudad"], input[placeholder*="destino"]',
+                        timeout=300_000,
+                    )
+                    print("[refresh] Search form detected — login looks complete.")
+                except Exception:
+                    print("[refresh] Did NOT detect login completion.")
+                    print("[refresh] Saving whatever cookies are present anyway.")
 
-            # Give the page a moment to settle.
-            page.wait_for_timeout(2_000)
+            time.sleep(2)
 
+            # Step 7 — dump cookies.
             cookies = context.cookies()
             COOKIES_PATH.write_text(json.dumps(cookies, indent=2))
             print()
             print(f"[refresh] Saved {len(cookies)} cookies to {COOKIES_PATH}")
 
-            # Encode for Railway and print to stdout.
+            # Step 8 — encode and print to stdout.
             raw = COOKIES_PATH.read_bytes()
             b64 = base64.b64encode(raw).decode("ascii")
             print()
