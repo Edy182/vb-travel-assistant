@@ -290,6 +290,94 @@ class TravelAgent:
             "lead_status": "nuevo",
         }
 
+    @staticmethod
+    def _preserve_unmentioned_fields(prev_quote, new_quote, recent_user_text):
+        """Code-level guard rail against the bot mutating fields the customer
+        didn't ask to change.
+
+        After the bot regenerates a quote_request, this function diffs each
+        field against the previous version. For every changed field, it
+        checks whether any keyword associated with that field appears in
+        the customer's recent user messages. If not, the change is treated
+        as an unwanted "helpful normalization" by the bot and reverted to
+        the previous value.
+
+        We learned the hard way (Romi case, 2026-04-07) that prompt rules
+        alone aren't enough — the model keeps "cleaning up" or "inferring"
+        adjacent fields. This is the deterministic backstop.
+        """
+        if not prev_quote or not new_quote:
+            return new_quote
+
+        # Normalize: lowercase + strip accents for keyword matching.
+        import unicodedata
+        def _norm(s):
+            if not s:
+                return ""
+            s = str(s).lower()
+            s = unicodedata.normalize("NFD", s)
+            s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+            return s
+
+        haystack = _norm(recent_user_text)
+
+        # Each field maps to a list of keywords/substrings the customer
+        # would plausibly use to mention that field. If ANY keyword from
+        # the list appears in recent user text, the field is "mentioned"
+        # and the bot is allowed to change it.
+        FIELD_KEYWORDS = {
+            "destino": ["destino", "ir a", "viajar a", "viaje a", "playa", "ciudad"],
+            "fecha_ida": ["fecha", "ida", "salgo", "salimos", "salir", "viajo el", "el dia",
+                          "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+                          "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+                          "lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"],
+            "fecha_vuelta": ["fecha", "vuelta", "regreso", "regresamos", "volvemos", "volver",
+                             "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+                             "agosto", "septiembre", "octubre", "noviembre", "diciembre"],
+            "adultos": ["adulto", "adultos", "personas", "somos", "seremos", "viajamos",
+                        "viajeros", "pareja", "solo yo", "mi esposa", "mi esposo"],
+            "ninos": ["nino", "ninos", "nina", "ninas", "menor", "menores", "hijo", "hija",
+                      "hijos", "bebe", "bebes", "infante"],
+            "edades_ninos": ["ano", "anos", "edad", "edades", "cumple"],
+            "categoria_hotel": ["estrella", "estrellas", "lujo", "categoria", "5 estrellas",
+                                "4 estrellas", "3 estrellas", "boutique"],
+            "tipo": ["todo incluido", "ai", "all inclusive", "vuelo", "vuelos", "solo hotel",
+                     "hospedaje", "con vuelo", "sin vuelo", "incluye vuelo", "europeo",
+                     "desayuno", "media pension", "pension completa"],
+            "ciudad_salida": ["aeropuerto", "aifa", "aicm", "salgo de", "salimos de",
+                              "desde", "vuelo desde"],
+            "preferencias": ["prefiero", "preferencia", "quiero", "necesito", "importante"],
+            "nombre_cliente": ["me llamo", "mi nombre", "soy"],
+        }
+
+        merged = dict(new_quote)
+        reverted = []
+
+        for field, prev_value in prev_quote.items():
+            if field not in new_quote:
+                continue
+            new_value = new_quote[field]
+            # Compare via JSON to handle nested lists like edades_ninos
+            if json.dumps(prev_value, sort_keys=True) == json.dumps(new_value, sort_keys=True):
+                continue  # No change, nothing to check
+
+            keywords = FIELD_KEYWORDS.get(field, [])
+            mentioned = any(_norm(k) in haystack for k in keywords)
+            # Also allow the change if the new value itself appears in the
+            # customer's text (handles cases like "ahora quiero ir a Tulum"
+            # where Tulum isn't a generic keyword but is the literal value).
+            if not mentioned and new_value:
+                mentioned = _norm(new_value) in haystack if isinstance(new_value, str) else False
+
+            if not mentioned:
+                merged[field] = prev_value
+                reverted.append(field)
+
+        if reverted:
+            print(f"Quote guard rail: reverted fields {reverted} (not mentioned in user text)", flush=True)
+
+        return merged
+
     def respond(self, convo, user_message, tenant_name=None):
         convo["history"].append({"role": "user", "content": user_message, "ts": datetime.now(MEXICO_TZ).isoformat()})
 
@@ -326,6 +414,27 @@ class TravelAgent:
             try:
                 json_str = assistant_message.split("###QUOTE_REQUEST###")[1].split("###END_QUOTE###")[0].strip()
                 quote_data = json.loads(json_str)
+
+                # Code-level guard rail: if there was a previous quote_request,
+                # diff against it and revert any field whose change isn't
+                # backed by a keyword in the customer's recent text. Catches
+                # the bot "normalizing" or "inferring" fields the customer
+                # didn't ask to change. See _preserve_unmentioned_fields.
+                prev_quote = convo.get("quote_request") or {}
+                if prev_quote:
+                    # Pull the last 3 user messages so a confirmation like
+                    # "sí" still counts as mentioning the field that was
+                    # discussed in the previous turn.
+                    recent_user_msgs = [
+                        m["content"]
+                        for m in convo.get("history", [])[-6:]
+                        if m.get("role") == "user"
+                    ]
+                    recent_text = " ".join(recent_user_msgs[-3:])
+                    quote_data = TravelAgent._preserve_unmentioned_fields(
+                        prev_quote, quote_data, recent_text
+                    )
+
                 convo["quote_ready"] = True
                 convo["quote_request"] = quote_data
                 convo["quote_requested_at"] = datetime.now().isoformat()
