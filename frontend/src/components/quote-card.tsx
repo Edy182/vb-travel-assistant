@@ -202,32 +202,39 @@ function fmtFlightSummary(legs?: SupplierFlightLeg[]): string {
   ].filter(Boolean).join(" · ");
 }
 
-// Build the form's "horario vuelo" field value from a list of flight legs.
-// Mirrors the dev branch _fillFlightFields format:
-//   "06:00-11:30 MEX-CUN Directo / 16:00-21:30 CUN-MEX Directo"
-// No "Ida:"/"Vuelta:" labels — agents prefer the compact inline format.
-function fmtFlightScheduleForForm(legs?: SupplierFlightLeg[]): string {
-  if (!legs || legs.length === 0) return "";
+// Format a single flight leg for the form's flight_schedule_ida or
+// flight_schedule_vuelta input. Compact inline format like
+// "AM 06:00-10:30 MEX-CUN Directo".
+function fmtLegForField(l?: SupplierFlightLeg): string {
+  if (!l) return "";
+  const airline = l.airline || "";
+  const time = l.departure_time && l.arrival_time
+    ? `${l.departure_time}-${l.arrival_time}`
+    : "";
+  const route = l.route || (l.departure_airport && l.arrival_airport
+    ? `${l.departure_airport}-${l.arrival_airport}`
+    : "");
+  const stops = l.stops === 0
+    ? "Directo"
+    : l.stops
+      ? `${l.stops} esc.`
+      : "";
+  return [airline, time, route, stops].filter(Boolean).join(" ");
+}
+
+// Split a flight_details list into the ida and vuelta legs that go into
+// the form's two separate schedule fields.
+function splitFlightLegs(legs?: SupplierFlightLeg[]): { ida: string; vuelta: string } {
+  if (!legs || legs.length === 0) return { ida: "", vuelta: "" };
   const ida = legs.find((l) => (l.direction || "").includes("ida")) || legs[0];
   const vuelta = legs.find((l) => {
     const d = l.direction || "";
     return d.includes("vuelta") || d.includes("regreso");
   });
-  const fmtLeg = (l?: SupplierFlightLeg) => {
-    if (!l) return "";
-    const time = l.departure_time && l.arrival_time
-      ? `${l.departure_time}-${l.arrival_time}`
-      : "";
-    const route = l.route || (l.departure_airport && l.arrival_airport
-      ? `${l.departure_airport}-${l.arrival_airport}`
-      : "");
-    const stops = l.stops === 0 ? "Directo" : "";
-    return [time, route, stops].filter(Boolean).join(" ");
+  return {
+    ida: fmtLegForField(ida),
+    vuelta: fmtLegForField(vuelta),
   };
-  const parts: string[] = [];
-  if (ida) parts.push(fmtLeg(ida));
-  if (vuelta) parts.push(fmtLeg(vuelta));
-  return parts.filter(Boolean).join(" / ");
 }
 
 // Compact one-line representation of a single flight leg for the dropdown
@@ -248,23 +255,6 @@ function fmtSingleFlightLeg(l: SupplierFlightLeg): string {
   return [dir, time, route, stops].filter(Boolean).join(" · ");
 }
 
-// Build the form value when the agent picks a single flight leg from
-// the dropdown. Same compact format as fmtFlightScheduleForForm but for
-// one leg only — no "Ida:"/"Vuelta:" labels.
-function fmtSingleFlightForForm(l: SupplierFlightLeg): string {
-  const time = l.departure_time && l.arrival_time
-    ? `${l.departure_time}-${l.arrival_time}`
-    : "";
-  const route = l.route || (l.departure_airport && l.arrival_airport
-    ? `${l.departure_airport}-${l.arrival_airport}`
-    : "");
-  const stops = l.stops === 0
-    ? "Directo"
-    : l.stops
-      ? `${l.stops} esc.`
-      : "";
-  return [time, route, stops].filter(Boolean).join(" ");
-}
 
 const ease = [0.23, 1, 0.32, 1] as const;
 
@@ -348,13 +338,25 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   }
 
   // Compute the per-person package price for an option + selected room.
-  // The scraper stores room.price_total as the TOTAL for all travelers,
-  // so we divide by traveler count when there's more than one person.
-  // Falls back to opt.price_per_night, then opt.price_per_person.
+  //
+  // The scraper stores prices in inconsistent fields depending on which
+  // DOM element TravelInn populates. The most reliable source is the
+  // hotel-level opt.price_per_person (which despite its misleading name
+  // is actually the .total-price element — the package total for all
+  // travelers). room.price_total is also a total but only when the
+  // scraper successfully read .tot-mainRate from the rooms list.
+  //
+  // The previous fallback order put price_per_night BEFORE price_per_person,
+  // and price_per_night could be per-room or per-night-per-person depending
+  // on TravelInn's display mode. Dividing it by travelers gave half the
+  // correct number ($15,090 → $7,545 in the bug report).
+  //
+  // New order: room.price_total (if specific room picked) →
+  // opt.price_per_person (the hotel total, most reliable) → fall back.
   function pricePerPerson(opt: SupplierResult, room?: SupplierRoom): string {
     const raw = room?.price_total
-      || opt.price_per_night
       || opt.price_per_person
+      || opt.price_per_night
       || 0;
     if (raw <= 0) return "";
     const perPerson = totalTravelers > 1 ? Math.round(raw / totalTravelers) : raw;
@@ -379,12 +381,15 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     const firstLeg = option.flight_details?.[0];
     const airline = firstLeg?.airline || option.airline || "";
 
+    const { ida, vuelta } = splitFlightLegs(option.flight_details);
+
     formRef.current?.addOption({
       provider: matchProvider(option.supplier),
       hotel: hotelLabel,
       price_per_person: pricePerPerson(option, room),
       flight_airline: airline,
-      flight_schedule: fmtFlightScheduleForForm(option.flight_details),
+      flight_schedule_ida: ida,
+      flight_schedule_vuelta: vuelta,
       notes: composeNotes(option, room),
     });
   }
@@ -406,26 +411,33 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     });
   }
 
-  // Per-flight Usar: replace the airline + schedule fields with this
-  // single leg. Also updates the per-person price IF the flight has
-  // its own package_price (TravelInn shows per-flight pricing on the
-  // Cambiar vuelo screen — picking a more expensive flight increases
-  // the total package).
+  // Per-flight Usar: replace the airline + the matching ida/vuelta
+  // schedule field with this single leg. Determines direction from
+  // leg.direction so picking an "ida" leg only updates the ida field
+  // and leaves the vuelta field intact (and vice versa).
   //
-  // CRITICAL: leg.package_price is the package TOTAL (all travelers),
-  // not per-person — same as room.price_total. We divide by travelers
-  // for the per-person field; the form's auto-total field then
-  // multiplies back to verify. The dev branch had a bug here that
-  // skipped the division and gave wrong totals for 3+ travelers.
+  // Also updates the per-person price IF the flight has its own
+  // package_price. CRITICAL: leg.package_price is the package TOTAL
+  // (all travelers), not per-person — divide by travelers, the
+  // form's auto-total field then multiplies back to verify.
   function handleUseFlight(leg: SupplierFlightLeg) {
+    const direction = leg.direction || "ida";
+    const isVuelta = direction.includes("vuelta") || direction.includes("regreso");
+    const formatted = fmtLegForField(leg);
+
     const partial: {
       flight_airline?: string;
-      flight_schedule?: string;
+      flight_schedule_ida?: string;
+      flight_schedule_vuelta?: string;
       price_per_person?: string;
     } = {
       flight_airline: leg.airline || "",
-      flight_schedule: fmtSingleFlightForForm(leg),
     };
+    if (isVuelta) {
+      partial.flight_schedule_vuelta = formatted;
+    } else {
+      partial.flight_schedule_ida = formatted;
+    }
     if (leg.package_price && leg.package_price > 0) {
       const perPerson = packageToPerPerson(leg.package_price, totalTravelers);
       if (perPerson != null) {

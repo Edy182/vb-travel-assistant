@@ -44,7 +44,13 @@ interface PriceOption {
   hotel: string;
   price_per_person: string;
   flight_airline: string;
-  flight_schedule: string;
+  // Split into ida + vuelta so each direction has its own visible
+  // text field — TravelInn often returns long route+time strings
+  // that don't fit in a single field. Submitted to the backend
+  // as a combined "flight_schedule" string for compatibility with
+  // the existing /api/submit-prices endpoint.
+  flight_schedule_ida: string;
+  flight_schedule_vuelta: string;
   notes: string;
 }
 
@@ -53,7 +59,8 @@ const emptyOption: PriceOption = {
   hotel: "",
   price_per_person: "",
   flight_airline: "",
-  flight_schedule: "",
+  flight_schedule_ida: "",
+  flight_schedule_vuelta: "",
   notes: "",
 };
 
@@ -138,18 +145,18 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
   useImperativeHandle(ref, () => ({
     addOption(partial) {
       setOptions((prev) => {
-        // Replace the first empty option in place; if every option
-        // is already filled, append a new one.
-        const idx = prev.findIndex((o) => !o.hotel && !o.price_per_person);
+        // Always REPLACE the next-target option (first empty, or last
+        // if all are filled). Never auto-append a new card. The user
+        // explicitly creates new cards via the "+ Agregar opción"
+        // button — that way picking different rooms/flights keeps
+        // refining the same card instead of accidentally spawning
+        // duplicates.
+        const empty = prev.findIndex((o) => !o.hotel && !o.price_per_person);
+        const idx = empty >= 0 ? empty : prev.length - 1;
         const merged: PriceOption = { ...emptyOption, ...partial };
-        if (idx >= 0) {
-          const next = [...prev];
-          next[idx] = merged;
-          flash(idx);
-          return next;
-        }
-        const next = [...prev, merged];
-        flash(next.length - 1);
+        const next = [...prev];
+        next[idx] = merged;
+        flash(idx);
         return next;
       });
     },
@@ -204,7 +211,25 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
     if (valid.length === 0) return;
     setSubmitting(true);
     try {
-      await submitPrices(sessionId, valid);
+      // Backend's /api/submit-prices expects a single `flight_schedule`
+      // string per option. Combine the split ida/vuelta fields into the
+      // legacy "Ida ... / Regreso ..." shape so we don't have to touch
+      // the backend or chat.py's quotation formatter.
+      const payload = valid.map((o) => {
+        const parts: string[] = [];
+        if (o.flight_schedule_ida) parts.push(`Ida: ${o.flight_schedule_ida}`);
+        if (o.flight_schedule_vuelta) parts.push(`Regreso: ${o.flight_schedule_vuelta}`);
+        const flight_schedule = parts.join(" / ");
+        return {
+          provider: o.provider,
+          hotel: o.hotel,
+          price_per_person: o.price_per_person,
+          flight_airline: o.flight_airline,
+          flight_schedule,
+          notes: o.notes,
+        };
+      });
+      await submitPrices(sessionId, payload);
       setSubmitted(true);
       onSubmitted();
     } catch (e) {
@@ -369,7 +394,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                 </FormField>
               </div>
 
-              {/* Airline */}
+              {/* Airline + Total side-by-side */}
               <FormField label="Aerolínea" icon={<Plane />}>
                 <input
                   type="text"
@@ -381,21 +406,8 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                 />
               </FormField>
 
-              {/* Schedule */}
-              <FormField label="Horario vuelo">
-                <input
-                  type="text"
-                  placeholder="Ida / Regreso"
-                  value={opt.flight_schedule}
-                  onChange={(e) => updateOption(i, "flight_schedule", e.target.value)}
-                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
-                  aria-label="Horario vuelo"
-                />
-              </FormField>
-
               {/* Package total (auto-calculated, readonly).
-                  = Precio por persona × number of travelers. This is the
-                  number the customer will actually pay. */}
+                  = Precio por persona × number of travelers. */}
               <FormField label={`Paquete total (${totalTravelers} pax)`}>
                 <input
                   type="text"
@@ -407,6 +419,35 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                   tabIndex={-1}
                 />
               </FormField>
+
+              {/* Vuelo de ida — full-width row so the long route+time
+                  string actually fits without truncation. */}
+              <div className="col-span-2">
+                <FormField label="Vuelo de ida">
+                  <input
+                    type="text"
+                    placeholder="ej. AM 06:00-10:30 MEX-CUN Directo"
+                    value={opt.flight_schedule_ida}
+                    onChange={(e) => updateOption(i, "flight_schedule_ida", e.target.value)}
+                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                    aria-label="Vuelo de ida"
+                  />
+                </FormField>
+              </div>
+
+              {/* Vuelo de regreso — same, full-width row. */}
+              <div className="col-span-2">
+                <FormField label="Vuelo de regreso">
+                  <input
+                    type="text"
+                    placeholder="ej. AM 16:00-21:30 CUN-MEX Directo"
+                    value={opt.flight_schedule_vuelta}
+                    onChange={(e) => updateOption(i, "flight_schedule_vuelta", e.target.value)}
+                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                    aria-label="Vuelo de regreso"
+                  />
+                </FormField>
+              </div>
 
               {/* Notes */}
               <div className="col-span-2">
