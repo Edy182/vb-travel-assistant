@@ -93,6 +93,17 @@ export interface SupplierResult {
   // baggage / combo selection on TravelInn directly when the in-app
   // picker isn't enough.
   travelinn_url?: string;
+  // TravelInn's own "Paquete más económico" suggestion for this hotel,
+  // captured from the .mainPackageCard at the top of the Cambiar vuelo
+  // screen. Pre-computed optimal flight pair + room + price.
+  cheapest_combo?: {
+    price_per_person?: number;
+    airline?: string;
+    room_type?: string;
+    meal_plan?: string;
+    ida_text?: string;
+    vuelta_text?: string;
+  };
 }
 
 export interface PendingQuote {
@@ -528,6 +539,42 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     formRef.current?.updateLastOption(partial);
   }
 
+  // One-click "use TravelInn's suggested cheapest combo" — fills the
+  // form with the data from .mainPackageCard. Resets selection state
+  // for this card too, so subsequent room/flight tweaks compose
+  // correctly on top of it.
+  function handleUseCheapestCombo(option: SupplierResult) {
+    const combo = option.cheapest_combo;
+    if (!combo) return;
+
+    const optionId = option.option_id || "";
+    const perPerson = combo.price_per_person || 0;
+    if (optionId) {
+      setSelections((prev) => ({
+        ...prev,
+        [optionId]: { roomPerPerson: perPerson, flightDelta: 0 },
+      }));
+    }
+
+    const hotelLabel = combo.room_type
+      ? `${option.hotel_name || ""} - ${combo.room_type}`
+      : option.hotel_name || "";
+
+    const notesParts: string[] = [];
+    if (combo.meal_plan) notesParts.push(combo.meal_plan);
+    if (option.zone) notesParts.push(option.zone);
+
+    formRef.current?.addOption({
+      provider: matchProvider(option.supplier),
+      hotel: hotelLabel,
+      price_per_person: fmtMoneyStr(perPerson),
+      flight_airline: combo.airline || "",
+      flight_schedule_ida: combo.ida_text || "",
+      flight_schedule_vuelta: combo.vuelta_text || "",
+      notes: notesParts.join(" - "),
+    });
+  }
+
   async function handleRefresh() {
     setRefreshing(true);
     setLocalStatus("searching");
@@ -747,6 +794,35 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             Usar
                           </button>
                         </div>
+
+                        {/* TravelInn's "Paquete más económico" suggestion —
+                            pre-computed optimal flight pair + room. One
+                            click fills the form with this combo. Only
+                            shown when the second-pass scrape captured it. */}
+                        {opt.cheapest_combo && opt.cheapest_combo.price_per_person ? (
+                          <div className="mt-2 flex items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/[0.06] px-2.5 py-1.5">
+                            <span className="shrink-0 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-700">
+                              Más económico
+                            </span>
+                            <div className="min-w-0 flex-1 text-[10px] text-[#555]">
+                              <span className="font-medium">{opt.cheapest_combo.airline || "—"}</span>
+                              {opt.cheapest_combo.room_type && (
+                                <span className="text-[#888]"> · {opt.cheapest_combo.room_type}</span>
+                              )}
+                              <span className="ml-1 font-bold text-[#0a0a0a]">
+                                {fmtMoneyStr(opt.cheapest_combo.price_per_person)} p/p
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleUseCheapestCombo(opt)}
+                              className="shrink-0 rounded border border-emerald-600/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white"
+                              title="Usar la combinación de vuelo y habitación más económica que sugiere TravelInn"
+                            >
+                              Usar combo
+                            </button>
+                          </div>
+                        ) : null}
 
                         {/* Habitación line — label + value, plus a "▾ N habitaciones"
                             toggle if there are multiple rooms to choose from. */}

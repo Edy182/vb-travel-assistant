@@ -931,6 +931,18 @@ def search_travelinn(quote_request, max_results=10):
                                 except Exception:
                                     pass
 
+                                # Read the "Paquete más económico" card
+                                # (TravelInn's own suggested optimal combo
+                                # for this hotel). Identical on ida and
+                                # vuelta screens, so we only read it on the
+                                # ida pass. Stored as cheapest_combo so the
+                                # frontend can offer it as a one-click
+                                # default to the agent.
+                                combo = _dom_extract_cheapest_combo(page)
+                                if combo and combo.get("price_per_person"):
+                                    results[i]["cheapest_combo"] = combo
+                                    print(f"[TravelInn]   cheapest_combo: {combo['airline']} ${combo['price_per_person']:,} p/p", flush=True)
+
                                 # DOM extraction — reads all cards at once.
                                 # _dom_extract_flights_from_cards auto-detects
                                 # whether the page is the legacy article-based
@@ -1391,6 +1403,62 @@ def _dom_extract_flights_v2(page, direction="ida"):
     for f in flights:
         f["direction"] = direction
     return flights
+
+
+def _dom_extract_cheapest_combo(page):
+    """Read the 'Paquete más económico' card on the Cambiar vuelo
+    screen and return a dict with the suggested combo's per-person
+    price, airline, room, meal plan, and ida/vuelta texts.
+
+    The card is rendered by TravelInn at the top of the flight picker
+    as section.mainPackageCard. It represents the optimal flight pair
+    for the current room selection — i.e. the answer to "if you don't
+    want to think about flights, here's the best one." Identical on
+    both ida and vuelta screens, so caller should invoke once per
+    hotel.
+
+    Returns None if the card isn't present (e.g. layout changed).
+    """
+    try:
+        return page.evaluate("""() => {
+            const card = document.querySelector('.mainPackageCard');
+            if (!card) return null;
+
+            const priceEl = card.querySelector('.mainPackageCard__price-amount');
+            const airlineEl = card.querySelector('.mainPackageCard__airline-name');
+            const resTexts = card.querySelectorAll(
+                '.mainPackageCard__reservation-details .mpcAmenity__amenityText'
+            );
+            const flightTexts = card.querySelectorAll(
+                '.mainPackageCard__section-flight .mpcAmenity__amenityText'
+            );
+
+            // reservation-details order: Entrada date, Salida date,
+            // Habitación, Plan de alimentos
+            const room = resTexts.length >= 3 ? resTexts[2].textContent.trim() : '';
+            const meal = resTexts.length >= 4 ? resTexts[3].textContent.trim() : '';
+
+            const idaText = flightTexts.length >= 1 ? flightTexts[0].textContent.replace(/\\s+/g, ' ').trim() : '';
+            const vueltaText = flightTexts.length >= 2 ? flightTexts[1].textContent.replace(/\\s+/g, ' ').trim() : '';
+
+            let pricePerPerson = 0;
+            if (priceEl) {
+                const m = priceEl.textContent.match(/[\\d,]+/);
+                if (m) pricePerPerson = parseInt(m[0].replace(/,/g, ''), 10) || 0;
+            }
+
+            return {
+                price_per_person: pricePerPerson,
+                airline: airlineEl ? airlineEl.textContent.trim() : '',
+                room_type: room,
+                meal_plan: meal,
+                ida_text: idaText,
+                vuelta_text: vueltaText,
+            };
+        }""")
+    except Exception as e:
+        print(f"[TravelInn]   cheapest_combo extract error: {e}", flush=True)
+        return None
 
 
 def _dom_extract_flights_from_cards(page, direction="ida"):
