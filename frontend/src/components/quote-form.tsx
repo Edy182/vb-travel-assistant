@@ -16,12 +16,27 @@ import {
 
 const ease = [0.23, 1, 0.32, 1] as const;
 
-const PROVIDERS = [
+export const PROVIDERS = [
   "Travel Inn", "Hotel DO", "Expedia TAAP", "Euromundo", "Europamundo",
   "Magnicharters", "Ruta Maya", "RIU PRO", "AOL Xcaret", "Azabache",
   "Imacop", "Sierra Madre", "Lomas Travel", "Xiinbal", "Barcelo Pro",
   "Assist Card", "Compranet", "Cafe Mega Travel", "Nefertari", "Otro",
 ];
+
+/**
+ * Find the closest matching provider from the dropdown list given an
+ * arbitrary supplier string from the scraper. Mirrors the dev branch
+ * fuzzy match: lowercase + first-word substring. Falls back to the
+ * raw input if no match (which the dropdown will then ignore).
+ */
+export function matchProvider(supplier: string | undefined): string {
+  if (!supplier) return "Travel Inn";
+  const needle = supplier.toLowerCase().split(" ")[0];
+  for (const p of PROVIDERS) {
+    if (p.toLowerCase().includes(needle)) return p;
+  }
+  return supplier;
+}
 
 interface PriceOption {
   provider: string;
@@ -41,9 +56,25 @@ const emptyOption: PriceOption = {
   notes: "",
 };
 
+// Format a number as MXN currency string (matches the dev format).
+function fmtMoney(n: number): string {
+  return "$" + Math.round(n).toLocaleString("es-MX");
+}
+
+// Parse a money-formatted string back to a number ("$12,345" -> 12345).
+function parseMoney(s: string): number {
+  if (!s) return 0;
+  const cleaned = s.replace(/[$,\s]/g, "");
+  const n = parseFloat(cleaned);
+  return isNaN(n) ? 0 : n;
+}
+
 interface QuoteFormProps {
   sessionId: string;
   clientName: string;
+  /** Total traveler count for auto-calculating the package total
+   *  (price_per_person × travelers). Defaults to 1. */
+  totalTravelers?: number;
   onSubmitted: () => void;
 }
 
@@ -63,10 +94,18 @@ export interface QuoteFormHandle {
 }
 
 export const QuoteForm = forwardRef<QuoteFormHandle, QuoteFormProps>(
-function QuoteForm({ sessionId, clientName, onSubmitted }, ref) {
+function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, ref) {
   const [options, setOptions] = useState<PriceOption[]>([{ ...emptyOption }]);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+
+  // Compute the auto-total for an option from its per-person price ×
+  // travelers count. Returns "" when there's no price yet.
+  function totalForOption(opt: PriceOption): string {
+    const pp = parseMoney(opt.price_per_person);
+    if (pp <= 0) return "";
+    return fmtMoney(pp * totalTravelers);
+  }
 
   useImperativeHandle(ref, () => ({
     addOption(partial) {
@@ -261,6 +300,19 @@ function QuoteForm({ sessionId, clientName, onSubmitted }, ref) {
                   onChange={(e) => updateOption(i, "flight_schedule", e.target.value)}
                   className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
                   aria-label="Horario vuelo"
+                />
+              </FormField>
+
+              {/* Total (auto-calculated, readonly) */}
+              <FormField label={`Total (${totalTravelers} viajero${totalTravelers !== 1 ? "s" : ""})`}>
+                <input
+                  type="text"
+                  readOnly
+                  value={totalForOption(opt)}
+                  placeholder="$0,000"
+                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f4f4f5] px-3 text-[13px] font-bold text-[#0a0a0a] placeholder-[#ccc] outline-none"
+                  aria-label="Total para todos los viajeros"
+                  tabIndex={-1}
                 />
               </FormField>
 

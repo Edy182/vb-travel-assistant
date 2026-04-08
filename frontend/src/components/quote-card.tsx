@@ -15,7 +15,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { QuoteForm, type QuoteFormHandle } from "@/components/quote-form";
+import { QuoteForm, type QuoteFormHandle, matchProvider } from "@/components/quote-form";
 import { triggerSupplierSearch } from "@/lib/api";
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -172,20 +172,32 @@ function fmtFlightSummary(legs?: SupplierFlightLeg[]): string {
   ].filter(Boolean).join(" · ");
 }
 
-// Build a single line for the QuoteForm's "horario vuelo" field when the
-// agent clicks Usar — agent will see the full ida/vuelta times in the
-// manual form so they can copy-paste into the customer reply if needed.
+// Build the form's "horario vuelo" field value from a list of flight legs.
+// Mirrors the dev branch _fillFlightFields format:
+//   "06:00-11:30 MEX-CUN Directo / 16:00-21:30 CUN-MEX Directo"
+// No "Ida:"/"Vuelta:" labels — agents prefer the compact inline format.
 function fmtFlightScheduleForForm(legs?: SupplierFlightLeg[]): string {
   if (!legs || legs.length === 0) return "";
+  const ida = legs.find((l) => (l.direction || "").includes("ida")) || legs[0];
+  const vuelta = legs.find((l) => {
+    const d = l.direction || "";
+    return d.includes("vuelta") || d.includes("regreso");
+  });
+  const fmtLeg = (l?: SupplierFlightLeg) => {
+    if (!l) return "";
+    const time = l.departure_time && l.arrival_time
+      ? `${l.departure_time}-${l.arrival_time}`
+      : "";
+    const route = l.route || (l.departure_airport && l.arrival_airport
+      ? `${l.departure_airport}-${l.arrival_airport}`
+      : "");
+    const stops = l.stops === 0 ? "Directo" : "";
+    return [time, route, stops].filter(Boolean).join(" ");
+  };
   const parts: string[] = [];
-  for (const l of legs) {
-    if (!l.departure_time || !l.arrival_time) continue;
-    const dir = l.direction === "vuelta" ? "Vuelta" : "Ida";
-    const stops = l.stops === 0 ? " (directo)" : ` (${l.stops} escala${l.stops && l.stops > 1 ? "s" : ""})`;
-    const route = l.route || `${l.departure_airport || ""}-${l.arrival_airport || ""}`;
-    parts.push(`${dir}: ${route} ${l.departure_time}→${l.arrival_time}${stops}`);
-  }
-  return parts.join(" / ");
+  if (ida) parts.push(fmtLeg(ida));
+  if (vuelta) parts.push(fmtLeg(vuelta));
+  return parts.filter(Boolean).join(" / ");
 }
 
 // Compact one-line representation of a single flight leg for the dropdown
@@ -206,20 +218,22 @@ function fmtSingleFlightLeg(l: SupplierFlightLeg): string {
   return [dir, time, route, stops].filter(Boolean).join(" · ");
 }
 
-// Build the form fields when the agent picks a single flight leg from
-// the dropdown. Reuses the format helper but for one leg only.
+// Build the form value when the agent picks a single flight leg from
+// the dropdown. Same compact format as fmtFlightScheduleForForm but for
+// one leg only — no "Ida:"/"Vuelta:" labels.
 function fmtSingleFlightForForm(l: SupplierFlightLeg): string {
-  const dir = l.direction === "vuelta" ? "Vuelta" : "Ida";
   const time = l.departure_time && l.arrival_time
-    ? `${l.departure_time}→${l.arrival_time}`
+    ? `${l.departure_time}-${l.arrival_time}`
     : "";
-  const route = l.route || `${l.departure_airport || ""}-${l.arrival_airport || ""}`;
+  const route = l.route || (l.departure_airport && l.arrival_airport
+    ? `${l.departure_airport}-${l.arrival_airport}`
+    : "");
   const stops = l.stops === 0
-    ? "(directo)"
+    ? "Directo"
     : l.stops
-      ? `(${l.stops} escala${l.stops > 1 ? "s" : ""})`
+      ? `${l.stops} esc.`
       : "";
-  return `${dir}: ${route} ${time} ${stops}`.trim().replace(/\s+/g, " ");
+  return [time, route, stops].filter(Boolean).join(" ");
 }
 
 const ease = [0.23, 1, 0.32, 1] as const;
@@ -271,38 +285,85 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   const status = localStatus ?? q.supplier_status ?? null;
   const hasSuggestions = status === "done" && suggestions.length > 0;
 
+  // Total traveler count for per-person price calculation. The scraper
+  // stores room.price_total as the TOTAL package price (all travelers
+  // combined, room + flight); we divide by travelers to get the
+  // displayed per-person value. Mirrors dev branch behavior.
+  const totalTravelers = (r.adultos || 0) + (r.ninos || 0) || 1;
+
+  // Compose the notes field from board + cancellation + zone joined
+  // with " - ", same as the dev branch did.
+  function composeNotes(opt: SupplierResult, room?: SupplierRoom): string {
+    const parts: string[] = [];
+    const board = room?.board || opt.board;
+    if (board) parts.push(board);
+    if (room?.cancellation) parts.push(room.cancellation);
+    if (opt.zone) parts.push(opt.zone);
+    return parts.join(" - ");
+  }
+
+  // Compute the per-person package price for an option + selected room.
+  // The scraper stores room.price_total as the TOTAL for all travelers,
+  // so we divide by traveler count when there's more than one person.
+  // Falls back to opt.price_per_night, then opt.price_per_person.
+  function pricePerPerson(opt: SupplierResult, room?: SupplierRoom): string {
+    const raw = room?.price_total
+      || opt.price_per_night
+      || opt.price_per_person
+      || 0;
+    if (raw <= 0) return "";
+    const perPerson = totalTravelers > 1 ? Math.round(raw / totalTravelers) : raw;
+    return "$" + Math.round(perPerson).toLocaleString("es-MX");
+  }
+
   function handleUse(option: SupplierResult) {
-    // Pull airline from flight_details if present (real scraper),
-    // fall back to top-level airline (mock).
+    // Pick the AI-recommended room if present, else the first room.
+    const rec = option.recommended_room;
+    const room: SupplierRoom = rec && rec.room_type
+      ? rec
+      : (option.rooms && option.rooms.length > 0 && typeof option.rooms[0] === "object"
+        ? (option.rooms[0] as SupplierRoom)
+        : {});
+
+    const roomName = roomLabel(room);
+    const hotelLabel = roomName
+      ? `${option.hotel_name || ""} - ${roomName}`
+      : option.hotel_name || "";
+
+    // Airline from the first leg of flight_details (or top-level fallback).
     const firstLeg = option.flight_details?.[0];
     const airline = firstLeg?.airline || option.airline || "";
-    const room = pickRoomLabel(option);
-    const hotelLabel = room
-      ? `${option.hotel_name || ""} — ${room}`
-      : option.hotel_name || "";
+
     formRef.current?.addOption({
-      provider: option.supplier || "Travel Inn",
+      provider: matchProvider(option.supplier),
       hotel: hotelLabel,
-      price_per_person: option.price_per_person != null ? String(Math.round(option.price_per_person)) : "",
+      price_per_person: pricePerPerson(option, room),
       flight_airline: airline,
       flight_schedule: fmtFlightScheduleForForm(option.flight_details),
-      notes: option.zone || "",
+      notes: composeNotes(option, room),
     });
   }
 
-  // Per-room Usar: replace the room name within the LAST form option
-  // (the one the agent already added via the row Usar button).
+  // Per-room Usar: replace the hotel + price + notes for the LAST option
+  // already in the form. Recomputes per-person price using the room's
+  // own price_total. Doesn't touch the flight fields — agent picks
+  // those separately.
   function handleUseRoom(option: SupplierResult, room: SupplierRoom) {
     const roomName = roomLabel(room);
     const hotelLabel = roomName
-      ? `${option.hotel_name || ""} — ${roomName}`
+      ? `${option.hotel_name || ""} - ${roomName}`
       : option.hotel_name || "";
-    formRef.current?.updateLastOption({ hotel: hotelLabel });
+    formRef.current?.updateLastOption({
+      hotel: hotelLabel,
+      provider: matchProvider(option.supplier),
+      price_per_person: pricePerPerson(option, room),
+      notes: composeNotes(option, room),
+    });
   }
 
   // Per-flight Usar: replace the airline + schedule fields with this
-  // single leg. Useful when the agent wants a different time/airline
-  // than the default the row Usar picked.
+  // single leg. Doesn't touch the hotel/room/price — those came from
+  // the row Usar or per-room Usar.
   function handleUseFlight(leg: SupplierFlightLeg) {
     formRef.current?.updateLastOption({
       flight_airline: leg.airline || "",
@@ -679,6 +740,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                 ref={formRef}
                 sessionId={q.session_id}
                 clientName={r.nombre_cliente || "Cliente"}
+                totalTravelers={totalTravelers}
                 onSubmitted={() => onSubmitted(q.session_id)}
               />
             </div>
