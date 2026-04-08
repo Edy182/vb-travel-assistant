@@ -890,8 +890,26 @@ def search_travelinn(quote_request, max_results=10):
                                     time.sleep(1)
                                 except:
                                     time.sleep(3)
+
+                                # DIAGNOSTIC: tell us what's actually on the page
+                                # so we can see if TravelInn's HTML changed and the
+                                # selectors no longer match.
+                                try:
+                                    diag = page.evaluate("""() => ({
+                                        url: location.href,
+                                        flightCardEls: document.querySelectorAll('article.flightCard').length,
+                                        priceEls: document.querySelectorAll('.flightCard__price--value').length,
+                                        anyArticles: document.querySelectorAll('article').length,
+                                        containers: document.querySelectorAll('[class*=flight]').length,
+                                        loadingVisible: !!document.querySelector('.loading, [class*=loading]:not([style*="none"])'),
+                                    })""")
+                                    print(f"[TravelInn]   diag: url={diag['url'][:60]} flightCard={diag['flightCardEls']} priceEls={diag['priceEls']} articles={diag['anyArticles']} flight*={diag['containers']} loading={diag['loadingVisible']}")
+                                except Exception as e:
+                                    print(f"[TravelInn]   diag failed: {e}")
+
                                 # DOM extraction — reads all cards at once
                                 all_flights = _dom_extract_flights_from_cards(page, direction="ida")
+                                print(f"[TravelInn]   Ida: {len(all_flights)} (DOM)")
 
                                 # --- Now get regreso flights: click first ida flight ---
                                 regreso_flights = []
