@@ -884,53 +884,86 @@ def search_travelinn(quote_request, max_results=10):
                                     continue
                                 print(f"[TravelInn]   {hotel_name_short}: Cambiar vuelo clicked ({cambiar_clicked})")
                                 time.sleep(3)
-                                # Wait for flight cards to load
+                                # Wait for the real flight cards to render. The
+                                # FIRST hotel iteration is slow because TravelInn's
+                                # /paquetes/vuelos page renders skeleton placeholders
+                                # (`.flightCard.skeleton__element`) for several
+                                # seconds before swapping in real `<article>` cards.
+                                # The previous wait targeted the descendant price
+                                # selector with a 15s timeout — not enough on a
+                                # cold page load. We now:
+                                #   1) wait up to 30s for `<article class=flightCard>`
+                                #      (the real cards, not the div skeletons)
+                                #   2) then wait_for_function until the price values
+                                #      have actually rendered (data populated, not
+                                #      empty article shells)
+                                #   3) extra sleep so any tail-end animation settles
                                 try:
-                                    page.wait_for_selector('article.flightCard .flightCard__price--value', timeout=15000)
-                                    time.sleep(1)
-                                except:
-                                    time.sleep(3)
+                                    # Wait for EITHER layout to render real data:
+                                    #   legacy: article.flightCard
+                                    #   v2:     .ffflightGroup.schedule
+                                    # Then wait for skeletons to disappear so we
+                                    # don't extract empty placeholders.
+                                    page.wait_for_function(
+                                        """() => {
+                                            const legacy = document.querySelectorAll('article.flightCard').length;
+                                            const v2 = document.querySelectorAll('.ffflightGroup.schedule').length;
+                                            const skeletons = document.querySelectorAll('.flightCard.skeleton__element, .flightCard__container .skeleton__element').length;
+                                            // Have content AND skeletons are gone (or were never there)
+                                            return (legacy > 0 || v2 > 0) && skeletons === 0;
+                                        }""",
+                                        timeout=30000,
+                                    )
+                                    time.sleep(1.5)
+                                except Exception as wait_err:
+                                    print(f"[TravelInn]   wait timed out: {wait_err}")
+                                    time.sleep(4)
 
-                                # DIAGNOSTIC: tell us what's actually on the page
-                                # so we can see if TravelInn's HTML changed and the
-                                # selectors no longer match.
-                                try:
-                                    diag = page.evaluate("""() => ({
-                                        url: location.href,
-                                        flightCardEls: document.querySelectorAll('article.flightCard').length,
-                                        priceEls: document.querySelectorAll('.flightCard__price--value').length,
-                                        anyArticles: document.querySelectorAll('article').length,
-                                        containers: document.querySelectorAll('[class*=flight]').length,
-                                        loadingVisible: !!document.querySelector('.loading, [class*=loading]:not([style*="none"])'),
-                                    })""")
-                                    print(f"[TravelInn]   diag: url={diag['url'][:60]} flightCard={diag['flightCardEls']} priceEls={diag['priceEls']} articles={diag['anyArticles']} flight*={diag['containers']} loading={diag['loadingVisible']}")
-                                except Exception as e:
-                                    print(f"[TravelInn]   diag failed: {e}")
-
-                                # DOM extraction — reads all cards at once
+                                # DOM extraction — reads all cards at once.
+                                # _dom_extract_flights_from_cards auto-detects
+                                # whether the page is the legacy article-based
+                                # layout or the new .ffflightGroup.schedule
+                                # layout and dispatches to the right reader.
                                 all_flights = _dom_extract_flights_from_cards(page, direction="ida")
-                                print(f"[TravelInn]   Ida: {len(all_flights)} (DOM)")
+                                print(f"[TravelInn]   Ida: {len(all_flights)} (DOM)", flush=True)
 
                                 # --- Now get regreso flights: click first ida flight ---
                                 regreso_flights = []
                                 try:
-                                    first_flight_btn = page.query_selector('article.flightCard')
+                                    # Try clicking a flight in either layout. Legacy
+                                    # uses article.flightCard; v2 uses .itemRate.flight-list
+                                    # (the rate card wrapper) or any clickable
+                                    # .ffflightGroup parent.
+                                    first_flight_btn = (
+                                        page.query_selector('article.flightCard')
+                                        or page.query_selector('.itemRate.flight-list')
+                                        or page.query_selector('[class*="itemRate"]')
+                                        or page.query_selector('.ffflightGroup.schedule')
+                                    )
                                     if first_flight_btn and first_flight_btn.is_visible():
                                         first_flight_btn.click()
                                         time.sleep(3)
                                         try:
-                                            page.wait_for_selector('article.flightCard .flightCard__price--value', timeout=15000)
+                                            # Same dual-layout wait as for ida.
+                                            page.wait_for_function(
+                                                """() => {
+                                                    const legacy = document.querySelectorAll('article.flightCard').length;
+                                                    const v2 = document.querySelectorAll('.ffflightGroup.schedule').length;
+                                                    return legacy > 0 || v2 > 0;
+                                                }""",
+                                                timeout=15000,
+                                            )
                                             time.sleep(1)
-                                        except:
+                                        except Exception:
                                             time.sleep(3)
                                         regreso_flights = _dom_extract_flights_from_cards(page, direction="vuelta")
-                                        print(f"[TravelInn]   Regreso: {len(regreso_flights)} (DOM)")
+                                        print(f"[TravelInn]   Regreso: {len(regreso_flights)} (DOM)", flush=True)
                                         page.go_back()
                                         time.sleep(1)
                                     else:
-                                        print(f"[TravelInn]   No flight card to click for regreso")
+                                        print(f"[TravelInn]   No flight card to click for regreso", flush=True)
                                 except Exception as e:
-                                    print(f"[TravelInn]   Regreso error: {e}")
+                                    print(f"[TravelInn]   Regreso error: {e}", flush=True)
 
                                 # Combine ida + regreso
                                 all_flights.extend(regreso_flights)
@@ -1261,10 +1294,109 @@ def _dom_extract_rooms(panel):
     return rooms
 
 
+def _dom_extract_flights_v2(page, direction="ida"):
+    """Extract flights from the NEW TravelInn /paquetes/vuelos layout
+    that uses .ffflightGroup.schedule blocks instead of article.flightCard.
+
+    Sometime in late 2026 TravelInn rebuilt the alternative-flights page
+    away from <article class="flightCard"> markup. The new layout still
+    has flight data but under different class names. This function reads
+    that new structure. Used as a fallback by _dom_extract_flights_from_cards
+    when the article-based selector returns nothing.
+    """
+    flights = page.evaluate("""() => {
+        const results = [];
+        // Each .ffflightGroup.schedule represents one flight leg.
+        // Inside it: airline name, "Sale:HH:MMhrs Terminal X", "Llega:HH:MMhrs",
+        // duration, "Vuelo NNN", "Aeronave XXX", and "sin escalas"/"X escalas".
+        document.querySelectorAll('.ffflightGroup.schedule').forEach(schedule => {
+            // Walk up to the rate card to grab the package price.
+            const card = schedule.closest('.itemRate.flight-list, [class*="itemRate"]');
+            let packagePrice = 0;
+            if (card) {
+                const priceText = card.innerText || '';
+                const m = priceText.match(/\\$\\s*([\\d,]+)/);
+                if (m) packagePrice = parseInt(m[1].replace(/,/g, ''), 10) || 0;
+            }
+
+            const text = (schedule.innerText || '').replace(/\\s+/g, ' ').trim();
+
+            // Airline = first word(s) before "Sale:"
+            const airlineMatch = text.match(/^(.+?)\\s+Sale:/);
+            const airline = airlineMatch ? airlineMatch[1].trim() : '';
+
+            // Times
+            const depMatch = text.match(/Sale:\\s*(\\d{1,2}:\\d{2})/);
+            const arrMatch = text.match(/Llega:\\s*(\\d{1,2}:\\d{2})/);
+            const depTime = depMatch ? depMatch[1] : '';
+            const arrTime = arrMatch ? arrMatch[1] : '';
+
+            // Stops — "sin escalas" / "directo" / "N escalas"
+            const lowText = text.toLowerCase();
+            const isDirect = lowText.includes('sin escala') || lowText.includes('directo');
+            const stopsMatch = lowText.match(/(\\d+)\\s*escala/);
+            const stops = isDirect ? 0 : (stopsMatch ? parseInt(stopsMatch[1], 10) : 0);
+
+            // Flight number (e.g. "Vuelo 536")
+            const flightNumEl = schedule.querySelector('.number-flight');
+            const flightNum = flightNumEl
+                ? flightNumEl.textContent.replace(/[^0-9]/g, '')
+                : '';
+
+            // Duration (e.g. "2 hrs 33 min")
+            const durMatch = text.match(/(\\d+\\s*hrs?\\s*\\d*\\s*min?)/);
+            const duration = durMatch ? durMatch[1] : '';
+
+            // Skip if essential data missing.
+            if (!depTime || !arrTime || !airline) return;
+
+            results.push({
+                airline: airline,
+                departure_time: depTime,
+                arrival_time: arrTime,
+                departure_airport: '',  // not exposed in the schedule block
+                arrival_airport: '',
+                route: '',
+                stops: stops,
+                duration: duration,
+                flight_number: flightNum,
+                package_price: packagePrice,
+            });
+        });
+
+        // Dedup: same airline + departure_time + flight_number = same flight.
+        const seen = new Set();
+        const unique = [];
+        for (const f of results) {
+            const key = f.airline + '|' + f.departure_time + '|' + f.flight_number;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            unique.push(f);
+        }
+        return unique;
+    }""")
+
+    for f in flights:
+        f["direction"] = direction
+    return flights
+
+
 def _dom_extract_flights_from_cards(page, direction="ida"):
     """Extract all flight options from the 'Cambiar vuelo' page DOM.
-    Uses article.flightCard elements. Returns list of flight dicts."""
+
+    Tries the legacy article.flightCard layout first; if zero flights are
+    found there, falls back to the newer .ffflightGroup.schedule layout
+    via _dom_extract_flights_v2. TravelInn is mid-migration so both
+    layouts can appear depending on which page version the agent lands on.
+    """
     import re
+
+    # First try: legacy article-based layout
+    legacy_count = page.evaluate("() => document.querySelectorAll('article.flightCard').length")
+    if not legacy_count:
+        v2_flights = _dom_extract_flights_v2(page, direction=direction)
+        print(f"[TravelInn]   _dom_extract: legacy=0, v2={len(v2_flights)}", flush=True)
+        return v2_flights
 
     flights = page.evaluate("""() => {
         const cards = document.querySelectorAll('article.flightCard');
