@@ -514,14 +514,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       onClick={handleRefresh}
                       disabled={refreshing || status === "searching"}
                       className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[11px] font-medium text-[#888] transition-colors hover:border-[#635bff]/20 hover:text-[#635bff] disabled:opacity-40"
-                      aria-label="Actualizar opciones"
+                      aria-label="Volver a buscar opciones"
                     >
                       {refreshing || status === "searching" ? (
                         <Loader2 className="h-3 w-3 animate-spin" />
                       ) : (
                         <RefreshCw className="h-3 w-3" />
                       )}
-                      Actualizar
+                      Volver a buscar
                     </button>
                   </div>
                 </>
