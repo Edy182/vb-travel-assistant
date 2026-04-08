@@ -55,6 +55,12 @@ export interface SupplierFlightLeg {
   departure_airport?: string;
   arrival_airport?: string;
   route?: string;
+  // Per-person package price for the package WITH this flight selected.
+  // The scraper extracts this from .flightCard__price--value on TravelInn's
+  // 'Cambiar vuelo' screen — different flights cost different amounts
+  // because the package is "hotel + this specific flight".
+  package_price?: number;
+  duration?: string;
 }
 
 export interface SupplierResult {
@@ -377,13 +383,24 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   }
 
   // Per-flight Usar: replace the airline + schedule fields with this
-  // single leg. Doesn't touch the hotel/room/price — those came from
-  // the row Usar or per-room Usar.
+  // single leg. Also updates the per-person price IF the flight has
+  // its own package_price (TravelInn shows per-flight pricing on the
+  // Cambiar vuelo screen — picking a more expensive flight increases
+  // the total package). The form's auto-total recalculates from the
+  // new price_per_person × travelers.
   function handleUseFlight(leg: SupplierFlightLeg) {
-    formRef.current?.updateLastOption({
+    const partial: {
+      flight_airline?: string;
+      flight_schedule?: string;
+      price_per_person?: string;
+    } = {
       flight_airline: leg.airline || "",
       flight_schedule: fmtSingleFlightForForm(leg),
-    });
+    };
+    if (leg.package_price && leg.package_price > 0) {
+      partial.price_per_person = "$" + Math.round(leg.package_price).toLocaleString("es-MX");
+    }
+    formRef.current?.updateLastOption(partial);
   }
 
   async function handleRefresh() {
@@ -686,6 +703,11 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                   {fmtSingleFlightLeg(leg)}
                                 </p>
                               </div>
+                              {leg.package_price ? (
+                                <span className="shrink-0 text-[11px] font-semibold text-[#0a0a0a]">
+                                  {fmtPrice(leg.package_price)}
+                                </span>
+                              ) : null}
                               <button
                                 type="button"
                                 onClick={() => handleUseFlight(leg)}
