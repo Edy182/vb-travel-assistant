@@ -718,7 +718,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
 
               {hasSuggestions && (
                 <div className="space-y-2">
-                  {suggestions.slice(0, 5).map((opt, idx) => {
+                  {suggestions.slice(0, 10).map((opt, idx) => {
                     const roomTopLabel = pickRoomLabel(opt);
                     const flightSummary = fmtFlightSummary(opt.flight_details);
                     const roomList = (opt.rooms || []).filter(
@@ -757,20 +757,6 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                               {opt.zone && ` · ${opt.zone}`}
                               {opt.board && ` · ${opt.board}`}
                               {opt.nights ? ` · ${opt.nights} noche${opt.nights !== 1 ? "s" : ""}` : ""}
-                              {opt.travelinn_url && (
-                                <>
-                                  {" · "}
-                                  <a
-                                    href={opt.travelinn_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="font-semibold text-[#635bff] hover:underline"
-                                    title="Abrir en TravelInn para finalizar combos / equipaje"
-                                  >
-                                    Abrir en TravelInn ↗
-                                  </a>
-                                </>
-                              )}
                             </p>
                           </div>
                           <div className="shrink-0 text-right">
@@ -967,19 +953,29 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             <div className="mt-2 space-y-2 rounded-lg border border-[#635bff]/10 bg-[#635bff]/[0.03] p-2.5">
                               {idaLegs.length > 0 && (
                                 <div>
-                                  <p className="mb-1.5 px-1 text-[9px] font-bold uppercase tracking-[0.1em] text-[#888]">
-                                    Ida ({idaLegs.length})
-                                  </p>
+                                  <div className="mb-2 flex items-center gap-2 border-b border-[#635bff]/15 pb-1">
+                                    <span className="rounded bg-[#635bff]/12 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#635bff]">
+                                      ✈ Ida
+                                    </span>
+                                    <span className="text-[10px] text-[#888]">
+                                      {idaLegs.length} {idaLegs.length === 1 ? "vuelo" : "vuelos"}
+                                    </span>
+                                  </div>
                                   <div className="space-y-1.5">
                                     {idaLegs.map(renderLeg)}
                                   </div>
                                 </div>
                               )}
                               {vueltaLegs.length > 0 && (
-                                <div>
-                                  <p className="mb-1.5 px-1 text-[9px] font-bold uppercase tracking-[0.1em] text-[#888]">
-                                    Regreso ({vueltaLegs.length})
-                                  </p>
+                                <div className="mt-3 border-t-2 border-dashed border-[#635bff]/20 pt-3">
+                                  <div className="mb-2 flex items-center gap-2 border-b border-[#635bff]/15 pb-1">
+                                    <span className="rounded bg-[#635bff]/12 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#635bff]">
+                                      ↩ Regreso
+                                    </span>
+                                    <span className="text-[10px] text-[#888]">
+                                      {vueltaLegs.length} {vueltaLegs.length === 1 ? "vuelo" : "vuelos"}
+                                    </span>
+                                  </div>
                                   <div className="space-y-1.5">
                                     {vueltaLegs.map(renderLeg)}
                                   </div>
