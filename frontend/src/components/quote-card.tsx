@@ -127,6 +127,30 @@ function fmtPrice(n?: number) {
   return `$${Math.round(n).toLocaleString("es-MX")}`;
 }
 
+/**
+ * Critical context for understanding prices in the agent panel:
+ *
+ * The TravelInn scraper extracts room.price_total from .tot-mainRate,
+ * which on TravelInn IS the package total for ALL travelers and ALL
+ * nights — not per-person, not per-room-per-night, the full party
+ * package price. The legacy hotel.price_per_person field is set
+ * equal to that same total for backward compat.
+ *
+ * Mexican travel agents quote PER-PERSON prices to customers
+ * ("$11,587 por persona"), so the agent panel needs to show both:
+ * the per-person figure (prominent) AND the package total (smaller,
+ * for sanity-check). They're related by × travelers exactly.
+ *
+ * These two helpers compute both consistently from any "package
+ * total" number, so every surface (card header, dropdown rows, form
+ * fields) shows the same math.
+ */
+function packageToPerPerson(packageTotal?: number, travelers: number = 1): number | undefined {
+  if (packageTotal == null || packageTotal <= 0) return undefined;
+  if (travelers <= 1) return packageTotal;
+  return Math.round(packageTotal / travelers);
+}
+
 function roomLabel(r?: SupplierRoom): string {
   if (!r) return "";
   // The real TravelInn scraper uses `room_type`. Older mock / travelgatex
@@ -386,8 +410,13 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   // single leg. Also updates the per-person price IF the flight has
   // its own package_price (TravelInn shows per-flight pricing on the
   // Cambiar vuelo screen — picking a more expensive flight increases
-  // the total package). The form's auto-total recalculates from the
-  // new price_per_person × travelers.
+  // the total package).
+  //
+  // CRITICAL: leg.package_price is the package TOTAL (all travelers),
+  // not per-person — same as room.price_total. We divide by travelers
+  // for the per-person field; the form's auto-total field then
+  // multiplies back to verify. The dev branch had a bug here that
+  // skipped the division and gave wrong totals for 3+ travelers.
   function handleUseFlight(leg: SupplierFlightLeg) {
     const partial: {
       flight_airline?: string;
@@ -398,7 +427,10 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       flight_schedule: fmtSingleFlightForForm(leg),
     };
     if (leg.package_price && leg.package_price > 0) {
-      partial.price_per_person = "$" + Math.round(leg.package_price).toLocaleString("es-MX");
+      const perPerson = packageToPerPerson(leg.package_price, totalTravelers);
+      if (perPerson != null) {
+        partial.price_per_person = "$" + perPerson.toLocaleString("es-MX");
+      }
     }
     formRef.current?.updateLastOption(partial);
   }
@@ -588,10 +620,17 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             </p>
                           </div>
                           <div className="shrink-0 text-right">
+                            {/* opt.price_per_person is actually the package
+                                total — divide by travelers for the real
+                                per-person figure. Show package total as
+                                a small subtitle so the agent can sanity
+                                check what the customer will pay. */}
                             <p className="text-[14px] font-bold text-[#0a0a0a]">
-                              {fmtPrice(opt.price_per_person)}
+                              {fmtPrice(packageToPerPerson(opt.price_per_person, totalTravelers))}
                             </p>
-                            <p className="text-[10px] text-[#aaa]">por persona</p>
+                            <p className="text-[10px] text-[#aaa]">
+                              p/p · total {fmtPrice(opt.price_per_person)}
+                            </p>
                           </div>
                           <button
                             type="button"
@@ -623,30 +662,42 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         )}
                         {roomsOpen && roomList.length > 0 && (
                           <div className="mt-2 space-y-1.5 rounded-lg border border-[#635bff]/10 bg-[#635bff]/[0.03] p-2.5">
-                            {roomList.map((rm, ri) => (
-                              <div
-                                key={ri}
-                                className="flex items-center gap-2 rounded-md bg-white/60 px-2.5 py-1.5"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <p className="truncate text-[11px] font-medium text-[#0a0a0a]">
-                                    {roomLabel(rm) || `Habitación ${ri + 1}`}
-                                  </p>
-                                  <p className="text-[10px] text-[#888]">
-                                    {rm.board || ""}
-                                    {rm.cancellation && ` · ${rm.cancellation}`}
-                                    {rm.price_total ? ` · ${fmtPrice(rm.price_total)}` : ""}
-                                  </p>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => handleUseRoom(opt, rm)}
-                                  className="shrink-0 rounded border border-[#635bff]/20 px-2 py-0.5 text-[10px] font-semibold text-[#635bff] hover:bg-[#635bff] hover:text-white"
+                            {roomList.map((rm, ri) => {
+                              const perPerson = packageToPerPerson(rm.price_total, totalTravelers);
+                              return (
+                                <div
+                                  key={ri}
+                                  className="flex items-center gap-2 rounded-md bg-white/60 px-2.5 py-1.5"
                                 >
-                                  Usar
-                                </button>
-                              </div>
-                            ))}
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate text-[11px] font-medium text-[#0a0a0a]">
+                                      {roomLabel(rm) || `Habitación ${ri + 1}`}
+                                    </p>
+                                    <p className="text-[10px] text-[#888]">
+                                      {rm.board || ""}
+                                      {rm.cancellation && ` · ${rm.cancellation}`}
+                                    </p>
+                                  </div>
+                                  {perPerson != null && (
+                                    <div className="shrink-0 text-right">
+                                      <p className="text-[11px] font-bold text-[#0a0a0a]">
+                                        {fmtPrice(perPerson)}
+                                      </p>
+                                      <p className="text-[9px] text-[#aaa]">
+                                        p/p · {fmtPrice(rm.price_total)}
+                                      </p>
+                                    </div>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUseRoom(opt, rm)}
+                                    className="shrink-0 rounded border border-[#635bff]/20 px-2 py-0.5 text-[10px] font-semibold text-[#635bff] hover:bg-[#635bff] hover:text-white"
+                                  >
+                                    Usar
+                                  </button>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
 
@@ -690,33 +741,41 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             const d = l.direction || "";
                             return d.includes("vuelta") || d.includes("regreso");
                           });
-                          const renderLeg = (leg: SupplierFlightLeg, fi: number) => (
-                            <div
-                              key={fi}
-                              className="flex items-center gap-2 rounded-md bg-white/60 px-2.5 py-1.5"
-                            >
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate text-[11px] font-medium text-[#0a0a0a]">
-                                  {leg.airline || "Aerolínea"}
-                                </p>
-                                <p className="text-[10px] text-[#888]">
-                                  {fmtSingleFlightLeg(leg)}
-                                </p>
-                              </div>
-                              {leg.package_price ? (
-                                <span className="shrink-0 text-[11px] font-semibold text-[#0a0a0a]">
-                                  {fmtPrice(leg.package_price)}
-                                </span>
-                              ) : null}
-                              <button
-                                type="button"
-                                onClick={() => handleUseFlight(leg)}
-                                className="shrink-0 rounded border border-[#635bff]/20 px-2 py-0.5 text-[10px] font-semibold text-[#635bff] hover:bg-[#635bff] hover:text-white"
+                          const renderLeg = (leg: SupplierFlightLeg, fi: number) => {
+                            const flightPerPerson = packageToPerPerson(leg.package_price, totalTravelers);
+                            return (
+                              <div
+                                key={fi}
+                                className="flex items-center gap-2 rounded-md bg-white/60 px-2.5 py-1.5"
                               >
-                                Usar
-                              </button>
-                            </div>
-                          );
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-[11px] font-medium text-[#0a0a0a]">
+                                    {leg.airline || "Aerolínea"}
+                                  </p>
+                                  <p className="text-[10px] text-[#888]">
+                                    {fmtSingleFlightLeg(leg)}
+                                  </p>
+                                </div>
+                                {flightPerPerson != null && (
+                                  <div className="shrink-0 text-right">
+                                    <p className="text-[11px] font-bold text-[#0a0a0a]">
+                                      {fmtPrice(flightPerPerson)}
+                                    </p>
+                                    <p className="text-[9px] text-[#aaa]">
+                                      p/p · {fmtPrice(leg.package_price)}
+                                    </p>
+                                  </div>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleUseFlight(leg)}
+                                  className="shrink-0 rounded border border-[#635bff]/20 px-2 py-0.5 text-[10px] font-semibold text-[#635bff] hover:bg-[#635bff] hover:text-white"
+                                >
+                                  Usar
+                                </button>
+                              </div>
+                            );
+                          };
                           return (
                             <div className="mt-2 space-y-2 rounded-lg border border-[#635bff]/10 bg-[#635bff]/[0.03] p-2.5">
                               {idaLegs.length > 0 && (

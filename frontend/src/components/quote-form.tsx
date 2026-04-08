@@ -253,15 +253,16 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                 </select>
               </FormField>
 
-              {/* Price */}
-              <FormField label="Precio paquete" icon={<FileText />}>
+              {/* Price PER PERSON. The package_total field below is
+                  computed automatically as price_per_person × travelers. */}
+              <FormField label="Precio por persona" icon={<FileText />}>
                 <input
                   type="text"
                   placeholder="$0,000"
                   value={opt.price_per_person}
                   onChange={(e) => updateOption(i, "price_per_person", e.target.value)}
                   className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] font-semibold text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
-                  aria-label="Precio paquete"
+                  aria-label="Precio por persona"
                 />
               </FormField>
 
@@ -303,8 +304,10 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                 />
               </FormField>
 
-              {/* Total (auto-calculated, readonly) */}
-              <FormField label={`Total (${totalTravelers} viajero${totalTravelers !== 1 ? "s" : ""})`}>
+              {/* Package total (auto-calculated, readonly).
+                  = Precio por persona × number of travelers. This is the
+                  number the customer will actually pay. */}
+              <FormField label={`Paquete total (${totalTravelers} pax)`}>
                 <input
                   type="text"
                   readOnly
