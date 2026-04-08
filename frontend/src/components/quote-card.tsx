@@ -32,12 +32,18 @@ import { triggerSupplierSearch } from "@/lib/api";
 // ────────────────────────────────────────────────────────────────────────────
 
 export interface SupplierRoom {
+  // The real TravelInn scraper (browser_agent.py _dom_extract_rooms) uses
+  // `room_type` as the label and `board` for the meal plan. Older mock /
+  // travelgatex paths use `name` or `description`. Accept all of them.
+  room_type?: string;
   name?: string;
+  description?: string;
+  board?: string;
   price?: number;
   price_total?: number;
   cancellation?: string;
   refundable?: boolean;
-  description?: string;
+  badge?: string;
 }
 
 export interface SupplierFlightLeg {
@@ -110,17 +116,24 @@ function fmtPrice(n?: number) {
   return `$${Math.round(n).toLocaleString("es-MX")}`;
 }
 
+function roomLabel(r?: SupplierRoom): string {
+  if (!r) return "";
+  // The real TravelInn scraper uses `room_type`. Older mock / travelgatex
+  // paths might use `name` or `description`. Try them in order.
+  return r.room_type || r.name || r.description || "";
+}
+
 function pickRoomLabel(opt: SupplierResult): string {
   // Prefer the AI-recommended room, then the first room. Rooms can be
   // either an array of objects (real scraper) or array of strings
   // (mock fallback / older format).
-  const rec = opt.recommended_room;
-  if (rec && (rec.name || rec.description)) return rec.name || rec.description || "";
+  const recLabel = roomLabel(opt.recommended_room);
+  if (recLabel) return recLabel;
   const rooms = opt.rooms;
   if (rooms && rooms.length > 0) {
     const first = rooms[0];
     if (typeof first === "string") return first;
-    return first.name || first.description || "";
+    return roomLabel(first);
   }
   return "";
 }
