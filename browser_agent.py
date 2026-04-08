@@ -919,6 +919,18 @@ def search_travelinn(quote_request, max_results=10):
                                     print(f"[TravelInn]   wait timed out: {wait_err}")
                                     time.sleep(4)
 
+                                # Capture the Cambiar vuelo URL — this becomes
+                                # the "Abrir en TravelInn" deep link so the
+                                # agent can finalize complex baggage / combo
+                                # cases on TravelInn directly. We grab it
+                                # AFTER skeletons have resolved but BEFORE
+                                # any further navigation, so the URL points
+                                # at this hotel's flight picker.
+                                try:
+                                    results[i]["travelinn_url"] = page.url
+                                except Exception:
+                                    pass
+
                                 # DOM extraction — reads all cards at once.
                                 # _dom_extract_flights_from_cards auto-detects
                                 # whether the page is the legacy article-based

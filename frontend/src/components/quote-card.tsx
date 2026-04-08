@@ -88,6 +88,11 @@ export interface SupplierResult {
   airline?: string;
   flight_included?: boolean;
   option_id?: string;
+  // Deep link back to TravelInn's "Cambiar vuelo" screen for this hotel,
+  // captured during the scraper's second pass. Lets the agent finalize
+  // baggage / combo selection on TravelInn directly when the in-app
+  // picker isn't enough.
+  travelinn_url?: string;
 }
 
 export interface PendingQuote {
@@ -630,6 +635,20 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                               {opt.zone && ` · ${opt.zone}`}
                               {opt.board && ` · ${opt.board}`}
                               {opt.nights ? ` · ${opt.nights} noche${opt.nights !== 1 ? "s" : ""}` : ""}
+                              {opt.travelinn_url && (
+                                <>
+                                  {" · "}
+                                  <a
+                                    href={opt.travelinn_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="font-semibold text-[#635bff] hover:underline"
+                                    title="Abrir en TravelInn para finalizar combos / equipaje"
+                                  >
+                                    Abrir en TravelInn ↗
+                                  </a>
+                                </>
+                              )}
                             </p>
                           </div>
                           <div className="shrink-0 text-right">
