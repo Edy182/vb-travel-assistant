@@ -13,6 +13,9 @@ import {
   Shield,
   Phone,
   Globe,
+  ChevronDown,
+  ChevronUp,
+  Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AnimatedGradient } from "@/components/animated-gradient";
@@ -90,7 +93,28 @@ export default function TranscriptPage() {
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
   const [replyError, setReplyError] = useState("");
+  // Quick-replies drawer is closed by default — opens like a curtain
+  // when the agent wants to peek at the suggested phrases. Persisted
+  // in localStorage so it remembers the agent's preference between
+  // page loads on the same machine.
+  const [quickRepliesOpen, setQuickRepliesOpen] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const saved = window.localStorage.getItem("voyage:quickRepliesOpen");
+    if (saved === "1") setQuickRepliesOpen(true);
+  }, []);
+
+  function toggleQuickReplies() {
+    setQuickRepliesOpen((v) => {
+      const next = !v;
+      try {
+        window.localStorage.setItem("voyage:quickRepliesOpen", next ? "1" : "0");
+      } catch { /* quota — ignore */ }
+      return next;
+    });
+  }
 
   // Wrapped in useCallback so the useEffect dependency array can include
   // it without re-creating it on every render (which would cause a poll
@@ -223,34 +247,64 @@ export default function TranscriptPage() {
           </div>
         </div>
 
-        {/* Quick replies — grouped by sales stage so the agent can scan a
-            section and pick the line that matches where the customer is. */}
+        {/* Quick replies — collapsible drawer. Closed by default so the
+            chat takes the full visible area; opens like a curtain when
+            the agent wants to peek at suggested phrases. State persists
+            in localStorage. */}
         {data && data.channel === "WhatsApp" && (
           <div
-            className="sticky top-[73px] z-20 border-b border-white/40 px-6 py-3 backdrop-blur-xl"
+            className="sticky top-[73px] z-20 border-b border-white/40 backdrop-blur-xl"
             style={{ background: "rgba(250,250,250,0.55)" }}
           >
-            <div className="space-y-3">
-              {quickReplyGroups.map((group) => (
-                <div key={group.label}>
-                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
-                    {group.label}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {group.replies.map((qr) => (
-                      <button
-                        key={qr}
-                        type="button"
-                        onClick={() => setReply(qr)}
-                        className="rounded-full border border-black/[0.06] bg-white/60 px-3 py-1.5 text-[11px] font-medium text-[#888] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
-                      >
-                        {qr}
-                      </button>
+            <button
+              type="button"
+              onClick={toggleQuickReplies}
+              aria-expanded={quickRepliesOpen}
+              aria-controls="quick-replies-drawer"
+              className="flex w-full items-center justify-between gap-2 px-6 py-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#888] transition-colors hover:text-[#635bff]"
+            >
+              <span className="flex items-center gap-2">
+                <Sparkles className="h-3 w-3" />
+                Respuestas sugeridas
+              </span>
+              {quickRepliesOpen
+                ? <ChevronUp className="h-3.5 w-3.5" />
+                : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+            <AnimatePresence initial={false}>
+              {quickRepliesOpen && (
+                <motion.div
+                  id="quick-replies-drawer"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.25, ease: [0.23, 1, 0.32, 1] }}
+                  className="overflow-hidden"
+                >
+                  <div className="space-y-3 px-6 pb-3">
+                    {quickReplyGroups.map((group) => (
+                      <div key={group.label}>
+                        <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
+                          {group.label}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {group.replies.map((qr) => (
+                            <button
+                              key={qr}
+                              type="button"
+                              onClick={() => setReply(qr)}
+                              className="rounded-full border border-black/[0.06] bg-white/60 px-3 py-1.5 text-[11px] font-medium text-[#888] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
+                            >
+                              {qr}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     ))}
                   </div>
-                </div>
-              ))}
-            </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         )}
 

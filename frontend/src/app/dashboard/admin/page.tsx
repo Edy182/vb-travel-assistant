@@ -16,6 +16,7 @@ interface Tenant {
   email: string;
   is_admin: boolean;
   active: boolean;
+  auto_scrape_enabled?: boolean;
   created_at: string;
 }
 
@@ -30,9 +31,13 @@ type EditForm = {
   twilio_auth_token: string;
   twilio_phone: string;
   notify_numbers: string;
+  // Boolean — sent on every save (unlike the strings, which are only
+  // sent when filled in). Pre-populated from the current tenant value
+  // when openEdit runs.
+  auto_scrape_enabled: boolean;
 };
 
-const emptyForm: EditForm = { name: "", slug: "", email: "", password: "", twilio_account_sid: "", twilio_auth_token: "", twilio_phone: "", notify_numbers: "" };
+const emptyForm: EditForm = { name: "", slug: "", email: "", password: "", twilio_account_sid: "", twilio_auth_token: "", twilio_phone: "", notify_numbers: "", auto_scrape_enabled: false };
 
 export default function AdminPage() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
@@ -74,6 +79,7 @@ export default function AdminPage() {
       twilio_auth_token: "",
       twilio_phone: "",
       notify_numbers: "",
+      auto_scrape_enabled: !!t.auto_scrape_enabled,
     });
   }
 
@@ -87,12 +93,17 @@ export default function AdminPage() {
     if (editingId == null) return;
     setEditSaving(true);
     try {
-      // Only send fields the user actually filled in (so we don't blank
-      // out Twilio creds or password just because the form was empty).
-      const payload: Record<string, unknown> = {};
+      // Only send string fields the user actually filled in (so we don't
+      // blank out Twilio creds or password just because the form was
+      // empty). Boolean fields are always sent — they're checkboxes
+      // with no "empty" state, so the explicit value is the intent.
+      const payload: Record<string, unknown> = {
+        auto_scrape_enabled: editForm.auto_scrape_enabled,
+      };
       (Object.keys(editForm) as (keyof EditForm)[]).forEach((k) => {
+        if (k === "auto_scrape_enabled") return; // already handled above
         const v = editForm[k];
-        if (v !== "" && v != null) payload[k] = v;
+        if (typeof v === "string" && v !== "") payload[k] = v;
       });
       await updateTenant(editingId, payload);
       closeEdit();
@@ -156,7 +167,7 @@ export default function AdminPage() {
                       <input
                         type={field.type || "text"}
                         placeholder={field.placeholder}
-                        value={form[field.key as keyof typeof form]}
+                        value={form[field.key as keyof typeof form] as string}
                         onChange={(e) => setForm({ ...form, [field.key]: e.target.value })}
                         className="h-10 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#bbb] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
                         required={["name", "slug", "email", "password"].includes(field.key)}
@@ -305,12 +316,31 @@ export default function AdminPage() {
                     <input
                       type={field.type || "text"}
                       placeholder={field.placeholder}
-                      value={editForm[field.key as keyof EditForm]}
+                      value={editForm[field.key as keyof EditForm] as string}
                       onChange={(e) => setEditForm({ ...editForm, [field.key]: e.target.value })}
                       className="h-10 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#bbb] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
                     />
                   </div>
                 ))}
+              </div>
+
+              {/* Auto-scrape feature flag — boolean toggle, not a text field */}
+              <div className="mt-5 flex items-start gap-3 rounded-xl border border-black/[0.05] bg-[#f4f4f5]/60 p-4">
+                <input
+                  type="checkbox"
+                  id={`edit-auto-scrape-${editingId}`}
+                  checked={editForm.auto_scrape_enabled}
+                  onChange={(e) => setEditForm({ ...editForm, auto_scrape_enabled: e.target.checked })}
+                  className="mt-0.5 h-4 w-4 cursor-pointer rounded border-black/20 text-[#635bff] focus:ring-2 focus:ring-[#635bff]/30"
+                />
+                <label htmlFor={`edit-auto-scrape-${editingId}`} className="cursor-pointer">
+                  <span className="block text-[13px] font-semibold text-[#0a0a0a]">
+                    Búsqueda automática de proveedores
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-[#888]">
+                    Cuando un cliente solicita una cotización, la plataforma busca opciones automáticamente en TravelInn y las muestra en el panel del agente. Requiere credenciales de TravelInn configuradas en el servidor.
+                  </span>
+                </label>
               </div>
 
               <div className="mt-6 flex justify-end gap-2">

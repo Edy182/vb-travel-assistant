@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import {
@@ -251,9 +251,24 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   const formRef = useRef<QuoteFormHandle>(null);
 
   // Local copy of supplier_status so a manual re-search updates the UI
-  // immediately without waiting for the next poll cycle.
+  // immediately without waiting for the next poll cycle. The effect
+  // below keeps it in sync with the prop so when the backend finishes
+  // and the next poll arrives, the UI updates automatically without
+  // needing a manual page refresh.
   const [localStatus, setLocalStatus] = useState(q.supplier_status);
   const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    // Always reflect the latest supplier_status from the prop. When the
+    // user clicks Re-buscar we set localStatus to "searching"
+    // optimistically; the effect overwrites it as soon as the next poll
+    // brings the real status back. Without this, the UI got stuck on
+    // "Buscando..." forever after a refresh trigger.
+    setLocalStatus(q.supplier_status);
+    if (q.supplier_status === "done" || q.supplier_status === "error") {
+      setRefreshing(false);
+    }
+  }, [q.supplier_status]);
 
   // Per-hotel dropdown state. The string keys are the suggestion option_id
   // (or fallback index). When a key is in the set, that hotel's
