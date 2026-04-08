@@ -417,9 +417,12 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   // and leaves the vuelta field intact (and vice versa).
   //
   // Also updates the per-person price IF the flight has its own
-  // package_price. CRITICAL: leg.package_price is the package TOTAL
-  // (all travelers), not per-person — divide by travelers, the
-  // form's auto-total field then multiplies back to verify.
+  // package_price. NOTE: leg.package_price on TravelInn's flight
+  // selection screen is the per-PERSON price (one person pays this
+  // much for the package with this flight). It's NOT the same scale
+  // as room.price_total (which is the package total for everyone).
+  // We DON'T divide it — the form's auto-total field then
+  // multiplies it back by travelers to get the real party total.
   function handleUseFlight(leg: SupplierFlightLeg) {
     const direction = leg.direction || "ida";
     const isVuelta = direction.includes("vuelta") || direction.includes("regreso");
@@ -439,10 +442,8 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       partial.flight_schedule_ida = formatted;
     }
     if (leg.package_price && leg.package_price > 0) {
-      const perPerson = packageToPerPerson(leg.package_price, totalTravelers);
-      if (perPerson != null) {
-        partial.price_per_person = "$" + perPerson.toLocaleString("es-MX");
-      }
+      // No division — flight package_price is already per-person.
+      partial.price_per_person = "$" + Math.round(leg.package_price).toLocaleString("es-MX");
     }
     formRef.current?.updateLastOption(partial);
   }
@@ -754,7 +755,11 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             return d.includes("vuelta") || d.includes("regreso");
                           });
                           const renderLeg = (leg: SupplierFlightLeg, fi: number) => {
-                            const flightPerPerson = packageToPerPerson(leg.package_price, totalTravelers);
+                            // leg.package_price is per-person on TravelInn's
+                            // flight selection screen — DON'T divide.
+                            const perPerson = leg.package_price;
+                            const partyTotal =
+                              perPerson != null ? perPerson * totalTravelers : undefined;
                             return (
                               <div
                                 key={fi}
@@ -768,13 +773,13 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                     {fmtSingleFlightLeg(leg)}
                                   </p>
                                 </div>
-                                {flightPerPerson != null && (
+                                {perPerson != null && (
                                   <div className="shrink-0 text-right">
                                     <p className="text-[11px] font-bold text-[#0a0a0a]">
-                                      {fmtPrice(flightPerPerson)}
+                                      {fmtPrice(perPerson)}
                                     </p>
                                     <p className="text-[9px] text-[#aaa]">
-                                      p/p · {fmtPrice(leg.package_price)}
+                                      p/p · {fmtPrice(partyTotal)}
                                     </p>
                                   </div>
                                 )}
