@@ -301,6 +301,46 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   const [openRooms, setOpenRooms] = useState<Set<string>>(new Set());
   const [openFlights, setOpenFlights] = useState<Set<string>>(new Set());
 
+  // Per-option selection state for combined room+flight pricing.
+  //
+  // The bug we're fixing: room.price_total and flight.package_price are
+  // BOTH computed against TravelInn's default for the OTHER axis. So if
+  // you pick an upgraded room first then pick a flight, the flight's
+  // package_price overwrites the room upgrade — and vice versa. The
+  // user's combined choice gets reduced to whichever axis they touched
+  // last, which is wrong.
+  //
+  // Fix: track room baseline and flight delta independently per option
+  // card. Air+hotel packages on TravelInn are linear (room base + flight
+  // upgrade priced separately as line items), so the correct combined
+  // per-person price is `roomPerPerson + flightDelta`.
+  //
+  //   roomPerPerson  = chosen room's price_total / travelers
+  //   flightDelta    = chosen flight's package_price - cheapest flight's package_price
+  //   (cheapest flight is the one TravelInn used to compute room prices,
+  //   so its delta is zero)
+  //
+  // Reset when the user clicks Usar on the hotel header (new card from
+  // scratch with the recommended room and zero flight delta).
+  const [selections, setSelections] = useState<
+    Record<string, { roomPerPerson?: number; flightDelta?: number }>
+  >({});
+
+  function baselineFlightPrice(opt: SupplierResult): number | undefined {
+    const flights = opt.all_flight_options;
+    if (!flights || flights.length === 0) return undefined;
+    const prices = flights
+      .map((f) => f.package_price)
+      .filter((p): p is number => typeof p === "number" && p > 0);
+    if (prices.length === 0) return undefined;
+    return Math.min(...prices);
+  }
+
+  function fmtMoneyStr(n?: number): string {
+    if (n == null || !isFinite(n) || n <= 0) return "";
+    return "$" + Math.round(n).toLocaleString("es-MX");
+  }
+
   function toggleRooms(key: string) {
     setOpenRooms((prev) => {
       const next = new Set(prev);
@@ -342,30 +382,23 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     return parts.join(" - ");
   }
 
-  // Compute the per-person package price for an option + selected room.
-  //
-  // The scraper stores prices in inconsistent fields depending on which
-  // DOM element TravelInn populates. The most reliable source is the
-  // hotel-level opt.price_per_person (which despite its misleading name
-  // is actually the .total-price element — the package total for all
-  // travelers). room.price_total is also a total but only when the
-  // scraper successfully read .tot-mainRate from the rooms list.
-  //
-  // The previous fallback order put price_per_night BEFORE price_per_person,
-  // and price_per_night could be per-room or per-night-per-person depending
-  // on TravelInn's display mode. Dividing it by travelers gave half the
-  // correct number ($15,090 → $7,545 in the bug report).
-  //
-  // New order: room.price_total (if specific room picked) →
-  // opt.price_per_person (the hotel total, most reliable) → fall back.
-  function pricePerPerson(opt: SupplierResult, room?: SupplierRoom): string {
+  // Compute a numeric per-person value from a room (room.price_total
+  // is the party package total — divide by travelers).
+  function roomToPerPerson(room?: SupplierRoom): number | undefined {
+    if (!room?.price_total || room.price_total <= 0) return undefined;
+    return totalTravelers > 1
+      ? Math.round(room.price_total / totalTravelers)
+      : room.price_total;
+  }
+
+  // Numeric per-person fallback chain matching pricePerPerson() above.
+  function optToPerPerson(opt: SupplierResult, room?: SupplierRoom): number | undefined {
     const raw = room?.price_total
       || opt.price_per_person
       || opt.price_per_night
       || 0;
-    if (raw <= 0) return "";
-    const perPerson = totalTravelers > 1 ? Math.round(raw / totalTravelers) : raw;
-    return "$" + Math.round(perPerson).toLocaleString("es-MX");
+    if (raw <= 0) return undefined;
+    return totalTravelers > 1 ? Math.round(raw / totalTravelers) : raw;
   }
 
   function handleUse(option: SupplierResult) {
@@ -388,10 +421,22 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
 
     const { ida, vuelta } = splitFlightLegs(option.flight_details);
 
+    // Reset selections for this card to recommended-room baseline +
+    // zero flight delta. Subsequent room/flight picks will mutate
+    // these and the form's price will be recomputed from them.
+    const optionId = option.option_id || "";
+    const baselineRoom = optToPerPerson(option, room) || 0;
+    if (optionId) {
+      setSelections((prev) => ({
+        ...prev,
+        [optionId]: { roomPerPerson: baselineRoom, flightDelta: 0 },
+      }));
+    }
+
     formRef.current?.addOption({
       provider: matchProvider(option.supplier),
       hotel: hotelLabel,
-      price_per_person: pricePerPerson(option, room),
+      price_per_person: fmtMoneyStr(baselineRoom),
       flight_airline: airline,
       flight_schedule_ida: ida,
       flight_schedule_vuelta: vuelta,
@@ -399,11 +444,23 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     });
   }
 
-  // Per-room Usar: replace the hotel + price + notes for the LAST option
-  // already in the form. Recomputes per-person price using the room's
-  // own price_total. Doesn't touch the flight fields — agent picks
-  // those separately.
+  // Per-room Usar: update the room baseline for this option's selection
+  // state, then push (roomPerPerson + flightDelta) to the form. This
+  // preserves any flight upgrade the agent already picked instead of
+  // overwriting it.
   function handleUseRoom(option: SupplierResult, room: SupplierRoom) {
+    const optionId = option.option_id || "";
+    const newRoomPP = roomToPerPerson(room) || 0;
+    const prevSel = (optionId && selections[optionId]) || {};
+    const flightDelta = prevSel.flightDelta || 0;
+
+    if (optionId) {
+      setSelections((prev) => ({
+        ...prev,
+        [optionId]: { roomPerPerson: newRoomPP, flightDelta },
+      }));
+    }
+
     const roomName = roomLabel(room);
     const hotelLabel = roomName
       ? `${option.hotel_name || ""} - ${roomName}`
@@ -411,27 +468,45 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     formRef.current?.updateLastOption({
       hotel: hotelLabel,
       provider: matchProvider(option.supplier),
-      price_per_person: pricePerPerson(option, room),
+      price_per_person: fmtMoneyStr(newRoomPP + flightDelta),
       notes: composeNotes(option, room),
     });
   }
 
-  // Per-flight Usar: replace the airline + the matching ida/vuelta
-  // schedule field with this single leg. Determines direction from
-  // leg.direction so picking an "ida" leg only updates the ida field
-  // and leaves the vuelta field intact (and vice versa).
+  // Per-flight Usar: update the flight delta for this option's selection
+  // state and push (roomPerPerson + flightDelta) to the form. The delta
+  // is the chosen flight's per-person price minus the CHEAPEST flight's
+  // per-person price for the same hotel — that's the flight TravelInn
+  // used as a baseline when computing room prices, so its delta is zero
+  // and any upgrade is captured as a positive delta on top of whatever
+  // room the agent has already picked.
   //
-  // Also updates the per-person price IF the flight has its own
-  // package_price. NOTE: leg.package_price on TravelInn's flight
-  // selection screen is the per-PERSON price (one person pays this
-  // much for the package with this flight). It's NOT the same scale
-  // as room.price_total (which is the package total for everyone).
-  // We DON'T divide it — the form's auto-total field then
-  // multiplies it back by travelers to get the real party total.
-  function handleUseFlight(leg: SupplierFlightLeg) {
+  // Also updates the matching ida/vuelta schedule field.
+  function handleUseFlight(opt: SupplierResult, leg: SupplierFlightLeg) {
     const direction = leg.direction || "ida";
     const isVuelta = direction.includes("vuelta") || direction.includes("regreso");
     const formatted = fmtLegForField(leg);
+
+    const optionId = opt.option_id || "";
+    const baseline = baselineFlightPrice(opt) || 0;
+    const newFlightDelta = leg.package_price && leg.package_price > 0
+      ? Math.round(leg.package_price - baseline)
+      : 0;
+
+    const prevSel = (optionId && selections[optionId]) || {};
+    // If the agent never clicked Usar on the hotel/room, fall back to
+    // optToPerPerson on the option as the room baseline so the price
+    // field still gets a sensible value instead of just the delta.
+    const roomPP = prevSel.roomPerPerson != null
+      ? prevSel.roomPerPerson
+      : (optToPerPerson(opt) || 0);
+
+    if (optionId) {
+      setSelections((prev) => ({
+        ...prev,
+        [optionId]: { roomPerPerson: roomPP, flightDelta: newFlightDelta },
+      }));
+    }
 
     const partial: {
       flight_airline?: string;
@@ -446,9 +521,9 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     } else {
       partial.flight_schedule_ida = formatted;
     }
-    if (leg.package_price && leg.package_price > 0) {
-      // No division — flight package_price is already per-person.
-      partial.price_per_person = "$" + Math.round(leg.package_price).toLocaleString("es-MX");
+    const combined = roomPP + newFlightDelta;
+    if (combined > 0) {
+      partial.price_per_person = fmtMoneyStr(combined);
     }
     formRef.current?.updateLastOption(partial);
   }
@@ -804,7 +879,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 )}
                                 <button
                                   type="button"
-                                  onClick={() => handleUseFlight(leg)}
+                                  onClick={() => handleUseFlight(opt, leg)}
                                   className="shrink-0 rounded border border-[#635bff]/20 px-2 py-0.5 text-[10px] font-semibold text-[#635bff] hover:bg-[#635bff] hover:text-white"
                                 >
                                   Usar
