@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, forwardRef, useImperativeHandle } from "react";
+import { useState, forwardRef, useImperativeHandle, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { submitPrices } from "@/lib/api";
 import {
@@ -12,6 +12,7 @@ import {
   Hotel,
   Plane,
   FileText,
+  Eraser,
 } from "lucide-react";
 
 const ease = [0.23, 1, 0.32, 1] as const;
@@ -98,6 +99,11 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
   const [options, setOptions] = useState<PriceOption[]>([{ ...emptyOption }]);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  // Index of the option that just got filled/updated by a Usar click,
+  // used to play a brief highlight animation so the agent visually
+  // tracks WHICH card received the latest data.
+  const [flashedIndex, setFlashedIndex] = useState<number | null>(null);
+  const flashTimer = useRef<number | null>(null);
 
   // Compute the auto-total for an option from its per-person price ×
   // travelers count. Returns "" when there's no price yet.
@@ -106,6 +112,28 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
     if (pp <= 0) return "";
     return fmtMoney(pp * totalTravelers);
   }
+
+  // Briefly flash an option index so the agent sees which card got filled.
+  function flash(idx: number) {
+    setFlashedIndex(idx);
+    if (flashTimer.current) window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlashedIndex(null), 1200);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (flashTimer.current) window.clearTimeout(flashTimer.current);
+    };
+  }, []);
+
+  // The "next target" — the option that will receive the next Usar click.
+  // Rule: first empty option, OR the last option if all are filled.
+  // Matches the addOption logic so the visual indicator is honest.
+  function nextTargetIndex(opts: PriceOption[]): number {
+    const empty = opts.findIndex((o) => !o.hotel && !o.price_per_person);
+    return empty >= 0 ? empty : opts.length - 1;
+  }
+  const nextIdx = nextTargetIndex(options);
 
   useImperativeHandle(ref, () => ({
     addOption(partial) {
@@ -117,9 +145,12 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
         if (idx >= 0) {
           const next = [...prev];
           next[idx] = merged;
+          flash(idx);
           return next;
         }
-        return [...prev, merged];
+        const next = [...prev, merged];
+        flash(next.length - 1);
+        return next;
       });
     },
     updateLastOption(partial) {
@@ -139,10 +170,19 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
         }
         const next = [...prev];
         next[idx] = { ...next[idx], ...partial };
+        flash(idx);
         return next;
       });
     },
   }));
+
+  function clearOption(index: number) {
+    setOptions((prev) => {
+      const next = [...prev];
+      next[index] = { ...emptyOption };
+      return next;
+    });
+  }
 
   function updateOption(index: number, field: keyof PriceOption, value: string) {
     const updated = [...options];
@@ -213,29 +253,78 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
       </div>
 
       <AnimatePresence>
-        {options.map((opt, i) => (
+        {options.map((opt, i) => {
+          const isNext = i === nextIdx;
+          const isFlashed = i === flashedIndex;
+          const hasContent = !!(opt.hotel || opt.price_per_person);
+          return (
           <motion.div
             key={i}
             initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
+            animate={{
+              opacity: 1,
+              y: 0,
+              // Brief background pulse when this option just got filled
+              backgroundColor: isFlashed
+                ? "rgba(99, 91, 255, 0.10)"
+                : "rgba(255, 255, 255, 0.80)",
+              borderColor: isFlashed
+                ? "rgba(99, 91, 255, 0.55)"
+                : isNext
+                  ? "rgba(99, 91, 255, 0.30)"
+                  : "rgba(0, 0, 0, 0.06)",
+            }}
             exit={{ opacity: 0, height: 0 }}
-            transition={{ ease }}
-            className="rounded-xl border border-black/[0.06] bg-white/80 p-5 backdrop-blur-sm"
+            transition={{
+              ease,
+              backgroundColor: { duration: 0.6 },
+              borderColor: { duration: 0.3 },
+            }}
+            className="rounded-xl border p-5 backdrop-blur-sm"
             style={{ boxShadow: "0 1px 4px rgba(0,0,0,0.02)" }}
           >
             <div className="mb-4 flex items-center justify-between">
-              <span className="text-[13px] font-semibold text-[#635bff]">
-                Opción {i + 1}
-              </span>
-              {options.length > 1 && (
-                <button
-                  onClick={() => removeOption(i)}
-                  className="rounded-md p-1 text-[#ccc] transition-colors hover:bg-red-50 hover:text-red-400"
-                  aria-label="Eliminar opción"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                <span className="text-[13px] font-semibold text-[#635bff]">
+                  Opción {i + 1}
+                </span>
+                {isNext && (
+                  <span className="rounded-full bg-[#635bff]/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-[#635bff]">
+                    Próxima
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                {/* Limpiar — clears this option's fields without
+                    deleting the card. Always available so the agent
+                    can wipe data and start over without losing the
+                    card slot. */}
+                {hasContent && (
+                  <button
+                    type="button"
+                    onClick={() => clearOption(i)}
+                    className="rounded-md p-1 text-[#ccc] transition-colors hover:bg-amber-50 hover:text-amber-500"
+                    aria-label="Limpiar campos de esta opción"
+                    title="Limpiar campos"
+                  >
+                    <Eraser className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                {/* Eliminar — removes the entire option card. Only
+                    when there are 2+ options so the form always
+                    has at least one. */}
+                {options.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => removeOption(i)}
+                    className="rounded-md p-1 text-[#ccc] transition-colors hover:bg-red-50 hover:text-red-400"
+                    aria-label="Eliminar opción"
+                    title="Eliminar opción"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -334,7 +423,8 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
               </div>
             </div>
           </motion.div>
-        ))}
+          );
+        })}
       </AnimatePresence>
 
       {/* Add option */}
