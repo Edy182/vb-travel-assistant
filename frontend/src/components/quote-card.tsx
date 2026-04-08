@@ -413,37 +413,43 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
             </div>
           )}
 
-          {/* Supplier suggestions block — only renders if the tenant has
-              auto_scrape_enabled and the scraper has produced results. */}
-          {(status || hasSuggestions) && (
-            <div className="mt-6 border-t border-black/[0.04] pt-6">
-              <div className="mb-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Bot className="h-3.5 w-3.5 text-[#635bff]" strokeWidth={1.75} />
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#888]">
-                    Sugerencias automáticas
-                  </p>
-                  <SupplierStatusPill
-                    status={status}
-                    source={q.supplier_source}
-                    count={suggestions.length}
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleRefresh}
-                  disabled={refreshing || status === "searching"}
-                  className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[11px] font-medium text-[#888] transition-colors hover:border-[#635bff]/20 hover:text-[#635bff] disabled:opacity-40"
-                  aria-label="Re-buscar precios"
-                >
-                  {refreshing || status === "searching" ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-3 w-3" />
-                  )}
-                  Re-buscar
-                </button>
-              </div>
+          {/* Two-column workspace: suggestions scroll on the LEFT, the
+              manual form sticks on the RIGHT so the agent can scroll the
+              hotel list while keeping the form in view. Stacks on mobile. */}
+          <div className="mt-6 flex flex-col gap-5 border-t border-black/[0.04] pt-6 lg:flex-row lg:items-start">
+            {/* LEFT: suggestions list */}
+            <div className="min-w-0 flex-1">
+              {(status || hasSuggestions) ? (
+                <>
+                  <div className="mb-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Bot className="h-3.5 w-3.5 text-[#635bff]" strokeWidth={1.75} />
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#888]">
+                        Sugerencias automáticas
+                      </p>
+                      <SupplierStatusPill
+                        status={status}
+                        source={q.supplier_source}
+                        count={suggestions.length}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRefresh}
+                      disabled={refreshing || status === "searching"}
+                      className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[11px] font-medium text-[#888] transition-colors hover:border-[#635bff]/20 hover:text-[#635bff] disabled:opacity-40"
+                      aria-label="Re-buscar precios"
+                    >
+                      {refreshing || status === "searching" ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3 w-3" />
+                      )}
+                      Re-buscar
+                    </button>
+                  </div>
+                </>
+              ) : null}
 
               {hasSuggestions && (
                 <div className="space-y-2">
@@ -551,50 +557,93 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                           </div>
                         )}
 
-                        {/* Vuelo line — same pattern with the all-flights dropdown. */}
-                        {(flightSummary || flightList.length > 0) && (
-                          <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[11px]">
-                            <span className="shrink-0 text-[9px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
-                              Vuelo
-                            </span>
-                            <span className="truncate text-[#555]">{flightSummary || "—"}</span>
-                            {flightList.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => toggleFlights(key)}
-                                className="text-[10px] font-semibold text-[#635bff] hover:underline"
-                              >
-                                {flightsOpen ? "▴" : "▾"} {flightList.length} vuelos
-                              </button>
-                            )}
-                          </div>
-                        )}
-                        {flightsOpen && flightList.length > 0 && (
-                          <div className="mt-2 space-y-1.5 rounded-lg border border-[#635bff]/10 bg-[#635bff]/[0.03] p-2.5">
-                            {flightList.map((leg, fi) => (
-                              <div
-                                key={fi}
-                                className="flex items-center gap-2 rounded-md bg-white/60 px-2.5 py-1.5"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <p className="truncate text-[11px] font-medium text-[#0a0a0a]">
-                                    {leg.airline || "Aerolínea"}
-                                  </p>
-                                  <p className="text-[10px] text-[#888]">
-                                    {fmtSingleFlightLeg(leg)}
-                                  </p>
-                                </div>
+                        {/* Vuelo line — same pattern with the all-flights dropdown.
+                            The toggle shows ida/vuelta counts separately because
+                            "100 vuelos" is opaque — better to read "50 ida · 50 regreso". */}
+                        {(flightSummary || flightList.length > 0) && (() => {
+                          const idaCount = flightList.filter((l) =>
+                            (l.direction || "ida").includes("ida")
+                          ).length;
+                          const vueltaCount = flightList.filter((l) => {
+                            const d = l.direction || "";
+                            return d.includes("vuelta") || d.includes("regreso");
+                          }).length;
+                          return (
+                            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[11px]">
+                              <span className="shrink-0 text-[9px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
+                                Vuelo
+                              </span>
+                              <span className="truncate text-[#555]">{flightSummary || "—"}</span>
+                              {flightList.length > 1 && (
                                 <button
                                   type="button"
-                                  onClick={() => handleUseFlight(leg)}
-                                  className="shrink-0 rounded border border-[#635bff]/20 px-2 py-0.5 text-[10px] font-semibold text-[#635bff] hover:bg-[#635bff] hover:text-white"
+                                  onClick={() => toggleFlights(key)}
+                                  className="text-[10px] font-semibold text-[#635bff] hover:underline"
                                 >
-                                  Usar
+                                  {flightsOpen ? "▴" : "▾"} {idaCount} ida · {vueltaCount} regreso
                                 </button>
+                              )}
+                            </div>
+                          );
+                        })()}
+                        {flightsOpen && flightList.length > 0 && (() => {
+                          // Split into ida vs vuelta the same way the dev
+                          // branch did, so the agent picks ONE ida + ONE
+                          // vuelta instead of scrolling a 100-row flat list.
+                          const idaLegs = flightList.filter((l) =>
+                            (l.direction || "ida").includes("ida")
+                          );
+                          const vueltaLegs = flightList.filter((l) => {
+                            const d = l.direction || "";
+                            return d.includes("vuelta") || d.includes("regreso");
+                          });
+                          const renderLeg = (leg: SupplierFlightLeg, fi: number) => (
+                            <div
+                              key={fi}
+                              className="flex items-center gap-2 rounded-md bg-white/60 px-2.5 py-1.5"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[11px] font-medium text-[#0a0a0a]">
+                                  {leg.airline || "Aerolínea"}
+                                </p>
+                                <p className="text-[10px] text-[#888]">
+                                  {fmtSingleFlightLeg(leg)}
+                                </p>
                               </div>
-                            ))}
-                          </div>
-                        )}
+                              <button
+                                type="button"
+                                onClick={() => handleUseFlight(leg)}
+                                className="shrink-0 rounded border border-[#635bff]/20 px-2 py-0.5 text-[10px] font-semibold text-[#635bff] hover:bg-[#635bff] hover:text-white"
+                              >
+                                Usar
+                              </button>
+                            </div>
+                          );
+                          return (
+                            <div className="mt-2 space-y-2 rounded-lg border border-[#635bff]/10 bg-[#635bff]/[0.03] p-2.5">
+                              {idaLegs.length > 0 && (
+                                <div>
+                                  <p className="mb-1.5 px-1 text-[9px] font-bold uppercase tracking-[0.1em] text-[#888]">
+                                    Ida ({idaLegs.length})
+                                  </p>
+                                  <div className="space-y-1.5">
+                                    {idaLegs.map(renderLeg)}
+                                  </div>
+                                </div>
+                              )}
+                              {vueltaLegs.length > 0 && (
+                                <div>
+                                  <p className="mb-1.5 px-1 text-[9px] font-bold uppercase tracking-[0.1em] text-[#888]">
+                                    Regreso ({vueltaLegs.length})
+                                  </p>
+                                  <div className="space-y-1.5">
+                                    {vueltaLegs.map(renderLeg)}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })}
@@ -610,27 +659,31 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
 
               {status === "error" && (
                 <p className="text-[12px] text-red-500">
-                  No pudimos obtener resultados automáticamente. Captura los precios manualmente abajo.
+                  No pudimos obtener resultados automáticamente. Captura los precios manualmente al lado.
                 </p>
               )}
 
               {status === "done" && !hasSuggestions && (
                 <p className="text-[12px] text-[#888]">
-                  Sin resultados automáticos. Captura los precios manualmente abajo.
+                  Sin resultados automáticos. Captura los precios manualmente al lado.
                 </p>
               )}
             </div>
-          )}
+            {/* end LEFT column */}
 
-          {/* Manual quote form */}
-          <div className="mt-6 border-t border-black/[0.04] pt-6">
-            <QuoteForm
-              ref={formRef}
-              sessionId={q.session_id}
-              clientName={r.nombre_cliente || "Cliente"}
-              onSubmitted={() => onSubmitted(q.session_id)}
-            />
+            {/* RIGHT: sticky form panel. On lg+ it stays in view as the
+                agent scrolls the suggestions list on the left. On smaller
+                screens it stacks below. */}
+            <div className="w-full shrink-0 lg:sticky lg:top-24 lg:w-[420px]">
+              <QuoteForm
+                ref={formRef}
+                sessionId={q.session_id}
+                clientName={r.nombre_cliente || "Cliente"}
+                onSubmitted={() => onSubmitted(q.session_id)}
+              />
+            </div>
           </div>
+          {/* end two-column workspace */}
         </div>
       </div>
     </motion.div>
