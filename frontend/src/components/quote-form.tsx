@@ -51,8 +51,15 @@ interface QuoteFormProps {
 // pre-fill the form when the agent clicks "Usar esta opción" on a
 // scraper-suggested option. The parent gets to add a new option without
 // having to lift the entire options state up.
+//
+// addOption: append (or replace first empty) — used by the row Usar button.
+// updateLastOption: replace fields in the most recent option in place —
+//   used by per-room and per-flight Usar buttons in the dropdowns, so the
+//   agent can swap a room/flight without losing the rest of the option
+//   they already filled in.
 export interface QuoteFormHandle {
   addOption: (partial: Partial<PriceOption>) => void;
+  updateLastOption: (partial: Partial<PriceOption>) => void;
 }
 
 export const QuoteForm = forwardRef<QuoteFormHandle, QuoteFormProps>(
@@ -74,6 +81,26 @@ function QuoteForm({ sessionId, clientName, onSubmitted }, ref) {
           return next;
         }
         return [...prev, merged];
+      });
+    },
+    updateLastOption(partial) {
+      // Replace fields in the most recently filled option (the one the
+      // agent just added via addOption). Used by per-room / per-flight
+      // Usar buttons inside the dropdowns so the agent can swap a room
+      // or flight without losing the hotel + price they already chose.
+      setOptions((prev) => {
+        if (prev.length === 0) return prev;
+        // Find the LAST non-empty option, falling back to the very last.
+        let idx = prev.length - 1;
+        for (let i = prev.length - 1; i >= 0; i--) {
+          if (prev[i].hotel || prev[i].price_per_person) {
+            idx = i;
+            break;
+          }
+        }
+        const next = [...prev];
+        next[idx] = { ...next[idx], ...partial };
+        return next;
       });
     },
   }));

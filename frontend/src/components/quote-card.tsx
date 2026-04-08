@@ -68,6 +68,11 @@ export interface SupplierResult {
   rooms?: SupplierRoom[] | string[];
   recommended_room?: SupplierRoom;
   flight_details?: SupplierFlightLeg[];
+  // Populated by browser_agent.py's "second pass" Cambiar-vuelo loop —
+  // contains every flight option the portal offers per hotel, ida + vuelta.
+  // Empty / undefined when the search was hotels-only or the second pass
+  // was skipped.
+  all_flight_options?: SupplierFlightLeg[];
   supplier?: string;
   stars?: number;
   zone?: string;
@@ -183,6 +188,40 @@ function fmtFlightScheduleForForm(legs?: SupplierFlightLeg[]): string {
   return parts.join(" / ");
 }
 
+// Compact one-line representation of a single flight leg for the dropdown
+// row UI. Example: "ida · 06:00→11:30 · MEX-PUJ · directo".
+function fmtSingleFlightLeg(l: SupplierFlightLeg): string {
+  const dir = l.direction === "vuelta" ? "vuelta" : "ida";
+  const time = l.departure_time && l.arrival_time
+    ? `${l.departure_time}→${l.arrival_time}`
+    : "";
+  const route = l.route || (l.departure_airport && l.arrival_airport
+    ? `${l.departure_airport}-${l.arrival_airport}`
+    : "");
+  const stops = l.stops === 0
+    ? "directo"
+    : l.stops
+      ? `${l.stops} esc.`
+      : "";
+  return [dir, time, route, stops].filter(Boolean).join(" · ");
+}
+
+// Build the form fields when the agent picks a single flight leg from
+// the dropdown. Reuses the format helper but for one leg only.
+function fmtSingleFlightForForm(l: SupplierFlightLeg): string {
+  const dir = l.direction === "vuelta" ? "Vuelta" : "Ida";
+  const time = l.departure_time && l.arrival_time
+    ? `${l.departure_time}→${l.arrival_time}`
+    : "";
+  const route = l.route || `${l.departure_airport || ""}-${l.arrival_airport || ""}`;
+  const stops = l.stops === 0
+    ? "(directo)"
+    : l.stops
+      ? `(${l.stops} escala${l.stops > 1 ? "s" : ""})`
+      : "";
+  return `${dir}: ${route} ${time} ${stops}`.trim().replace(/\s+/g, " ");
+}
+
 const ease = [0.23, 1, 0.32, 1] as const;
 
 interface Props {
@@ -201,6 +240,29 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   // immediately without waiting for the next poll cycle.
   const [localStatus, setLocalStatus] = useState(q.supplier_status);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Per-hotel dropdown state. The string keys are the suggestion option_id
+  // (or fallback index). When a key is in the set, that hotel's
+  // habitaciones / vuelos panel is expanded.
+  const [openRooms, setOpenRooms] = useState<Set<string>>(new Set());
+  const [openFlights, setOpenFlights] = useState<Set<string>>(new Set());
+
+  function toggleRooms(key: string) {
+    setOpenRooms((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+  function toggleFlights(key: string) {
+    setOpenFlights((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
 
   // Suggestions come from the parent's polling; just read them. We don't
   // mirror them in local state — when the parent re-fetches and the
@@ -225,6 +287,26 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       flight_airline: airline,
       flight_schedule: fmtFlightScheduleForForm(option.flight_details),
       notes: option.zone || "",
+    });
+  }
+
+  // Per-room Usar: replace the room name within the LAST form option
+  // (the one the agent already added via the row Usar button).
+  function handleUseRoom(option: SupplierResult, room: SupplierRoom) {
+    const roomName = roomLabel(room);
+    const hotelLabel = roomName
+      ? `${option.hotel_name || ""} — ${roomName}`
+      : option.hotel_name || "";
+    formRef.current?.updateLastOption({ hotel: hotelLabel });
+  }
+
+  // Per-flight Usar: replace the airline + schedule fields with this
+  // single leg. Useful when the agent wants a different time/airline
+  // than the default the row Usar picked.
+  function handleUseFlight(leg: SupplierFlightLeg) {
+    formRef.current?.updateLastOption({
+      flight_airline: leg.airline || "",
+      flight_schedule: fmtSingleFlightForForm(leg),
     });
   }
 
@@ -366,11 +448,19 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
               {hasSuggestions && (
                 <div className="space-y-2">
                   {suggestions.slice(0, 5).map((opt, idx) => {
-                    const roomLabel = pickRoomLabel(opt);
+                    const roomTopLabel = pickRoomLabel(opt);
                     const flightSummary = fmtFlightSummary(opt.flight_details);
+                    const roomList = (opt.rooms || []).filter(
+                      (rm): rm is SupplierRoom => typeof rm === "object" && rm !== null
+                    );
+                    const flightList = opt.all_flight_options || [];
+                    const key = opt.option_id || `idx-${idx}`;
+                    const roomsOpen = openRooms.has(key);
+                    const flightsOpen = openFlights.has(key);
+
                     return (
                       <div
-                        key={opt.option_id || idx}
+                        key={key}
                         className="rounded-xl border border-black/[0.05] bg-white/60 px-4 py-3"
                       >
                         {/* Top row: hotel name + price + Usar button */}
@@ -413,23 +503,96 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                           </button>
                         </div>
 
-                        {/* Room line — if we have one */}
-                        {roomLabel && (
-                          <div className="mt-2 flex items-baseline gap-2 text-[11px]">
+                        {/* Habitación line — label + value, plus a "▾ N habitaciones"
+                            toggle if there are multiple rooms to choose from. */}
+                        {(roomTopLabel || roomList.length > 0) && (
+                          <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[11px]">
                             <span className="shrink-0 text-[9px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
                               Habitación
                             </span>
-                            <span className="truncate text-[#555]">{roomLabel}</span>
+                            <span className="truncate text-[#555]">{roomTopLabel || "—"}</span>
+                            {roomList.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => toggleRooms(key)}
+                                className="text-[10px] font-semibold text-[#635bff] hover:underline"
+                              >
+                                {roomsOpen ? "▴" : "▾"} {roomList.length} habitaciones
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {roomsOpen && roomList.length > 0 && (
+                          <div className="mt-2 space-y-1.5 rounded-lg border border-[#635bff]/10 bg-[#635bff]/[0.03] p-2.5">
+                            {roomList.map((rm, ri) => (
+                              <div
+                                key={ri}
+                                className="flex items-center gap-2 rounded-md bg-white/60 px-2.5 py-1.5"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-[11px] font-medium text-[#0a0a0a]">
+                                    {roomLabel(rm) || `Habitación ${ri + 1}`}
+                                  </p>
+                                  <p className="text-[10px] text-[#888]">
+                                    {rm.board || ""}
+                                    {rm.cancellation && ` · ${rm.cancellation}`}
+                                    {rm.price_total ? ` · ${fmtPrice(rm.price_total)}` : ""}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUseRoom(opt, rm)}
+                                  className="shrink-0 rounded border border-[#635bff]/20 px-2 py-0.5 text-[10px] font-semibold text-[#635bff] hover:bg-[#635bff] hover:text-white"
+                                >
+                                  Usar
+                                </button>
+                              </div>
+                            ))}
                           </div>
                         )}
 
-                        {/* Flight line — if we have one */}
-                        {flightSummary && (
-                          <div className="mt-1 flex items-baseline gap-2 text-[11px]">
+                        {/* Vuelo line — same pattern with the all-flights dropdown. */}
+                        {(flightSummary || flightList.length > 0) && (
+                          <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[11px]">
                             <span className="shrink-0 text-[9px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
                               Vuelo
                             </span>
-                            <span className="truncate text-[#555]">{flightSummary}</span>
+                            <span className="truncate text-[#555]">{flightSummary || "—"}</span>
+                            {flightList.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => toggleFlights(key)}
+                                className="text-[10px] font-semibold text-[#635bff] hover:underline"
+                              >
+                                {flightsOpen ? "▴" : "▾"} {flightList.length} vuelos
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {flightsOpen && flightList.length > 0 && (
+                          <div className="mt-2 space-y-1.5 rounded-lg border border-[#635bff]/10 bg-[#635bff]/[0.03] p-2.5">
+                            {flightList.map((leg, fi) => (
+                              <div
+                                key={fi}
+                                className="flex items-center gap-2 rounded-md bg-white/60 px-2.5 py-1.5"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-[11px] font-medium text-[#0a0a0a]">
+                                    {leg.airline || "Aerolínea"}
+                                  </p>
+                                  <p className="text-[10px] text-[#888]">
+                                    {fmtSingleFlightLeg(leg)}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUseFlight(leg)}
+                                  className="shrink-0 rounded border border-[#635bff]/20 px-2 py-0.5 text-[10px] font-semibold text-[#635bff] hover:bg-[#635bff] hover:text-white"
+                                >
+                                  Usar
+                                </button>
+                              </div>
+                            ))}
                           </div>
                         )}
                       </div>
