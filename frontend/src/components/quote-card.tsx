@@ -312,39 +312,57 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   const [openRooms, setOpenRooms] = useState<Set<string>>(new Set());
   const [openFlights, setOpenFlights] = useState<Set<string>>(new Set());
 
-  // Per-option selection state for combined room+flight pricing.
+  // Per-option selection state for combined room + ida + vuelta pricing.
   //
-  // The bug we're fixing: room.price_total and flight.package_price are
-  // BOTH computed against TravelInn's default for the OTHER axis. So if
-  // you pick an upgraded room first then pick a flight, the flight's
-  // package_price overwrites the room upgrade — and vice versa. The
-  // user's combined choice gets reduced to whichever axis they touched
-  // last, which is wrong.
+  // Air+hotel packages on TravelInn are linear: room base + ida upgrade
+  // + vuelta upgrade priced as independent line items. To compute the
+  // correct combined per-person price for ANY (room, ida, vuelta)
+  // combination we track three deltas independently per option card:
   //
-  // Fix: track room baseline and flight delta independently per option
-  // card. Air+hotel packages on TravelInn are linear (room base + flight
-  // upgrade priced separately as line items), so the correct combined
-  // per-person price is `roomPerPerson + flightDelta`.
+  //   roomPerPerson      = chosen room's price_total / travelers
+  //   idaFlightDelta     = chosen ida.package_price - cheapest ida.package_price
+  //   vueltaFlightDelta  = chosen vuelta.package_price - cheapest vuelta.package_price
   //
-  //   roomPerPerson  = chosen room's price_total / travelers
-  //   flightDelta    = chosen flight's package_price - cheapest flight's package_price
-  //   (cheapest flight is the one TravelInn used to compute room prices,
-  //   so its delta is zero)
+  // Combined per-person displayed in the form:
+  //   = roomPerPerson + idaFlightDelta + vueltaFlightDelta
   //
-  // Reset when the user clicks Usar on the hotel header (new card from
-  // scratch with the recommended room and zero flight delta).
+  // Picking the hotel header resets all three to baseline values.
+  // Picking only ida updates idaFlightDelta and preserves vueltaFlightDelta.
+  // Picking only vuelta updates vueltaFlightDelta and preserves idaFlightDelta.
+  // Picking a room updates roomPerPerson and preserves both flight deltas.
   const [selections, setSelections] = useState<
-    Record<string, { roomPerPerson?: number; flightDelta?: number }>
+    Record<
+      string,
+      {
+        roomPerPerson?: number;
+        idaFlightDelta?: number;
+        vueltaFlightDelta?: number;
+      }
+    >
   >({});
 
-  function baselineFlightPrice(opt: SupplierResult): number | undefined {
-    const flights = opt.all_flight_options;
-    if (!flights || flights.length === 0) return undefined;
+  // Compute the cheapest ida package_price for an option (the price
+  // TravelInn uses as the ida baseline).
+  function baselineIdaPrice(opt: SupplierResult): number {
+    const flights = opt.all_flight_options || [];
     const prices = flights
+      .filter((f) => (f.direction || "ida").includes("ida"))
       .map((f) => f.package_price)
       .filter((p): p is number => typeof p === "number" && p > 0);
-    if (prices.length === 0) return undefined;
-    return Math.min(...prices);
+    return prices.length > 0 ? Math.min(...prices) : 0;
+  }
+
+  // Same for vuelta.
+  function baselineVueltaPrice(opt: SupplierResult): number {
+    const flights = opt.all_flight_options || [];
+    const prices = flights
+      .filter((f) => {
+        const d = f.direction || "";
+        return d.includes("vuelta") || d.includes("regreso");
+      })
+      .map((f) => f.package_price)
+      .filter((p): p is number => typeof p === "number" && p > 0);
+    return prices.length > 0 ? Math.min(...prices) : 0;
   }
 
   function fmtMoneyStr(n?: number): string {
@@ -433,14 +451,18 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     const { ida, vuelta } = splitFlightLegs(option.flight_details);
 
     // Reset selections for this card to recommended-room baseline +
-    // zero flight delta. Subsequent room/flight picks will mutate
+    // zero ida/vuelta deltas. Subsequent room/flight picks will mutate
     // these and the form's price will be recomputed from them.
     const optionId = option.option_id || "";
     const baselineRoom = optToPerPerson(option, room) || 0;
     if (optionId) {
       setSelections((prev) => ({
         ...prev,
-        [optionId]: { roomPerPerson: baselineRoom, flightDelta: 0 },
+        [optionId]: {
+          roomPerPerson: baselineRoom,
+          idaFlightDelta: 0,
+          vueltaFlightDelta: 0,
+        },
       }));
     }
 
@@ -456,19 +478,24 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   }
 
   // Per-room Usar: update the room baseline for this option's selection
-  // state, then push (roomPerPerson + flightDelta) to the form. This
-  // preserves any flight upgrade the agent already picked instead of
-  // overwriting it.
+  // state, then push (room + ida + vuelta deltas) to the form. Both
+  // flight deltas are preserved so the agent's flight upgrades stay
+  // applied across room changes.
   function handleUseRoom(option: SupplierResult, room: SupplierRoom) {
     const optionId = option.option_id || "";
     const newRoomPP = roomToPerPerson(room) || 0;
     const prevSel = (optionId && selections[optionId]) || {};
-    const flightDelta = prevSel.flightDelta || 0;
+    const idaDelta = prevSel.idaFlightDelta || 0;
+    const vueltaDelta = prevSel.vueltaFlightDelta || 0;
 
     if (optionId) {
       setSelections((prev) => ({
         ...prev,
-        [optionId]: { roomPerPerson: newRoomPP, flightDelta },
+        [optionId]: {
+          roomPerPerson: newRoomPP,
+          idaFlightDelta: idaDelta,
+          vueltaFlightDelta: vueltaDelta,
+        },
       }));
     }
 
@@ -479,43 +506,47 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     formRef.current?.updateLastOption({
       hotel: hotelLabel,
       provider: matchProvider(option.supplier),
-      price_per_person: fmtMoneyStr(newRoomPP + flightDelta),
+      price_per_person: fmtMoneyStr(newRoomPP + idaDelta + vueltaDelta),
       notes: composeNotes(option, room),
     });
   }
 
-  // Per-flight Usar: update the flight delta for this option's selection
-  // state and push (roomPerPerson + flightDelta) to the form. The delta
-  // is the chosen flight's per-person price minus the CHEAPEST flight's
-  // per-person price for the same hotel — that's the flight TravelInn
-  // used as a baseline when computing room prices, so its delta is zero
-  // and any upgrade is captured as a positive delta on top of whatever
-  // room the agent has already picked.
-  //
-  // Also updates the matching ida/vuelta schedule field.
+  // Per-flight Usar: update either idaFlightDelta or vueltaFlightDelta
+  // depending on the leg's direction, preserving the other axis. The
+  // delta is the chosen flight's per-person price minus the CHEAPEST
+  // flight in the same direction — that's TravelInn's baseline for
+  // each direction independently, so picking the cheapest of either
+  // adds zero and any upgrade adds a positive delta on top.
   function handleUseFlight(opt: SupplierResult, leg: SupplierFlightLeg) {
     const direction = leg.direction || "ida";
     const isVuelta = direction.includes("vuelta") || direction.includes("regreso");
     const formatted = fmtLegForField(leg);
 
     const optionId = opt.option_id || "";
-    const baseline = baselineFlightPrice(opt) || 0;
-    const newFlightDelta = leg.package_price && leg.package_price > 0
-      ? Math.round(leg.package_price - baseline)
+    const baseline = isVuelta
+      ? baselineVueltaPrice(opt)
+      : baselineIdaPrice(opt);
+    const newDelta = leg.package_price && leg.package_price > 0 && baseline > 0
+      ? Math.max(0, Math.round(leg.package_price - baseline))
       : 0;
 
     const prevSel = (optionId && selections[optionId]) || {};
     // If the agent never clicked Usar on the hotel/room, fall back to
-    // optToPerPerson on the option as the room baseline so the price
-    // field still gets a sensible value instead of just the delta.
+    // optToPerPerson as the room baseline so the price still computes.
     const roomPP = prevSel.roomPerPerson != null
       ? prevSel.roomPerPerson
       : (optToPerPerson(opt) || 0);
+    const idaDelta = isVuelta ? (prevSel.idaFlightDelta || 0) : newDelta;
+    const vueltaDelta = isVuelta ? newDelta : (prevSel.vueltaFlightDelta || 0);
 
     if (optionId) {
       setSelections((prev) => ({
         ...prev,
-        [optionId]: { roomPerPerson: roomPP, flightDelta: newFlightDelta },
+        [optionId]: {
+          roomPerPerson: roomPP,
+          idaFlightDelta: idaDelta,
+          vueltaFlightDelta: vueltaDelta,
+        },
       }));
     }
 
@@ -532,7 +563,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     } else {
       partial.flight_schedule_ida = formatted;
     }
-    const combined = roomPP + newFlightDelta;
+    const combined = roomPP + idaDelta + vueltaDelta;
     if (combined > 0) {
       partial.price_per_person = fmtMoneyStr(combined);
     }
@@ -552,7 +583,11 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     if (optionId) {
       setSelections((prev) => ({
         ...prev,
-        [optionId]: { roomPerPerson: perPerson, flightDelta: 0 },
+        [optionId]: {
+          roomPerPerson: perPerson,
+          idaFlightDelta: 0,
+          vueltaFlightDelta: 0,
+        },
       }));
     }
 
@@ -717,7 +752,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
               ) : null}
 
               {hasSuggestions && (
-                <div className="space-y-2">
+                <div className="space-y-5">
                   {suggestions.slice(0, 10).map((opt, idx) => {
                     const roomTopLabel = pickRoomLabel(opt);
                     const flightSummary = fmtFlightSummary(opt.flight_details);
@@ -732,7 +767,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                     return (
                       <div
                         key={key}
-                        className="rounded-xl border border-black/[0.05] bg-white/60 px-4 py-3"
+                        className="rounded-2xl border-2 border-[#635bff]/15 bg-white px-4 py-4 shadow-[0_4px_14px_rgba(99,91,255,0.07)]"
                       >
                         {/* Top row: hotel name + price + Usar button */}
                         <div className="flex items-center gap-3">
