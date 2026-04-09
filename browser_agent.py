@@ -828,22 +828,53 @@ def search_travelinn(quote_request, max_results=10):
                                     document.body.style.overflow = 'auto';
                                 }""")
                                 card_id = hotel.get("_card_id", "")
-                                hotel_name_short = hotel.get('hotel_name', '?')[:30]
+                                hotel_name = hotel.get("hotel_name", "")
+                                hotel_name_short = hotel_name[:30] if hotel_name else "?"
+                                # JS-escape the name for embedding in template
+                                hotel_name_js = (hotel_name or "").replace("\\", "\\\\").replace("'", "\\'")
 
-                                # Open flight tab and click "Cambiar vuelo" — all via JS using card ID
+                                # Open flight tab and click "Cambiar vuelo". Look up the card
+                                # by ID first, then by hotel name. Returns a dict with
+                                # diagnostic info on failure.
                                 clicked = page.evaluate(f"""() => {{
-                                    // Remove modals
                                     document.querySelectorAll('.modal-backdrop, .modal.show').forEach(e => e.remove());
                                     document.body.classList.remove('modal-open');
                                     document.body.style.overflow = 'auto';
-                                    // Find hotel card
-                                    const card = document.querySelector('#{card_id}');
-                                    if (!card) return 'no_card';
-                                    const cardHotel = card.closest('.card-hotel');
-                                    if (!cardHotel) return 'no_card_hotel';
+
+                                    const allCards = document.querySelectorAll('.card-hotel');
+                                    const allCardNames = [];
+                                    for (let ch of allCards) {{
+                                        const nameEl = ch.querySelector('.hotel-name, h2, h3, [class*=hotel-name]');
+                                        const n = (nameEl ? nameEl.textContent : '').trim();
+                                        if (n) allCardNames.push(n.substring(0, 40));
+                                    }}
+
+                                    let card = document.querySelector('#{card_id}');
+                                    let foundBy = card ? 'id' : null;
+                                    if (!card) {{
+                                        const target = '{hotel_name_js}'.toLowerCase();
+                                        for (let ch of allCards) {{
+                                            const nameEl = ch.querySelector('.hotel-name, h2, h3, [class*=hotel-name]');
+                                            const name = (nameEl ? nameEl.textContent : ch.textContent || '').trim().toLowerCase();
+                                            if (target && name.includes(target.substring(0, 25))) {{
+                                                card = ch;
+                                                foundBy = 'name';
+                                                break;
+                                            }}
+                                        }}
+                                    }}
+                                    if (!card) {{
+                                        return {{
+                                            status: 'no_card',
+                                            cardId: '{card_id}',
+                                            cardCount: allCards.length,
+                                            availableNames: allCardNames,
+                                        }};
+                                    }}
+                                    card.scrollIntoView({{block: 'center'}});
+                                    const cardHotel = card.closest('.card-hotel') || card;
                                     const panel = cardHotel.nextElementSibling;
-                                    if (!panel) return 'no_panel';
-                                    // Click flight tab
+                                    if (!panel) return {{ status: 'no_panel', foundBy }};
                                     const tabs = panel.querySelectorAll('a, span');
                                     let flightTab = null;
                                     for (let t of tabs) {{
@@ -853,9 +884,14 @@ def search_travelinn(quote_request, max_results=10):
                                             break;
                                         }}
                                     }}
-                                    if (!flightTab) return 'no_flight_tab';
-                                    return 'ok';
-                                }}""") if card_id else "no_card_id"
+                                    if (!flightTab) return {{ status: 'no_flight_tab', foundBy }};
+                                    return {{ status: 'ok', foundBy }};
+                                }}""")
+                                # Backwards compat: existing checks expect a string
+                                if isinstance(clicked, dict):
+                                    if clicked.get("status") != "ok":
+                                        print(f"[TravelInn]   {hotel_name_short}: SKIP DETAIL: {clicked}", flush=True)
+                                    clicked = clicked.get("status", "no_card")
 
                                 if clicked != "ok":
                                     print(f"[TravelInn]   {hotel_name_short}: skip ({clicked})")
@@ -999,10 +1035,22 @@ def search_travelinn(quote_request, max_results=10):
                                 else:
                                     print(f"[TravelInn]   {hotel_name_short}: no flights")
 
-                                # Navigate back to results page
-                                page.goto("https://res.priceagencies.com.mx/paquetes/resultados", wait_until="networkidle", timeout=30000)
-                                time.sleep(2)
+                                # Navigate back to results, then RE-APPLY the filter.
+                                # Both page.goto and page.go_back lose TravelInn's
+                                # filter state, returning the unfiltered top-20 hotels
+                                # by default ordering. We have to re-click the filter
+                                # checkboxes after every iteration so cached card_ids
+                                # for filtered hotels still resolve.
+                                try:
+                                    if "/paquetes/resultados" not in page.url:
+                                        page.go_back(wait_until="networkidle", timeout=15000)
+                                except Exception:
+                                    pass
+                                if "/paquetes/resultados" not in page.url:
+                                    page.goto("https://res.priceagencies.com.mx/paquetes/resultados", wait_until="networkidle", timeout=30000)
+                                time.sleep(1.5)
                                 page.evaluate("() => { document.querySelectorAll('.modal-backdrop, .modal.show').forEach(e => e.remove()); document.body.classList.remove('modal-open'); document.body.style.overflow = 'auto'; }")
+                                _apply_results_filters(page, target_stars=target_stars, meal_selector=meal_selector)
 
                             except Exception as e:
                                 print(f"[TravelInn]   Flight error for {hotel_name_short}: {e}")
@@ -1403,6 +1451,100 @@ def _dom_extract_flights_v2(page, direction="ida"):
     for f in flights:
         f["direction"] = direction
     return flights
+
+
+def _apply_results_filters(page, target_stars=0, meal_selector=None):
+    """Re-apply the star + meal-plan filters on the results page.
+
+    Called after each second-pass iteration's navigation back, because
+    page.go_back() / page.goto on TravelInn lose the filter state and
+    return an unfiltered top-20 hotels list. Without re-application,
+    cached card_ids for hotels not in the unfiltered top-20 fail to
+    resolve and those hotels get skipped.
+
+    Quieter than the initial filter application — assumes the filter
+    DOM is the same as before, no diagnostic dumps.
+    """
+    if target_stars and target_stars > 0:
+        clicked = False
+        for s in range(target_stars, 6):
+            for sel in [
+                f'label:has(i.icon-{s}-star)',
+                f'i.icon-{s}-star',
+                f'label:has(.icon-{s}-star)',
+            ]:
+                try:
+                    el = page.query_selector(sel)
+                    if el and el.is_visible():
+                        el.click()
+                        clicked = True
+                        time.sleep(0.4)
+                        break
+                except Exception:
+                    pass
+        if clicked:
+            time.sleep(2)
+
+    if meal_selector:
+        try:
+            label = page.query_selector(f'label[for="{meal_selector[1:]}"]')
+            cb = label or page.query_selector(meal_selector)
+            if cb and cb.is_visible():
+                cb.click()
+                time.sleep(2)
+        except Exception:
+            pass
+
+
+def _scroll_results_until_loaded(page, expected_min=10, max_attempts=30):
+    """Scroll the results page until target hotels are in the DOM.
+
+    TravelInn lazy-loads hotel cards: initially only ~20 are rendered,
+    more stream in as the user scrolls. The second-pass flight loop
+    iterates over a cached list of card IDs from the first scrape, so
+    any card not yet loaded returns 'no_card' and gets skipped.
+
+    Two complications make this trickier:
+    1. After page.go_back() the filter state is lost; the page now
+       shows a DIFFERENT set of 20 hotels by default ordering. The
+       4 hotels we want may live further down in this unfiltered list.
+    2. Lazy-loading on TravelInn requires real scroll events, not just
+       window.scrollTo — scrolling the inner list container helps.
+
+    Strategy: scroll repeatedly, polling .card-hotel count, until it
+    reaches expected_min OR stops growing for 3 attempts (we've hit
+    the bottom of the list).
+    """
+    last_count = 0
+    stable_for = 0
+    for attempt in range(max_attempts):
+        count = page.evaluate("() => document.querySelectorAll('.card-hotel').length")
+        if count >= expected_min:
+            return count
+        if count == last_count:
+            stable_for += 1
+            if stable_for >= 3:
+                return count
+        else:
+            stable_for = 0
+        last_count = count
+        # Scroll both the window AND any list containers TravelInn might use
+        page.evaluate("""() => {
+            window.scrollTo(0, document.body.scrollHeight);
+            // Also try scrolling specific result list containers
+            const containers = document.querySelectorAll('.results, .hotel-list, [class*="result-list"], main');
+            for (const c of containers) {
+                if (c.scrollHeight > c.clientHeight) {
+                    c.scrollTop = c.scrollHeight;
+                }
+            }
+        }""")
+        try:
+            page.wait_for_load_state("networkidle", timeout=3000)
+        except Exception:
+            pass
+        time.sleep(0.7)
+    return last_count
 
 
 def _dom_extract_cheapest_combo(page):
