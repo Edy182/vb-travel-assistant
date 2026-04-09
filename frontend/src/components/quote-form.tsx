@@ -277,14 +277,27 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
         </p>
       </div>
 
+      <div className="space-y-7">
       <AnimatePresence>
         {options.map((opt, i) => {
           const isNext = i === nextIdx;
           const isFlashed = i === flashedIndex;
           const hasContent = !!(opt.hotel || opt.price_per_person);
           return (
+          <div key={i}>
+          {/* Visible divider before every option except the first.
+              Makes the boundary between options unmissable so the
+              agent never confuses where one ends and the next begins. */}
+          {i > 0 && (
+            <div className="my-6 flex items-center gap-3" aria-hidden="true">
+              <div className="h-px flex-1 bg-gradient-to-r from-transparent via-[#635bff]/30 to-[#635bff]/30" />
+              <span className="rounded-full border border-[#635bff]/30 bg-white px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#635bff]">
+                Opción {i + 1}
+              </span>
+              <div className="h-px flex-1 bg-gradient-to-l from-transparent via-[#635bff]/30 to-[#635bff]/30" />
+            </div>
+          )}
           <motion.div
-            key={i}
             initial={{ opacity: 0, y: 8 }}
             animate={{
               opacity: 1,
@@ -292,12 +305,12 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
               // Brief background pulse when this option just got filled
               backgroundColor: isFlashed
                 ? "rgba(99, 91, 255, 0.10)"
-                : "rgba(255, 255, 255, 0.80)",
+                : "rgba(255, 255, 255, 0.92)",
               borderColor: isFlashed
                 ? "rgba(99, 91, 255, 0.55)"
                 : isNext
-                  ? "rgba(99, 91, 255, 0.30)"
-                  : "rgba(0, 0, 0, 0.06)",
+                  ? "rgba(99, 91, 255, 0.40)"
+                  : "rgba(99, 91, 255, 0.18)",
             }}
             exit={{ opacity: 0, height: 0 }}
             transition={{
@@ -305,8 +318,8 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
               backgroundColor: { duration: 0.6 },
               borderColor: { duration: 0.3 },
             }}
-            className="rounded-xl border p-5 backdrop-blur-sm"
-            style={{ boxShadow: "0 1px 4px rgba(0,0,0,0.02)" }}
+            className="rounded-xl border-2 p-5 backdrop-blur-sm"
+            style={{ boxShadow: "0 4px 12px rgba(99, 91, 255, 0.06)" }}
           >
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -464,9 +477,11 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
               </div>
             </div>
           </motion.div>
+          </div>
           );
         })}
       </AnimatePresence>
+      </div>
 
       {/* Add option */}
       <motion.button
