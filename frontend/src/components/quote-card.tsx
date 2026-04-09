@@ -337,9 +337,33 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
         roomPerPerson?: number;
         idaFlightDelta?: number;
         vueltaFlightDelta?: number;
+        // Bookkeeping for the Verified/Aproximado badge: which axes
+        // has the agent touched away from TravelInn's default? At most
+        // one axis touched still means the displayed price is a single
+        // direct TravelInn data point — verified. Two or more axes
+        // touched means we're composing pieces — aproximado.
+        roomChanged?: boolean;
+        idaChanged?: boolean;
+        vueltaChanged?: boolean;
       }
     >
   >({});
+
+  // Verified iff the displayed price is a single direct TravelInn
+  // data point (cheapest combo, hotel header default, or exactly one
+  // axis changed). Two or more axis changes = composition = aprox.
+  function isVerified(sel?: {
+    roomChanged?: boolean;
+    idaChanged?: boolean;
+    vueltaChanged?: boolean;
+  }): boolean {
+    if (!sel) return true;
+    const touched =
+      (sel.roomChanged ? 1 : 0) +
+      (sel.idaChanged ? 1 : 0) +
+      (sel.vueltaChanged ? 1 : 0);
+    return touched <= 1;
+  }
 
   // Compute the cheapest ida package_price for an option (the price
   // TravelInn uses as the ida baseline).
@@ -462,6 +486,9 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
           roomPerPerson: baselineRoom,
           idaFlightDelta: 0,
           vueltaFlightDelta: 0,
+          roomChanged: false,
+          idaChanged: false,
+          vueltaChanged: false,
         },
       }));
     }
@@ -491,15 +518,16 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     const idaDelta = prevSel.idaFlightDelta || 0;
     const vueltaDelta = prevSel.vueltaFlightDelta || 0;
 
+    const nextSel = {
+      roomPerPerson: newRoomPP,
+      idaFlightDelta: idaDelta,
+      vueltaFlightDelta: vueltaDelta,
+      roomChanged: true,
+      idaChanged: !!prevSel.idaChanged,
+      vueltaChanged: !!prevSel.vueltaChanged,
+    };
     if (optionId) {
-      setSelections((prev) => ({
-        ...prev,
-        [optionId]: {
-          roomPerPerson: newRoomPP,
-          idaFlightDelta: idaDelta,
-          vueltaFlightDelta: vueltaDelta,
-        },
-      }));
+      setSelections((prev) => ({ ...prev, [optionId]: nextSel }));
     }
 
     const roomName = roomLabel(room);
@@ -511,9 +539,9 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       provider: matchProvider(option.supplier),
       price_per_person: fmtMoneyStr(newRoomPP + idaDelta + vueltaDelta),
       notes: composeNotes(option, room),
-      // Aproximado: composing room + flight deltas, not a single
-      // TravelInn-scraped combo price.
-      verified: false,
+      // Verified iff at most ONE axis is touched (single direct
+      // TravelInn data point). Two or more axes touched = composition.
+      verified: isVerified(nextSel),
     });
   }
 
@@ -545,15 +573,16 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     const idaDelta = isVuelta ? (prevSel.idaFlightDelta || 0) : newDelta;
     const vueltaDelta = isVuelta ? newDelta : (prevSel.vueltaFlightDelta || 0);
 
+    const nextSel = {
+      roomPerPerson: roomPP,
+      idaFlightDelta: idaDelta,
+      vueltaFlightDelta: vueltaDelta,
+      roomChanged: !!prevSel.roomChanged,
+      idaChanged: isVuelta ? !!prevSel.idaChanged : true,
+      vueltaChanged: isVuelta ? true : !!prevSel.vueltaChanged,
+    };
     if (optionId) {
-      setSelections((prev) => ({
-        ...prev,
-        [optionId]: {
-          roomPerPerson: roomPP,
-          idaFlightDelta: idaDelta,
-          vueltaFlightDelta: vueltaDelta,
-        },
-      }));
+      setSelections((prev) => ({ ...prev, [optionId]: nextSel }));
     }
 
     const partial: {
@@ -564,9 +593,8 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       verified?: boolean;
     } = {
       flight_airline: leg.airline || "",
-      // Aproximado: room + ida + vuelta deltas can drift from
-      // TravelInn's actual price for a non-default combo.
-      verified: false,
+      // Verified iff at most ONE axis is touched.
+      verified: isVerified(nextSel),
     };
     if (isVuelta) {
       partial.flight_schedule_vuelta = formatted;
@@ -597,6 +625,9 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
           roomPerPerson: perPerson,
           idaFlightDelta: 0,
           vueltaFlightDelta: 0,
+          roomChanged: false,
+          idaChanged: false,
+          vueltaChanged: false,
         },
       }));
     }
