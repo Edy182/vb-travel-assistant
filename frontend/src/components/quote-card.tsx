@@ -804,7 +804,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                               {fmtPrice(packageToPerPerson(opt.price_per_person, totalTravelers))}
                             </p>
                             <p className="text-[10px] text-[#aaa]">
-                              p/p · total {fmtPrice(opt.price_per_person)}
+                              total {fmtPrice(opt.price_per_person)}
                             </p>
                           </div>
                           <button
@@ -888,7 +888,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                         {fmtPrice(perPerson)}
                                       </p>
                                       <p className="text-[9px] text-[#aaa]">
-                                        p/p · {fmtPrice(rm.price_total)}
+                                        total {fmtPrice(rm.price_total)}
                                       </p>
                                     </div>
                                   )}
@@ -970,7 +970,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                       {fmtPrice(perPerson)}
                                     </p>
                                     <p className="text-[9px] text-[#aaa]">
-                                      p/p · {fmtPrice(partyTotal)}
+                                      total {fmtPrice(partyTotal)}
                                     </p>
                                   </div>
                                 )}
