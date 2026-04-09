@@ -474,6 +474,9 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       flight_schedule_ida: ida,
       flight_schedule_vuelta: vuelta,
       notes: composeNotes(option, room),
+      // Verified: the hotel header price came directly from TravelInn
+      // for the recommended room with the default flight pair.
+      verified: true,
     });
   }
 
@@ -508,6 +511,9 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       provider: matchProvider(option.supplier),
       price_per_person: fmtMoneyStr(newRoomPP + idaDelta + vueltaDelta),
       notes: composeNotes(option, room),
+      // Aproximado: composing room + flight deltas, not a single
+      // TravelInn-scraped combo price.
+      verified: false,
     });
   }
 
@@ -555,8 +561,12 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       flight_schedule_ida?: string;
       flight_schedule_vuelta?: string;
       price_per_person?: string;
+      verified?: boolean;
     } = {
       flight_airline: leg.airline || "",
+      // Aproximado: room + ida + vuelta deltas can drift from
+      // TravelInn's actual price for a non-default combo.
+      verified: false,
     };
     if (isVuelta) {
       partial.flight_schedule_vuelta = formatted;
@@ -607,6 +617,9 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       flight_schedule_ida: combo.ida_text || "",
       flight_schedule_vuelta: combo.vuelta_text || "",
       notes: notesParts.join(" - "),
+      // Verified: this exact price came directly from TravelInn's
+      // .mainPackageCard__price-amount for this combo.
+      verified: true,
     });
   }
 

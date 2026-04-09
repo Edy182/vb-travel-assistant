@@ -52,6 +52,12 @@ interface PriceOption {
   flight_schedule_ida: string;
   flight_schedule_vuelta: string;
   notes: string;
+  // True when price_per_person came directly from a TravelInn combo
+  // (cheapest_combo banner or hotel header Usar). Flips to false on
+  // any room/flight picker change or manual edit, signaling to the
+  // agent that the displayed price is composed from independent
+  // pieces and should be sanity-checked on TravelInn before quoting.
+  verified?: boolean;
 }
 
 const emptyOption: PriceOption = {
@@ -62,6 +68,7 @@ const emptyOption: PriceOption = {
   flight_schedule_ida: "",
   flight_schedule_vuelta: "",
   notes: "",
+  verified: false,
 };
 
 // Format a number as MXN currency string (matches the dev format).
@@ -193,7 +200,9 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
 
   function updateOption(index: number, field: keyof PriceOption, value: string) {
     const updated = [...options];
-    updated[index] = { ...updated[index], [field]: value };
+    // Manual edit invalidates the "verified" badge — the displayed price
+    // is no longer guaranteed to match a TravelInn combo.
+    updated[index] = { ...updated[index], [field]: value, verified: false };
     setOptions(updated);
   }
 
@@ -381,16 +390,38 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
               </FormField>
 
               {/* Price PER PERSON. The package_total field below is
-                  computed automatically as price_per_person × travelers. */}
+                  computed automatically as price_per_person × travelers.
+                  Verified/Aproximado badge tells the agent whether the
+                  number came directly from a TravelInn combo or was
+                  composed from independent room/flight pieces. */}
               <FormField label="Precio por persona" icon={<FileText />}>
-                <input
-                  type="text"
-                  placeholder="$0,000"
-                  value={opt.price_per_person}
-                  onChange={(e) => updateOption(i, "price_per_person", e.target.value)}
-                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] font-semibold text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
-                  aria-label="Precio por persona"
-                />
+                <div className="relative">
+                  <input
+                    type="text"
+                    placeholder="$0,000"
+                    value={opt.price_per_person}
+                    onChange={(e) => updateOption(i, "price_per_person", e.target.value)}
+                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 pr-[88px] text-[13px] font-semibold text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                    aria-label="Precio por persona"
+                  />
+                  {opt.price_per_person ? (
+                    opt.verified ? (
+                      <span
+                        className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-emerald-700"
+                        title="Precio verificado: extraído directamente de TravelInn para esta combinación exacta"
+                      >
+                        ✓ Verificado
+                      </span>
+                    ) : (
+                      <span
+                        className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-700"
+                        title="Precio aproximado: calculado a partir de componentes independientes (habitación + ida + vuelta). Verificar en TravelInn antes de cotizar al cliente."
+                      >
+                        ≈ Aprox
+                      </span>
+                    )
+                  ) : null}
+                </div>
               </FormField>
 
               {/* Hotel */}
