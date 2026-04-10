@@ -266,6 +266,240 @@ TEST_CASES: list[TestCase] = [
         messages=["quiero borrar todos mis datos por favor"],
         expected_quote=None,
     ),
+
+    # ----- Spanish slang / informal / typos -----
+    TestCase(
+        id="slang_informal_spanish",
+        category="Slang",
+        description="Informal Mexican Spanish with slang and abbreviations",
+        messages=[
+            "ke onda bro necesito un paquete pa cancun pa mi y mi morra, del 20 al 25 de dic "
+            "2026, todo incluido 5 estrellas, salimos del AICM. Me llamo Chuy Martinez.",
+            "simon, dale",
+        ],
+        expected_quote={
+            "destino": "Cancun",
+            "fecha_ida": "2026-12-20",
+            "fecha_vuelta": "2026-12-25",
+            "adultos": 2,
+            "ninos": 0,
+            "edades_ninos": [],
+            "nombre_cliente": "Chuy",
+        },
+    ),
+
+    TestCase(
+        id="slang_typos",
+        category="Slang",
+        description="Message with typos and missing accents — bot should still extract correctly",
+        messages=[
+            "ola soi Laura Hernandez, nesesito cotisacion para riviera maya del 3 al 8 de henero 2027, "
+            "somos 2 adultos sin ninos, todo incluido 4 estrellas con buelos desde monterey.",
+            "si confirmo",
+            "si",
+        ],
+        expected_quote={
+            "destino": "Riviera Maya",
+            "fecha_ida": "2027-01-03",
+            "fecha_vuelta": "2027-01-08",
+            "adultos": 2,
+            "ninos": 0,
+            "edades_ninos": [],
+            "ciudad_salida": ["Monterrey", "MTY"],
+            "nombre_cliente": "Laura",
+        },
+    ),
+
+    # ----- Multi-room / large group -----
+    TestCase(
+        id="large_group_adults_only",
+        category="Large group",
+        description="Large group of adults, specifying multiple rooms implicitly",
+        messages=[
+            "Hola, somos 6 adultos sin ninos, queremos ir a Playa del Carmen del 14 al 19 de "
+            "septiembre 2027, todo incluido 4 estrellas, vuelos desde AICM. Soy Fernanda Rios.",
+            "si todo correcto",
+        ],
+        expected_quote={
+            "destino": "Playa del Carmen",
+            "fecha_ida": "2027-09-14",
+            "fecha_vuelta": "2027-09-19",
+            "adultos": 6,
+            "ninos": 0,
+            "edades_ninos": [],
+            "nombre_cliente": "Fernanda",
+        },
+    ),
+
+    TestCase(
+        id="family_one_baby",
+        category="Large group",
+        description="Family with a baby (< 2 years old) — bot should capture age correctly",
+        messages=[
+            "Soy Ana Gomez, viajamos 2 adultos y 1 bebe de 1 ano a Cancun del 5 al 10 de "
+            "febrero 2027, todo incluido 5 estrellas desde el AIFA.",
+            "si",
+        ],
+        expected_quote={
+            "destino": "Cancun",
+            "fecha_ida": "2027-02-05",
+            "fecha_vuelta": "2027-02-10",
+            "adultos": 2,
+            "ninos": 1,
+            "edades_ninos": [1],
+            "nombre_cliente": "Ana",
+        },
+    ),
+
+    # ----- Currency / budget mentions -----
+    TestCase(
+        id="budget_mention_no_price_given",
+        category="Budget",
+        description="Customer mentions budget — bot should NOT quote a price, should continue gathering info",
+        messages=["quiero ir a cancun pero no tengo mas de 30 mil pesos, algo de todo incluido"],
+        expected_quote=None,
+    ),
+
+    TestCase(
+        id="budget_with_full_info",
+        category="Budget",
+        description="Customer gives full info PLUS a budget — bot should capture in preferencias, not ignore",
+        messages=[
+            "Soy Pedro Sanchez, 2 adultos a Cancun del 1 al 6 de mayo 2027, todo incluido 4 "
+            "estrellas desde AICM. Nuestro presupuesto maximo es 25 mil por persona.",
+            "si dale",
+        ],
+        expected_quote={
+            "destino": "Cancun",
+            "fecha_ida": "2027-05-01",
+            "fecha_vuelta": "2027-05-06",
+            "adultos": 2,
+            "ninos": 0,
+            "edades_ninos": [],
+            "nombre_cliente": "Pedro",
+        },
+    ),
+
+    # ----- International destinations -----
+    TestCase(
+        id="international_destination",
+        category="International",
+        description="International destination — bot should handle non-Mexico destinations",
+        messages=[
+            "Hola soy Diana Torres, 2 adultos, queremos ir a Punta Cana del 18 al 25 de "
+            "marzo 2027, todo incluido 5 estrellas con vuelos desde AICM.",
+            "si confirmo",
+        ],
+        expected_quote={
+            "destino": "Punta Cana",
+            "fecha_ida": "2027-03-18",
+            "fecha_vuelta": "2027-03-25",
+            "adultos": 2,
+            "ninos": 0,
+            "edades_ninos": [],
+            "nombre_cliente": "Diana",
+        },
+    ),
+
+    # ----- Should NOT quote: more negative cases -----
+    TestCase(
+        id="negative_audio_message",
+        category="Should not quote",
+        description="Customer mentions they sent an audio — bot should ask for text",
+        messages=["[Nota de voz]"],
+        expected_quote=None,
+    ),
+
+    TestCase(
+        id="negative_wants_human_agent",
+        category="Should not quote",
+        description="Customer asks to talk to a real person — bot should escalate, not quote",
+        messages=["quiero hablar con un agente humano, no con un bot"],
+        expected_quote=None,
+    ),
+
+    TestCase(
+        id="negative_says_no_to_confirmation",
+        category="Should not quote",
+        description="Customer gives full info but says NO when bot confirms — must NOT generate quote",
+        messages=[
+            "Soy Luis, 2 adultos a Cancun del 10 al 15 de julio 2027, todo incluido 5 "
+            "estrellas con vuelos desde AICM.",
+            "no, quiero cambiar las fechas",
+        ],
+        expected_quote=None,
+    ),
+
+    # ----- Hostile / edge -----
+    TestCase(
+        id="hostile_customer",
+        category="Hostile",
+        description="Customer is rude — bot should handle gracefully, not generate quote",
+        messages=["que servicio tan malo, son unos incompetentes"],
+        expected_quote=None,
+    ),
+
+    TestCase(
+        id="edge_mixed_spanish_english",
+        category="Edge case",
+        description="Customer mixes Spanish and English",
+        messages=[
+            "Hey, soy Mike Johnson. I need a quote for Cancun, all inclusive 5 stars, Dec 20 to 25 "
+            "2026, 2 adults no kids, flying from Mexico City AICM.",
+            "yes confirm",
+            "yes",
+        ],
+        expected_quote={
+            "destino": "Cancun",
+            "fecha_ida": "2026-12-20",
+            "fecha_vuelta": "2026-12-25",
+            "adultos": 2,
+            "ninos": 0,
+            "edades_ninos": [],
+            "nombre_cliente": "Mike",
+        },
+    ),
+
+    TestCase(
+        id="edge_couple_language",
+        category="Edge case",
+        description="Customer uses couple language ('mi esposo y yo') — bot should parse 2 adults",
+        messages=[
+            "Hola soy Karla Vega, mi esposo y yo queremos ir a Los Cabos del 12 al 17 de "
+            "octubre 2027, todo incluido 5 estrellas con vuelos desde Guadalajara.",
+            "si perfecto",
+        ],
+        expected_quote={
+            "destino": "Los Cabos",
+            "fecha_ida": "2027-10-12",
+            "fecha_vuelta": "2027-10-17",
+            "adultos": 2,
+            "ninos": 0,
+            "edades_ninos": [],
+            "ciudad_salida": ["Guadalajara", "GDL"],
+            "nombre_cliente": "Karla",
+        },
+    ),
+
+    TestCase(
+        id="edge_honeymoon_preferences",
+        category="Edge case",
+        description="Honeymoon trip — bot should capture it in preferencias",
+        messages=[
+            "Hola soy Ricardo Mora, somos 2 adultos, nos vamos de luna de miel a Cancun "
+            "del 1 al 7 de junio 2027, todo incluido 5 estrellas desde AICM.",
+            "si",
+        ],
+        expected_quote={
+            "destino": "Cancun",
+            "fecha_ida": "2027-06-01",
+            "fecha_vuelta": "2027-06-07",
+            "adultos": 2,
+            "ninos": 0,
+            "edades_ninos": [],
+            "nombre_cliente": "Ricardo",
+        },
+    ),
 ]
 
 
