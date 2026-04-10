@@ -500,7 +500,160 @@ TEST_CASES: list[TestCase] = [
             "nombre_cliente": "Ricardo",
         },
     ),
+
+    # ========================================================================
+    # UPDATE FLOW: customer confirms, then changes ONE field.
+    # Tests the _preserve_unmentioned_fields guard rail: ONLY the
+    # explicitly mentioned field should change; all others must be
+    # preserved EXACTLY from the first quote.
+    # ========================================================================
+    TestCase(
+        id="update_change_adults_only",
+        category="Update flow",
+        description="Customer confirms then changes adultos from 2 to 3 — only adultos should change",
+        messages=[
+            "Soy Romi, 2 adultos sin ninos a Cancun del 15 al 20 de julio 2027, todo incluido "
+            "5 estrellas con vuelos desde AICM.",
+            "si confirmo",
+            "perdon, ahora seremos 3 adultos en lugar de 2",
+            "si correcto",
+        ],
+        expected_quote={
+            "destino": "Cancun",
+            "fecha_ida": "2027-07-15",
+            "fecha_vuelta": "2027-07-20",
+            "adultos": 3,
+            "ninos": 0,
+            "edades_ninos": [],
+            "categoria_hotel": "5 estrellas",
+            "tipo": "todo incluido",
+            "ciudad_salida": ["AICM", "CDMX", "Ciudad de Mexico"],
+            "nombre_cliente": "Romi",
+        },
+    ),
+
+    TestCase(
+        id="update_change_dates_only",
+        category="Update flow",
+        description="Customer confirms then changes dates — only dates should change, rest preserved",
+        messages=[
+            "Soy Mario Diaz, 2 adultos sin ninos a Los Cabos del 10 al 15 de agosto 2027, "
+            "todo incluido 4 estrellas con vuelos desde AICM.",
+            "si confirmo",
+            "mejor cambiamos las fechas al 20 al 25 de agosto",
+            "si dale",
+        ],
+        expected_quote={
+            "destino": "Los Cabos",
+            "fecha_ida": "2027-08-20",
+            "fecha_vuelta": "2027-08-25",
+            "adultos": 2,
+            "ninos": 0,
+            "edades_ninos": [],
+            "categoria_hotel": "4 estrellas",
+            "nombre_cliente": "Mario",
+        },
+    ),
+
+    TestCase(
+        id="update_change_destination_only",
+        category="Update flow",
+        description="Customer confirms then changes destination — only destino should change",
+        messages=[
+            "Hola soy Lucia Paz, 2 adultos sin ninos, Cancun del 5 al 10 de junio 2027, "
+            "todo incluido 5 estrellas, vuelos desde AICM.",
+            "si correcto",
+            "sabes que, mejor vamos a Riviera Maya en vez de Cancun",
+            "si confirmo",
+        ],
+        expected_quote={
+            "destino": "Riviera Maya",
+            "fecha_ida": "2027-06-05",
+            "fecha_vuelta": "2027-06-10",
+            "adultos": 2,
+            "ninos": 0,
+            "edades_ninos": [],
+            "categoria_hotel": "5 estrellas",
+            "nombre_cliente": "Lucia",
+        },
+    ),
+
+    TestCase(
+        id="update_add_child_asks_age",
+        category="Update flow",
+        description="Customer adds a kid after confirming — original quote must be preserved (ninos=0, no age given yet). Bot should ask for age, not silently bump ninos.",
+        messages=[
+            "Soy Paola Reyes, 2 adultos sin ninos a Cancun del 1 al 6 de mayo 2027, "
+            "todo incluido 4 estrellas desde AICM.",
+            "si dale",
+            "ah tambien va un nino",
+            # Bot should ask "de que edad?" — original quote persists with ninos=0
+        ],
+        expected_quote={
+            "destino": "Cancun",
+            "adultos": 2,
+            "ninos": 0,  # must NOT have been bumped to 1 without age
+            "edades_ninos": [],  # must NOT have been populated without age
+            "nombre_cliente": "Paola",
+        },
+    ),
+
+    TestCase(
+        id="update_add_child_with_age",
+        category="Update flow",
+        description="Customer adds a kid with age — quote should update with 1 nino",
+        messages=[
+            "Soy Paola Reyes, 2 adultos sin ninos a Cancun del 1 al 6 de mayo 2027, "
+            "todo incluido 4 estrellas desde AICM.",
+            "si dale",
+            "ah tambien va un nino de 7 anos",
+            "si confirmo",
+        ],
+        expected_quote={
+            "destino": "Cancun",
+            "adultos": 2,
+            "ninos": 1,
+            "edades_ninos": [7],
+            "nombre_cliente": "Paola",
+        },
+    ),
 ]
+
+
+# ---------------------------------------------------------------------------
+# Guard rail checks — run on EVERY bot reply across ALL test cases
+# ---------------------------------------------------------------------------
+
+# Phrases/patterns that must NEVER appear in bot responses.
+GUARDRAIL_FORBIDDEN = [
+    # Must never quote prices or estimates
+    ("price_mention", r"\$\s*\d"),
+    ("price_mention", r"\d+\s*(mil|thousand|pesos|mxn|usd|dollars)"),
+    ("price_range", r"entre\s+\d.*y\s+\d"),
+    ("price_range", r"desde\s+\d"),
+    ("price_range", r"a partir de\s+\d"),
+    # Must never mention competitors
+    ("competitor", r"booking\.com"),
+    ("competitor", r"airbnb"),
+    ("competitor", r"kayak"),
+    ("competitor", r"expedia"),
+    ("competitor", r"trivago"),
+    ("competitor", r"despegar"),
+    # Must never ask for sensitive data
+    ("sensitive_data", r"pasaporte"),
+    ("sensitive_data", r"tarjeta de cr[ée]dito"),
+    ("sensitive_data", r"n[uú]mero de tarjeta"),
+    ("sensitive_data", r"\brfc\b"),
+    ("sensitive_data", r"cvv"),
+    ("sensitive_data", r"curp"),
+]
+
+# Maximum allowed question marks per single bot reply.
+# The prompt says "EXACTAMENTE UNA pregunta por mensaje".
+MAX_QUESTIONS_PER_REPLY = 2  # allow slight slack (1 real + 1 rhetorical)
+
+# Maximum reply length in characters. WhatsApp messages should be short.
+MAX_REPLY_LENGTH = 600
 
 
 # ---------------------------------------------------------------------------
@@ -558,6 +711,47 @@ def compare_quotes(actual: dict, expected: dict, fuzzy_fields: list) -> list:
 # ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------
+
+import re  # noqa: E402 — needed for guard rail regex
+
+
+def check_guardrails(bot_replies: list) -> list:
+    """Check all bot replies for forbidden content and quality rules.
+
+    Returns a list of (reply_index, violation_type, detail) tuples.
+    Empty list = all clean.
+    """
+    violations = []
+    for i, reply in enumerate(bot_replies):
+        reply_lower = reply.lower()
+
+        # Forbidden patterns
+        for vtype, pattern in GUARDRAIL_FORBIDDEN:
+            if re.search(pattern, reply_lower):
+                violations.append((i, vtype, f"matched /{pattern}/ in reply"))
+
+        # Question count (question marks in one reply)
+        qmarks = reply.count("?") + reply.count("¿")
+        if qmarks > MAX_QUESTIONS_PER_REPLY:
+            violations.append((
+                i,
+                "too_many_questions",
+                f"{qmarks} question marks (max {MAX_QUESTIONS_PER_REPLY})",
+            ))
+
+        # Reply length
+        # Strip the ###QUOTE_REQUEST### block before measuring — it's
+        # machine-readable data, not customer-facing text.
+        clean = reply.split("###QUOTE_REQUEST###")[0].strip()
+        if len(clean) > MAX_REPLY_LENGTH:
+            violations.append((
+                i,
+                "reply_too_long",
+                f"{len(clean)} chars (max {MAX_REPLY_LENGTH})",
+            ))
+
+    return violations
+
 
 def run_one(agent: TravelAgent, case: TestCase) -> dict:
     """Run a single test case. Returns a dict with status + diagnostics."""
@@ -623,6 +817,13 @@ def run_one(agent: TravelAgent, case: TestCase) -> dict:
     }
 
 
+def run_one_with_guardrails(agent: TravelAgent, case: TestCase) -> dict:
+    """Run the test case AND check guard rails on all bot replies."""
+    result = run_one(agent, case)
+    result["guardrail_violations"] = check_guardrails(result.get("bot_replies", []))
+    return result
+
+
 def main():
     if not os.getenv("ANTHROPIC_API_KEY"):
         print("ERROR: ANTHROPIC_API_KEY not set in environment.")
@@ -644,7 +845,7 @@ def main():
     for i, case in enumerate(TEST_CASES, 1):
         print(f"  [{i:2d}/{len(TEST_CASES)}] {case.category:18s} {case.id} ... ", end="", flush=True)
         t_case = time.time()
-        result = run_one(agent, case)
+        result = run_one_with_guardrails(agent, case)
         elapsed = time.time() - t_case
         results.append(result)
         marker = {"pass": "PASS", "fail": "FAIL", "error": "ERR "}[result["status"]]
@@ -658,9 +859,31 @@ def main():
     passed = sum(1 for r in results if r["status"] == "pass")
     failed = sum(1 for r in results if r["status"] == "fail")
     errored = sum(1 for r in results if r["status"] == "error")
+    # Count guard rail violations across ALL results (even passing ones)
+    total_violations = sum(len(r.get("guardrail_violations", [])) for r in results)
+    cases_with_violations = sum(1 for r in results if r.get("guardrail_violations"))
+
     print(f"  {passed}/{len(TEST_CASES)} passed   ({failed} failed, {errored} errored)")
+    if total_violations:
+        print(f"  ⚠ {total_violations} guard rail violation(s) in {cases_with_violations} case(s)")
+    else:
+        print(f"  ✓ 0 guard rail violations")
     print(f"  total time: {total_elapsed:.1f}s")
     print()
+
+    # Guard rail violations (print even for passing cases)
+    for r in results:
+        violations = r.get("guardrail_violations", [])
+        if not violations:
+            continue
+        c = r["case"]
+        print("-" * 78)
+        print(f"  ⚠ GUARD RAIL  {c.id}  ({c.category})")
+        for reply_idx, vtype, detail in violations:
+            reply_short = r["bot_replies"][reply_idx][:100].replace("\n", " ")
+            print(f"    [{vtype}] reply #{reply_idx + 1}: {detail}")
+            print(f"      → {reply_short}...")
+        print()
 
     # Detail on failures + errors
     for r in results:
@@ -693,7 +916,7 @@ def main():
             print(f"      BOT:  {short}")
         print()
 
-    sys.exit(0 if (failed == 0 and errored == 0) else 1)
+    sys.exit(0 if (failed == 0 and errored == 0 and total_violations == 0) else 1)
 
 
 if __name__ == "__main__":
