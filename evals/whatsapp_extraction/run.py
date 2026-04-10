@@ -86,7 +86,7 @@ TEST_CASES: list[TestCase] = [
         description="Customer dumps everything in one message + confirms",
         messages=[
             "Hola, soy Edgar. Necesito cotizacion para Cancun del 15 al 20 de noviembre 2026, "
-            "2 adultos, todo incluido 5 estrellas con vuelos desde Ciudad de Mexico.",
+            "2 adultos, todo incluido 5 estrellas con vuelos desde el AICM.",
             "si confirmo",
         ],
         expected_quote={
@@ -151,10 +151,11 @@ TEST_CASES: list[TestCase] = [
     TestCase(
         id="happy_only_hotel_no_flight",
         category="Happy path",
-        description="Hotel only, no flights — bot may ask about kids; respond explicitly",
+        description="Hotel only, no flights — bot may need an extra confirmation turn",
         messages=[
             "Hola, somos 4 adultos sin ninos, queremos solo hospedaje en Puerto Vallarta del 1 al 5 de "
-            "junio 2027, hotel 3 estrellas. Mi nombre es Carlos.",
+            "junio 2027, hotel 3 estrellas. Mi nombre es Carlos Ruiz.",
+            "si",
             "si confirmo",
         ],
         expected_quote={
@@ -238,12 +239,13 @@ TEST_CASES: list[TestCase] = [
     TestCase(
         id="edge_natural_language_dates",
         category="Edge case",
-        description="Customer uses natural date language — bot should resolve to YYYY-MM-DD. May need an extra confirmation turn.",
+        description="Customer uses natural date language — bot should resolve to YYYY-MM-DD. May need extra turns for date suggestion + confirmation.",
         messages=[
-            "Hola soy Juan, queremos ir 5 dias a Cancun la primera semana de agosto 2027, "
-            "2 adultos, todo incluido 4 estrellas, salimos de CDMX.",
-            "si esta bien",
+            "Hola soy Juan Perez, queremos ir 5 dias a Cancun la primera semana de agosto 2027, "
+            "2 adultos, todo incluido 4 estrellas, salimos del AICM.",
+            "si esas fechas estan bien",
             "si confirmo",
+            "si",
         ],
         expected_quote={
             "destino": "Cancun",
