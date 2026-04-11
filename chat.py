@@ -434,9 +434,19 @@ class TravelAgent:
             messages.append({"role": msg["role"], "content": msg["content"]})
 
         try:
+            # Prompt caching: the system prompt (~2,500 tokens) is identical
+            # across all turns within a tenant. Marking it with cache_control
+            # means the first call pays 1.25x but every subsequent call within
+            # 5 minutes pays only 0.1x (90% discount). For an 8-turn convo
+            # this cuts total API cost ~30%.
+            system_prompt = [{
+                "type": "text",
+                "text": _build_system_prompt(tenant_name),
+                "cache_control": {"type": "ephemeral"},
+            }]
             response = self.client.messages.create(
                 model=self.model_name,
-                system=_build_system_prompt(tenant_name),
+                system=system_prompt,
                 messages=messages,
                 temperature=0.7,
                 max_tokens=1024,
