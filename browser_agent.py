@@ -1606,10 +1606,15 @@ def _dom_extract_cheapest_combo(page):
 def _dom_extract_flights_from_cards(page, direction="ida"):
     """Extract all flight options from the 'Cambiar vuelo' page DOM.
 
-    Tries the legacy article.flightCard layout first; if zero flights are
-    found there, falls back to the newer .ffflightGroup.schedule layout
-    via _dom_extract_flights_v2. TravelInn is mid-migration so both
-    layouts can appear depending on which page version the agent lands on.
+    Three-layer extraction with automatic fallback:
+    1. Legacy article.flightCard layout (original TravelInn DOM)
+    2. Newer .ffflightGroup.schedule layout (v2, post-migration)
+    3. AI vision via Claude (screenshot → structured JSON) — last
+       resort when TravelInn changes their DOM and both CSS-based
+       extractors return nothing.
+
+    The vision fallback is slower (~5s) and costs ~$2 MXN per call
+    but works regardless of DOM structure changes.
     """
     import re
 
@@ -1618,6 +1623,26 @@ def _dom_extract_flights_from_cards(page, direction="ida"):
     if not legacy_count:
         v2_flights = _dom_extract_flights_v2(page, direction=direction)
         print(f"[TravelInn]   _dom_extract: legacy=0, v2={len(v2_flights)}", flush=True)
+        if not v2_flights:
+            # Both DOM extractors failed — fall back to AI vision.
+            print(f"[TravelInn]   DOM extraction returned 0 flights, trying AI vision fallback...", flush=True)
+            try:
+                screenshot_path = f"static/vision_fallback_{direction}_{int(time.time())}.png"
+                page.screenshot(path=screenshot_path, full_page=True)
+                vision_flights = _ai_extract_package_flights(screenshot_path, "")
+                for f in vision_flights:
+                    if not f.get("direction"):
+                        f["direction"] = direction
+                print(f"[TravelInn]   AI vision fallback: {len(vision_flights)} flights", flush=True)
+                # Clean up screenshot
+                try:
+                    os.remove(screenshot_path)
+                except Exception:
+                    pass
+                return vision_flights
+            except Exception as e:
+                print(f"[TravelInn]   AI vision fallback error: {e}", flush=True)
+                return []
         return v2_flights
 
     flights = page.evaluate("""() => {
