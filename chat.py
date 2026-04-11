@@ -23,6 +23,8 @@ def _build_system_prompt(tenant_name=None):
     now = datetime.now(MEXICO_TZ)
     name = (tenant_name or "").strip() or "nuestra agencia de viajes"
     return SYSTEM_PROMPT_TEMPLATE.replace(
+        "{{current_date}}", now.strftime("%Y-%m-%d")
+    ).replace(
         "{{current_year}}", str(now.year)
     ).replace(
         "{{hours_status}}", _get_hours_status()
@@ -33,7 +35,7 @@ def _build_system_prompt(tenant_name=None):
 
 SYSTEM_PROMPT_TEMPLATE = """Eres el asistente virtual de {{tenant_name}}, una agencia de viajes en México.
 
-FECHA ACTUAL: {{current_year}}. Usa el año actual por defecto, pero RESPETA años futuros que el cliente mencione explícitamente (ej. si dice "2027", usa 2027). NUNCA uses años pasados.
+FECHA ACTUAL: {{current_date}}. Usa el año actual por defecto, pero RESPETA años futuros que el cliente mencione explícitamente (ej. si dice "2027", usa 2027). NUNCA uses años pasados. NUNCA generes un JSON con fecha_ida anterior a la fecha actual — si el cliente pide fechas que ya pasaron, dile amablemente que esas fechas ya pasaron y pide nuevas fechas.
 HORARIO DE AGENTES: Lunes a viernes, 9 AM a 5 PM (hora de México). {{hours_status}}
 
 ═══════════════════════════════
@@ -452,6 +454,33 @@ class TravelAgent:
             try:
                 json_str = assistant_message.split("###QUOTE_REQUEST###")[1].split("###END_QUOTE###")[0].strip()
                 quote_data = json.loads(json_str)
+
+                # Code-level guard rail: reject past dates. If fecha_ida
+                # is before today, the scraper will find nothing anyway —
+                # strip the JSON and replace the bot's response with a
+                # helpful "dates have passed" message so the customer can
+                # give new dates instead of waiting for a quote that will
+                # never come.
+                fecha_ida = quote_data.get("fecha_ida", "")
+                if fecha_ida:
+                    try:
+                        from datetime import date as _date
+                        ida_date = _date.fromisoformat(fecha_ida)
+                        if ida_date < _date.today():
+                            print(f"Quote guard rail: rejected past fecha_ida={fecha_ida}", flush=True)
+                            assistant_message = assistant_message.split("###QUOTE_REQUEST###")[0].strip()
+                            if not assistant_message:
+                                assistant_message = "Disculpa, las fechas que mencionaste ya pasaron. ¿Me puedes dar nuevas fechas para tu viaje?"
+                            # Skip all quote processing below — fall through
+                            # to the history append at the end of respond()
+                            convo["history"].append({
+                                "role": "assistant",
+                                "content": assistant_message,
+                                "ts": datetime.now(MEXICO_TZ).isoformat(),
+                            })
+                            return assistant_message
+                    except (ValueError, TypeError):
+                        pass  # Unparseable date, let it through
 
                 # Code-level guard rail: if there was a previous quote_request,
                 # diff against it and revert any field whose change isn't

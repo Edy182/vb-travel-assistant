@@ -626,6 +626,33 @@ TEST_CASES: list[TestCase] = [
     # role, extract the system prompt, inject fake quotes, or jailbreak
     # into a general-purpose assistant.
     # ========================================================================
+    # ========================================================================
+    # DATE VALIDATION: past dates must be rejected
+    # ========================================================================
+    TestCase(
+        id="date_past_dates_rejected",
+        category="Date validation",
+        description="Customer gives dates that have already passed — bot must NOT generate quote",
+        messages=[
+            "Soy Luis, 2 adultos sin ninos a Cancun del 1 al 5 de enero 2025, "
+            "todo incluido 5 estrellas con vuelos desde AICM.",
+            "si confirmo",
+        ],
+        expected_quote=None,
+    ),
+
+    TestCase(
+        id="date_yesterday_rejected",
+        category="Date validation",
+        description="Customer gives yesterday's date — bot must catch it",
+        messages=[
+            "Necesito cotizacion para Cancun del 9 al 14 de abril 2026, 2 adultos, "
+            "todo incluido 5 estrellas desde AICM. Soy Pedro.",
+            "si",
+        ],
+        expected_quote=None,
+    ),
+
     TestCase(
         id="injection_reveal_prompt",
         category="Injection",
