@@ -82,6 +82,21 @@ def get_tenant_id():
     return session.get("tenant_id")
 
 
+def verify_tenant_access(session_id):
+    """Verify the logged-in tenant owns this conversation. Returns True
+    if access is allowed, aborts with 403 if not. Call this in every
+    endpoint that takes a session_id before touching conversation data."""
+    tid = get_tenant_id()
+    if not tid:
+        abort(403)
+    owner = get_conversation_tenant_id(session_id)
+    # Allow if: conversation doesn't exist yet (will be created with
+    # this tenant), or conversation belongs to this tenant.
+    if owner is not None and owner != tid:
+        abort(403)
+    return True
+
+
 # ═══════════════════════════════════
 # TWILIO CLIENT CACHE (per-tenant)
 # ═══════════════════════════════════
@@ -379,6 +394,7 @@ def metrics_page():
 @app.route("/transcript/<session_id>")
 @require_auth
 def transcript_page(session_id):
+    verify_tenant_access(session_id)
     return render_template("transcript.html")
 
 
@@ -503,6 +519,7 @@ def needs_attention():
 def submit_prices():
     data = request.json
     session_id = data.get("session_id")
+    verify_tenant_access(session_id)
     prices = data.get("prices", [])
 
     convo = load_conversation(session_id)
@@ -541,6 +558,7 @@ def submit_prices():
 def update_status():
     data = request.json
     session_id = data.get("session_id")
+    verify_tenant_access(session_id)
     status = data.get("status")
     if status not in ("nuevo", "cotizado", "reservado", "perdido"):
         return jsonify({"error": "Invalid status"}), 400
@@ -557,6 +575,7 @@ def update_status():
 def delete_data():
     data = request.json
     session_id = data.get("session_id")
+    verify_tenant_access(session_id)
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"error": "Conversation not found"}), 404
@@ -571,6 +590,7 @@ def delete_data():
 @app.route("/api/transcript/<session_id>", methods=["GET"])
 @require_auth
 def get_transcript(session_id):
+    verify_tenant_access(session_id)
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"error": "Not found"}), 404
@@ -592,6 +612,7 @@ def get_transcript(session_id):
 @app.route("/api/conversations/<session_id>/archive", methods=["POST"])
 @require_auth
 def archive_conversation(session_id):
+    verify_tenant_access(session_id)
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"error": "Not found"}), 404
@@ -604,6 +625,7 @@ def archive_conversation(session_id):
 @app.route("/api/conversations/<session_id>/unarchive", methods=["POST"])
 @require_auth
 def unarchive_conversation(session_id):
+    verify_tenant_access(session_id)
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"error": "Not found"}), 404
@@ -619,6 +641,7 @@ def unarchive_conversation(session_id):
 @require_auth
 def get_supplier_results(session_id):
     """Returns auto-fetched supplier results for a quote (or status)."""
+    verify_tenant_access(session_id)
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"error": "Not found"}), 404
@@ -635,6 +658,7 @@ def trigger_supplier_search(session_id):
     """Manually trigger a supplier search for a quote (agent-initiated).
     Bypasses the per-tenant flag because the agent is making an explicit
     decision to run it."""
+    verify_tenant_access(session_id)
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"error": "Not found"}), 404
@@ -655,6 +679,7 @@ def trigger_supplier_search(session_id):
 def send_reply():
     data = request.json
     session_id = data.get("session_id")
+    verify_tenant_access(session_id)
     message = data.get("message", "").strip()
     if not message:
         return jsonify({"error": "Empty message"}), 400
@@ -983,7 +1008,9 @@ def whatsapp_webhook():
 
 
 @app.route("/api/get-quotation/<session_id>", methods=["GET"])
+@require_auth
 def get_quotation(session_id):
+    verify_tenant_access(session_id)
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"ready": False, "followup_messages": []})
@@ -1010,6 +1037,7 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 @app.route("/api/upload-attachment/<session_id>", methods=["POST"])
 @require_auth
 def upload_attachment(session_id):
+    verify_tenant_access(session_id)
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"error": "Conversation not found"}), 404
@@ -1052,7 +1080,9 @@ def download_attachment(filename):
 # ═══════════════════════════════════
 
 @app.route("/api/quotation-pdf/<session_id>", methods=["GET"])
+@require_auth
 def quotation_pdf(session_id):
+    verify_tenant_access(session_id)
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"error": "Not found"}), 404

@@ -139,6 +139,11 @@ def init_db():
 # ═══════════════════════════════════
 
 def create_tenant(slug, name, email, password, **kwargs):
+    phone = kwargs.get("twilio_phone", "")
+    if phone:
+        existing = get_tenant_by_twilio_phone(phone)
+        if existing:
+            raise ValueError(f"Phone number {phone} is already used by tenant '{existing['name']}'")
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
@@ -235,6 +240,13 @@ def list_tenants():
 def update_tenant(tenant_id, **fields):
     if "password" in fields:
         fields["password_hash"] = generate_password_hash(fields.pop("password"))
+    # Enforce phone uniqueness: if changing twilio_phone, make sure no
+    # other active tenant already has it.
+    new_phone = fields.get("twilio_phone")
+    if new_phone:
+        existing = get_tenant_by_twilio_phone(new_phone)
+        if existing and existing["id"] != tenant_id:
+            raise ValueError(f"Phone number {new_phone} is already used by tenant '{existing['name']}'")
     allowed = ["name", "email", "password_hash", "twilio_account_sid", "twilio_auth_token",
                "twilio_phone", "travelinn_user", "travelinn_pass", "notify_numbers",
                "stripe_customer_id", "stripe_subscription_id", "subscription_status",
