@@ -136,6 +136,14 @@ def main():
             f"flights={'yes' if has_flights else 'no'}",
             flush=True,
         )
+        # Send success alert so you know the cron is running.
+        # Remove this after the first week of green results.
+        send_alert(
+            f"✅ VOYAGE HEALTH CHECK OK\n\n"
+            f"Búsqueda: Cancún {check_in} → {check_out}\n"
+            f"Hoteles: {len(hotels)}, combo: {'sí' if has_combo else 'no'}, "
+            f"vuelos: {'sí' if has_flights else 'no'}"
+        )
         sys.exit(0)
 
 
