@@ -1007,6 +1007,31 @@ def whatsapp_webhook():
     return str(MessagingResponse())
 
 
+@app.route("/api/health-check", methods=["GET"])
+def health_check():
+    """Daily scraper health check. Hit by an external cron (cron-job.org).
+    Runs a minimal TravelInn scrape and sends a WhatsApp alert with the
+    result. Protected by a simple secret to prevent abuse."""
+    secret = request.args.get("secret", "")
+    expected = os.getenv("HEALTH_CHECK_SECRET", "voyage-health-2026")
+    if secret != expected:
+        return jsonify({"error": "unauthorized"}), 403
+
+    import threading
+
+    def _run_check():
+        try:
+            from scripts.health_check import main
+            main()
+        except SystemExit:
+            pass  # health_check.py calls sys.exit
+        except Exception as e:
+            print(f"[health_check] endpoint error: {e}", flush=True)
+
+    threading.Thread(target=_run_check, daemon=True).start()
+    return jsonify({"status": "running", "message": "Health check started in background"})
+
+
 @app.route("/api/get-quotation/<session_id>", methods=["GET"])
 @require_auth
 def get_quotation(session_id):
