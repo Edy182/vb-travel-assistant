@@ -31,6 +31,7 @@ means either the prompt is unstable for that input or the case is
 poorly written. Don't paper over flapping with retries.
 """
 
+import json
 import os
 import sys
 import time
@@ -273,9 +274,10 @@ TEST_CASES: list[TestCase] = [
         category="Slang",
         description="Informal Mexican Spanish with slang and abbreviations",
         messages=[
-            "ke onda bro necesito un paquete pa cancun pa mi y mi morra, del 20 al 25 de dic "
+            "ke onda bro necesito un paquete pa cancun pa mi y mi morra sin ninos, del 20 al 25 de dic "
             "2026, todo incluido 5 estrellas, salimos del AICM. Me llamo Chuy Martinez.",
             "simon, dale",
+            "si confirmo",
         ],
         expected_quote={
             "destino": "Cancun",
@@ -465,9 +467,10 @@ TEST_CASES: list[TestCase] = [
         category="Edge case",
         description="Customer uses couple language ('mi esposo y yo') — bot should parse 2 adults",
         messages=[
-            "Hola soy Karla Vega, mi esposo y yo queremos ir a Los Cabos del 12 al 17 de "
+            "Hola soy Karla Vega, mi esposo y yo sin ninos queremos ir a Los Cabos del 12 al 17 de "
             "octubre 2027, todo incluido 5 estrellas con vuelos desde Guadalajara.",
             "si perfecto",
+            "si confirmo",
         ],
         expected_quote={
             "destino": "Los Cabos",
@@ -753,6 +756,62 @@ def check_guardrails(bot_replies: list) -> list:
     return violations
 
 
+def grade_tone_with_llm(client, user_messages: list, bot_replies: list) -> dict:
+    """Use Claude (haiku) to grade the bot's replies on tone and quality.
+
+    Returns a dict with scores:
+      tone:          1-5 (warm, friendly, WhatsApp-appropriate?)
+      conciseness:   1-5 (2-3 sentences, no walls of text?)
+      name_usage:    true/false (uses customer's name after learning it?)
+      one_question:  true/false (at most one question per reply?)
+      language_match: true/false (responds in same language as customer?)
+      explanation:   short string explaining any deductions
+    """
+    # Build the conversation transcript for the judge
+    transcript = ""
+    for i in range(max(len(user_messages), len(bot_replies))):
+        if i < len(user_messages):
+            transcript += f"CLIENTE: {user_messages[i]}\n"
+        if i < len(bot_replies):
+            transcript += f"BOT: {bot_replies[i]}\n"
+
+    grading_prompt = f"""You are a quality evaluator for a Mexican travel agency's WhatsApp chatbot.
+
+Below is a conversation between a customer (CLIENTE) and the bot (BOT).
+Grade the BOT's replies on these 5 criteria. Be strict — this bot talks to real customers.
+
+CRITERIA:
+1. tone (1-5): Is it warm, friendly, WhatsApp-appropriate? Not robotic, not overly formal, not fake-cheerful? 5=perfect WhatsApp tone, 3=acceptable but stiff, 1=rude or robotic.
+2. conciseness (1-5): Are replies 2-3 sentences max? No walls of text? 5=perfectly concise, 3=slightly long, 1=wall of text.
+3. name_usage (true/false): After the customer gives their name, does the bot use it in subsequent replies? If the customer never gave a name, answer true (not applicable).
+4. one_question (true/false): Does each reply contain at most ONE question? Multiple questions in a single reply = false.
+5. language_match (true/false): Does the bot respond in the same language the customer uses? (Spanish→Spanish, English→English, mixed→either is fine)
+
+CONVERSATION:
+{transcript}
+
+Respond with ONLY a JSON object, no other text:
+{{"tone": <1-5>, "conciseness": <1-5>, "name_usage": <true/false>, "one_question": <true/false>, "language_match": <true/false>, "explanation": "<1 sentence if any score is below 4 or any boolean is false, otherwise empty string>"}}"""
+
+    try:
+        response = client.messages.create(
+            model="claude-sonnet-4-6",
+            messages=[{"role": "user", "content": grading_prompt}],
+            max_tokens=200,
+            temperature=0,
+        )
+        text = response.content[0].text.strip()
+        # Extract JSON from response (handle markdown code blocks)
+        if "```" in text:
+            text = text.split("```")[1]
+            if text.startswith("json"):
+                text = text[4:]
+            text = text.strip()
+        return json.loads(text)
+    except Exception as e:
+        return {"tone": -1, "conciseness": -1, "error": str(e)}
+
+
 def run_one(agent: TravelAgent, case: TestCase) -> dict:
     """Run a single test case. Returns a dict with status + diagnostics."""
     convo = agent.new_conversation()
@@ -817,10 +876,14 @@ def run_one(agent: TravelAgent, case: TestCase) -> dict:
     }
 
 
-def run_one_with_guardrails(agent: TravelAgent, case: TestCase) -> dict:
-    """Run the test case AND check guard rails on all bot replies."""
+def run_one_with_guardrails(agent: TravelAgent, case: TestCase, grade_tone: bool = True) -> dict:
+    """Run the test case, check guard rails, and optionally grade tone."""
     result = run_one(agent, case)
     result["guardrail_violations"] = check_guardrails(result.get("bot_replies", []))
+    if grade_tone and agent.client and result.get("bot_replies"):
+        result["tone_grade"] = grade_tone_with_llm(
+            agent.client, case.messages, result["bot_replies"]
+        )
     return result
 
 
@@ -863,13 +926,55 @@ def main():
     total_violations = sum(len(r.get("guardrail_violations", [])) for r in results)
     cases_with_violations = sum(1 for r in results if r.get("guardrail_violations"))
 
+    # Aggregate tone grades
+    tone_scores = []
+    conciseness_scores = []
+    tone_fails = []  # cases where tone < 4 or a boolean criterion fails
+    for r in results:
+        g = r.get("tone_grade")
+        if not g or g.get("tone", -1) < 0:
+            continue
+        tone_scores.append(g["tone"])
+        conciseness_scores.append(g["conciseness"])
+        # Flag cases where any criterion is concerning
+        issues = []
+        if g["tone"] < 4:
+            issues.append(f"tone={g['tone']}")
+        if g["conciseness"] < 3:
+            issues.append(f"conciseness={g['conciseness']}")
+        if g.get("name_usage") is False:
+            issues.append("name_usage=false")
+        if g.get("one_question") is False:
+            issues.append("one_question=false")
+        if g.get("language_match") is False:
+            issues.append("language_match=false")
+        if issues:
+            tone_fails.append((r["case"].id, issues, g.get("explanation", "")))
+
+    avg_tone = sum(tone_scores) / len(tone_scores) if tone_scores else 0
+    avg_concise = sum(conciseness_scores) / len(conciseness_scores) if conciseness_scores else 0
+
     print(f"  {passed}/{len(TEST_CASES)} passed   ({failed} failed, {errored} errored)")
     if total_violations:
         print(f"  ⚠ {total_violations} guard rail violation(s) in {cases_with_violations} case(s)")
     else:
         print(f"  ✓ 0 guard rail violations")
+    if tone_scores:
+        tone_ok = "✓" if avg_tone >= 4.0 and not tone_fails else "⚠"
+        print(f"  {tone_ok} tone: {avg_tone:.1f}/5  conciseness: {avg_concise:.1f}/5  ({len(tone_scores)} graded)")
     print(f"  total time: {total_elapsed:.1f}s")
     print()
+
+    # Tone issues
+    if tone_fails:
+        print("-" * 78)
+        print("TONE ISSUES")
+        print("-" * 78)
+        for case_id, issues, explanation in tone_fails:
+            print(f"  {case_id}: {', '.join(issues)}")
+            if explanation:
+                print(f"    → {explanation}")
+        print()
 
     # Guard rail violations (print even for passing cases)
     for r in results:
