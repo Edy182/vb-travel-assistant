@@ -96,4 +96,5 @@ done
 # Default to 8080 if Railway didn't inject a PORT.
 PORT="${PORT:-8080}"
 echo "[start.sh] Starting gunicorn on 0.0.0.0:${PORT}"
-exec gunicorn app:app --bind "0.0.0.0:${PORT}" --timeout 120
+WORKERS="${GUNICORN_WORKERS:-3}"
+exec gunicorn app:app --bind "0.0.0.0:${PORT}" --timeout 300 --workers "$WORKERS"
