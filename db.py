@@ -102,6 +102,28 @@ def init_db():
                     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )
             """)
+            # Price history — stores min/max seen per destination+stars+board
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS price_history (
+                    id          SERIAL PRIMARY KEY,
+                    destination TEXT NOT NULL,
+                    stars       INTEGER NOT NULL DEFAULT 0,
+                    board       TEXT NOT NULL DEFAULT '',
+                    nights      INTEGER NOT NULL DEFAULT 1,
+                    adults      INTEGER NOT NULL DEFAULT 2,
+                    children    INTEGER NOT NULL DEFAULT 0,
+                    min_price   NUMERIC NOT NULL,
+                    max_price   NUMERIC NOT NULL,
+                    currency    TEXT NOT NULL DEFAULT 'MXN',
+                    sample_count INTEGER NOT NULL DEFAULT 1,
+                    last_supplier TEXT DEFAULT '',
+                    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            cur.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_price_history_key
+                ON price_history (destination, stars, board, nights, adults, children)
+            """)
             # Seed admin tenant from env vars if no tenants exist
             cur.execute("SELECT COUNT(*) FROM tenants")
             if cur.fetchone()[0] == 0:
@@ -374,5 +396,138 @@ def delete_conversation(session_id):
         with conn.cursor() as cur:
             cur.execute("DELETE FROM conversations WHERE session_id = %s", (session_id,))
         conn.commit()
+    finally:
+        _pool.putconn(conn)
+
+
+# ═══════════════════════════════════
+# PRICE HISTORY
+# ═══════════════════════════════════
+
+def _normalize_destination(dest):
+    """Normalize destination for consistent lookups."""
+    import unicodedata
+    s = dest.strip().lower()
+    s = unicodedata.normalize("NFD", s)
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+    return s
+
+
+def record_prices(destination, results, quote_request):
+    """Record min/max prices from a search into price_history.
+
+    Called after every successful multi-provider search to build
+    the historical price database.
+    """
+    if not results or not _pool:
+        return
+
+    dest_key = _normalize_destination(destination)
+    adults = quote_request.get("adultos", 2)
+    children = quote_request.get("ninos", 0)
+
+    # Group results by (stars, board, nights)
+    groups = {}
+    for r in results:
+        stars = r.get("stars", 0) or 0
+        board = (r.get("board") or "").strip()
+        nights = r.get("nights", 0) or 0
+        price = r.get("price_total", 0) or 0
+        currency = r.get("price_currency", "MXN")
+        supplier = r.get("supplier", "")
+
+        if price <= 0 or nights <= 0:
+            continue
+
+        key = (stars, board, nights)
+        if key not in groups:
+            groups[key] = {"min": price, "max": price, "currency": currency, "supplier": supplier, "count": 1}
+        else:
+            groups[key]["min"] = min(groups[key]["min"], price)
+            groups[key]["max"] = max(groups[key]["max"], price)
+            groups[key]["count"] += 1
+
+    if not groups:
+        return
+
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            for (stars, board, nights), data in groups.items():
+                cur.execute("""
+                    INSERT INTO price_history
+                        (destination, stars, board, nights, adults, children,
+                         min_price, max_price, currency, sample_count, last_supplier, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                    ON CONFLICT (destination, stars, board, nights, adults, children)
+                    DO UPDATE SET
+                        min_price = LEAST(price_history.min_price, EXCLUDED.min_price),
+                        max_price = GREATEST(price_history.max_price, EXCLUDED.max_price),
+                        sample_count = price_history.sample_count + EXCLUDED.sample_count,
+                        last_supplier = EXCLUDED.last_supplier,
+                        updated_at = NOW()
+                """, (
+                    dest_key, stars, board, nights, adults, children,
+                    data["min"], data["max"], data["currency"],
+                    data["count"], data["supplier"],
+                ))
+        conn.commit()
+    except Exception as e:
+        print(f"[PriceHistory] Record error: {e}", flush=True)
+        conn.rollback()
+    finally:
+        _pool.putconn(conn)
+
+
+def get_price_range(destination, stars=0, board="", nights=5, adults=2, children=0):
+    """Look up historical price range for a destination+criteria.
+
+    Returns: {"min": float, "max": float, "currency": str, "samples": int, "last_updated": str}
+    or None if no data.
+    """
+    if not _pool:
+        return None
+
+    dest_key = _normalize_destination(destination)
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            # Try exact match first
+            cur.execute("""
+                SELECT min_price, max_price, currency, sample_count, updated_at
+                FROM price_history
+                WHERE destination = %s AND stars = %s AND board = %s
+                    AND nights = %s AND adults = %s AND children = %s
+            """, (dest_key, stars, board, nights, adults, children))
+            row = cur.fetchone()
+
+            if not row:
+                # Fallback: any match for this destination+stars (ignore board/nights/occupancy)
+                cur.execute("""
+                    SELECT MIN(min_price), MAX(max_price), currency,
+                           SUM(sample_count), MAX(updated_at)
+                    FROM price_history
+                    WHERE destination = %s AND (stars = %s OR %s = 0)
+                """, (dest_key, stars, stars))
+                row = cur.fetchone()
+                if not row or not row[0]:
+                    # Last resort: any match for this destination
+                    cur.execute("""
+                        SELECT MIN(min_price), MAX(max_price), currency,
+                               SUM(sample_count), MAX(updated_at)
+                        FROM price_history
+                        WHERE destination = %s
+                    """, (dest_key,))
+                    row = cur.fetchone()
+
+            if row and row[0]:
+                return {
+                    "min": float(row[0]),
+                    "max": float(row[1]),
+                    "currency": row[2] or "MXN",
+                    "samples": int(row[3] or 0),
+                    "last_updated": row[4].isoformat() if row[4] else None,
+                }
+            return None
     finally:
         _pool.putconn(conn)

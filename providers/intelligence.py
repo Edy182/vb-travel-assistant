@@ -306,6 +306,18 @@ def process_results(raw_results, quote_request, max_results=10):
     # Step 3: Format
     whatsapp_msg = format_for_whatsapp(ranked, quote_request)
 
+    # Record prices for future "desde" estimates
+    try:
+        from db import record_prices
+        record_prices(
+            quote_request.get("destino", ""),
+            results_list,
+            quote_request,
+        )
+        print(f"[Intelligence] Recorded prices for '{quote_request.get('destino', '')}'", flush=True)
+    except Exception as e:
+        print(f"[Intelligence] Price recording failed: {e}", flush=True)
+
     return {
         "ranked": ranked,
         "whatsapp_message": whatsapp_msg,
@@ -318,3 +330,57 @@ def process_results(raw_results, quote_request, max_results=10):
             "errors": errors,
         },
     }
+
+
+def get_instant_estimate(destination, quote_request):
+    """Get a quick price estimate from historical data (no scraping).
+
+    Returns a string like "desde $16,000 hasta $35,000 MXN" or None.
+    Used by the bot to give an instant ballpark before the real search completes.
+    """
+    try:
+        from db import get_price_range
+
+        categoria = (quote_request.get("categoria_hotel") or "").lower()
+        stars = 0
+        if "5" in categoria or "lujo" in categoria:
+            stars = 5
+        elif "4" in categoria:
+            stars = 4
+        elif "3" in categoria:
+            stars = 3
+
+        tipo = (quote_request.get("tipo") or "").lower()
+        board = ""
+        if "todo incluido" in tipo:
+            board = "Todo Incluido"
+        elif "desayuno" in tipo:
+            board = "Desayuno"
+
+        try:
+            from datetime import datetime as dt
+            d1 = dt.strptime(quote_request.get("fecha_ida", ""), "%Y-%m-%d")
+            d2 = dt.strptime(quote_request.get("fecha_vuelta", ""), "%Y-%m-%d")
+            nights = max((d2 - d1).days, 1)
+        except Exception:
+            nights = 5
+
+        adults = quote_request.get("adultos", 2)
+        children = quote_request.get("ninos", 0)
+
+        result = get_price_range(destination, stars=stars, board=board,
+                                 nights=nights, adults=adults, children=children)
+        if not result:
+            return None
+
+        mn = result["min"]
+        mx = result["max"]
+        cur = result["currency"]
+        samples = result["samples"]
+
+        if mn == mx or mx - mn < mn * 0.1:
+            return f"desde ${mn:,.0f} {cur} (basado en {samples} búsquedas anteriores)"
+        return f"desde ${mn:,.0f} hasta ${mx:,.0f} {cur} (basado en {samples} búsquedas anteriores)"
+    except Exception as e:
+        print(f"[Intelligence] Estimate failed: {e}", flush=True)
+        return None
