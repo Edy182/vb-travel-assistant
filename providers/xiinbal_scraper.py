@@ -318,77 +318,44 @@ def _search(page, quote_request):
 
 
 def _extract_results(page, max_results=5):
-    """Extract hotel results from the results page DOM."""
-    results = page.evaluate(f"""() => {{
+    """Extract hotel results from the results page DOM.
+
+    Xiinbal uses PrimeFaces with data-* attributes on each card:
+      data-hotelname, data-hotel-totalprice, data-hotel-category,
+      data-destinationname. The card class is .c-card--accommodation.
+    """
+    results = page.evaluate("""() => {
+        const cards = document.querySelectorAll('.c-card--accommodation');
         const results = [];
-        // Try common hotel card selectors
-        const cardSelectors = [
-            '.hotel-card', '.hotel-item', '.hotel-result',
-            '[class*="hotel-card"]', '[class*="hotelCard"]',
-            '.result-item', '.search-result', '.accommodation-item',
-            '.card', 'article'
-        ];
-        let cards = [];
-        for (const sel of cardSelectors) {{
-            cards = document.querySelectorAll(sel);
-            if (cards.length > 0) break;
-        }}
+        cards.forEach(card => {
+            const name = card.getAttribute('data-hotelname') || '';
+            if (!name) return;
 
-        for (let i = 0; i < Math.min(cards.length, {max_results}); i++) {{
-            const card = cards[i];
-            const text = card.innerText || '';
+            const priceStr = card.getAttribute('data-hotel-totalprice') || '';
+            const priceMatch = priceStr.match(/([\\d,]+)/);
+            const price = priceMatch ? parseInt(priceMatch[1].replace(/,/g, ''), 10) : 0;
+            const currency = priceStr.includes('USD') ? 'USD' : 'MXN';
 
-            // Hotel name — usually the first heading or strong text
-            const nameEl = card.querySelector('h1, h2, h3, h4, .hotel-name, [class*="hotel-name"], [class*="hotelName"], strong');
-            const name = nameEl ? nameEl.textContent.trim() : '';
-            if (!name || name.length < 3) continue;
+            const stars = parseInt(card.getAttribute('data-hotel-category') || '0', 10);
+            const destination = card.getAttribute('data-destinationname') || '';
 
-            // Stars
-            let stars = 0;
-            const starEls = card.querySelectorAll('.star, .fa-star, [class*="star"]:not([class*="all"])');
-            stars = starEls.length || 0;
-            if (stars === 0) {{
-                const starMatch = text.match(/(\\d)\\s*(?:estrellas|stars)/i);
-                if (starMatch) stars = parseInt(starMatch[1]);
-            }}
-
-            // Price
-            let price = 0;
-            const priceEl = card.querySelector('.price, [class*="price"], [class*="rate"], [class*="total"]');
-            if (priceEl) {{
-                const priceMatch = priceEl.textContent.match(/[\\d,]+\\.?\\d*/);
-                if (priceMatch) price = parseFloat(priceMatch[0].replace(/,/g, '')) || 0;
-            }}
-            if (price === 0) {{
-                const priceMatch = text.match(/\\$\\s*([\\d,]+)/);
-                if (priceMatch) price = parseFloat(priceMatch[1].replace(/,/g, '')) || 0;
-            }}
-
-            // Board / meal plan
+            // Board from card text
+            const text = (card.innerText || '').toLowerCase();
             let board = '';
-            const lowText = text.toLowerCase();
-            if (lowText.includes('todo incluido') || lowText.includes('all inclusive')) board = 'Todo Incluido';
-            else if (lowText.includes('desayuno') || lowText.includes('breakfast')) board = 'Desayuno';
-            else if (lowText.includes('european') || lowText.includes('solo hospedaje')) board = 'Solo Hospedaje';
+            if (text.includes('todo incluido') || text.includes('all inclusive')) board = 'Todo Incluido';
+            else if (text.includes('desayuno') || text.includes('breakfast')) board = 'Desayuno';
 
-            // Zone
-            const zoneEl = card.querySelector('.location, .zone, [class*="location"], [class*="zone"], [class*="address"]');
-            const zone = zoneEl ? zoneEl.textContent.trim() : '';
-
-            // Currency
-            const currency = text.includes('USD') ? 'USD' : 'MXN';
-
-            results.push({{
+            results.push({
                 hotel_name: name,
                 stars: stars,
-                zone: zone,
+                zone: destination,
                 board: board,
                 price_total: price,
                 price_currency: currency,
-            }});
-        }}
+            });
+        });
         return results;
-    }}""")
+    }""")
 
     return results
 
