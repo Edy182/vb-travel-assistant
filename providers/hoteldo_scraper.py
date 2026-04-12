@@ -470,6 +470,17 @@ def _extract_flight_results(page, max_results=10):
                 }
             }
 
+            // Baggage per cluster
+            const bagIcons = cluster.querySelectorAll('.baggage-icon');
+            let baggage = [];
+            bagIcons.forEach(icon => {
+                const cls = icon.className || '';
+                if (cls.includes('backpack') && cls.includes('INCLUDED') && !cls.includes('NOT')) baggage.push('mochila');
+                if (cls.includes('handbag') && cls.includes('INCLUDED') && !cls.includes('NOT')) baggage.push('equipaje de mano');
+                if (cls.includes('bag-image') && cls.includes('INCLUDED') && !cls.includes('NOT')) baggage.push('equipaje documentado');
+            });
+            const baggageText = baggage.length > 0 ? [...new Set(baggage)].join(', ') : 'solo mochila';
+
             if (legs.length > 0 && price > 0) {
                 const ida = legs.find(l => l.direction === 'ida') || legs[0];
                 results.push({
@@ -477,6 +488,7 @@ def _extract_flight_results(page, max_results=10):
                     price, currency, tiers: [price],
                     rating: '',
                     legs: legs,
+                    baggage: baggageText,
                     departure_time: ida.departure_time,
                     arrival_time: ida.arrival_time,
                     departure_airport: ida.departure_airport,
@@ -577,7 +589,7 @@ def _extract_flight_results(page, max_results=10):
             "tiers": a.get("tiers", []),
             "tiers_text": tiers_text,
             "rating": a.get("rating", ""),
-            "baggage": baggage_text,
+            "baggage": a.get("baggage", baggage_text),
             "legs": a.get("legs", []),
             "ida_route": ida_route,
             "vuelta_route": vuelta_route,
