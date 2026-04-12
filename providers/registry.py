@@ -38,7 +38,8 @@ def _xiinbal_search(quote_request, max_results=5):
 #     return search_expedia(quote_request, max_results=max_results)
 
 def _azabache_search(quote_request, max_results=5):
-    from providers.azabache import search_azabache
+    """Azabache — hand-coded Playwright scraper (zero LLM cost)."""
+    from providers.azabache_scraper import search_azabache
     return search_azabache(quote_request, max_results=max_results)
 
 
