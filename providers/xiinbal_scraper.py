@@ -204,44 +204,6 @@ def _search(page, quote_request):
 
     time.sleep(1)
 
-    # After tab click, the form inputs change. Probe for visible inputs.
-    visible_inputs = page.evaluate("""() => {
-        const inputs = [];
-        document.querySelectorAll('input').forEach(inp => {
-            if (inp.offsetParent !== null && (inp.type === 'text' || inp.type === 'search' || inp.placeholder)) {
-                inputs.push({ id: inp.id, placeholder: inp.placeholder, name: inp.name });
-            }
-        });
-        return inputs;
-    }""")
-    print(f"[Xiinbal] Visible inputs after tab: {len(visible_inputs)}", flush=True)
-    for vi in visible_inputs[:5]:
-        print(f"[Xiinbal]   input: id={vi['id'][:60]} placeholder={vi['placeholder'][:30]}", flush=True)
-
-    # Fill destination — find the destination autocomplete input
-    dest_filled = False
-    for vi in visible_inputs:
-        if 'destination' in vi['id'].lower() or 'destino' in vi['id'].lower() or 'gustaría' in vi['placeholder'].lower() or 'donde' in vi['placeholder'].lower():
-            try:
-                inp = page.query_selector(f'[id="{vi["id"]}"]')
-                if inp:
-                    inp.fill("")
-                    inp.type(destino, delay=60)
-                    time.sleep(2)
-                    page.keyboard.press("ArrowDown")
-                    time.sleep(0.3)
-                    page.keyboard.press("Enter")
-                    time.sleep(1)
-                    dest_filled = True
-                    print(f"[Xiinbal] Filled destination: {destino}", flush=True)
-                    break
-            except Exception as e:
-                print(f"[Xiinbal] Dest fill error: {e}", flush=True)
-
-    if not dest_filled:
-        print("[Xiinbal] WARNING: could not fill destination", flush=True)
-
-    # Fill dates — find check-in and check-out inputs
     def _fmt_date(d):
         if not d:
             return ""
@@ -250,29 +212,57 @@ def _search(page, quote_request):
             return f"{parts[2]}/{parts[1]}/{parts[0]}"
         return d
 
-    for vi in visible_inputs:
-        vid_lower = vi['id'].lower()
+    def _fill_autocomplete(page, input_id, value):
         try:
-            if 'departure' in vid_lower or 'checkin' in vid_lower or 'datein' in vid_lower:
-                inp = page.query_selector(f'[id="{vi["id"]}"]')
-                if inp:
-                    inp.click()
-                    time.sleep(0.5)
-                    inp.fill(_fmt_date(fecha_ida))
-                    page.keyboard.press("Escape")
-                    time.sleep(0.3)
-                    print(f"[Xiinbal] Filled check-in: {fecha_ida}", flush=True)
-            elif 'arrival' in vid_lower or 'checkout' in vid_lower or 'dateout' in vid_lower:
-                inp = page.query_selector(f'[id="{vi["id"]}"]')
-                if inp:
-                    inp.click()
-                    time.sleep(0.5)
-                    inp.fill(_fmt_date(fecha_vuelta))
-                    page.keyboard.press("Escape")
-                    time.sleep(0.3)
-                    print(f"[Xiinbal] Filled check-out: {fecha_vuelta}", flush=True)
+            inp = page.query_selector(f'[id="{input_id}"]')
+            if inp and inp.is_visible():
+                inp.fill("")
+                inp.type(value, delay=60)
+                time.sleep(2)
+                page.keyboard.press("ArrowDown")
+                time.sleep(0.3)
+                page.keyboard.press("Enter")
+                time.sleep(1)
+                return True
         except Exception as e:
-            print(f"[Xiinbal] Date fill error: {e}", flush=True)
+            print(f"[Xiinbal] Fill error for {input_id}: {e}", flush=True)
+        return False
+
+    def _fill_date(page, input_id, date_str):
+        try:
+            inp = page.query_selector(f'[id="{input_id}"]')
+            if inp and inp.is_visible():
+                inp.click()
+                time.sleep(0.5)
+                inp.fill(_fmt_date(date_str))
+                page.keyboard.press("Escape")
+                time.sleep(0.3)
+                return True
+        except Exception as e:
+            print(f"[Xiinbal] Date fill error for {input_id}: {e}", flush=True)
+        return False
+
+    ciudad_salida = quote_request.get("ciudad_salida", "Ciudad de Mexico")
+    prefix = "j_id_6v:init-compositor-all:"
+
+    if needs_flights:
+        # Transporte+Alojamiento form
+        if _fill_autocomplete(page, f"{prefix}startlocation_input", ciudad_salida):
+            print(f"[Xiinbal] Filled origin: {ciudad_salida}", flush=True)
+        if _fill_autocomplete(page, f"{prefix}endlocation_input", destino):
+            print(f"[Xiinbal] Filled destination: {destino}", flush=True)
+        _fill_date(page, f"{prefix}flightPlusHotelDeparture:input", fecha_ida)
+        print(f"[Xiinbal] Filled check-in: {fecha_ida}", flush=True)
+        _fill_date(page, f"{prefix}flightPlusHotelArrival:input", fecha_vuelta)
+        print(f"[Xiinbal] Filled check-out: {fecha_vuelta}", flush=True)
+    else:
+        # Hotel-only form
+        if _fill_autocomplete(page, f"{prefix}destinationOnlyAccommodation_input", destino):
+            print(f"[Xiinbal] Filled destination: {destino}", flush=True)
+        _fill_date(page, f"{prefix}departureOnlyAccommodation:input", fecha_ida)
+        print(f"[Xiinbal] Filled check-in: {fecha_ida}", flush=True)
+        _fill_date(page, f"{prefix}arrivalOnlyAccommodation:input", fecha_vuelta)
+        print(f"[Xiinbal] Filled check-out: {fecha_vuelta}", flush=True)
 
     # Click search button
     search_clicked = False
@@ -320,30 +310,55 @@ def _search(page, quote_request):
 def _extract_results(page, max_results=5):
     """Extract hotel results from the results page DOM.
 
-    Xiinbal uses PrimeFaces with data-* attributes on each card:
-      data-hotelname, data-hotel-totalprice, data-hotel-category,
-      data-destinationname. The card class is .c-card--accommodation.
+    Two layouts depending on search type:
+    1. Hotel-only: .c-card--accommodation with data-* attributes
+    2. Transporte+Alojamiento: multi-step wizard with hotel cards
+       showing name, stars, price delta, board, and a "Seleccionar" button.
+       "Ver más alojamientos" loads more hotels.
     """
+    # First click "Ver más alojamientos" a few times to load more hotels
+    for _ in range(3):
+        try:
+            more_btn = page.query_selector('a:has-text("Ver más alojamientos"), a:has-text("Ver mas alojamientos")')
+            if more_btn and more_btn.is_visible():
+                more_btn.click()
+                time.sleep(3)
+                try:
+                    page.wait_for_load_state("networkidle", timeout=8000)
+                except Exception:
+                    pass
+                print("[Xiinbal] Clicked 'Ver más alojamientos'", flush=True)
+            else:
+                break
+        except Exception:
+            break
+
     results = page.evaluate("""() => {
-        const cards = document.querySelectorAll('.c-card--accommodation');
         const results = [];
-        cards.forEach(card => {
+        const seen = new Set();
+
+        // Method 1: data-hotelname attributes (works for both layouts)
+        document.querySelectorAll('[data-hotelname]').forEach(card => {
             const name = card.getAttribute('data-hotelname') || '';
-            if (!name) return;
+            if (!name || seen.has(name)) return;
+            seen.add(name);
 
             const priceStr = card.getAttribute('data-hotel-totalprice') || '';
             const priceMatch = priceStr.match(/([\\d,]+)/);
             const price = priceMatch ? parseInt(priceMatch[1].replace(/,/g, ''), 10) : 0;
             const currency = priceStr.includes('USD') ? 'USD' : 'MXN';
-
             const stars = parseInt(card.getAttribute('data-hotel-category') || '0', 10);
             const destination = card.getAttribute('data-destinationname') || '';
 
-            // Board from card text
             const text = (card.innerText || '').toLowerCase();
             let board = '';
             if (text.includes('todo incluido') || text.includes('all inclusive')) board = 'Todo Incluido';
             else if (text.includes('desayuno') || text.includes('breakfast')) board = 'Desayuno';
+            else if (text.includes('solo habitacion') || text.includes('solo hospedaje')) board = 'Solo Hospedaje';
+
+            // Room type
+            const roomEl = card.querySelector('[class*=room-type], [class*=roomType]');
+            const roomType = roomEl ? roomEl.textContent.trim() : '';
 
             results.push({
                 hotel_name: name,
@@ -352,8 +367,31 @@ def _extract_results(page, max_results=5):
                 board: board,
                 price_total: price,
                 price_currency: currency,
+                room_type: roomType,
             });
         });
+
+        // Method 2: if no data-hotelname found, try card text parsing
+        // (fallback for layouts without data attributes)
+        if (results.length === 0) {
+            const cards = document.querySelectorAll('.c-card, [class*=hotel-card], [class*=accommodation-card]');
+            cards.forEach(card => {
+                const nameEl = card.querySelector('h1, h2, h3, h4, strong, [class*=name], [class*=title]');
+                const name = nameEl ? nameEl.textContent.trim() : '';
+                if (!name || name.length < 3 || seen.has(name)) return;
+                seen.add(name);
+
+                const text = card.innerText || '';
+                const pm = text.match(/(\\d[\\d,]+)\\s*MXN/);
+                const price = pm ? parseInt(pm[1].replace(/,/g, ''), 10) : 0;
+
+                results.push({
+                    hotel_name: name, stars: 0, zone: '', board: '',
+                    price_total: price, price_currency: 'MXN', room_type: '',
+                });
+            });
+        }
+
         return results;
     }""")
 
