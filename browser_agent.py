@@ -331,8 +331,8 @@ def search_travelinn(quote_request, max_results=10):
                 checkin_id = '#ap_dest_start'
                 checkout_id = '#ap_dest_end'
 
-            # Step A: Fill origin (Paquetes only) — then destination
-            if include_flights and ciudad_salida:
+            # Step A: Fill origin (Paquetes and Vuelos) — then destination
+            if (include_flights or search_mode == "vuelos") and ciudad_salida:
                 # Always translate to IATA code — the portal autocomplete works best with codes
                 origin_search = _resolve_iata_code(ciudad_salida)
                 print(f"[TravelInn] Setting origin: {origin_search}")
@@ -1126,7 +1126,7 @@ def search_travelinn(quote_request, max_results=10):
     elapsed = time.time() - t_start
     print(f"[TravelInn] Done: {len(results)} results, {len(errors)} errors in {elapsed:.0f}s")
 
-    return {"results": results, "errors": errors, "source": "travelinn"}
+    return {"results": results, "errors": errors, "source": "travelinn", "search_time_seconds": round(elapsed, 1)}
 
 
 def _ai_extract_hotel_list(page, screenshot_path):
