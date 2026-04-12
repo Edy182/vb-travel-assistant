@@ -189,15 +189,37 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
             traceback.print_exc()
             raise
 
+        # Run intelligence layer: dedup, AI rank, format
+        try:
+            from providers.intelligence import process_results
+            processed = process_results(results, quote_request, max_results=10)
+            ranked_results = processed.get("ranked", [])
+            whatsapp_msg = processed.get("whatsapp_message", "")
+            stats = processed.get("stats", {})
+            print(
+                f"Intelligence: {stats.get('total_raw',0)} raw → "
+                f"{stats.get('total_deduped',0)} deduped → "
+                f"{stats.get('total_ranked',0)} ranked",
+                flush=True,
+            )
+        except Exception as intel_err:
+            print(f"Intelligence layer failed: {intel_err} — using raw results", flush=True)
+            ranked_results = results.get("results", [])[:10]
+            whatsapp_msg = ""
+            stats = {}
+
         convo = load_conversation(session_id)
         if convo:
-            convo["supplier_results"] = results
+            convo["supplier_results"] = ranked_results
+            convo["supplier_raw"] = results
+            convo["supplier_whatsapp"] = whatsapp_msg
+            convo["supplier_stats"] = stats
             convo["supplier_status"] = "done"
             convo["supplier_searched_at"] = datetime.now().isoformat()
             save_conversation(session_id, convo, tenant_id=tenant_id)
             print(
                 f"Supplier search done for {session_id}: "
-                f"{len(results.get('results', []))} options "
+                f"{len(ranked_results)} ranked options "
                 f"(source: {results.get('source', 'unknown')})",
                 flush=True,
             )

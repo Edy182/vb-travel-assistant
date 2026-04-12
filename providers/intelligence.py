@@ -1,0 +1,320 @@
+"""
+AI intelligence layer for multi-provider search results.
+
+Takes raw results from the orchestrator and produces:
+1. Cross-provider deduplication (same hotel → cheapest wins, alternatives noted)
+2. AI-powered ranking matched to customer preferences
+3. Structured output for agent portal + WhatsApp bot
+
+Zero-LLM path for dedup/grouping, Claude API only for final ranking.
+"""
+
+import json
+import os
+import re
+import unicodedata
+from datetime import datetime
+from pathlib import Path
+
+# Load .env for API key when running standalone
+try:
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
+except ImportError:
+    pass
+
+import anthropic
+
+
+def _normalize_hotel_name(name):
+    """Normalize hotel name for fuzzy dedup matching."""
+    s = name.strip()
+    s = unicodedata.normalize("NFD", s)
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+    s = s.upper()
+    s = re.sub(r"[^A-Z0-9 ]", "", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    # Strip common prefixes/suffixes
+    for prefix in ("HOTEL ", "HOTELES ", "THE "):
+        if s.startswith(prefix):
+            s = s[len(prefix):]
+    for suffix in (" HOTEL", " ALL INCLUSIVE", " RESORT", " SPA", " CANCUN", " RESORT & SPA"):
+        if s.endswith(suffix):
+            s = s[: -len(suffix)]
+    return s.strip()
+
+
+def _similarity(a, b):
+    """Simple word-overlap similarity between two normalized names."""
+    wa = set(a.split())
+    wb = set(b.split())
+    if not wa or not wb:
+        return 0.0
+    overlap = len(wa & wb)
+    return overlap / max(len(wa), len(wb))
+
+
+def deduplicate_results(results):
+    """Group results by hotel, keeping cheapest per hotel with alternatives.
+
+    Returns list of dicts, each with:
+      - All fields from the cheapest result
+      - "alternatives": list of {supplier, price_total, price_currency}
+      - "provider_count": how many providers have this hotel
+    """
+    groups = {}
+    for r in results:
+        name = r.get("hotel_name", "")
+        if not name:
+            # Flight-only results don't have hotel names — pass through
+            key = r.get("option_id", id(r))
+            groups[key] = {"results": [r], "key": key}
+            continue
+
+        norm = _normalize_hotel_name(name)
+        if not norm:
+            continue
+
+        # Try to match with existing groups
+        matched = False
+        for key, group in groups.items():
+            if isinstance(key, str) and _similarity(norm, key) >= 0.6:
+                group["results"].append(r)
+                matched = True
+                break
+
+        if not matched:
+            groups[norm] = {"results": [r], "key": norm}
+
+    # For each group, pick cheapest and note alternatives
+    deduped = []
+    for group in groups.values():
+        sorted_results = sorted(
+            group["results"],
+            key=lambda x: x.get("price_total") or x.get("price_per_person") or 999999,
+        )
+        best = sorted_results[0].copy()
+
+        alternatives = []
+        seen_suppliers = {best.get("supplier", "")}
+        for alt in sorted_results[1:]:
+            sup = alt.get("supplier", "")
+            if sup and sup not in seen_suppliers:
+                alternatives.append({
+                    "supplier": sup,
+                    "price_total": alt.get("price_total", 0),
+                    "price_currency": alt.get("price_currency", "MXN"),
+                    "board": alt.get("board", ""),
+                })
+                seen_suppliers.add(sup)
+
+        best["alternatives"] = alternatives
+        best["provider_count"] = len(seen_suppliers)
+        deduped.append(best)
+
+    deduped.sort(key=lambda x: x.get("price_total") or x.get("price_per_person") or 999999)
+    return deduped
+
+
+def rank_results(results, quote_request, max_results=10):
+    """Use Claude to rank and annotate results for the customer.
+
+    Returns the results list reordered by relevance with added fields:
+      - "rank": 1-based position
+      - "recommendation": short note explaining why this option is good
+      - "value_score": 1-5 rating of value-for-money
+    """
+    if not results:
+        return []
+
+    destino = quote_request.get("destino", "")
+    tipo = quote_request.get("tipo", "")
+    adultos = quote_request.get("adultos", 2)
+    ninos = quote_request.get("ninos", 0)
+    categoria = quote_request.get("categoria_hotel", "")
+    preferencias = quote_request.get("preferencias", "")
+    ciudad_salida = quote_request.get("ciudad_salida", "")
+    budget = quote_request.get("presupuesto", "")
+
+    # Build a compact summary of results for the prompt
+    options_text = []
+    for i, r in enumerate(results[:30]):
+        parts = [f"#{i+1}"]
+        if r.get("hotel_name"):
+            parts.append(r["hotel_name"])
+        parts.append(f"{r.get('stars', 0)}*")
+        if r.get("board"):
+            parts.append(r["board"])
+        parts.append(f"${r.get('price_total', 0):,.0f} {r.get('price_currency', 'MXN')}")
+        parts.append(f"via {r.get('supplier', '?')}")
+        if r.get("nights"):
+            parts.append(f"{r['nights']}n")
+        if r.get("alternatives"):
+            alt_text = ", ".join(
+                f"{a['supplier']} ${a['price_total']:,.0f}"
+                for a in r["alternatives"]
+            )
+            parts.append(f"[also: {alt_text}]")
+        if r.get("flight_only"):
+            airline = ""
+            if r.get("flight_details"):
+                airline = r["flight_details"][0].get("airline", "")
+            parts = [f"#{i+1}", f"FLIGHT: {airline}", f"${r.get('price_total', 0):,.0f}"]
+            if r.get("badge"):
+                parts.append(f"baggage: {r['badge']}")
+        options_text.append(" | ".join(parts))
+
+    options_block = "\n".join(options_text)
+
+    customer_context = f"Destino: {destino}"
+    if tipo:
+        customer_context += f", Tipo: {tipo}"
+    if categoria:
+        customer_context += f", Categoría: {categoria}"
+    if preferencias:
+        customer_context += f", Preferencias: {preferencias}"
+    if budget:
+        customer_context += f", Presupuesto: {budget}"
+    if ciudad_salida:
+        customer_context += f", Salida: {ciudad_salida}"
+    customer_context += f", {adultos} adultos"
+    if ninos:
+        customer_context += f", {ninos} niños"
+
+    prompt = f"""Eres un experto agente de viajes. Analiza estas opciones de hotel/vuelo y selecciona las {max_results} mejores para el cliente.
+
+CLIENTE: {customer_context}
+
+OPCIONES DISPONIBLES:
+{options_block}
+
+INSTRUCCIONES:
+- Selecciona las {max_results} mejores opciones considerando: relación calidad-precio, que coincida con lo que pide el cliente (estrellas, régimen alimenticio, presupuesto), y variedad (no todo lo más barato ni todo lo más caro).
+- Si hay opciones del mismo hotel en múltiples proveedores, destaca cuál es más barato.
+- Para cada opción seleccionada incluye una nota breve (1 línea) explicando por qué la recomiendas.
+- Asigna un puntaje de valor 1-5 (5=excelente relación calidad-precio).
+
+Responde SOLO con un JSON array. Cada elemento:
+{{"index": <número original #N>, "value_score": <1-5>, "recommendation": "<nota breve en español>"}}
+
+Ejemplo: [{{"index": 3, "value_score": 5, "recommendation": "Mejor precio para 5 estrellas todo incluido, confirmado por 2 proveedores"}}]"""
+
+    try:
+        client = anthropic.Anthropic()
+        resp = client.messages.create(
+            model="claude-haiku-4-5-20251001",
+            max_tokens=1500,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        text = resp.content[0].text.strip()
+        start = text.index("[")
+        end = text.rindex("]") + 1
+        rankings = json.loads(text[start:end])
+
+        # Apply rankings to results
+        ranked = []
+        for rank_pos, entry in enumerate(rankings[:max_results], 1):
+            idx = entry.get("index", 1) - 1
+            if 0 <= idx < len(results):
+                r = results[idx].copy()
+                r["rank"] = rank_pos
+                r["value_score"] = entry.get("value_score", 3)
+                r["recommendation"] = entry.get("recommendation", "")
+                ranked.append(r)
+
+        print(f"[Intelligence] AI ranked {len(ranked)} options", flush=True)
+        return ranked
+
+    except Exception as e:
+        print(f"[Intelligence] AI ranking failed: {e} — returning price-sorted", flush=True)
+        for i, r in enumerate(results[:max_results], 1):
+            r["rank"] = i
+            r["value_score"] = 0
+            r["recommendation"] = ""
+        return results[:max_results]
+
+
+def format_for_whatsapp(ranked_results, quote_request):
+    """Format top results as a WhatsApp-friendly message."""
+    destino = quote_request.get("destino", "")
+    fecha_ida = quote_request.get("fecha_ida", "")
+    fecha_vuelta = quote_request.get("fecha_vuelta", "")
+    adultos = quote_request.get("adultos", 2)
+    ninos = quote_request.get("ninos", 0)
+
+    lines = [f"*Opciones para {destino}* ({fecha_ida} al {fecha_vuelta}, {adultos} adultos{f', {ninos} niños' if ninos else ''}):\n"]
+
+    for r in ranked_results[:5]:
+        stars = "⭐" * r.get("stars", 0) if r.get("stars") else ""
+        name = r.get("hotel_name", "Vuelo")
+        price = r.get("price_total", 0)
+        currency = r.get("price_currency", "MXN")
+        board = r.get("board", "")
+        supplier = r.get("supplier", "")
+        rec = r.get("recommendation", "")
+        value = "💎" * min(r.get("value_score", 0), 5)
+        nights = r.get("nights", 0)
+
+        line = f"*{r.get('rank', '')}. {name}* {stars}\n"
+        if board:
+            line += f"   {board}"
+        if nights:
+            line += f" · {nights} noches"
+        line += f"\n   *${price:,.0f} {currency}*"
+        if supplier:
+            line += f" (vía {supplier})"
+        if r.get("alternatives"):
+            alt = r["alternatives"][0]
+            line += f"\n   También en {alt['supplier']}: ${alt['price_total']:,.0f}"
+        if rec:
+            line += f"\n   _{rec}_ {value}"
+        lines.append(line)
+
+    lines.append("\n¿Te interesa alguna opción? Puedo darte más detalles o buscar algo diferente.")
+    return "\n\n".join(lines)
+
+
+def process_results(raw_results, quote_request, max_results=10):
+    """Full pipeline: dedup → rank → format.
+
+    Args:
+        raw_results: dict from multi_provider_search (has "results" key)
+        quote_request: the customer's search parameters
+        max_results: how many final options to return
+
+    Returns:
+        {
+            "ranked": [...],           # AI-ranked, deduplicated results
+            "whatsapp_message": "...",  # Formatted for WhatsApp
+            "stats": {...},            # Search metadata
+        }
+    """
+    results_list = raw_results.get("results", [])
+    providers = raw_results.get("providers_searched", [])
+    search_time = raw_results.get("search_time_seconds", 0)
+    errors = raw_results.get("errors", [])
+
+    print(f"[Intelligence] Processing {len(results_list)} results from {len(providers)} providers", flush=True)
+
+    # Step 1: Dedup
+    deduped = deduplicate_results(results_list)
+    print(f"[Intelligence] After dedup: {len(deduped)} unique options (from {len(results_list)} raw)", flush=True)
+
+    # Step 2: AI Rank
+    ranked = rank_results(deduped, quote_request, max_results=max_results)
+
+    # Step 3: Format
+    whatsapp_msg = format_for_whatsapp(ranked, quote_request)
+
+    return {
+        "ranked": ranked,
+        "whatsapp_message": whatsapp_msg,
+        "stats": {
+            "providers_searched": providers,
+            "total_raw": len(results_list),
+            "total_deduped": len(deduped),
+            "total_ranked": len(ranked),
+            "search_time_seconds": search_time,
+            "errors": errors,
+        },
+    }
