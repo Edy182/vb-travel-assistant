@@ -502,19 +502,27 @@ def pending_quotes():
     pending = []
     for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
         if convo.get("quote_ready") and not convo.get("prices_submitted"):
-            supplier_results = convo.get("supplier_results") or {}
+            raw_sr = convo.get("supplier_results")
+            # supplier_results can be a list (AI-ranked) or dict (legacy)
+            if isinstance(raw_sr, list):
+                sr_list = raw_sr
+                sr_source = "multi"
+            elif isinstance(raw_sr, dict):
+                sr_list = raw_sr.get("results", [])
+                sr_source = raw_sr.get("source")
+            else:
+                sr_list = []
+                sr_source = None
+            stats = convo.get("supplier_stats") or {}
             pending.append({
                 "session_id": sid,
                 "quote_request": convo["quote_request"],
                 "lead_status": convo.get("lead_status", "nuevo"),
-                # Phase 2: surface the auto-fetched supplier data so the
-                # Pendientes card can render suggestions next to the
-                # manual price form. supplier_status is "searching" |
-                # "done" | "error" | None.
                 "supplier_status": convo.get("supplier_status"),
-                "supplier_results": supplier_results.get("results", []),
-                "supplier_source": supplier_results.get("source"),
+                "supplier_results": sr_list,
+                "supplier_source": sr_source,
                 "supplier_searched_at": convo.get("supplier_searched_at"),
+                "supplier_stats": stats,
             })
     return jsonify(pending)
 
@@ -675,10 +683,18 @@ def get_supplier_results(session_id):
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"error": "Not found"}), 404
+    raw_sr = convo.get("supplier_results")
+    if isinstance(raw_sr, list):
+        sr_payload = {"results": raw_sr, "source": "multi", "errors": []}
+    elif isinstance(raw_sr, dict):
+        sr_payload = raw_sr
+    else:
+        sr_payload = {"results": [], "errors": [], "source": "none"}
     return jsonify({
         "status": convo.get("supplier_status", "none"),
-        "results": convo.get("supplier_results", {"results": [], "errors": [], "source": "none"}),
+        "results": sr_payload,
         "searched_at": convo.get("supplier_searched_at"),
+        "stats": convo.get("supplier_stats"),
     })
 
 

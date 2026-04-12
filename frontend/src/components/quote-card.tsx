@@ -88,6 +88,12 @@ export interface SupplierResult {
   airline?: string;
   flight_included?: boolean;
   option_id?: string;
+  rank?: number;
+  value_score?: number;
+  recommendation?: string;
+  alternatives?: { supplier: string; price_total: number; price_currency: string; board?: string }[];
+  provider_count?: number;
+  flight_only?: boolean;
   // Deep link back to TravelInn's "Cambiar vuelo" screen for this hotel,
   // captured during the scraper's second pass. Lets the agent finalize
   // baggage / combo selection on TravelInn directly when the in-app
@@ -811,21 +817,37 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                     return (
                       <div
                         key={key}
-                        className="rounded-2xl border-2 border-[#635bff]/15 bg-white px-4 py-4 shadow-[0_4px_14px_rgba(99,91,255,0.07)]"
+                        className={`rounded-2xl border-2 bg-white px-4 py-4 shadow-[0_4px_14px_rgba(99,91,255,0.07)] ${
+                          opt.rank === 1
+                            ? "border-emerald-400/40 ring-1 ring-emerald-400/20"
+                            : "border-[#635bff]/15"
+                        }`}
                       >
                         {/* Top row: hotel name + price + Usar button */}
                         <div className="flex items-center gap-3">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
+                              {opt.rank ? (
+                                <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${
+                                  opt.rank === 1 ? "bg-emerald-500" : opt.rank <= 3 ? "bg-[#635bff]" : "bg-[#aaa]"
+                                }`}>
+                                  {opt.rank}
+                                </span>
+                              ) : null}
                               <p className="truncate text-[13px] font-semibold text-[#0a0a0a]">
-                                {opt.hotel_name || "Hotel"}
+                                {opt.flight_only ? (opt.flight_details?.[0] as SupplierFlightLeg)?.airline || "Vuelo" : opt.hotel_name || "Hotel"}
                               </p>
                               {opt.stars ? (
                                 <span className="shrink-0 text-[10px] font-semibold text-amber-500">
                                   {"★".repeat(opt.stars)}
                                 </span>
                               ) : null}
-                              {opt.badge ? (
+                              {opt.value_score && opt.value_score >= 4 ? (
+                                <span className="shrink-0 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600">
+                                  {"💎".repeat(Math.min(opt.value_score, 5))}
+                                </span>
+                              ) : null}
+                              {opt.badge && !opt.badge.includes("ganancia") ? (
                                 <span className="shrink-0 rounded-full bg-purple-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-600">
                                   {opt.badge}
                                 </span>
@@ -836,6 +858,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                               {opt.zone && ` · ${opt.zone}`}
                               {opt.board && ` · ${opt.board}`}
                               {opt.nights ? ` · ${opt.nights} noche${opt.nights !== 1 ? "s" : ""}` : ""}
+                              {opt.provider_count && opt.provider_count > 1 ? ` · ${opt.provider_count} proveedores` : ""}
                             </p>
                           </div>
                           <div className="shrink-0 text-right">
@@ -886,6 +909,27 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             >
                               Usar combo
                             </button>
+                          </div>
+                        ) : null}
+
+                        {/* AI recommendation */}
+                        {opt.recommendation ? (
+                          <div className="mt-2 rounded-lg bg-[#635bff]/[0.04] px-2.5 py-1.5 text-[11px] italic text-[#555]">
+                            {opt.recommendation}
+                          </div>
+                        ) : null}
+
+                        {/* Alternative providers */}
+                        {opt.alternatives && opt.alternatives.length > 0 ? (
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {opt.alternatives.map((alt, ai) => (
+                              <span
+                                key={ai}
+                                className="rounded-full border border-amber-400/30 bg-amber-50 px-2 py-0.5 text-[9px] text-amber-700"
+                              >
+                                {alt.supplier}: ${(alt.price_total || 0).toLocaleString()} {alt.price_currency || "MXN"}
+                              </span>
+                            ))}
                           </div>
                         ) : null}
 
