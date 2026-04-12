@@ -20,32 +20,49 @@ COOKIES_PATH = PROJECT_ROOT / "azabache_cookies.json"
 
 
 def _login(page, context):
-    """Log into Azabache via saved cookies."""
+    """Log into Azabache via saved localStorage tokens (NOT cookies).
+
+    Azabache uses JWT auth stored in localStorage, not cookies. We
+    save the localStorage entries to azabache_cookies.json (misnomer,
+    but keeps the pattern consistent) and inject them before navigating.
+    """
     if not COOKIES_PATH.exists():
         b64 = os.getenv("AZABACHE_COOKIES_B64", "")
         if b64:
             import base64
             decoded = base64.b64decode(b64.strip(), validate=False)
             COOKIES_PATH.write_bytes(decoded)
-            print("[Azabache] Decoded cookies from env var", flush=True)
+            print("[Azabache] Decoded tokens from env var", flush=True)
         else:
-            print("[Azabache] No cookies. Run: python scripts/refresh_azabache_cookies.py", flush=True)
+            print("[Azabache] No tokens. Run: python scripts/refresh_azabache_cookies.py", flush=True)
             return False
 
     try:
         with open(COOKIES_PATH) as f:
-            cookies = json.load(f)
-        context.add_cookies(cookies)
-        print(f"[Azabache] Loaded {len(cookies)} cookies", flush=True)
+            storage_data = json.load(f)
+        print(f"[Azabache] Loaded {len(storage_data)} localStorage entries", flush=True)
     except Exception as e:
-        print(f"[Azabache] Cookie load error: {e}", flush=True)
+        print(f"[Azabache] Token load error: {e}", flush=True)
         return False
 
-    page.goto(AZABACHE_URL, wait_until="networkidle", timeout=30000)
+    # Navigate to login page first (needed to set localStorage on the right origin)
+    page.goto(f"{AZABACHE_URL}/login", wait_until="networkidle", timeout=30000)
+    time.sleep(1)
+
+    # Inject localStorage entries
+    for key, value in storage_data.items():
+        # value might be a string or an object — stringify objects
+        val_str = json.dumps(value) if isinstance(value, (dict, list)) else str(value)
+        page.evaluate(f"() => localStorage.setItem('{key}', {json.dumps(val_str)})")
+
+    print("[Azabache] Injected localStorage tokens", flush=True)
+
+    # Now navigate to dashboard — the app should read the token and authenticate
+    page.goto(f"{AZABACHE_URL}/home", wait_until="networkidle", timeout=30000)
     time.sleep(3)
 
     if "login" in page.url.lower():
-        print(f"[Azabache] Cookies expired — still on login: {page.url}", flush=True)
+        print(f"[Azabache] Tokens expired — redirected to login: {page.url}", flush=True)
         return False
 
     print(f"[Azabache] Logged in: {page.url}", flush=True)

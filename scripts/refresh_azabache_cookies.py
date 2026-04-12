@@ -74,12 +74,22 @@ def main():
 
             print(f"[refresh] URL: {page.url}")
 
-            cookies = context.cookies()
+            # Save localStorage (Azabache uses JWT tokens, not cookies)
+            storage = page.evaluate("""() => {
+                const data = {};
+                for (let i = 0; i < localStorage.length; i++) {
+                    const key = localStorage.key(i);
+                    data[key] = localStorage.getItem(key);
+                }
+                return data;
+            }""")
             with open(COOKIES_PATH, "w") as f:
-                json.dump(cookies, f, indent=2)
-            print(f"[refresh] Saved {len(cookies)} cookies to {COOKIES_PATH}")
+                json.dump(storage, f, indent=2)
+            print(f"[refresh] Saved {len(storage)} localStorage entries to {COOKIES_PATH}")
+            for k in storage:
+                print(f"  {k}: {str(storage[k])[:50]}...")
 
-            b64 = base64.b64encode(json.dumps(cookies).encode()).decode("ascii")
+            b64 = base64.b64encode(json.dumps(storage).encode()).decode("ascii")
             print()
             print("=" * 60)
             print("BASE64 FOR RAILWAY (copy to AZABACHE_COOKIES_B64):")
