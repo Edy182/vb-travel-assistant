@@ -159,169 +159,111 @@ def _needs_flights(quote_request):
 
 
 def _select_flights(page):
-    """Handle the flight selection wizard for Transporte+Alojamiento results.
+    """Extract flight info from the Transporte+Alojamiento summary page.
 
-    Returns a dict with flight_details and all_flight_options.
+    The flow lands on /vmash/vmashAvailability.xhtml which shows the
+    auto-selected cheapest flight combo. We extract those details and
+    proceed to hotel selection without re-picking flights.
+
+    If needed, the full flight picker is at /flight/flightCityAvail.xhtml
+    (linked via "Otras opciones").
     """
     flight_details = []
     all_flight_options = []
 
-    # Wait for IDA (outbound) flight options to appear
-    print("[Xiinbal] Waiting for IDA flight options...", flush=True)
-    try:
-        page.wait_for_selector('.c-transport, [class*=flight-option], [class*=flight-card], [class*=vuelo]', timeout=20000)
-    except Exception:
-        # Try waiting a bit more
-        time.sleep(5)
-
-    # Extract and select IDA flight
-    ida_result = page.evaluate("""() => {
-        const flights = [];
-        // Look for flight option cards
-        const cards = document.querySelectorAll('.c-transport, [class*=flight-option], [class*=flight-card], [class*=resultado-vuelo], .c-card--transport');
-        cards.forEach((card, idx) => {
-            const text = card.innerText || '';
-            const priceMatch = text.match(/(\\d[\\d,.]+)\\s*(MXN|USD|\\$)/);
-            const price = priceMatch ? parseFloat(priceMatch[1].replace(/,/g, '')) : 0;
-
-            // Extract airline
-            const airlineEl = card.querySelector('[class*=airline], [class*=aerolinea], img[alt]');
-            const airline = airlineEl ? (airlineEl.getAttribute('alt') || airlineEl.textContent || '').trim() : '';
-
-            // Extract times
-            const timeEls = card.querySelectorAll('[class*=time], [class*=hora], time');
-            const times = Array.from(timeEls).map(t => t.textContent.trim()).filter(t => t);
-
-            // Extract route/airports
-            const routeEl = card.querySelector('[class*=route], [class*=airport], [class*=iata]');
-            const route = routeEl ? routeEl.textContent.trim() : '';
-
-            // Extract duration
-            const durEl = card.querySelector('[class*=duration], [class*=duracion]');
-            const duration = durEl ? durEl.textContent.trim() : '';
-
-            flights.push({
-                index: idx,
-                airline: airline,
-                departure_time: times[0] || '',
-                arrival_time: times[1] || '',
-                route: route,
-                duration: duration,
-                price: price,
-                text_snippet: text.substring(0, 150),
-            });
-        });
-
-        // Click the first/cheapest one
-        if (cards.length > 0) {
-            const selectBtn = cards[0].querySelector('button, a[class*=select], [class*=btn]');
-            if (selectBtn) {
-                selectBtn.click();
-                return { selected: true, flights: flights, type: 'IDA' };
-            }
-            // Try clicking the card itself
-            cards[0].click();
-            return { selected: true, flights: flights, type: 'IDA' };
-        }
-        return { selected: false, flights: flights, type: 'IDA' };
-    }""")
-
-    if ida_result.get('flights'):
-        all_flight_options.extend([{**f, 'leg': 'IDA'} for f in ida_result['flights']])
-        if ida_result['flights']:
-            flight_details.append({**ida_result['flights'][0], 'leg': 'IDA'})
-        print(f"[Xiinbal] IDA: found {len(ida_result['flights'])} options, selected first", flush=True)
-    else:
-        print("[Xiinbal] IDA: no flight cards found, trying alternative selectors", flush=True)
-        # Alternative: try clicking via JS with broader selectors
-        page.evaluate("""() => {
-            const allBtns = document.querySelectorAll('button, a');
-            for (const btn of allBtns) {
-                const txt = (btn.textContent || '').toLowerCase();
-                if (txt.includes('seleccionar') && btn.offsetParent !== null) {
-                    btn.click();
-                    return true;
-                }
-            }
-            return false;
-        }""")
-
-    # Wait for VUELTA (return) flights to load
-    print("[Xiinbal] Waiting for VUELTA flight options...", flush=True)
+    # Wait for the summary page to load
+    print("[Xiinbal] Waiting for flight summary...", flush=True)
     time.sleep(5)
     try:
-        page.wait_for_load_state("networkidle", timeout=15000)
+        page.wait_for_selector('.c-transport, [class*=transport-journey], [class*=vmash]', timeout=15000)
     except Exception:
-        pass
-    time.sleep(3)
+        time.sleep(5)
 
-    # Extract and select VUELTA flight
-    vuelta_result = page.evaluate("""() => {
-        const flights = [];
-        const cards = document.querySelectorAll('.c-transport, [class*=flight-option], [class*=flight-card], [class*=resultado-vuelo], .c-card--transport');
+    # Extract the auto-selected flights from the summary page
+    flights = page.evaluate(r"""() => {
+        const results = [];
+        // On the summary page, each leg is a .c-transport or route section
+        const cards = document.querySelectorAll('.c-transport, .c-transport--selected, [class*=flight-option]');
+
         cards.forEach((card, idx) => {
-            const text = card.innerText || '';
-            const priceMatch = text.match(/(\\d[\\d,.]+)\\s*(MXN|USD|\\$)/);
-            const price = priceMatch ? parseFloat(priceMatch[1].replace(/,/g, '')) : 0;
+            // Airline + flight number
+            const nameEl = card.querySelector('.c-transport-journey__name-company, [class*=name-company]');
+            const airline = nameEl ? nameEl.textContent.trim() : '';
 
-            const airlineEl = card.querySelector('[class*=airline], [class*=aerolinea], img[alt]');
-            const airline = airlineEl ? (airlineEl.getAttribute('alt') || airlineEl.textContent || '').trim() : '';
+            // Times
+            const timeEls = card.querySelectorAll('.c-transport-journey__point-head b, [class*=point-head] b');
+            const times = Array.from(timeEls).map(t => t.textContent.trim()).filter(t => t.match(/\d{1,2}:\d{2}/));
 
-            const timeEls = card.querySelectorAll('[class*=time], [class*=hora], time');
-            const times = Array.from(timeEls).map(t => t.textContent.trim()).filter(t => t);
+            // Airports
+            const pointInfos = card.querySelectorAll('.c-transport-journey__point-info, [class*=point-info]');
+            const airports = Array.from(pointInfos).map(p => {
+                const m = p.textContent.match(/\(([A-Z]{3})\)/);
+                return m ? m[1] : '';
+            }).filter(a => a);
 
-            const routeEl = card.querySelector('[class*=route], [class*=airport], [class*=iata]');
-            const route = routeEl ? routeEl.textContent.trim() : '';
-
-            const durEl = card.querySelector('[class*=duration], [class*=duracion]');
+            // Duration
+            const durEl = card.querySelector('.c-transport-journey__path-info, [class*=path-info]');
             const duration = durEl ? durEl.textContent.trim() : '';
 
-            flights.push({
-                index: idx,
-                airline: airline,
-                departure_time: times[0] || '',
-                arrival_time: times[1] || '',
-                route: route,
-                duration: duration,
-                price: price,
-                text_snippet: text.substring(0, 150),
-            });
-        });
+            // Stops
+            const headerText = card.innerText || '';
+            let stops = 0;
+            if (headerText.match(/directo/i)) stops = 0;
+            else if (headerText.match(/(\d)\s*escala/i)) stops = parseInt(RegExp.$1);
 
-        if (cards.length > 0) {
-            const selectBtn = cards[0].querySelector('button, a[class*=select], [class*=btn]');
-            if (selectBtn) {
-                selectBtn.click();
-                return { selected: true, flights: flights, type: 'VUELTA' };
+            // Price
+            const priceEl = card.querySelector('.c-transport__selection, [class*=selection]');
+            let price = 0;
+            if (priceEl) {
+                const m = priceEl.textContent.match(/([\d,.]+)\s*MXN/);
+                if (m) price = parseFloat(m[1].replace(/,/g, ''));
             }
-            cards[0].click();
-            return { selected: true, flights: flights, type: 'VUELTA' };
-        }
-        return { selected: false, flights: flights, type: 'VUELTA' };
+
+            // Fare/baggage tags
+            const tagEl = card.querySelector('.c-transport__tags, [class*=tags]');
+            const tags = tagEl ? tagEl.textContent.trim() : '';
+
+            if (airline || times.length > 0) {
+                results.push({
+                    airline: airline,
+                    departure_time: times[0] || '',
+                    arrival_time: times[1] || '',
+                    departure_airport: airports[0] || '',
+                    arrival_airport: airports[1] || '',
+                    duration: duration,
+                    stops: stops,
+                    price: price,
+                    baggage: tags,
+                    direction: idx === 0 ? 'ida' : 'vuelta',
+                });
+            }
+        });
+        return results;
     }""")
 
-    if vuelta_result.get('flights'):
-        all_flight_options.extend([{**f, 'leg': 'VUELTA'} for f in vuelta_result['flights']])
-        if vuelta_result['flights']:
-            flight_details.append({**vuelta_result['flights'][0], 'leg': 'VUELTA'})
-        print(f"[Xiinbal] VUELTA: found {len(vuelta_result['flights'])} options, selected first", flush=True)
+    if flights:
+        for f in flights:
+            flight_details.append(f)
+            all_flight_options.append(f)
+        print(f"[Xiinbal] Extracted {len(flights)} flight legs from summary", flush=True)
+        for f in flights:
+            print(f"[Xiinbal]   {f['direction'].upper()}: {f['airline']} {f['departure_airport']}->{f['arrival_airport']} {f['departure_time']}-{f['arrival_time']} {f['duration']} ${f['price']:,.0f}", flush=True)
     else:
-        print("[Xiinbal] VUELTA: no flight cards found", flush=True)
-        # Try clicking Seleccionar
-        page.evaluate("""() => {
-            const allBtns = document.querySelectorAll('button, a');
-            for (const btn of allBtns) {
-                const txt = (btn.textContent || '').toLowerCase();
-                if (txt.includes('seleccionar') && btn.offsetParent !== null) {
-                    btn.click();
-                    return true;
-                }
-            }
-            return false;
-        }""")
+        print("[Xiinbal] No flight info found on summary page", flush=True)
 
-    # Wait for hotel results to appear after flight selection
-    print("[Xiinbal] Waiting for hotel results after flight selection...", flush=True)
+    # Navigate to hotel selection (click "Continuar" or proceed link)
+    page.evaluate(r"""() => {
+        // Look for continue/hotel selection link
+        const links = document.querySelectorAll('a, button');
+        for (const l of links) {
+            const t = (l.textContent || '').trim().toLowerCase();
+            if ((t.includes('alojamiento') || t.includes('continuar') || t.includes('hotel')) && l.offsetParent !== null) {
+                l.click();
+                return true;
+            }
+        }
+        return false;
+    }""")
     time.sleep(5)
     try:
         page.wait_for_load_state("networkidle", timeout=20000)

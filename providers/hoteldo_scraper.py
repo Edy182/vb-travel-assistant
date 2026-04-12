@@ -210,8 +210,27 @@ def _search(page, quote_request):
             page.wait_for_selector('.accommodation-cluster, .results-cluster-container, [class*=cluster]', timeout=30000)
             print("[HotelDO] Package results loaded", flush=True)
         except Exception:
-            time.sleep(10)
-            print("[HotelDO] Package results wait extended", flush=True)
+            # If paquetes has no results, fall back to hotel-only
+            no_results = page.evaluate(r"""() => {
+                return document.body.innerText.includes('No hay paquetes') || document.body.innerText.includes('no results');
+            }""")
+            if no_results:
+                print("[HotelDO] No packages found — falling back to hotel-only", flush=True)
+                city_code = dest_code
+                url = (
+                    f"{HOTELDO_URL}/accommodations/results/{city_code}"
+                    f"/{fecha_ida}/{fecha_vuelta}/{occ_str}"
+                    f"?from=SB2&facet=city&reSearch=true"
+                )
+                page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                time.sleep(5)
+                try:
+                    page.wait_for_selector('.accommodation-cluster, .results-cluster-container', timeout=30000)
+                except Exception:
+                    pass
+            else:
+                time.sleep(10)
+                print("[HotelDO] Package results wait extended", flush=True)
 
         return mode, []
 
