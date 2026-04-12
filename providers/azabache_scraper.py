@@ -273,6 +273,11 @@ def _search(page, quote_request):
             stable = 0
         last_count = count
     print(f"[Azabache] After scroll-load: {last_count} cards", flush=True)
+
+    # If we're still on /home, the search never navigated — token likely expired
+    if "/home" in page.url and "/hoteles" not in page.url:
+        print(f"[Azabache] Search failed — still on home page: {page.url}", flush=True)
+        return False
     return True
 
 
@@ -470,7 +475,10 @@ def search_azabache(quote_request, max_results=5):
                 browser.close()
                 return {"source": "azabache", "results": [], "errors": errors}
 
-            _search(page, quote_request)
+            if not _search(page, quote_request):
+                errors.append("Search failed — JWT may be expired. Refresh via scripts/refresh_azabache_cookies.py")
+                browser.close()
+                return {"source": "azabache", "results": [], "errors": errors}
             _apply_filters(page, quote_request)
 
             try:

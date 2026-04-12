@@ -516,7 +516,7 @@ def _dismiss_modals(page):
     time.sleep(0.5)
 
 
-def _set_occupancy(page, adultos=2, ninos=0, edades_ninos=None):
+def _set_occupancy(page, adultos=2, ninos=0, edades_ninos=None, use_flights=False):
     """Configure room occupancy (adults, children, ages) in the search form.
 
     The portal uses a dropdown panel with PrimeFaces AJAX +/- buttons:
@@ -524,6 +524,8 @@ def _set_occupancy(page, adultos=2, ninos=0, edades_ninos=None):
       - dev-child-plus / dev-child-minus  → children count
       - dev-adult-count / dev-child-count → current value display
     After adding children, age <select> elements appear with class dev-child-age.
+
+    Hotel-only tab uses roomsSH prefix, flight+hotel tab uses roomVH prefix.
     """
     if edades_ninos is None:
         edades_ninos = []
@@ -531,12 +533,19 @@ def _set_occupancy(page, adultos=2, ninos=0, edades_ninos=None):
     adultos = max(1, min(adultos, 6))  # portal limits
     ninos = max(0, min(ninos, 4))
 
+    # Detect correct room distribution prefix based on active tab
+    room_prefix = "roomVH" if use_flights else "roomsSH"
+
     # Open the room distribution dropdown
     _dismiss_modals(page)
-    page.evaluate("""() => {
-        const el = document.getElementById('j_id_6v:init-compositor-all:roomsSH:dropdownTextWrapper');
-        if (el) el.click();
-    }""")
+    page.evaluate(f"""() => {{
+        const el = document.getElementById('j_id_6v:init-compositor-all:{room_prefix}:dropdownTextWrapper');
+        if (el) {{ el.click(); return true; }}
+        // Fallback: try the other prefix
+        const alt = document.getElementById('j_id_6v:init-compositor-all:{"roomsSH" if use_flights else "roomVH"}:dropdownTextWrapper');
+        if (alt) {{ alt.click(); return true; }}
+        return false;
+    }}""")
     time.sleep(2)
 
     # --- Set adults ---
@@ -596,7 +605,7 @@ def _set_occupancy(page, adultos=2, ninos=0, edades_ninos=None):
 
     # Click "Aceptar" to confirm the distribution
     try:
-        accept_btn = page.query_selector('[id$="roomsSH:accept"]')
+        accept_btn = page.query_selector(f'[id$="{room_prefix}:accept"]')
         if accept_btn and accept_btn.is_visible():
             accept_btn.click()
             time.sleep(1.5)
@@ -613,7 +622,7 @@ def _set_occupancy(page, adultos=2, ninos=0, edades_ninos=None):
 
     # Verify final state
     summary = page.evaluate("""() => {
-        const el = document.getElementById('j_id_6v:init-compositor-all:roomsSH:dropdownTextWrapper');
+        const el = document.getElementById('j_id_6v:init-compositor-all:""" + room_prefix + """:dropdownTextWrapper');
         return el ? el.textContent.trim() : '';
     }""")
     print(f"[Xiinbal] Room config summary: {summary}", flush=True)
@@ -664,7 +673,7 @@ def _search(page, quote_request):
     # Configure room occupancy (adults, children, ages)
     if adultos != 2 or ninos > 0:
         try:
-            _set_occupancy(page, adultos=adultos, ninos=ninos, edades_ninos=edades_ninos)
+            _set_occupancy(page, adultos=adultos, ninos=ninos, edades_ninos=edades_ninos, use_flights=use_flights)
         except Exception as e:
             print(f"[Xiinbal] Occupancy config error: {e}", flush=True)
     else:
