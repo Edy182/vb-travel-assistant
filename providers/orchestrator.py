@@ -1,0 +1,95 @@
+"""
+Multi-provider search orchestrator.
+
+Runs searches across all configured providers in PARALLEL and merges
+results into a single list sorted by price. Each provider runs in its
+own thread (Browser-use agents are async but we wrap them for thread
+compatibility with the existing Flask app).
+
+Usage:
+    from providers.orchestrator import multi_provider_search
+    results = multi_provider_search(quote_request, providers=["travelinn", "hoteldo"])
+"""
+
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+
+def multi_provider_search(quote_request: dict, providers: list = None, max_results_per_provider: int = 5) -> dict:
+    """Search multiple providers in parallel and merge results.
+
+    Args:
+        quote_request: The standard quote request dict (destino, fechas, etc.)
+        providers: List of provider names to search. Default: all available.
+        max_results_per_provider: Max hotels per provider.
+
+    Returns:
+        {
+            "source": "multi",
+            "results": [...],   # merged, sorted by price
+            "errors": [...],
+            "providers_searched": ["travelinn", "hoteldo", ...],
+            "search_time_seconds": 45.2,
+        }
+    """
+    from providers.registry import PROVIDER_REGISTRY
+
+    if providers is None:
+        providers = list(PROVIDER_REGISTRY.keys())
+
+    all_results = []
+    all_errors = []
+    t0 = time.time()
+
+    def _run_provider(name):
+        search_fn = PROVIDER_REGISTRY.get(name)
+        if not search_fn:
+            return name, [], [f"Unknown provider: {name}"]
+        try:
+            print(f"[multi_search] Starting {name}...", flush=True)
+            t_start = time.time()
+            result = search_fn(quote_request, max_results=max_results_per_provider)
+            elapsed = time.time() - t_start
+            results = result.get("results", [])
+            errors = result.get("errors", [])
+            # Tag each result with the source if not already set
+            for r in results:
+                if not r.get("supplier"):
+                    r["supplier"] = name.capitalize()
+            print(f"[multi_search] {name}: {len(results)} results in {elapsed:.1f}s", flush=True)
+            return name, results, errors
+        except Exception as e:
+            print(f"[multi_search] {name} FAILED: {e}", flush=True)
+            traceback.print_exc()
+            return name, [], [f"{name}: {str(e)[:200]}"]
+
+    # Run all providers in parallel
+    with ThreadPoolExecutor(max_workers=len(providers)) as pool:
+        futures = {pool.submit(_run_provider, name): name for name in providers}
+        for future in as_completed(futures):
+            name, results, errors = future.result()
+            all_results.extend(results)
+            all_errors.extend(errors)
+
+    # Sort by price (cheapest first). Use price_per_person as primary,
+    # fall back to price_total, then price_per_night.
+    def _sort_key(r):
+        return (
+            r.get("price_per_person") or
+            r.get("price_total") or
+            r.get("price_per_night") or
+            999999
+        )
+    all_results.sort(key=_sort_key)
+
+    total_time = time.time() - t0
+    print(f"[multi_search] Done: {len(all_results)} results from {len(providers)} providers in {total_time:.1f}s", flush=True)
+
+    return {
+        "source": "multi" if len(providers) > 1 else (providers[0] if providers else "none"),
+        "results": all_results,
+        "errors": all_errors,
+        "providers_searched": providers,
+        "search_time_seconds": round(total_time, 1),
+    }
