@@ -27,24 +27,24 @@ def _hoteldo_search(quote_request, max_results=5):
     return search_hoteldo(quote_request, max_results=max_results)
 
 
+def _xiinbal_search(quote_request, max_results=5):
+    from providers.xiinbal import search_xiinbal
+    return search_xiinbal(quote_request, max_results=max_results)
+
 # Uncomment as each provider is built:
 # def _expedia_search(quote_request, max_results=5):
 #     from providers.expedia import search_expedia
 #     return search_expedia(quote_request, max_results=max_results)
 
-# def _xiinbal_search(quote_request, max_results=5):
-#     from providers.xiinbal import search_xiinbal
-#     return search_xiinbal(quote_request, max_results=max_results)
-
-# def _azabache_search(quote_request, max_results=5):
-#     from providers.azabache import search_azabache
-#     return search_azabache(quote_request, max_results=max_results)
+def _azabache_search(quote_request, max_results=5):
+    from providers.azabache import search_azabache
+    return search_azabache(quote_request, max_results=max_results)
 
 
 PROVIDER_REGISTRY = {
     "travelinn": _travelinn_search,
     "hoteldo": _hoteldo_search,
+    "xiinbal": _xiinbal_search,
+    "azabache": _azabache_search,
     # "expedia": _expedia_search,
-    # "xiinbal": _xiinbal_search,
-    # "azabache": _azabache_search,
 }

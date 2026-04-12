@@ -17,11 +17,14 @@ import asyncio
 import json
 import os
 import time
+from pathlib import Path
 
-from browser_use import Agent, Browser, BrowserConfig, ChatAnthropic
+from browser_use import Agent, Browser, ChatAnthropic
 
-
-HOTELDO_URL = "https://backend.hoteldo.com/Login"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+HOTELDO_URL = "https://ag00098279-hoteldo.e-agencias.com/login/signin"
+HOTELDO_DASHBOARD_URL = "https://ag00098279-hoteldo.e-agencias.com"
+HOTELDO_COOKIES_PATH = PROJECT_ROOT / "hoteldo_cookies.json"
 
 
 def _build_search_task(quote_request: dict, max_results: int = 5) -> str:
@@ -45,12 +48,12 @@ def _build_search_task(quote_request: dict, max_results: int = 5) -> str:
 
     return f"""You are a travel agent assistant searching for hotel packages on HotelDO (a B2B travel portal).
 
-STEP 1 — LOGIN:
-Go to {HOTELDO_URL}
-Log in with:
-  Email/Username: {user}
-  Password: {password}
-If there's a popup or modal after login, close it.
+You are ALREADY LOGGED IN (cookies were pre-loaded). Do NOT try to log in — go directly to the dashboard/search.
+
+STEP 1 — NAVIGATE:
+Go to {HOTELDO_DASHBOARD_URL}
+If there's a popup or modal, close it.
+Look for a hotel search form on the dashboard.
 
 STEP 2 — SEARCH:
 Search for:
@@ -99,8 +102,32 @@ async def _async_search_hoteldo(quote_request: dict, max_results: int = 5) -> di
         }
 
     try:
+        # Load saved cookies for pre-authenticated session
+        cookies_file = HOTELDO_COOKIES_PATH
+        if not cookies_file.exists():
+            # Try decoding from env var (Railway deployment)
+            b64 = os.getenv("HOTELDO_COOKIES_B64", "")
+            if b64:
+                import base64
+                decoded = base64.b64decode(b64.strip(), validate=False)
+                cookies_file.write_bytes(decoded)
+                print(f"[HotelDO] Decoded cookies from HOTELDO_COOKIES_B64", flush=True)
+            else:
+                return {
+                    "source": "hoteldo",
+                    "results": [],
+                    "errors": ["No hoteldo_cookies.json found. Run: python scripts/refresh_hoteldo_cookies.py"],
+                }
+
+        with open(cookies_file) as f:
+            cookies = json.load(f)
+        print(f"[HotelDO] Loaded {len(cookies)} saved cookies", flush=True)
+
+        # Build browser with cookies as storage state
+        storage_state = {"cookies": cookies, "origins": []}
+
         llm = ChatAnthropic(model="claude-sonnet-4-6", temperature=0.0)
-        browser = Browser(config=BrowserConfig(headless=True))
+        browser = Browser(headless=False, storage_state=storage_state)
 
         task = _build_search_task(quote_request, max_results)
         agent = Agent(task=task, llm=llm, browser=browser)
@@ -150,7 +177,10 @@ async def _async_search_hoteldo(quote_request: dict, max_results: int = 5) -> di
         else:
             errors.append("Agent returned no output")
 
-        await browser.close()
+        try:
+            await browser.close()
+        except Exception:
+            pass
 
     except Exception as e:
         print(f"[HotelDO] Agent error: {e}", flush=True)
