@@ -214,7 +214,7 @@ def _select_flights(page):
 
         // Click the first/cheapest one
         if (cards.length > 0) {
-            const selectBtn = cards[0].querySelector('button, a[class*=select], a:has-text("Seleccionar"), [class*=btn]');
+            const selectBtn = cards[0].querySelector('button, a[class*=select], [class*=btn]');
             if (selectBtn) {
                 selectBtn.click();
                 return { selected: true, flights: flights, type: 'IDA' };
@@ -289,7 +289,7 @@ def _select_flights(page):
         });
 
         if (cards.length > 0) {
-            const selectBtn = cards[0].querySelector('button, a[class*=select], a:has-text("Seleccionar"), [class*=btn]');
+            const selectBtn = cards[0].querySelector('button, a[class*=select], [class*=btn]');
             if (selectBtn) {
                 selectBtn.click();
                 return { selected: true, flights: flights, type: 'VUELTA' };
@@ -464,6 +464,30 @@ def _apply_filters(page, quote_request):
                 break
         except Exception:
             break
+
+    # Check if filters produced 0 results — if so, clear all filters
+    no_results = page.evaluate(r"""() => {
+        const text = document.body.innerText || '';
+        return text.includes('No hay resultados') || text.includes('no results');
+    }""")
+    if no_results:
+        print("[Xiinbal] Filters produced 0 results — clearing all filters", flush=True)
+        page.evaluate(r"""() => {
+            const btns = document.querySelectorAll('a, button, span');
+            for (const b of btns) {
+                const t = (b.textContent || '').trim().toLowerCase();
+                if (t.includes('quitar todos') && b.offsetParent !== null) {
+                    b.click(); return true;
+                }
+            }
+            return false;
+        }""")
+        time.sleep(5)
+        try:
+            page.wait_for_load_state("networkidle", timeout=10000)
+        except Exception:
+            pass
+        filters_applied.append("CLEARED (0 results)")
 
     return filters_applied
 
@@ -706,25 +730,35 @@ def _search(page, quote_request):
         _fill_date(page, f"{prefix}arrivalOnlyAccommodation:input", fecha_vuelta)
         print(f"[Xiinbal] Filled check-out: {fecha_vuelta}", flush=True)
 
-    # Click search button
+    # Click search button — flight+hotel has a specific ID
     search_clicked = False
-    for sel in [
-        'button:has-text("Buscar")', 'a:has-text("Buscar")',
-        'button[type="submit"]', '.sb-search-btn',
-        '[class*="search-btn"]', '[class*="btn-search"]',
-    ]:
+    if use_flights:
         try:
-            btn = page.query_selector(sel)
+            btn = page.query_selector('[id="j_id_6v:init-compositor-all:j_id_1ul:startTrip"]')
             if btn and btn.is_visible():
                 btn.click()
                 search_clicked = True
-                print(f"[Xiinbal] Clicked search: {sel}", flush=True)
-                break
+                print("[Xiinbal] Clicked flight+hotel search (startTrip)", flush=True)
         except Exception:
             pass
 
     if not search_clicked:
-        # Last resort: find any visible button with "Buscar" in its text via JS
+        for sel in [
+            'button:has-text("Buscar")', 'a:has-text("Buscar")',
+            'button[type="submit"]', '.sb-search-btn',
+            '[class*="search-btn"]', '[class*="btn-search"]',
+        ]:
+            try:
+                btn = page.query_selector(sel)
+                if btn and btn.is_visible():
+                    btn.click()
+                    search_clicked = True
+                    print(f"[Xiinbal] Clicked search: {sel}", flush=True)
+                    break
+            except Exception:
+                pass
+
+    if not search_clicked:
         page.evaluate("""() => {
             const btns = document.querySelectorAll('button, a, input[type=submit]');
             for (const b of btns) {
@@ -825,6 +859,47 @@ def _extract_results(page, max_results=5):
     return results
 
 
+def _post_filter(results, quote_request):
+    """Post-extraction filter for star/meal when portal filters fail or are unreliable."""
+    categoria = (quote_request.get("categoria_hotel") or "").lower()
+    tipo = (quote_request.get("tipo") or "").lower()
+
+    target_stars = 0
+    if "5" in categoria or "lujo" in categoria:
+        target_stars = 5
+    elif "4" in categoria:
+        target_stars = 4
+    elif "3" in categoria:
+        target_stars = 3
+
+    meal_filter = ""
+    if "todo incluido" in tipo or "all inclusive" in tipo:
+        meal_filter = "todo incluido"
+    elif "desayuno" in tipo:
+        meal_filter = "desayuno"
+
+    if not target_stars and not meal_filter:
+        return results
+
+    filtered = []
+    for r in results:
+        if target_stars > 0 and r.get("stars", 0) > 0 and r["stars"] < target_stars:
+            continue
+        if meal_filter:
+            board = (r.get("board") or "").lower()
+            if meal_filter == "todo incluido" and board and "todo incluido" not in board:
+                continue
+            elif meal_filter == "desayuno" and board and "desayuno" not in board:
+                continue
+        filtered.append(r)
+
+    if filtered:
+        print(f"[Xiinbal] Post-filter: {len(filtered)}/{len(results)} match", flush=True)
+        return filtered
+    print(f"[Xiinbal] Post-filter: 0/{len(results)} match — returning all", flush=True)
+    return results
+
+
 def _calculate_nights(fecha_ida, fecha_vuelta):
     """Calculate number of nights between two dates (YYYY-MM-DD format)."""
     try:
@@ -892,15 +967,19 @@ def search_xiinbal(quote_request, max_results=5):
             except Exception as e:
                 print(f"[Xiinbal] Probe error: {e}", flush=True)
 
-            raw = _extract_results(page, max_results)
+            raw = _extract_results(page, max(max_results * 3, 30))
             print(f"[Xiinbal] Extracted {len(raw)} hotels from DOM", flush=True)
+
+            # Post-extraction filtering (fallback when portal filters fail)
+            raw = _post_filter(raw, quote_request)
+            raw = raw[:max_results]
 
             # Calculate nights
             fecha_ida = quote_request.get("fecha_ida", "")
             fecha_vuelta = quote_request.get("fecha_vuelta", "")
             nights = _calculate_nights(fecha_ida, fecha_vuelta)
 
-            for i, h in enumerate(raw[:max_results]):
+            for i, h in enumerate(raw):
                 price_total = h.get("price_total", 0)
                 price_per_night = round(price_total / nights, 2) if nights > 0 and price_total > 0 else 0
 
