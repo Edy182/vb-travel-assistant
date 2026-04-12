@@ -102,7 +102,7 @@ def init_db():
                     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )
             """)
-            # Price history — stores min/max seen per destination+stars+board
+            # Price history — stores min/max seen per destination+stars+board+month
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS price_history (
                     id          SERIAL PRIMARY KEY,
@@ -112,6 +112,7 @@ def init_db():
                     nights      INTEGER NOT NULL DEFAULT 1,
                     adults      INTEGER NOT NULL DEFAULT 2,
                     children    INTEGER NOT NULL DEFAULT 0,
+                    travel_month INTEGER NOT NULL DEFAULT 0,
                     min_price   NUMERIC NOT NULL,
                     max_price   NUMERIC NOT NULL,
                     currency    TEXT NOT NULL DEFAULT 'MXN',
@@ -121,8 +122,8 @@ def init_db():
                 )
             """)
             cur.execute("""
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_price_history_key
-                ON price_history (destination, stars, board, nights, adults, children)
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_price_history_key_v2
+                ON price_history (destination, stars, board, nights, adults, children, travel_month)
             """)
             # Seed admin tenant from env vars if no tenants exist
             cur.execute("SELECT COUNT(*) FROM tenants")
@@ -417,7 +418,8 @@ def record_prices(destination, results, quote_request):
     """Record min/max prices from a search into price_history.
 
     Called after every successful multi-provider search to build
-    the historical price database.
+    the historical price database. Prices are stored per travel_month
+    so seasonal patterns are captured (December ≠ August).
     """
     if not results or not _pool:
         return
@@ -425,6 +427,15 @@ def record_prices(destination, results, quote_request):
     dest_key = _normalize_destination(destination)
     adults = quote_request.get("adultos", 2)
     children = quote_request.get("ninos", 0)
+
+    # Determine travel month from check-in date
+    travel_month = 0
+    try:
+        fecha_ida = quote_request.get("fecha_ida", "")
+        if fecha_ida:
+            travel_month = int(fecha_ida.split("-")[1])
+    except Exception:
+        pass
 
     # Group results by (stars, board, nights)
     groups = {}
@@ -457,9 +468,10 @@ def record_prices(destination, results, quote_request):
                 cur.execute("""
                     INSERT INTO price_history
                         (destination, stars, board, nights, adults, children,
-                         min_price, max_price, currency, sample_count, last_supplier, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
-                    ON CONFLICT (destination, stars, board, nights, adults, children)
+                         travel_month, min_price, max_price, currency,
+                         sample_count, last_supplier, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                    ON CONFLICT (destination, stars, board, nights, adults, children, travel_month)
                     DO UPDATE SET
                         min_price = LEAST(price_history.min_price, EXCLUDED.min_price),
                         max_price = GREATEST(price_history.max_price, EXCLUDED.max_price),
@@ -468,7 +480,7 @@ def record_prices(destination, results, quote_request):
                         updated_at = NOW()
                 """, (
                     dest_key, stars, board, nights, adults, children,
-                    data["min"], data["max"], data["currency"],
+                    travel_month, data["min"], data["max"], data["currency"],
                     data["count"], data["supplier"],
                 ))
         conn.commit()
@@ -479,10 +491,12 @@ def record_prices(destination, results, quote_request):
         _pool.putconn(conn)
 
 
-def get_price_range(destination, stars=0, board="", nights=5, adults=2, children=0):
-    """Look up historical price range for a destination+criteria.
+def get_price_range(destination, stars=0, board="", nights=5, adults=2, children=0, travel_month=0):
+    """Look up historical price range for a destination+criteria+season.
 
-    Returns: {"min": float, "max": float, "currency": str, "samples": int, "last_updated": str}
+    Cascade: exact month → nearby months (±1) → any month → any criteria.
+    Returns: {"min": float, "max": float, "currency": str, "samples": int,
+              "last_updated": str, "seasonal": bool}
     or None if no data.
     """
     if not _pool:
@@ -492,42 +506,67 @@ def get_price_range(destination, stars=0, board="", nights=5, adults=2, children
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
-            # Try exact match first
-            cur.execute("""
-                SELECT min_price, max_price, currency, sample_count, updated_at
-                FROM price_history
-                WHERE destination = %s AND stars = %s AND board = %s
-                    AND nights = %s AND adults = %s AND children = %s
-            """, (dest_key, stars, board, nights, adults, children))
-            row = cur.fetchone()
+            # 1. Exact match: dest+stars+board+nights+occ+month
+            if travel_month > 0:
+                cur.execute("""
+                    SELECT MIN(min_price), MAX(max_price), currency,
+                           SUM(sample_count), MAX(updated_at)
+                    FROM price_history
+                    WHERE destination = %s AND stars = %s AND board = %s
+                        AND nights = %s AND adults = %s AND children = %s
+                        AND travel_month = %s
+                """, (dest_key, stars, board, nights, adults, children, travel_month))
+                row = cur.fetchone()
+                if row and row[0]:
+                    return _price_row(row, seasonal=True)
 
-            if not row:
-                # Fallback: any match for this destination+stars (ignore board/nights/occupancy)
+                # 2. Nearby months (±1) for same criteria
+                nearby = [(travel_month - 1) if travel_month > 1 else 12,
+                           (travel_month + 1) if travel_month < 12 else 1]
                 cur.execute("""
                     SELECT MIN(min_price), MAX(max_price), currency,
                            SUM(sample_count), MAX(updated_at)
                     FROM price_history
                     WHERE destination = %s AND (stars = %s OR %s = 0)
-                """, (dest_key, stars, stars))
+                        AND travel_month IN (%s, %s)
+                """, (dest_key, stars, stars, nearby[0], nearby[1]))
                 row = cur.fetchone()
-                if not row or not row[0]:
-                    # Last resort: any match for this destination
-                    cur.execute("""
-                        SELECT MIN(min_price), MAX(max_price), currency,
-                               SUM(sample_count), MAX(updated_at)
-                        FROM price_history
-                        WHERE destination = %s
-                    """, (dest_key,))
-                    row = cur.fetchone()
+                if row and row[0]:
+                    return _price_row(row, seasonal=True)
 
+            # 3. Same destination+stars, any month
+            cur.execute("""
+                SELECT MIN(min_price), MAX(max_price), currency,
+                       SUM(sample_count), MAX(updated_at)
+                FROM price_history
+                WHERE destination = %s AND (stars = %s OR %s = 0)
+            """, (dest_key, stars, stars))
+            row = cur.fetchone()
             if row and row[0]:
-                return {
-                    "min": float(row[0]),
-                    "max": float(row[1]),
-                    "currency": row[2] or "MXN",
-                    "samples": int(row[3] or 0),
-                    "last_updated": row[4].isoformat() if row[4] else None,
-                }
+                return _price_row(row, seasonal=False)
+
+            # 4. Last resort: any criteria for this destination
+            cur.execute("""
+                SELECT MIN(min_price), MAX(max_price), currency,
+                       SUM(sample_count), MAX(updated_at)
+                FROM price_history
+                WHERE destination = %s
+            """, (dest_key,))
+            row = cur.fetchone()
+            if row and row[0]:
+                return _price_row(row, seasonal=False)
+
             return None
     finally:
         _pool.putconn(conn)
+
+
+def _price_row(row, seasonal=False):
+    return {
+        "min": float(row[0]),
+        "max": float(row[1]),
+        "currency": row[2] or "MXN",
+        "samples": int(row[3] or 0),
+        "last_updated": row[4].isoformat() if row[4] else None,
+        "seasonal": seasonal,
+    }

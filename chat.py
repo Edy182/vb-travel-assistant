@@ -538,9 +538,20 @@ class TravelAgent:
                 else:  # Weekday after hours
                     tiempo_msg = "Nuestro equipo te tendrá lista tu cotización mañana a primera hora."
 
+                # Try to give an instant price estimate from historical data
+                estimate_msg = ""
+                try:
+                    from providers.intelligence import get_instant_estimate
+                    estimate = get_instant_estimate(destino, quote_data)
+                    if estimate:
+                        estimate_msg = f" Opciones para {destino} normalmente van {estimate}."
+                except Exception:
+                    pass
+
                 assistant_message = (
                     f"¡Perfecto{name_greeting} tengo toda tu información! "
-                    f"Nuestro equipo ya está buscando las mejores opciones para tu viaje a {destino}. "
+                    f"Nuestro equipo ya está buscando las mejores opciones para tu viaje a {destino}."
+                    f"{estimate_msg} "
                     f"{tiempo_msg} 😊"
                 )
                 # Add system note so the AI knows the quote was already generated

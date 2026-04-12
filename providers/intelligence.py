@@ -357,11 +357,13 @@ def get_instant_estimate(destination, quote_request):
         elif "desayuno" in tipo:
             board = "Desayuno"
 
+        travel_month = 0
         try:
             from datetime import datetime as dt
             d1 = dt.strptime(quote_request.get("fecha_ida", ""), "%Y-%m-%d")
             d2 = dt.strptime(quote_request.get("fecha_vuelta", ""), "%Y-%m-%d")
             nights = max((d2 - d1).days, 1)
+            travel_month = d1.month
         except Exception:
             nights = 5
 
@@ -369,7 +371,8 @@ def get_instant_estimate(destination, quote_request):
         children = quote_request.get("ninos", 0)
 
         result = get_price_range(destination, stars=stars, board=board,
-                                 nights=nights, adults=adults, children=children)
+                                 nights=nights, adults=adults, children=children,
+                                 travel_month=travel_month)
         if not result:
             return None
 
@@ -377,10 +380,18 @@ def get_instant_estimate(destination, quote_request):
         mx = result["max"]
         cur = result["currency"]
         samples = result["samples"]
+        seasonal = result.get("seasonal", False)
+
+        month_names = {
+            1: "enero", 2: "febrero", 3: "marzo", 4: "abril",
+            5: "mayo", 6: "junio", 7: "julio", 8: "agosto",
+            9: "septiembre", 10: "octubre", 11: "noviembre", 12: "diciembre",
+        }
+        season_note = f" para {month_names.get(travel_month, '')}" if seasonal and travel_month else ""
 
         if mn == mx or mx - mn < mn * 0.1:
-            return f"desde ${mn:,.0f} {cur} (basado en {samples} búsquedas anteriores)"
-        return f"desde ${mn:,.0f} hasta ${mx:,.0f} {cur} (basado en {samples} búsquedas anteriores)"
+            return f"desde ${mn:,.0f} {cur}{season_note}"
+        return f"desde ${mn:,.0f} hasta ${mx:,.0f} {cur}{season_note}"
     except Exception as e:
         print(f"[Intelligence] Estimate failed: {e}", flush=True)
         return None
