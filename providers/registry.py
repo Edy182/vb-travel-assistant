@@ -28,7 +28,8 @@ def _hoteldo_search(quote_request, max_results=5):
 
 
 def _xiinbal_search(quote_request, max_results=5):
-    from providers.xiinbal import search_xiinbal
+    """Xiinbal — hand-coded Playwright scraper (zero LLM cost)."""
+    from providers.xiinbal_scraper import search_xiinbal
     return search_xiinbal(quote_request, max_results=max_results)
 
 # Uncomment as each provider is built:
