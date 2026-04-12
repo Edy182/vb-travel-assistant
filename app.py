@@ -176,9 +176,32 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
         import traceback
         try:
             from providers.orchestrator import multi_provider_search
+
+            # Smart provider selection based on what the customer needs
+            tipo = (quote_request.get("tipo") or "").lower()
+            ciudad_salida = (quote_request.get("ciudad_salida") or "").strip()
+            flights_only = "solo vuelo" in tipo or "only flight" in tipo or (
+                "vuelo" in tipo and not any(k in tipo for k in ("hotel", "paquete", "todo incluido", "hospedaje"))
+            )
+            needs_flights = flights_only or bool(ciudad_salida) or any(
+                k in tipo for k in ("vuelo", "flight", "paquete", "transporte")
+            )
+
+            if flights_only:
+                # Only providers with flights-only: TravelInn + HotelDO
+                providers = ["travelinn", "hoteldo"]
+            elif needs_flights:
+                # Hotel+flight: skip Azabache (no packages)
+                providers = ["travelinn", "xiinbal", "hoteldo"]
+            else:
+                # Hotel-only: all 4
+                providers = ["travelinn", "xiinbal", "azabache", "hoteldo"]
+
+            print(f"[Provider filter] mode={'flights' if flights_only else 'packages' if needs_flights else 'hotels'} -> {providers}", flush=True)
+
             results = multi_provider_search(
                 quote_request,
-                providers=["travelinn", "xiinbal", "azabache", "hoteldo"],
+                providers=providers,
             )
             # Fall back to legacy search_hotels (mock) if all providers returned nothing
             if not results.get("results"):
