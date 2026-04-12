@@ -42,6 +42,21 @@ def _login(page, context):
     try:
         with open(COOKIES_PATH) as f:
             cookies = json.load(f)
+        # Normalize cookie format (Chrome extension → Playwright)
+        for c in cookies:
+            ss = c.get("sameSite")
+            if ss == "no_restriction":
+                c["sameSite"] = "None"
+            elif ss == "lax":
+                c["sameSite"] = "Lax"
+            elif ss == "strict":
+                c["sameSite"] = "Strict"
+            elif ss not in ("Strict", "Lax", "None"):
+                c["sameSite"] = "Lax"
+            if "expirationDate" in c:
+                c["expires"] = c.pop("expirationDate")
+            for key in ("hostOnly", "session", "storeId"):
+                c.pop(key, None)
         context.add_cookies(cookies)
         print(f"[HotelDO] Loaded {len(cookies)} cookies", flush=True)
     except Exception as e:
