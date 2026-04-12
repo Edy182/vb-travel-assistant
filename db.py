@@ -509,7 +509,7 @@ def get_price_range(destination, stars=0, board="", nights=5, adults=2, children
             # 1. Exact match: dest+stars+board+nights+occ+month
             if travel_month > 0:
                 cur.execute("""
-                    SELECT MIN(min_price), MAX(max_price), currency,
+                    SELECT MIN(min_price), MAX(max_price), MIN(currency),
                            SUM(sample_count), MAX(updated_at)
                     FROM price_history
                     WHERE destination = %s AND stars = %s AND board = %s
@@ -524,7 +524,7 @@ def get_price_range(destination, stars=0, board="", nights=5, adults=2, children
                 nearby = [(travel_month - 1) if travel_month > 1 else 12,
                            (travel_month + 1) if travel_month < 12 else 1]
                 cur.execute("""
-                    SELECT MIN(min_price), MAX(max_price), currency,
+                    SELECT MIN(min_price), MAX(max_price), MIN(currency),
                            SUM(sample_count), MAX(updated_at)
                     FROM price_history
                     WHERE destination = %s AND (stars = %s OR %s = 0)
@@ -536,7 +536,7 @@ def get_price_range(destination, stars=0, board="", nights=5, adults=2, children
 
             # 3. Same destination+stars, any month
             cur.execute("""
-                SELECT MIN(min_price), MAX(max_price), currency,
+                SELECT MIN(min_price), MAX(max_price), MIN(currency),
                        SUM(sample_count), MAX(updated_at)
                 FROM price_history
                 WHERE destination = %s AND (stars = %s OR %s = 0)
@@ -547,7 +547,7 @@ def get_price_range(destination, stars=0, board="", nights=5, adults=2, children
 
             # 4. Last resort: any criteria for this destination
             cur.execute("""
-                SELECT MIN(min_price), MAX(max_price), currency,
+                SELECT MIN(min_price), MAX(max_price), MIN(currency),
                        SUM(sample_count), MAX(updated_at)
                 FROM price_history
                 WHERE destination = %s
