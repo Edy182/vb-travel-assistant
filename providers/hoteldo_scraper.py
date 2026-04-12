@@ -3,17 +3,19 @@ HotelDO hand-coded Playwright scraper.
 
 Portal: https://ag00098279-hoteldo.e-agencias.com
 Login: reCAPTCHA — uses saved cookies from manual login.
-Credentials: HOTELDO_USER / HOTELDO_PASS env vars.
 Cookies: hoteldo_cookies.json (Playwright format).
 
-Tabs: Alojamientos (hotel-only), Paquetes (hotel+flight), Vuelos (flights-only).
-Tech: Angular SPA with data-cy selectors.
+Search modes:
+  - Alojamientos (hotel-only): /accommodations/results/{CIT_code}/{dates}/{occ}
+  - Paquetes (hotel+flight): /trip/start/FH/{CIT_origin}/{CIT_dest}/{dates}/{CIT_dest}/{dates}/{occ}
+  - Vuelos (flights-only): /shop/flights/results/roundtrip/{IATA_origin}/{IATA_dest}/{dates}/{adults}/{children}/{infants}
 """
 
 import json
 import os
 import re
 import time
+import urllib.parse
 from datetime import datetime
 from pathlib import Path
 
@@ -57,163 +59,252 @@ def _login(page, context):
     return True
 
 
-def _needs_flights(quote_request):
-    """Determine if Paquetes tab should be used."""
+def _detect_search_mode(quote_request):
+    """Determine search mode: 'hotels', 'packages', or 'flights'.
+
+    Returns one of: 'hotels', 'packages', 'flights'
+    """
     tipo = (quote_request.get("tipo") or "").lower()
     ciudad_salida = (quote_request.get("ciudad_salida") or "").strip()
-    flight_keywords = ["vuelo", "flight", "paquete", "transporte"]
-    return any(w in tipo for w in flight_keywords) or bool(ciudad_salida)
+
+    # Flights-only: explicit "solo vuelo" / "only flight"
+    if any(k in tipo for k in ("solo vuelo", "only flight")):
+        return "flights"
+    if "vuelo" in tipo and not any(k in tipo for k in ("hotel", "paquete", "todo incluido", "hospedaje", "alojamiento")):
+        return "flights"
+
+    # Packages: ciudad_salida provided or tipo mentions paquete/vuelo+hotel
+    if ciudad_salida or any(k in tipo for k in ("paquete", "vuelo", "flight", "transporte")):
+        return "packages"
+
+    return "hotels"
 
 
-def _resolve_city_code(page, destino):
-    """Call the suggestions API to get the HotelDO city code for a destination."""
-    import urllib.parse
+def _resolve_city(page, destino, profile="sbox-hotels-facet"):
+    """Call suggestions API. Returns {code, iata, display} or None."""
     hint = urllib.parse.quote(destino)
     result = page.evaluate(f"""async () => {{
         try {{
-            const resp = await fetch('/suggestions?locale=es_MX&profile=sbox-hotels-facet&hint={hint}');
+            const resp = await fetch('/suggestions?locale=es_MX&profile={profile}&hint={hint}');
             const data = await resp.json();
             const groups = data.items || data.groups || [];
             for (const g of groups) {{
                 for (const item of (g.items || [])) {{
                     const t = item.target || {{}};
-                    if (t.type === 'CITY' || t.type === 'DESTINATION') {{
-                        return {{code: t.gid || t.id, display: item.display, facet: 'city'}};
+                    if (t.type === 'CITY' || t.type === 'DESTINATION' || t.type === 'AIRPORT') {{
+                        return {{code: t.gid || t.id, iata: t.code || '', display: item.display}};
                     }}
                 }}
             }}
             for (const g of groups) {{
                 for (const item of (g.items || [])) {{
                     const parents = (item.target || {{}}).parents || {{}};
-                    if (parents.city) return {{code: parents.city, display: item.display, facet: 'city'}};
+                    if (parents.city) {{
+                        const t = item.target || {{}};
+                        return {{code: parents.city, iata: t.code || '', display: item.display}};
+                    }}
                 }}
             }}
             return null;
         }} catch(e) {{ return null; }}
     }}""")
     if result:
-        print(f"[HotelDO] Resolved '{destino}' -> {result['code']} ({result.get('display','')})", flush=True)
+        print(f"[HotelDO] Resolved '{destino}' -> {result['code']} / {result.get('iata','')} ({result.get('display','')})", flush=True)
     return result
 
 
+def _build_occ_str(adultos, ninos, edades_ninos):
+    """Build occupancy string: adults[-childage1[-childage2...]]"""
+    parts = [str(adultos)]
+    if ninos > 0:
+        edades = edades_ninos or []
+        for i in range(ninos):
+            age = edades[i] if i < len(edades) else 8
+            parts.append(str(age))
+    return "-".join(parts)
+
+
 def _search(page, quote_request):
-    """Resolve city code and navigate directly to results URL."""
+    """Navigate to results URL based on search mode.
+
+    Returns: (mode, flight_data) where mode is 'hotels'/'packages'/'flights'
+    and flight_data is a list of extracted flights (for flights mode).
+    """
     destino = quote_request.get("destino", "Cancun")
     fecha_ida = quote_request.get("fecha_ida", "")
     fecha_vuelta = quote_request.get("fecha_vuelta", "")
     adultos = quote_request.get("adultos", 2)
     ninos = quote_request.get("ninos", 0)
-    use_flights = _needs_flights(quote_request)
+    edades_ninos = quote_request.get("edades_ninos", [])
+    ciudad_salida = (quote_request.get("ciudad_salida") or "").strip()
 
-    city = _resolve_city_code(page, destino)
-    if not city:
-        print(f"[HotelDO] Could not resolve city code for '{destino}'", flush=True)
-        return use_flights
+    mode = _detect_search_mode(quote_request)
+    occ_str = _build_occ_str(adultos, ninos, edades_ninos)
 
-    city_code = city["code"]
+    if mode == "flights":
+        # Resolve IATA codes via flights suggestions
+        origin = _resolve_city(page, ciudad_salida or "Ciudad de Mexico", profile="sbox-flights")
+        dest = _resolve_city(page, destino, profile="sbox-flights")
+        if not origin or not dest:
+            print("[HotelDO] Could not resolve airport codes for flights", flush=True)
+            return mode, []
 
-    # Build occupancy string for URL: adults[-childage1[-childage2...]]
-    occ_parts = [str(adultos)]
-    if ninos > 0:
-        edades = quote_request.get("edades_ninos", [])
-        for i in range(ninos):
-            age = edades[i] if i < len(edades) else 8
-            occ_parts.append(str(age))
-    occ_str = "-".join(occ_parts)
+        origin_iata = origin.get("iata") or "MEX"
+        dest_iata = dest.get("iata") or "CUN"
 
-    # URL pattern: /accommodations/results/{CITY_CODE}/{CHECKIN}/{CHECKOUT}/{OCCUPANCY}
-    results_url = (
-        f"{HOTELDO_URL}/accommodations/results/{city_code}"
-        f"/{fecha_ida}/{fecha_vuelta}/{occ_str}"
-        f"?from=SB2&facet=city&reSearch=true"
-    )
-    print(f"[HotelDO] Navigating to results: {results_url}", flush=True)
-    page.goto(results_url, wait_until="domcontentloaded", timeout=30000)
+        url = (
+            f"{HOTELDO_URL}/shop/flights/results/roundtrip"
+            f"/{origin_iata}/{dest_iata}/{fecha_ida}/{fecha_vuelta}"
+            f"/{adultos}/{ninos}/0?from=SB&di=1&reSearch=true"
+        )
+        print(f"[HotelDO] Flights search: {url}", flush=True)
+        page.goto(url, wait_until="domcontentloaded", timeout=30000)
 
-    # Wait for hotel cards to render
-    time.sleep(5)
-    try:
-        page.wait_for_selector('.accommodation-cluster, .results-cluster-container', timeout=30000)
-        print("[HotelDO] Results loaded", flush=True)
-    except Exception:
-        time.sleep(10)
-        print("[HotelDO] Results wait extended — continuing", flush=True)
+        time.sleep(8)
+        try:
+            page.wait_for_selector('[class*=cluster], [class*=flight-card], [class*=itinerary]', timeout=30000)
+            print("[HotelDO] Flight results loaded", flush=True)
+        except Exception:
+            time.sleep(10)
+            print("[HotelDO] Flight results wait extended", flush=True)
 
-    return use_flights
+        return mode, []
+
+    elif mode == "packages":
+        # Resolve CIT codes for origin + destination
+        origin = _resolve_city(page, ciudad_salida or "Ciudad de Mexico", profile="sbox-flights")
+        dest = _resolve_city(page, destino, profile="sbox-hotels-facet")
+        if not dest:
+            print(f"[HotelDO] Could not resolve city for '{destino}'", flush=True)
+            return mode, []
+
+        origin_code = origin["code"] if origin else "CIT_4474"
+        dest_code = dest["code"]
+
+        url = (
+            f"{HOTELDO_URL}/trip/start/FH"
+            f"/{origin_code}/{dest_code}/{fecha_ida}/{fecha_vuelta}"
+            f"/{dest_code}/{fecha_ida}/{fecha_vuelta}/{occ_str}"
+            f"?from=PSB&nw=true&reSearch=true"
+        )
+        print(f"[HotelDO] Packages search: {url}", flush=True)
+        page.goto(url, wait_until="domcontentloaded", timeout=30000)
+
+        time.sleep(8)
+        try:
+            page.wait_for_selector('.accommodation-cluster, .results-cluster-container, [class*=cluster]', timeout=30000)
+            print("[HotelDO] Package results loaded", flush=True)
+        except Exception:
+            time.sleep(10)
+            print("[HotelDO] Package results wait extended", flush=True)
+
+        return mode, []
+
+    else:
+        # Hotel-only
+        city = _resolve_city(page, destino)
+        if not city:
+            print(f"[HotelDO] Could not resolve city for '{destino}'", flush=True)
+            return mode, []
+
+        url = (
+            f"{HOTELDO_URL}/accommodations/results/{city['code']}"
+            f"/{fecha_ida}/{fecha_vuelta}/{occ_str}"
+            f"?from=SB2&facet=city&reSearch=true"
+        )
+        print(f"[HotelDO] Hotel search: {url}", flush=True)
+        page.goto(url, wait_until="domcontentloaded", timeout=30000)
+
+        time.sleep(5)
+        try:
+            page.wait_for_selector('.accommodation-cluster, .results-cluster-container', timeout=30000)
+            print("[HotelDO] Results loaded", flush=True)
+        except Exception:
+            time.sleep(10)
+            print("[HotelDO] Results wait extended", flush=True)
+
+        return mode, []
+
+
+def _dismiss_banner(page):
+    """Dismiss the LGPD cookie banner that blocks filter clicks."""
+    page.evaluate("""() => {
+        const banner = document.querySelector('#lgpd-banner, [class*=lgpd], [class*=cookie-banner]');
+        if (banner) banner.style.display = 'none';
+        document.querySelectorAll('[class*=modal] .close, [aria-label=Close]').forEach(el => {
+            if (el.offsetParent !== null) el.click();
+        });
+    }""")
 
 
 def _apply_filters(page, quote_request):
-    """Apply star and meal plan filters on results sidebar."""
+    """Apply star and meal plan filters using proper checkbox IDs."""
     tipo = (quote_request.get("tipo") or "").lower()
     categoria = (quote_request.get("categoria_hotel") or "").lower()
 
-    # Wait for filters to render
-    time.sleep(3)
+    _dismiss_banner(page)
 
-    # Star filter
-    if categoria:
-        target_stars = 0
-        if "5" in categoria or "lujo" in categoria:
-            target_stars = 5
-        elif "4" in categoria:
-            target_stars = 4
-        elif "3" in categoria:
-            target_stars = 3
+    # Wait for filter checkboxes to appear
+    try:
+        page.wait_for_selector('#label_checkbox_stars_0, [id*=label_checkbox_stars]', timeout=10000)
+    except Exception:
+        print("[HotelDO] Filter checkboxes not found — skipping", flush=True)
+        return
 
-        if target_stars > 0:
-            for s in range(target_stars, 6):
-                page.evaluate(f"""() => {{
-                    const labels = document.querySelectorAll('label, span, [class*=filter-item], [class*=checkbox]');
-                    for (const el of labels) {{
-                        const text = (el.textContent || '').trim();
-                        if (text.includes('{s}') && text.toLowerCase().includes('estrella')) {{
-                            const chk = el.querySelector('input[type=checkbox]') || el;
-                            chk.click();
-                            return true;
-                        }}
-                    }}
+    time.sleep(1)
+    _dismiss_banner(page)
+
+    # Star filter: #label_checkbox_stars_0 = 5*, _1 = 4*, _2 = 3*, _3 = 2*
+    target_stars = 0
+    if "5" in categoria or "lujo" in categoria:
+        target_stars = 5
+    elif "4" in categoria:
+        target_stars = 4
+    elif "3" in categoria:
+        target_stars = 3
+
+    star_id_map = {5: 0, 4: 1, 3: 2, 2: 3}
+    if target_stars > 0:
+        for s in range(target_stars, 6):
+            idx = star_id_map.get(s)
+            if idx is not None:
+                clicked = page.evaluate(f"""() => {{
+                    const label = document.querySelector('#label_checkbox_stars_{idx}');
+                    if (label) {{ label.click(); return true; }}
                     return false;
                 }}""")
-                time.sleep(0.5)
-            print(f"[HotelDO] Applied star filter: {target_stars}+", flush=True)
-            time.sleep(3)
+                if clicked:
+                    time.sleep(0.5)
+        print(f"[HotelDO] Applied star filter: {target_stars}+", flush=True)
+        time.sleep(3)
 
-    # Meal plan filter
-    meal_map = {
-        "todo incluido": "all inclusive",
-        "all inclusive": "all inclusive",
-        "desayuno": "desayuno",
-        "breakfast": "desayuno",
-        "sin alimentos": "solo habitacion",
-        "solo hospedaje": "solo habitacion",
-        "media pension": "media pension",
+    # Meal plan filter: _0 = All inclusive, _1 = Desayuno, _2 = Pension completa, _3 = Solo hospedaje
+    meal_id_map = {
+        "todo incluido": 0, "all inclusive": 0,
+        "desayuno": 1, "breakfast": 1,
+        "pension completa": 2, "full board": 2,
+        "sin alimentos": 3, "solo hospedaje": 3, "solo habitacion": 3,
+        "media pension": None,
     }
-    target_meal = ""
-    for keyword, label in meal_map.items():
+    target_meal_idx = None
+    for keyword, idx in meal_id_map.items():
         if keyword in tipo:
-            target_meal = label
+            target_meal_idx = idx
             break
 
-    if target_meal:
-        page.evaluate(f"""() => {{
-            const items = document.querySelectorAll('label, span, [class*=filter-item], [class*=checkbox]');
-            for (const el of items) {{
-                const text = (el.textContent || '').trim().toLowerCase();
-                if (text.includes('{target_meal}')) {{
-                    const chk = el.querySelector('input[type=checkbox]') || el;
-                    chk.click();
-                    return true;
-                }}
-            }}
+    if target_meal_idx is not None:
+        clicked = page.evaluate(f"""() => {{
+            const label = document.querySelector('#label_checkbox_meal_plans_{target_meal_idx}');
+            if (label) {{ label.click(); return true; }}
             return false;
         }}""")
-        print(f"[HotelDO] Applied meal filter: {target_meal}", flush=True)
-        time.sleep(3)
+        if clicked:
+            print(f"[HotelDO] Applied meal filter (index {target_meal_idx})", flush=True)
+            time.sleep(3)
 
 
 def _extract_results(page, max_results=10):
     """Extract hotels from HotelDO results page."""
-    # Wait for cards and scroll to load more
     time.sleep(3)
     for _ in range(5):
         page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
@@ -230,22 +321,20 @@ def _extract_results(page, max_results=10):
             if (!name || seen.has(name)) return;
             seen.add(name);
 
-            // Stars
             const starEls = card.querySelectorAll('i.eva-3-icon-star-filled, [class*=icon-star-filled]');
             const stars = starEls.length;
 
-            // Rating
             const ratingEl = card.querySelector('.rating-text, [class*=rating-text]');
             const rating = ratingEl ? ratingEl.textContent.trim() : '';
 
-            // Meal plan
             const mealEl = card.querySelector('[class*=mealplan], [class*=meal]');
             let board = mealEl ? mealEl.textContent.trim() : '';
-            if (board.toLowerCase().includes('all inclusive')) board = 'Todo Incluido';
-            else if (board.toLowerCase().includes('desayuno') || board.toLowerCase().includes('breakfast')) board = 'Desayuno';
-            else if (board.toLowerCase().includes('media pension') || board.toLowerCase().includes('half board')) board = 'Media Pension';
+            const bl = board.toLowerCase();
+            if (bl.includes('all inclusive')) board = 'Todo Incluido';
+            else if (bl.includes('desayuno') || bl.includes('breakfast')) board = 'Desayuno';
+            else if (bl.includes('media pension') || bl.includes('half board')) board = 'Media Pension';
+            else if (bl.includes('pension completa') || bl.includes('full board')) board = 'Pension Completa';
 
-            // Price — final price
             let priceTotal = 0;
             let currency = 'MXN';
             const priceEl = card.querySelector('.price-info-wrapper, [class*=price-info]');
@@ -258,7 +347,6 @@ def _extract_results(page, max_results=10):
                 }
             }
 
-            // Stay info (nights, persons)
             let nights = 0;
             const stayEl = card.querySelector('[class*=pricebox-value-container], [class*=stay-info]');
             if (stayEl) {
@@ -267,29 +355,131 @@ def _extract_results(page, max_results=10):
                 if (nm) nights = parseInt(nm[1]);
             }
 
-            // Location
             const locEl = card.querySelector('[class*=location], [class*=address]');
             const zone = locEl ? locEl.textContent.trim() : '';
 
-            // Commission
             const commEl = card.querySelector('[class*=agency-revenue], [class*=commission]');
             const commission = commEl ? commEl.textContent.trim() : '';
 
             results.push({
-                hotel_name: name,
-                stars: stars,
-                rating: rating,
-                board: board,
-                price_total: priceTotal,
-                price_currency: currency,
-                nights: nights,
-                zone: zone,
-                commission: commission,
+                hotel_name: name, stars, rating, board, price_total: priceTotal,
+                price_currency: currency, nights, zone, commission,
             });
         });
         return results;
     }""")
     return results[:max_results]
+
+
+def _extract_flight_results(page, max_results=10):
+    """Extract flights from HotelDO flight results page.
+
+    HotelDO shows airline summary tabs at the top, each with a best price
+    and fare tiers. We extract per-airline: name, best price, stops info,
+    and baggage (backpack/carry-on/checked from icon classes).
+    """
+    time.sleep(3)
+
+    results = page.evaluate(r"""() => {
+        const results = [];
+
+        // Each airline is a .matrix-airline element with prices inside
+        const airlines = document.querySelectorAll('.matrix-airline');
+        airlines.forEach(card => {
+            const lines = card.innerText.split('\n').map(l => l.trim()).filter(l => l.length > 1);
+            let airline = '';
+            let rating = '';
+            for (const l of lines) {
+                if (l.length > 2 && !l.match(/^[\d.,]+$/) && !l.match(/^MXN/) && l !== 'logo'
+                    && !l.match(/^\d\.\d$/) && !l.match(/^(Muy |Excelente|Bueno|Confortable)/)) {
+                    airline = l;
+                    break;
+                }
+            }
+            // Rating text like "8.7" + "Muy Bueno"
+            for (const l of lines) {
+                if (l.match(/^\d\.\d$/)) { rating = l; break; }
+            }
+
+            // Best price (first .priceItem or .price-best)
+            const bestPrice = card.querySelector('.priceItem.price-best') || card.querySelector('.priceItem');
+            let price = 0;
+            let currency = 'MXN';
+            if (bestPrice) {
+                const m = bestPrice.textContent.match(/(MXN|USD)\$?([\d,.]+)/);
+                if (m) {
+                    currency = m[1];
+                    price = parseFloat(m[2].replace(/,/g, '')) || 0;
+                }
+            }
+
+            // All fare tiers
+            const allPrices = card.querySelectorAll('.priceItem');
+            const tiers = Array.from(allPrices).map(p => {
+                const m = p.textContent.match(/(MXN|USD)\$?([\d,.]+)/);
+                return m ? parseFloat(m[2].replace(/,/g, '')) : 0;
+            }).filter(p => p > 0);
+
+            if (airline && price > 0) {
+                results.push({ airline, price, currency, tiers, rating });
+            }
+        });
+
+        // Get baggage info from the first visible itinerary
+        const baggageIcons = document.querySelectorAll('.baggage-icon, [class*=baggage-icon]');
+        const baggage = { backpack: false, carry_on: false, checked: false };
+        baggageIcons.forEach(icon => {
+            const cls = icon.className || '';
+            if (cls.includes('backpack') && !cls.includes('NOT')) baggage.backpack = true;
+            if (cls.includes('handbag') && !cls.includes('NOT')) baggage.carry_on = true;
+            if (cls.includes('bag-image') && !cls.includes('NOT')) baggage.checked = true;
+        });
+
+        // Get the default IDA flight info
+        const routeInfos = document.querySelectorAll('.route-info');
+        let ida_route = '';
+        let vuelta_route = '';
+        if (routeInfos.length >= 1) {
+            const iatas = routeInfos[0].querySelectorAll('[class*=iata], .airport-code');
+            ida_route = Array.from(iatas).map(e => e.textContent.trim()).join(' - ');
+        }
+        if (routeInfos.length >= 2) {
+            const iatas = routeInfos[1].querySelectorAll('[class*=iata], .airport-code');
+            vuelta_route = Array.from(iatas).map(e => e.textContent.trim()).join(' - ');
+        }
+
+        return { airlines: results, baggage, ida_route, vuelta_route };
+    }""")
+
+    airlines = results.get("airlines", [])
+    baggage = results.get("baggage", {})
+    ida_route = results.get("ida_route", "")
+    vuelta_route = results.get("vuelta_route", "")
+
+    baggage_str = []
+    if baggage.get("backpack"):
+        baggage_str.append("mochila")
+    if baggage.get("carry_on"):
+        baggage_str.append("equipaje de mano")
+    if baggage.get("checked"):
+        baggage_str.append("equipaje documentado")
+    baggage_text = ", ".join(baggage_str) if baggage_str else "solo mochila"
+
+    output = []
+    for a in airlines[:max_results]:
+        tiers_text = " / ".join(f"${t:,.0f}" for t in a.get("tiers", []))
+        output.append({
+            "airline": a.get("airline", ""),
+            "price": a.get("price", 0),
+            "price_currency": a.get("currency", "MXN"),
+            "tiers": a.get("tiers", []),
+            "tiers_text": tiers_text,
+            "rating": a.get("rating", ""),
+            "baggage": baggage_text,
+            "ida_route": ida_route,
+            "vuelta_route": vuelta_route,
+        })
+    return output
 
 
 def _filter_results(results, quote_request):
@@ -354,23 +544,7 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                 browser.close()
                 return {"source": "hoteldo", "results": [], "errors": errors}
 
-            used_flights = _search(page, quote_request)
-
-            try:
-                _apply_filters(page, quote_request)
-            except Exception as e:
-                print(f"[HotelDO] Filter error: {e}", flush=True)
-
-            try:
-                page.screenshot(path="static/debug_hoteldo_results.png", full_page=True)
-            except Exception:
-                pass
-
-            raw = _extract_results(page, max_results=max(max_results * 3, 30))
-            print(f"[HotelDO] Extracted {len(raw)} hotels", flush=True)
-
-            raw = _filter_results(raw, quote_request)
-            raw = raw[:max_results]
+            mode, _ = _search(page, quote_request)
 
             try:
                 d1 = datetime.strptime(quote_request.get("fecha_ida", ""), "%Y-%m-%d")
@@ -379,32 +553,90 @@ def search_hoteldo_scraper(quote_request, max_results=10):
             except Exception:
                 nights = 0
 
-            for i, h in enumerate(raw):
-                n = h.get("nights") or nights
-                price_total = h.get("price_total", 0)
-                price_per_night = round(price_total / n, 2) if n > 0 and price_total > 0 else 0
+            if mode == "flights":
+                try:
+                    page.screenshot(path="static/debug_hoteldo_flights.png", full_page=True)
+                except Exception:
+                    pass
 
-                all_results.append({
-                    "hotel_name": h.get("hotel_name", ""),
-                    "supplier": "HotelDO",
-                    "stars": h.get("stars", 0),
-                    "zone": h.get("zone", ""),
-                    "board": h.get("board", ""),
-                    "nights": n,
-                    "price_per_person": price_total,
-                    "price_per_night": price_per_night,
-                    "price_total": price_total,
-                    "price_currency": h.get("price_currency", "MXN"),
-                    "badge": h.get("commission", ""),
-                    "highlights": h.get("rating", ""),
-                    "rooms": [],
-                    "recommended_room": {},
-                    "flight_details": [],
-                    "all_flight_options": [],
-                    "cheapest_combo": {},
-                    "flight_included": used_flights,
-                    "option_id": f"hoteldo_{i}",
-                })
+                raw_flights = _extract_flight_results(page, max_results)
+                print(f"[HotelDO] Extracted {len(raw_flights)} flight options", flush=True)
+
+                for i, f in enumerate(raw_flights):
+                    all_results.append({
+                        "hotel_name": "",
+                        "supplier": "HotelDO",
+                        "stars": 0,
+                        "zone": "",
+                        "board": "",
+                        "nights": nights,
+                        "price_per_person": f.get("price", 0),
+                        "price_per_night": 0,
+                        "price_total": f.get("price", 0),
+                        "price_currency": f.get("price_currency", "MXN"),
+                        "badge": f.get("baggage", ""),
+                        "highlights": f.get("rating", ""),
+                        "rooms": [],
+                        "recommended_room": {},
+                        "flight_details": [{
+                            "airline": f.get("airline", ""),
+                            "route_ida": f.get("ida_route", ""),
+                            "route_vuelta": f.get("vuelta_route", ""),
+                            "baggage": f.get("baggage", ""),
+                            "fare_tiers": f.get("tiers_text", ""),
+                        }],
+                        "all_flight_options": [{"price": t, "currency": f.get("price_currency", "MXN")} for t in f.get("tiers", [])],
+                        "cheapest_combo": {},
+                        "flight_included": True,
+                        "flight_only": True,
+                        "option_id": f"hoteldo_flight_{i}",
+                    })
+
+            else:
+                # Hotels or packages
+                try:
+                    if mode != "flights":
+                        _apply_filters(page, quote_request)
+                except Exception as e:
+                    print(f"[HotelDO] Filter error: {e}", flush=True)
+
+                try:
+                    page.screenshot(path="static/debug_hoteldo_results.png", full_page=True)
+                except Exception:
+                    pass
+
+                raw = _extract_results(page, max_results=max(max_results * 3, 30))
+                print(f"[HotelDO] Extracted {len(raw)} hotels", flush=True)
+
+                raw = _filter_results(raw, quote_request)
+                raw = raw[:max_results]
+
+                for i, h in enumerate(raw):
+                    n = h.get("nights") or nights
+                    price_total = h.get("price_total", 0)
+                    price_per_night = round(price_total / n, 2) if n > 0 and price_total > 0 else 0
+
+                    all_results.append({
+                        "hotel_name": h.get("hotel_name", ""),
+                        "supplier": "HotelDO",
+                        "stars": h.get("stars", 0),
+                        "zone": h.get("zone", ""),
+                        "board": h.get("board", ""),
+                        "nights": n,
+                        "price_per_person": price_total,
+                        "price_per_night": price_per_night,
+                        "price_total": price_total,
+                        "price_currency": h.get("price_currency", "MXN"),
+                        "badge": h.get("commission", ""),
+                        "highlights": h.get("rating", ""),
+                        "rooms": [],
+                        "recommended_room": {},
+                        "flight_details": [],
+                        "all_flight_options": [],
+                        "cheapest_combo": {},
+                        "flight_included": mode == "packages",
+                        "option_id": f"hoteldo_{i}",
+                    })
 
         except Exception as e:
             print(f"[HotelDO] Error: {e}", flush=True)
