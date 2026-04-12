@@ -66,6 +66,33 @@ else
     echo "[start.sh] TRAVELINN_COOKIES_B64 is NOT set — scraper will need to log in fresh and 2FA will block it"
 fi
 
+# ─── Restore other provider cookies from env vars ───────────────────────
+# Same pattern as TravelInn but for Azabache, HotelDO, and Xiinbal.
+for PAIR in "AZABACHE_COOKIES_B64:azabache_cookies.json" \
+            "HOTELDO_COOKIES_B64:hoteldo_cookies.json" \
+            "XIINBAL_COOKIES_B64:xiinbal_cookies.json"; do
+    ENV_NAME="${PAIR%%:*}"
+    FILE_NAME="${PAIR#*:}"
+    ENV_VAL=$(eval echo "\$$ENV_NAME")
+    if [ -n "$ENV_VAL" ]; then
+        python3 -c "
+import os, sys, base64
+raw = os.environ.get('$ENV_NAME', '')
+cleaned = ''.join(raw.split())
+try:
+    data = base64.b64decode(cleaned, validate=False)
+except Exception as e:
+    print(f'[start.sh] $ENV_NAME decode error: {e}', file=sys.stderr)
+    sys.exit(1)
+with open('/app/$FILE_NAME', 'wb') as f:
+    f.write(data)
+print(f'[start.sh] Wrote /app/$FILE_NAME ({len(data)} bytes)')
+" 2>&1
+    else
+        echo "[start.sh] $ENV_NAME not set — provider will try credential login"
+    fi
+done
+
 # Default to 8080 if Railway didn't inject a PORT.
 PORT="${PORT:-8080}"
 echo "[start.sh] Starting gunicorn on 0.0.0.0:${PORT}"
