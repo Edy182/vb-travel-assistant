@@ -178,7 +178,7 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
             from providers.orchestrator import multi_provider_search
             results = multi_provider_search(
                 quote_request,
-                providers=["travelinn", "xiinbal", "azabache"],
+                providers=["travelinn", "xiinbal", "azabache", "hoteldo"],
             )
             # Fall back to legacy search_hotels (mock) if all providers returned nothing
             if not results.get("results"):

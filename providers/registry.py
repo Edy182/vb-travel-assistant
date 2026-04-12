@@ -22,9 +22,9 @@ def _travelinn_search(quote_request, max_results=5):
 
 
 def _hoteldo_search(quote_request, max_results=5):
-    """HotelDO search via Browser-use agent."""
-    from providers.hoteldo import search_hoteldo
-    return search_hoteldo(quote_request, max_results=max_results)
+    """HotelDO — hand-coded Playwright scraper (zero LLM cost)."""
+    from providers.hoteldo_scraper import search_hoteldo_scraper
+    return search_hoteldo_scraper(quote_request, max_results=max_results)
 
 
 def _xiinbal_search(quote_request, max_results=5):
