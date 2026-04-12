@@ -416,48 +416,113 @@ def _extract_flight_results(page, max_results=10):
 
     results = page.evaluate(r"""() => {
         const results = [];
+        const debug = [];
 
-        // Each airline is a .matrix-airline element with prices inside
-        const airlines = document.querySelectorAll('.matrix-airline');
-        airlines.forEach(card => {
-            const lines = card.innerText.split('\n').map(l => l.trim()).filter(l => l.length > 1);
-            let airline = '';
-            let rating = '';
-            for (const l of lines) {
-                if (l.length > 2 && !l.match(/^[\d.,]+$/) && !l.match(/^MXN/) && l !== 'logo'
-                    && !l.match(/^\d\.\d$/) && !l.match(/^(Muy |Excelente|Bueno|Confortable)/)) {
-                    airline = l;
-                    break;
-                }
-            }
-            // Rating text like "8.7" + "Muy Bueno"
-            for (const l of lines) {
-                if (l.match(/^\d\.\d$/)) { rating = l; break; }
-            }
+        // Method 1: Individual flight itineraries from .cluster-container cards
+        const clusters = document.querySelectorAll('.cluster-container.COMMON');
+        debug.push('clusters: ' + clusters.length);
+        clusters.forEach(cluster => {
+            const legs = [];
+            const subClusters = cluster.querySelectorAll('.sub-cluster');
+            subClusters.forEach(sub => {
+                const senseEl = sub.querySelector('[data-sfa-id="sense"]');
+                const direction = senseEl ? senseEl.textContent.trim().toLowerCase() : '';
 
-            // Best price (first .priceItem or .price-best)
-            const bestPrice = card.querySelector('.priceItem.price-best') || card.querySelector('.priceItem');
+                const airlineEl = sub.querySelector('[data-sfa-id="airline-container"]');
+                const airline = airlineEl ? airlineEl.textContent.trim() : '';
+
+                const stopsEl = sub.querySelector('[data-sfa-id="stops-text"]');
+                const stopsText = stopsEl ? stopsEl.textContent.trim() : '';
+                let stops = 0;
+                if (stopsText.match(/directo/i)) stops = 0;
+                else if (stopsText.match(/(\d)/)) stops = parseInt(stopsText.match(/(\d)/)[1]);
+
+                // Extract times and airports from full text via regex
+                const text = sub.innerText || '';
+                const times = text.match(/\d{2}:\d{2}/g) || [];
+                const airports = (text.match(/\b[A-Z]{3}\b/g) || []).filter(a => a.length === 3 && !['IDA','MXN','USD','VER'].includes(a));
+
+                const durMatch = text.match(/(\d+\s*h\s*\d+\s*m)/);
+
+                legs.push({
+                    direction: direction.includes('ida') ? 'ida' : 'vuelta',
+                    airline,
+                    departure_time: times[0] || '',
+                    arrival_time: times[1] || '',
+                    departure_airport: airports[0] || '',
+                    arrival_airport: airports[1] || '',
+                    stops,
+                    duration: durMatch ? durMatch[1] : '',
+                });
+            });
+
+            // Total price (final, not per-person)
+            const totalEl = cluster.querySelector('[data-sfa-id="total-desglose-desktop"]');
+            const ppEl = cluster.querySelector('[data-sfa-id="total-mobile-main-desktop"]');
             let price = 0;
             let currency = 'MXN';
-            if (bestPrice) {
-                const m = bestPrice.textContent.match(/(MXN|USD)\$?([\d,.]+)/);
+            const priceEl = totalEl || ppEl;
+            if (priceEl) {
+                const m = priceEl.textContent.match(/(MXN|USD)\$?([\d,.]+)/);
                 if (m) {
                     currency = m[1];
                     price = parseFloat(m[2].replace(/,/g, '')) || 0;
                 }
             }
 
-            // All fare tiers
-            const allPrices = card.querySelectorAll('.priceItem');
-            const tiers = Array.from(allPrices).map(p => {
-                const m = p.textContent.match(/(MXN|USD)\$?([\d,.]+)/);
-                return m ? parseFloat(m[2].replace(/,/g, '')) : 0;
-            }).filter(p => p > 0);
-
-            if (airline && price > 0) {
-                results.push({ airline, price, currency, tiers, rating });
+            if (legs.length > 0 && price > 0) {
+                const ida = legs.find(l => l.direction === 'ida') || legs[0];
+                results.push({
+                    airline: ida.airline,
+                    price, currency, tiers: [price],
+                    rating: '',
+                    legs: legs,
+                    departure_time: ida.departure_time,
+                    arrival_time: ida.arrival_time,
+                    departure_airport: ida.departure_airport,
+                    arrival_airport: ida.arrival_airport,
+                    stops: ida.stops,
+                    duration: ida.duration,
+                });
             }
         });
+
+        debug.push('method1_results: ' + results.length);
+
+        // Method 2 fallback: Airline summary tabs (.matrix-airline)
+        if (results.length === 0) {
+            const airlines = document.querySelectorAll('.matrix-airline');
+            airlines.forEach(card => {
+                const lines = card.innerText.split('\n').map(l => l.trim()).filter(l => l.length > 1);
+                let airline = '';
+                let rating = '';
+                for (const l of lines) {
+                    if (l.length > 2 && !l.match(/^[\d.,]+$/) && !l.match(/^MXN/) && l !== 'logo'
+                        && !l.match(/^\d\.\d$/) && !l.match(/^(Muy |Excelente|Bueno|Confortable)/)) {
+                        airline = l; break;
+                    }
+                }
+                for (const l of lines) {
+                    if (l.match(/^\d\.\d$/)) { rating = l; break; }
+                }
+                const bestPrice = card.querySelector('.priceItem.price-best') || card.querySelector('.priceItem');
+                let price = 0;
+                let currency = 'MXN';
+                if (bestPrice) {
+                    const m = bestPrice.textContent.match(/(MXN|USD)\$?([\d,.]+)/);
+                    if (m) { currency = m[1]; price = parseFloat(m[2].replace(/,/g, '')) || 0; }
+                }
+                const allPrices = card.querySelectorAll('.priceItem');
+                const tiers = Array.from(allPrices).map(p => {
+                    const m = p.textContent.match(/(MXN|USD)\$?([\d,.]+)/);
+                    return m ? parseFloat(m[2].replace(/,/g, '')) : 0;
+                }).filter(p => p > 0);
+
+                if (airline && price > 0) {
+                    results.push({ airline, price, currency, tiers, rating });
+                }
+            });
+        }
 
         // Get baggage info from the first visible itinerary
         const baggageIcons = document.querySelectorAll('.baggage-icon, [class*=baggage-icon]');
@@ -482,9 +547,12 @@ def _extract_flight_results(page, max_results=10):
             vuelta_route = Array.from(iatas).map(e => e.textContent.trim()).join(' - ');
         }
 
-        return { airlines: results, baggage, ida_route, vuelta_route };
+        return { airlines: results, baggage, ida_route, vuelta_route, debug };
     }""")
 
+    debug = results.get("debug", [])
+    if debug:
+        print(f"[HotelDO] Flight extraction debug: {debug}", flush=True)
     airlines = results.get("airlines", [])
     baggage = results.get("baggage", {})
     ida_route = results.get("ida_route", "")
@@ -510,6 +578,7 @@ def _extract_flight_results(page, max_results=10):
             "tiers_text": tiers_text,
             "rating": a.get("rating", ""),
             "baggage": baggage_text,
+            "legs": a.get("legs", []),
             "ida_route": ida_route,
             "vuelta_route": vuelta_route,
         })
@@ -597,6 +666,27 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                 print(f"[HotelDO] Extracted {len(raw_flights)} flight options", flush=True)
 
                 for i, f in enumerate(raw_flights):
+                    legs = f.get("legs", [])
+                    flight_detail_list = []
+                    if legs:
+                        for leg in legs:
+                            flight_detail_list.append({
+                                "direction": leg.get("direction", ""),
+                                "airline": leg.get("airline", ""),
+                                "departure_time": leg.get("departure_time", ""),
+                                "arrival_time": leg.get("arrival_time", ""),
+                                "departure_airport": leg.get("departure_airport", ""),
+                                "arrival_airport": leg.get("arrival_airport", ""),
+                                "duration": leg.get("duration", ""),
+                                "stops": leg.get("stops", 0),
+                            })
+                    else:
+                        flight_detail_list.append({
+                            "airline": f.get("airline", ""),
+                            "baggage": f.get("baggage", ""),
+                            "fare_tiers": f.get("tiers_text", ""),
+                        })
+
                     all_results.append({
                         "hotel_name": "",
                         "supplier": "HotelDO",
@@ -612,13 +702,7 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                         "highlights": f.get("rating", ""),
                         "rooms": [],
                         "recommended_room": {},
-                        "flight_details": [{
-                            "airline": f.get("airline", ""),
-                            "route_ida": f.get("ida_route", ""),
-                            "route_vuelta": f.get("vuelta_route", ""),
-                            "baggage": f.get("baggage", ""),
-                            "fare_tiers": f.get("tiers_text", ""),
-                        }],
+                        "flight_details": flight_detail_list,
                         "all_flight_options": [{"price": t, "currency": f.get("price_currency", "MXN")} for t in f.get("tiers", [])],
                         "cheapest_combo": {},
                         "flight_included": True,
