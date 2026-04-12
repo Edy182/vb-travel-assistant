@@ -175,9 +175,17 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
         print(f"Auto-searching suppliers for {session_id}...", flush=True)
         import traceback
         try:
-            results = search_hotels(quote_request)
+            from providers.orchestrator import multi_provider_search
+            results = multi_provider_search(
+                quote_request,
+                providers=["travelinn", "xiinbal", "azabache"],
+            )
+            # Fall back to legacy search_hotels (mock) if all providers returned nothing
+            if not results.get("results"):
+                print("All providers returned 0 results — falling back to search_hotels", flush=True)
+                results = search_hotels(quote_request)
         except Exception as search_err:
-            print(f"search_hotels CRASHED: {search_err}", flush=True)
+            print(f"multi_provider_search CRASHED: {search_err}", flush=True)
             traceback.print_exc()
             raise
 

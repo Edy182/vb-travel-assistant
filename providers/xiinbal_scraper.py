@@ -17,7 +17,9 @@ Cookies: xiinbal_cookies.json (saved after manual login).
 
 import json
 import os
+import re
 import time
+from datetime import datetime
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -146,26 +148,457 @@ def _login(page, context):
     return True
 
 
-def _search(page, quote_request):
-    """Navigate to search form, fill it, submit, and wait for results."""
-    # Dismiss any cookie/modal popups blocking the search form
+def _needs_flights(quote_request):
+    """Determine if flight+hotel tab should be used."""
+    tipo = (quote_request.get("tipo") or "").lower()
+    ciudad_salida = (quote_request.get("ciudad_salida") or "").strip()
+    flight_keywords = ["vuelo", "flight", "paquete", "transporte"]
+    has_flight_keyword = any(w in tipo for w in flight_keywords)
+    # Trigger flight+hotel when ciudad_salida is explicitly provided OR tipo mentions flights
+    return has_flight_keyword or bool(ciudad_salida)
+
+
+def _select_flights(page):
+    """Handle the flight selection wizard for Transporte+Alojamiento results.
+
+    Returns a dict with flight_details and all_flight_options.
+    """
+    flight_details = []
+    all_flight_options = []
+
+    # Wait for IDA (outbound) flight options to appear
+    print("[Xiinbal] Waiting for IDA flight options...", flush=True)
+    try:
+        page.wait_for_selector('.c-transport, [class*=flight-option], [class*=flight-card], [class*=vuelo]', timeout=20000)
+    except Exception:
+        # Try waiting a bit more
+        time.sleep(5)
+
+    # Extract and select IDA flight
+    ida_result = page.evaluate("""() => {
+        const flights = [];
+        // Look for flight option cards
+        const cards = document.querySelectorAll('.c-transport, [class*=flight-option], [class*=flight-card], [class*=resultado-vuelo], .c-card--transport');
+        cards.forEach((card, idx) => {
+            const text = card.innerText || '';
+            const priceMatch = text.match(/(\\d[\\d,.]+)\\s*(MXN|USD|\\$)/);
+            const price = priceMatch ? parseFloat(priceMatch[1].replace(/,/g, '')) : 0;
+
+            // Extract airline
+            const airlineEl = card.querySelector('[class*=airline], [class*=aerolinea], img[alt]');
+            const airline = airlineEl ? (airlineEl.getAttribute('alt') || airlineEl.textContent || '').trim() : '';
+
+            // Extract times
+            const timeEls = card.querySelectorAll('[class*=time], [class*=hora], time');
+            const times = Array.from(timeEls).map(t => t.textContent.trim()).filter(t => t);
+
+            // Extract route/airports
+            const routeEl = card.querySelector('[class*=route], [class*=airport], [class*=iata]');
+            const route = routeEl ? routeEl.textContent.trim() : '';
+
+            // Extract duration
+            const durEl = card.querySelector('[class*=duration], [class*=duracion]');
+            const duration = durEl ? durEl.textContent.trim() : '';
+
+            flights.push({
+                index: idx,
+                airline: airline,
+                departure_time: times[0] || '',
+                arrival_time: times[1] || '',
+                route: route,
+                duration: duration,
+                price: price,
+                text_snippet: text.substring(0, 150),
+            });
+        });
+
+        // Click the first/cheapest one
+        if (cards.length > 0) {
+            const selectBtn = cards[0].querySelector('button, a[class*=select], a:has-text("Seleccionar"), [class*=btn]');
+            if (selectBtn) {
+                selectBtn.click();
+                return { selected: true, flights: flights, type: 'IDA' };
+            }
+            // Try clicking the card itself
+            cards[0].click();
+            return { selected: true, flights: flights, type: 'IDA' };
+        }
+        return { selected: false, flights: flights, type: 'IDA' };
+    }""")
+
+    if ida_result.get('flights'):
+        all_flight_options.extend([{**f, 'leg': 'IDA'} for f in ida_result['flights']])
+        if ida_result['flights']:
+            flight_details.append({**ida_result['flights'][0], 'leg': 'IDA'})
+        print(f"[Xiinbal] IDA: found {len(ida_result['flights'])} options, selected first", flush=True)
+    else:
+        print("[Xiinbal] IDA: no flight cards found, trying alternative selectors", flush=True)
+        # Alternative: try clicking via JS with broader selectors
+        page.evaluate("""() => {
+            const allBtns = document.querySelectorAll('button, a');
+            for (const btn of allBtns) {
+                const txt = (btn.textContent || '').toLowerCase();
+                if (txt.includes('seleccionar') && btn.offsetParent !== null) {
+                    btn.click();
+                    return true;
+                }
+            }
+            return false;
+        }""")
+
+    # Wait for VUELTA (return) flights to load
+    print("[Xiinbal] Waiting for VUELTA flight options...", flush=True)
+    time.sleep(5)
+    try:
+        page.wait_for_load_state("networkidle", timeout=15000)
+    except Exception:
+        pass
+    time.sleep(3)
+
+    # Extract and select VUELTA flight
+    vuelta_result = page.evaluate("""() => {
+        const flights = [];
+        const cards = document.querySelectorAll('.c-transport, [class*=flight-option], [class*=flight-card], [class*=resultado-vuelo], .c-card--transport');
+        cards.forEach((card, idx) => {
+            const text = card.innerText || '';
+            const priceMatch = text.match(/(\\d[\\d,.]+)\\s*(MXN|USD|\\$)/);
+            const price = priceMatch ? parseFloat(priceMatch[1].replace(/,/g, '')) : 0;
+
+            const airlineEl = card.querySelector('[class*=airline], [class*=aerolinea], img[alt]');
+            const airline = airlineEl ? (airlineEl.getAttribute('alt') || airlineEl.textContent || '').trim() : '';
+
+            const timeEls = card.querySelectorAll('[class*=time], [class*=hora], time');
+            const times = Array.from(timeEls).map(t => t.textContent.trim()).filter(t => t);
+
+            const routeEl = card.querySelector('[class*=route], [class*=airport], [class*=iata]');
+            const route = routeEl ? routeEl.textContent.trim() : '';
+
+            const durEl = card.querySelector('[class*=duration], [class*=duracion]');
+            const duration = durEl ? durEl.textContent.trim() : '';
+
+            flights.push({
+                index: idx,
+                airline: airline,
+                departure_time: times[0] || '',
+                arrival_time: times[1] || '',
+                route: route,
+                duration: duration,
+                price: price,
+                text_snippet: text.substring(0, 150),
+            });
+        });
+
+        if (cards.length > 0) {
+            const selectBtn = cards[0].querySelector('button, a[class*=select], a:has-text("Seleccionar"), [class*=btn]');
+            if (selectBtn) {
+                selectBtn.click();
+                return { selected: true, flights: flights, type: 'VUELTA' };
+            }
+            cards[0].click();
+            return { selected: true, flights: flights, type: 'VUELTA' };
+        }
+        return { selected: false, flights: flights, type: 'VUELTA' };
+    }""")
+
+    if vuelta_result.get('flights'):
+        all_flight_options.extend([{**f, 'leg': 'VUELTA'} for f in vuelta_result['flights']])
+        if vuelta_result['flights']:
+            flight_details.append({**vuelta_result['flights'][0], 'leg': 'VUELTA'})
+        print(f"[Xiinbal] VUELTA: found {len(vuelta_result['flights'])} options, selected first", flush=True)
+    else:
+        print("[Xiinbal] VUELTA: no flight cards found", flush=True)
+        # Try clicking Seleccionar
+        page.evaluate("""() => {
+            const allBtns = document.querySelectorAll('button, a');
+            for (const btn of allBtns) {
+                const txt = (btn.textContent || '').toLowerCase();
+                if (txt.includes('seleccionar') && btn.offsetParent !== null) {
+                    btn.click();
+                    return true;
+                }
+            }
+            return false;
+        }""")
+
+    # Wait for hotel results to appear after flight selection
+    print("[Xiinbal] Waiting for hotel results after flight selection...", flush=True)
+    time.sleep(5)
+    try:
+        page.wait_for_load_state("networkidle", timeout=20000)
+    except Exception:
+        pass
+    time.sleep(3)
+
+    return {
+        'flight_details': flight_details,
+        'all_flight_options': all_flight_options,
+    }
+
+
+def _apply_filters(page, quote_request):
+    """Apply star and meal plan filters on the results sidebar."""
+    tipo = (quote_request.get("tipo") or "").lower()
+    categoria = (quote_request.get("categoria_hotel") or "").lower()
+
+    filters_applied = []
+
+    # --- Star filter (Categoria) ---
+    if categoria:
+        # Parse target star level: "5 estrellas", "4", "lujo" (treat as 5)
+        star_match = re.search(r'(\d)', categoria)
+        if star_match:
+            min_stars = int(star_match.group(1))
+        elif "lujo" in categoria:
+            min_stars = 5
+        else:
+            min_stars = 0
+
+        if min_stars > 0:
+            # Click checkboxes for min_stars and above
+            stars_clicked = page.evaluate("""(minStars) => {
+                const clicked = [];
+                // Find all checkbox labels in the page that match star patterns
+                const labels = document.querySelectorAll('label, span, .ui-chkbox-label');
+                for (const label of labels) {
+                    const text = (label.textContent || '').trim().toLowerCase();
+                    // Match patterns like "5 estrellas", "4 estrellas"
+                    const m = text.match(/(\\d)\\s*estrella/);
+                    if (m) {
+                        const starLevel = parseInt(m[1]);
+                        if (starLevel >= minStars) {
+                            // Find the associated checkbox (PrimeFaces: checkbox is sibling or parent)
+                            const parent = label.closest('.ui-chkbox') || label.closest('[class*=filter-item]') || label.parentElement;
+                            if (parent) {
+                                const chkbox = parent.querySelector('.ui-chkbox-box, input[type=checkbox], [class*=checkbox]');
+                                if (chkbox) {
+                                    chkbox.click();
+                                    clicked.push(starLevel);
+                                }
+                            }
+                            // Also try: label itself might be clickable
+                            if (clicked.indexOf(starLevel) === -1) {
+                                label.click();
+                                clicked.push(starLevel);
+                            }
+                        }
+                    }
+                }
+                return clicked;
+            }""", min_stars)
+
+            if stars_clicked:
+                filters_applied.append(f"stars>={min_stars} (clicked: {stars_clicked})")
+                print(f"[Xiinbal] Applied star filter: {stars_clicked}", flush=True)
+                time.sleep(3)
+                try:
+                    page.wait_for_load_state("networkidle", timeout=10000)
+                except Exception:
+                    pass
+
+    # --- Meal plan filter (Regimen) ---
+    meal_plan_map = {
+        "todo incluido": "todo incluido",
+        "all inclusive": "todo incluido",
+        "desayuno": "con desayuno",
+        "breakfast": "con desayuno",
+        "sin alimentos": "solo alojamiento",
+        "solo hospedaje": "solo alojamiento",
+        "room only": "solo alojamiento",
+        "media pension": "media pension",
+        "half board": "media pension",
+        "pension completa": "pension completa",
+        "full board": "pension completa",
+    }
+
+    target_meal = ""
+    for keyword, label in meal_plan_map.items():
+        if keyword in tipo:
+            target_meal = label
+            break
+
+    if target_meal:
+        meal_clicked = page.evaluate("""(targetMeal) => {
+            const labels = document.querySelectorAll('label, span, .ui-chkbox-label');
+            for (const label of labels) {
+                const text = (label.textContent || '').trim().toLowerCase();
+                if (text.includes(targetMeal)) {
+                    // Find associated checkbox
+                    const parent = label.closest('.ui-chkbox') || label.closest('[class*=filter-item]') || label.parentElement;
+                    if (parent) {
+                        const chkbox = parent.querySelector('.ui-chkbox-box, input[type=checkbox], [class*=checkbox]');
+                        if (chkbox) {
+                            chkbox.click();
+                            return targetMeal;
+                        }
+                    }
+                    // Try clicking label directly
+                    label.click();
+                    return targetMeal;
+                }
+            }
+            return null;
+        }""", target_meal)
+
+        if meal_clicked:
+            filters_applied.append(f"meal_plan={meal_clicked}")
+            print(f"[Xiinbal] Applied meal plan filter: {meal_clicked}", flush=True)
+            time.sleep(3)
+            try:
+                page.wait_for_load_state("networkidle", timeout=10000)
+            except Exception:
+                pass
+
+    # After filters, click "Ver más alojamientos" to load more results
+    for _ in range(3):
+        try:
+            more_btn = page.query_selector('a:has-text("Ver más alojamientos"), a:has-text("Ver mas alojamientos")')
+            if more_btn and more_btn.is_visible():
+                more_btn.click()
+                time.sleep(3)
+                try:
+                    page.wait_for_load_state("networkidle", timeout=8000)
+                except Exception:
+                    pass
+                print("[Xiinbal] Clicked 'Ver más alojamientos' (post-filter)", flush=True)
+            else:
+                break
+        except Exception:
+            break
+
+    return filters_applied
+
+
+def _dismiss_modals(page):
+    """Force-dismiss cookie policy modal and any blocking overlays."""
+    page.evaluate("""() => {
+        document.querySelectorAll('.c-modal[data-active="true"], .c-modal.cookiesPolicy, [id*=cookiesPolicy]').forEach(el => el.remove());
+        document.querySelectorAll('.c-modal--visible, [class*=cookie], [class*=overlay][class*=visible]').forEach(el => el.remove());
+        document.body.style.overflow = 'auto';
+        document.body.style.pointerEvents = 'auto';
+    }""")
+    # Also try clicking dismiss buttons (some may regenerate)
     for sel in [
         'button.dev-accept-all', 'button:has-text("Aceptar todo")',
-        'button:has-text("Aceptar")', '.c-modal__close-btn',
-        'button:has-text("Cerrar")', '[aria-label="Close"]',
+        '.c-modal__close-btn', 'button:has-text("Cerrar")',
+        '[aria-label="Close"]',
     ]:
         try:
             btn = page.query_selector(sel)
             if btn and btn.is_visible():
                 btn.click()
-                time.sleep(0.5)
-                print(f"[Xiinbal] Dismissed popup in search: {sel}", flush=True)
+                time.sleep(0.3)
         except Exception:
             pass
+    time.sleep(0.5)
+
+
+def _set_occupancy(page, adultos=2, ninos=0, edades_ninos=None):
+    """Configure room occupancy (adults, children, ages) in the search form.
+
+    The portal uses a dropdown panel with PrimeFaces AJAX +/- buttons:
+      - dev-adult-plus / dev-adult-minus  → adults count
+      - dev-child-plus / dev-child-minus  → children count
+      - dev-adult-count / dev-child-count → current value display
+    After adding children, age <select> elements appear with class dev-child-age.
+    """
+    if edades_ninos is None:
+        edades_ninos = []
+
+    adultos = max(1, min(adultos, 6))  # portal limits
+    ninos = max(0, min(ninos, 4))
+
+    # Open the room distribution dropdown
+    _dismiss_modals(page)
     page.evaluate("""() => {
-        document.querySelectorAll('.c-modal--visible, [class*=cookie], [class*=overlay][class*=visible]').forEach(el => el.remove());
-        document.body.style.overflow = 'auto';
+        const el = document.getElementById('j_id_6v:init-compositor-all:roomsSH:dropdownTextWrapper');
+        if (el) el.click();
     }""")
+    time.sleep(2)
+
+    # --- Set adults ---
+    current_adults = int(page.evaluate(
+        "() => { const el = document.querySelector('.dev-adult-count'); return el ? el.textContent.trim() : '2'; }"
+    ) or 2)
+
+    diff = adultos - current_adults
+    btn_cls = '.dev-adult-plus' if diff > 0 else '.dev-adult-minus'
+    for _ in range(abs(diff)):
+        _dismiss_modals(page)  # re-dismiss in case modal reappears
+        page.click(btn_cls)
+        time.sleep(1.5)  # PrimeFaces AJAX round-trip re-renders the panel
+
+    actual_adults = page.evaluate(
+        "() => { const el = document.querySelector('.dev-adult-count'); return el ? el.textContent.trim() : '?'; }"
+    )
+    print(f"[Xiinbal] Adults set: requested={adultos}, actual={actual_adults}", flush=True)
+
+    # --- Set children ---
+    current_children = int(page.evaluate(
+        "() => { const el = document.querySelector('.dev-child-count'); return el ? el.textContent.trim() : '0'; }"
+    ) or 0)
+
+    diff = ninos - current_children
+    btn_cls = '.dev-child-plus' if diff > 0 else '.dev-child-minus'
+    for _ in range(abs(diff)):
+        _dismiss_modals(page)
+        page.click(btn_cls)
+        time.sleep(1.5)
+
+    actual_children = page.evaluate(
+        "() => { const el = document.querySelector('.dev-child-count'); return el ? el.textContent.trim() : '?'; }"
+    )
+    print(f"[Xiinbal] Children set: requested={ninos}, actual={actual_children}", flush=True)
+
+    # --- Set child ages ---
+    if ninos > 0 and edades_ninos:
+        time.sleep(1)
+        age_selects = page.query_selector_all('select.dev-child-age')
+        for i, sel in enumerate(age_selects):
+            age = edades_ninos[i] if i < len(edades_ninos) else 2  # default age 2
+            age = max(0, min(age, 17))
+            sel.select_option(value=str(age))
+            time.sleep(0.5)
+            print(f"[Xiinbal] Child {i} age set to {age}", flush=True)
+
+        # Trigger PrimeFaces AJAX on the last age select so the form state updates
+        page.evaluate("""() => {
+            const selects = document.querySelectorAll('select.dev-child-age');
+            if (selects.length > 0) {
+                const last = selects[selects.length - 1];
+                last.dispatchEvent(new Event('change', {bubbles: true}));
+            }
+        }""")
+        time.sleep(1.5)
+
+    # Click "Aceptar" to confirm the distribution
+    try:
+        accept_btn = page.query_selector('[id$="roomsSH:accept"]')
+        if accept_btn and accept_btn.is_visible():
+            accept_btn.click()
+            time.sleep(1.5)
+            print("[Xiinbal] Clicked Aceptar on room distribution", flush=True)
+        else:
+            # Fallback: click via JS
+            page.evaluate("""() => {
+                const btn = document.querySelector('.accept-distributions');
+                if (btn) btn.click();
+            }""")
+            time.sleep(1.5)
+    except Exception as e:
+        print(f"[Xiinbal] Accept button error: {e}", flush=True)
+
+    # Verify final state
+    summary = page.evaluate("""() => {
+        const el = document.getElementById('j_id_6v:init-compositor-all:roomsSH:dropdownTextWrapper');
+        return el ? el.textContent.trim() : '';
+    }""")
+    print(f"[Xiinbal] Room config summary: {summary}", flush=True)
+
+
+def _search(page, quote_request):
+    """Navigate to search form, fill it, submit, and wait for results."""
+    # Dismiss any cookie/modal popups blocking the search form
+    _dismiss_modals(page)
     time.sleep(1)
 
     destino = quote_request.get("destino", "Cancun")
@@ -173,12 +606,12 @@ def _search(page, quote_request):
     fecha_vuelta = quote_request.get("fecha_vuelta", "")
     adultos = quote_request.get("adultos", 2)
     ninos = quote_request.get("ninos", 0)
-    tipo = quote_request.get("tipo", "")
+    edades_ninos = quote_request.get("edades_ninos", [])
 
-    needs_flights = any(w in tipo.lower() for w in ["vuelo", "flight", "paquete", "transporte"])
+    use_flights = _needs_flights(quote_request)
 
     # Click the right tab (exact JSF IDs from DOM probe)
-    if needs_flights:
+    if use_flights:
         tab_id = 'j_id_6v:init-compositor-all:homeTab:2:flightHotel'  # + Transporte + Alojamiento
     else:
         tab_id = 'j_id_6v:init-compositor-all:homeTab:0:onlyHotel'  # HOTEL
@@ -203,6 +636,15 @@ def _search(page, quote_request):
         print(f"[Xiinbal] Tab selection error: {e}", flush=True)
 
     time.sleep(1)
+
+    # Configure room occupancy (adults, children, ages)
+    if adultos != 2 or ninos > 0:
+        try:
+            _set_occupancy(page, adultos=adultos, ninos=ninos, edades_ninos=edades_ninos)
+        except Exception as e:
+            print(f"[Xiinbal] Occupancy config error: {e}", flush=True)
+    else:
+        print(f"[Xiinbal] Using default occupancy: 2 adults, 0 children", flush=True)
 
     def _fmt_date(d):
         if not d:
@@ -245,7 +687,7 @@ def _search(page, quote_request):
     ciudad_salida = quote_request.get("ciudad_salida", "Ciudad de Mexico")
     prefix = "j_id_6v:init-compositor-all:"
 
-    if needs_flights:
+    if use_flights:
         # Transporte+Alojamiento form
         if _fill_autocomplete(page, f"{prefix}startlocation_input", ciudad_salida):
             print(f"[Xiinbal] Filled origin: {ciudad_salida}", flush=True)
@@ -304,7 +746,7 @@ def _search(page, quote_request):
         pass
     time.sleep(3)
 
-    return True
+    return use_flights
 
 
 def _extract_results(page, max_results=5):
@@ -316,23 +758,6 @@ def _extract_results(page, max_results=5):
        showing name, stars, price delta, board, and a "Seleccionar" button.
        "Ver más alojamientos" loads more hotels.
     """
-    # First click "Ver más alojamientos" a few times to load more hotels
-    for _ in range(3):
-        try:
-            more_btn = page.query_selector('a:has-text("Ver más alojamientos"), a:has-text("Ver mas alojamientos")')
-            if more_btn and more_btn.is_visible():
-                more_btn.click()
-                time.sleep(3)
-                try:
-                    page.wait_for_load_state("networkidle", timeout=8000)
-                except Exception:
-                    pass
-                print("[Xiinbal] Clicked 'Ver más alojamientos'", flush=True)
-            else:
-                break
-        except Exception:
-            break
-
     results = page.evaluate("""() => {
         const results = [];
         const seen = new Set();
@@ -354,10 +779,12 @@ def _extract_results(page, max_results=5):
             let board = '';
             if (text.includes('todo incluido') || text.includes('all inclusive')) board = 'Todo Incluido';
             else if (text.includes('desayuno') || text.includes('breakfast')) board = 'Desayuno';
-            else if (text.includes('solo habitacion') || text.includes('solo hospedaje')) board = 'Solo Hospedaje';
+            else if (text.includes('media pension') || text.includes('half board')) board = 'Media Pension';
+            else if (text.includes('pension completa') || text.includes('full board')) board = 'Pension Completa';
+            else if (text.includes('solo habitacion') || text.includes('solo hospedaje') || text.includes('room only')) board = 'Solo Hospedaje';
 
             // Room type
-            const roomEl = card.querySelector('[class*=room-type], [class*=roomType]');
+            const roomEl = card.querySelector('[class*=room-type], [class*=roomType], [class*=room_type]');
             const roomType = roomEl ? roomEl.textContent.trim() : '';
 
             results.push({
@@ -398,14 +825,25 @@ def _extract_results(page, max_results=5):
     return results
 
 
+def _calculate_nights(fecha_ida, fecha_vuelta):
+    """Calculate number of nights between two dates (YYYY-MM-DD format)."""
+    try:
+        d1 = datetime.strptime(fecha_ida, "%Y-%m-%d")
+        d2 = datetime.strptime(fecha_vuelta, "%Y-%m-%d")
+        return max((d2 - d1).days, 1)
+    except Exception:
+        return 0
+
+
 def search_xiinbal(quote_request, max_results=5):
     """Main entry point — login, search, extract, return."""
     t0 = time.time()
     all_results = []
     errors = []
+    flight_data = {'flight_details': [], 'all_flight_options': []}
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False)
+        browser = p.chromium.launch(headless=True)
         context = browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             viewport={"width": 1280, "height": 900},
@@ -419,7 +857,21 @@ def search_xiinbal(quote_request, max_results=5):
                 browser.close()
                 return {"source": "xiinbal", "results": [], "errors": errors}
 
-            _search(page, quote_request)
+            used_flights = _search(page, quote_request)
+
+            # If flight+hotel flow, handle flight selection wizard
+            if used_flights:
+                try:
+                    flight_data = _select_flights(page)
+                except Exception as e:
+                    print(f"[Xiinbal] Flight selection error: {e}", flush=True)
+                    errors.append(f"Flight selection: {str(e)[:100]}")
+
+            # Apply filters (star, meal plan)
+            try:
+                _apply_filters(page, quote_request)
+            except Exception as e:
+                print(f"[Xiinbal] Filter application error: {e}", flush=True)
 
             # Diagnostic: screenshot + DOM probe to understand the results page
             try:
@@ -443,26 +895,34 @@ def search_xiinbal(quote_request, max_results=5):
             raw = _extract_results(page, max_results)
             print(f"[Xiinbal] Extracted {len(raw)} hotels from DOM", flush=True)
 
-            for i, h in enumerate(raw):
+            # Calculate nights
+            fecha_ida = quote_request.get("fecha_ida", "")
+            fecha_vuelta = quote_request.get("fecha_vuelta", "")
+            nights = _calculate_nights(fecha_ida, fecha_vuelta)
+
+            for i, h in enumerate(raw[:max_results]):
+                price_total = h.get("price_total", 0)
+                price_per_night = round(price_total / nights, 2) if nights > 0 and price_total > 0 else 0
+
                 all_results.append({
                     "hotel_name": h.get("hotel_name", ""),
                     "supplier": "Xiinbal",
                     "stars": h.get("stars", 0),
                     "zone": h.get("zone", ""),
                     "board": h.get("board", ""),
-                    "nights": 0,
-                    "price_per_person": h.get("price_total", 0),
-                    "price_per_night": 0,
-                    "price_total": h.get("price_total", 0),
+                    "nights": nights,
+                    "price_per_person": price_total,
+                    "price_per_night": price_per_night,
+                    "price_total": price_total,
                     "price_currency": h.get("price_currency", "MXN"),
                     "badge": "",
                     "highlights": "",
                     "rooms": [],
-                    "recommended_room": {},
-                    "flight_details": [],
-                    "all_flight_options": [],
+                    "recommended_room": {"room_type": h.get("room_type", "")} if h.get("room_type") else {},
+                    "flight_details": flight_data.get('flight_details', []),
+                    "all_flight_options": flight_data.get('all_flight_options', []),
                     "cheapest_combo": {},
-                    "flight_included": "vuelo" in (quote_request.get("tipo", "") or "").lower(),
+                    "flight_included": used_flights,
                     "option_id": f"xiinbal_{i}",
                 })
 
