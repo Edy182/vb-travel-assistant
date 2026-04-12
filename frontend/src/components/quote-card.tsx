@@ -817,117 +817,79 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                     return (
                       <div
                         key={key}
-                        className={`rounded-2xl border-2 bg-white px-4 py-4 shadow-[0_4px_14px_rgba(99,91,255,0.07)] ${
+                        className={`rounded-2xl border bg-white px-4 py-3 transition-shadow hover:shadow-md ${
                           opt.rank === 1
-                            ? "border-emerald-400/40 ring-1 ring-emerald-400/20"
-                            : "border-[#635bff]/15"
+                            ? "border-emerald-400/50 bg-emerald-50/30"
+                            : "border-[#e5e5e5]"
                         }`}
                       >
-                        {/* Top row: hotel name + price + Usar button */}
-                        <div className="flex items-center gap-3">
+                        {/* Clean top row: rank + name + stars + price + Usar */}
+                        <div className="flex items-center gap-2.5">
+                          {opt.rank ? (
+                            <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white ${
+                              opt.rank === 1 ? "bg-emerald-500" : opt.rank <= 3 ? "bg-[#635bff]" : "bg-[#ccc]"
+                            }`}>
+                              {opt.rank}
+                            </span>
+                          ) : null}
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              {opt.rank ? (
-                                <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${
-                                  opt.rank === 1 ? "bg-emerald-500" : opt.rank <= 3 ? "bg-[#635bff]" : "bg-[#aaa]"
-                                }`}>
-                                  {opt.rank}
-                                </span>
-                              ) : null}
+                            <div className="flex items-center gap-1.5">
                               <p className="truncate text-[13px] font-semibold text-[#0a0a0a]">
                                 {opt.flight_only ? (opt.flight_details?.[0] as SupplierFlightLeg)?.airline || "Vuelo" : opt.hotel_name || "Hotel"}
                               </p>
                               {opt.stars ? (
-                                <span className="shrink-0 text-[10px] font-semibold text-amber-500">
-                                  {"★".repeat(opt.stars)}
-                                </span>
-                              ) : null}
-                              {opt.value_score && opt.value_score >= 4 ? (
-                                <span className="shrink-0 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600">
-                                  {"💎".repeat(Math.min(opt.value_score, 5))}
-                                </span>
-                              ) : null}
-                              {opt.badge && !opt.badge.includes("ganancia") ? (
-                                <span className="shrink-0 rounded-full bg-purple-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-600">
-                                  {opt.badge}
-                                </span>
+                                <span className="shrink-0 text-[10px] text-amber-500">{"★".repeat(opt.stars)}</span>
                               ) : null}
                             </div>
-                            <p className="mt-0.5 text-[11px] text-[#888]">
-                              {opt.supplier || ""}
-                              {opt.zone && ` · ${opt.zone}`}
+                            <p className="text-[11px] text-[#999]">
+                              {opt.supplier}
                               {opt.board && ` · ${opt.board}`}
-                              {opt.nights ? ` · ${opt.nights} noche${opt.nights !== 1 ? "s" : ""}` : ""}
-                              {opt.provider_count && opt.provider_count > 1 ? ` · ${opt.provider_count} proveedores` : ""}
+                              {opt.nights ? ` · ${opt.nights}n` : ""}
                             </p>
                           </div>
                           <div className="shrink-0 text-right">
-                            {/* opt.price_per_person is actually the package
-                                total — divide by travelers for the real
-                                per-person figure. Show package total as
-                                a small subtitle so the agent can sanity
-                                check what the customer will pay. */}
-                            <p className="text-[14px] font-bold text-[#0a0a0a]">
+                            <p className="text-[15px] font-bold text-[#0a0a0a]">
                               {fmtPrice(packageToPerPerson(opt.price_per_person, totalTravelers))}
+                              <span className="text-[10px] font-normal text-[#bbb]"> p/p</span>
                             </p>
-                            <p className="text-[10px] text-[#aaa]">
+                            <p className="text-[10px] text-[#bbb]">
                               total {fmtPrice(opt.price_per_person)}
                             </p>
                           </div>
                           <button
                             type="button"
                             onClick={() => handleUse(opt)}
-                            className="shrink-0 rounded-lg border border-[#635bff]/20 bg-[#635bff]/5 px-3 py-1.5 text-[11px] font-semibold text-[#635bff] transition-colors hover:bg-[#635bff] hover:text-white"
+                            className="shrink-0 rounded-lg bg-[#635bff] px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#4b45d1]"
                           >
                             Usar
                           </button>
                         </div>
 
-                        {/* TravelInn's "Paquete más económico" suggestion —
-                            pre-computed optimal flight pair + room. One
-                            click fills the form with this combo. Only
-                            shown when the second-pass scrape captured it. */}
-                        {opt.cheapest_combo && opt.cheapest_combo.price_per_person ? (
-                          <div className="mt-2 flex items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/[0.06] px-2.5 py-1.5">
-                            <span className="shrink-0 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-700">
-                              Más económico
-                            </span>
-                            <div className="min-w-0 flex-1 text-[10px] text-[#555]">
-                              <span className="font-medium">{opt.cheapest_combo.airline || "—"}</span>
-                              {opt.cheapest_combo.room_type && (
-                                <span className="text-[#888]"> · {opt.cheapest_combo.room_type}</span>
-                              )}
-                              <span className="ml-1 font-bold text-[#0a0a0a]">
-                                {fmtMoneyStr(opt.cheapest_combo.price_per_person)} p/p
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleUseCheapestCombo(opt)}
-                              className="shrink-0 rounded border border-emerald-600/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white"
-                              title="Usar la combinación de vuelo y habitación más económica que sugiere TravelInn"
-                            >
-                              Usar combo
-                            </button>
-                          </div>
-                        ) : null}
-
-                        {/* AI recommendation */}
+                        {/* AI recommendation — compact single line */}
                         {opt.recommendation ? (
-                          <div className="mt-2 rounded-lg bg-[#635bff]/[0.04] px-2.5 py-1.5 text-[11px] italic text-[#555]">
+                          <p className="mt-1.5 text-[10px] italic text-[#888]">
                             {opt.recommendation}
-                          </div>
+                          </p>
                         ) : null}
 
-                        {/* Alternative providers */}
-                        {opt.alternatives && opt.alternatives.length > 0 ? (
-                          <div className="mt-1.5 flex flex-wrap gap-1.5">
-                            {opt.alternatives.map((alt, ai) => (
+                        {/* Alternatives + cheapest combo — compact row */}
+                        {(opt.alternatives && opt.alternatives.length > 0) || (opt.cheapest_combo && opt.cheapest_combo.price_per_person) ? (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            {opt.cheapest_combo && opt.cheapest_combo.price_per_person ? (
+                              <button
+                                type="button"
+                                onClick={() => handleUseCheapestCombo(opt)}
+                                className="rounded-full border border-emerald-500/30 bg-emerald-50 px-2 py-0.5 text-[9px] font-medium text-emerald-700 hover:bg-emerald-100"
+                              >
+                                Mejor combo: {opt.cheapest_combo.airline} {fmtMoneyStr(opt.cheapest_combo.price_per_person)} p/p
+                              </button>
+                            ) : null}
+                            {opt.alternatives?.map((alt, ai) => (
                               <span
                                 key={ai}
-                                className="rounded-full border border-amber-400/30 bg-amber-50 px-2 py-0.5 text-[9px] text-amber-700"
+                                className="rounded-full border border-amber-300/40 bg-amber-50/60 px-2 py-0.5 text-[9px] text-amber-700"
                               >
-                                {alt.supplier}: ${(alt.price_total || 0).toLocaleString()} {alt.price_currency || "MXN"}
+                                {alt.supplier}: ${(alt.price_total || 0).toLocaleString()}
                               </span>
                             ))}
                           </div>
