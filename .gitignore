@@ -11,5 +11,10 @@ static/debug_*
 static/travelinn_*
 test_output.txt
 travelinn_cookies.json
+azabache_cookies.json
+hoteldo_cookies.json
+xiinbal_cookies.json
+probe_*.png
+*_probe.png
 vb_poc.db
 voyage_teaching_guide.pdf
