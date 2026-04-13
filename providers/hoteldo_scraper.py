@@ -370,14 +370,27 @@ def _extract_results(page, max_results=10):
             else if (bl.includes('pension completa') || bl.includes('full board')) board = 'Pension Completa';
 
             let priceTotal = 0;
+            let pricePerPerson = 0;
             let currency = 'MXN';
-            const priceEl = card.querySelector('.price-info-wrapper, [class*=price-info]');
-            if (priceEl) {
-                const priceText = priceEl.textContent || '';
-                const m = priceText.match(/(MXN|USD)[\\s$]*(\\d[\\d,.]+)/);
+            // Total price: "Final 3 personas MXN$ 29,945"
+            const totalEl = card.querySelector('.tertiary-price, [class*=tertiary-price]');
+            if (totalEl) {
+                const m = totalEl.textContent.match(/(MXN|USD)[\\s$]*(\\d[\\d,.]+)/);
                 if (m) {
                     currency = m[1];
                     priceTotal = parseFloat(m[2].replace(/,/g, '')) || 0;
+                }
+            }
+            // Per-person price fallback
+            const ppEl = card.querySelector('.price-info-wrapper, [class*=price-info]');
+            if (ppEl) {
+                const m = ppEl.textContent.match(/(MXN|USD)[\\s$]*(\\d[\\d,.]+)/);
+                if (m) {
+                    pricePerPerson = parseFloat(m[2].replace(/,/g, '')) || 0;
+                    if (!priceTotal) {
+                        currency = m[1];
+                        priceTotal = pricePerPerson;
+                    }
                 }
             }
 
@@ -396,7 +409,8 @@ def _extract_results(page, max_results=10):
             const commission = commEl ? commEl.textContent.trim() : '';
 
             results.push({
-                hotel_name: name, stars, rating, board, price_total: priceTotal,
+                hotel_name: name, stars, rating, board,
+                price_total: priceTotal, price_per_person: pricePerPerson,
                 price_currency: currency, nights, zone, commission,
             });
         });
@@ -753,7 +767,7 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                         "zone": h.get("zone", ""),
                         "board": h.get("board", ""),
                         "nights": n,
-                        "price_per_person": price_total,
+                        "price_per_person": h.get("price_per_person") or price_total,
                         "price_per_night": price_per_night,
                         "price_total": price_total,
                         "price_currency": h.get("price_currency", "MXN"),
