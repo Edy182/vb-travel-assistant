@@ -284,7 +284,7 @@ def _apply_filters(page, quote_request):
 
     filters_applied = []
 
-    # --- Star filter (Categoria) via PrimeFaces hiddenName ---
+    # --- Star filter (Categoria) via dev-categoryFilter class ---
     if categoria:
         star_match = re.search(r'(\d)', categoria)
         if star_match:
@@ -297,23 +297,18 @@ def _apply_filters(page, quote_request):
         if min_stars > 0:
             stars_clicked = page.evaluate(r"""(minStars) => {
                 const clicked = [];
-                const chkboxes = document.querySelectorAll('.ui-chkbox');
-                chkboxes.forEach(chk => {
-                    const hidden = chk.querySelector('input[type=hidden]');
-                    if (!hidden) return;
-                    const name = hidden.getAttribute('name') || '';
-                    if (!name.includes('categoryFilter')) return;
-                    const label = chk.querySelector('.ui-chkbox-label') || chk.nextElementSibling;
-                    if (!label) return;
-                    const m = label.textContent.match(/(\d)\s*estrella/);
+                const all = document.querySelectorAll('[class*=dev-categoryFilter]');
+                for (const el of all) {
+                    const cls = el.className || '';
+                    const m = cls.match(/dev-categoryFilter-(\d)\s/);
                     if (m && parseInt(m[1]) >= minStars) {
-                        const box = chk.querySelector('.ui-chkbox-box');
-                        if (box && !box.classList.contains('ui-state-active')) {
-                            box.click();
+                        const input = el.querySelector('input[type=checkbox]');
+                        if (input && !input.checked) {
+                            input.click();
                             clicked.push(parseInt(m[1]));
                         }
                     }
-                });
+                }
                 return clicked;
             }""", min_stars)
 
@@ -322,7 +317,7 @@ def _apply_filters(page, quote_request):
                 print(f"[Xiinbal] Applied star filter: {stars_clicked}", flush=True)
                 time.sleep(3)
 
-    # --- Meal plan filter (Regimen) via PrimeFaces hiddenName ---
+    # --- Meal plan filter (Regimen) via dev-mealPlanFilter class ---
     meal_plan_map = {
         "todo incluido": "todo incluido",
         "all inclusive": "todo incluido",
@@ -345,20 +340,21 @@ def _apply_filters(page, quote_request):
 
     if target_meal:
         meal_clicked = page.evaluate(r"""(targetMeal) => {
-            const chkboxes = document.querySelectorAll('.ui-chkbox');
-            for (const chk of chkboxes) {
-                const hidden = chk.querySelector('input[type=hidden]');
-                if (!hidden) continue;
-                const name = hidden.getAttribute('name') || '';
-                if (!name.includes('mealPlan')) continue;
-                const label = chk.querySelector('.ui-chkbox-label') || chk.nextElementSibling;
-                if (!label) continue;
-                if (label.textContent.trim().toLowerCase().includes(targetMeal)) {
-                    const box = chk.querySelector('.ui-chkbox-box');
-                    if (box && !box.classList.contains('ui-state-active')) {
-                        box.click();
-                        return targetMeal;
-                    }
+            // Try dev-mealPlanFilter class pattern first
+            const all = document.querySelectorAll('[class*=dev-mealPlan]');
+            for (const el of all) {
+                const label = el.closest('.o-flexbox')?.querySelector('label');
+                if (label && label.textContent.trim().toLowerCase().includes(targetMeal)) {
+                    const input = el.querySelector('input[type=checkbox]');
+                    if (input && !input.checked) { input.click(); return targetMeal; }
+                }
+            }
+            // Fallback: find label with matching text, then checkbox nearby
+            const labels = document.querySelectorAll('label.u-cursor--pointer, label[class*=cursor]');
+            for (const l of labels) {
+                if (l.textContent.trim().toLowerCase() === targetMeal && l.offsetParent) {
+                    const chk = l.closest('.o-flexbox')?.querySelector('input[type=checkbox]');
+                    if (chk && !chk.checked) { chk.click(); return targetMeal; }
                 }
             }
             return null;
@@ -368,6 +364,12 @@ def _apply_filters(page, quote_request):
             filters_applied.append(f"meal_plan={meal_clicked}")
             print(f"[Xiinbal] Applied meal plan filter: {meal_clicked}", flush=True)
             time.sleep(3)
+
+    # Wait for filter JS to remove non-matching cards from DOM
+    if filters_applied:
+        time.sleep(2)
+        remaining = page.evaluate(r"""() => document.querySelectorAll('[data-hotelname][data-view-type=horizontal]').length""")
+        print(f"[Xiinbal] Cards after filters: {remaining}", flush=True)
 
     # After filters, click "Ver más alojamientos" to load more results
     for _ in range(3):
