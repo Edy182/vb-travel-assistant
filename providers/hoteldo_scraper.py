@@ -337,6 +337,187 @@ def _apply_filters(page, quote_request):
             time.sleep(3)
 
 
+def _extract_featured_combo(page):
+    """Extract the 'Alojamiento seleccionado' featured hotel+flight combo.
+
+    On the paquetes page HotelDO shows two related sections:
+      1. `.package-wizard-wrapper` — sticky top bar with hotel name, flight
+         times/airports, and combo price (per-person + total).
+      2. `.chosen-cluster` — highlighted card with stars, rating, meal plan,
+         zone, and commission.
+
+    Returns a dict with all featured-combo fields, or {} if not found.
+    """
+    data = page.evaluate(r"""() => {
+        const out = {};
+
+        // ── 1. Wizard bar (hotel name, flight legs, combo price) ──
+        const wizard = document.querySelector('.package-wizard-wrapper');
+        if (wizard) {
+            // Hotel info from HOTEL step
+            // Lines follow a fixed pattern:
+            //   [0] "Alojamiento"  [1] "Cambiar alojamiento"
+            //   [2?] meal plan (optional: "All inclusive", etc.)
+            //   [N] hotel name  [N+1] rating  [N+2] "5 noches"  [N+3] "Ver detalle"
+            const hotelStep = wizard.querySelector('.wizard-step-container.HOTEL');
+            if (hotelStep) {
+                const text = hotelStep.innerText || '';
+                const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+                const skip = new Set(['Alojamiento','Cambiar alojamiento','Ver detalle']);
+                const mealSet = new Set(['all inclusive','desayuno','media pension','pension completa',
+                                         'solo hospedaje','breakfast','half board','full board']);
+                for (const l of lines) {
+                    if (skip.has(l)) continue;
+                    if (mealSet.has(l.toLowerCase())) { out.board_raw = l; continue; }
+                    if (l.match(/^\d+\.\d+$/) || l.match(/^\d+$/)) {
+                        if (!out.hotel_name) continue; // skip if no name yet
+                        out.rating = l; continue;
+                    }
+                    if (l.match(/\d+\s*noche/)) {
+                        const nm = l.match(/(\d+)\s*noche/);
+                        if (nm) out.nights = parseInt(nm[1]);
+                        continue;
+                    }
+                    // First remaining line with length > 5 is the hotel name
+                    if (!out.hotel_name && l.length > 5) {
+                        out.hotel_name = l;
+                    }
+                }
+            }
+
+            // Flight info from FLIGHT step — use .route divs for reliability
+            const flightStep = wizard.querySelector('.wizard-step-container.FLIGHT');
+            if (flightStep) {
+                out.flight_legs = [];
+                const routes = flightStep.querySelectorAll('.route');
+                let legIdx = 0;
+                routes.forEach(route => {
+                    const text = route.innerText || '';
+                    const airports = text.match(/\b[A-Z]{3}\b/g) || [];
+                    const times = text.match(/\d{2}:\d{2}/g) || [];
+                    const isDirecto = /[Dd]irecto/.test(text);
+                    const img = route.querySelector('img.airline-icon');
+                    const airline = img ? img.alt : '';
+                    if (airports.length >= 2 && times.length >= 2) {
+                        out.flight_legs.push({
+                            direction: legIdx === 0 ? 'ida' : 'vuelta',
+                            departure_airport: airports[0],
+                            departure_time: times[0],
+                            arrival_airport: airports[1],
+                            arrival_time: times[1],
+                            stops: isDirecto ? 0 : 1,
+                            airline: airline,
+                        });
+                    }
+                    legIdx++;
+                });
+            }
+
+            // Combo price from wizard price area
+            const wizText = wizard.innerText || '';
+            // Per-person: "MXN$ 24,649" after "Precio final por persona"
+            const ppm = wizText.match(/Precio final por persona[\s\S]*?(MXN|USD)\$?\s*([\d,.]+)/);
+            if (ppm) {
+                out.price_currency = ppm[1];
+                out.price_per_person = parseFloat(ppm[2].replace(/,/g, '')) || 0;
+            }
+            // Total: "Final 3 personas MXN$73,948"
+            const totm = wizText.match(/Final\s+\d+\s+personas\s*(MXN|USD)\$?\s*([\d,.]+)/);
+            if (totm) {
+                out.price_total = parseFloat(totm[2].replace(/,/g, '')) || 0;
+                if (!out.price_currency) out.price_currency = totm[1];
+            }
+        }
+
+        // ── 2. Chosen-cluster card (stars, zone, commission) ──
+        const chosen = document.querySelector('.chosen-cluster');
+        if (chosen) {
+            const nameEl = chosen.querySelector('h2.accommodation-name, [class*=accommodation-name]');
+            if (nameEl && !out.hotel_name) out.hotel_name = nameEl.textContent.trim();
+
+            const starEls = chosen.querySelectorAll('i.eva-3-icon-star-filled, [class*=icon-star-filled]');
+            out.stars = starEls.length;
+
+            const ratingEl = chosen.querySelector('.rating-text, [class*=rating-text]');
+            if (ratingEl) out.rating = ratingEl.textContent.trim();
+
+            const mealEl = chosen.querySelector('[class*=mealplan], [class*=meal]');
+            if (mealEl && !out.board_raw) out.board_raw = mealEl.textContent.trim();
+
+            const locEl = chosen.querySelector('[class*=location], [class*=address]');
+            if (locEl) out.zone = locEl.textContent.trim();
+
+            const commEl = chosen.querySelector('[class*=agency-revenue], [class*=commission]');
+            if (commEl) out.commission = commEl.textContent.trim();
+
+            // Price fallback from chosen card
+            if (!out.price_per_person) {
+                const ppEl = chosen.querySelector('.price-info-wrapper, [class*=price-info]');
+                if (ppEl) {
+                    const m = ppEl.textContent.match(/(MXN|USD)[\s$]*([\d,.]+)/);
+                    if (m) {
+                        out.price_currency = m[1];
+                        out.price_per_person = parseFloat(m[2].replace(/,/g, '')) || 0;
+                    }
+                }
+            }
+            if (!out.price_total) {
+                const totalEl = chosen.querySelector('.tertiary-price, [class*=tertiary-price]');
+                if (totalEl) {
+                    const m = totalEl.textContent.match(/(MXN|USD)[\s$]*([\d,.]+)/);
+                    if (m) {
+                        out.price_total = parseFloat(m[2].replace(/,/g, '')) || 0;
+                        if (!out.price_currency) out.price_currency = m[1];
+                    }
+                }
+            }
+        }
+
+        return out;
+    }""")
+
+    if not data or not data.get("hotel_name"):
+        print("[HotelDO] No featured combo found", flush=True)
+        return {}
+
+    # Normalize board label
+    board_raw = (data.get("board_raw") or "").lower()
+    if "all inclusive" in board_raw:
+        board = "Todo Incluido"
+    elif "desayuno" in board_raw or "breakfast" in board_raw:
+        board = "Desayuno"
+    elif "media pension" in board_raw or "half board" in board_raw:
+        board = "Media Pension"
+    elif "pension completa" in board_raw or "full board" in board_raw:
+        board = "Pension Completa"
+    else:
+        board = data.get("board_raw", "")
+
+    combo = {
+        "hotel_name": data.get("hotel_name", ""),
+        "stars": data.get("stars", 0),
+        "rating": data.get("rating", ""),
+        "board": board,
+        "zone": data.get("zone", ""),
+        "nights": data.get("nights", 0),
+        "flight_legs": data.get("flight_legs", []),
+        "price_per_person": data.get("price_per_person", 0),
+        "price_total": data.get("price_total", 0),
+        "price_currency": data.get("price_currency", "MXN"),
+        "commission": data.get("commission", ""),
+        "is_featured": True,
+    }
+
+    print(
+        f"[HotelDO] Featured combo: {combo['hotel_name']} "
+        f"{'*' * combo['stars']} {combo['board']} "
+        f"${combo['price_per_person']:,.0f}pp / ${combo['price_total']:,.0f} total "
+        f"({len(combo['flight_legs'])} flight legs)",
+        flush=True,
+    )
+    return combo
+
+
 def _extract_results(page, max_results=10):
     """Extract hotels from HotelDO results page."""
     time.sleep(3)
@@ -738,6 +919,14 @@ def search_hoteldo_scraper(quote_request, max_results=10):
 
             else:
                 # Hotels or packages
+                # Extract featured combo FIRST (before filters/scrolling collapse the wizard)
+                featured_combo = {}
+                if mode == "packages":
+                    try:
+                        featured_combo = _extract_featured_combo(page)
+                    except Exception as e:
+                        print(f"[HotelDO] Featured combo extraction error: {e}", flush=True)
+
                 try:
                     if mode != "flights":
                         _apply_filters(page, quote_request)
@@ -760,6 +949,27 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                     price_total = h.get("price_total", 0)
                     price_per_night = round(price_total / n, 2) if n > 0 and price_total > 0 else 0
 
+                    # Build flight_details from featured combo legs (shared flight for all packages)
+                    flight_details = []
+                    if mode == "packages" and featured_combo.get("flight_legs"):
+                        for leg in featured_combo["flight_legs"]:
+                            flight_details.append({
+                                "direction": leg.get("direction", ""),
+                                "airline": leg.get("airline", ""),
+                                "departure_airport": leg.get("departure_airport", ""),
+                                "departure_time": leg.get("departure_time", ""),
+                                "arrival_airport": leg.get("arrival_airport", ""),
+                                "arrival_time": leg.get("arrival_time", ""),
+                                "stops": leg.get("stops", 0),
+                            })
+                    elif mode == "packages":
+                        flight_details = [{"note": "Vuelo incluido en precio, itinerario se elige al reservar"}]
+
+                    # Attach featured combo as cheapest_combo on the first result
+                    combo_data = {}
+                    if i == 0 and featured_combo:
+                        combo_data = featured_combo
+
                     all_results.append({
                         "hotel_name": h.get("hotel_name", ""),
                         "supplier": "HotelDO",
@@ -775,9 +985,9 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                         "highlights": h.get("rating", ""),
                         "rooms": [],
                         "recommended_room": {},
-                        "flight_details": [{"note": "Vuelo incluido en precio, itinerario se elige al reservar"}] if mode == "packages" else [],
+                        "flight_details": flight_details,
                         "all_flight_options": [],
-                        "cheapest_combo": {},
+                        "cheapest_combo": combo_data,
                         "flight_included": mode == "packages",
                         "option_id": f"hoteldo_{i}",
                     })

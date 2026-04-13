@@ -290,6 +290,94 @@ def _select_flights(page):
     }
 
 
+def _load_more_hotels(page):
+    """Click 'Ver más alojamientos' repeatedly BEFORE filters to load all hotels.
+
+    The portal initially shows only ~3 hotels. The 'Ver más alojamientos' button
+    loads more via AJAX. This MUST run before any star/meal filters are applied,
+    otherwise the filters narrow the already-small set and you get very few results.
+
+    Clicks up to 5 times with 3s waits between clicks for AJAX to settle.
+    Stops early when the button is no longer visible.
+    """
+    # Wait for the hotel page to stabilize after flight selection / navigation
+    print("[Xiinbal] Waiting 3s for hotel page to stabilize...", flush=True)
+    time.sleep(3)
+    try:
+        page.wait_for_load_state("networkidle", timeout=10000)
+    except Exception:
+        pass
+
+    initial_count = page.evaluate(
+        r"() => document.querySelectorAll('[data-hotelname], .c-card, [class*=accommodation-card]').length"
+    )
+    print(f"[Xiinbal] Hotels before 'Ver más': {initial_count}", flush=True)
+
+    # Selectors to try for the "load more" button (in priority order)
+    BUTTON_SELECTORS = [
+        'a.dev-more_options',
+        'a:has-text("Ver más alojamientos")',
+        'a:has-text("Ver mas alojamientos")',
+    ]
+
+    clicks = 0
+    for i in range(5):
+        try:
+            # Try each selector until one finds a visible button
+            more_btn = None
+            for sel in BUTTON_SELECTORS:
+                btn = page.query_selector(sel)
+                if btn and btn.is_visible():
+                    more_btn = btn
+                    break
+
+            # Also try JS fallback: any <a> whose text contains "más alojamientos"
+            if not more_btn:
+                more_btn_handle = page.evaluate_handle(r"""() => {
+                    const links = document.querySelectorAll('a');
+                    for (const a of links) {
+                        const t = (a.textContent || '').toLowerCase();
+                        if (t.includes('más alojamientos') || t.includes('mas alojamientos')) {
+                            if (a.offsetParent !== null) return a;
+                        }
+                    }
+                    return null;
+                }""")
+                if more_btn_handle and more_btn_handle.as_element():
+                    more_btn = more_btn_handle.as_element()
+
+            if not more_btn:
+                print(f"[Xiinbal] 'Ver más alojamientos' button not found/visible after {clicks} clicks", flush=True)
+                break
+
+            # Scroll into view and click
+            more_btn.scroll_into_view_if_needed()
+            more_btn.click()
+            clicks += 1
+
+            # Wait for AJAX to load new hotels
+            time.sleep(3)
+            try:
+                page.wait_for_load_state("networkidle", timeout=8000)
+            except Exception:
+                pass
+
+            count = page.evaluate(
+                r"() => document.querySelectorAll('[data-hotelname], .c-card, [class*=accommodation-card]').length"
+            )
+            print(f"[Xiinbal] Clicked 'Ver más alojamientos' ({clicks}/5) — now {count} hotels", flush=True)
+
+        except Exception as e:
+            print(f"[Xiinbal] 'Ver más' click error on attempt {i+1}: {e}", flush=True)
+            break
+
+    final_count = page.evaluate(
+        r"() => document.querySelectorAll('[data-hotelname], .c-card, [class*=accommodation-card]').length"
+    )
+    print(f"[Xiinbal] Hotels after 'Ver más': {final_count} (clicked {clicks} times)", flush=True)
+    return final_count
+
+
 def _apply_filters(page, quote_request):
     """Apply star and meal plan filters on the results sidebar."""
     tipo = (quote_request.get("tipo") or "").lower()
@@ -383,23 +471,6 @@ def _apply_filters(page, quote_request):
         time.sleep(2)
         remaining = page.evaluate(r"""() => document.querySelectorAll('[data-hotelname][data-view-type=horizontal]').length""")
         print(f"[Xiinbal] Cards after filters: {remaining}", flush=True)
-
-    # After filters, click "Ver más alojamientos" to load more results
-    for _ in range(3):
-        try:
-            more_btn = page.query_selector('a:has-text("Ver más alojamientos"), a:has-text("Ver mas alojamientos")')
-            if more_btn and more_btn.is_visible():
-                more_btn.click()
-                time.sleep(3)
-                try:
-                    page.wait_for_load_state("networkidle", timeout=8000)
-                except Exception:
-                    pass
-                print("[Xiinbal] Clicked 'Ver más alojamientos' (post-filter)", flush=True)
-            else:
-                break
-        except Exception:
-            break
 
     # Check if filters produced 0 results — if so, clear all filters
     no_results = page.evaluate(r"""() => {
@@ -946,6 +1017,13 @@ def search_xiinbal(quote_request, max_results=5):
                 except Exception as e:
                     print(f"[Xiinbal] Flight selection error: {e}", flush=True)
                     errors.append(f"Flight selection: {str(e)[:100]}")
+
+            # Load all hotels before filtering (click "Ver más alojamientos")
+            # This must run BEFORE _apply_filters for both flight+hotel and hotel-only flows
+            try:
+                _load_more_hotels(page)
+            except Exception as e:
+                print(f"[Xiinbal] Load more hotels error: {e}", flush=True)
 
             # Apply filters (star, meal plan)
             try:
