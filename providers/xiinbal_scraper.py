@@ -615,35 +615,47 @@ def _search(page, quote_request):
                 inp.fill("")
                 inp.type(value, delay=60)
                 time.sleep(3)
-                # Navigate autocomplete: skip headers, airports, hotels — find the city
-                selected = None
-                for _ in range(8):
-                    page.keyboard.press("ArrowDown")
-                    time.sleep(0.3)
-                    hl = page.evaluate(r"""() => {
-                        const el = document.querySelector('.ui-state-highlight');
-                        return el ? el.textContent.trim() : '';
-                    }""")
-                    if not hl:
-                        continue
-                    norm = hl.lower().replace('\u00e1','a').replace('\u00e9','e').replace('\u00ed','i').replace('\u00f3','o').replace('\u00fa','u').replace('\u00f1','n')
-                    skip_words = ['destinos', 'puntos de interes', 'alojamientos',
-                                  'aeropuerto', 'airport', 'resort', 'hotel', 'inn',
-                                  'suite', 'hostel', 'villa', 'palace', 'museo',
-                                  'terminal', 'centro de conv', 'acuario', 'golf']
-                    if any(w in norm for w in skip_words):
-                        continue
-                    selected = hl
-                    break
-                if not selected:
-                    # Fallback: just take whatever is highlighted
-                    selected = page.evaluate(r"""() => {
-                        const el = document.querySelector('.ui-state-highlight');
-                        return el ? el.textContent.trim() : 'keyboard fallback';
-                    }""")
-                print(f"[Xiinbal] Autocomplete selected: {(selected or '')[:60]}", flush=True)
+                # PrimeFaces autocomplete uses <table> with <tr> items.
+                # The first Destination item is auto-highlighted. Just Enter to select it.
+                # But verify it's a city, not a POI.
+                highlighted = page.evaluate(r"""() => {
+                    const el = document.querySelector('tr.ui-autocomplete-item.ui-state-highlight');
+                    if (el) {
+                        return {
+                            label: el.getAttribute('data-item-label') || el.textContent.trim(),
+                            value: el.getAttribute('data-item-value') || '',
+                        };
+                    }
+                    return null;
+                }""")
+                if highlighted and highlighted.get("value", "").startswith("Destination::"):
+                    print(f"[Xiinbal] Autocomplete: {highlighted['label']} (city)", flush=True)
+                    page.keyboard.press("Enter")
+                    time.sleep(1)
+                    return True
+                # If auto-highlight isn't the city, click it directly
+                clicked = page.evaluate(r"""() => {
+                    const rows = document.querySelectorAll('tr.ui-autocomplete-item');
+                    for (const row of rows) {
+                        const val = row.getAttribute('data-item-value') || '';
+                        if (val.startsWith('Destination::')) {
+                            row.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+                            row.click();
+                            return row.getAttribute('data-item-label');
+                        }
+                    }
+                    return null;
+                }""")
+                if clicked:
+                    print(f"[Xiinbal] Autocomplete clicked: {clicked[:60]}", flush=True)
+                    time.sleep(1)
+                    return True
+                # Last resort: keyboard
+                page.keyboard.press("ArrowDown")
+                time.sleep(0.3)
                 page.keyboard.press("Enter")
                 time.sleep(1)
+                print("[Xiinbal] Autocomplete: keyboard fallback", flush=True)
                 return True
         except Exception as e:
             print(f"[Xiinbal] Fill error for {input_id}: {e}", flush=True)
