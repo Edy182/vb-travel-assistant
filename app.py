@@ -215,7 +215,7 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
         # Run intelligence layer: dedup, AI rank, format
         try:
             from providers.intelligence import process_results
-            processed = process_results(results, quote_request, max_results=10)
+            processed = process_results(results, quote_request, max_results=15)
             ranked_results = processed.get("ranked", [])
             whatsapp_msg = processed.get("whatsapp_message", "")
             stats = processed.get("stats", {})

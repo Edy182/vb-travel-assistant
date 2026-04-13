@@ -16,7 +16,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 
-def multi_provider_search(quote_request: dict, providers: list = None, max_results_per_provider: int = 5) -> dict:
+def multi_provider_search(quote_request: dict, providers: list = None, max_results_per_provider: int = 10) -> dict:
     """Search multiple providers in parallel and merge results.
 
     Args:
