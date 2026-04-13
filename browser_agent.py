@@ -1589,6 +1589,30 @@ def _dom_extract_cheapest_combo(page):
                 if (m) pricePerPerson = parseInt(m[0].replace(/,/g, ''), 10) || 0;
             }
 
+            // Extract fare brand from window.__params
+            let fareBrand = '';
+            let baggage = '';
+            try {
+                const params = window.__params || {};
+                const fd = params.defaultFlight ? JSON.parse(params.defaultFlight || params.flightDetails || '{}') : {};
+                const depFare = (fd.departure || {}).fare || '';
+                const retFare = (fd.returning || {}).fare || '';
+                fareBrand = depFare || retFare || '';
+            } catch(e) {}
+
+            // Map fare brand to baggage
+            const fareMap = {
+                'LIGHT': 'Solo bolso personal (sin equipaje documentado)',
+                'CLASSIC': 'Bolso personal + equipaje de mano (10kg)',
+                'PREMIER': 'Bolso personal + equipaje de mano + 1 maleta documentada (25kg)',
+                'ZERO': 'Solo bolso personal (sin carry-on ni documentado)',
+                'BASIC': 'Bolso personal + equipaje de mano',
+                'REGULAR': 'Bolso personal + equipaje de mano + 1 maleta documentada (25kg)',
+                'SMART': 'Bolso personal + equipaje de mano + 1 maleta documentada (25kg)',
+                'FULL': 'Todo incluido: carry-on + 2 maletas documentadas',
+            };
+            baggage = fareMap[fareBrand.toUpperCase()] || fareBrand || '';
+
             return {
                 price_per_person: pricePerPerson,
                 airline: airlineEl ? airlineEl.textContent.trim() : '',
@@ -1596,6 +1620,8 @@ def _dom_extract_cheapest_combo(page):
                 meal_plan: meal,
                 ida_text: idaText,
                 vuelta_text: vueltaText,
+                fare_brand: fareBrand,
+                baggage: baggage,
             };
         }""")
     except Exception as e:
