@@ -284,9 +284,8 @@ def _apply_filters(page, quote_request):
 
     filters_applied = []
 
-    # --- Star filter (Categoria) ---
+    # --- Star filter (Categoria) via PrimeFaces hiddenName ---
     if categoria:
-        # Parse target star level: "5 estrellas", "4", "lujo" (treat as 5)
         star_match = re.search(r'(\d)', categoria)
         if star_match:
             min_stars = int(star_match.group(1))
@@ -296,35 +295,25 @@ def _apply_filters(page, quote_request):
             min_stars = 0
 
         if min_stars > 0:
-            # Click checkboxes for min_stars and above
-            stars_clicked = page.evaluate("""(minStars) => {
+            stars_clicked = page.evaluate(r"""(minStars) => {
                 const clicked = [];
-                // Find all checkbox labels in the page that match star patterns
-                const labels = document.querySelectorAll('label, span, .ui-chkbox-label');
-                for (const label of labels) {
-                    const text = (label.textContent || '').trim().toLowerCase();
-                    // Match patterns like "5 estrellas", "4 estrellas"
-                    const m = text.match(/(\\d)\\s*estrella/);
-                    if (m) {
-                        const starLevel = parseInt(m[1]);
-                        if (starLevel >= minStars) {
-                            // Find the associated checkbox (PrimeFaces: checkbox is sibling or parent)
-                            const parent = label.closest('.ui-chkbox') || label.closest('[class*=filter-item]') || label.parentElement;
-                            if (parent) {
-                                const chkbox = parent.querySelector('.ui-chkbox-box, input[type=checkbox], [class*=checkbox]');
-                                if (chkbox) {
-                                    chkbox.click();
-                                    clicked.push(starLevel);
-                                }
-                            }
-                            // Also try: label itself might be clickable
-                            if (clicked.indexOf(starLevel) === -1) {
-                                label.click();
-                                clicked.push(starLevel);
-                            }
+                const chkboxes = document.querySelectorAll('.ui-chkbox');
+                chkboxes.forEach(chk => {
+                    const hidden = chk.querySelector('input[type=hidden]');
+                    if (!hidden) return;
+                    const name = hidden.getAttribute('name') || '';
+                    if (!name.includes('categoryFilter')) return;
+                    const label = chk.querySelector('.ui-chkbox-label') || chk.nextElementSibling;
+                    if (!label) return;
+                    const m = label.textContent.match(/(\d)\s*estrella/);
+                    if (m && parseInt(m[1]) >= minStars) {
+                        const box = chk.querySelector('.ui-chkbox-box');
+                        if (box && !box.classList.contains('ui-state-active')) {
+                            box.click();
+                            clicked.push(parseInt(m[1]));
                         }
                     }
-                }
+                });
                 return clicked;
             }""", min_stars)
 
@@ -332,12 +321,8 @@ def _apply_filters(page, quote_request):
                 filters_applied.append(f"stars>={min_stars} (clicked: {stars_clicked})")
                 print(f"[Xiinbal] Applied star filter: {stars_clicked}", flush=True)
                 time.sleep(3)
-                try:
-                    page.wait_for_load_state("networkidle", timeout=10000)
-                except Exception:
-                    pass
 
-    # --- Meal plan filter (Regimen) ---
+    # --- Meal plan filter (Regimen) via PrimeFaces hiddenName ---
     meal_plan_map = {
         "todo incluido": "todo incluido",
         "all inclusive": "todo incluido",
@@ -359,23 +344,21 @@ def _apply_filters(page, quote_request):
             break
 
     if target_meal:
-        meal_clicked = page.evaluate("""(targetMeal) => {
-            const labels = document.querySelectorAll('label, span, .ui-chkbox-label');
-            for (const label of labels) {
-                const text = (label.textContent || '').trim().toLowerCase();
-                if (text.includes(targetMeal)) {
-                    // Find associated checkbox
-                    const parent = label.closest('.ui-chkbox') || label.closest('[class*=filter-item]') || label.parentElement;
-                    if (parent) {
-                        const chkbox = parent.querySelector('.ui-chkbox-box, input[type=checkbox], [class*=checkbox]');
-                        if (chkbox) {
-                            chkbox.click();
-                            return targetMeal;
-                        }
+        meal_clicked = page.evaluate(r"""(targetMeal) => {
+            const chkboxes = document.querySelectorAll('.ui-chkbox');
+            for (const chk of chkboxes) {
+                const hidden = chk.querySelector('input[type=hidden]');
+                if (!hidden) continue;
+                const name = hidden.getAttribute('name') || '';
+                if (!name.includes('mealPlan')) continue;
+                const label = chk.querySelector('.ui-chkbox-label') || chk.nextElementSibling;
+                if (!label) continue;
+                if (label.textContent.trim().toLowerCase().includes(targetMeal)) {
+                    const box = chk.querySelector('.ui-chkbox-box');
+                    if (box && !box.classList.contains('ui-state-active')) {
+                        box.click();
+                        return targetMeal;
                     }
-                    // Try clicking label directly
-                    label.click();
-                    return targetMeal;
                 }
             }
             return null;
@@ -385,10 +368,6 @@ def _apply_filters(page, quote_request):
             filters_applied.append(f"meal_plan={meal_clicked}")
             print(f"[Xiinbal] Applied meal plan filter: {meal_clicked}", flush=True)
             time.sleep(3)
-            try:
-                page.wait_for_load_state("networkidle", timeout=10000)
-            except Exception:
-                pass
 
     # After filters, click "Ver más alojamientos" to load more results
     for _ in range(3):
@@ -635,9 +614,34 @@ def _search(page, quote_request):
             if inp and inp.is_visible():
                 inp.fill("")
                 inp.type(value, delay=60)
-                time.sleep(2)
-                page.keyboard.press("ArrowDown")
-                time.sleep(0.3)
+                time.sleep(3)
+                # Navigate autocomplete: skip headers, airports, hotels — find the city
+                selected = None
+                for _ in range(8):
+                    page.keyboard.press("ArrowDown")
+                    time.sleep(0.3)
+                    hl = page.evaluate(r"""() => {
+                        const el = document.querySelector('.ui-state-highlight');
+                        return el ? el.textContent.trim() : '';
+                    }""")
+                    if not hl:
+                        continue
+                    norm = hl.lower().replace('\u00e1','a').replace('\u00e9','e').replace('\u00ed','i').replace('\u00f3','o').replace('\u00fa','u').replace('\u00f1','n')
+                    skip_words = ['destinos', 'puntos de interes', 'alojamientos',
+                                  'aeropuerto', 'airport', 'resort', 'hotel', 'inn',
+                                  'suite', 'hostel', 'villa', 'palace', 'museo',
+                                  'terminal', 'centro de conv', 'acuario', 'golf']
+                    if any(w in norm for w in skip_words):
+                        continue
+                    selected = hl
+                    break
+                if not selected:
+                    # Fallback: just take whatever is highlighted
+                    selected = page.evaluate(r"""() => {
+                        const el = document.querySelector('.ui-state-highlight');
+                        return el ? el.textContent.trim() : 'keyboard fallback';
+                    }""")
+                print(f"[Xiinbal] Autocomplete selected: {(selected or '')[:60]}", flush=True)
                 page.keyboard.press("Enter")
                 time.sleep(1)
                 return True
@@ -743,19 +747,42 @@ def _extract_results(page, max_results=5):
        showing name, stars, price delta, board, and a "Seleccionar" button.
        "Ver más alojamientos" loads more hotels.
     """
-    results = page.evaluate("""() => {
+    # Read base package price from sidebar for flight+hotel delta calculations
+    base_package_price = page.evaluate(r"""() => {
+        // Look for "Precio total" in the sidebar (vmash/accommodation pages)
+        const sidebar = document.querySelector('[class*=sidebar], [class*=summary], [class*=price-summary]');
+        if (sidebar) {
+            const text = sidebar.innerText || '';
+            const m = text.match(/Precio total[^0-9]*([\d,.]+)\s*MXN/i);
+            if (m) return parseFloat(m[1].replace(/,/g, ''));
+        }
+        return 0;
+    }""") or 0
+    if base_package_price > 0:
+        print(f"[Xiinbal] Base package price: ${base_package_price:,.0f} MXN", flush=True)
+
+    results = page.evaluate(r"""() => {
         const results = [];
         const seen = new Set();
 
-        // Method 1: data-hotelname attributes (works for both layouts)
-        document.querySelectorAll('[data-hotelname]').forEach(card => {
+        // Only select horizontal view cards to avoid duplicates (miniFicha = compact duplicate)
+        const cards = document.querySelectorAll('[data-hotelname][data-view-type="horizontal"]');
+        // Fallback: if no horizontal cards, try all data-hotelname cards
+        const cardList = cards.length > 0 ? cards : document.querySelectorAll('[data-hotelname]');
+
+        cardList.forEach(card => {
             const name = card.getAttribute('data-hotelname') || '';
             if (!name || seen.has(name)) return;
             seen.add(name);
 
+            // Check if prices are deltas or absolute
+            const isDelta = card.getAttribute('data-hotel-showdifferenceinprices') === 'true';
+
             const priceStr = card.getAttribute('data-hotel-totalprice') || '';
-            const priceMatch = priceStr.match(/([\\d,]+)/);
-            const price = priceMatch ? parseInt(priceMatch[1].replace(/,/g, ''), 10) : 0;
+            // Parse price — can be negative for delta mode (e.g., "-4,459 MXN")
+            const priceMatch = priceStr.match(/(-?[\d,]+)/);
+            let price = priceMatch ? parseInt(priceMatch[1].replace(/,/g, ''), 10) : 0;
+
             const currency = priceStr.includes('USD') ? 'USD' : 'MXN';
             const stars = parseInt(card.getAttribute('data-hotel-category') || '0', 10);
             const destination = card.getAttribute('data-destinationname') || '';
@@ -766,9 +793,8 @@ def _extract_results(page, max_results=5):
             else if (text.includes('desayuno') || text.includes('breakfast')) board = 'Desayuno';
             else if (text.includes('media pension') || text.includes('half board')) board = 'Media Pension';
             else if (text.includes('pension completa') || text.includes('full board')) board = 'Pension Completa';
-            else if (text.includes('solo habitacion') || text.includes('solo hospedaje') || text.includes('room only')) board = 'Solo Hospedaje';
+            else if (text.includes('solo alojamiento') || text.includes('solo habitacion') || text.includes('solo hospedaje') || text.includes('room only')) board = 'Solo Hospedaje';
 
-            // Room type
             const roomEl = card.querySelector('[class*=room-type], [class*=roomType], [class*=room_type]');
             const roomType = roomEl ? roomEl.textContent.trim() : '';
 
@@ -778,6 +804,7 @@ def _extract_results(page, max_results=5):
                 zone: destination,
                 board: board,
                 price_total: price,
+                price_delta: isDelta,
                 price_currency: currency,
                 room_type: roomType,
             });
@@ -930,8 +957,30 @@ def search_xiinbal(quote_request, max_results=5):
             fecha_vuelta = quote_request.get("fecha_vuelta", "")
             nights = _calculate_nights(fecha_ida, fecha_vuelta)
 
+            # Get base package price for delta→absolute conversion
+            base_pkg = 0
+            if used_flights:
+                base_pkg = page.evaluate(r"""() => {
+                    const text = document.body.innerText || '';
+                    const m = text.match(/Precio total[^0-9]*([\d,.]+)\s*MXN/i);
+                    return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
+                }""") or 0
+                if base_pkg > 0:
+                    print(f"[Xiinbal] Base package price for delta calc: ${base_pkg:,.0f}", flush=True)
+
             for i, h in enumerate(raw):
                 price_total = h.get("price_total", 0)
+
+                # Convert delta prices to absolute for flight+hotel mode
+                if h.get("price_delta") and base_pkg > 0:
+                    price_total = base_pkg + price_total
+                    if price_total < 0:
+                        price_total = 0
+
+                # Skip hotels with $0 price in hotel-only mode (data issue)
+                if not used_flights and price_total <= 0:
+                    continue
+
                 price_per_night = round(price_total / nights, 2) if nights > 0 and price_total > 0 else 0
 
                 all_results.append({
