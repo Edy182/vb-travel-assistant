@@ -251,6 +251,18 @@ def _select_flights(page):
     else:
         print("[Xiinbal] No flight info found on summary page", flush=True)
 
+    # Read base package price from summary before navigating away
+    base_price = page.evaluate(r"""() => {
+        const text = document.body.innerText || '';
+        // Look for "Precio total" or "precio del paquete"
+        const m = text.match(/Precio total[^\d]*([\d,.]+)\s*MXN/i)
+            || text.match(/precio del paquete[^\d]*([\d,.]+)\s*MXN/i)
+            || text.match(/([\d,.]+)\s*MXN\s*Precio total/i);
+        return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
+    }""") or 0
+    if base_price > 0:
+        print(f"[Xiinbal] Base package price (from summary): ${base_price:,.0f} MXN", flush=True)
+
     # Navigate to hotel selection (click "Continuar" or proceed link)
     page.evaluate(r"""() => {
         // Look for continue/hotel selection link
@@ -274,6 +286,7 @@ def _select_flights(page):
     return {
         'flight_details': flight_details,
         'all_flight_options': all_flight_options,
+        'base_package_price': base_price,
     }
 
 
@@ -972,15 +985,19 @@ def search_xiinbal(quote_request, max_results=5):
             nights = _calculate_nights(fecha_ida, fecha_vuelta)
 
             # Get base package price for delta→absolute conversion
-            base_pkg = 0
-            if used_flights:
+            # Use the price captured from the vmash summary page during flight selection
+            base_pkg = flight_data.get('base_package_price', 0) if used_flights else 0
+            if used_flights and base_pkg > 0:
+                print(f"[Xiinbal] Using base package price from summary: ${base_pkg:,.0f}", flush=True)
+            elif used_flights:
+                # Fallback: try reading from current page
                 base_pkg = page.evaluate(r"""() => {
                     const text = document.body.innerText || '';
                     const m = text.match(/Precio total[^0-9]*([\d,.]+)\s*MXN/i);
                     return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
                 }""") or 0
                 if base_pkg > 0:
-                    print(f"[Xiinbal] Base package price for delta calc: ${base_pkg:,.0f}", flush=True)
+                    print(f"[Xiinbal] Base package price from page: ${base_pkg:,.0f}", flush=True)
 
             for i, h in enumerate(raw):
                 price_total = h.get("price_total", 0)
@@ -991,8 +1008,8 @@ def search_xiinbal(quote_request, max_results=5):
                     if price_total < 0:
                         price_total = 0
 
-                # Skip hotels with $0 price in hotel-only mode (data issue)
-                if not used_flights and price_total <= 0:
+                # Skip hotels with invalid prices
+                if price_total <= 0:
                     continue
 
                 price_per_night = round(price_total / nights, 2) if nights > 0 and price_total > 0 else 0
