@@ -721,6 +721,16 @@ def get_supplier_results(session_id):
     })
 
 
+@app.route("/api/conversations/<session_id>", methods=["DELETE"])
+@require_auth
+def delete_conversation_endpoint(session_id):
+    """Delete a conversation — useful for testing to reset the bot's memory."""
+    verify_tenant_access(session_id)
+    from db import delete_conversation
+    delete_conversation(session_id)
+    return jsonify({"ok": True, "deleted": session_id})
+
+
 @app.route("/api/search-suppliers/<session_id>", methods=["POST"])
 @require_auth
 def trigger_supplier_search(session_id):
