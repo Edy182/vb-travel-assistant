@@ -1053,6 +1053,31 @@ def search_xiinbal(quote_request, max_results=5):
             raw = _extract_results(page, max(max_results * 3, 30))
             print(f"[Xiinbal] Extracted {len(raw)} hotels from DOM", flush=True)
 
+            # AI vision fallback if DOM extraction returned nothing
+            if len(raw) == 0:
+                print("[Xiinbal] DOM returned 0 — trying AI vision fallback", flush=True)
+                try:
+                    from providers.ai_vision import extract_hotels_from_screenshot
+                    screenshot_path = "static/debug_xiinbal_results.png"
+                    page.screenshot(path=screenshot_path, full_page=True)
+                    ai_raw = extract_hotels_from_screenshot(screenshot_path, "Xiinbal", max_results=max_results)
+                    if ai_raw:
+                        # Reshape to match DOM extraction format
+                        raw = [{
+                            "hotel_name": h.get("hotel_name", ""),
+                            "stars": h.get("stars", 0),
+                            "zone": h.get("zone", ""),
+                            "board": h.get("board", ""),
+                            "price_total": h.get("price_total", 0),
+                            "price_currency": h.get("price_currency", "MXN"),
+                            "price_delta": False,
+                            "room_type": "",
+                            "ai_fallback": True,
+                        } for h in ai_raw]
+                        print(f"[Xiinbal] AI vision recovered {len(raw)} hotels", flush=True)
+                except Exception as e:
+                    print(f"[Xiinbal] AI vision fallback failed: {e}", flush=True)
+
             # Post-extraction filtering (fallback when portal filters fail)
             raw = _post_filter(raw, quote_request)
             raw = raw[:max_results]

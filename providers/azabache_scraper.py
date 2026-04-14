@@ -491,6 +491,31 @@ def search_azabache(quote_request, max_results=5):
             raw = _extract_results(page, max_results=max(max_results * 3, 30))
             print(f"[Azabache] Extracted {len(raw)} hotels", flush=True)
 
+            # AI vision fallback if DOM extraction returned nothing
+            if len(raw) == 0:
+                print("[Azabache] DOM returned 0 — trying AI vision fallback", flush=True)
+                try:
+                    from providers.ai_vision import extract_hotels_from_screenshot
+                    screenshot_path = "static/debug_azabache_results.png"
+                    page.screenshot(path=screenshot_path, full_page=True)
+                    ai_raw = extract_hotels_from_screenshot(screenshot_path, "Azabache", max_results=max_results)
+                    if ai_raw:
+                        raw = [{
+                            "hotel_name": h.get("hotel_name", ""),
+                            "stars": h.get("stars", 0),
+                            "board": h.get("board", ""),
+                            "price_total": h.get("price_total", 0),
+                            "price_per_night": 0,
+                            "price_currency": h.get("price_currency", "MXN"),
+                            "address": h.get("zone", ""),
+                            "room_type": "",
+                            "confirmed": False,
+                            "ai_fallback": True,
+                        } for h in ai_raw]
+                        print(f"[Azabache] AI vision recovered {len(raw)} hotels", flush=True)
+                except Exception as e:
+                    print(f"[Azabache] AI vision fallback failed: {e}", flush=True)
+
             # Apply post-extraction filters (star rating + meal plan)
             raw = _filter_results(raw, quote_request)
             raw = raw[:max_results]
