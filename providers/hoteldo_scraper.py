@@ -844,8 +844,35 @@ def _filter_results(results, quote_request):
 
 
 def search_hoteldo_scraper(quote_request, max_results=10):
-    """Main entry point — login, search, extract, return."""
+    """Main entry point — delegates to a Mexican VPS if configured, else runs locally.
+
+    Set HOTELDO_VPS_URL and HOTELDO_VPS_TOKEN env vars to route searches
+    through a VPS with a stable Mexican IP (avoids HotelDO's datacenter
+    IP blocks from Railway).
+    """
     t0 = time.time()
+
+    # Try VPS delegation first
+    vps_url = os.getenv("HOTELDO_VPS_URL", "").rstrip("/")
+    vps_token = os.getenv("HOTELDO_VPS_TOKEN", "")
+    if vps_url and vps_token:
+        try:
+            import requests
+            print(f"[HotelDO] Delegating to VPS: {vps_url}", flush=True)
+            resp = requests.post(
+                f"{vps_url}/search?max_results={max_results}",
+                headers={"Authorization": f"Bearer {vps_token}"},
+                json=quote_request,
+                timeout=180,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                print(f"[HotelDO] VPS returned {len(data.get('results', []))} results in {data.get('vps_time', '?')}s", flush=True)
+                return data
+            print(f"[HotelDO] VPS error {resp.status_code}: {resp.text[:200]}", flush=True)
+        except Exception as e:
+            print(f"[HotelDO] VPS call failed ({e}), falling back to local scraper", flush=True)
+
     all_results = []
     errors = []
 
