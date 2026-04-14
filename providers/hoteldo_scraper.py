@@ -824,8 +824,14 @@ def _filter_results(results, quote_request):
             continue
         if meal_filter:
             board = (r.get("board") or "").lower()
-            if meal_filter == "todo incluido" and board and "todo incluido" not in board:
-                continue
+            hotel_name = (r.get("hotel_name") or "").lower()
+            # Strict todo incluido: exclude "Optional All Inclusive" hotels whose
+            # listed price doesn't include AI — they'd show a misleading low price
+            if meal_filter == "todo incluido":
+                is_optional_ai = "opcional" in board or "optional all inclusive" in hotel_name
+                is_ai = board and "todo incluido" in board and not is_optional_ai
+                if not is_ai:
+                    continue
             elif meal_filter == "desayuno" and board and "desayuno" not in board:
                 continue
         filtered.append(r)
