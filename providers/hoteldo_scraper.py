@@ -173,7 +173,7 @@ def _search(page, quote_request):
             f"/{adultos}/{ninos}/0?from=SB&di=1&reSearch=true"
         )
         print(f"[HotelDO] Flights search: {url}", flush=True)
-        page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        page.goto(url, wait_until="domcontentloaded", timeout=60000)
 
         time.sleep(8)
         try:
@@ -203,7 +203,7 @@ def _search(page, quote_request):
             f"?from=PSB&nw=true&reSearch=true"
         )
         print(f"[HotelDO] Packages search: {url}", flush=True)
-        page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        page.goto(url, wait_until="domcontentloaded", timeout=60000)
 
         time.sleep(8)
         try:
@@ -222,7 +222,7 @@ def _search(page, quote_request):
                     f"/{fecha_ida}/{fecha_vuelta}/{occ_str}"
                     f"?from=SB2&facet=city&reSearch=true"
                 )
-                page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                page.goto(url, wait_until="domcontentloaded", timeout=60000)
                 time.sleep(5)
                 try:
                     page.wait_for_selector('.accommodation-cluster, .results-cluster-container', timeout=30000)
@@ -247,7 +247,7 @@ def _search(page, quote_request):
             f"?from=SB2&facet=city&reSearch=true"
         )
         print(f"[HotelDO] Hotel search: {url}", flush=True)
-        page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        page.goto(url, wait_until="domcontentloaded", timeout=60000)
 
         time.sleep(5)
         try:
