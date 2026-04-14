@@ -1011,8 +1011,13 @@ def _process_whatsapp_message(from_number, to_number, body):
         print(f"WhatsApp: AI responded ({len(response_text)} chars)", flush=True)
         save_conversation(session_id, convo, tenant_id=tenant_id)
         print(f"WhatsApp: sending to {from_number}", flush=True)
-        send_whatsapp_message(from_number, response_text, tenant)
-        print(f"WhatsApp: sent OK", flush=True)
+        # Split on ###SPLIT### to send multiple separate messages
+        parts = [p.strip() for p in response_text.split("###SPLIT###") if p.strip()]
+        for part in parts:
+            send_whatsapp_message(from_number, part, tenant)
+            if len(parts) > 1:
+                import time as _t; _t.sleep(1)
+        print(f"WhatsApp: sent OK ({len(parts)} part{'s' if len(parts)>1 else ''})", flush=True)
 
         if convo.get("quote_ready") and not was_quote_ready:
             quote_req = convo.get("quote_request") or {}
