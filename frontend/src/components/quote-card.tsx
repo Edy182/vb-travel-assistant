@@ -131,6 +131,23 @@ export interface PendingQuote {
   supplier_results?: SupplierResult[];
   supplier_source?: string;
   supplier_searched_at?: string;
+  // Debug/QA: raw scraper output before dedup + AI ranking. Rendered in
+  // a collapsible panel while we're building trust in the pipeline.
+  // Drop this (and the <details> block below) once we trust the ranker.
+  supplier_stats?: {
+    total_raw?: number;
+    total_deduped?: number;
+    total_ranked?: number;
+    providers_searched?: string[];
+    search_time_seconds?: number;
+    errors?: string[];
+  };
+  supplier_raw?: {
+    results?: SupplierResult[];
+    errors?: string[];
+    providers_searched?: string[];
+    search_time_seconds?: number;
+  };
 }
 
 function formatDate(d: string) {
@@ -1093,6 +1110,123 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                   Sin resultados automáticos. Captura los precios manualmente al lado.
                 </p>
               )}
+
+              {/* DEBUG/QA panel — shows raw scraper output before dedup + AI
+                  ranking. Collapsed by default. Remove this <details> block
+                  (and the supplier_raw / supplier_stats fields in PendingQuote)
+                  once the ranking pipeline is trusted. */}
+              {(q.supplier_raw?.results?.length || q.supplier_stats?.providers_searched?.length) ? (
+                <details className="mt-4 rounded-lg border border-dashed border-[#ddd] bg-[#fafafa] p-3">
+                  <summary className="cursor-pointer select-none text-[11px] font-semibold uppercase tracking-[0.1em] text-[#888]">
+                    Debug · resultados crudos por proveedor
+                  </summary>
+                  <div className="mt-3 space-y-3 text-[11px] text-[#555]">
+                    {(() => {
+                      const stats = q.supplier_stats || {};
+                      const rawAll = q.supplier_raw?.results || [];
+                      const rankedIds = new Set(
+                        (q.supplier_results || [])
+                          .map((x) => `${x.supplier || ""}::${x.hotel_name || ""}::${x.price_total || ""}`)
+                      );
+                      const byProv: Record<string, SupplierResult[]> = {};
+                      for (const x of rawAll) {
+                        const p = x.supplier || "?";
+                        (byProv[p] = byProv[p] || []).push(x);
+                      }
+                      const provs = Object.keys(byProv).sort();
+                      return (
+                        <>
+                          <div className="flex flex-wrap gap-1.5">
+                            {provs.map((p) => (
+                              <span key={p} className="rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-[#333] ring-1 ring-[#e5e5e5]">
+                                {p}: {byProv[p].length}
+                              </span>
+                            ))}
+                            {stats.total_raw != null && (
+                              <span className="rounded-full bg-white px-2 py-0.5 text-[10px] text-[#555] ring-1 ring-[#e5e5e5]">
+                                raw {stats.total_raw} → dedup {stats.total_deduped ?? "?"} → AI top {stats.total_ranked ?? "?"}
+                              </span>
+                            )}
+                            {stats.search_time_seconds != null && (
+                              <span className="rounded-full bg-white px-2 py-0.5 text-[10px] text-[#888] ring-1 ring-[#e5e5e5]">
+                                {stats.search_time_seconds.toFixed(0)}s
+                              </span>
+                            )}
+                          </div>
+
+                          {(stats.errors?.length || 0) > 0 && (
+                            <div className="rounded bg-red-50 p-2 text-[10px] text-red-700 ring-1 ring-red-100">
+                              {(stats.errors || []).map((e, idx) => (
+                                <div key={idx} className="truncate">⚠ {e}</div>
+                              ))}
+                            </div>
+                          )}
+
+                          {provs.map((p) => (
+                            <div key={p}>
+                              <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#888]">{p}</div>
+                              <div className="overflow-hidden rounded border border-[#eee] bg-white">
+                                <table className="w-full text-left text-[11px]">
+                                  <thead className="bg-[#f4f4f4] text-[10px] uppercase tracking-wide text-[#888]">
+                                    <tr>
+                                      <th className="px-2 py-1 font-medium">Hotel</th>
+                                      <th className="px-2 py-1 font-medium">Régimen</th>
+                                      <th className="px-2 py-1 font-medium text-right">★</th>
+                                      <th className="px-2 py-1 font-medium text-right">Total</th>
+                                      <th className="px-2 py-1 font-medium">AI</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {byProv[p].map((x, idx) => {
+                                      const key = `${x.supplier || ""}::${x.hotel_name || ""}::${x.price_total || ""}`;
+                                      const ranked = rankedIds.has(key);
+                                      const rankedHit = (q.supplier_results || []).find(
+                                        (y) => y.supplier === x.supplier && y.hotel_name === x.hotel_name && y.price_total === x.price_total
+                                      );
+                                      return (
+                                        <tr key={idx} className={ranked ? "" : "text-[#aaa]"}>
+                                          <td className="px-2 py-1 truncate max-w-[220px]" title={x.hotel_name || ""}>{x.hotel_name || "?"}</td>
+                                          <td className="px-2 py-1 truncate max-w-[130px]" title={x.board || ""}>{x.board || "—"}</td>
+                                          <td className="px-2 py-1 text-right">{x.stars ?? "—"}</td>
+                                          <td className="px-2 py-1 text-right font-mono">
+                                            {x.price_total != null ? `$${Math.round(Number(x.price_total)).toLocaleString()}` : "—"}
+                                          </td>
+                                          <td className="px-2 py-1">
+                                            {ranked && rankedHit ? (
+                                              <span className="text-emerald-700">#{rankedHit.rank} · {rankedHit.value_score}/5</span>
+                                            ) : (
+                                              <span className="text-[#bbb]">descartado</span>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          ))}
+
+                          {(q.supplier_results?.length || 0) > 0 && (
+                            <div>
+                              <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#888]">Razonamiento AI (top {q.supplier_results?.length})</div>
+                              <ul className="space-y-1">
+                                {(q.supplier_results || []).map((x, idx) => (
+                                  <li key={idx} className="rounded bg-white px-2 py-1 ring-1 ring-[#eee]">
+                                    <span className="font-semibold text-[#333]">#{x.rank} {x.hotel_name}</span>
+                                    <span className="text-[#888]"> · {x.supplier} · {x.value_score}/5</span>
+                                    {x.recommendation && <div className="italic text-[#666]">{x.recommendation}</div>}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </div>
+                </details>
+              ) : null}
             </div>
             {/* end LEFT column */}
 

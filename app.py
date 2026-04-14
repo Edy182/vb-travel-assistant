@@ -595,6 +595,11 @@ def pending_quotes():
                 sr_list = []
                 sr_source = None
             stats = convo.get("supplier_stats") or {}
+            # Debug/QA: expose raw per-provider results so the agent portal
+            # can render a "what the scraper actually returned" panel for
+            # spot-checking AI ranking decisions. Safe to drop once we trust
+            # the pipeline.
+            raw_debug = convo.get("supplier_raw") or {}
             pending.append({
                 "session_id": sid,
                 "quote_request": convo["quote_request"],
@@ -604,6 +609,7 @@ def pending_quotes():
                 "supplier_source": sr_source,
                 "supplier_searched_at": convo.get("supplier_searched_at"),
                 "supplier_stats": stats,
+                "supplier_raw": raw_debug,
             })
     return jsonify(pending)
 
@@ -771,11 +777,17 @@ def get_supplier_results(session_id):
         sr_payload = raw_sr
     else:
         sr_payload = {"results": [], "errors": [], "source": "none"}
+    # Debug/QA payload — raw per-provider results before dedup + AI ranking.
+    # Frontend shows this in a collapsible debug panel so we can verify the
+    # scraper coverage and AI pruning while building trust in the pipeline.
+    # Remove this `raw` key (and the corresponding UI block) once ranking is trusted.
+    raw_debug = convo.get("supplier_raw") or {}
     return jsonify({
         "status": convo.get("supplier_status", "none"),
         "results": sr_payload,
         "searched_at": convo.get("supplier_searched_at"),
         "stats": convo.get("supplier_stats"),
+        "raw": raw_debug,
     })
 
 
