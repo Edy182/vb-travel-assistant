@@ -518,6 +518,64 @@ def analyze_conversation_quality(history):
 # API ENDPOINTS (scoped by tenant)
 # ═══════════════════════════════════
 
+@app.route("/api/provider-health", methods=["GET"])
+@require_auth
+def provider_health():
+    """Reports per-provider success rate over the last 24h of searches.
+
+    Looks at all recent conversations with supplier_stats and computes
+    how many results each provider returned. Agents can use this to
+    spot when a provider has been failing repeatedly.
+    """
+    from datetime import timezone
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+    counts = {}  # provider -> {"total": N, "success": N, "results": N}
+    tenant_id = get_tenant_id()
+    for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
+        stats = convo.get("supplier_stats") or {}
+        providers = stats.get("providers_searched") or []
+        searched_at = convo.get("supplier_searched_at")
+        if not searched_at or not providers:
+            continue
+        try:
+            ts = datetime.fromisoformat(searched_at)
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            if ts < cutoff:
+                continue
+        except Exception:
+            continue
+        # Count results per provider from supplier_raw
+        raw = convo.get("supplier_raw") or {}
+        by_sup = {}
+        for r in raw.get("results", []):
+            s = (r.get("supplier") or "").lower().replace(" ", "")
+            by_sup[s] = by_sup.get(s, 0) + 1
+        for p in providers:
+            c = counts.setdefault(p, {"total": 0, "success": 0, "results": 0})
+            c["total"] += 1
+            got = by_sup.get(p.lower().replace(" ", ""), 0) + by_sup.get("travelinn" if p == "travelinn" else p.lower(), 0)
+            got = max(got, by_sup.get(p.lower(), 0))
+            if got > 0:
+                c["success"] += 1
+                c["results"] += got
+
+    report = []
+    for p, c in counts.items():
+        rate = (c["success"] / c["total"] * 100) if c["total"] else 0
+        status = "healthy" if rate >= 70 else "degraded" if rate >= 30 else "failing"
+        report.append({
+            "provider": p,
+            "searches_24h": c["total"],
+            "successes_24h": c["success"],
+            "success_rate_pct": round(rate, 1),
+            "total_results_24h": c["results"],
+            "status": status,
+        })
+    report.sort(key=lambda x: x["success_rate_pct"])
+    return jsonify({"providers": report, "window_hours": 24})
+
+
 @app.route("/api/pending-quotes", methods=["GET"])
 @require_auth
 def pending_quotes():
