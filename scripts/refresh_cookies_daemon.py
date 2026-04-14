@@ -1,36 +1,39 @@
 """
-Local cookie refresh daemon.
+Cookie sync daemon.
 
-Keeps all scraper cookies fresh by periodically opening browsers with a
-PERSISTENT Chrome profile (you log in ONCE manually, it stays logged in
-thereafter), capturing cookies, and pushing them to Railway as env vars.
+Reads hoteldo_cookies.json / travelinn_cookies.json (exported from your
+real Chrome via Cookie-Editor extension) and pushes them to Railway env
+vars and the Mexican VPS. No browser automation — reCAPTCHA v3 blocks
+Playwright logins on both portals, so we keep the manual export flow
+and only automate the "push" half.
+
+Workflow:
+    1. When cookies expire, re-export via Chrome Cookie-Editor extension
+       into the two .json files at the project root.
+    2. Run this daemon once (or leave it running on a schedule); it
+       POSTs the fresh cookies to Railway + VPS.
 
 Usage:
-    # First time: log in manually when prompted (saves to ./chrome_profile/)
-    python scripts/refresh_cookies_daemon.py --init
+    python scripts/refresh_cookies_daemon.py            # loop every 4h
+    python scripts/refresh_cookies_daemon.py --once     # run once, exit
 
-    # Then run as a background daemon (refreshes every 4 hours):
-    python scripts/refresh_cookies_daemon.py
-
-Environment variables needed (in .env):
-    RAILWAY_API_TOKEN      — from Railway account settings
-    RAILWAY_PROJECT_ID     — from your project URL
-    RAILWAY_ENVIRONMENT_ID — usually "production"
-    RAILWAY_SERVICE_ID     — from your service URL
-
-Requires `requests` and `playwright` (both already in venv).
+Environment variables (.env):
+    RAILWAY_API_TOKEN      — project-scoped token from railway.com
+    RAILWAY_PROJECT_ID
+    RAILWAY_ENVIRONMENT_ID
+    RAILWAY_SERVICE_ID
+    HOTELDO_VPS_URL        — e.g. http://216.238.91.28:8081
+    VPS_AUTH_TOKEN
 """
 
 import argparse
 import base64
 import json
 import os
-import sys
 import time
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-PROFILE_DIR = PROJECT_ROOT / "chrome_profile"
 
 try:
     from dotenv import load_dotenv
@@ -38,82 +41,43 @@ try:
 except ImportError:
     pass
 
-from playwright.sync_api import sync_playwright
 import requests
 
-# Providers to refresh
+# Which cookie file maps to which Railway env var.
 PROVIDERS = {
-    "HOTELDO_COOKIES_B64": {
-        "url": "https://ag00098279-hoteldo.e-agencias.com",
-        "cookie_file": PROJECT_ROOT / "hoteldo_cookies.json",
-        "check_logged_in": lambda url: "login" not in url.lower(),
-    },
-    "TRAVELINN_COOKIES_B64": {
-        "url": "https://res.priceagencies.com.mx/",
-        "cookie_file": PROJECT_ROOT / "travelinn_cookies.json",
-        "check_logged_in": lambda url: "login" not in url.lower(),
-    },
+    "HOTELDO_COOKIES_B64": PROJECT_ROOT / "hoteldo_cookies.json",
+    "TRAVELINN_COOKIES_B64": PROJECT_ROOT / "travelinn_cookies.json",
 }
 
 REFRESH_INTERVAL_HOURS = 4
+STALE_WARN_HOURS = 24  # print a warning if the .json is older than this
 
 
-def capture_cookies_for_provider(env_var, config, init_mode=False):
-    """Open persistent Chrome, navigate to provider, wait for login, save cookies."""
-    print(f"\n=== {env_var} ===", flush=True)
-    PROFILE_DIR.mkdir(exist_ok=True)
-    provider_profile = PROFILE_DIR / env_var.replace("_COOKIES_B64", "").lower()
-    provider_profile.mkdir(exist_ok=True)
-
-    with sync_playwright() as p:
-        ctx = p.chromium.launch_persistent_context(
-            user_data_dir=str(provider_profile),
-            headless=not init_mode,
-            viewport={"width": 1280, "height": 900},
-            locale="es-MX",
-        )
-        page = ctx.pages[0] if ctx.pages else ctx.new_page()
-
-        try:
-            page.goto(config["url"], wait_until="domcontentloaded", timeout=60000)
-            time.sleep(3)
-
-            if init_mode:
-                print(f"  [INIT] Chrome opened at {page.url}")
-                print(f"  [INIT] Log in manually, then press Enter here to save cookies.")
-                input("  Press Enter after logging in... ")
-            else:
-                # In daemon mode, just check if we're logged in
-                if not config["check_logged_in"](page.url):
-                    print(f"  NOT LOGGED IN (url={page.url}) — skipping. Re-run --init.", flush=True)
-                    ctx.close()
-                    return None
-
-            cookies = ctx.cookies()
-            with open(config["cookie_file"], "w") as f:
-                json.dump(cookies, f, indent=2)
-            print(f"  Saved {len(cookies)} cookies to {config['cookie_file']}", flush=True)
-
-            b64 = base64.b64encode(json.dumps(cookies).encode()).decode()
-            return b64
-        finally:
-            try:
-                ctx.close()
-            except Exception:
-                pass
+def read_cookies_as_b64(path: Path):
+    """Load a cookies .json, return (b64_string, age_hours). None if missing."""
+    if not path.exists():
+        print(f"  [skip] {path.name} not found — export cookies with Cookie-Editor first.", flush=True)
+        return None, None
+    raw = path.read_bytes()
+    age_h = (time.time() - path.stat().st_mtime) / 3600
+    # Validate it parses as JSON (catches half-written files).
+    try:
+        cookies = json.loads(raw)
+        count = len(cookies) if isinstance(cookies, list) else "?"
+    except Exception as e:
+        print(f"  [skip] {path.name} is not valid JSON: {e}", flush=True)
+        return None, None
+    return base64.b64encode(raw).decode(), (age_h, count)
 
 
 def push_to_railway(var_name, var_value):
-    """Update a Railway env var via GraphQL API."""
     token = os.getenv("RAILWAY_API_TOKEN")
     project_id = os.getenv("RAILWAY_PROJECT_ID")
     env_id = os.getenv("RAILWAY_ENVIRONMENT_ID")
     service_id = os.getenv("RAILWAY_SERVICE_ID")
     if not all([token, project_id, env_id, service_id]):
-        print(f"  [Railway] Missing API credentials — can't push {var_name}", flush=True)
-        print(f"  Set RAILWAY_API_TOKEN, RAILWAY_PROJECT_ID, RAILWAY_ENVIRONMENT_ID, RAILWAY_SERVICE_ID in .env", flush=True)
+        print(f"  [Railway] Skip — set RAILWAY_API_TOKEN + *_ID in .env to auto-push.", flush=True)
         return False
-
     mutation = """
         mutation variableUpsert($input: VariableUpsertInput!) {
             variableUpsert(input: $input)
@@ -148,7 +112,7 @@ def push_to_hoteldo_vps(b64):
     vps_url = os.getenv("HOTELDO_VPS_URL", "").rstrip("/")
     vps_token = os.getenv("VPS_AUTH_TOKEN", "")
     if not vps_url or not vps_token:
-        print(f"  [VPS] Skip — set HOTELDO_VPS_URL and VPS_AUTH_TOKEN in .env to auto-push.", flush=True)
+        print(f"  [VPS] Skip — set HOTELDO_VPS_URL and VPS_AUTH_TOKEN in .env.", flush=True)
         return False
     try:
         r = requests.post(
@@ -166,41 +130,35 @@ def push_to_hoteldo_vps(b64):
     return False
 
 
-def refresh_once(init_mode=False):
-    for env_var, config in PROVIDERS.items():
-        try:
-            b64 = capture_cookies_for_provider(env_var, config, init_mode=init_mode)
-            if b64:
-                push_to_railway(env_var, b64)
-                # HotelDO cookies also need to land on the Mexican VPS that
-                # actually runs the scraper (Railway's IP gets rejected).
-                if env_var == "HOTELDO_COOKIES_B64":
-                    push_to_hoteldo_vps(b64)
-        except Exception as e:
-            print(f"  ERROR: {e}", flush=True)
+def refresh_once():
+    for env_var, path in PROVIDERS.items():
+        print(f"\n=== {env_var} ({path.name}) ===", flush=True)
+        b64, meta = read_cookies_as_b64(path)
+        if not b64:
+            continue
+        age_h, count = meta
+        stale = age_h > STALE_WARN_HOURS
+        warn = " ⚠ STALE — re-export soon" if stale else ""
+        print(f"  {count} cookies, file age {age_h:.1f}h{warn}", flush=True)
+        push_to_railway(env_var, b64)
+        if env_var == "HOTELDO_COOKIES_B64":
+            push_to_hoteldo_vps(b64)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--init", action="store_true", help="First-time setup (opens visible Chrome for manual login)")
     parser.add_argument("--once", action="store_true", help="Run once and exit")
     parser.add_argument("--hours", type=float, default=REFRESH_INTERVAL_HOURS)
     args = parser.parse_args()
-
-    if args.init:
-        print("INIT MODE: log into each provider when Chrome opens, then press Enter.")
-        refresh_once(init_mode=True)
-        print("\nDone. From now on, run without --init to refresh in headless mode.")
-        return
 
     if args.once:
         refresh_once()
         return
 
-    print(f"Cookie refresh daemon: refreshing every {args.hours}h")
+    print(f"Cookie sync daemon: pushing every {args.hours}h from local JSON files.")
     while True:
         refresh_once()
-        print(f"\nSleeping {args.hours}h until next refresh...\n", flush=True)
+        print(f"\nSleeping {args.hours}h…\n", flush=True)
         time.sleep(args.hours * 3600)
 
 
