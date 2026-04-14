@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useEffect } from "react";
+import { useRef, useState, useEffect, useMemo } from "react";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import {
@@ -328,6 +328,23 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       setRefreshing(false);
     }
   }, [q.supplier_status]);
+
+  // While searching, cycle through the provider names so the agent sees
+  // a reassuring "Buscando en TravelInn → Xiinbal → HotelDO..." loop.
+  // Uses last-search providers_searched if available, else a sensible default.
+  const searchingProviders = useMemo(() => {
+    const fromStats = q.supplier_stats?.providers_searched || [];
+    const nice = (p: string) =>
+      ({ travelinn: "TravelInn", xiinbal: "Xiinbal", hoteldo: "HotelDO", azabache: "Azabache" }[p.toLowerCase()] || p);
+    const list = fromStats.length ? fromStats.map(nice) : ["TravelInn", "Xiinbal", "HotelDO"];
+    return list;
+  }, [q.supplier_stats?.providers_searched]);
+  const [providerIdx, setProviderIdx] = useState(0);
+  useEffect(() => {
+    if (localStatus !== "searching") return;
+    const t = setInterval(() => setProviderIdx((i) => (i + 1) % searchingProviders.length), 1500);
+    return () => clearInterval(t);
+  }, [localStatus, searchingProviders.length]);
 
   // Per-hotel dropdown state. The string keys are the suggestion option_id
   // (or fallback index). When a key is in the set, that hotel's
@@ -1095,7 +1112,11 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
               {status === "searching" && !hasSuggestions && (
                 <p className="text-[12px] text-[#888]">
                   <Loader2 className="mr-1.5 inline h-3 w-3 animate-spin" />
-                  Buscando opciones con los proveedores...
+                  Buscando opciones en{" "}
+                  <span className="font-medium text-[#555]">
+                    {searchingProviders[providerIdx % searchingProviders.length]}
+                  </span>
+                  ...
                 </p>
               )}
 
@@ -1112,13 +1133,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
               )}
 
               {/* DEBUG/QA panel — shows raw scraper output before dedup + AI
-                  ranking. Collapsed by default. Remove this <details> block
-                  (and the supplier_raw / supplier_stats fields in PendingQuote)
-                  once the ranking pipeline is trusted. */}
-              {(q.supplier_raw?.results?.length || q.supplier_stats?.providers_searched?.length) ? (
+                  ranking. Collapsed by default. Hidden while a fresh search
+                  is running so stale results don't confuse the agent. Remove
+                  this <details> block (and the supplier_raw/supplier_stats
+                  fields in PendingQuote) once the ranking pipeline is trusted. */}
+              {status !== "searching" && (q.supplier_raw?.results?.length || q.supplier_stats?.providers_searched?.length) ? (
                 <details className="mt-4 rounded-lg border border-dashed border-[#ddd] bg-[#fafafa] p-3">
                   <summary className="cursor-pointer select-none text-[11px] font-semibold uppercase tracking-[0.1em] text-[#888]">
-                    Debug · resultados crudos por proveedor
+                    Detalle por proveedor
                   </summary>
                   <div className="mt-3 space-y-3 text-[11px] text-[#555]">
                     {(() => {
