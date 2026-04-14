@@ -1193,7 +1193,11 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                           </td>
                                           <td className="px-2 py-1">
                                             {ranked && rankedHit ? (
-                                              <span className="text-emerald-700">#{rankedHit.rank} · {rankedHit.value_score}/5</span>
+                                              <span className="text-emerald-700" title="Posición final en el top AI · Score de calidad AI (1–5)">
+                                                pos #{rankedHit.rank}
+                                                <span className="ml-1 text-[#888]">·</span>
+                                                <span className="ml-1">score {rankedHit.value_score}</span>
+                                              </span>
                                             ) : (
                                               <span className="text-[#bbb]">descartado</span>
                                             )}
@@ -1214,7 +1218,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 {(q.supplier_results || []).map((x, idx) => (
                                   <li key={idx} className="rounded bg-white px-2 py-1 ring-1 ring-[#eee]">
                                     <span className="font-semibold text-[#333]">#{x.rank} {x.hotel_name}</span>
-                                    <span className="text-[#888]"> · {x.supplier} · {x.value_score}/5</span>
+                                    <span className="text-[#888]"> · {x.supplier} · score {x.value_score}</span>
                                     {x.recommendation && <div className="italic text-[#666]">{x.recommendation}</div>}
                                   </li>
                                 ))}
