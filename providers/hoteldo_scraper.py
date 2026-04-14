@@ -544,8 +544,12 @@ def _extract_results(page, max_results=10):
 
             const mealEl = card.querySelector('[class*=mealplan], [class*=meal]');
             let board = mealEl ? mealEl.textContent.trim() : '';
+            const fullText = (name + ' ' + (card.innerText || '')).toLowerCase();
             const bl = board.toLowerCase();
-            if (bl.includes('all inclusive')) board = 'Todo Incluido';
+            // "Optional All Inclusive" means AI is available but requires upgrade
+            const optionalAI = fullText.includes('optional all inclusive') || fullText.includes('all inclusive opcional');
+            if (optionalAI) board = 'Todo Incluido (opcional)';
+            else if (bl.includes('all inclusive') || fullText.includes('all inclusive') || fullText.includes('todo incluido')) board = 'Todo Incluido';
             else if (bl.includes('desayuno') || bl.includes('breakfast')) board = 'Desayuno';
             else if (bl.includes('media pension') || bl.includes('half board')) board = 'Media Pension';
             else if (bl.includes('pension completa') || bl.includes('full board')) board = 'Pension Completa';

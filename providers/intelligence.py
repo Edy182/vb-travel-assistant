@@ -382,6 +382,13 @@ def get_instant_estimate(destination, quote_request):
         samples = result["samples"]
         seasonal = result.get("seasonal", False)
 
+        # Require minimum sample count — don't quote estimates based on 1-2 searches.
+        # Prices vary wildly; we need enough data to be reliable.
+        MIN_SAMPLES = 10
+        if samples < MIN_SAMPLES:
+            print(f"[Intelligence] Only {samples} samples for '{destination}' — skipping estimate (need {MIN_SAMPLES})", flush=True)
+            return None
+
         month_names = {
             1: "enero", 2: "febrero", 3: "marzo", 4: "abril",
             5: "mayo", 6: "junio", 7: "julio", 8: "agosto",
