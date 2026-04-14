@@ -761,7 +761,17 @@ def _search(page, quote_request):
             print(f"[Xiinbal] Date fill error for {input_id}: {e}", flush=True)
         return False
 
-    ciudad_salida = quote_request.get("ciudad_salida", "Ciudad de Mexico")
+    # Normalize airport codes / common aliases to city names that the autocomplete recognizes
+    _city_aliases = {
+        "aicm": "Ciudad de Mexico", "mex": "Ciudad de Mexico", "cdmx": "Ciudad de Mexico",
+        "mty": "Monterrey", "gdl": "Guadalajara", "cun": "Cancun", "sjd": "Los Cabos",
+        "pvr": "Puerto Vallarta", "hux": "Huatulco", "mzt": "Mazatlan", "bjx": "Leon",
+    }
+    ciudad_salida_raw = (quote_request.get("ciudad_salida") or "Ciudad de Mexico").strip()
+    ciudad_salida = _city_aliases.get(ciudad_salida_raw.lower(), ciudad_salida_raw)
+    if ciudad_salida != ciudad_salida_raw:
+        print(f"[Xiinbal] Normalized origin '{ciudad_salida_raw}' -> '{ciudad_salida}'", flush=True)
+
     prefix = "j_id_6v:init-compositor-all:"
 
     if use_flights:
@@ -832,6 +842,28 @@ def _search(page, quote_request):
     except Exception:
         pass
     time.sleep(3)
+
+    # Verify navigation happened — if still on home, the search didn't submit.
+    # Retry by pressing Enter on the destination field or clicking startTrip again.
+    current_url = page.url
+    still_on_home = "/home" in current_url or current_url.endswith("?tripType=FLIGHT_HOTEL") or current_url.rstrip("/").endswith(".com")
+    if still_on_home:
+        print(f"[Xiinbal] Still on home after search — retrying ({current_url})", flush=True)
+        # Re-click the startTrip / Buscar button
+        try:
+            btn = page.query_selector('[id="j_id_6v:init-compositor-all:j_id_1ul:startTrip"]')
+            if not btn:
+                btn = page.query_selector('a:has-text("Buscar"), button:has-text("Buscar")')
+            if btn:
+                btn.click()
+                time.sleep(8)
+                try:
+                    page.wait_for_load_state("networkidle", timeout=20000)
+                except Exception:
+                    pass
+                print(f"[Xiinbal] After retry URL: {page.url}", flush=True)
+        except Exception as e:
+            print(f"[Xiinbal] Retry failed: {e}", flush=True)
 
     return use_flights
 
