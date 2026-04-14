@@ -1040,7 +1040,12 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                         "zone": h.get("zone", ""),
                         "board": h.get("board", ""),
                         "nights": n,
-                        "price_per_person": h.get("price_per_person") or price_total,
+                        # NOTE: field name is misleading — frontend convention
+                        # (set by TravelInn, see quote-card.tsx:155-167) is that
+                        # `price_per_person` holds the PARTY PACKAGE TOTAL, and
+                        # the card divides by totalTravelers itself. Always pass
+                        # the total here, never a pre-divided per-person value.
+                        "price_per_person": price_total,
                         "price_per_night": price_per_night,
                         "price_total": price_total,
                         "price_currency": h.get("price_currency", "MXN"),
