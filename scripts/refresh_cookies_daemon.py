@@ -143,12 +143,39 @@ def push_to_railway(var_name, var_value):
     return False
 
 
+def push_to_hoteldo_vps(b64):
+    """Push fresh cookies to the Mexican VPS that proxies HotelDO."""
+    vps_url = os.getenv("HOTELDO_VPS_URL", "").rstrip("/")
+    vps_token = os.getenv("VPS_AUTH_TOKEN", "")
+    if not vps_url or not vps_token:
+        print(f"  [VPS] Skip — set HOTELDO_VPS_URL and VPS_AUTH_TOKEN in .env to auto-push.", flush=True)
+        return False
+    try:
+        r = requests.post(
+            f"{vps_url}/cookies",
+            headers={"Authorization": f"Bearer {vps_token}"},
+            json={"cookies_b64": b64},
+            timeout=30,
+        )
+        if r.status_code == 200:
+            print(f"  [VPS] Updated HotelDO cookies ({len(b64)} chars)", flush=True)
+            return True
+        print(f"  [VPS] Failed: {r.status_code} {r.text[:200]}", flush=True)
+    except Exception as e:
+        print(f"  [VPS] Error: {e}", flush=True)
+    return False
+
+
 def refresh_once(init_mode=False):
     for env_var, config in PROVIDERS.items():
         try:
             b64 = capture_cookies_for_provider(env_var, config, init_mode=init_mode)
             if b64:
                 push_to_railway(env_var, b64)
+                # HotelDO cookies also need to land on the Mexican VPS that
+                # actually runs the scraper (Railway's IP gets rejected).
+                if env_var == "HOTELDO_COOKIES_B64":
+                    push_to_hoteldo_vps(b64)
         except Exception as e:
             print(f"  ERROR: {e}", flush=True)
 
