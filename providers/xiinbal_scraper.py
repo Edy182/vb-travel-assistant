@@ -849,21 +849,26 @@ def _search(page, quote_request):
     still_on_home = "/home" in current_url or current_url.endswith("?tripType=FLIGHT_HOTEL") or current_url.rstrip("/").endswith(".com")
     if still_on_home:
         print(f"[Xiinbal] Still on home after search — retrying ({current_url})", flush=True)
-        # Re-click the startTrip / Buscar button
-        try:
-            btn = page.query_selector('[id="j_id_6v:init-compositor-all:j_id_1ul:startTrip"]')
-            if not btn:
-                btn = page.query_selector('a:has-text("Buscar"), button:has-text("Buscar")')
-            if btn:
-                btn.click()
-                time.sleep(8)
-                try:
-                    page.wait_for_load_state("networkidle", timeout=20000)
-                except Exception:
-                    pass
-                print(f"[Xiinbal] After retry URL: {page.url}", flush=True)
-        except Exception as e:
-            print(f"[Xiinbal] Retry failed: {e}", flush=True)
+        time.sleep(2)
+        # Retry click via JS — more resilient than Python element handles
+        clicked = page.evaluate(r"""() => {
+            const btn = document.querySelector('[id="j_id_6v:init-compositor-all:j_id_1ul:startTrip"]')
+                || document.querySelector('a.ui-commandlink.dev-button-startTrip')
+                || Array.from(document.querySelectorAll('a, button')).find(b =>
+                    (b.textContent || '').trim().toLowerCase() === 'buscar' && b.offsetParent !== null
+                );
+            if (btn) { btn.click(); return true; }
+            return false;
+        }""")
+        if clicked:
+            time.sleep(10)
+            try:
+                page.wait_for_load_state("networkidle", timeout=20000)
+            except Exception:
+                pass
+            print(f"[Xiinbal] After retry URL: {page.url}", flush=True)
+        else:
+            print("[Xiinbal] Retry: button not found", flush=True)
 
     return use_flights
 
