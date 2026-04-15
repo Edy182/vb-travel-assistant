@@ -1358,14 +1358,14 @@ function SupplierStatusPill({
       </span>
     );
   }
-  if (status === "error") {
+  if (status === "error" && count === 0) {
     return (
       <span className="rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-semibold text-red-500">
         Error
       </span>
     );
   }
-  if (status === "done") {
+  if (status === "done" || (status === "error" && count > 0)) {
     return (
       <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600">
         {count} opciones · {source || "auto"}
