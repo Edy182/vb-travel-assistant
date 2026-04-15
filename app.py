@@ -953,6 +953,26 @@ def delete_conversation_endpoint(session_id):
     return jsonify({"ok": True, "deleted": session_id})
 
 
+@app.route("/api/stop-search/<session_id>", methods=["POST"])
+@require_auth
+def stop_supplier_search(session_id):
+    """Agent-initiated cancel: flip supplier_status to 'done' so the UI
+    unblocks. The background scraper thread can't truly be killed (Playwright's
+    C-level network calls aren't interruptible), but any partial results it
+    already persisted remain visible and it'll stop overwriting once the
+    user accepts/submits a quote. For the agent's mental model: 'I don't
+    want to wait anymore, let me proceed.'"""
+    verify_tenant_access(session_id)
+    convo = load_conversation(session_id)
+    if convo is None:
+        return jsonify({"error": "Not found"}), 404
+    if convo.get("supplier_status") == "searching":
+        convo["supplier_status"] = "done"
+        convo["supplier_cancelled_at"] = datetime.now().isoformat()
+        save_conversation(session_id, convo, tenant_id=get_tenant_id())
+    return jsonify({"status": "stopped"})
+
+
 @app.route("/api/search-suppliers/<session_id>", methods=["POST"])
 @require_auth
 def trigger_supplier_search(session_id):

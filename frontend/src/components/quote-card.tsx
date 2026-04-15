@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { QuoteForm, type QuoteFormHandle, matchProvider } from "@/components/quote-form";
-import { triggerSupplierSearch } from "@/lib/api";
+import { triggerSupplierSearch, stopSupplierSearch } from "@/lib/api";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Per-quote card. Holds:
@@ -713,6 +713,19 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     }
   }
 
+  async function handleStop() {
+    // Optimistic: flip status immediately so the UI unblocks. The backend
+    // sets the same state; polling will confirm. Partial results already
+    // rendered stay visible. Background scraper keeps running but can't be
+    // truly killed mid-flight.
+    setLocalStatus("done");
+    try {
+      await stopSupplierSearch(q.session_id);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 16 }}
@@ -821,20 +834,32 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         count={suggestions.length}
                       />
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleRefresh}
-                      disabled={refreshing || status === "searching"}
-                      className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[12px] font-medium text-[#888] transition-colors hover:border-[#635bff]/20 hover:text-[#635bff] disabled:opacity-40"
-                      aria-label="Volver a buscar opciones"
-                    >
-                      {refreshing || status === "searching" ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <RefreshCw className="h-3 w-3" />
+                    <div className="flex items-center gap-2">
+                      {status === "searching" && (
+                        <button
+                          type="button"
+                          onClick={handleStop}
+                          className="flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-[12px] font-medium text-rose-600 transition-colors hover:bg-rose-100"
+                          aria-label="Detener búsqueda"
+                        >
+                          Detener
+                        </button>
                       )}
-                      Volver a buscar
-                    </button>
+                      <button
+                        type="button"
+                        onClick={handleRefresh}
+                        disabled={refreshing || status === "searching"}
+                        className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[12px] font-medium text-[#888] transition-colors hover:border-[#635bff]/20 hover:text-[#635bff] disabled:opacity-40"
+                        aria-label="Volver a buscar opciones"
+                      >
+                        {refreshing || status === "searching" ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3 w-3" />
+                        )}
+                        Volver a buscar
+                      </button>
+                    </div>
                   </div>
                 </>
               ) : null}

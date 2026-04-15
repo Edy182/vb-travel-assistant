@@ -79,6 +79,14 @@ export async function triggerSupplierSearch(sessionId: string) {
   return res.json();
 }
 
+export async function stopSupplierSearch(sessionId: string) {
+  const res = await fetchAPI(`/api/stop-search/${encodeURIComponent(sessionId)}`, {
+    method: "POST",
+  });
+  return res.json();
+}
+
+
 export async function archiveConversation(sessionId: string) {
   const res = await fetchAPI(`/api/conversations/${encodeURIComponent(sessionId)}/archive`, {
     method: "POST",
