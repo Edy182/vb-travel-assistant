@@ -865,7 +865,13 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         <div className="flex items-center gap-2.5">
                           {opt.rank ? (
                             <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white ${
-                              opt.rank === 1 ? "bg-emerald-500" : opt.rank <= 3 ? "bg-[#635bff]" : "bg-[#ccc]"
+                              opt.rank === 1
+                                ? "bg-emerald-500"
+                                : opt.rank <= 3
+                                ? "bg-[#635bff]"
+                                : opt.rank <= 7
+                                ? "bg-sky-500"
+                                : "bg-indigo-400"
                             }`}>
                               {opt.rank}
                             </span>
@@ -1365,12 +1371,7 @@ function SupplierStatusPill({
       </span>
     );
   }
-  if (status === "done" || (status === "error" && count > 0)) {
-    return (
-      <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600">
-        {count} opciones · {source || "auto"}
-      </span>
-    );
-  }
+  // status===done or partial-success: render nothing. The suggestions
+  // list below already communicates the result count.
   return null;
 }
