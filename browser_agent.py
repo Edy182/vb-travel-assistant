@@ -818,7 +818,14 @@ def search_travelinn(quote_request, max_results=10):
                                 print(f"[TravelInn]   Flight error: {e}")
 
                     # --- Second pass: get ALL flight options per hotel via "Cambiar vuelo" ---
-                    if search_mode == "paquetes" and results:
+                    # This loop is the slowest part of the TravelInn scraper (60-120s
+                    # depending on hotel count) because it navigates into each result
+                    # to capture every available flight pair. In auto-search we skip
+                    # it (first-pass prices are already good enough for the agent to
+                    # decide). The agent can re-run with SKIP_TRAVELINN_SECOND_PASS=0
+                    # or trigger an on-demand fetch later if they need the full combo.
+                    skip_second = os.getenv("SKIP_TRAVELINN_SECOND_PASS", "1") == "1"
+                    if search_mode == "paquetes" and results and not skip_second:
                         print(f"[TravelInn] Extracting all flight options...")
                         for i, hotel in enumerate(results):
                             try:

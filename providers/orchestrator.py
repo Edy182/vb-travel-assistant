@@ -16,7 +16,12 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 
-def multi_provider_search(quote_request: dict, providers: list = None, max_results_per_provider: int = 10) -> dict:
+def multi_provider_search(
+    quote_request: dict,
+    providers: list = None,
+    max_results_per_provider: int = 10,
+    on_provider_done=None,
+) -> dict:
     """Search multiple providers in parallel and merge results.
 
     Args:
@@ -64,13 +69,22 @@ def multi_provider_search(quote_request: dict, providers: list = None, max_resul
             traceback.print_exc()
             return name, [], [f"{name}: {str(e)[:200]}"]
 
-    # Run all providers in parallel
+    # Run all providers in parallel. As each finishes, optionally invoke
+    # on_provider_done so the caller can persist partial results and keep
+    # the UI streaming (first results show as soon as fastest provider
+    # returns, instead of waiting for all of them).
     with ThreadPoolExecutor(max_workers=len(providers)) as pool:
         futures = {pool.submit(_run_provider, name): name for name in providers}
         for future in as_completed(futures):
             name, results, errors = future.result()
             all_results.extend(results)
             all_errors.extend(errors)
+            if on_provider_done:
+                try:
+                    on_provider_done(name, results, errors, list(all_results), list(all_errors))
+                except Exception as cb_err:
+                    # Never let a callback failure break the search pipeline.
+                    print(f"[multi_search] on_provider_done crashed for {name}: {cb_err}", flush=True)
 
     # Sort by price (cheapest first). Use price_per_person as primary,
     # fall back to price_total, then price_per_night.

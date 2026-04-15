@@ -199,6 +199,59 @@ def _heal_stale_searching(convo, session_id, tenant_id=None):
     return convo
 
 
+_SEARCH_CACHE_TTL_SEC = 300  # 5 min — within this window the same
+                              # destination+dates+pax quote replays cached
+                              # results instead of re-scraping. Huge speedup
+                              # for accidental double-clicks and back-to-back
+                              # leads for the same trip.
+
+
+def _quote_cache_key(q):
+    """Canonical key for cache matching. Ignores client name / preferencias."""
+    return (
+        (q.get("destino") or "").strip().lower(),
+        q.get("fecha_ida") or q.get("fecha_inicio") or "",
+        q.get("fecha_vuelta") or q.get("fecha_fin") or "",
+        int(q.get("adultos") or 0),
+        int(q.get("ninos") or 0),
+        (q.get("categoria_hotel") or "").strip().lower(),
+        (q.get("tipo") or "").strip().lower(),
+        (q.get("ciudad_salida") or "").strip().lower(),
+    )
+
+
+def _find_cached_results(quote_request, tenant_id=None):
+    """Return cached (ranked, raw, stats) if an identical quote finished
+    within _SEARCH_CACHE_TTL_SEC. Else None."""
+    try:
+        key = _quote_cache_key(quote_request)
+        for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
+            if convo.get("supplier_status") != "done":
+                continue
+            other_q = convo.get("quote_request") or {}
+            if _quote_cache_key(other_q) != key:
+                continue
+            ts = convo.get("supplier_searched_at")
+            if not ts:
+                continue
+            age = (datetime.now() - datetime.fromisoformat(ts)).total_seconds()
+            if age > _SEARCH_CACHE_TTL_SEC:
+                continue
+            raw = convo.get("supplier_raw") or {}
+            if not (raw.get("results") or []):
+                continue
+            print(f"[cache] HIT from {sid} (age={age:.0f}s) for {quote_request.get('destino')}", flush=True)
+            return (
+                convo.get("supplier_results") or [],
+                raw,
+                convo.get("supplier_stats") or {},
+                convo.get("supplier_whatsapp") or "",
+            )
+    except Exception as e:
+        print(f"[cache] lookup failed: {e}", flush=True)
+    return None
+
+
 def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
     """Background task: search suppliers and store results in conversation."""
     try:
@@ -210,10 +263,27 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
             convo["supplier_search_started_at"] = datetime.now().isoformat()
             save_conversation(session_id, convo, tenant_id=tenant_id)
 
+        # Cache hit — short-circuit the whole scrape.
+        cached = _find_cached_results(quote_request, tenant_id=tenant_id)
+        if cached:
+            ranked_results, raw, stats, whatsapp_msg = cached
+            convo = load_conversation(session_id)
+            if convo:
+                convo["supplier_results"] = ranked_results
+                convo["supplier_raw"] = raw
+                convo["supplier_whatsapp"] = whatsapp_msg
+                convo["supplier_stats"] = {**stats, "cache_hit": True}
+                convo["supplier_status"] = "done"
+                convo["supplier_searched_at"] = datetime.now().isoformat()
+                save_conversation(session_id, convo, tenant_id=tenant_id)
+                print(f"Cache hit for {session_id}: {len(ranked_results)} ranked", flush=True)
+            return
+
         print(f"Auto-searching suppliers for {session_id}...", flush=True)
         import traceback
         try:
             from providers.orchestrator import multi_provider_search
+            from providers.intelligence import process_results
 
             # Smart provider selection based on what the customer needs
             tipo = (quote_request.get("tipo") or "").lower()
@@ -225,27 +295,52 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
                 k in tipo for k in ("vuelo", "flight", "paquete", "transporte")
             )
 
+            # Provider ordering: start slowest first so we use parallelism
+            # best (TravelInn often 100-200s, others 40-90s).
             if flights_only:
-                # Only providers with flights-only: TravelInn + HotelDO
                 providers = ["travelinn", "hoteldo"]
             elif needs_flights:
-                # Hotel+flight: skip Azabache (no packages)
                 providers = ["travelinn", "xiinbal", "hoteldo"]
             else:
-                # Hotel-only: all 4
                 providers = ["travelinn", "xiinbal", "azabache", "hoteldo"]
 
             print(f"[Provider filter] mode={'flights' if flights_only else 'packages' if needs_flights else 'hotels'} -> {providers}", flush=True)
 
+            # Streaming callback: as each provider finishes, re-run dedup+AI
+            # on the accumulated results and persist, so the agent's UI shows
+            # partial results live instead of waiting for all providers.
+            def _on_provider_done(name, provider_results, provider_errors, all_so_far, errors_so_far):
+                try:
+                    partial_raw = {
+                        "source": "multi",
+                        "results": all_so_far,
+                        "errors": errors_so_far,
+                        "providers_searched": providers,
+                    }
+                    processed_partial = process_results(partial_raw, quote_request, max_results=15)
+                    c = load_conversation(session_id)
+                    if not c:
+                        return
+                    c["supplier_results"] = processed_partial.get("ranked", [])
+                    c["supplier_raw"] = partial_raw
+                    c["supplier_stats"] = {**processed_partial.get("stats", {}), "streaming": True}
+                    # Keep status=searching so UI shows spinner + partial list.
+                    c["supplier_status"] = "searching"
+                    save_conversation(session_id, c, tenant_id=tenant_id)
+                    print(f"[stream] {name} done → {len(all_so_far)} total, {len(processed_partial.get('ranked', []))} ranked", flush=True)
+                except Exception as e:
+                    print(f"[stream] persist failed after {name}: {e}", flush=True)
+
             # Hard timeout wrapper so a wedged scraper can't leave the UI
-            # stuck on "Buscando" forever. We run the orchestrator on a worker
-            # thread and wait up to _AUTO_SEARCH_TIMEOUT_SEC. On timeout the
-            # underlying thread may keep running (Playwright's C calls aren't
-            # interruptible from Python) but the status will flip to error
-            # and the agent can retry.
+            # stuck on "Buscando" forever.
             from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
             with ThreadPoolExecutor(max_workers=1, thread_name_prefix="supplier-search") as ex:
-                fut = ex.submit(multi_provider_search, quote_request, providers=providers)
+                fut = ex.submit(
+                    multi_provider_search,
+                    quote_request,
+                    providers=providers,
+                    on_provider_done=_on_provider_done,
+                )
                 try:
                     results = fut.result(timeout=_AUTO_SEARCH_TIMEOUT_SEC)
                 except FuturesTimeout:
