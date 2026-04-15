@@ -895,7 +895,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                           <button
                             type="button"
                             onClick={() => handleUse(opt)}
-                            className="shrink-0 rounded-lg bg-[#635bff] px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#4b45d1]"
+                            className="shrink-0 rounded-lg bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 px-3 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-shadow hover:shadow-md"
                           >
                             Usar
                           </button>
@@ -951,7 +951,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                           </div>
                         )}
                         {roomsOpen && roomList.length > 0 && (
-                          <div className="mt-2 space-y-1.5 rounded-lg border border-[#635bff]/10 bg-[#635bff]/[0.03] p-2.5">
+                          <div className="mt-2 space-y-1.5 rounded-lg border border-amber-200/60 bg-amber-50/30 p-2.5">
                             {roomList.map((rm, ri) => {
                               const perPerson = packageToPerPerson(rm.price_total, totalTravelers);
                               return (
@@ -981,7 +981,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                   <button
                                     type="button"
                                     onClick={() => handleUseRoom(opt, rm)}
-                                    className="shrink-0 rounded border border-[#635bff]/20 px-2 py-0.5 text-[10px] font-semibold text-[#635bff] hover:bg-[#635bff] hover:text-white"
+                                    className="shrink-0 rounded border border-rose-400/40 px-2 py-0.5 text-[10px] font-semibold text-rose-600 hover:bg-gradient-to-br hover:from-amber-500 hover:to-fuchsia-600 hover:text-white hover:border-transparent"
                                   >
                                     Usar
                                   </button>
@@ -1063,7 +1063,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 <button
                                   type="button"
                                   onClick={() => handleUseFlight(opt, leg)}
-                                  className="shrink-0 rounded border border-[#635bff]/20 px-2 py-0.5 text-[10px] font-semibold text-[#635bff] hover:bg-[#635bff] hover:text-white"
+                                  className="shrink-0 rounded border border-rose-400/40 px-2 py-0.5 text-[10px] font-semibold text-rose-600 hover:bg-gradient-to-br hover:from-amber-500 hover:to-fuchsia-600 hover:text-white hover:border-transparent"
                                 >
                                   Usar
                                 </button>
@@ -1071,11 +1071,11 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             );
                           };
                           return (
-                            <div className="mt-2 space-y-2 rounded-lg border border-[#635bff]/10 bg-[#635bff]/[0.03] p-2.5">
+                            <div className="mt-2 space-y-2 rounded-lg border border-amber-200/60 bg-amber-50/30 p-2.5">
                               {idaLegs.length > 0 && (
                                 <div>
                                   <div className="mb-2 flex items-center gap-2 border-b border-[#635bff]/15 pb-1">
-                                    <span className="rounded bg-[#635bff]/12 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#635bff]">
+                                    <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-700">
                                       ✈ Ida
                                     </span>
                                     <span className="text-[10px] text-[#888]">
@@ -1090,7 +1090,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                               {vueltaLegs.length > 0 && (
                                 <div className="mt-3 border-t-2 border-dashed border-[#635bff]/20 pt-3">
                                   <div className="mb-2 flex items-center gap-2 border-b border-[#635bff]/15 pb-1">
-                                    <span className="rounded bg-[#635bff]/12 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#635bff]">
+                                    <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-700">
                                       ↩ Regreso
                                     </span>
                                     <span className="text-[10px] text-[#888]">
