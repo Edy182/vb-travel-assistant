@@ -123,11 +123,11 @@ export default function AdminPage() {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Franquicias</h1>
-            <p className="mt-0.5 text-[13px] text-[#888]">Administrar agencias</p>
+            <p className="mt-0.5 text-[14px] text-[#888]">Administrar agencias</p>
           </div>
           <motion.button
             onClick={() => setShowForm(!showForm)}
-            className="flex h-9 items-center gap-2 rounded-lg bg-[#0a0a0a] px-4 text-[13px] font-medium text-white"
+            className="flex h-9 items-center gap-2 rounded-lg bg-[#0a0a0a] px-4 text-[14px] font-medium text-white"
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
             style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.12)" }}
@@ -163,13 +163,13 @@ export default function AdminPage() {
                     { key: "notify_numbers", label: "Notificar a", placeholder: "whatsapp:+52..." },
                   ].map((field) => (
                     <div key={field.key}>
-                      <label className="mb-1.5 block text-[12px] font-medium text-[#444]">{field.label}</label>
+                      <label className="mb-1.5 block text-[13px] font-medium text-[#444]">{field.label}</label>
                       <input
                         type={field.type || "text"}
                         placeholder={field.placeholder}
                         value={form[field.key as keyof typeof form] as string}
                         onChange={(e) => setForm({ ...form, [field.key]: e.target.value })}
-                        className="h-10 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#bbb] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                        className="h-10 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#bbb] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
                         required={["name", "slug", "email", "password"].includes(field.key)}
                       />
                     </div>
@@ -178,7 +178,7 @@ export default function AdminPage() {
                 <motion.button
                   type="submit"
                   disabled={saving}
-                  className="mt-5 h-10 rounded-lg bg-[#635bff] px-6 text-[13px] font-semibold text-white disabled:opacity-50"
+                  className="mt-5 h-10 rounded-lg bg-[#635bff] px-6 text-[14px] font-semibold text-white disabled:opacity-50"
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
                   style={{ boxShadow: "0 1px 3px rgba(99,91,255,0.3)" }}
@@ -204,7 +204,7 @@ export default function AdminPage() {
               <Building2 className="h-7 w-7 text-purple-500" strokeWidth={1.5} />
             </div>
             <h3 className="mt-6 text-[16px] font-semibold text-[#0a0a0a]">Sin franquicias</h3>
-            <p className="mt-1.5 text-[13px] text-[#999]">Agrega tu primera agencia</p>
+            <p className="mt-1.5 text-[14px] text-[#999]">Agrega tu primera agencia</p>
           </motion.div>
         )}
 
@@ -223,7 +223,7 @@ export default function AdminPage() {
                 style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.02)" }}
               >
                 <div
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[14px] font-bold text-white"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[15px] font-bold text-white"
                   style={{
                     background: t.is_admin
                       ? "linear-gradient(135deg, #a855f7 0%, #6366f1 100%)"
@@ -234,8 +234,8 @@ export default function AdminPage() {
                   {t.name[0].toUpperCase()}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[14px] font-semibold text-[#0a0a0a]">{t.name}</p>
-                  <p className="text-[12px] text-[#999]">{t.email} · {t.slug}</p>
+                  <p className="text-[15px] font-semibold text-[#0a0a0a]">{t.name}</p>
+                  <p className="text-[13px] text-[#999]">{t.email} · {t.slug}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   {t.is_admin && (
@@ -296,7 +296,7 @@ export default function AdminPage() {
                 </button>
               </div>
 
-              <p className="mb-4 text-[11px] text-[#888]">
+              <p className="mb-4 text-[12px] text-[#888]">
                 Deja un campo en blanco para no modificarlo. La contraseña y las credenciales de Twilio solo se actualizan si las escribes.
               </p>
 
@@ -312,13 +312,13 @@ export default function AdminPage() {
                   { key: "twilio_auth_token", label: "Twilio token", placeholder: "(dejar vacío para no cambiar)", type: "password" },
                 ].map((field) => (
                   <div key={field.key}>
-                    <label className="mb-1.5 block text-[12px] font-medium text-[#444]">{field.label}</label>
+                    <label className="mb-1.5 block text-[13px] font-medium text-[#444]">{field.label}</label>
                     <input
                       type={field.type || "text"}
                       placeholder={field.placeholder}
                       value={editForm[field.key as keyof EditForm] as string}
                       onChange={(e) => setEditForm({ ...editForm, [field.key]: e.target.value })}
-                      className="h-10 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#bbb] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                      className="h-10 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#bbb] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
                     />
                   </div>
                 ))}
@@ -334,10 +334,10 @@ export default function AdminPage() {
                   className="mt-0.5 h-4 w-4 cursor-pointer rounded border-black/20 text-[#635bff] focus:ring-2 focus:ring-[#635bff]/30"
                 />
                 <label htmlFor={`edit-auto-scrape-${editingId}`} className="cursor-pointer">
-                  <span className="block text-[13px] font-semibold text-[#0a0a0a]">
+                  <span className="block text-[14px] font-semibold text-[#0a0a0a]">
                     Búsqueda automática de proveedores
                   </span>
-                  <span className="mt-0.5 block text-[11px] text-[#888]">
+                  <span className="mt-0.5 block text-[12px] text-[#888]">
                     Cuando un cliente solicita una cotización, la plataforma busca opciones automáticamente en TravelInn y las muestra en el panel del agente. Requiere credenciales de TravelInn configuradas en el servidor.
                   </span>
                 </label>
@@ -347,14 +347,14 @@ export default function AdminPage() {
                 <button
                   type="button"
                   onClick={closeEdit}
-                  className="h-10 rounded-lg border border-black/[0.08] bg-white px-4 text-[13px] font-medium text-[#444] hover:bg-[#f7f7f7]"
+                  className="h-10 rounded-lg border border-black/[0.08] bg-white px-4 text-[14px] font-medium text-[#444] hover:bg-[#f7f7f7]"
                 >
                   Cancelar
                 </button>
                 <motion.button
                   type="submit"
                   disabled={editSaving}
-                  className="h-10 rounded-lg bg-[#635bff] px-6 text-[13px] font-semibold text-white disabled:opacity-50"
+                  className="h-10 rounded-lg bg-[#635bff] px-6 text-[14px] font-semibold text-white disabled:opacity-50"
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
                   style={{ boxShadow: "0 1px 3px rgba(99,91,255,0.3)" }}

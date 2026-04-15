@@ -77,7 +77,7 @@ export default function LoginPage() {
           <h1 className="text-center text-[22px] font-semibold tracking-[-0.03em] text-[#0a0a0a]">
             Inicia sesión en tu cuenta
           </h1>
-          <p className="mt-1.5 text-center text-[13px] text-[#666]">
+          <p className="mt-1.5 text-center text-[14px] text-[#666]">
             Ingresa tus credenciales para continuar
           </p>
 
@@ -86,7 +86,7 @@ export default function LoginPage() {
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                className="rounded-lg border border-red-200 bg-red-50/80 px-3.5 py-2.5 text-[13px] text-red-600"
+                className="rounded-lg border border-red-200 bg-red-50/80 px-3.5 py-2.5 text-[14px] text-red-600"
               >
                 Correo o contraseña incorrectos.
               </motion.div>
@@ -94,7 +94,7 @@ export default function LoginPage() {
 
             {/* Email */}
             <div>
-              <label htmlFor="email" className="mb-1.5 block text-[12px] font-medium text-[#444]">
+              <label htmlFor="email" className="mb-1.5 block text-[13px] font-medium text-[#444]">
                 Correo electrónico
               </label>
               <motion.div
@@ -112,7 +112,7 @@ export default function LoginPage() {
                   onChange={(e) => setEmail(e.target.value)}
                   onFocus={() => setFocused("email")}
                   onBlur={() => setFocused(null)}
-                  className="h-10 w-full rounded-lg bg-transparent px-3 text-[14px] text-[#0a0a0a] placeholder-[#a0a0a0] outline-none"
+                  className="h-10 w-full rounded-lg bg-transparent px-3 text-[15px] text-[#0a0a0a] placeholder-[#a0a0a0] outline-none"
                   required
                   autoFocus
                   aria-label="Correo electrónico"
@@ -123,10 +123,10 @@ export default function LoginPage() {
             {/* Password */}
             <div>
               <div className="mb-1.5 flex items-center justify-between">
-                <label htmlFor="password" className="text-[12px] font-medium text-[#444]">
+                <label htmlFor="password" className="text-[13px] font-medium text-[#444]">
                   Contraseña
                 </label>
-                <a href="#" className="text-[12px] font-medium text-[#635bff] hover:text-[#4b45c6]">
+                <a href="#" className="text-[13px] font-medium text-[#635bff] hover:text-[#4b45c6]">
                   ¿Olvidaste tu contraseña?
                 </a>
               </div>
@@ -145,7 +145,7 @@ export default function LoginPage() {
                   onChange={(e) => setPassword(e.target.value)}
                   onFocus={() => setFocused("password")}
                   onBlur={() => setFocused(null)}
-                  className="h-10 w-full rounded-lg bg-transparent px-3 text-[14px] text-[#0a0a0a] placeholder-[#a0a0a0] outline-none"
+                  className="h-10 w-full rounded-lg bg-transparent px-3 text-[15px] text-[#0a0a0a] placeholder-[#a0a0a0] outline-none"
                   required
                   aria-label="Contraseña"
                 />
@@ -156,7 +156,7 @@ export default function LoginPage() {
             <motion.button
               type="submit"
               disabled={loading}
-              className="relative mt-2 h-10 w-full rounded-lg bg-[#635bff] text-[14px] font-semibold text-white disabled:opacity-50"
+              className="relative mt-2 h-10 w-full rounded-lg bg-[#635bff] text-[15px] font-semibold text-white disabled:opacity-50"
               whileHover={{ opacity: 0.9 }}
               whileTap={{ scale: 0.98 }}
               transition={{ duration: 0.15, ease: [0.23, 1, 0.32, 1] }}
@@ -175,14 +175,14 @@ export default function LoginPage() {
           {/* Divider */}
           <div className="my-6 flex items-center gap-3">
             <div className="h-px flex-1 bg-black/[0.06]" />
-            <span className="text-[11px] font-medium uppercase tracking-wider text-[#999]">o continúa con</span>
+            <span className="text-[12px] font-medium uppercase tracking-wider text-[#999]">o continúa con</span>
             <div className="h-px flex-1 bg-black/[0.06]" />
           </div>
 
           {/* Google login */}
           <button
             type="button"
-            className="flex h-10 w-full items-center justify-center gap-2.5 rounded-lg border border-black/[0.12] bg-white text-[13px] font-medium text-[#333] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-[#fafafa]"
+            className="flex h-10 w-full items-center justify-center gap-2.5 rounded-lg border border-black/[0.12] bg-white text-[14px] font-medium text-[#333] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-[#fafafa]"
             style={{ boxShadow: "0 1px 2px rgba(0,0,0,0.04)" }}
             onClick={() => alert("Google login estará disponible próximamente")}
             aria-label="Continuar con Google"
@@ -198,7 +198,7 @@ export default function LoginPage() {
         </div>
 
         {/* Footer */}
-        <div className="mt-8 flex items-center justify-center gap-4 text-[12px] text-[#999]">
+        <div className="mt-8 flex items-center justify-center gap-4 text-[13px] text-[#999]">
           <span>© Voyage AI</span>
           <span aria-hidden="true">·</span>
           <a href="/privacy" className="transition-colors hover:text-[#666]">Privacidad</a>

@@ -59,7 +59,7 @@ export default function PendingQuotesPage() {
             <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">
               Pendientes
             </h1>
-            <p className="mt-0.5 text-[13px] text-[#888]">
+            <p className="mt-0.5 text-[14px] text-[#888]">
               {loading
                 ? "Cargando..."
                 : quotes.length === 0
@@ -72,7 +72,7 @@ export default function PendingQuotesPage() {
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
             </span>
-            <span className="text-[11px] font-semibold text-emerald-600">En vivo</span>
+            <span className="text-[12px] font-semibold text-emerald-600">En vivo</span>
           </div>
         </div>
       </div>
@@ -100,11 +100,11 @@ export default function PendingQuotesPage() {
                   <AlertCircle className="h-5 w-5 text-white" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[14px] font-semibold text-[#0a0a0a]">{a.client_name}</p>
-                  <p className="text-[13px] text-amber-700">{a.reason}</p>
+                  <p className="text-[15px] font-semibold text-[#0a0a0a]">{a.client_name}</p>
+                  <p className="text-[14px] text-amber-700">{a.reason}</p>
                 </div>
                 <span className={cn(
-                  "shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold",
+                  "shrink-0 rounded-full px-3 py-1 text-[12px] font-semibold",
                   a.channel === "WhatsApp" ? "bg-emerald-500/10 text-emerald-600" : "bg-gray-100 text-gray-500"
                 )}>
                   {a.channel}
@@ -145,7 +145,7 @@ export default function PendingQuotesPage() {
             <h3 className="mt-6 text-[16px] font-semibold text-[#0a0a0a]">
               Sin cotizaciones pendientes
             </h3>
-            <p className="mt-1.5 text-[13px] text-[#999]">
+            <p className="mt-1.5 text-[14px] text-[#999]">
               Las nuevas solicitudes aparecerán aquí automáticamente
             </p>
           </motion.div>

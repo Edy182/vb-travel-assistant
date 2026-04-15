@@ -26,7 +26,7 @@ export function LegalPage({
           </Link>
           <Link
             href="/login"
-            className="flex items-center gap-1.5 text-[12px] font-medium text-[#666] transition-colors hover:text-[#0a0a0a]"
+            className="flex items-center gap-1.5 text-[13px] font-medium text-[#666] transition-colors hover:text-[#0a0a0a]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Volver
@@ -36,21 +36,21 @@ export function LegalPage({
 
       {/* Article */}
       <main className="mx-auto max-w-3xl px-6 py-12">
-        <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[#888]">
+        <p className="text-[13px] font-semibold uppercase tracking-[0.12em] text-[#888]">
           Legal
         </p>
         <h1 className="mt-2 text-[32px] font-bold tracking-[-0.03em] text-[#0a0a0a]">
           {title}
         </h1>
-        <p className="mt-2 text-[13px] text-[#888]">Última actualización: {updatedAt}</p>
+        <p className="mt-2 text-[14px] text-[#888]">Última actualización: {updatedAt}</p>
 
-        <article className="prose prose-sm mt-10 max-w-none text-[14px] leading-[1.7] text-[#333]">
+        <article className="prose prose-sm mt-10 max-w-none text-[15px] leading-[1.7] text-[#333]">
           {children}
         </article>
       </main>
 
       {/* Footer */}
-      <footer className="mx-auto max-w-3xl border-t border-black/[0.05] px-6 py-8 text-[12px] text-[#888]">
+      <footer className="mx-auto max-w-3xl border-t border-black/[0.05] px-6 py-8 text-[13px] text-[#888]">
         <div className="flex flex-wrap items-center gap-4">
           <span>© Voyage AI</span>
           <span aria-hidden="true">·</span>
@@ -81,9 +81,9 @@ export function H3({ children }: { children: React.ReactNode }) {
 }
 
 export function P({ children }: { children: React.ReactNode }) {
-  return <p className="mt-3 text-[14px] leading-[1.7] text-[#333]">{children}</p>;
+  return <p className="mt-3 text-[15px] leading-[1.7] text-[#333]">{children}</p>;
 }
 
 export function UL({ children }: { children: React.ReactNode }) {
-  return <ul className="mt-3 list-disc space-y-1.5 pl-6 text-[14px] leading-[1.7] text-[#333]">{children}</ul>;
+  return <ul className="mt-3 list-disc space-y-1.5 pl-6 text-[15px] leading-[1.7] text-[#333]">{children}</ul>;
 }

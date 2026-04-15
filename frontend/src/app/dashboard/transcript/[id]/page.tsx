@@ -195,7 +195,7 @@ export default function TranscriptPage() {
               {data && (
                 <div className="flex items-center gap-3">
                   <div
-                    className="flex h-10 w-10 items-center justify-center rounded-full text-[13px] font-bold text-white"
+                    className="flex h-10 w-10 items-center justify-center rounded-full text-[14px] font-bold text-white"
                     style={{
                       background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
                       boxShadow: "0 2px 8px rgba(99,91,255,0.3)",
@@ -207,7 +207,7 @@ export default function TranscriptPage() {
                     <h1 className="text-[16px] font-semibold text-[#0a0a0a]">
                       {data.client_name || "Cliente"}
                     </h1>
-                    <div className="flex items-center gap-2 text-[12px] text-[#999]">
+                    <div className="flex items-center gap-2 text-[13px] text-[#999]">
                       {data.channel === "WhatsApp" ? (
                         <Phone className="h-3 w-3 text-emerald-500" />
                       ) : (
@@ -231,7 +231,7 @@ export default function TranscriptPage() {
                     key={s.value}
                     onClick={() => handleStatusChange(s.value)}
                     className={cn(
-                      "rounded-full border px-3 py-1 text-[11px] font-semibold transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                      "rounded-full border px-3 py-1 text-[12px] font-semibold transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
                       data.lead_status === s.value
                         ? s.color
                         : "border-transparent text-[#ccc] hover:text-[#888]"
@@ -261,7 +261,7 @@ export default function TranscriptPage() {
               onClick={toggleQuickReplies}
               aria-expanded={quickRepliesOpen}
               aria-controls="quick-replies-drawer"
-              className="flex w-full items-center justify-between gap-2 px-6 py-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#888] transition-colors hover:text-[#635bff]"
+              className="flex w-full items-center justify-between gap-2 px-6 py-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#888] transition-colors hover:text-[#635bff]"
             >
               <span className="flex items-center gap-2">
                 <Sparkles className="h-3 w-3" />
@@ -293,7 +293,7 @@ export default function TranscriptPage() {
                               key={qr}
                               type="button"
                               onClick={() => setReply(qr)}
-                              className="rounded-full border border-black/[0.06] bg-white/60 px-3 py-1.5 text-[11px] font-medium text-[#888] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
+                              className="rounded-full border border-black/[0.06] bg-white/60 px-3 py-1.5 text-[12px] font-medium text-[#888] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
                             >
                               {qr}
                             </button>
@@ -354,7 +354,7 @@ export default function TranscriptPage() {
 
                     <div
                       className={cn(
-                        "max-w-[75%] rounded-2xl px-4 py-2.5 text-[13px] leading-relaxed",
+                        "max-w-[75%] rounded-2xl px-4 py-2.5 text-[14px] leading-relaxed",
                         isUser
                           ? "bg-[#0a0a0a] text-white"
                           : isAgent
@@ -404,7 +404,7 @@ export default function TranscriptPage() {
             style={{ background: "rgba(250,250,250,0.8)" }}
           >
             {replyError && (
-              <p className="mb-2 text-[12px] text-red-500">{replyError}</p>
+              <p className="mb-2 text-[13px] text-red-500">{replyError}</p>
             )}
             <div className="mx-auto flex max-w-2xl gap-3">
               <Input
@@ -412,7 +412,7 @@ export default function TranscriptPage() {
                 onChange={(e) => setReply(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSendReply()}
                 placeholder="Escribe un mensaje..."
-                className="h-10 flex-1 rounded-xl border-black/[0.08] bg-white/80 text-[13px] backdrop-blur-sm transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#635bff]/30 focus-visible:ring-[#635bff]/10"
+                className="h-10 flex-1 rounded-xl border-black/[0.08] bg-white/80 text-[14px] backdrop-blur-sm transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#635bff]/30 focus-visible:ring-[#635bff]/10"
                 disabled={sending}
                 aria-label="Mensaje de respuesta"
               />

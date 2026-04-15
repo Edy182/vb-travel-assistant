@@ -101,7 +101,7 @@ export default function PricingPage() {
         <VoyageWordmark />
         <a
           href="/login"
-          className="rounded-full border border-[#635bff]/20 bg-white/80 px-4 py-2 text-[13px] font-semibold text-[#635bff] backdrop-blur-sm transition-all hover:bg-[#635bff] hover:text-white"
+          className="rounded-full border border-[#635bff]/20 bg-white/80 px-4 py-2 text-[14px] font-semibold text-[#635bff] backdrop-blur-sm transition-all hover:bg-[#635bff] hover:text-white"
         >
           Iniciar sesión
         </a>
@@ -142,16 +142,16 @@ export default function PricingPage() {
           }}
         >
           {/* Promo badge */}
-          <div className="absolute -right-8 top-6 rotate-45 bg-gradient-to-r from-emerald-500 to-emerald-600 px-10 py-1 text-[11px] font-bold uppercase tracking-wider text-white shadow-sm">
+          <div className="absolute -right-8 top-6 rotate-45 bg-gradient-to-r from-emerald-500 to-emerald-600 px-10 py-1 text-[12px] font-bold uppercase tracking-wider text-white shadow-sm">
             Promo
           </div>
 
-          <p className="text-[12px] font-bold uppercase tracking-[0.15em] text-[#635bff]">
+          <p className="text-[13px] font-bold uppercase tracking-[0.15em] text-[#635bff]">
             Todo incluido
           </p>
 
           <div className="mt-4">
-            <span className="text-[14px] text-[#999] line-through">
+            <span className="text-[15px] text-[#999] line-through">
               $999/mes
             </span>
           </div>
@@ -163,10 +163,10 @@ export default function PricingPage() {
               MXN/mes
             </span>
           </div>
-          <p className="mt-1 text-[13px] text-emerald-600">
+          <p className="mt-1 text-[14px] text-emerald-600">
             Precio early adopter — solo 5 lugares disponibles
           </p>
-          <p className="mt-0.5 text-[11px] text-[#aaa]">
+          <p className="mt-0.5 text-[12px] text-[#aaa]">
             Primeros 6 meses. Después $999 MXN/mes.
           </p>
 
@@ -176,7 +176,7 @@ export default function PricingPage() {
             {INCLUDED.map((item) => (
               <li
                 key={item}
-                className="flex items-start gap-2.5 text-[13px] text-[#444]"
+                className="flex items-start gap-2.5 text-[14px] text-[#444]"
               >
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
                 {item}
@@ -194,7 +194,7 @@ export default function PricingPage() {
             Solicitar demo por WhatsApp
           </a>
 
-          <p className="mt-3 text-[11px] text-[#bbb]">
+          <p className="mt-3 text-[12px] text-[#bbb]">
             Sin contratos. Sin tarjeta. Solo una conversación.
           </p>
         </div>
@@ -226,10 +226,10 @@ export default function PricingPage() {
               <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-[#635bff]/10 text-[#635bff]">
                 {f.icon}
               </div>
-              <h3 className="text-[14px] font-semibold text-[#0a0a0a]">
+              <h3 className="text-[15px] font-semibold text-[#0a0a0a]">
                 {f.title}
               </h3>
-              <p className="mt-1.5 text-[12px] leading-relaxed text-[#888]">
+              <p className="mt-1.5 text-[13px] leading-relaxed text-[#888]">
                 {f.desc}
               </p>
             </motion.div>
@@ -240,11 +240,11 @@ export default function PricingPage() {
       {/* Social proof placeholder */}
       <section className="mx-auto max-w-3xl px-6 pb-20 text-center">
         <div className="rounded-2xl border border-dashed border-[#635bff]/20 bg-[#635bff]/[0.02] p-8">
-          <p className="text-[14px] font-medium text-[#635bff]">
+          <p className="text-[15px] font-medium text-[#635bff]">
             &ldquo;Pensaba que era imposible atender clientes de madrugada.
             Ahora me despierto con las cotizaciones listas.&rdquo;
           </p>
-          <p className="mt-3 text-[12px] text-[#aaa]">
+          <p className="mt-3 text-[13px] text-[#aaa]">
             — Próximamente: testimonios de agencias reales
           </p>
         </div>
@@ -255,7 +255,7 @@ export default function PricingPage() {
         <h2 className="text-[20px] font-bold text-[#0a0a0a]">
           ¿Listo para dejar de perder clientes?
         </h2>
-        <p className="mt-2 text-[13px] text-[#888]">
+        <p className="mt-2 text-[14px] text-[#888]">
           Solo 5 lugares con precio early adopter. Escríbenos y te hacemos una
           demo en vivo en 10 minutos.
         </p>
@@ -263,7 +263,7 @@ export default function PricingPage() {
           href="https://wa.me/5215518542255?text=Hola%2C%20quiero%20ver%20la%20demo%20de%20Voyage"
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-5 inline-flex h-11 items-center gap-2 rounded-full bg-[#0a0a0a] px-6 text-[14px] font-semibold text-white transition-all hover:bg-[#333]"
+          className="mt-5 inline-flex h-11 items-center gap-2 rounded-full bg-[#0a0a0a] px-6 text-[15px] font-semibold text-white transition-all hover:bg-[#333]"
         >
           <MessageSquare className="h-4 w-4" />
           Ver demo ahora
@@ -271,7 +271,7 @@ export default function PricingPage() {
       </section>
 
       {/* Footer */}
-      <footer className="border-t border-black/[0.04] py-6 text-center text-[11px] text-[#bbb]">
+      <footer className="border-t border-black/[0.04] py-6 text-center text-[12px] text-[#bbb]">
         Voyage · Plataforma AI para agencias de viajes ·{" "}
         <a href="/privacy" className="underline hover:text-[#888]">
           Privacidad

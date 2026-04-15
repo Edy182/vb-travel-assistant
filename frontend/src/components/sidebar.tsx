@@ -155,7 +155,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
                     aria-label={item.label}
                     aria-current={isActive ? "page" : undefined}
                     className={cn(
-                      "group relative flex h-9 items-center gap-3 rounded-lg px-3 text-[13px] font-medium",
+                      "group relative flex h-9 items-center gap-3 rounded-lg px-3 text-[14px] font-medium",
                       "transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
                       isActive
                         ? "text-[#0a0a0a]"
@@ -197,7 +197,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
         <div className="border-t border-black/[0.04] px-3 py-3">
           <a
             href="/logout"
-            className="flex h-9 items-center gap-3 rounded-lg px-3 text-[13px] font-medium text-[#aaa] transition-colors duration-200 hover:text-[#666]"
+            className="flex h-9 items-center gap-3 rounded-lg px-3 text-[14px] font-medium text-[#aaa] transition-colors duration-200 hover:text-[#666]"
           >
             <LogOut className="h-[16px] w-[16px]" strokeWidth={1.5} />
             Cerrar sesión

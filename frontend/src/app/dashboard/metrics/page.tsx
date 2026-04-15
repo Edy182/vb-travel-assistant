@@ -71,7 +71,7 @@ export default function MetricsPage() {
         style={{ background: "rgba(250,250,250,0.7)" }}
       >
         <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Métricas</h1>
-        <p className="mt-0.5 text-[13px] text-[#888]">Resumen de operación</p>
+        <p className="mt-0.5 text-[14px] text-[#888]">Resumen de operación</p>
       </div>
 
       <div className="p-4 space-y-8 md:p-8" aria-busy={loading}>
@@ -98,7 +98,7 @@ export default function MetricsPage() {
                       <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.06] bg-[#f4f4f5]">
                         <Icon className="h-4 w-4 text-[#444]" strokeWidth={1.75} />
                       </div>
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#888]">{s.label}</p>
+                      <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#888]">{s.label}</p>
                     </div>
                     <p className="mt-3 text-[28px] font-bold tracking-[-0.03em] text-[#0a0a0a]">{s.value}</p>
                   </motion.div>
@@ -156,7 +156,7 @@ export default function MetricsPage() {
               <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">
                 Últimos 7 días
               </p>
-              <p className="text-[11px] font-medium text-[#888]">
+              <p className="text-[12px] font-medium text-[#888]">
                 <span className="font-bold text-[#0a0a0a]">{weekTotal}</span>
                 {" cotización"}{weekTotal !== 1 ? "es" : ""} esta semana
               </p>
@@ -220,9 +220,9 @@ export default function MetricsPage() {
             >
               {data.top_destinations.map((d, i) => (
                 <div key={d.destino} className={`flex items-center gap-4 px-5 py-3 ${i < data.top_destinations.length - 1 ? "border-b border-black/[0.03]" : ""}`}>
-                  <span className="text-[12px] font-bold text-[#bbb]">{i + 1}</span>
-                  <span className="flex-1 text-[13px] font-medium text-[#333]">{d.destino}</span>
-                  <span className="text-[13px] font-semibold text-[#0a0a0a]">{d.count}</span>
+                  <span className="text-[13px] font-bold text-[#bbb]">{i + 1}</span>
+                  <span className="flex-1 text-[14px] font-medium text-[#333]">{d.destino}</span>
+                  <span className="text-[14px] font-semibold text-[#0a0a0a]">{d.count}</span>
                   <div className="h-1.5 w-24 overflow-hidden rounded-full bg-black/[0.04]">
                     <div
                       className="h-full rounded-full bg-[#3f3f46]"

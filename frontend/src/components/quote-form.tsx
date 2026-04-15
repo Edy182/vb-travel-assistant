@@ -268,7 +268,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
         <h3 className="mt-5 text-[16px] font-semibold text-[#0a0a0a]">
           Cotización enviada
         </h3>
-        <p className="mt-1 text-[13px] text-[#999]">
+        <p className="mt-1 text-[14px] text-[#999]">
           {clientName} recibirá su cotización
         </p>
       </motion.div>
@@ -281,7 +281,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
         <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">
           Opciones de precio
         </p>
-        <p className="text-[11px] text-[#bbb]">
+        <p className="text-[12px] text-[#bbb]">
           Sugerido: 2-3 opciones
         </p>
       </div>
@@ -332,7 +332,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
           >
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="text-[13px] font-semibold text-[#635bff]">
+                <span className="text-[14px] font-semibold text-[#635bff]">
                   Opción {i + 1}
                 </span>
                 {isNext && (
@@ -380,7 +380,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                 <select
                   value={opt.provider}
                   onChange={(e) => updateOption(i, "provider", e.target.value)}
-                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
                   aria-label="Proveedor"
                 >
                   {PROVIDERS.map((p) => (
@@ -401,7 +401,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                     placeholder="$0,000"
                     value={opt.price_per_person}
                     onChange={(e) => updateOption(i, "price_per_person", e.target.value)}
-                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 pr-[88px] text-[13px] font-semibold text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 pr-[88px] text-[14px] font-semibold text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
                     aria-label="Precio por persona"
                   />
                   {opt.price_per_person ? (
@@ -432,7 +432,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                     placeholder="Nombre del hotel"
                     value={opt.hotel}
                     onChange={(e) => updateOption(i, "hotel", e.target.value)}
-                    className="h-9 rounded-lg border-black/[0.1] bg-white text-[13px] placeholder-[#ccc] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#635bff]/40 focus-visible:ring-[#635bff]/10"
+                    className="h-9 rounded-lg border-black/[0.1] bg-white text-[14px] placeholder-[#ccc] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#635bff]/40 focus-visible:ring-[#635bff]/10"
                     aria-label="Hotel"
                   />
                 </FormField>
@@ -445,7 +445,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                   placeholder="Sin vuelo"
                   value={opt.flight_airline}
                   onChange={(e) => updateOption(i, "flight_airline", e.target.value)}
-                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
                   aria-label="Aerolínea"
                 />
               </FormField>
@@ -458,7 +458,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                   readOnly
                   value={totalForOption(opt)}
                   placeholder="$0,000"
-                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f4f4f5] px-3 text-[13px] font-bold text-[#0a0a0a] placeholder-[#ccc] outline-none"
+                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f4f4f5] px-3 text-[14px] font-bold text-[#0a0a0a] placeholder-[#ccc] outline-none"
                   aria-label="Total para todos los viajeros"
                   tabIndex={-1}
                 />
@@ -473,7 +473,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                     placeholder="ej. AM 06:00-10:30 MEX-CUN Directo"
                     value={opt.flight_schedule_ida}
                     onChange={(e) => updateOption(i, "flight_schedule_ida", e.target.value)}
-                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
                     aria-label="Vuelo de ida"
                   />
                 </FormField>
@@ -487,7 +487,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                     placeholder="ej. AM 16:00-21:30 CUN-MEX Directo"
                     value={opt.flight_schedule_vuelta}
                     onChange={(e) => updateOption(i, "flight_schedule_vuelta", e.target.value)}
-                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
                     aria-label="Vuelo de regreso"
                   />
                 </FormField>
@@ -501,7 +501,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                     placeholder="Opcional"
                     value={opt.notes}
                     onChange={(e) => updateOption(i, "notes", e.target.value)}
-                    className="h-9 rounded-lg border-black/[0.1] bg-white text-[13px] placeholder-[#ccc] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#635bff]/40 focus-visible:ring-[#635bff]/10"
+                    className="h-9 rounded-lg border-black/[0.1] bg-white text-[14px] placeholder-[#ccc] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#635bff]/40 focus-visible:ring-[#635bff]/10"
                     aria-label="Notas"
                   />
                 </FormField>
@@ -517,7 +517,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
       {/* Add option */}
       <motion.button
         onClick={addOption}
-        className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-black/[0.1] text-[13px] font-medium text-[#aaa] transition-all duration-200 hover:border-[#635bff]/30 hover:text-[#635bff]"
+        className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-black/[0.1] text-[14px] font-medium text-[#aaa] transition-all duration-200 hover:border-[#635bff]/30 hover:text-[#635bff]"
         whileHover={{ scale: 1.005 }}
         whileTap={{ scale: 0.995 }}
       >
@@ -529,7 +529,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
       <motion.button
         onClick={handleSubmit}
         disabled={submitting || !options.some((o) => o.hotel && o.price_per_person)}
-        className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-[14px] font-semibold text-white disabled:opacity-40"
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-[15px] font-semibold text-white disabled:opacity-40"
         style={{
           background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
           boxShadow: "0 2px 8px rgba(99,91,255,0.3)",

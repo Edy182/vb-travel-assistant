@@ -46,7 +46,7 @@ export default function ErrorsPage() {
         style={{ background: "rgba(250,250,250,0.7)" }}
       >
         <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Errores</h1>
-        <p className="mt-0.5 text-[13px] text-[#888]">Errores recientes y conversaciones atascadas</p>
+        <p className="mt-0.5 text-[14px] text-[#888]">Errores recientes y conversaciones atascadas</p>
       </div>
 
       <div className="p-4 space-y-8 md:p-8" aria-busy={loading}>
@@ -72,7 +72,7 @@ export default function ErrorsPage() {
               <CheckCircle className="h-7 w-7 text-emerald-500" strokeWidth={1.5} />
             </div>
             <h3 className="mt-6 text-[16px] font-semibold text-[#0a0a0a]">Sin errores</h3>
-            <p className="mt-1.5 text-[13px] text-[#999]">Todo funciona correctamente</p>
+            <p className="mt-1.5 text-[14px] text-[#999]">Todo funciona correctamente</p>
           </motion.div>
         )}
 
@@ -98,9 +98,9 @@ export default function ErrorsPage() {
                         <Clock className="h-5 w-5 text-white" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-[14px] font-semibold text-[#0a0a0a]">{s.client_name}</p>
-                        <p className="text-[12px] text-amber-600">{s.reason}</p>
-                        {s.last_message && <p className="mt-1 truncate text-[12px] text-[#999]">&ldquo;{s.last_message}&rdquo;</p>}
+                        <p className="text-[15px] font-semibold text-[#0a0a0a]">{s.client_name}</p>
+                        <p className="text-[13px] text-amber-600">{s.reason}</p>
+                        {s.last_message && <p className="mt-1 truncate text-[13px] text-[#999]">&ldquo;{s.last_message}&rdquo;</p>}
                       </div>
                       <span className={cn(
                         "shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold",
@@ -134,10 +134,10 @@ export default function ErrorsPage() {
                 >
                   <Bug className="mt-0.5 h-4 w-4 shrink-0 text-red-400" strokeWidth={1.5} />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[12px] font-semibold text-red-500">{err.error_type}</p>
-                    <p className="mt-0.5 truncate text-[12px] text-[#888]">{err.error_msg}</p>
+                    <p className="text-[13px] font-semibold text-red-500">{err.error_type}</p>
+                    <p className="mt-0.5 truncate text-[13px] text-[#888]">{err.error_msg}</p>
                   </div>
-                  <span className="shrink-0 text-[11px] text-[#ccc]">{err.created_at?.slice(0, 16)}</span>
+                  <span className="shrink-0 text-[12px] text-[#ccc]">{err.created_at?.slice(0, 16)}</span>
                 </motion.div>
               ))}
             </div>

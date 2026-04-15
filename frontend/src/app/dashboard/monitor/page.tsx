@@ -82,7 +82,7 @@ export default function MonitorPage() {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Monitor</h1>
-            <p className="mt-0.5 text-[13px] text-[#888]">
+            <p className="mt-0.5 text-[14px] text-[#888]">
               {loading ? "Cargando..." : `${convos.length} conversación${convos.length !== 1 ? "es" : ""} activa${convos.length !== 1 ? "s" : ""}`}
             </p>
           </div>
@@ -91,7 +91,7 @@ export default function MonitorPage() {
               type="button"
               onClick={() => setShowArchived((v) => !v)}
               className={cn(
-                "flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition-colors",
+                "flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold transition-colors",
                 showArchived
                   ? "border-purple-300 bg-purple-50 text-purple-700 hover:bg-purple-100"
                   : "border-black/[0.08] bg-white text-[#666] hover:bg-[#f7f7f7]"
@@ -103,7 +103,7 @@ export default function MonitorPage() {
             </button>
             <div className="flex items-center gap-2.5 rounded-full border border-emerald-200/60 bg-emerald-50/50 px-3 py-1.5">
               <Eye className="h-3.5 w-3.5 text-emerald-600" />
-              <span className="text-[11px] font-semibold text-emerald-600">Monitoreo activo</span>
+              <span className="text-[12px] font-semibold text-emerald-600">Monitoreo activo</span>
             </div>
           </div>
         </div>
@@ -126,7 +126,7 @@ export default function MonitorPage() {
               <Shield className="h-7 w-7 text-emerald-500" strokeWidth={1.5} />
             </div>
             <h3 className="mt-6 text-[16px] font-semibold text-[#0a0a0a]">Todo en orden</h3>
-            <p className="mt-1.5 text-[13px] text-[#999]">No hay conversaciones activas</p>
+            <p className="mt-1.5 text-[14px] text-[#999]">No hay conversaciones activas</p>
           </motion.div>
         )}
 
@@ -147,19 +147,19 @@ export default function MonitorPage() {
               style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.02)" }}
             >
               <div className="flex items-center gap-4 px-5 py-4">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-100 to-teal-100 text-[12px] font-bold text-emerald-700">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-100 to-teal-100 text-[13px] font-bold text-emerald-700">
                   {(c.client_name || "?")[0].toUpperCase()}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <p className="text-[14px] font-semibold text-[#0a0a0a]">{c.client_name || "Cliente"}</p>
+                    <p className="text-[15px] font-semibold text-[#0a0a0a]">{c.client_name || "Cliente"}</p>
                     {c.flags.map((f, fi) => (
                       <span key={fi} className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-600">
                         {f.label}
                       </span>
                     ))}
                   </div>
-                  <p className="text-[12px] text-[#999]">
+                  <p className="text-[13px] text-[#999]">
                     {c.destino || "Sin destino"} · {c.msg_count} mensajes
                     <span className={cn("ml-2", c.channel === "WhatsApp" ? "text-emerald-500" : "text-gray-400")}>
                       {c.channel}
@@ -190,7 +190,7 @@ export default function MonitorPage() {
               {c.preview.length > 0 && (
                 <div className="border-t border-black/[0.03] px-5 py-3 space-y-1.5">
                   {c.preview.slice(-2).map((m, mi) => (
-                    <div key={mi} className="flex gap-2 text-[12px]">
+                    <div key={mi} className="flex gap-2 text-[13px]">
                       <span className={cn("shrink-0 font-semibold", m.role === "user" ? "text-[#635bff]" : "text-[#999]")}>
                         {m.role === "user" ? "Cliente:" : "Bot:"}
                       </span>

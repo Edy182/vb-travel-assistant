@@ -66,7 +66,7 @@ export default function HistoryPage() {
         style={{ background: "rgba(250,250,250,0.7)" }}
       >
         <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Historial</h1>
-        <p className="mt-0.5 text-[13px] text-[#888]">
+        <p className="mt-0.5 text-[14px] text-[#888]">
           {loading ? "Cargando..." : `${items.length} cotización${items.length !== 1 ? "es" : ""}`}
         </p>
       </div>
@@ -80,7 +80,7 @@ export default function HistoryPage() {
             placeholder="Buscar por cliente o destino..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-10 w-full rounded-xl border border-white/60 bg-white/60 pl-10 pr-4 text-[13px] text-[#0a0a0a] placeholder-[#aaa] outline-none backdrop-blur-xl transition-all duration-200 focus:border-[#635bff]/30 focus:ring-2 focus:ring-[#635bff]/10"
+            className="h-10 w-full rounded-xl border border-white/60 bg-white/60 pl-10 pr-4 text-[14px] text-[#0a0a0a] placeholder-[#aaa] outline-none backdrop-blur-xl transition-all duration-200 focus:border-[#635bff]/30 focus:ring-2 focus:ring-[#635bff]/10"
             style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.02)" }}
           />
         </div>
@@ -127,13 +127,13 @@ export default function HistoryPage() {
                     className="group cursor-pointer border-b border-black/[0.03] transition-colors duration-150 last:border-0 hover:bg-black/[0.015]"
                   >
                     <td className="px-5 py-3.5">
-                      <p className="text-[13px] font-semibold text-[#0a0a0a]">{item.client_name}</p>
+                      <p className="text-[14px] font-semibold text-[#0a0a0a]">{item.client_name}</p>
                     </td>
                     <td className="px-5 py-3.5">
-                      <p className="text-[13px] text-[#555]">{item.destino}</p>
+                      <p className="text-[14px] text-[#555]">{item.destino}</p>
                     </td>
                     <td className="hidden px-5 py-3.5 md:table-cell">
-                      <p className="text-[12px] text-[#999]">{formatDate(item.fecha_ida)} – {formatDate(item.fecha_vuelta)}</p>
+                      <p className="text-[13px] text-[#999]">{formatDate(item.fecha_ida)} – {formatDate(item.fecha_vuelta)}</p>
                     </td>
                     <td className="hidden px-5 py-3.5 md:table-cell">
                       <span className={cn(
@@ -157,7 +157,7 @@ export default function HistoryPage() {
             </table>
             {filtered.length === 0 && !loading && (
               <div className="py-16 text-center">
-                <p className="text-[13px] text-[#999]">Sin resultados</p>
+                <p className="text-[14px] text-[#999]">Sin resultados</p>
               </div>
             )}
           </div>
