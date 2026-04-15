@@ -207,18 +207,35 @@ def search_travelinn(quote_request, max_results=10):
         page = context.new_page()
 
         try:
-            # Step 1: Try loading saved cookies first
+            # Step 1: Try loading saved cookies. Prefer the TRAVELINN_COOKIES_B64
+            # env var over the on-disk file: when the cookie-refresh daemon
+            # pushes fresh cookies via Railway's API the env var updates
+            # immediately, but the running container's /app/travelinn_cookies.json
+            # (written by start.sh at container startup only) stays stale until
+            # the next deploy. Reading env var on every scraper run picks up the
+            # freshest cookies without waiting for a redeploy.
             import json
             cookies_loaded = False
-            if os.path.exists("travelinn_cookies.json"):
+            cookies = None
+            b64 = os.getenv("TRAVELINN_COOKIES_B64", "").strip()
+            if b64:
+                try:
+                    import base64
+                    cookies = json.loads(base64.b64decode("".join(b64.split())).decode())
+                    print(f"[TravelInn] Loaded {len(cookies)} cookies from env var")
+                except Exception as e:
+                    print(f"[TravelInn] Env var cookie decode failed: {e} — falling back to file")
+                    cookies = None
+            if cookies is None and os.path.exists("travelinn_cookies.json"):
                 try:
                     with open("travelinn_cookies.json") as f:
                         cookies = json.load(f)
-                    context.add_cookies(cookies)
-                    cookies_loaded = True
-                    print("[TravelInn] Loaded saved cookies")
+                    print(f"[TravelInn] Loaded {len(cookies)} cookies from file")
                 except:
                     pass
+            if cookies:
+                context.add_cookies(cookies)
+                cookies_loaded = True
 
             # Step 2: Login
             print("[TravelInn] Logging in...")
