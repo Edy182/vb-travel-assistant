@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useEffect, useMemo } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import {
   Users,
@@ -1110,14 +1110,55 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
               )}
 
               {status === "searching" && !hasSuggestions && (
-                <p className="text-[12px] text-[#888]">
-                  <Loader2 className="mr-1.5 inline h-3 w-3 animate-spin" />
-                  Buscando opciones en{" "}
-                  <span className="font-medium text-[#555]">
-                    {searchingProviders[providerIdx % searchingProviders.length]}
-                  </span>
-                  ...
-                </p>
+                <div className="mt-1 overflow-hidden rounded-xl bg-gradient-to-br from-violet-50 via-white to-emerald-50 p-5 ring-1 ring-violet-100">
+                  <div className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-violet-600">
+                    <span className="relative flex h-2 w-2">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-violet-400 opacity-75"></span>
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-violet-500"></span>
+                    </span>
+                    Búsqueda multi-proveedor con IA
+                  </div>
+                  <div className="flex items-baseline gap-2 text-[15px] font-medium text-[#333]">
+                    <span>Buscando opciones en</span>
+                    <AnimatePresence mode="wait">
+                      <motion.span
+                        key={searchingProviders[providerIdx % searchingProviders.length]}
+                        initial={{ y: 10, opacity: 0 }}
+                        animate={{ y: 0, opacity: 1 }}
+                        exit={{ y: -10, opacity: 0 }}
+                        transition={{ duration: 0.25 }}
+                        className="bg-gradient-to-r from-violet-600 via-fuchsia-600 to-emerald-600 bg-clip-text text-[18px] font-bold text-transparent"
+                      >
+                        {searchingProviders[providerIdx % searchingProviders.length]}
+                      </motion.span>
+                    </AnimatePresence>
+                    <motion.span
+                      animate={{ opacity: [0.2, 1, 0.2] }}
+                      transition={{ duration: 1.2, repeat: Infinity }}
+                      className="text-[#888]"
+                    >
+                      ···
+                    </motion.span>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {searchingProviders.map((p, idx) => {
+                      const active = idx === providerIdx % searchingProviders.length;
+                      return (
+                        <span
+                          key={p}
+                          className={
+                            "rounded-full px-2.5 py-1 text-[11px] font-medium transition-all " +
+                            (active
+                              ? "bg-violet-600 text-white shadow-sm ring-2 ring-violet-200"
+                              : "bg-white text-[#777] ring-1 ring-[#e5e5e5]")
+                          }
+                        >
+                          {p}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
 
               {status === "error" && (
