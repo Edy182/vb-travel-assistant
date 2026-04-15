@@ -864,7 +864,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         {/* Clean top row: rank + name + stars + price + Usar */}
                         <div className="flex items-center gap-2.5">
                           {opt.rank ? (
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#635bff] text-[11px] font-bold text-white">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-400 text-[11px] font-bold text-white">
                               {opt.rank}
                             </span>
                           ) : null}
