@@ -1132,6 +1132,21 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         {searchingProviders[providerIdx % searchingProviders.length]}
                       </motion.span>
                     </AnimatePresence>
+                    <span className="ml-1 inline-flex items-end gap-1">
+                      {[0, 1, 2].map((d) => (
+                        <motion.span
+                          key={d}
+                          className="block h-1.5 w-1.5 rounded-full bg-gradient-to-br from-violet-500 to-emerald-500"
+                          animate={{ y: [0, -5, 0], opacity: [0.4, 1, 0.4] }}
+                          transition={{
+                            duration: 0.9,
+                            repeat: Infinity,
+                            delay: d * 0.15,
+                            ease: "easeInOut",
+                          }}
+                        />
+                      ))}
+                    </span>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {searchingProviders.map((p, idx) => {
