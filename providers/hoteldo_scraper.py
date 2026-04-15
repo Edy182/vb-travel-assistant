@@ -24,6 +24,12 @@ from playwright.sync_api import sync_playwright
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 HOTELDO_URL = "https://ag00098279-hoteldo.e-agencias.com"
 COOKIES_PATH = PROJECT_ROOT / "hoteldo_cookies.json"
+# On the Mexican VPS we log into HotelDO via a real Chrome (through VNC) so
+# cookies are bound to the VPS IP + Chrome fingerprint. Playwright then
+# launches the same Chrome binary on the same profile → DataDome/Cloudflare
+# see a consistent session and don't invalidate. If this dir exists at
+# scraper runtime, we prefer it over COOKIES_PATH.
+CHROME_PROFILE_DIR = PROJECT_ROOT / "chrome_profile" / "hoteldo"
 
 
 def _login(page, context):
@@ -876,17 +882,54 @@ def search_hoteldo_scraper(quote_request, max_results=10):
     all_results = []
     errors = []
 
+    use_profile = CHROME_PROFILE_DIR.exists()
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        context = browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            viewport={"width": 1280, "height": 900},
-            locale="es-MX",
-        )
-        page = context.new_page()
+        if use_profile:
+            # VPS mode — reuse the Chrome profile we logged in with via VNC.
+            # Same binary, same fingerprint, same IP as the manual login.
+            print(f"[HotelDO] Using persistent Chrome profile at {CHROME_PROFILE_DIR}", flush=True)
+            context = p.chromium.launch_persistent_context(
+                user_data_dir=str(CHROME_PROFILE_DIR),
+                channel="chrome",
+                headless=True,
+                viewport={"width": 1280, "height": 900},
+                locale="es-MX",
+                args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
+                ignore_default_args=["--enable-automation"],
+            )
+            context.add_init_script(
+                "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
+            )
+            # launch_persistent_context doesn't expose a separate browser;
+            # we close context at the end instead of browser.
+            browser = None
+            page = context.pages[0] if context.pages else context.new_page()
+        else:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context(
+                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                viewport={"width": 1280, "height": 900},
+                locale="es-MX",
+            )
+            page = context.new_page()
 
         try:
-            if not _login(page, context):
+            # In profile mode the login is already done (manually via VNC);
+            # just verify we land on an authenticated page. In cookie mode,
+            # run the existing _login flow.
+            if use_profile:
+                try:
+                    page.goto(HOTELDO_URL, wait_until="domcontentloaded", timeout=30000)
+                    time.sleep(2)
+                    if "login" in page.url.lower():
+                        errors.append("Chrome profile not logged in — reconnect VNC and re-login in Chrome.")
+                        context.close()
+                        return {"source": "hoteldo", "results": [], "errors": errors}
+                except Exception as e:
+                    errors.append(f"Profile login check failed: {e}")
+                    context.close()
+                    return {"source": "hoteldo", "results": [], "errors": errors}
+            elif not _login(page, context):
                 errors.append("Login failed — run scripts/hoteldo_manual_login.py")
                 browser.close()
                 return {"source": "hoteldo", "results": [], "errors": errors}
@@ -1064,7 +1107,13 @@ def search_hoteldo_scraper(quote_request, max_results=10):
             print(f"[HotelDO] Error: {e}", flush=True)
             errors.append(str(e)[:200])
         finally:
-            browser.close()
+            try:
+                if browser is not None:
+                    browser.close()
+                else:
+                    context.close()
+            except Exception:
+                pass
 
     return {
         "source": "hoteldo",
