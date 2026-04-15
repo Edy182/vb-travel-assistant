@@ -1132,13 +1132,6 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         {searchingProviders[providerIdx % searchingProviders.length]}
                       </motion.span>
                     </AnimatePresence>
-                    <motion.span
-                      animate={{ opacity: [0.2, 1, 0.2] }}
-                      transition={{ duration: 1.2, repeat: Infinity }}
-                      className="text-[#888]"
-                    >
-                      ···
-                    </motion.span>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {searchingProviders.map((p, idx) => {
