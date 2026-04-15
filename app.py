@@ -164,12 +164,50 @@ def notify_agents(message, tenant):
 # Status flow: searching -> done | error
 # Gated per-tenant by tenant.auto_scrape_enabled (default false).
 
+_AUTO_SEARCH_TIMEOUT_SEC = 600  # hard ceiling — the UI hangs indefinitely
+                                 # on "searching" if a scraper wedges. Past
+                                 # this mark we abandon the run and flip to
+                                 # "error" so the agent can click Volver a
+                                 # buscar again. Normal runs finish in ~3-5 min.
+
+
+def _heal_stale_searching(convo, session_id, tenant_id=None):
+    """If a conversation has supplier_status='searching' older than the
+    timeout, the worker must have crashed. Flip it to 'error' so the UI
+    unblocks and the agent can retry. Mutates convo in place AND persists.
+    """
+    if not convo or convo.get("supplier_status") != "searching":
+        return convo
+    started = convo.get("supplier_search_started_at")
+    if not started:
+        return convo
+    try:
+        t0 = datetime.fromisoformat(started)
+    except Exception:
+        return convo
+    age = (datetime.now() - t0).total_seconds()
+    if age > _AUTO_SEARCH_TIMEOUT_SEC:
+        print(f"[watchdog] Healing stale searching on {session_id} (age={age:.0f}s)", flush=True)
+        convo["supplier_status"] = "error"
+        convo.setdefault("supplier_results", {"results": [], "errors": [
+            f"Búsqueda excedió {_AUTO_SEARCH_TIMEOUT_SEC}s (worker crashed)."
+        ], "source": "error"})
+        try:
+            save_conversation(session_id, convo, tenant_id=tenant_id)
+        except Exception:
+            pass
+    return convo
+
+
 def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
     """Background task: search suppliers and store results in conversation."""
     try:
         convo = load_conversation(session_id)
         if convo:
             convo["supplier_status"] = "searching"
+            # Timestamp so the watchdog (below) and any read endpoints can
+            # detect a stale "searching" left over from a crashed worker.
+            convo["supplier_search_started_at"] = datetime.now().isoformat()
             save_conversation(session_id, convo, tenant_id=tenant_id)
 
         print(f"Auto-searching suppliers for {session_id}...", flush=True)
@@ -199,10 +237,26 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
 
             print(f"[Provider filter] mode={'flights' if flights_only else 'packages' if needs_flights else 'hotels'} -> {providers}", flush=True)
 
-            results = multi_provider_search(
-                quote_request,
-                providers=providers,
-            )
+            # Hard timeout wrapper so a wedged scraper can't leave the UI
+            # stuck on "Buscando" forever. We run the orchestrator on a worker
+            # thread and wait up to _AUTO_SEARCH_TIMEOUT_SEC. On timeout the
+            # underlying thread may keep running (Playwright's C calls aren't
+            # interruptible from Python) but the status will flip to error
+            # and the agent can retry.
+            from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
+            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="supplier-search") as ex:
+                fut = ex.submit(multi_provider_search, quote_request, providers=providers)
+                try:
+                    results = fut.result(timeout=_AUTO_SEARCH_TIMEOUT_SEC)
+                except FuturesTimeout:
+                    print(
+                        f"[watchdog] multi_provider_search exceeded "
+                        f"{_AUTO_SEARCH_TIMEOUT_SEC}s for {session_id} — marking error",
+                        flush=True,
+                    )
+                    raise TimeoutError(
+                        f"Búsqueda excedió {_AUTO_SEARCH_TIMEOUT_SEC}s. Intenta de nuevo."
+                    )
             # Fall back to legacy search_hotels (mock) if all providers returned nothing
             if not results.get("results"):
                 print("All providers returned 0 results — falling back to search_hotels", flush=True)
@@ -583,6 +637,7 @@ def pending_quotes():
     pending = []
     for sid, convo in load_all_conversations(tenant_id=tenant_id).items():
         if convo.get("quote_ready") and not convo.get("prices_submitted"):
+            convo = _heal_stale_searching(convo, sid, tenant_id=tenant_id)
             raw_sr = convo.get("supplier_results")
             # supplier_results can be a list (AI-ranked) or dict (legacy)
             if isinstance(raw_sr, list):
@@ -770,6 +825,8 @@ def get_supplier_results(session_id):
     convo = load_conversation(session_id)
     if convo is None:
         return jsonify({"error": "Not found"}), 404
+    # Heal any stale "searching" left over from a crashed worker.
+    convo = _heal_stale_searching(convo, session_id)
     raw_sr = convo.get("supplier_results")
     if isinstance(raw_sr, list):
         sr_payload = {"results": raw_sr, "source": "multi", "errors": []}
