@@ -306,11 +306,31 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
 
             print(f"[Provider filter] mode={'flights' if flights_only else 'packages' if needs_flights else 'hotels'} -> {providers}", flush=True)
 
+            # Capture this search's start time so streaming callbacks and the
+            # final save can detect if the agent clicked Detener in the meantime.
+            search_started_iso = datetime.now().isoformat()
+
+            def _was_cancelled(c):
+                """True if the agent clicked Detener AFTER this search began."""
+                cancelled = c.get("supplier_cancelled_at") if c else None
+                if not cancelled:
+                    return False
+                try:
+                    return datetime.fromisoformat(cancelled) >= datetime.fromisoformat(search_started_iso)
+                except Exception:
+                    return False
+
             # Streaming callback: as each provider finishes, re-run dedup+AI
             # on the accumulated results and persist, so the agent's UI shows
             # partial results live instead of waiting for all providers.
             def _on_provider_done(name, provider_results, provider_errors, all_so_far, errors_so_far):
                 try:
+                    c = load_conversation(session_id)
+                    if not c:
+                        return
+                    if _was_cancelled(c):
+                        print(f"[stream] {name} finished but search was cancelled — skipping update", flush=True)
+                        return
                     partial_raw = {
                         "source": "multi",
                         "results": all_so_far,
@@ -318,9 +338,6 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
                         "providers_searched": providers,
                     }
                     processed_partial = process_results(partial_raw, quote_request, max_results=15)
-                    c = load_conversation(session_id)
-                    if not c:
-                        return
                     c["supplier_results"] = processed_partial.get("ranked", [])
                     c["supplier_raw"] = partial_raw
                     c["supplier_stats"] = {**processed_partial.get("stats", {}), "streaming": True}
@@ -381,6 +398,9 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
             stats = {}
 
         convo = load_conversation(session_id)
+        if convo and _was_cancelled(convo):
+            print(f"Search for {session_id} completed but was cancelled — not overwriting state", flush=True)
+            return
         if convo:
             convo["supplier_results"] = ranked_results
             convo["supplier_raw"] = results
