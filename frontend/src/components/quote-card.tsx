@@ -1110,11 +1110,11 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
               )}
 
               {status === "searching" && !hasSuggestions && (
-                <div className="mt-1 overflow-hidden rounded-xl bg-gradient-to-br from-violet-50 via-white to-emerald-50 p-5 ring-1 ring-violet-100">
-                  <div className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-violet-600">
+                <div className="mt-1 overflow-hidden rounded-xl bg-gradient-to-br from-cyan-50 via-white to-rose-50 p-5 ring-1 ring-indigo-100">
+                  <div className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-indigo-600">
                     <span className="relative flex h-2 w-2">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-violet-400 opacity-75"></span>
-                      <span className="relative inline-flex h-2 w-2 rounded-full bg-violet-500"></span>
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-indigo-400 opacity-75"></span>
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-indigo-500"></span>
                     </span>
                     Búsqueda multi-proveedor con IA
                   </div>
@@ -1127,7 +1127,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         animate={{ y: 0, opacity: 1 }}
                         exit={{ y: -10, opacity: 0 }}
                         transition={{ duration: 0.25 }}
-                        className="bg-gradient-to-r from-violet-600 via-fuchsia-600 to-emerald-600 bg-clip-text text-[18px] font-bold text-transparent"
+                        className="bg-gradient-to-r from-cyan-600 via-indigo-600 to-rose-500 bg-clip-text text-[18px] font-bold text-transparent"
                       >
                         {searchingProviders[providerIdx % searchingProviders.length]}
                       </motion.span>
@@ -1136,7 +1136,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       {[0, 1, 2].map((d) => (
                         <motion.span
                           key={d}
-                          className="block h-1.5 w-1.5 rounded-full bg-gradient-to-br from-violet-500 to-emerald-500"
+                          className="block h-1.5 w-1.5 rounded-full bg-gradient-to-br from-cyan-500 to-rose-500"
                           animate={{ y: [0, -5, 0], opacity: [0.4, 1, 0.4] }}
                           transition={{
                             duration: 0.9,
@@ -1157,7 +1157,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                           className={
                             "rounded-full px-2.5 py-1 text-[11px] font-medium transition-all " +
                             (active
-                              ? "bg-violet-600 text-white shadow-sm ring-2 ring-violet-200"
+                              ? "bg-indigo-600 text-white shadow-sm ring-2 ring-indigo-200"
                               : "bg-white text-[#777] ring-1 ring-[#e5e5e5]")
                           }
                         >
