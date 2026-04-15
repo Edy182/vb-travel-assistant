@@ -456,7 +456,11 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   // status flips to "done", new results will arrive on the next render.
   const suggestions = q.supplier_results || [];
   const status = localStatus ?? q.supplier_status ?? null;
-  const hasSuggestions = status === "done" && suggestions.length > 0;
+  // Show suggestions whenever we actually have them — including when status
+  // is "error" (a partial-success run where one provider crashed but others
+  // returned data). Previously this required status==="done" and the agent
+  // saw nothing on partial failures even though 15 ranked results existed.
+  const hasSuggestions = (status === "done" || status === "error") && suggestions.length > 0;
 
   // Total traveler count for per-person price calculation. The scraper
   // stores room.price_total as the TOTAL package price (all travelers
@@ -1169,9 +1173,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                 </div>
               )}
 
-              {status === "error" && (
+              {status === "error" && !hasSuggestions && (
                 <p className="text-[12px] text-red-500">
                   No pudimos obtener resultados automáticamente. Captura los precios manualmente al lado.
+                </p>
+              )}
+              {status === "error" && hasSuggestions && (
+                <p className="mt-2 text-[11px] text-amber-700">
+                  ⚠ Búsqueda parcial: uno o más proveedores fallaron. Mostrando lo que sí respondió.
                 </p>
               )}
 
