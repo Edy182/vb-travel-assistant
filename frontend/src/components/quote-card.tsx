@@ -1110,44 +1110,44 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
               )}
 
               {status === "searching" && !hasSuggestions && (
-                <div className="mt-1 overflow-hidden rounded-xl bg-gradient-to-br from-cyan-50 via-white to-rose-50 p-5 ring-1 ring-indigo-100">
-                  <div className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-indigo-600">
-                    <span className="relative flex h-2 w-2">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-indigo-400 opacity-75"></span>
-                      <span className="relative inline-flex h-2 w-2 rounded-full bg-indigo-500"></span>
+                <div className="mt-1 overflow-hidden rounded-xl bg-gradient-to-br from-amber-50 via-white to-fuchsia-50 p-4 ring-1 ring-amber-100 sm:p-5">
+                  <div className="mb-2.5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-700">
+                    <span className="relative flex h-2 w-2 shrink-0">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75"></span>
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-500"></span>
                     </span>
                     Búsqueda multi-proveedor con IA
                   </div>
-                  <div className="flex items-baseline gap-2 text-[15px] font-medium text-[#333]">
+
+                  {/* Heading: stacks on mobile so the gradient name never gets
+                      crushed against the prefix. Wraps as a flex line on sm+. */}
+                  <div className="flex flex-col gap-0.5 text-[14px] font-medium text-[#333] sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-2 sm:text-[15px]">
                     <span>Buscando opciones en</span>
                     <AnimatePresence mode="wait">
                       <motion.span
                         key={searchingProviders[providerIdx % searchingProviders.length]}
-                        initial={{ y: 10, opacity: 0 }}
+                        initial={{ y: 8, opacity: 0 }}
                         animate={{ y: 0, opacity: 1 }}
-                        exit={{ y: -10, opacity: 0 }}
+                        exit={{ y: -8, opacity: 0 }}
                         transition={{ duration: 0.25 }}
-                        className="bg-gradient-to-r from-cyan-600 via-indigo-600 to-rose-500 bg-clip-text text-[18px] font-bold text-transparent"
+                        className="bg-gradient-to-r from-amber-600 via-rose-500 to-fuchsia-600 bg-clip-text text-[18px] font-bold text-transparent sm:text-[20px]"
                       >
                         {searchingProviders[providerIdx % searchingProviders.length]}
                       </motion.span>
                     </AnimatePresence>
-                    <span className="ml-1 inline-flex items-end gap-1">
-                      {[0, 1, 2].map((d) => (
-                        <motion.span
-                          key={d}
-                          className="block h-1.5 w-1.5 rounded-full bg-gradient-to-br from-cyan-500 to-rose-500"
-                          animate={{ y: [0, -5, 0], opacity: [0.4, 1, 0.4] }}
-                          transition={{
-                            duration: 0.9,
-                            repeat: Infinity,
-                            delay: d * 0.15,
-                            ease: "easeInOut",
-                          }}
-                        />
-                      ))}
-                    </span>
                   </div>
+
+                  {/* Sweeping progress bar — replaces the bouncing dots.
+                      Single elegant line that scans left-to-right, looks
+                      premium and reads cleanly at any width. */}
+                  <div className="relative mt-3 h-[3px] overflow-hidden rounded-full bg-amber-100/80">
+                    <motion.div
+                      className="absolute inset-y-0 w-1/3 rounded-full bg-gradient-to-r from-amber-500 via-rose-500 to-fuchsia-600"
+                      animate={{ x: ["-100%", "300%"] }}
+                      transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
+                    />
+                  </div>
+
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {searchingProviders.map((p, idx) => {
                       const active = idx === providerIdx % searchingProviders.length;
@@ -1157,7 +1157,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                           className={
                             "rounded-full px-2.5 py-1 text-[11px] font-medium transition-all " +
                             (active
-                              ? "bg-indigo-600 text-white shadow-sm ring-2 ring-indigo-200"
+                              ? "bg-gradient-to-r from-amber-500 to-fuchsia-600 text-white shadow-sm"
                               : "bg-white text-[#777] ring-1 ring-[#e5e5e5]")
                           }
                         >
