@@ -857,14 +857,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         key={key}
                         className={`rounded-2xl border bg-white px-4 py-3 transition-shadow hover:shadow-md ${
                           opt.rank === 1
-                            ? "border-emerald-400/50 bg-emerald-50/30"
+                            ? "border-amber-300/60 bg-gradient-to-br from-amber-50/60 via-white to-fuchsia-50/40"
                             : "border-[#e5e5e5]"
                         }`}
                       >
                         {/* Clean top row: rank + name + stars + price + Usar */}
                         <div className="flex items-center gap-2.5">
                           {opt.rank ? (
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-400 text-[11px] font-bold text-white">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 text-[11px] font-bold text-white shadow-sm">
                               {opt.rank}
                             </span>
                           ) : null}
