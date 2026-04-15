@@ -336,8 +336,21 @@ def search_travelinn(quote_request, max_results=10):
                 # Always translate to IATA code — the portal autocomplete works best with codes
                 origin_search = _resolve_iata_code(ciudad_salida)
                 print(f"[TravelInn] Setting origin: {origin_search}")
-                # Wait for origin field to be ready and click it explicitly
-                page.wait_for_selector(origin_id, timeout=5000)
+                # Wait for origin field to be ready and click it explicitly.
+                # Bumped from 5s → 20s: the paquetes tab has a slow client-side
+                # render after login redirects, and stale sessions don't render
+                # the form at all (login page instead). A longer wait both
+                # tolerates slow renders and lets a login-redirect failure
+                # bubble up as a clearer "not logged in" state.
+                try:
+                    page.wait_for_selector(origin_id, timeout=20000)
+                except Exception:
+                    if "login" in page.url.lower():
+                        raise Exception(
+                            "TravelInn session expired — re-export travelinn_cookies.json "
+                            "and run scripts/refresh_cookies_daemon.py --once"
+                        )
+                    raise
                 page.click(origin_id)
                 time.sleep(0.5)
                 page.fill(origin_id, "")

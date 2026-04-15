@@ -744,7 +744,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
         <div className="flex items-center justify-between px-6 py-5">
           <div className="flex items-center gap-4">
             <div
-              className="flex h-11 w-11 items-center justify-center rounded-full text-[14px] font-bold text-white"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-[15px] font-bold text-white"
               style={{
                 background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
                 boxShadow: "0 2px 8px rgba(99,91,255,0.3)",
@@ -756,7 +756,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
               <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#0a0a0a]">
                 {r.nombre_cliente || "Cliente"}
               </h3>
-              <p className="mt-0.5 text-[13px] text-[#999]">
+              <p className="mt-0.5 text-[14px] text-[#999]">
                 {r.destino}
                 {r.fecha_ida && (
                   <span> · {formatDate(r.fecha_ida)} – {formatDate(r.fecha_vuelta)}</span>
@@ -767,14 +767,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
           <div className="flex items-center gap-2">
             <Link
               href={`/dashboard/transcript/${q.session_id}`}
-              className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[12px] font-medium text-[#aaa] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
+              className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[13px] font-medium text-[#aaa] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
               aria-label="Ver conversación"
             >
               <MessageSquare className="h-3 w-3" />
               Chat
             </Link>
             <span className={cn(
-              "rounded-full px-3 py-1 text-[12px] font-semibold",
+              "rounded-full px-3 py-1 text-[13px] font-semibold",
               isWa ? "bg-emerald-500/10 text-emerald-600" : "bg-[#635bff]/10 text-[#635bff]"
             )}>
               {isWa ? "WhatsApp" : "Web"}
@@ -810,7 +810,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
               }}
             >
               <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Preferencias</p>
-              <p className="mt-1 text-[14px] text-[#444]">{r.preferencias}</p>
+              <p className="mt-1 text-[15px] text-[#444]">{r.preferencias}</p>
             </div>
           )}
 
@@ -839,7 +839,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         <button
                           type="button"
                           onClick={handleStop}
-                          className="flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-[12px] font-medium text-rose-600 transition-colors hover:bg-rose-100"
+                          className="flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-[13px] font-medium text-rose-600 transition-colors hover:bg-rose-100"
                           aria-label="Detener búsqueda"
                         >
                           Detener
@@ -849,7 +849,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         type="button"
                         onClick={handleRefresh}
                         disabled={refreshing || status === "searching"}
-                        className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[12px] font-medium text-[#888] transition-colors hover:border-[#635bff]/20 hover:text-[#635bff] disabled:opacity-40"
+                        className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[13px] font-medium text-[#888] transition-colors hover:border-[#635bff]/20 hover:text-[#635bff] disabled:opacity-40"
                         aria-label="Volver a buscar opciones"
                       >
                         {refreshing || status === "searching" ? (
@@ -889,20 +889,20 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         {/* Clean top row: rank + name + stars + price + Usar */}
                         <div className="flex items-center gap-2.5">
                           {opt.rank ? (
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 text-[12px] font-bold text-white shadow-sm">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 text-[13px] font-bold text-white shadow-sm">
                               {opt.rank}
                             </span>
                           ) : null}
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
-                              <p className="truncate text-[14px] font-semibold text-[#0a0a0a]">
+                              <p className="truncate text-[15px] font-semibold text-[#0a0a0a]">
                                 {opt.flight_only ? (opt.flight_details?.[0] as SupplierFlightLeg)?.airline || "Vuelo" : opt.hotel_name || "Hotel"}
                               </p>
                               {opt.stars ? (
                                 <span className="shrink-0 text-[10px] text-amber-500">{"★".repeat(opt.stars)}</span>
                               ) : null}
                             </div>
-                            <p className="text-[12px] text-[#999]">
+                            <p className="text-[13px] text-[#999]">
                               {opt.supplier}
                               {opt.board && ` · ${opt.board}`}
                               {opt.nights ? ` · ${opt.nights}n` : ""}
@@ -920,7 +920,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                           <button
                             type="button"
                             onClick={() => handleUse(opt)}
-                            className="shrink-0 rounded-lg bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 px-3 py-1.5 text-[12px] font-semibold text-white shadow-sm transition-shadow hover:shadow-md"
+                            className="shrink-0 rounded-lg bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 px-3 py-1.5 text-[13px] font-semibold text-white shadow-sm transition-shadow hover:shadow-md"
                           >
                             Usar
                           </button>
@@ -959,7 +959,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         {/* Habitación line — label + value, plus a "▾ N habitaciones"
                             toggle if there are multiple rooms to choose from. */}
                         {(roomTopLabel || roomList.length > 0) && (
-                          <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[12px]">
+                          <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px]">
                             <span className="shrink-0 text-[9px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
                               Habitación
                             </span>
@@ -985,7 +985,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                   className="flex items-center gap-2 rounded-md bg-white/60 px-2.5 py-1.5"
                                 >
                                   <div className="min-w-0 flex-1">
-                                    <p className="truncate text-[12px] font-medium text-[#0a0a0a]">
+                                    <p className="truncate text-[13px] font-medium text-[#0a0a0a]">
                                       {roomLabel(rm) || `Habitación ${ri + 1}`}
                                     </p>
                                     <p className="text-[10px] text-[#888]">
@@ -995,7 +995,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                   </div>
                                   {perPerson != null && (
                                     <div className="shrink-0 text-right">
-                                      <p className="text-[12px] font-bold text-[#0a0a0a]">
+                                      <p className="text-[13px] font-bold text-[#0a0a0a]">
                                         {fmtPrice(perPerson)}
                                       </p>
                                       <p className="text-[9px] text-[#aaa]">
@@ -1028,7 +1028,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             return d.includes("vuelta") || d.includes("regreso");
                           }).length;
                           return (
-                            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[12px]">
+                            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px]">
                               <span className="shrink-0 text-[9px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
                                 Vuelo
                               </span>
@@ -1068,7 +1068,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 className="flex items-center gap-2 rounded-md bg-white/60 px-2.5 py-1.5"
                               >
                                 <div className="min-w-0 flex-1">
-                                  <p className="truncate text-[12px] font-medium text-[#0a0a0a]">
+                                  <p className="truncate text-[13px] font-medium text-[#0a0a0a]">
                                     {leg.airline || "Aerolínea"}
                                   </p>
                                   <p className="text-[10px] text-[#888]">
@@ -1077,7 +1077,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 </div>
                                 {perPerson != null && (
                                   <div className="shrink-0 text-right">
-                                    <p className="text-[12px] font-bold text-[#0a0a0a]">
+                                    <p className="text-[13px] font-bold text-[#0a0a0a]">
                                       {fmtPrice(perPerson)}
                                     </p>
                                     <p className="text-[9px] text-[#aaa]">
@@ -1100,7 +1100,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                               {idaLegs.length > 0 && (
                                 <div>
                                   <div className="mb-2 flex items-center gap-2 border-b border-[#635bff]/15 pb-1">
-                                    <span className="rounded bg-amber-100 px-2 py-0.5 text-[12px] font-bold uppercase tracking-wider text-amber-700">
+                                    <span className="rounded bg-amber-100 px-2 py-0.5 text-[13px] font-bold uppercase tracking-wider text-amber-700">
                                       ✈ Ida
                                     </span>
                                     <span className="text-[10px] text-[#888]">
@@ -1115,7 +1115,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                               {vueltaLegs.length > 0 && (
                                 <div className="mt-3 border-t-2 border-dashed border-[#635bff]/20 pt-3">
                                   <div className="mb-2 flex items-center gap-2 border-b border-[#635bff]/15 pb-1">
-                                    <span className="rounded bg-amber-100 px-2 py-0.5 text-[12px] font-bold uppercase tracking-wider text-amber-700">
+                                    <span className="rounded bg-amber-100 px-2 py-0.5 text-[13px] font-bold uppercase tracking-wider text-amber-700">
                                       ↩ Regreso
                                     </span>
                                     <span className="text-[10px] text-[#888]">
@@ -1148,7 +1148,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
 
                   {/* Heading: stacks on mobile so the gradient name never gets
                       crushed against the prefix. Wraps as a flex line on sm+. */}
-                  <div className="flex flex-col gap-0.5 text-[14px] font-medium text-[#333] sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-2 sm:text-[15px]">
+                  <div className="flex flex-col gap-0.5 text-[15px] font-medium text-[#333] sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-2 sm:text-[15px]">
                     <span>Buscando opciones en</span>
                     <AnimatePresence mode="wait">
                       <motion.span
@@ -1182,7 +1182,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         <span
                           key={p}
                           className={
-                            "rounded-full px-2.5 py-1 text-[12px] font-medium transition-all " +
+                            "rounded-full px-2.5 py-1 text-[13px] font-medium transition-all " +
                             (active
                               ? "bg-gradient-to-r from-amber-500 to-fuchsia-600 text-white shadow-sm"
                               : "bg-white text-[#777] ring-1 ring-[#e5e5e5]")
@@ -1197,18 +1197,18 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
               )}
 
               {status === "error" && !hasSuggestions && (
-                <p className="text-[13px] text-red-500">
+                <p className="text-[14px] text-red-500">
                   No pudimos obtener resultados automáticamente. Captura los precios manualmente al lado.
                 </p>
               )}
               {status === "error" && hasSuggestions && (
-                <p className="mt-2 text-[12px] text-amber-700">
+                <p className="mt-2 text-[13px] text-amber-700">
                   ⚠ Búsqueda parcial: uno o más proveedores fallaron. Mostrando lo que sí respondió.
                 </p>
               )}
 
               {status === "done" && !hasSuggestions && (
-                <p className="text-[13px] text-[#888]">
+                <p className="text-[14px] text-[#888]">
                   Sin resultados automáticos. Captura los precios manualmente al lado.
                 </p>
               )}
@@ -1220,10 +1220,10 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                   fields in PendingQuote) once the ranking pipeline is trusted. */}
               {status !== "searching" && (q.supplier_raw?.results?.length || q.supplier_stats?.providers_searched?.length) ? (
                 <details className="mt-4 rounded-lg border border-dashed border-[#ddd] bg-[#fafafa] p-3">
-                  <summary className="cursor-pointer select-none text-[12px] font-semibold uppercase tracking-[0.1em] text-[#888]">
+                  <summary className="cursor-pointer select-none text-[13px] font-semibold uppercase tracking-[0.1em] text-[#888]">
                     Detalle por proveedor
                   </summary>
-                  <div className="mt-3 space-y-3 text-[12px] text-[#555]">
+                  <div className="mt-3 space-y-3 text-[13px] text-[#555]">
                     {(() => {
                       const stats = q.supplier_stats || {};
                       const rawAll = q.supplier_raw?.results || [];
@@ -1269,7 +1269,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             <div key={p}>
                               <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#888]">{p}</div>
                               <div className="overflow-hidden rounded border border-[#eee] bg-white">
-                                <table className="w-full text-left text-[12px]">
+                                <table className="w-full text-left text-[13px]">
                                   <thead className="bg-[#f4f4f4] text-[10px] uppercase tracking-wide text-[#888]">
                                     <tr>
                                       <th className="px-2 py-1 font-medium">Hotel</th>
@@ -1346,7 +1346,7 @@ function Detail({ icon, label, value }: { icon: React.ReactNode; label: string; 
         <span className="[&>svg]:h-3 [&>svg]:w-3 [&>svg]:stroke-[1.5]">{icon}</span>
         {label}
       </div>
-      <p className="mt-1.5 text-[14px] font-medium text-[#333]">{value}</p>
+      <p className="mt-1.5 text-[15px] font-medium text-[#333]">{value}</p>
     </div>
   );
 }
