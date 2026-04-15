@@ -234,6 +234,16 @@ def search_travelinn(quote_request, max_results=10):
                 except:
                     pass
             if cookies:
+                # Normalize sameSite. Cookie-Editor exports "no_restriction",
+                # "lax", "strict" (any case); Playwright only accepts
+                # "None"/"Lax"/"Strict". Missing → "Lax" default.
+                _SAMESITE_MAP = {
+                    "no_restriction": "None", "none": "None",
+                    "lax": "Lax", "strict": "Strict", "unspecified": "Lax",
+                }
+                for c in cookies:
+                    ss = str(c.get("sameSite") or "").lower()
+                    c["sameSite"] = _SAMESITE_MAP.get(ss, "Lax")
                 context.add_cookies(cookies)
                 cookies_loaded = True
 
