@@ -179,11 +179,26 @@ def _select_flights(page):
     except Exception:
         time.sleep(5)
 
-    # Extract the auto-selected flights from the summary page
+    # Extract the auto-selected flights from the summary page. Xiinbal
+    # shows one SELECTED card per direction (green "Seleccionado: X MXN"
+    # badge) plus a list of alternative cards with pink "Seleccionar"
+    # buttons — we only want the former, assigned by document order:
+    # first selected = ida, second selected = vuelta. Picking the wrong
+    # card was the cause of the "vuelta says Mexicana but portal shows
+    # Viva Aerobus" mismatch.
     flights = page.evaluate(r"""() => {
         const results = [];
-        // On the summary page, each leg is a .c-transport or route section
-        const cards = document.querySelectorAll('.c-transport, .c-transport--selected, [class*=flight-option]');
+        const allCards = document.querySelectorAll('.c-transport, .c-transport--selected, [class*=flight-option]');
+        // Keep only cards that represent an active selection. "Seleccionado"
+        // / "Seleccionada" (past participle) marks chosen flights; pure
+        // "Seleccionar" (infinitive) is just a CTA button on alternatives.
+        const selected = Array.from(allCards).filter(card => {
+            const t = card.innerText || '';
+            return /\bseleccionad[oa]\b/i.test(t);
+        });
+        // Fallback to all cards only if no "selected" marker was found —
+        // preserves legacy behavior on pages that don't surface the badge.
+        const cards = selected.length ? selected : Array.from(allCards);
 
         cards.forEach((card, idx) => {
             // Airline + flight number
