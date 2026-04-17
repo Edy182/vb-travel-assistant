@@ -179,90 +179,92 @@ def _select_flights(page):
     except Exception:
         time.sleep(5)
 
-    # Extract the auto-selected flights from the summary page. Xiinbal
-    # shows one SELECTED card per direction (green "Seleccionado: X MXN"
-    # badge) plus a list of alternative cards with pink "Seleccionar"
-    # buttons — we only want the former, assigned by document order:
-    # first selected = ida, second selected = vuelta. Picking the wrong
-    # card was the cause of the "vuelta says Mexicana but portal shows
-    # Viva Aerobus" mismatch.
+    # Extract all flight cards from the summary page. Xiinbal shows one
+    # SELECTED card per direction (green "Seleccionado: X MXN" badge) at
+    # the top of the IDA section, followed by alternative cards, then the
+    # VUELTA section with its own selected card + alternatives.
+    #
+    # Direction is assigned by DOM position: cards before the 2nd selected
+    # card belong to ida, the rest to vuelta. `flight_details` keeps only
+    # the selected pair (the chosen combo); `all_flight_options` includes
+    # every card with a `selected` flag so the UI can list alternatives.
+    #
+    # Note: we can't accurately mix ida/vuelta client-side (portal
+    # recomputes and resets on any swap) so alternatives are informational.
     flights = page.evaluate(r"""() => {
-        const results = [];
-        const allCards = document.querySelectorAll('.c-transport, .c-transport--selected, [class*=flight-option]');
-        // Keep only cards that represent an active selection. "Seleccionado"
-        // / "Seleccionada" (past participle) marks chosen flights; pure
-        // "Seleccionar" (infinitive) is just a CTA button on alternatives.
-        const selected = Array.from(allCards).filter(card => {
-            const t = card.innerText || '';
-            return /\bseleccionad[oa]\b/i.test(t);
-        });
-        // Fallback to all cards only if no "selected" marker was found —
-        // preserves legacy behavior on pages that don't surface the badge.
-        const cards = selected.length ? selected : Array.from(allCards);
+        const allCards = Array.from(document.querySelectorAll('.c-transport, .c-transport--selected, [class*=flight-option]'));
+        const isSelected = card => /\bseleccionad[oa]\b/i.test(card.innerText || '');
+        const selectedIdx = allCards
+            .map((c, i) => (isSelected(c) ? i : -1))
+            .filter(i => i >= 0);
+        // If we found >=2 selected cards the split is clean: everything
+        // at/before selectedIdx[1] is ida, the rest vuelta. If we found 1
+        // or 0 (unexpected layout), fall back to halving the list.
+        const cutoff = selectedIdx.length >= 2
+            ? selectedIdx[1]
+            : Math.ceil(allCards.length / 2);
 
-        cards.forEach((card, idx) => {
-            // Airline + flight number
+        const parseCard = (card, direction) => {
             const nameEl = card.querySelector('.c-transport-journey__name-company, [class*=name-company]');
             const airline = nameEl ? nameEl.textContent.trim() : '';
-
-            // Times
             const timeEls = card.querySelectorAll('.c-transport-journey__point-head b, [class*=point-head] b');
             const times = Array.from(timeEls).map(t => t.textContent.trim()).filter(t => t.match(/\d{1,2}:\d{2}/));
-
-            // Airports
             const pointInfos = card.querySelectorAll('.c-transport-journey__point-info, [class*=point-info]');
             const airports = Array.from(pointInfos).map(p => {
                 const m = p.textContent.match(/\(([A-Z]{3})\)/);
                 return m ? m[1] : '';
             }).filter(a => a);
-
-            // Duration
             const durEl = card.querySelector('.c-transport-journey__path-info, [class*=path-info]');
             const duration = durEl ? durEl.textContent.trim() : '';
-
-            // Stops
             const headerText = card.innerText || '';
             let stops = 0;
             if (headerText.match(/directo/i)) stops = 0;
             else if (headerText.match(/(\d)\s*escala/i)) stops = parseInt(RegExp.$1);
-
-            // Price
             const priceEl = card.querySelector('.c-transport__selection, [class*=selection]');
             let price = 0;
             if (priceEl) {
                 const m = priceEl.textContent.match(/([\d,.]+)\s*MXN/);
                 if (m) price = parseFloat(m[1].replace(/,/g, ''));
             }
-
-            // Fare/baggage tags
             const tagEl = card.querySelector('.c-transport__tags, [class*=tags]');
             const tags = tagEl ? tagEl.textContent.trim() : '';
+            if (!airline && times.length === 0) return null;
+            return {
+                airline,
+                departure_time: times[0] || '',
+                arrival_time: times[1] || '',
+                departure_airport: airports[0] || '',
+                arrival_airport: airports[1] || '',
+                duration,
+                stops,
+                price,
+                baggage: tags,
+                direction,
+                selected: isSelected(card),
+            };
+        };
 
-            if (airline || times.length > 0) {
-                results.push({
-                    airline: airline,
-                    departure_time: times[0] || '',
-                    arrival_time: times[1] || '',
-                    departure_airport: airports[0] || '',
-                    arrival_airport: airports[1] || '',
-                    duration: duration,
-                    stops: stops,
-                    price: price,
-                    baggage: tags,
-                    direction: idx === 0 ? 'ida' : 'vuelta',
-                });
-            }
+        const out = [];
+        allCards.forEach((card, i) => {
+            const direction = i < cutoff ? 'ida' : 'vuelta';
+            const parsed = parseCard(card, direction);
+            if (parsed) out.push(parsed);
         });
-        return results;
+        return out;
     }""")
 
     if flights:
+        # Selected cards → the "chosen combo" shown in the main card header.
+        # All cards (selected + alternatives) → informational list in the UI.
         for f in flights:
-            flight_details.append(f)
             all_flight_options.append(f)
-        print(f"[Xiinbal] Extracted {len(flights)} flight legs from summary", flush=True)
+            if f.get('selected'):
+                flight_details.append(f)
+        n_sel = sum(1 for f in flights if f.get('selected'))
+        print(f"[Xiinbal] Extracted {len(flights)} flight legs from summary ({n_sel} selected)", flush=True)
         for f in flights:
-            print(f"[Xiinbal]   {f['direction'].upper()}: {f['airline']} {f['departure_airport']}->{f['arrival_airport']} {f['departure_time']}-{f['arrival_time']} {f['duration']} ${f['price']:,.0f}", flush=True)
+            marker = '★' if f.get('selected') else ' '
+            print(f"[Xiinbal]  {marker} {f['direction'].upper()}: {f['airline']} {f['departure_airport']}->{f['arrival_airport']} {f['departure_time']}-{f['arrival_time']} {f['duration']} ${f['price']:,.0f}", flush=True)
     else:
         print("[Xiinbal] No flight info found on summary page", flush=True)
 
