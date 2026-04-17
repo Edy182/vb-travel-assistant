@@ -142,6 +142,10 @@ export interface PendingQuote {
     search_time_seconds?: number;
     errors?: string[];
   };
+  // Live per-provider status emitted while a search is running so the
+  // "Buscando opciones en..." chip row can hide failed providers and the
+  // agent can decide whether to let it finish or click Detener early.
+  supplier_provider_status?: Record<string, "pending" | "ok" | "failed">;
   supplier_raw?: {
     results?: SupplierResult[];
     errors?: string[];
@@ -331,18 +335,26 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
 
   // While searching, cycle through the provider names so the agent sees
   // a reassuring "Buscando en TravelInn → Xiinbal → HotelDO..." loop.
-  // Uses last-search providers_searched if available, else a sensible default.
-  const searchingProviders = useMemo(() => {
+  // Prefers live per-provider status (filters out failed ones); falls back
+  // to the last-search providers_searched list, then a sensible default.
+  const nice = (p: string) =>
+    ({ travelinn: "TravelInn", xiinbal: "Xiinbal", hoteldo: "HotelDO", azabache: "Azabache" }[p.toLowerCase()] || p);
+  const providerStatuses = useMemo(() => {
+    const live = q.supplier_provider_status;
+    if (live && Object.keys(live).length) {
+      return Object.entries(live)
+        .filter(([, s]) => s !== "failed")
+        .map(([name, status]) => ({ name: nice(name), status }));
+    }
     const fromStats = q.supplier_stats?.providers_searched || [];
-    const nice = (p: string) =>
-      ({ travelinn: "TravelInn", xiinbal: "Xiinbal", hoteldo: "HotelDO", azabache: "Azabache" }[p.toLowerCase()] || p);
-    const list = fromStats.length ? fromStats.map(nice) : ["TravelInn", "Xiinbal", "HotelDO"];
-    return list;
-  }, [q.supplier_stats?.providers_searched]);
+    const fallback = fromStats.length ? fromStats : ["travelinn", "xiinbal", "hoteldo"];
+    return fallback.map((name) => ({ name: nice(name), status: "pending" as const }));
+  }, [q.supplier_provider_status, q.supplier_stats?.providers_searched]);
+  const searchingProviders = useMemo(() => providerStatuses.map((p) => p.name), [providerStatuses]);
   const [providerIdx, setProviderIdx] = useState(0);
   useEffect(() => {
     if (localStatus !== "searching") return;
-    const t = setInterval(() => setProviderIdx((i) => (i + 1) % searchingProviders.length), 1500);
+    const t = setInterval(() => setProviderIdx((i) => (i + 1) % Math.max(1, searchingProviders.length)), 1500);
     return () => clearInterval(t);
   }, [localStatus, searchingProviders.length]);
 
@@ -1146,23 +1158,38 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                     Búsqueda multi-proveedor con IA
                   </div>
 
-                  {/* Heading: stacks on mobile so the gradient name never gets
+                  {/* Heading: cycles through providers still pending.
+                      Stacks on mobile so the gradient name never gets
                       crushed against the prefix. Wraps as a flex line on sm+. */}
-                  <div className="flex flex-col gap-0.5 text-[15px] font-medium text-[#333] sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-2 sm:text-[15px]">
-                    <span>Buscando opciones en</span>
-                    <AnimatePresence mode="wait">
-                      <motion.span
-                        key={searchingProviders[providerIdx % searchingProviders.length]}
-                        initial={{ y: 8, opacity: 0 }}
-                        animate={{ y: 0, opacity: 1 }}
-                        exit={{ y: -8, opacity: 0 }}
-                        transition={{ duration: 0.25 }}
-                        className="bg-gradient-to-r from-amber-600 via-rose-500 to-fuchsia-600 bg-clip-text text-[18px] font-bold text-transparent sm:text-[20px]"
-                      >
-                        {searchingProviders[providerIdx % searchingProviders.length]}
-                      </motion.span>
-                    </AnimatePresence>
-                  </div>
+                  {(() => {
+                    const pending = providerStatuses.filter((p) => p.status === "pending");
+                    const rotation = pending.length ? pending : providerStatuses;
+                    if (!rotation.length) {
+                      return (
+                        <div className="text-[15px] font-medium text-[#333]">
+                          <span>Completando búsqueda…</span>
+                        </div>
+                      );
+                    }
+                    const current = rotation[providerIdx % rotation.length].name;
+                    return (
+                      <div className="flex flex-col gap-0.5 text-[15px] font-medium text-[#333] sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-2 sm:text-[15px]">
+                        <span>Buscando opciones en</span>
+                        <AnimatePresence mode="wait">
+                          <motion.span
+                            key={current}
+                            initial={{ y: 8, opacity: 0 }}
+                            animate={{ y: 0, opacity: 1 }}
+                            exit={{ y: -8, opacity: 0 }}
+                            transition={{ duration: 0.25 }}
+                            className="bg-gradient-to-r from-amber-600 via-rose-500 to-fuchsia-600 bg-clip-text text-[18px] font-bold text-transparent sm:text-[20px]"
+                          >
+                            {current}
+                          </motion.span>
+                        </AnimatePresence>
+                      </div>
+                    );
+                  })()}
 
                   {/* Sweeping progress bar — replaces the bouncing dots.
                       Single elegant line that scans left-to-right, looks
@@ -1176,19 +1203,23 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                   </div>
 
                   <div className="mt-3 flex flex-wrap gap-1.5">
-                    {searchingProviders.map((p, idx) => {
-                      const active = idx === providerIdx % searchingProviders.length;
+                    {providerStatuses.map((p, idx) => {
+                      const isDone = p.status === "ok";
+                      const active = !isDone && idx === providerIdx % Math.max(1, providerStatuses.length);
                       return (
                         <span
-                          key={p}
+                          key={p.name}
                           className={
-                            "rounded-full px-2.5 py-1 text-[14px] font-medium transition-all " +
-                            (active
+                            "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[14px] font-medium transition-all " +
+                            (isDone
+                              ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
+                              : active
                               ? "bg-gradient-to-r from-amber-500 to-fuchsia-600 text-white shadow-sm"
                               : "bg-white text-[#777] ring-1 ring-[#e5e5e5]")
                           }
                         >
-                          {p}
+                          {isDone ? <span aria-hidden>✓</span> : null}
+                          {p.name}
                         </span>
                       );
                     })}

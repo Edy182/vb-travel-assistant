@@ -306,6 +306,14 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
 
             print(f"[Provider filter] mode={'flights' if flights_only else 'packages' if needs_flights else 'hotels'} -> {providers}", flush=True)
 
+            # Publish the initial per-provider status so the UI can show
+            # live progress (pending → ok/failed). The frontend uses this
+            # to filter the "Buscando opciones en..." chip row.
+            c_init = load_conversation(session_id)
+            if c_init:
+                c_init["supplier_provider_status"] = {p: "pending" for p in providers}
+                save_conversation(session_id, c_init, tenant_id=tenant_id)
+
             # Capture this search's start time so streaming callbacks and the
             # final save can detect if the agent clicked Detener in the meantime.
             search_started_iso = datetime.now().isoformat()
@@ -341,6 +349,11 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
                     c["supplier_results"] = processed_partial.get("ranked", [])
                     c["supplier_raw"] = partial_raw
                     c["supplier_stats"] = {**processed_partial.get("stats", {}), "streaming": True}
+                    # Update this provider's live status so the UI can drop
+                    # failed providers from the "Buscando en..." list.
+                    pstatus = c.get("supplier_provider_status") or {}
+                    pstatus[name] = "failed" if provider_errors else "ok"
+                    c["supplier_provider_status"] = pstatus
                     # Keep status=searching so UI shows spinner + partial list.
                     c["supplier_status"] = "searching"
                     save_conversation(session_id, c, tenant_id=tenant_id)
