@@ -101,19 +101,36 @@ def _detect_search_mode(quote_request):
     return "hotels"
 
 
-def _resolve_city(page, destino, profile="sbox-hotels-facet"):
-    """Call suggestions API. Returns {code, iata, display} or None."""
+def _resolve_city(page, destino, profile="sbox-hotels-facet", prefer_iata=""):
+    """Call suggestions API. Returns {code, iata, display} or None.
+
+    When `prefer_iata` is given, prefer an AIRPORT-type suggestion whose
+    IATA matches (so the caller can force e.g. MEX/Benito Juárez over
+    the default city-level suggestion which resolves to the cheapest
+    metro airport — often NLU/AIFA).
+    """
     hint = urllib.parse.quote(destino)
     result = page.evaluate(f"""async () => {{
         try {{
             const resp = await fetch('/suggestions?locale=es_MX&profile={profile}&hint={hint}');
             const data = await resp.json();
             const groups = data.items || data.groups || [];
+            const prefer = {repr(prefer_iata or "")}.toUpperCase();
+            if (prefer) {{
+                for (const g of groups) {{
+                    for (const item of (g.items || [])) {{
+                        const t = item.target || {{}};
+                        if (t.type === 'AIRPORT' && (t.code || '').toUpperCase() === prefer) {{
+                            return {{code: t.gid || t.id, iata: t.code || '', display: item.display, matched: 'airport'}};
+                        }}
+                    }}
+                }}
+            }}
             for (const g of groups) {{
                 for (const item of (g.items || [])) {{
                     const t = item.target || {{}};
                     if (t.type === 'CITY' || t.type === 'DESTINATION' || t.type === 'AIRPORT') {{
-                        return {{code: t.gid || t.id, iata: t.code || '', display: item.display}};
+                        return {{code: t.gid || t.id, iata: t.code || '', display: item.display, matched: 'first'}};
                     }}
                 }}
             }}
@@ -122,7 +139,7 @@ def _resolve_city(page, destino, profile="sbox-hotels-facet"):
                     const parents = (item.target || {{}}).parents || {{}};
                     if (parents.city) {{
                         const t = item.target || {{}};
-                        return {{code: parents.city, iata: t.code || '', display: item.display}};
+                        return {{code: parents.city, iata: t.code || '', display: item.display, matched: 'parent'}};
                     }}
                 }}
             }}
@@ -130,8 +147,15 @@ def _resolve_city(page, destino, profile="sbox-hotels-facet"):
         }} catch(e) {{ return null; }}
     }}""")
     if result:
-        print(f"[HotelDO] Resolved '{destino}' -> {result['code']} / {result.get('iata','')} ({result.get('display','')})", flush=True)
+        tag = f" [force {prefer_iata}]" if prefer_iata else ""
+        print(f"[HotelDO] Resolved '{destino}' -> {result['code']} / {result.get('iata','')} ({result.get('display','')}){tag}", flush=True)
     return result
+
+
+def _is_aicm_request(raw):
+    """Did the client explicitly ask for the AICM/Benito Juárez airport?"""
+    v = (raw or "").strip().lower()
+    return v in ("ciudad de mexico", "ciudad de méxico", "cdmx", "aicm", "mex")
 
 
 def _build_occ_str(adultos, ninos, edades_ninos):
@@ -162,15 +186,20 @@ def _search(page, quote_request):
     mode = _detect_search_mode(quote_request)
     occ_str = _build_occ_str(adultos, ninos, edades_ninos)
 
+    force_aicm = _is_aicm_request(ciudad_salida)
+    prefer_origin = "MEX" if force_aicm else ""
+
     if mode == "flights":
         # Resolve IATA codes via flights suggestions
-        origin = _resolve_city(page, ciudad_salida or "Ciudad de Mexico", profile="sbox-flights")
+        origin = _resolve_city(page, ciudad_salida or "Ciudad de Mexico", profile="sbox-flights", prefer_iata=prefer_origin)
         dest = _resolve_city(page, destino, profile="sbox-flights")
         if not origin or not dest:
             print("[HotelDO] Could not resolve airport codes for flights", flush=True)
             return mode, []
 
-        origin_iata = origin.get("iata") or "MEX"
+        # Flights URL takes IATA directly — override to MEX when forced,
+        # even if suggestions fell back to the city default.
+        origin_iata = prefer_origin or origin.get("iata") or "MEX"
         dest_iata = dest.get("iata") or "CUN"
 
         url = (
@@ -193,7 +222,7 @@ def _search(page, quote_request):
 
     elif mode == "packages":
         # Resolve CIT codes for origin + destination
-        origin = _resolve_city(page, ciudad_salida or "Ciudad de Mexico", profile="sbox-flights")
+        origin = _resolve_city(page, ciudad_salida or "Ciudad de Mexico", profile="sbox-flights", prefer_iata=prefer_origin)
         dest = _resolve_city(page, destino, profile="sbox-hotels-facet")
         if not dest:
             print(f"[HotelDO] Could not resolve city for '{destino}'", flush=True)
@@ -1076,6 +1105,17 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                     if i == 0 and featured_combo:
                         combo_data = featured_combo
 
+                    # Flag the result when the client asked for AICM
+                    # explicitly but the portal fell back to NLU/TLC.
+                    origin_mismatch = False
+                    if _is_aicm_request(ciudad_salida):
+                        ida_leg = next(
+                            (l for l in flight_details if (l.get("direction") or "").startswith("ida")),
+                            None,
+                        )
+                        if ida_leg and ida_leg.get("departure_airport") and ida_leg.get("departure_airport") != "MEX":
+                            origin_mismatch = True
+
                     all_results.append({
                         "hotel_name": h.get("hotel_name", ""),
                         "supplier": "HotelDO",
@@ -1083,6 +1123,7 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                         "zone": h.get("zone", ""),
                         "board": h.get("board", ""),
                         "nights": n,
+                        "origin_mismatch": origin_mismatch,
                         # NOTE: field name is misleading — frontend convention
                         # (set by TravelInn, see quote-card.tsx:155-167) is that
                         # `price_per_person` holds the PARTY PACKAGE TOTAL, and

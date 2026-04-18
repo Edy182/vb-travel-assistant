@@ -61,6 +61,10 @@ export interface SupplierFlightLeg {
   // because the package is "hotel + this specific flight".
   package_price?: number;
   duration?: string;
+  // True when this leg is the one currently picked by the portal (the
+  // combo that produced the shown package total). Used as the baseline
+  // for delta calculations on flight swaps.
+  selected?: boolean;
 }
 
 export interface SupplierResult {
@@ -92,6 +96,11 @@ export interface SupplierResult {
   value_score?: number;
   recommendation?: string;
   alternatives?: { supplier: string; price_total: number; price_currency: string; board?: string }[];
+  // True when the client asked for a specific origin airport (e.g. AICM)
+  // but this supplier's portal returned a flight from a different airport
+  // in the same metro area (e.g. NLU/AIFA or TLC/Toluca). Surfaced in
+  // the UI as a yellow badge so the agent can warn the client.
+  origin_mismatch?: boolean;
   provider_count?: number;
   flight_only?: boolean;
   // Deep link back to TravelInn's "Cambiar vuelo" screen for this hotel,
@@ -342,8 +351,12 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   const providerStatuses = useMemo(() => {
     const live = q.supplier_provider_status;
     if (live && Object.keys(live).length) {
+      // Only show providers that are still actively searching. "ok" and
+      // "failed" both mean the provider finished — failed ones should
+      // disappear from the cycler, and "ok" ones likewise (their results
+      // are already in the list so no need to keep spinning their name).
       return Object.entries(live)
-        .filter(([, s]) => s !== "failed")
+        .filter(([, s]) => s === "pending")
         .map(([name, status]) => ({ name: nice(name), status }));
     }
     const fromStats = q.supplier_stats?.providers_searched || [];
@@ -397,6 +410,11 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
         roomChanged?: boolean;
         idaChanged?: boolean;
         vueltaChanged?: boolean;
+        // True when the last swap couldn't compute a real price delta
+        // (e.g. Xiinbal alternative flights show no explicit price).
+        // Forces the Aprox badge so the agent re-verifies against the
+        // portal.
+        priceDirty?: boolean;
       }
     >
   >({});
@@ -417,28 +435,41 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     return touched <= 1;
   }
 
-  // Compute the cheapest ida package_price for an option (the price
-  // TravelInn uses as the ida baseline).
-  function baselineIdaPrice(opt: SupplierResult): number {
+  // Baseline price for a direction. Prefers the flight marked as
+  // `selected` (the combo that produced the current package total),
+  // falling back to the cheapest one with a price. Returning the
+  // SELECTED flight's price is what makes `new - baseline` a true
+  // swap-delta even when alternatives are cheaper than the selected.
+  function baselineForDirection(
+    opt: SupplierResult,
+    isVuelta: boolean,
+  ): number {
     const flights = opt.all_flight_options || [];
-    const prices = flights
-      .filter((f) => (f.direction || "ida").includes("ida"))
+    const sameDir = flights.filter((f) => {
+      const d = f.direction || "ida";
+      const v = d.includes("vuelta") || d.includes("regreso");
+      return isVuelta ? v : !v;
+    });
+    // If any leg is marked selected, use ITS price as the baseline even
+    // when that price is 0 — on Xiinbal the selected vuelta often shows
+    // "Seleccionado" (no $ amount) while alternatives show the delta
+    // "+ $X MXN"; treating that 0 as the baseline makes alt.price the
+    // correct signed delta.
+    const selected = sameDir.find((f) => f.selected);
+    if (selected && typeof selected.package_price === "number") {
+      return selected.package_price;
+    }
+    const prices = sameDir
       .map((f) => f.package_price)
       .filter((p): p is number => typeof p === "number" && p > 0);
     return prices.length > 0 ? Math.min(...prices) : 0;
   }
 
-  // Same for vuelta.
+  function baselineIdaPrice(opt: SupplierResult): number {
+    return baselineForDirection(opt, false);
+  }
   function baselineVueltaPrice(opt: SupplierResult): number {
-    const flights = opt.all_flight_options || [];
-    const prices = flights
-      .filter((f) => {
-        const d = f.direction || "";
-        return d.includes("vuelta") || d.includes("regreso");
-      })
-      .map((f) => f.package_price)
-      .filter((p): p is number => typeof p === "number" && p > 0);
-    return prices.length > 0 ? Math.min(...prices) : 0;
+    return baselineForDirection(opt, true);
   }
 
   function fmtMoneyStr(n?: number): string {
@@ -616,9 +647,31 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     const baseline = isVuelta
       ? baselineVueltaPrice(opt)
       : baselineIdaPrice(opt);
-    const newDelta = leg.package_price && leg.package_price > 0 && baseline > 0
-      ? Math.max(0, Math.round(leg.package_price - baseline))
-      : 0;
+    // If both the chosen leg and the baseline have real prices, use the
+    // signed delta (picking a cheaper alternative SHOULD lower the total).
+    // If the chosen leg has no price (common on Xiinbal alternatives that
+    // only show a "Seleccionar" button without a visible amount), keep
+    // the previous delta so the flight info updates but the price stays
+    // where it was and the form flips to Aprox for the agent to verify.
+    // Baseline may legitimately be 0 when the selected leg in this
+    // direction has no displayed price (Xiinbal vuelta pattern: selected
+    // shows "Seleccionado", alternatives show "+ $X MXN"). Accept it as
+    // long as the baseline came from a `selected`-flagged leg.
+    const sameDir = (opt.all_flight_options || []).filter((f) => {
+      const d = f.direction || "ida";
+      const v = d.includes("vuelta") || d.includes("regreso");
+      return isVuelta ? v : !v;
+    });
+    const baselineIsReal = sameDir.some((f) => f.selected) || baseline > 0;
+    const hasUsablePrice =
+      typeof leg.package_price === "number" &&
+      leg.package_price >= 0 &&
+      baselineIsReal;
+    const newDelta = hasUsablePrice
+      ? Math.round((leg.package_price as number) - baseline)
+      : (isVuelta
+          ? (selections[optionId]?.vueltaFlightDelta ?? 0)
+          : (selections[optionId]?.idaFlightDelta ?? 0));
 
     const prevSel = (optionId && selections[optionId]) || {};
     // If the agent never clicked Usar on the hotel/room, fall back to
@@ -629,6 +682,9 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     const idaDelta = isVuelta ? (prevSel.idaFlightDelta || 0) : newDelta;
     const vueltaDelta = isVuelta ? newDelta : (prevSel.vueltaFlightDelta || 0);
 
+    // Mark the direction changed so the form flips to Aprox when the
+    // agent composes a non-default combo (and explicitly unreliable
+    // when we couldn't compute a real delta for this swap).
     const nextSel = {
       roomPerPerson: roomPP,
       idaFlightDelta: idaDelta,
@@ -636,6 +692,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       roomChanged: !!prevSel.roomChanged,
       idaChanged: isVuelta ? !!prevSel.idaChanged : true,
       vueltaChanged: isVuelta ? true : !!prevSel.vueltaChanged,
+      priceDirty: !hasUsablePrice || !!(prevSel as { priceDirty?: boolean }).priceDirty,
     };
     if (optionId) {
       setSelections((prev) => ({ ...prev, [optionId]: nextSel }));
@@ -649,8 +706,10 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       verified?: boolean;
     } = {
       flight_airline: leg.airline || "",
-      // Verified iff at most ONE axis is touched.
-      verified: isVerified(nextSel),
+      // Verified iff at most ONE axis is touched AND the swap produced
+      // a real price delta. Otherwise we flip to Aprox so the agent
+      // knows to double-check the total against the portal.
+      verified: isVerified(nextSel) && !nextSel.priceDirty,
     };
     if (isVuelta) {
       partial.flight_schedule_vuelta = formatted;
@@ -919,6 +978,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                               {opt.board && ` · ${opt.board}`}
                               {opt.nights ? ` · ${opt.nights}n` : ""}
                             </p>
+                            {opt.origin_mismatch ? (
+                              <p
+                                className="mt-0.5 text-[10px] font-medium text-amber-700"
+                                title="El cliente pidió salir de AICM pero el portal regresó vuelos desde otro aeropuerto (AIFA/Toluca). Confirma con el cliente antes de cotizar."
+                              >
+                                ⚠ Vuelo no sale de AICM
+                              </p>
+                            ) : null}
                           </div>
                           <div className="shrink-0 text-right">
                             <p className="text-[15px] font-bold text-[#0a0a0a]">

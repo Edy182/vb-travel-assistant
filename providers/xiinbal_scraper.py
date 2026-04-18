@@ -148,6 +148,31 @@ def _login(page, context):
     return True
 
 
+# City name → IATA lookup for the handful of destinations + origins we
+# scrape. Used for route-based direction detection and for forcing a
+# specific origin airport when the client explicitly asked for CDMX
+# (which the portal would otherwise resolve to NLU/AIFA as cheapest).
+_CITY_IATA = {
+    "cancun": "CUN", "cancún": "CUN",
+    "ciudad de mexico": "MEX", "ciudad de méxico": "MEX", "cdmx": "MEX",
+    "aicm": "MEX", "mexico": "MEX", "méxico": "MEX",
+    "monterrey": "MTY", "guadalajara": "GDL",
+    "los cabos": "SJD", "puerto vallarta": "PVR",
+    "huatulco": "HUX", "mazatlan": "MZT", "mazatlán": "MZT", "leon": "BJX",
+    "aifa": "NLU", "toluca": "TLC",
+}
+
+
+def _city_to_iata(name):
+    return _CITY_IATA.get((name or "").strip().lower(), "")
+
+
+def _is_aicm_request(raw):
+    """Did the client explicitly ask for the AICM/Benito Juárez airport?"""
+    v = (raw or "").strip().lower()
+    return v in ("ciudad de mexico", "ciudad de méxico", "cdmx", "aicm", "mex")
+
+
 def _needs_flights(quote_request):
     """Determine if flight+hotel tab should be used."""
     tipo = (quote_request.get("tipo") or "").lower()
@@ -158,15 +183,12 @@ def _needs_flights(quote_request):
     return has_flight_keyword or bool(ciudad_salida)
 
 
-def _select_flights(page):
+def _select_flights(page, dest_iata=""):
     """Extract flight info from the Transporte+Alojamiento summary page.
 
-    The flow lands on /vmash/vmashAvailability.xhtml which shows the
-    auto-selected cheapest flight combo. We extract those details and
-    proceed to hotel selection without re-picking flights.
-
-    If needed, the full flight picker is at /flight/flightCityAvail.xhtml
-    (linked via "Otras opciones").
+    Direction is determined by each card's route: arrival=dest_iata → ida,
+    departure=dest_iata → vuelta. Falls back to DOM position if dest_iata
+    is unknown.
     """
     flight_details = []
     all_flight_options = []
@@ -179,43 +201,30 @@ def _select_flights(page):
     except Exception:
         time.sleep(5)
 
-    # Extract all flight cards from the summary page. Xiinbal shows one
-    # SELECTED card per direction (green "Seleccionado: X MXN" badge) at
-    # the top of the IDA section, followed by alternative cards, then the
-    # VUELTA section with its own selected card + alternatives.
-    #
-    # Direction is assigned by DOM position: cards before the 2nd selected
-    # card belong to ida, the rest to vuelta. `flight_details` keeps only
-    # the selected pair (the chosen combo); `all_flight_options` includes
-    # every card with a `selected` flag so the UI can list alternatives.
-    #
-    # Note: we can't accurately mix ida/vuelta client-side (portal
-    # recomputes and resets on any swap) so alternatives are informational.
-    flights = page.evaluate(r"""() => {
+    flights = page.evaluate(r"""(destIata) => {
         const allCards = Array.from(document.querySelectorAll('.c-transport, .c-transport--selected, [class*=flight-option]'));
-        const isSelected = card => /\bseleccionad[oa]\b/i.test(card.innerText || '');
-        const selectedIdx = allCards
-            .map((c, i) => (isSelected(c) ? i : -1))
-            .filter(i => i >= 0);
-        // If we found >=2 selected cards the split is clean: everything
-        // at/before selectedIdx[1] is ida, the rest vuelta. If we found 1
-        // or 0 (unexpected layout), fall back to halving the list.
-        const cutoff = selectedIdx.length >= 2
-            ? selectedIdx[1]
-            : Math.ceil(allCards.length / 2);
+        // "Seleccionado" badge; also catch the `--selected` modifier class.
+        const isSelected = card => {
+            if (/--selected/.test(card.className || '')) return true;
+            return /\bseleccionad[oa]\b/i.test(card.innerText || '');
+        };
+        const clean = s => (s || '').replace(/\s+/g, ' ').trim();
 
-        const parseCard = (card, direction) => {
+        const parseCard = (card, fallbackDir) => {
             const nameEl = card.querySelector('.c-transport-journey__name-company, [class*=name-company]');
-            const airline = nameEl ? nameEl.textContent.trim() : '';
+            let airline = clean(nameEl ? nameEl.textContent : '');
+            // Strip trailing " - XX 1234" flight number so the airline
+            // field is just the carrier name.
+            airline = airline.replace(/\s*-\s*[A-Z]{1,3}\s*\d{2,5}.*$/, '').trim();
             const timeEls = card.querySelectorAll('.c-transport-journey__point-head b, [class*=point-head] b');
-            const times = Array.from(timeEls).map(t => t.textContent.trim()).filter(t => t.match(/\d{1,2}:\d{2}/));
+            const times = Array.from(timeEls).map(t => clean(t.textContent)).filter(t => t.match(/\d{1,2}:\d{2}/));
             const pointInfos = card.querySelectorAll('.c-transport-journey__point-info, [class*=point-info]');
             const airports = Array.from(pointInfos).map(p => {
                 const m = p.textContent.match(/\(([A-Z]{3})\)/);
                 return m ? m[1] : '';
             }).filter(a => a);
             const durEl = card.querySelector('.c-transport-journey__path-info, [class*=path-info]');
-            const duration = durEl ? durEl.textContent.trim() : '';
+            const duration = clean(durEl ? durEl.textContent : '');
             const headerText = card.innerText || '';
             let stops = 0;
             if (headerText.match(/directo/i)) stops = 0;
@@ -227,14 +236,24 @@ def _select_flights(page):
                 if (m) price = parseFloat(m[1].replace(/,/g, ''));
             }
             const tagEl = card.querySelector('.c-transport__tags, [class*=tags]');
-            const tags = tagEl ? tagEl.textContent.trim() : '';
+            const tags = clean(tagEl ? tagEl.textContent : '');
             if (!airline && times.length === 0) return null;
+            const depAp = airports[0] || '';
+            const arrAp = airports[1] || '';
+            // Route-based direction: if we know the destination IATA,
+            // arrival=dest → ida, departure=dest → vuelta. Falls back
+            // to positional guess.
+            let direction = fallbackDir;
+            if (destIata) {
+                if (arrAp === destIata) direction = 'ida';
+                else if (depAp === destIata) direction = 'vuelta';
+            }
             return {
                 airline,
                 departure_time: times[0] || '',
                 arrival_time: times[1] || '',
-                departure_airport: airports[0] || '',
-                arrival_airport: airports[1] || '',
+                departure_airport: depAp,
+                arrival_airport: arrAp,
                 duration,
                 stops,
                 price,
@@ -245,13 +264,22 @@ def _select_flights(page):
         };
 
         const out = [];
+        const half = Math.ceil(allCards.length / 2);
         allCards.forEach((card, i) => {
-            const direction = i < cutoff ? 'ida' : 'vuelta';
-            const parsed = parseCard(card, direction);
+            const parsed = parseCard(card, i < half ? 'ida' : 'vuelta');
             if (parsed) out.push(parsed);
         });
+        // If no card was detected as selected, pick the first of each
+        // direction as the de-facto selected (Xiinbal always lists the
+        // chosen one first inside its section).
+        if (!out.some(f => f.selected)) {
+            const firstIda = out.find(f => f.direction === 'ida');
+            const firstVuelta = out.find(f => f.direction === 'vuelta');
+            if (firstIda) firstIda.selected = true;
+            if (firstVuelta) firstVuelta.selected = true;
+        }
         return out;
-    }""")
+    }""", (dest_iata or ""))
 
     if flights:
         # Selected cards → the "chosen combo" shown in the main card header.
@@ -711,13 +739,38 @@ def _search(page, quote_request):
             return f"{parts[2]}/{parts[1]}/{parts[0]}"
         return d
 
-    def _fill_autocomplete(page, input_id, value):
+    def _fill_autocomplete(page, input_id, value, prefer_iata=""):
         try:
             inp = page.query_selector(f'[id="{input_id}"]')
             if inp and inp.is_visible():
                 inp.fill("")
                 inp.type(value, delay=60)
                 time.sleep(3)
+                # If a specific airport IATA is required (e.g. MEX for
+                # AICM when client said "Ciudad de México"), scan all
+                # rows and pick the one whose label/value mentions it.
+                # Xiinbal's PrimeFaces autocomplete returns both city and
+                # airport rows; by default it highlights the city, which
+                # lets the portal pick NLU/TLC as cheapest.
+                if prefer_iata:
+                    picked = page.evaluate(r"""(iata) => {
+                        const rows = document.querySelectorAll('tr.ui-autocomplete-item');
+                        for (const row of rows) {
+                            const label = (row.getAttribute('data-item-label') || row.textContent || '').toUpperCase();
+                            const val = (row.getAttribute('data-item-value') || '').toUpperCase();
+                            if (label.includes('(' + iata + ')') || val.endsWith('::' + iata) || val.includes('AIRPORT::' + iata)) {
+                                row.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+                                row.click();
+                                return row.getAttribute('data-item-label');
+                            }
+                        }
+                        return null;
+                    }""", prefer_iata)
+                    if picked:
+                        print(f"[Xiinbal] Autocomplete forced airport {prefer_iata}: {picked[:80]}", flush=True)
+                        time.sleep(1)
+                        return True
+                    print(f"[Xiinbal] Autocomplete: preferred IATA {prefer_iata} not found, falling back to city", flush=True)
                 # PrimeFaces autocomplete uses <table> with <tr> items.
                 # The first Destination item is auto-highlighted. Just Enter to select it.
                 # But verify it's a city, not a POI.
@@ -788,13 +841,16 @@ def _search(page, quote_request):
     ciudad_salida = _city_aliases.get(ciudad_salida_raw.lower(), ciudad_salida_raw)
     if ciudad_salida != ciudad_salida_raw:
         print(f"[Xiinbal] Normalized origin '{ciudad_salida_raw}' -> '{ciudad_salida}'", flush=True)
+    # When the client explicitly asked for CDMX/AICM, force the portal
+    # to pick MEX (Benito Juárez) instead of defaulting to NLU (AIFA).
+    origin_prefer_iata = "MEX" if _is_aicm_request(ciudad_salida_raw) else ""
 
     prefix = "j_id_6v:init-compositor-all:"
 
     if use_flights:
         # Transporte+Alojamiento form
-        if _fill_autocomplete(page, f"{prefix}startlocation_input", ciudad_salida):
-            print(f"[Xiinbal] Filled origin: {ciudad_salida}", flush=True)
+        if _fill_autocomplete(page, f"{prefix}startlocation_input", ciudad_salida, prefer_iata=origin_prefer_iata):
+            print(f"[Xiinbal] Filled origin: {ciudad_salida}" + (f" [force IATA {origin_prefer_iata}]" if origin_prefer_iata else ""), flush=True)
         if _fill_autocomplete(page, f"{prefix}endlocation_input", destino):
             print(f"[Xiinbal] Filled destination: {destino}", flush=True)
         _fill_date(page, f"{prefix}flightPlusHotelDeparture:input", fecha_ida)
@@ -1067,7 +1123,9 @@ def search_xiinbal(quote_request, max_results=5):
             # If flight+hotel flow, handle flight selection wizard
             if used_flights:
                 try:
-                    flight_data = _select_flights(page)
+                    destino = quote_request.get("destino", "Cancun")
+                    dest_iata = _city_to_iata(destino)
+                    flight_data = _select_flights(page, dest_iata=dest_iata)
                 except Exception as e:
                     print(f"[Xiinbal] Flight selection error: {e}", flush=True)
                     errors.append(f"Flight selection: {str(e)[:100]}")
@@ -1156,6 +1214,22 @@ def search_xiinbal(quote_request, max_results=5):
                 if base_pkg > 0:
                     print(f"[Xiinbal] Base package price from page: ${base_pkg:,.0f}", flush=True)
 
+            # Flag when the client asked for AICM but the selected ida
+            # in flight_data isn't from MEX (portal picked NLU/TLC).
+            ciudad_salida_raw = (quote_request.get("ciudad_salida") or "").strip()
+            force_aicm = _is_aicm_request(ciudad_salida_raw)
+            origin_mismatch = False
+            if force_aicm and used_flights:
+                selected_ida = next(
+                    (f for f in flight_data.get('flight_details', [])
+                     if f.get('direction') == 'ida'),
+                    None,
+                )
+                if selected_ida and selected_ida.get('departure_airport') \
+                        and selected_ida['departure_airport'] != 'MEX':
+                    origin_mismatch = True
+                    print(f"[Xiinbal] Origin mismatch: client wanted MEX, portal picked {selected_ida['departure_airport']}", flush=True)
+
             for i, h in enumerate(raw):
                 price_total = h.get("price_total", 0)
 
@@ -1178,6 +1252,7 @@ def search_xiinbal(quote_request, max_results=5):
                     "zone": h.get("zone", ""),
                     "board": h.get("board", ""),
                     "nights": nights,
+                    "origin_mismatch": origin_mismatch,
                     "price_per_person": price_total,
                     "price_per_night": price_per_night,
                     "price_total": price_total,
