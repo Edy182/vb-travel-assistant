@@ -1107,8 +1107,10 @@ def search_hoteldo_scraper(quote_request, max_results=10):
 
                     # Flag the result when the client asked for AICM
                     # explicitly but the portal fell back to NLU/TLC.
+                    # `ciudad_salida` here is scoped to search_hoteldo_scraper,
+                    # so pull it from quote_request directly.
                     origin_mismatch = False
-                    if _is_aicm_request(ciudad_salida):
+                    if _is_aicm_request((quote_request.get("ciudad_salida") or "").strip()):
                         ida_leg = next(
                             (l for l in flight_details if (l.get("direction") or "").startswith("ida")),
                             None,

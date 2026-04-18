@@ -421,6 +421,16 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
             convo["supplier_stats"] = stats
             convo["supplier_status"] = "done"
             convo["supplier_searched_at"] = datetime.now().isoformat()
+            # Force-close any provider still marked "pending" at the
+            # end of the search. Without this, a provider whose
+            # on_provider_done callback never fired (timed out, hung,
+            # threw before saving) stays "pending" forever and the
+            # UI keeps it in the "Buscando opciones en..." cycler.
+            pstatus = convo.get("supplier_provider_status") or {}
+            for p, s in list(pstatus.items()):
+                if s == "pending":
+                    pstatus[p] = "failed"
+            convo["supplier_provider_status"] = pstatus
             save_conversation(session_id, convo, tenant_id=tenant_id)
             print(
                 f"Supplier search done for {session_id}: "
@@ -439,6 +449,14 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
                     "errors": [str(e)],
                     "source": "error",
                 }
+                # Same cleanup as the success path — prevent stale
+                # "pending" entries from leaving providers stuck in
+                # the UI's "Buscando..." list.
+                pstatus = convo.get("supplier_provider_status") or {}
+                for p, s in list(pstatus.items()):
+                    if s == "pending":
+                        pstatus[p] = "failed"
+                convo["supplier_provider_status"] = pstatus
                 save_conversation(session_id, convo, tenant_id=tenant_id)
         except Exception:
             pass
