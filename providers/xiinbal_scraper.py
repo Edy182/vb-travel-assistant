@@ -183,83 +183,7 @@ def _needs_flights(quote_request):
     return has_flight_keyword or bool(ciudad_salida)
 
 
-def _parse_hhmm(s):
-    """Parse 'HH:MM' → total minutes since midnight. Returns None on fail."""
-    try:
-        parts = (s or "").split(":")
-        if len(parts) < 2:
-            return None
-        h, m = int(parts[0]), int(parts[1])
-        return h * 60 + m
-    except Exception:
-        return None
-
-
-# Hotel check-in is typically 15:00, check-out 12:00 in MX resorts. An
-# agent doesn't want to show clients a redeye that arrives at 4 AM or a
-# vuelta that departs at midnight when there are daytime options. We
-# score flights by proximity to these anchors and drop ones far outside
-# the "civil" window before handing the list to the UI.
-_IDA_ARRIVAL_IDEAL_MIN = 15 * 60       # 15:00 — hotel check-in time
-_VUELTA_DEPARTURE_IDEAL_MIN = 12 * 60  # 12:00 — hotel check-out time
-# Hard filter: drop flights outside the civil window, always keeping
-# whatever card the portal marked `selected` so the agent can still see
-# the current combo even when its hours are inconvenient.
-_IDA_ARRIVAL_MIN = 6 * 60      # 06:00
-_IDA_ARRIVAL_MAX = 23 * 60     # 23:00
-_VUELTA_DEPARTURE_MIN = 5 * 60   # 05:00
-_VUELTA_DEPARTURE_MAX = 22 * 60  # 22:00
-
-
-def _score_flight_time(leg):
-    """Lower is better — distance in minutes from hotel check-in/out."""
-    direction = (leg.get("direction") or "ida").lower()
-    is_vuelta = "vuelta" in direction or "regreso" in direction
-    time_str = leg.get("departure_time") if is_vuelta else leg.get("arrival_time")
-    mins = _parse_hhmm(time_str)
-    if mins is None:
-        return 10_000
-    ideal = _VUELTA_DEPARTURE_IDEAL_MIN if is_vuelta else _IDA_ARRIVAL_IDEAL_MIN
-    return abs(mins - ideal)
-
-
-def _flight_time_reasonable(leg):
-    """True if the flight's arrival (ida) or departure (vuelta) falls
-    inside the civil window, i.e. it's not a 3 AM redeye."""
-    direction = (leg.get("direction") or "ida").lower()
-    is_vuelta = "vuelta" in direction or "regreso" in direction
-    time_str = leg.get("departure_time") if is_vuelta else leg.get("arrival_time")
-    mins = _parse_hhmm(time_str)
-    if mins is None:
-        return False
-    lo = _VUELTA_DEPARTURE_MIN if is_vuelta else _IDA_ARRIVAL_MIN
-    hi = _VUELTA_DEPARTURE_MAX if is_vuelta else _IDA_ARRIVAL_MAX
-    return lo <= mins <= hi
-
-
-def _filter_flights_to_civil_hours(flights, keep_per_direction=5):
-    """Keep `selected` legs plus the alternatives whose hours are
-    closest to hotel check-in/out. Drops redeyes and caps the list
-    at `keep_per_direction` per direction so the UI doesn't drown
-    the agent in 20 options they'd never quote."""
-    if not flights:
-        return flights
-    kept = []
-    for is_vuelta in (False, True):
-        same = [
-            f for f in flights
-            if (("vuelta" in (f.get("direction") or "").lower()
-                 or "regreso" in (f.get("direction") or "").lower())
-                == is_vuelta)
-        ]
-        if not same:
-            continue
-        selected = [f for f in same if f.get("selected")]
-        alts = [f for f in same if not f.get("selected")]
-        alts = [a for a in alts if _flight_time_reasonable(a)]
-        alts.sort(key=_score_flight_time)
-        kept.extend(selected + alts[:keep_per_direction])
-    return kept
+from providers.flight_filter import filter_flight_options as _filter_flights_to_civil_hours
 
 
 def _select_flights(page, dest_iata=""):
@@ -418,11 +342,11 @@ def _select_flights(page, dest_iata=""):
         pass
     time.sleep(3)
 
-    # Keep the list tight: drop 3 AM redeyes, keep the selected combo +
-    # the 5 alternatives per direction whose hours are closest to hotel
+    # Keep the list tight: drop redeyes, keep the portal-selected combo +
+    # the 3 alternatives per direction whose hours are closest to hotel
     # check-in (15:00) / check-out (12:00). Saves the agent from
     # scrolling through 20 options that no client would book anyway.
-    all_flight_options = _filter_flights_to_civil_hours(all_flight_options, keep_per_direction=5)
+    all_flight_options = _filter_flights_to_civil_hours(all_flight_options, keep_per_direction=3)
     print(f"[Xiinbal] After civil-hours filter: {len(all_flight_options)} legs", flush=True)
 
     return {

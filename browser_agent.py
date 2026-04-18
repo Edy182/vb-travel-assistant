@@ -1075,10 +1075,19 @@ def search_travelinn(quote_request, max_results=10):
                                 # Combine ida + regreso
                                 all_flights.extend(regreso_flights)
                                 if all_flights:
+                                    # Shared civil-hours filter: drop
+                                    # redeyes and keep the top few
+                                    # alternatives per direction close
+                                    # to hotel check-in/out. Selected
+                                    # leg is always preserved so the
+                                    # agent still sees the portal's
+                                    # default combo.
+                                    from providers.flight_filter import filter_flight_options
+                                    all_flights = filter_flight_options(all_flights, keep_per_direction=3)
                                     results[i]["all_flight_options"] = all_flights
                                     ida_count = len([f for f in all_flights if f.get("direction") == "ida"])
                                     reg_count = len([f for f in all_flights if f.get("direction") == "vuelta"])
-                                    print(f"[TravelInn]   {hotel_name_short}: {ida_count} ida + {reg_count} regreso")
+                                    print(f"[TravelInn]   {hotel_name_short}: {ida_count} ida + {reg_count} regreso (civil-filtered)")
                                 else:
                                     print(f"[TravelInn]   {hotel_name_short}: no flights")
 
