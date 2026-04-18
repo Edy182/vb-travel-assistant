@@ -673,6 +673,20 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
           ? (selections[optionId]?.vueltaFlightDelta ?? 0)
           : (selections[optionId]?.idaFlightDelta ?? 0));
 
+    // Temporary debug: log what the swap actually computed so we can
+    // tell whether scraper data is reaching the frontend correctly.
+    // Remove once flight-swap math is verified working live.
+    // eslint-disable-next-line no-console
+    console.log("[flight-swap]", {
+      supplier: opt.supplier,
+      direction,
+      leg: { airline: leg.airline, route: `${leg.departure_airport}-${leg.arrival_airport}`, package_price: leg.package_price, selected: leg.selected },
+      baseline,
+      hasUsablePrice,
+      newDelta,
+      sameDirLegs: sameDir.map((f) => ({ route: `${f.departure_airport}-${f.arrival_airport}`, price: f.package_price, selected: f.selected })),
+    });
+
     const prevSel = (optionId && selections[optionId]) || {};
     // If the agent never clicked Usar on the hotel/room, fall back to
     // optToPerPerson as the room baseline so the price still computes.
