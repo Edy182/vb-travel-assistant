@@ -940,11 +940,27 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
             try:
                 replaced = _force_flight_via_picker(page, required_origin_iata, dest_iata)
                 if replaced:
+                    # Force exactly one `selected=True` per direction
+                    # on the merged list so the frontend's baseline
+                    # logic has a valid reference — and so the
+                    # Ida/Regreso summary pills pick the right leg
+                    # for each row. Without this the ida selected
+                    # flag sometimes didn't survive the picker
+                    # round-trip and both pills resolved to the
+                    # first flight_details entry (= vuelta).
+                    for f in replaced:
+                        f["selected"] = False
+                    ida_replaced = [f for f in replaced if not (f.get("direction") or "").startswith("vuelta")]
+                    vuelta_replaced = [f for f in replaced if (f.get("direction") or "").startswith("vuelta")]
+                    if ida_replaced:
+                        sorted(ida_replaced, key=lambda f: f.get("package_price") or 10**9)[0]["selected"] = True
+                    if vuelta_replaced:
+                        sorted(vuelta_replaced, key=lambda f: f.get("package_price") or 10**9)[0]["selected"] = True
                     all_flight_options = replaced
-                    # Re-derive flight_details as the selected pair
-                    # from the new list.
                     flight_details = [f for f in replaced if f.get("selected")]
-                    print(f"[Xiinbal] Replaced flight options via picker: {len(replaced)} legs", flush=True)
+                    n_ida_sel = sum(1 for f in flight_details if not (f.get("direction") or "").startswith("vuelta"))
+                    n_vuelta_sel = sum(1 for f in flight_details if (f.get("direction") or "").startswith("vuelta"))
+                    print(f"[Xiinbal] Replaced flight options via picker: {len(replaced)} legs, {n_ida_sel} ida / {n_vuelta_sel} vuelta marked selected", flush=True)
             except Exception as e:
                 import traceback
                 print(f"[Xiinbal] Picker-page fallback failed: {e}\n{traceback.format_exc()}", flush=True)
@@ -959,6 +975,23 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
         print(f"[Xiinbal] After civil+origin={required_origin_iata} filter: {len(all_flight_options)} legs (from {pre_filter_count})", flush=True)
     else:
         print(f"[Xiinbal] After civil-hours filter: {len(all_flight_options)} legs", flush=True)
+
+    # Guarantee exactly one selected leg per direction after the civil
+    # filter. The picker flow marks cheapest-before-civil-filter, but
+    # that leg may be dropped by the origin filter (e.g. picker
+    # returned a non-MEX leg whose package_price wasn't parsed).
+    # Re-mark here so flight_details and the frontend pill always
+    # resolve to a real surviving leg.
+    if all_flight_options:
+        ida_pool = [f for f in all_flight_options if not (f.get("direction") or "").startswith("vuelta")]
+        vuelta_pool = [f for f in all_flight_options if (f.get("direction") or "").startswith("vuelta")]
+        if ida_pool and not any(f.get("selected") for f in ida_pool):
+            ida_pool[0]["selected"] = True
+        if vuelta_pool and not any(f.get("selected") for f in vuelta_pool):
+            vuelta_pool[0]["selected"] = True
+        # Rebuild flight_details from the post-filter selected set so
+        # downstream code (pills, cheapest_combo) sees the right pair.
+        flight_details = [f for f in all_flight_options if f.get("selected")]
 
     # Also prune flight_details to only legs that survived the origin
     # filter so the "selected combo" the UI shows on the hotel card
