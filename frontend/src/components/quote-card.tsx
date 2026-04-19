@@ -1135,16 +1135,43 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             const d = l.direction || "";
                             return d.includes("vuelta") || d.includes("regreso");
                           });
+                          // Baselines for delta display. On Xiinbal and
+                          // TravelInn the per-leg `package_price` can be
+                          // an absolute round-trip price OR a delta from
+                          // the portal's default combo — rendering it as
+                          // a standalone "$2,747 p/p" misleads the agent
+                          // into thinking the flight alone costs that
+                          // much. Instead, show each alternative as the
+                          // DELTA against the selected leg in the same
+                          // direction, which is what the total will
+                          // actually move by if the agent clicks Usar.
+                          const idaBaseline = baselineIdaPrice(opt);
+                          const vueltaBaseline = baselineVueltaPrice(opt);
+                          const fmtSignedMoney = (n: number): string => {
+                            if (!isFinite(n) || Math.round(n) === 0) return "Sin cambio";
+                            const abs = Math.abs(Math.round(n)).toLocaleString("es-MX");
+                            return `${n > 0 ? "+" : "−"}$${abs}`;
+                          };
                           const renderLeg = (leg: SupplierFlightLeg, fi: number) => {
-                            // leg.package_price is per-person on TravelInn's
-                            // flight selection screen — DON'T divide.
-                            const perPerson = leg.package_price;
-                            const partyTotal =
-                              perPerson != null ? perPerson * totalTravelers : undefined;
+                            const isVueltaLeg = (leg.direction || "").includes("vuelta")
+                              || (leg.direction || "").includes("regreso");
+                            const baseline = isVueltaLeg ? vueltaBaseline : idaBaseline;
+                            const legPrice = typeof leg.package_price === "number"
+                              ? leg.package_price
+                              : undefined;
+                            const isSelected = !!leg.selected;
+                            const deltaPerPerson = legPrice != null
+                              ? legPrice - baseline
+                              : undefined;
+                            const deltaTotal = deltaPerPerson != null
+                              ? deltaPerPerson * totalTravelers
+                              : undefined;
                             return (
                               <div
                                 key={fi}
-                                className="flex items-center gap-2 rounded-md bg-white/60 px-2.5 py-1.5"
+                                className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 ${
+                                  isSelected ? "bg-emerald-50/70" : "bg-white/60"
+                                }`}
                               >
                                 <div className="min-w-0 flex-1">
                                   <p className="truncate text-[14px] font-medium text-[#0a0a0a]">
@@ -1154,16 +1181,34 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                     {fmtSingleFlightLeg(leg)}
                                   </p>
                                 </div>
-                                {perPerson != null && (
-                                  <div className="shrink-0 text-right">
-                                    <p className="text-[14px] font-bold text-[#0a0a0a]">
-                                      {fmtPrice(perPerson)}
+                                {isSelected ? (
+                                  <span
+                                    className="shrink-0 rounded-full border border-emerald-500/40 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700"
+                                    title="Este es el vuelo que el portal seleccionó por default — su precio ya está incluido en el total del paquete."
+                                  >
+                                    ✓ Seleccionado
+                                  </span>
+                                ) : deltaPerPerson != null ? (
+                                  <div
+                                    className="shrink-0 text-right"
+                                    title="Diferencia respecto al vuelo seleccionado. Así cambiará el total del paquete si eliges este vuelo."
+                                  >
+                                    <p
+                                      className={`text-[13px] font-bold ${
+                                        deltaPerPerson > 0
+                                          ? "text-rose-600"
+                                          : deltaPerPerson < 0
+                                            ? "text-emerald-700"
+                                            : "text-[#666]"
+                                      }`}
+                                    >
+                                      {fmtSignedMoney(deltaPerPerson)} p/p
                                     </p>
                                     <p className="text-[9px] text-[#aaa]">
-                                      total {fmtPrice(partyTotal)}
+                                      total {fmtSignedMoney(deltaTotal || 0)}
                                     </p>
                                   </div>
-                                )}
+                                ) : null}
                                 <button
                                   type="button"
                                   onClick={() => handleUseFlight(opt, leg)}
