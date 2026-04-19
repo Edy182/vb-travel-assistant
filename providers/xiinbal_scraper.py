@@ -197,20 +197,21 @@ from providers.flight_filter import filter_flight_options as _filter_flights_to_
 
 
 def _force_flight_via_picker(page, origin_iata, dest_iata):
-    """Read the IATA-filtered flight list from Xiinbal's picker pages
-    WITHOUT committing a selection. Navigates:
+    """COMMIT the MEX selection on Xiinbal's picker pages and land on
+    the hotel list page with portal-exact pricing. Flow:
 
         vmash → Otras opciones → flightPosition=0 (ida)
-        apply (IATA) filter → scrape ida
-        direct nav to flightPosition=1 (vuelta)
-        apply (IATA) filter → scrape vuelta
-        navigate back to vmash
+        apply (IATA) filter → scrape ida → click cheapest ida's Seleccionar
+        flightPosition=1 (vuelta) [either auto-advance or direct URL]
+        apply (IATA) filter → scrape vuelta → click cheapest vuelta's Seleccionar
+        wait for wizard to advance → if on summary, navigate back to
+        /accommodation/accommodationCityAvail.xhtml
 
-    Returns ida + vuelta cards with the cheapest of each marked
-    `selected=True`. Doesn't click any Confirmar/Siguiente because
-    those jump to the summary page, skipping downstream hotel
-    extraction. Hotel prices stay computed against the portal's
-    default combo — the UI flags swaps as Aprox.
+    Returns (flights, landed_on_hotels). `landed_on_hotels=True` means
+    hotel prices in the DOM are now computed against the MEX combo;
+    the caller can skip the usual vmash→hotels Continuar click. On
+    any failure returns the flights scraped so far plus False, and the
+    caller handles the price-approximate fallback.
     """
     vmash_url = page.url
     print(f"[Xiinbal] Picker fallback: attempting from {vmash_url}", flush=True)
@@ -232,7 +233,7 @@ def _force_flight_via_picker(page, origin_iata, dest_iata):
     }""")
     if not clicked:
         print("[Xiinbal] Picker: no 'Otras opciones' link — aborting", flush=True)
-        return []
+        return [], False
     print(f"[Xiinbal] Picker: clicked '{clicked}'", flush=True)
     time.sleep(5)
     try:
@@ -255,86 +256,128 @@ def _force_flight_via_picker(page, origin_iata, dest_iata):
     ida_cards = _extract_filtered_flight_cards(page, dest_iata)
     ida_cards = [f for f in ida_cards if not (f.get("direction") or "").startswith("vuelta")]
     print(f"[Xiinbal] Picker: {len(ida_cards)} ida legs after filter", flush=True)
+    if not ida_cards:
+        return [], False
 
-    # Jump to vuelta picker via URL swap (flightPosition=1).
-    vuelta_url = picker_url.replace("flightPosition=0", "flightPosition=1")
-    if vuelta_url == picker_url:
-        # Different param name; try availPosition.
-        vuelta_url = picker_url.replace("availPosition=0", "availPosition=1")
+    # Pick the cheapest card whose departure airport MATCHES the
+    # forced IATA AND is not already the portal's selected default.
+    # Just sorting by package_price would put the already-selected
+    # NLU default first (its .c-transport__selection shows
+    # "Seleccionado" with no Seleccionar button to click, so the
+    # commit silently no-ops).
+    def _matches_origin(f):
+        return (f.get("departure_airport") or "").upper() == origin_iata.upper()
+    ida_commitable = [f for f in ida_cards if _matches_origin(f) and not f.get("selected")]
+    if not ida_commitable:
+        # Everything matching the origin is already selected (nothing
+        # to commit) OR nothing matches. Either way we can still
+        # return the filtered list; the caller won't get the portal-
+        # exact pricing path but at least flights are correct.
+        print(f"[Xiinbal] Picker: no commitable {origin_iata} ida — keeping read-only result", flush=True)
+        return ida_cards, False
+    ida_sorted = sorted(ida_commitable, key=lambda f: f.get("package_price") or 10**9)
+    chosen_ida = ida_sorted[0]
+    chosen_ida["selected"] = True
+    print(f"[Xiinbal] Picker: committing ida {chosen_ida.get('airline')} {chosen_ida.get('departure_time')} {chosen_ida.get('departure_airport')}->{chosen_ida.get('arrival_airport')}", flush=True)
+    _click_flight_card(page, chosen_ida)
+    time.sleep(5)
+    try:
+        page.wait_for_load_state("networkidle", timeout=15000)
+    except Exception:
+        pass
+    print(f"[Xiinbal] Picker: URL after ida commit = {page.url}", flush=True)
+
+    # Vuelta step. If the wizard advanced to flightPosition=1, scrape
+    # and commit. If it jumped further (summary), try direct URL.
     vuelta_cards = []
-    if vuelta_url != picker_url:
+    vuelta_url = picker_url.replace("flightPosition=0", "flightPosition=1")
+    if "flightPosition=1" not in page.url and vuelta_url != picker_url:
         try:
-            print(f"[Xiinbal] Picker: navigating to vuelta at {vuelta_url}", flush=True)
+            print(f"[Xiinbal] Picker: forcing vuelta URL {vuelta_url}", flush=True)
             page.goto(vuelta_url, wait_until="domcontentloaded", timeout=30000)
-            time.sleep(4)
+            time.sleep(5)
             try:
                 page.wait_for_load_state("networkidle", timeout=10000)
             except Exception:
                 pass
-            _apply_airport_filter(page, origin_iata)
-            time.sleep(3)
-            try:
-                page.screenshot(path="static/debug_xiinbal_picker_vuelta.png", full_page=True)
-            except Exception:
-                pass
-            v_raw = _extract_filtered_flight_cards(page, dest_iata)
-            vuelta_cards = [f for f in v_raw if (f.get("direction") or "").startswith("vuelta")]
-            print(f"[Xiinbal] Picker: {len(vuelta_cards)} vuelta legs after filter", flush=True)
         except Exception as e:
-            print(f"[Xiinbal] Picker: vuelta nav failed: {e}", flush=True)
+            print(f"[Xiinbal] Picker: vuelta URL nav failed: {e}", flush=True)
 
-    # Mark cheapest of each direction as the scraper's baseline.
-    if ida_cards:
-        ida_sorted = sorted(ida_cards, key=lambda f: f.get("package_price") or 10**9)
-        ida_sorted[0]["selected"] = True
-        ida_cards = ida_sorted
-    if vuelta_cards:
-        vu_sorted = sorted(vuelta_cards, key=lambda f: f.get("package_price") or 10**9)
-        vu_sorted[0]["selected"] = True
-        vuelta_cards = vu_sorted
-
-    # Return to vmash so the scraper's next step (Continuar to hotel
-    # selection) works as normal. Use browser back if direct URL
-    # navigation of vmash proves unreliable — vmash URLs carry trip
-    # state that doesn't always survive a direct re-GET.
-    new_base_per_person = 0
-    new_base_total = 0
-    try:
-        print(f"[Xiinbal] Picker: returning to vmash at {vmash_url}", flush=True)
-        page.goto(vmash_url, wait_until="domcontentloaded", timeout=30000)
-        time.sleep(5)
+    if "flightPosition=1" in page.url or "flight/" in page.url:
+        _apply_airport_filter(page, origin_iata)
         try:
             page.wait_for_load_state("networkidle", timeout=10000)
         except Exception:
             pass
-        # If the portal retained the MEX selection in the session, the
-        # vmash sidebar now shows the re-computed package price. Read
-        # it so downstream hotel pricing can delta from the new base.
-        new_base_per_person = page.evaluate(r"""() => {
-            const text = document.body.innerText || '';
-            const m = text.match(/([\d,.]+)\s*MXN\s*precio del paquete por persona/i)
-                  || text.match(/precio del paquete por persona[^\d]*([\d,.]+)\s*MXN/i);
-            return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
-        }""") or 0
-        new_base_total = page.evaluate(r"""() => {
-            const text = document.body.innerText || '';
-            const m = text.match(/([\d,.]+)\s*MXN\s*Precio total/i)
-                  || text.match(/Precio total[^\d]*([\d,.]+)\s*MXN/i);
-            return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
-        }""") or 0
-        if new_base_total > 0:
-            print(f"[Xiinbal] Picker: new base after return: ${new_base_per_person:,.0f} p/p, ${new_base_total:,.0f} total", flush=True)
-    except Exception as e:
-        print(f"[Xiinbal] Picker: vmash return failed: {e}", flush=True)
+        time.sleep(2)
+        try:
+            page.screenshot(path="static/debug_xiinbal_picker_vuelta.png", full_page=True)
+        except Exception:
+            pass
+        v_raw = _extract_filtered_flight_cards(page, dest_iata)
+        vuelta_cards = [f for f in v_raw if (f.get("direction") or "").startswith("vuelta")]
+        print(f"[Xiinbal] Picker: {len(vuelta_cards)} vuelta legs after filter", flush=True)
+        # Same pick-by-origin rule as ida — skip default-selected
+        # cards and require arrival_airport == origin_iata (vuelta
+        # arrives at the requested IATA since the client flies home
+        # to the same airport they flew from).
+        vuelta_commitable = [
+            f for f in vuelta_cards
+            if (f.get("arrival_airport") or "").upper() == origin_iata.upper()
+            and not f.get("selected")
+        ]
+        if vuelta_commitable:
+            vu_sorted = sorted(vuelta_commitable, key=lambda f: f.get("package_price") or 10**9)
+            chosen_vuelta = vu_sorted[0]
+            chosen_vuelta["selected"] = True
+            print(f"[Xiinbal] Picker: committing vuelta {chosen_vuelta.get('airline')} {chosen_vuelta.get('departure_time')}", flush=True)
+            _click_flight_card(page, chosen_vuelta)
+            time.sleep(5)
+            try:
+                page.wait_for_load_state("networkidle", timeout=15000)
+            except Exception:
+                pass
+            print(f"[Xiinbal] Picker: URL after vuelta commit = {page.url}", flush=True)
 
-    # Stash the new base on the first returned flight dict so the
-    # caller can pick it up without changing the return signature.
-    # Uses a sentinel key _new_base_* read by _select_flights.
+    # Now we want to be on the hotel list page with MEX pricing. If
+    # the wizard landed us on summary / confirm, navigate back to
+    # /accommodation/ directly — PRESERVING the current tripId so we
+    # stay in the same session (hardcoding tripId=0 would hop to a
+    # different trip and load default NLU pricing).
+    import re as _re
+    def _current_trip_id():
+        m = _re.search(r"tripId=(\d+)", page.url)
+        return m.group(1) if m else "0"
+    landed_on_hotels = "accommodation" in page.url
+    if not landed_on_hotels:
+        try:
+            base = page.url.split("?")[0].rsplit("/", 2)[0]
+            trip_id = _current_trip_id()
+            accom_url = f"{base}/accommodation/accommodationCityAvail.xhtml?tripId={trip_id}&availPosition=1"
+            print(f"[Xiinbal] Picker: forcing navigation to hotel list at {accom_url}", flush=True)
+            page.goto(accom_url, wait_until="domcontentloaded", timeout=30000)
+            time.sleep(5)
+            try:
+                page.wait_for_load_state("networkidle", timeout=10000)
+            except Exception:
+                pass
+            landed_on_hotels = "accommodation" in page.url
+            print(f"[Xiinbal] Picker: URL after forced hotel-list nav = {page.url}", flush=True)
+        except Exception as e:
+            print(f"[Xiinbal] Picker: hotel-list nav failed: {e}", flush=True)
+
+    try:
+        page.screenshot(path="static/debug_xiinbal_picker_after_commit.png", full_page=True)
+    except Exception:
+        pass
+
     combined = ida_cards + vuelta_cards
+    # Stash a flag so downstream knows we reached hotels with MEX
+    # pricing — callers can then skip the usual Continuar click and
+    # scrape hotels straight from the current page.
     if combined:
-        combined[0]["_new_base_per_person"] = new_base_per_person
-        combined[0]["_new_base_total"] = new_base_total
-    return combined
+        combined[0]["_landed_on_hotels"] = landed_on_hotels
+    return combined, landed_on_hotels
 
 
 def _click_flight_continue(page, context=""):
@@ -367,15 +410,18 @@ def _click_flight_continue(page, context=""):
 
 
 def _click_flight_card(page, leg):
-    """Click the flight card whose airline + time + route matches
-    `leg`. Used to commit a selection on Xiinbal's picker pages."""
+    """Click the Seleccionar button of the flight card whose
+    airline + time + route matches `leg`. Prefers buttons whose text
+    literally says Seleccionar/Elegir — a page-wide button match
+    would risk picking some generic CTA instead of committing the
+    selection."""
     key = {
         "airline": leg.get("airline", ""),
         "dep_time": leg.get("departure_time", ""),
         "dep_ap": leg.get("departure_airport", ""),
         "arr_ap": leg.get("arrival_airport", ""),
     }
-    return bool(page.evaluate(r"""(k) => {
+    result = page.evaluate(r"""(k) => {
         const clean = s => (s || '').replace(/\s+/g, ' ').replace(/\s*-\s*[A-Z]{1,3}\s*\d+.*$/, '').trim();
         const cards = Array.from(document.querySelectorAll('.c-transport, .c-transport--selected, [class*=flight-option]'));
         for (const card of cards) {
@@ -390,24 +436,56 @@ def _click_flight_card(page, leg):
             }).filter(a => a);
             if (airline === k.airline && times[0] === k.dep_time
                     && airports[0] === k.dep_ap && airports[1] === k.arr_ap) {
-                const btn = card.querySelector('button, a.c-btn, [class*=selection] button, [class*=selection] a');
-                const target = btn || card;
-                target.scrollIntoView({block: 'center', behavior: 'instant'});
-                target.click();
-                return true;
+                // Survey the card's clickables so the log reveals
+                // what the portal renders if none commit a selection.
+                const clickables = Array.from(card.querySelectorAll('a, button, [role=button]'))
+                    .filter(el => el.offsetParent)
+                    .map(el => ({text: (el.textContent||'').trim().slice(0,40), cls: (el.className||'').slice(0,80)}));
+                // Prefer an explicit Seleccionar/Elegir/Confirmar.
+                const keywords = ['seleccionar', 'elegir', 'confirmar selección', 'confirmar seleccion', 'usar'];
+                const btns = Array.from(card.querySelectorAll('a, button, [role=button], input[type=submit]'));
+                for (const b of btns) {
+                    if (!b.offsetParent) continue;
+                    const t = ((b.textContent || b.value || '') + '').trim().toLowerCase();
+                    if (keywords.some(k => t === k || t.startsWith(k))) {
+                        b.scrollIntoView({block: 'center', behavior: 'instant'});
+                        b.click();
+                        return {clicked: true, via: 'keyword', label: t, card_buttons: clickables};
+                    }
+                }
+                // Fallback: anything in a [class*=selection] wrapper
+                // (Xiinbal's `.c-transport__selection` often hosts the
+                // Seleccionar CTA as a <a class=c-btn>).
+                const selWrap = card.querySelector('[class*=selection]');
+                if (selWrap) {
+                    const sb = selWrap.querySelector('a, button');
+                    if (sb && sb.offsetParent) {
+                        sb.scrollIntoView({block: 'center', behavior: 'instant'});
+                        sb.click();
+                        return {clicked: true, via: 'selection_wrap', card_buttons: clickables};
+                    }
+                }
+                // Last resort: click the card body.
+                card.scrollIntoView({block: 'center', behavior: 'instant'});
+                card.click();
+                return {clicked: true, via: 'card_body', card_buttons: clickables};
             }
         }
-        return false;
-    }""", key))
+        return {clicked: false};
+    }""", key)
+    print(f"[Xiinbal] _click_flight_card → {result}", flush=True)
+    return bool(result and result.get("clicked"))
 
 
 def _extract_filtered_flight_cards(page, destiata=""):
-    """Scrape the flight list currently visible on the flight-picker
+    """Scrape the flight list currently VISIBLE on the flight-picker
     page into the same shape as _select_flights' main extraction.
-    Same card selectors, same direction inference by arrival airport —
-    lets us merge these into all_flight_options downstream."""
+    Visibility matters: the portal hides filtered-out cards via CSS
+    rather than removing them from the DOM, and grabbing hidden
+    cards would re-include the NLU default we're trying to exclude."""
     return page.evaluate(r"""(destIata) => {
-        const allCards = Array.from(document.querySelectorAll('.c-transport, .c-transport--selected, [class*=flight-option]'));
+        const allCards = Array.from(document.querySelectorAll('.c-transport, .c-transport--selected, [class*=flight-option]'))
+            .filter(c => c.offsetParent !== null);
         const clean = s => (s || '').replace(/\s+/g, ' ').trim();
         const parse = (card, fallbackDir) => {
             const nameEl = card.querySelector('.c-transport-journey__name-company, [class*=name-company]');
@@ -960,11 +1038,12 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
     # Edita dive: the flight picker is linked directly from vmash
     # (via "Otras opciones") and works with whatever hotel we pick
     # later.
+    picker_landed_on_hotels = False
     if required_origin_iata:
         salida_airports = {(f.get("departure_airport") or "") for f in all_flight_options if not (f.get("direction") or "").startswith("vuelta")}
         if required_origin_iata not in salida_airports:
             try:
-                replaced = _force_flight_via_picker(page, required_origin_iata, dest_iata)
+                replaced, picker_landed_on_hotels = _force_flight_via_picker(page, required_origin_iata, dest_iata)
                 if replaced:
                     # Force exactly one `selected=True` per direction
                     # on the merged list so the frontend's baseline
@@ -987,20 +1066,17 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
                     n_ida_sel = sum(1 for f in flight_details if not (f.get("direction") or "").startswith("vuelta"))
                     n_vuelta_sel = sum(1 for f in flight_details if (f.get("direction") or "").startswith("vuelta"))
                     print(f"[Xiinbal] Replaced flight options via picker: {len(replaced)} legs, {n_ida_sel} ida / {n_vuelta_sel} vuelta marked selected", flush=True)
-                    # Sentinel cleanup — we don't trust the vmash
-                    # sidebar after the picker round-trip because the
-                    # portal doesn't persist the non-committed MEX
-                    # selection (still shows NLU default price). Drop
-                    # the sentinels and mark the result as price-drifty
-                    # so the frontend flips the badge to ≈ Aprox.
-                    if replaced and "_new_base_total" in replaced[0]:
-                        replaced[0].pop("_new_base_total", None)
-                        replaced[0].pop("_new_base_per_person", None)
-                    # Per-leg flag the frontend will read to force the
-                    # Aprox badge. Applied to every leg in replaced so
-                    # any subsequent swap inherits it automatically.
-                    for f in replaced:
-                        f["from_airport_filter"] = True
+                    # Clean the sentinel used for caller-side routing.
+                    if replaced:
+                        replaced[0].pop("_landed_on_hotels", None)
+                    # If we DIDN'T land on the hotels page (commit path
+                    # failed partway), the NLU-default hotel prices are
+                    # still what the scraper sees — mark approximate.
+                    # If we DID land on hotels, those prices are
+                    # portal-exact for the MEX combo; no Aprox flag.
+                    if not picker_landed_on_hotels:
+                        for f in replaced:
+                            f["from_airport_filter"] = True
             except Exception as e:
                 import traceback
                 print(f"[Xiinbal] Picker-page fallback failed: {e}\n{traceback.format_exc()}", flush=True)
@@ -1052,24 +1128,29 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
         # warn the agent.
         origin_mismatch = (before > 0 and len(flight_details) == 0) or pre_filter_count > 0 and len(all_flight_options) == 0
 
-    # Navigate to hotel selection (click "Continuar" or proceed link).
-    page.evaluate(r"""() => {
-        const links = document.querySelectorAll('a, button');
-        for (const l of links) {
-            const t = (l.textContent || '').trim().toLowerCase();
-            if ((t.includes('alojamiento') || t.includes('continuar') || t.includes('hotel')) && l.offsetParent !== null) {
-                l.click();
-                return true;
+    # Navigate to hotel selection. Skipped when the picker fallback
+    # already committed the MEX combo AND landed on the accommodation
+    # page — hotels are ready to scrape with portal-exact MEX pricing.
+    if picker_landed_on_hotels:
+        print(f"[Xiinbal] Skipping Continuar — picker already landed on hotel list: {page.url}", flush=True)
+    else:
+        page.evaluate(r"""() => {
+            const links = document.querySelectorAll('a, button');
+            for (const l of links) {
+                const t = (l.textContent || '').trim().toLowerCase();
+                if ((t.includes('alojamiento') || t.includes('continuar') || t.includes('hotel')) && l.offsetParent !== null) {
+                    l.click();
+                    return true;
+                }
             }
-        }
-        return false;
-    }""")
-    time.sleep(5)
-    try:
-        page.wait_for_load_state("networkidle", timeout=20000)
-    except Exception:
-        pass
-    time.sleep(3)
+            return false;
+        }""")
+        time.sleep(5)
+        try:
+            page.wait_for_load_state("networkidle", timeout=20000)
+        except Exception:
+            pass
+        time.sleep(3)
 
     return {
         'flight_details': flight_details,
