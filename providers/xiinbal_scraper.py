@@ -186,7 +186,7 @@ def _needs_flights(quote_request):
 from providers.flight_filter import filter_flight_options as _filter_flights_to_civil_hours
 
 
-def _select_flights(page, dest_iata=""):
+def _select_flights(page, dest_iata="", required_origin_iata=""):
     """Extract flight info from the Transporte+Alojamiento summary page.
 
     Direction is determined by each card's route: arrival=dest_iata → ida,
@@ -341,8 +341,35 @@ def _select_flights(page, dest_iata=""):
     # showed "Sin cambio" everywhere). Raw card-price deltas are
     # ~99.8% accurate against the portal and the ≈ Aprox badge warns
     # the agent to reconfirm before quoting.
-    all_flight_options = _filter_flights_to_civil_hours(all_flight_options, keep_per_direction=3)
-    print(f"[Xiinbal] After civil-hours filter: {len(all_flight_options)} legs", flush=True)
+    pre_filter_count = len(all_flight_options)
+    all_flight_options = _filter_flights_to_civil_hours(
+        all_flight_options,
+        keep_per_direction=3,
+        required_origin_iata=required_origin_iata,
+    )
+    if required_origin_iata:
+        print(f"[Xiinbal] After civil+origin={required_origin_iata} filter: {len(all_flight_options)} legs (from {pre_filter_count})", flush=True)
+    else:
+        print(f"[Xiinbal] After civil-hours filter: {len(all_flight_options)} legs", flush=True)
+
+    # Also prune flight_details to only legs that survived the origin
+    # filter so the "selected combo" the UI shows on the hotel card
+    # doesn't reference an airport that was just dropped.
+    origin_mismatch = False
+    if required_origin_iata:
+        origin = required_origin_iata.upper()
+        def _ok(f):
+            d = (f.get("direction") or "").lower()
+            if "vuelta" in d or "regreso" in d:
+                return (f.get("arrival_airport") or "").upper() == origin
+            return (f.get("departure_airport") or "").upper() == origin
+        before = len(flight_details)
+        flight_details = [f for f in flight_details if _ok(f)]
+        # If the portal's default combo got dropped, or every leg was
+        # dropped, the portal never offered the requested origin for
+        # this search — set the mismatch flag so the result card can
+        # warn the agent.
+        origin_mismatch = (before > 0 and len(flight_details) == 0) or pre_filter_count > 0 and len(all_flight_options) == 0
 
     # Navigate to hotel selection (click "Continuar" or proceed link).
     page.evaluate(r"""() => {
@@ -368,6 +395,7 @@ def _select_flights(page, dest_iata=""):
         'all_flight_options': all_flight_options,
         'base_package_price': base_price,
         'base_per_person': base_per_person,
+        'origin_mismatch': origin_mismatch,
     }
 
 
@@ -1168,7 +1196,17 @@ def search_xiinbal(quote_request, max_results=5):
                 try:
                     destino = quote_request.get("destino", "Cancun")
                     dest_iata = _city_to_iata(destino)
-                    flight_data = _select_flights(page, dest_iata=dest_iata)
+                    # When the client explicitly asked for CDMX/AICM,
+                    # require every shown leg to depart/arrive at MEX —
+                    # Xiinbal otherwise shows NLU/TLC alternatives which
+                    # the agent would have to manually reject.
+                    salida_raw = (quote_request.get("ciudad_salida") or "").strip()
+                    req_origin = "MEX" if _is_aicm_request(salida_raw) else ""
+                    flight_data = _select_flights(
+                        page,
+                        dest_iata=dest_iata,
+                        required_origin_iata=req_origin,
+                    )
                 except Exception as e:
                     print(f"[Xiinbal] Flight selection error: {e}", flush=True)
                     errors.append(f"Flight selection: {str(e)[:100]}")
@@ -1257,21 +1295,14 @@ def search_xiinbal(quote_request, max_results=5):
                 if base_pkg > 0:
                     print(f"[Xiinbal] Base package price from page: ${base_pkg:,.0f}", flush=True)
 
-            # Flag when the client asked for AICM but the selected ida
-            # in flight_data isn't from MEX (portal picked NLU/TLC).
-            ciudad_salida_raw = (quote_request.get("ciudad_salida") or "").strip()
-            force_aicm = _is_aicm_request(ciudad_salida_raw)
-            origin_mismatch = False
-            if force_aicm and used_flights:
-                selected_ida = next(
-                    (f for f in flight_data.get('flight_details', [])
-                     if f.get('direction') == 'ida'),
-                    None,
-                )
-                if selected_ida and selected_ida.get('departure_airport') \
-                        and selected_ida['departure_airport'] != 'MEX':
-                    origin_mismatch = True
-                    print(f"[Xiinbal] Origin mismatch: client wanted MEX, portal picked {selected_ida['departure_airport']}", flush=True)
+            # Flag when the client asked for AICM but the portal
+            # couldn't supply any MEX-originating flights — the
+            # origin filter in _select_flights dropped everything,
+            # so flight_details is now empty even though the portal
+            # returned flights (from NLU/TLC) for this hotel.
+            origin_mismatch = bool(flight_data.get('origin_mismatch'))
+            if origin_mismatch:
+                print("[Xiinbal] Origin mismatch: client wanted MEX, portal had no MEX flights", flush=True)
 
             for i, h in enumerate(raw):
                 price_total = h.get("price_total", 0)

@@ -145,22 +145,47 @@ def is_civil(leg: dict) -> bool:
     return IDA_ARRIVAL_MIN <= t <= IDA_ARRIVAL_MAX
 
 
-def filter_flight_options(flights, keep_per_direction: int = 3):
+def filter_flight_options(
+    flights,
+    keep_per_direction: int = 3,
+    required_origin_iata: str = "",
+):
     """Return the portal-selected legs + the best `keep_per_direction`
     alternatives per direction, scored by a composite of price, time
     proximity, stops, and duration. Anything outside civil hours is
-    dropped (except the portal-selected leg, always kept). The score
-    is intentionally price-aware — agents complained about a flight
-    arriving 10 min closer to 15:00 but costing $500 more winning
-    over an equally-civil alternative. See _composite_score."""
+    dropped.
+
+    When `required_origin_iata` is provided (e.g. "MEX" when the client
+    explicitly asked for AICM/CDMX), ALSO drops any leg whose origin/
+    destination doesn't match — ida departures must equal the IATA,
+    vuelta arrivals must equal it. Applies to the portal-selected leg
+    too: if the portal defaulted to NLU/TLC despite the AICM ask, we'd
+    rather show zero flights than mislead the agent into thinking the
+    AICM-only quote is available.
+    """
     if not flights:
         return flights
+
+    origin = (required_origin_iata or "").strip().upper()
+
+    def matches_origin(leg):
+        if not origin:
+            return True
+        if _direction_is_vuelta(leg):
+            return (leg.get("arrival_airport") or "").upper() == origin
+        return (leg.get("departure_airport") or "").upper() == origin
 
     result = []
     for is_vuelta_side in (False, True):
         same = [f for f in flights if _direction_is_vuelta(f) == is_vuelta_side]
         if not same:
             continue
+        # Origin filter applies BEFORE selected/alt split — a selected
+        # leg from the wrong airport should be dropped just like an alt.
+        if origin:
+            same = [f for f in same if matches_origin(f)]
+            if not same:
+                continue
         selected = [f for f in same if f.get("selected")]
         alts = [f for f in same if not f.get("selected") and is_civil(f)]
 
