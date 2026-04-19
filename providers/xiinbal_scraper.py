@@ -1132,9 +1132,14 @@ def _search(page, quote_request):
         }""", iata)
 
     def _fill_autocomplete(page, input_id, value, prefer_iata=""):
+        print(f"[Xiinbal] _fill_autocomplete({input_id}, value={value!r}, prefer_iata={prefer_iata!r})", flush=True)
         try:
             inp = page.query_selector(f'[id="{input_id}"]')
-            if not inp or not inp.is_visible():
+            if not inp:
+                print(f"[Xiinbal]   element {input_id} not found in DOM", flush=True)
+                return False
+            if not inp.is_visible():
+                print(f"[Xiinbal]   element {input_id} not visible", flush=True)
                 return False
 
             # Try airport-specific search terms first when an IATA is
@@ -1247,7 +1252,11 @@ def _search(page, quote_request):
         print(f"[Xiinbal] Normalized origin '{ciudad_salida_raw}' -> '{ciudad_salida}'", flush=True)
     # When the client explicitly asked for CDMX/AICM, force the portal
     # to pick MEX (Benito Juárez) instead of defaulting to NLU (AIFA).
-    origin_prefer_iata = "MEX" if _is_aicm_request(ciudad_salida_raw) else ""
+    # Generalize: any ciudad_salida that maps to an IATA in _CITY_IATA
+    # is treated as a specific-airport request (CDMX→MEX, AIFA→NLU,
+    # Monterrey→MTY, …). The autocomplete then retries with
+    # airport-specific terms from _IATA_AUTOCOMPLETE_TERMS.
+    origin_prefer_iata = _forced_origin_iata(ciudad_salida_raw)
 
     prefix = "j_id_6v:init-compositor-all:"
 
