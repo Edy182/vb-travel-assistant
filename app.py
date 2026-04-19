@@ -349,10 +349,17 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
                     c["supplier_results"] = processed_partial.get("ranked", [])
                     c["supplier_raw"] = partial_raw
                     c["supplier_stats"] = {**processed_partial.get("stats", {}), "streaming": True}
-                    # Update this provider's live status so the UI can drop
-                    # failed providers from the "Buscando en..." list.
+                    # Update this provider's live status so the UI can
+                    # drop failed providers from the "Buscando en..."
+                    # list. Empty results (count 0) are treated as
+                    # failed too — a provider that returned nothing
+                    # contributes zero to the ranked list, so showing
+                    # its name as "ok" in the UI just misleads the
+                    # agent into thinking more results are coming.
                     pstatus = c.get("supplier_provider_status") or {}
-                    pstatus[name] = "failed" if provider_errors else "ok"
+                    pstatus[name] = (
+                        "failed" if (provider_errors or not provider_results) else "ok"
+                    )
                     c["supplier_provider_status"] = pstatus
                     # Keep status=searching so UI shows spinner + partial list.
                     c["supplier_status"] = "searching"
