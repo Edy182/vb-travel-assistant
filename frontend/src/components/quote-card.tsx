@@ -997,10 +997,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 <span className="shrink-0 text-[10px] text-amber-500">{"★".repeat(opt.stars)}</span>
                               ) : null}
                             </div>
-                            <p className="text-[14px] text-[#999]">
-                              {opt.supplier}
-                              {opt.board && ` · ${opt.board}`}
-                              {opt.nights ? ` · ${opt.nights}n` : ""}
+                            <p className="text-[14px] text-[#555]">
+                              <span className="font-semibold text-[#635bff]">{opt.supplier}</span>
+                              {opt.board && (
+                                <span className="text-[#0a0a0a]"> · <span className="font-semibold">{opt.board}</span></span>
+                              )}
+                              {opt.nights ? (
+                                <span className="text-[#555]"> · {opt.nights} noches</span>
+                              ) : ""}
                             </p>
                             {opt.origin_mismatch ? (
                               <p
@@ -1012,11 +1016,11 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             ) : null}
                           </div>
                           <div className="shrink-0 text-right">
-                            <p className="text-[15px] font-bold text-[#0a0a0a]">
+                            <p className="text-[18px] font-bold leading-tight text-[#0a0a0a]">
                               {fmtPrice(packageToPerPerson(opt.price_per_person, totalTravelers))}
-                              <span className="text-[10px] font-normal text-[#bbb]"> p/p</span>
+                              <span className="text-[11px] font-medium text-[#888]"> p/p</span>
                             </p>
-                            <p className="text-[10px] text-[#bbb]">
+                            <p className="text-[13px] font-semibold text-[#635bff]">
                               total {fmtPrice(opt.price_per_person)}
                             </p>
                           </div>
@@ -1119,10 +1123,18 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                           </div>
                         )}
 
-                        {/* Vuelo line — same pattern with the all-flights dropdown.
-                            The toggle shows ida/vuelta counts separately because
-                            "100 vuelos" is opaque — better to read "50 ida · 50 regreso". */}
+                        {/* Vuelo line — each direction gets its own pill with
+                            large, colored times so the agent can parse them
+                            at a glance instead of squinting through gray
+                            text. Keeps the ida/vuelta dropdown toggle. */}
                         {(flightSummary || flightList.length > 0) && (() => {
+                          const idaSel = (opt.flight_details || []).find(
+                            (l) => (l.direction || "ida").includes("ida")
+                          ) || opt.flight_details?.[0];
+                          const vueltaSel = (opt.flight_details || []).find((l) => {
+                            const d = l.direction || "";
+                            return d.includes("vuelta") || d.includes("regreso");
+                          });
                           const idaCount = flightList.filter((l) =>
                             (l.direction || "ida").includes("ida")
                           ).length;
@@ -1130,19 +1142,62 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             const d = l.direction || "";
                             return d.includes("vuelta") || d.includes("regreso");
                           }).length;
+                          const LegPill = ({
+                            leg, arrow, label, accent,
+                          }: {
+                            leg?: SupplierFlightLeg;
+                            arrow: string;
+                            label: string;
+                            accent: string;
+                          }) => {
+                            if (!leg) return null;
+                            const route = leg.departure_airport && leg.arrival_airport
+                              ? `${leg.departure_airport}-${leg.arrival_airport}`
+                              : leg.route || "";
+                            const times = leg.departure_time && leg.arrival_time
+                              ? `${leg.departure_time}→${leg.arrival_time}`
+                              : "";
+                            return (
+                              <div className={`flex items-center gap-2 rounded-lg border ${accent} px-2.5 py-1.5`}>
+                                <span className="shrink-0 text-[12px] font-bold uppercase tracking-wide">
+                                  {arrow} {label}
+                                </span>
+                                <span className="font-mono text-[14px] font-bold tabular-nums text-[#0a0a0a]">
+                                  {times || "—"}
+                                </span>
+                                {route && (
+                                  <span className="text-[12px] font-semibold text-[#333]">{route}</span>
+                                )}
+                                {leg.stops === 0 && (
+                                  <span className="text-[10px] font-medium text-emerald-700">directo</span>
+                                )}
+                                {leg.airline && (
+                                  <span className="truncate text-[11px] text-[#666]">· {leg.airline}</span>
+                                )}
+                              </div>
+                            );
+                          };
                           return (
-                            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[14px]">
-                              <span className="shrink-0 text-[9px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
-                                Vuelo
-                              </span>
-                              <span className="truncate text-[#555]">{flightSummary || "—"}</span>
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <LegPill
+                                leg={idaSel}
+                                arrow="✈"
+                                label="IDA"
+                                accent="border-amber-300/60 bg-amber-50/70 text-amber-800"
+                              />
+                              <LegPill
+                                leg={vueltaSel}
+                                arrow="↩"
+                                label="REGRESO"
+                                accent="border-indigo-300/60 bg-indigo-50/70 text-indigo-800"
+                              />
                               {flightList.length > 1 && (
                                 <button
                                   type="button"
                                   onClick={() => toggleFlights(key)}
-                                  className="text-[10px] font-semibold text-[#635bff] hover:underline"
+                                  className="rounded-full border border-[#635bff]/30 bg-[#635bff]/10 px-2.5 py-1 text-[11px] font-semibold text-[#635bff] hover:bg-[#635bff]/20"
                                 >
-                                  {flightsOpen ? "▴" : "▾"} {idaCount} ida · {vueltaCount} regreso
+                                  {flightsOpen ? "▴ Ocultar" : "▾"} {idaCount} ida · {vueltaCount} regreso
                                 </button>
                               )}
                             </div>
@@ -1195,19 +1250,33 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             const deltaTotal = deltaPerPerson != null
                               ? deltaPerPerson * totalTravelers
                               : undefined;
+                            const times = leg.departure_time && leg.arrival_time
+                              ? `${leg.departure_time}→${leg.arrival_time}`
+                              : "";
+                            const route = leg.departure_airport && leg.arrival_airport
+                              ? `${leg.departure_airport}-${leg.arrival_airport}`
+                              : leg.route || "";
                             return (
                               <div
                                 key={fi}
-                                className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 ${
-                                  isSelected ? "bg-emerald-50/70" : "bg-white/60"
+                                className={`flex items-center gap-2 rounded-md px-2.5 py-2 ${
+                                  isSelected ? "bg-emerald-50/80 ring-1 ring-emerald-300/40" : "bg-white/70"
                                 }`}
                               >
                                 <div className="min-w-0 flex-1">
-                                  <p className="truncate text-[14px] font-medium text-[#0a0a0a]">
+                                  <p className="truncate text-[14px] font-semibold text-[#0a0a0a]">
                                     {leg.airline || "Aerolínea"}
                                   </p>
-                                  <p className="text-[10px] text-[#888]">
-                                    {fmtSingleFlightLeg(leg)}
+                                  <p className="flex flex-wrap items-baseline gap-x-2 text-[#333]">
+                                    <span className="font-mono text-[14px] font-bold tabular-nums">
+                                      {times}
+                                    </span>
+                                    {route && (
+                                      <span className="text-[12px] font-semibold text-[#444]">{route}</span>
+                                    )}
+                                    {leg.stops === 0 && (
+                                      <span className="text-[10px] font-medium text-emerald-700">directo</span>
+                                    )}
                                   </p>
                                 </div>
                                 {isSelected ? (

@@ -17,16 +17,18 @@ from typing import Optional
 
 
 # Hotel check-in 15:00, check-out 12:00 — anchor each direction there.
+# Ida arrival ideal 15:00 = walk straight into check-in.
+# Vuelta departure ideal 13:00 = checkout 12:00 + 1 h travel/airport.
 IDA_ARRIVAL_IDEAL_MIN = 15 * 60
-VUELTA_DEPARTURE_IDEAL_MIN = 12 * 60
+VUELTA_DEPARTURE_IDEAL_MIN = 13 * 60
 
 # Civil window: flights outside these hours are dropped (except the
 # one the portal pre-selected, which we always keep so the agent sees
 # the default combo even when its timing is awkward).
-IDA_ARRIVAL_MIN = 10 * 60   # 10:00 — arriving earlier means long wait at hotel
-IDA_ARRIVAL_MAX = 22 * 60   # 22:00 — arriving later wastes the travel day
-VUELTA_DEPARTURE_MIN = 8 * 60    # 08:00 — earlier = painful early airport
-VUELTA_DEPARTURE_MAX = 18 * 60   # 18:00 — later = late-night airport / missed connections
+IDA_ARRIVAL_MIN = 11 * 60   # 11:00 — earlier means waiting in lobby till 15:00
+IDA_ARRIVAL_MAX = 21 * 60   # 21:00 — later wastes the travel day
+VUELTA_DEPARTURE_MIN = 11 * 60   # 11:00 — earliest that still clears 12:00 checkout
+VUELTA_DEPARTURE_MAX = 22 * 60   # 22:00 — late-night is OK on the way home
 
 
 def parse_hhmm(value: Optional[str]) -> Optional[int]:
