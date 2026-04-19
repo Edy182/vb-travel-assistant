@@ -1098,38 +1098,83 @@ def _search(page, quote_request):
             return f"{parts[2]}/{parts[1]}/{parts[0]}"
         return d
 
+    # When prefer_iata is set, the autocomplete typed term rarely
+    # surfaces the airport row (Xiinbal only shows CITY items for a
+    # generic city name like "Ciudad de Mexico"). Typing the airport
+    # name or IATA directly tends to surface the airport entry. We
+    # retry in order: IATA literal → airport long name → fall through
+    # to the plain city term if the portal still won't offer an
+    # airport row.
+    _IATA_AUTOCOMPLETE_TERMS = {
+        "MEX": ["AICM", "Benito Juarez"],
+        "NLU": ["AIFA", "Felipe Angeles"],
+        "TLC": ["Toluca", "Lopez Mateos"],
+        "MTY": ["Mariano Escobedo", "MTY"],
+        "GDL": ["Miguel Hidalgo", "GDL"],
+        "SJD": ["Los Cabos", "SJD"],
+        "CUN": ["Cancun", "CUN"],
+        "PVR": ["Puerto Vallarta", "PVR"],
+    }
+
+    def _find_airport_row(iata):
+        return page.evaluate(r"""(iata) => {
+            const rows = document.querySelectorAll('tr.ui-autocomplete-item');
+            for (const row of rows) {
+                const label = (row.getAttribute('data-item-label') || row.textContent || '').toUpperCase();
+                const val = (row.getAttribute('data-item-value') || '').toUpperCase();
+                if (label.includes('(' + iata + ')') || val.endsWith('::' + iata) || val.includes('AIRPORT::' + iata)) {
+                    row.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+                    row.click();
+                    return row.getAttribute('data-item-label') || label;
+                }
+            }
+            return null;
+        }""", iata)
+
     def _fill_autocomplete(page, input_id, value, prefer_iata=""):
         try:
             inp = page.query_selector(f'[id="{input_id}"]')
-            if inp and inp.is_visible():
-                inp.fill("")
-                inp.type(value, delay=60)
-                time.sleep(3)
-                # If a specific airport IATA is required (e.g. MEX for
-                # AICM when client said "Ciudad de México"), scan all
-                # rows and pick the one whose label/value mentions it.
-                # Xiinbal's PrimeFaces autocomplete returns both city and
-                # airport rows; by default it highlights the city, which
-                # lets the portal pick NLU/TLC as cheapest.
-                if prefer_iata:
-                    picked = page.evaluate(r"""(iata) => {
-                        const rows = document.querySelectorAll('tr.ui-autocomplete-item');
-                        for (const row of rows) {
-                            const label = (row.getAttribute('data-item-label') || row.textContent || '').toUpperCase();
-                            const val = (row.getAttribute('data-item-value') || '').toUpperCase();
-                            if (label.includes('(' + iata + ')') || val.endsWith('::' + iata) || val.includes('AIRPORT::' + iata)) {
-                                row.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
-                                row.click();
-                                return row.getAttribute('data-item-label');
-                            }
-                        }
-                        return null;
-                    }""", prefer_iata)
-                    if picked:
-                        print(f"[Xiinbal] Autocomplete forced airport {prefer_iata}: {picked[:80]}", flush=True)
-                        time.sleep(1)
-                        return True
-                    print(f"[Xiinbal] Autocomplete: preferred IATA {prefer_iata} not found, falling back to city", flush=True)
+            if not inp or not inp.is_visible():
+                return False
+
+            # Try airport-specific search terms first when an IATA is
+            # required. Each term is typed, we wait for autocomplete,
+            # then look for a row containing "(IATA)" in its label.
+            if prefer_iata:
+                attempts = _IATA_AUTOCOMPLETE_TERMS.get(prefer_iata, [])
+                for term in attempts:
+                    try:
+                        inp.fill("")
+                        inp.type(term, delay=60)
+                        time.sleep(2.5)
+                        picked = _find_airport_row(prefer_iata)
+                        if picked:
+                            print(f"[Xiinbal] Autocomplete forced {prefer_iata} via '{term}': {picked[:80]}", flush=True)
+                            time.sleep(1)
+                            return True
+                        print(f"[Xiinbal] Autocomplete: '{term}' did not surface {prefer_iata} airport row", flush=True)
+                    except Exception as e:
+                        print(f"[Xiinbal] Autocomplete term '{term}' error: {e}", flush=True)
+                # Reset and fall through to the city typeahead.
+                try:
+                    inp.fill("")
+                except Exception:
+                    pass
+
+            # Default flow: type the user-provided (city-level) value
+            # and select the first CITY row.
+            inp.type(value, delay=60)
+            time.sleep(3)
+            if prefer_iata:
+                # One last shot at the IATA now that the city terms
+                # have loaded — Xiinbal occasionally includes airport
+                # entries below a city match.
+                picked = _find_airport_row(prefer_iata)
+                if picked:
+                    print(f"[Xiinbal] Autocomplete forced {prefer_iata} via '{value}': {picked[:80]}", flush=True)
+                    time.sleep(1)
+                    return True
+                print(f"[Xiinbal] Autocomplete: preferred IATA {prefer_iata} not found, falling back to city", flush=True)
                 # PrimeFaces autocomplete uses <table> with <tr> items.
                 # The first Destination item is auto-highlighted. Just Enter to select it.
                 # But verify it's a city, not a POI.
