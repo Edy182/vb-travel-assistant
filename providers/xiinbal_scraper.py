@@ -196,6 +196,185 @@ def _needs_flights(quote_request):
 from providers.flight_filter import filter_flight_options as _filter_flights_to_civil_hours
 
 
+def _force_flight_via_picker(page, origin_iata, dest_iata):
+    """Read the IATA-filtered flight list from Xiinbal's picker pages
+    WITHOUT committing a selection. Navigates:
+
+        vmash → Otras opciones → flightPosition=0 (ida)
+        apply (IATA) filter → scrape ida
+        direct nav to flightPosition=1 (vuelta)
+        apply (IATA) filter → scrape vuelta
+        navigate back to vmash
+
+    Returns ida + vuelta cards with the cheapest of each marked
+    `selected=True`. Doesn't click any Confirmar/Siguiente because
+    those jump to the summary page, skipping downstream hotel
+    extraction. Hotel prices stay computed against the portal's
+    default combo — the UI flags swaps as Aprox.
+    """
+    vmash_url = page.url
+    print(f"[Xiinbal] Picker fallback: attempting from {vmash_url}", flush=True)
+
+    clicked = page.evaluate(r"""() => {
+        const links = Array.from(document.querySelectorAll('a, button'));
+        for (const l of links) {
+            if (!l.offsetParent) continue;
+            const t = (l.textContent || '').trim().toLowerCase();
+            if (t === 'otras opciones' || t === 'otras opciones de vuelo'
+                || t.startsWith('ver todos los vuelos') || t === 'cambiar vuelo'
+                || t === 'cambiar vuelos') {
+                l.scrollIntoView({block: 'center'});
+                l.click();
+                return t;
+            }
+        }
+        return null;
+    }""")
+    if not clicked:
+        print("[Xiinbal] Picker: no 'Otras opciones' link — aborting", flush=True)
+        return []
+    print(f"[Xiinbal] Picker: clicked '{clicked}'", flush=True)
+    time.sleep(5)
+    try:
+        page.wait_for_load_state("networkidle", timeout=15000)
+    except Exception:
+        pass
+    try:
+        page.screenshot(path="static/debug_xiinbal_picker_ida.png", full_page=True)
+    except Exception:
+        pass
+    picker_url = page.url
+    print(f"[Xiinbal] Picker: URL after nav = {picker_url}", flush=True)
+
+    _apply_airport_filter(page, origin_iata)
+    try:
+        page.wait_for_load_state("networkidle", timeout=10000)
+    except Exception:
+        pass
+    time.sleep(2)
+    ida_cards = _extract_filtered_flight_cards(page, dest_iata)
+    ida_cards = [f for f in ida_cards if not (f.get("direction") or "").startswith("vuelta")]
+    print(f"[Xiinbal] Picker: {len(ida_cards)} ida legs after filter", flush=True)
+
+    # Jump to vuelta picker via URL swap (flightPosition=1).
+    vuelta_url = picker_url.replace("flightPosition=0", "flightPosition=1")
+    if vuelta_url == picker_url:
+        # Different param name; try availPosition.
+        vuelta_url = picker_url.replace("availPosition=0", "availPosition=1")
+    vuelta_cards = []
+    if vuelta_url != picker_url:
+        try:
+            print(f"[Xiinbal] Picker: navigating to vuelta at {vuelta_url}", flush=True)
+            page.goto(vuelta_url, wait_until="domcontentloaded", timeout=30000)
+            time.sleep(4)
+            try:
+                page.wait_for_load_state("networkidle", timeout=10000)
+            except Exception:
+                pass
+            _apply_airport_filter(page, origin_iata)
+            time.sleep(3)
+            try:
+                page.screenshot(path="static/debug_xiinbal_picker_vuelta.png", full_page=True)
+            except Exception:
+                pass
+            v_raw = _extract_filtered_flight_cards(page, dest_iata)
+            vuelta_cards = [f for f in v_raw if (f.get("direction") or "").startswith("vuelta")]
+            print(f"[Xiinbal] Picker: {len(vuelta_cards)} vuelta legs after filter", flush=True)
+        except Exception as e:
+            print(f"[Xiinbal] Picker: vuelta nav failed: {e}", flush=True)
+
+    # Mark cheapest of each direction as the scraper's baseline.
+    if ida_cards:
+        ida_sorted = sorted(ida_cards, key=lambda f: f.get("package_price") or 10**9)
+        ida_sorted[0]["selected"] = True
+        ida_cards = ida_sorted
+    if vuelta_cards:
+        vu_sorted = sorted(vuelta_cards, key=lambda f: f.get("package_price") or 10**9)
+        vu_sorted[0]["selected"] = True
+        vuelta_cards = vu_sorted
+
+    # Return to vmash so the scraper's next step (Continuar to hotel
+    # selection) works as normal. Use browser back if direct URL
+    # navigation of vmash proves unreliable — vmash URLs carry trip
+    # state that doesn't always survive a direct re-GET.
+    try:
+        print(f"[Xiinbal] Picker: returning to vmash at {vmash_url}", flush=True)
+        page.goto(vmash_url, wait_until="domcontentloaded", timeout=30000)
+        time.sleep(4)
+        try:
+            page.wait_for_load_state("networkidle", timeout=10000)
+        except Exception:
+            pass
+    except Exception as e:
+        print(f"[Xiinbal] Picker: vmash return failed: {e}", flush=True)
+
+    return ida_cards + vuelta_cards
+
+
+def _click_flight_continue(page, context=""):
+    """Click the next/continue button on Xiinbal's flight-picker page
+    to advance from ida selection to vuelta, or from vuelta back to
+    the vmash summary. Looks for a primary CTA with text like
+    Continuar / Siguiente / Aceptar."""
+    keywords = ['continuar', 'siguiente', 'aceptar', 'confirmar', 'next']
+    clicked = page.evaluate(r"""(keywords) => {
+        const match = t => {
+            const lc = (t || '').trim().toLowerCase();
+            return keywords.some(k => lc === k || lc.startsWith(k));
+        };
+        const btns = Array.from(document.querySelectorAll('a, button, [role=button], input[type=submit]'));
+        for (const b of btns) {
+            if (!b.offsetParent) continue;
+            if (match(b.textContent || b.value || '')) {
+                b.scrollIntoView({block: 'center'});
+                b.click();
+                return (b.textContent || b.value || '').trim().toLowerCase().slice(0,30);
+            }
+        }
+        return null;
+    }""", keywords)
+    if clicked:
+        print(f"[Xiinbal] Picker: continue button '{clicked}' clicked ({context})", flush=True)
+    else:
+        print(f"[Xiinbal] Picker: no continue button found ({context})", flush=True)
+    return bool(clicked)
+
+
+def _click_flight_card(page, leg):
+    """Click the flight card whose airline + time + route matches
+    `leg`. Used to commit a selection on Xiinbal's picker pages."""
+    key = {
+        "airline": leg.get("airline", ""),
+        "dep_time": leg.get("departure_time", ""),
+        "dep_ap": leg.get("departure_airport", ""),
+        "arr_ap": leg.get("arrival_airport", ""),
+    }
+    return bool(page.evaluate(r"""(k) => {
+        const clean = s => (s || '').replace(/\s+/g, ' ').replace(/\s*-\s*[A-Z]{1,3}\s*\d+.*$/, '').trim();
+        const cards = Array.from(document.querySelectorAll('.c-transport, .c-transport--selected, [class*=flight-option]'));
+        for (const card of cards) {
+            const nameEl = card.querySelector('.c-transport-journey__name-company, [class*=name-company]');
+            const airline = clean(nameEl ? nameEl.textContent : '');
+            const timeEls = card.querySelectorAll('.c-transport-journey__point-head b, [class*=point-head] b');
+            const times = Array.from(timeEls).map(t => (t.textContent || '').trim()).filter(t => t.match(/\d{1,2}:\d{2}/));
+            const pointInfos = card.querySelectorAll('.c-transport-journey__point-info, [class*=point-info]');
+            const airports = Array.from(pointInfos).map(p => {
+                const m = p.textContent.match(/\(([A-Z]{3})\)/);
+                return m ? m[1] : '';
+            }).filter(a => a);
+            if (airline === k.airline && times[0] === k.dep_time
+                    && airports[0] === k.dep_ap && airports[1] === k.arr_ap) {
+                const btn = card.querySelector('button, a.c-btn, [class*=selection] button, [class*=selection] a');
+                const target = btn || card;
+                target.scrollIntoView({block: 'center', behavior: 'instant'});
+                target.click();
+                return true;
+            }
+        }
+        return false;
+    }""", key))
+
+
 def _extract_filtered_flight_cards(page, destiata=""):
     """Scrape the flight list currently visible on the flight-picker
     page into the same shape as _select_flights' main extraction.
@@ -314,63 +493,65 @@ def _fetch_flights_with_airport_filter(page, origin_iata, dest_iata, portal_url_
     except Exception as e:
         print(f"[Xiinbal]   step1 CTA survey error: {e}", flush=True)
 
+    # Step 1: click "Ver opciones" on the first hotel to advance to
+    # the room-selection page. Confirmed by local DOM survey that
+    # this is the primary CTA on hotel cards (not "Seleccionar" or
+    # "Continuar"). Keep "Seleccionar" as a secondary keyword in case
+    # the portal layout varies by flow.
     clicked = page.evaluate(r"""() => {
-        // Prefer a button inside a hotel card first. The card-scoped
-        // query reduces the chance of clicking a page-level CTA that
-        // looks similar (e.g. top-nav "Reservar").
         const cards = Array.from(document.querySelectorAll('[data-hotelname], .c-card--accommodation, [class*=hotel-card], [class*=accommodation]'));
-        const keywords = ['seleccionar', 'reservar', 'continuar', 'elegir', 'ver detalle', 'ver detalles', 'cotizar', 'ver más', 'ver mas'];
-        const match = txt => {
+        const preferred = ['ver opciones', 'ver opción', 'ver tarifas'];
+        const secondary = ['seleccionar', 'elegir', 'reservar'];
+        const match = (txt, bag) => {
             const t = (txt || '').trim().toLowerCase();
             if (!t) return false;
-            return keywords.some(k => t === k || t.startsWith(k));
+            return bag.some(k => t === k || t.startsWith(k));
         };
-        const tryClick = (el, label) => {
-            if (!el || !el.offsetParent) return null;
+        const tryClick = (el, label, hint='') => {
+            if (!el) return null;
+            // Some offscreen buttons have offsetParent=null but are
+            // real targets once scrolled into view — try a gentle
+            // scroll first then re-check.
             try { el.scrollIntoView({block: 'center', behavior: 'instant'}); } catch(e){}
+            if (!el.offsetParent) {
+                // Still hidden — skip.
+                return null;
+            }
             el.click();
-            return {label, tag: el.tagName, cls: (el.className||'').slice(0,80)};
+            return {label, hint, cls: (el.className||'').slice(0,80)};
         };
-        // Pass 1: button inside the first hotel card matching keyword.
+        // Pass 1: preferred keyword inside a hotel card.
         for (const card of cards) {
             const btns = Array.from(card.querySelectorAll('a, button, [role=button], input[type=submit]'));
             for (const b of btns) {
-                if (!b.offsetParent) continue;
-                const t = (b.textContent || b.value || '').trim().toLowerCase();
-                if (match(t)) {
-                    return tryClick(b, t) || {label: t, clicked: false};
+                if (match(b.textContent, preferred)) {
+                    const r = tryClick(b, b.textContent.trim().toLowerCase().slice(0,30), 'preferred_in_card');
+                    if (r) return r;
                 }
             }
         }
-        // Pass 2: any visible button matching keyword (no card scope).
-        const loose = Array.from(document.querySelectorAll('a, button, [role=button], input[type=submit]'));
-        for (const b of loose) {
-            const t = (b.textContent || b.value || '').trim().toLowerCase();
-            if (match(t)) {
-                return tryClick(b, t) || {label: t, clicked: false};
+        // Pass 2: preferred keyword page-wide.
+        for (const b of document.querySelectorAll('a, button, [role=button], input[type=submit]')) {
+            if (match(b.textContent, preferred)) {
+                const r = tryClick(b, b.textContent.trim().toLowerCase().slice(0,30), 'preferred_loose');
+                if (r) return r;
             }
         }
-        // Pass 3: click the card itself (might navigate or expand).
-        if (cards[0]) {
-            cards[0].scrollIntoView({block: 'center', behavior: 'instant'});
-            cards[0].click();
-            return {label: 'card_click', cls: (cards[0].className||'').slice(0,80)};
-        }
-        // Pass 4: any link whose href implies room/flight/booking step.
-        const links = Array.from(document.querySelectorAll('a[href]'));
-        for (const a of links) {
-            const href = a.getAttribute('href') || '';
-            if (/room|availability|reserve|seleccionar|vuelo|flight/i.test(href) && a.offsetParent) {
-                a.scrollIntoView({block: 'center'});
-                a.click();
-                return {label: 'href_match', href: href.slice(0, 120)};
+        // Pass 3: secondary keyword inside a hotel card.
+        for (const card of cards) {
+            const btns = Array.from(card.querySelectorAll('a, button, [role=button], input[type=submit]'));
+            for (const b of btns) {
+                if (match(b.textContent, secondary)) {
+                    const r = tryClick(b, b.textContent.trim().toLowerCase().slice(0,30), 'secondary_in_card');
+                    if (r) return r;
+                }
             }
         }
         return null;
     }""")
     print(f"[Xiinbal]   step1: clicked = {clicked}", flush=True)
     if not clicked:
-        print("[Xiinbal] No hotel button/link to advance to review", flush=True)
+        print("[Xiinbal] No 'Ver opciones' button found on hotel page", flush=True)
         return []
     time.sleep(6)
     try:
@@ -744,6 +925,30 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
     # showed "Sin cambio" everywhere). Raw card-price deltas are
     # ~99.8% accurate against the portal and the ≈ Aprox badge warns
     # the agent to reconfirm before quoting.
+    # If the client pinned a specific airport and the vmash default
+    # combo doesn't include it, navigate to the flight picker page
+    # where the sidebar airport filter lives, tick (IATA), pick the
+    # cheapest matching ida+vuelta, then fall back out to the vmash
+    # summary so the downstream hotel step sees the portal configured
+    # with the forced combo. This is cleaner than the hotel→review→
+    # Edita dive: the flight picker is linked directly from vmash
+    # (via "Otras opciones") and works with whatever hotel we pick
+    # later.
+    if required_origin_iata:
+        salida_airports = {(f.get("departure_airport") or "") for f in all_flight_options if not (f.get("direction") or "").startswith("vuelta")}
+        if required_origin_iata not in salida_airports:
+            try:
+                replaced = _force_flight_via_picker(page, required_origin_iata, dest_iata)
+                if replaced:
+                    all_flight_options = replaced
+                    # Re-derive flight_details as the selected pair
+                    # from the new list.
+                    flight_details = [f for f in replaced if f.get("selected")]
+                    print(f"[Xiinbal] Replaced flight options via picker: {len(replaced)} legs", flush=True)
+            except Exception as e:
+                import traceback
+                print(f"[Xiinbal] Picker-page fallback failed: {e}\n{traceback.format_exc()}", flush=True)
+
     pre_filter_count = len(all_flight_options)
     all_flight_options = _filter_flights_to_civil_hours(
         all_flight_options,
