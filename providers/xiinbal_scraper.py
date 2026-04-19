@@ -297,18 +297,44 @@ def _force_flight_via_picker(page, origin_iata, dest_iata):
     # selection) works as normal. Use browser back if direct URL
     # navigation of vmash proves unreliable — vmash URLs carry trip
     # state that doesn't always survive a direct re-GET.
+    new_base_per_person = 0
+    new_base_total = 0
     try:
         print(f"[Xiinbal] Picker: returning to vmash at {vmash_url}", flush=True)
         page.goto(vmash_url, wait_until="domcontentloaded", timeout=30000)
-        time.sleep(4)
+        time.sleep(5)
         try:
             page.wait_for_load_state("networkidle", timeout=10000)
         except Exception:
             pass
+        # If the portal retained the MEX selection in the session, the
+        # vmash sidebar now shows the re-computed package price. Read
+        # it so downstream hotel pricing can delta from the new base.
+        new_base_per_person = page.evaluate(r"""() => {
+            const text = document.body.innerText || '';
+            const m = text.match(/([\d,.]+)\s*MXN\s*precio del paquete por persona/i)
+                  || text.match(/precio del paquete por persona[^\d]*([\d,.]+)\s*MXN/i);
+            return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
+        }""") or 0
+        new_base_total = page.evaluate(r"""() => {
+            const text = document.body.innerText || '';
+            const m = text.match(/([\d,.]+)\s*MXN\s*Precio total/i)
+                  || text.match(/Precio total[^\d]*([\d,.]+)\s*MXN/i);
+            return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
+        }""") or 0
+        if new_base_total > 0:
+            print(f"[Xiinbal] Picker: new base after return: ${new_base_per_person:,.0f} p/p, ${new_base_total:,.0f} total", flush=True)
     except Exception as e:
         print(f"[Xiinbal] Picker: vmash return failed: {e}", flush=True)
 
-    return ida_cards + vuelta_cards
+    # Stash the new base on the first returned flight dict so the
+    # caller can pick it up without changing the return signature.
+    # Uses a sentinel key _new_base_* read by _select_flights.
+    combined = ida_cards + vuelta_cards
+    if combined:
+        combined[0]["_new_base_per_person"] = new_base_per_person
+        combined[0]["_new_base_total"] = new_base_total
+    return combined
 
 
 def _click_flight_continue(page, context=""):
@@ -961,6 +987,20 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
                     n_ida_sel = sum(1 for f in flight_details if not (f.get("direction") or "").startswith("vuelta"))
                     n_vuelta_sel = sum(1 for f in flight_details if (f.get("direction") or "").startswith("vuelta"))
                     print(f"[Xiinbal] Replaced flight options via picker: {len(replaced)} legs, {n_ida_sel} ida / {n_vuelta_sel} vuelta marked selected", flush=True)
+                    # Sentinel cleanup — we don't trust the vmash
+                    # sidebar after the picker round-trip because the
+                    # portal doesn't persist the non-committed MEX
+                    # selection (still shows NLU default price). Drop
+                    # the sentinels and mark the result as price-drifty
+                    # so the frontend flips the badge to ≈ Aprox.
+                    if replaced and "_new_base_total" in replaced[0]:
+                        replaced[0].pop("_new_base_total", None)
+                        replaced[0].pop("_new_base_per_person", None)
+                    # Per-leg flag the frontend will read to force the
+                    # Aprox badge. Applied to every leg in replaced so
+                    # any subsequent swap inherits it automatically.
+                    for f in replaced:
+                        f["from_airport_filter"] = True
             except Exception as e:
                 import traceback
                 print(f"[Xiinbal] Picker-page fallback failed: {e}\n{traceback.format_exc()}", flush=True)
@@ -2048,6 +2088,16 @@ def search_xiinbal(quote_request, max_results=5):
 
                 price_per_night = round(price_total / nights, 2) if nights > 0 and price_total > 0 else 0
 
+                # If any leg came from the airport-filter picker, the
+                # hotel price here is still computed against the
+                # portal's default (NLU) combo because we didn't
+                # commit the forced selection. Flag so the UI shows
+                # ≈ Aprox and the agent reconfirms in the portal.
+                price_approximate = any(
+                    f.get("from_airport_filter")
+                    for f in flight_data.get("all_flight_options") or []
+                )
+
                 all_results.append({
                     "hotel_name": h.get("hotel_name", ""),
                     "supplier": "Xiinbal",
@@ -2056,6 +2106,7 @@ def search_xiinbal(quote_request, max_results=5):
                     "board": h.get("board", ""),
                     "nights": nights,
                     "origin_mismatch": origin_mismatch,
+                    "price_approximate": price_approximate,
                     "price_per_person": price_total,
                     "price_per_night": price_per_night,
                     "price_total": price_total,

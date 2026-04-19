@@ -108,6 +108,13 @@ export interface SupplierResult {
   // in the same metro area (e.g. NLU/AIFA or TLC/Toluca). Surfaced in
   // the UI as a yellow badge so the agent can warn the client.
   origin_mismatch?: boolean;
+  // True when the scraper had to force-swap the default flight combo
+  // (e.g. via Xiinbal's picker-page airport filter). The MEX flights
+  // are correct but the hotel total is still computed against the
+  // portal's default NLU combo — off by ~10-15%. Shows a warning and
+  // flips the form badge to ≈ Aprox so the agent verifies before
+  // quoting.
+  price_approximate?: boolean;
   provider_count?: number;
   flight_only?: boolean;
   // Deep link back to TravelInn's "Cambiar vuelo" screen for this hotel,
@@ -598,9 +605,12 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       flight_schedule_ida: ida,
       flight_schedule_vuelta: vuelta,
       notes: composeNotes(option, room),
-      // Verified: the hotel header price came directly from TravelInn
-      // for the recommended room with the default flight pair.
-      verified: true,
+      // Verified only when the hotel header price truly came from the
+      // portal for the shown combo. If the scraper had to force-swap
+      // the flight combo (price_approximate=true), the total on the
+      // card is still against the portal's default combo — flip to
+      // Aprox so the agent reconfirms.
+      verified: !option.price_approximate,
     });
   }
 
@@ -1012,6 +1022,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 title="El cliente pidió salir de AICM pero el portal regresó vuelos desde otro aeropuerto (AIFA/Toluca). Confirma con el cliente antes de cotizar."
                               >
                                 ⚠ Vuelo no sale de AICM
+                              </p>
+                            ) : null}
+                            {opt.price_approximate ? (
+                              <p
+                                className="mt-0.5 text-[10px] font-medium text-amber-700"
+                                title="Los vuelos mostrados son del aeropuerto solicitado, pero el precio aún refleja la combinación default del portal. Confirma el total en Xiinbal antes de cotizar."
+                              >
+                                ⚠ Precio aproximado — verifica en el portal
                               </p>
                             ) : null}
                           </div>
