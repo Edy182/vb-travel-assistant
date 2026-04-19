@@ -13,6 +13,7 @@ surface a handful of alternatives per direction, but strict enough that
 4 AM arrivals and midnight departures never reach the agent.
 """
 
+import re
 from typing import Optional
 
 
@@ -58,12 +59,80 @@ def _anchor_time(leg: dict) -> Optional[int]:
 
 
 def score_flight(leg: dict) -> int:
-    """Distance in minutes from the ideal anchor. Lower = better."""
+    """Distance in minutes from the ideal anchor. Lower = better.
+
+    Kept as the time-only signal; the composite best-score in
+    `filter_flight_options` combines this with price, stops, and
+    duration. Exposed separately because `is_civil` and a few
+    diagnostics use it standalone.
+    """
     t = _anchor_time(leg)
     if t is None:
         return 10_000
     ideal = VUELTA_DEPARTURE_IDEAL_MIN if _direction_is_vuelta(leg) else IDA_ARRIVAL_IDEAL_MIN
     return abs(t - ideal)
+
+
+def _leg_price(leg: dict) -> float:
+    """Best-effort per-leg price. Providers use different keys; check
+    all of them and return the first positive value."""
+    for k in ("portal_total_per_person", "package_price", "price"):
+        v = leg.get(k)
+        if isinstance(v, (int, float)) and v > 0:
+            return float(v)
+    return 0.0
+
+
+def _parse_duration_minutes(value: Optional[str]) -> Optional[int]:
+    """Parse duration strings like '1h 5m', '2h', '45m', '2h05m' into
+    total minutes. None when nothing sensible can be pulled out."""
+    if not value:
+        return None
+    s = str(value).lower()
+    hours = 0
+    minutes = 0
+    h_match = re.search(r"(\d+)\s*h", s)
+    if h_match:
+        hours = int(h_match.group(1))
+    m_match = re.search(r"(\d+)\s*m(?!\w)", s)
+    if m_match:
+        minutes = int(m_match.group(1))
+    total = hours * 60 + minutes
+    return total or None
+
+
+# Weights for the composite best-score. Lower score wins. Tuned so that
+# a flight that's 10% more expensive (~10 pts) and 30 min off ideal
+# (~8 pts) beats a flight that's cheapest but 3h off ideal (~50 pts).
+# A one-stop connection (~30 pts) should clearly lose to a direct at
+# the same price.
+_W_PRICE = 1.0      # 1 pt per % above cheapest in the same direction
+_W_TIME = 1 / 3.6   # 100 pts = 6 h from ideal
+_W_STOPS = 30       # per stop
+_W_DURATION = 1 / 6 # 50 pts = 5 h longer than median
+
+
+def _composite_score(leg: dict, cheapest: float, median_duration: Optional[int]) -> float:
+    """Lower = better. Blend of normalized price distance, time
+    distance, stops, and excess duration. See module-level _W_*
+    constants for weights and reasoning."""
+    price = _leg_price(leg)
+    price_pct = 0.0
+    if cheapest > 0 and price > 0:
+        price_pct = min(100.0, ((price - cheapest) / cheapest) * 100.0)
+
+    time_pen = min(100.0, score_flight(leg) * _W_TIME)
+
+    stops = leg.get("stops")
+    stops_pen = 0.0 if not stops else _W_STOPS * stops
+
+    dur_pen = 0.0
+    if median_duration:
+        this_dur = _parse_duration_minutes(leg.get("duration")) or median_duration
+        excess = max(0, this_dur - median_duration)
+        dur_pen = min(50.0, excess * _W_DURATION)
+
+    return _W_PRICE * price_pct + time_pen + stops_pen + dur_pen
 
 
 def is_civil(leg: dict) -> bool:
@@ -77,12 +146,13 @@ def is_civil(leg: dict) -> bool:
 
 
 def filter_flight_options(flights, keep_per_direction: int = 3):
-    """Return the portal-selected legs + the top `keep_per_direction`
-    alternatives per direction whose hours are closest to check-in/out,
-    dropping anything outside the civil window. The selected leg is
-    always kept so the agent sees the default combo even if its timing
-    is awkward. Preserves input ordering among kept alternatives (by
-    score), not DOM order."""
+    """Return the portal-selected legs + the best `keep_per_direction`
+    alternatives per direction, scored by a composite of price, time
+    proximity, stops, and duration. Anything outside civil hours is
+    dropped (except the portal-selected leg, always kept). The score
+    is intentionally price-aware — agents complained about a flight
+    arriving 10 min closer to 15:00 but costing $500 more winning
+    over an equally-civil alternative. See _composite_score."""
     if not flights:
         return flights
 
@@ -92,8 +162,21 @@ def filter_flight_options(flights, keep_per_direction: int = 3):
         if not same:
             continue
         selected = [f for f in same if f.get("selected")]
-        alts = [f for f in same if not f.get("selected")]
-        alts = [a for a in alts if is_civil(a)]
-        alts.sort(key=score_flight)
+        alts = [f for f in same if not f.get("selected") and is_civil(f)]
+
+        # Normalization anchors: cheapest price and median duration
+        # across the civil-hours alternatives in this direction. Missing
+        # data (e.g. TravelInn scraper not populating `stops`) just
+        # reduces that component's contribution — the rest still sorts.
+        prices = [_leg_price(a) for a in alts]
+        prices = [p for p in prices if p > 0]
+        cheapest = min(prices) if prices else 0.0
+        durations = [_parse_duration_minutes(a.get("duration")) for a in alts]
+        durations = [d for d in durations if d]
+        median_duration = (
+            sorted(durations)[len(durations) // 2] if durations else None
+        )
+
+        alts.sort(key=lambda a: _composite_score(a, cheapest, median_duration))
         result.extend(selected + alts[:keep_per_direction])
     return result
