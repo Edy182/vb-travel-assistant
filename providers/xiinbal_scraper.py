@@ -186,6 +186,59 @@ def _needs_flights(quote_request):
 from providers.flight_filter import filter_flight_options as _filter_flights_to_civil_hours
 
 
+def _apply_airport_filter(page, iata):
+    """Tick the 'Salida desde (IATA)' and/or 'Llegada a (IATA)' filter
+    checkboxes in Xiinbal's flight-selection sidebar so the portal
+    re-queries with the origin/arrival restricted server-side.
+
+    Returns the number of checkboxes successfully toggled. Safe to
+    call on any page — if no matching filter is present, returns 0
+    and the caller falls back to post-filtering the scraped data.
+    """
+    if not iata:
+        return 0
+    toggled = page.evaluate(r"""(iata) => {
+        const needle = '(' + iata.toUpperCase() + ')';
+        let count = 0;
+        // Checkboxes are typically wrapped in <label> or in a li
+        // whose text content contains "(MEX)". Prefer the checkbox
+        // input so we don't accidentally toggle a collapsible panel.
+        const candidates = Array.from(document.querySelectorAll('label, li, .ui-chkbox, [class*=facet], [class*=filter]'));
+        const seen = new Set();
+        for (const el of candidates) {
+            const text = (el.innerText || el.textContent || '').toUpperCase();
+            if (!text.includes(needle)) continue;
+            const cb = el.querySelector('input[type=checkbox]');
+            if (cb && !cb.checked && !seen.has(cb)) {
+                seen.add(cb);
+                cb.click();
+                count += 1;
+            } else if (!cb) {
+                // PrimeFaces-style ui-chkbox-box div; click the
+                // nearest box-like element.
+                const box = el.querySelector('.ui-chkbox-box, [class*=checkbox-box], [role=checkbox]');
+                if (box && !seen.has(box)) {
+                    seen.add(box);
+                    box.click();
+                    count += 1;
+                }
+            }
+        }
+        return count;
+    }""", iata)
+    if toggled:
+        print(f"[Xiinbal] Applied airport filter {iata}: toggled {toggled} checkbox(es)", flush=True)
+        time.sleep(3)
+        try:
+            page.wait_for_load_state("networkidle", timeout=10000)
+        except Exception:
+            pass
+        time.sleep(2)
+    else:
+        print(f"[Xiinbal] Airport filter {iata}: no matching checkbox on current page", flush=True)
+    return toggled
+
+
 def _select_flights(page, dest_iata="", required_origin_iata=""):
     """Extract flight info from the Transporte+Alojamiento summary page.
 
@@ -201,6 +254,21 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
     time.sleep(5)
     try:
         page.wait_for_selector('.c-transport, [class*=transport-journey], [class*=vmash]', timeout=15000)
+    except Exception:
+        pass
+
+    # If the client asked for a specific origin (e.g. MEX/AICM), tick
+    # the portal's "Salida desde (MEX)" filter BEFORE extraction so
+    # Xiinbal re-queries with only MEX flights. This is way cleaner
+    # than post-filtering — the portal rebuilds all card prices
+    # against the restricted origin, so our deltas stay honest.
+    if required_origin_iata:
+        try:
+            _apply_airport_filter(page, required_origin_iata)
+        except Exception as e:
+            print(f"[Xiinbal] Airport filter error ({e}) — continuing without it", flush=True)
+    try:
+        page.wait_for_selector('.c-transport, [class*=transport-journey], [class*=vmash]', timeout=5000)
     except Exception:
         time.sleep(5)
 
