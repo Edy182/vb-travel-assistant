@@ -278,28 +278,41 @@ def _fetch_flights_with_airport_filter(page, origin_iata, dest_iata, portal_url_
     if not origin_iata:
         return []
 
-    # Step 1: if we're on the hotel results page, pick the first
-    # hotel to advance to the review step. The hotel card's
-    # Seleccionar button is a primary CTA; we take the first visible
-    # one since all hotels share the same flight schedule.
+    # Step 1: on the hotel results page, pick the first hotel to
+    # advance to the review step. The hotel card's Seleccionar button
+    # is the primary CTA; all hotels share the same flight schedule
+    # so it doesn't matter which one we click.
     print(f"[Xiinbal] Navigating to flight-edit to apply airport filter {origin_iata}...", flush=True)
+    print(f"[Xiinbal]   step1: current URL = {page.url}", flush=True)
+    try:
+        page.screenshot(path="static/debug_xiinbal_filter_step0.png", full_page=True)
+    except Exception:
+        pass
     clicked = page.evaluate(r"""() => {
-        // Prefer cards with an explicit "Seleccionar"/"Reservar" CTA.
-        const buttons = Array.from(document.querySelectorAll('a, button'));
+        // Walk all visible buttons / links, look for a "Seleccionar"
+        // or "Reservar" CTA. Xiinbal label might be capitalized,
+        // spaced, or include extra text (e.g. "Seleccionar hotel").
+        const buttons = Array.from(document.querySelectorAll('a, button, [role=button], input[type=submit]'));
+        const matches = [];
         for (const b of buttons) {
             if (!b.offsetParent) continue;
-            const t = (b.textContent || '').trim().toLowerCase();
-            if (t === 'seleccionar' || t === 'reservar' || t.startsWith('seleccionar ')) {
+            const t = (b.textContent || b.value || '').trim().toLowerCase();
+            if (!t) continue;
+            if (t.startsWith('seleccionar') || t.startsWith('reservar')
+                || t === 'elegir' || t === 'ver detalle' || t === 'ver detalles'
+                || t === 'continuar') {
+                matches.push({t, tag: b.tagName, href: b.href || ''});
                 b.scrollIntoView({block: 'center', behavior: 'instant'});
                 b.click();
-                return t;
+                return {label: t, tag: b.tagName, href: b.href || '', total_matches: matches.length};
             }
         }
-        // Fallback: click the first hotel card itself.
+        // Last resort: click the first hotel card body.
         const card = document.querySelector('[data-hotelname], .c-card--accommodation, [class*=hotel-card]');
-        if (card) { card.click(); return 'card'; }
+        if (card) { card.click(); return {label: 'card', tag: 'DIV', total_matches: 0}; }
         return null;
     }""")
+    print(f"[Xiinbal]   step1: clicked = {clicked}", flush=True)
     if not clicked:
         print("[Xiinbal] No hotel button to advance to review", flush=True)
         return []
@@ -308,24 +321,41 @@ def _fetch_flights_with_airport_filter(page, origin_iata, dest_iata, portal_url_
         page.wait_for_load_state("networkidle", timeout=20000)
     except Exception:
         pass
+    print(f"[Xiinbal]   step1 after: URL = {page.url}", flush=True)
+    try:
+        page.screenshot(path="static/debug_xiinbal_filter_step1.png", full_page=True)
+    except Exception:
+        pass
 
     # Step 2: on the review page, click "Edita" next to the ida
-    # flight block. Labels are Edita/Editar/Cambiar vuelo depending
-    # on layout version.
+    # flight block. Labels vary by layout version.
     clicked_edit = page.evaluate(r"""() => {
-        const buttons = Array.from(document.querySelectorAll('a, button'));
+        const buttons = Array.from(document.querySelectorAll('a, button, [role=button]'));
+        const nearby = [];
         for (const b of buttons) {
             if (!b.offsetParent) continue;
             const t = (b.textContent || '').trim().toLowerCase();
-            if (t === 'edita' || t === 'editar' || t === 'cambiar' || t.startsWith('cambiar vuelo')) {
+            if (!t) continue;
+            if (t === 'edita' || t === 'editar' || t === 'cambiar'
+                || t === 'modificar' || t.startsWith('cambiar vuelo')
+                || t.startsWith('cambiar ida')) {
                 b.scrollIntoView({block: 'center', behavior: 'instant'});
                 b.click();
-                return t;
+                return {label: t};
+            }
+            // Collect partial matches for diagnostics.
+            if (t.length < 24 && (t.includes('edit') || t.includes('cambia'))) {
+                nearby.push(t);
             }
         }
-        return null;
+        return {label: null, nearby: nearby.slice(0, 10)};
     }""")
-    if not clicked_edit:
+    print(f"[Xiinbal]   step2: clicked_edit = {clicked_edit}", flush=True)
+    if not clicked_edit or not clicked_edit.get("label"):
+        try:
+            page.screenshot(path="static/debug_xiinbal_filter_step2_noedit.png", full_page=True)
+        except Exception:
+            pass
         print("[Xiinbal] No Edita button on review page", flush=True)
         return []
     time.sleep(6)
@@ -334,18 +364,35 @@ def _fetch_flights_with_airport_filter(page, origin_iata, dest_iata, portal_url_
     except Exception:
         pass
 
+    time.sleep(6)
+    try:
+        page.wait_for_load_state("networkidle", timeout=20000)
+    except Exception:
+        pass
+    print(f"[Xiinbal]   step2 after Edita click: URL = {page.url}", flush=True)
+    try:
+        page.screenshot(path="static/debug_xiinbal_filter_step2_afteredit.png", full_page=True)
+    except Exception:
+        pass
+
     # Step 3: apply the airport filter. Ticks both "Salida desde"
     # and "Llegada a" in one sweep if both are present.
     toggled = _apply_airport_filter(page, origin_iata)
     if not toggled:
         print(f"[Xiinbal] Filter checkbox for {origin_iata} not found on Edita page", flush=True)
-        # Still try to read what's on the page — might already be
-        # defaulted to the right airport.
+        try:
+            page.screenshot(path="static/debug_xiinbal_filter_step3_nocheckbox.png", full_page=True)
+        except Exception:
+            pass
 
     # Step 4: wait for portal to re-render with filter applied.
     time.sleep(3)
     try:
         page.wait_for_selector('.c-transport, [class*=transport-journey], [class*=flight-option]', timeout=15000)
+    except Exception:
+        pass
+    try:
+        page.screenshot(path="static/debug_xiinbal_filter_step4_afterfilter.png", full_page=True)
     except Exception:
         pass
 
