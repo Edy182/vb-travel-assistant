@@ -1630,59 +1630,32 @@ def search_xiinbal(quote_request, max_results=5):
             # list irreversibly, so we do it AFTER extracting all
             # hotels. Fails gracefully: if anything throws, the
             # origin_mismatch badge still warns the agent.
+            # When the client forced a specific origin airport and the
+            # post-filter ended up with 0 ida OR 0 vuelta from that
+            # airport, the hotel is effectively un-bookable under the
+            # client's constraint — dropping it from the results is
+            # more honest than showing "0 ida · 3 regreso" with a
+            # warning that agents miss. The Edita-navigation attempt
+            # to fetch MEX flights via the portal filter turned out
+            # too fragile (worker SIGTERMs, variable DOM). Left out.
             salida_raw = (quote_request.get("ciudad_salida") or "").strip()
             forced_iata = _forced_origin_iata(salida_raw)
-            # Require BOTH directions to contain the forced IATA before
-            # we call the vmash extract "good". A search that returned
-            # MEX vuelta but only NLU ida (common for Los Cabos) still
-            # needs the Edita fallback to fill in the ida side.
             all_legs = flight_data.get("all_flight_options") or []
             has_forced_ida = any(
                 f.get("departure_airport") == forced_iata
                 and not f.get("direction", "ida").startswith("vuelta")
                 for f in all_legs
-            )
+            ) if forced_iata else True
             has_forced_vuelta = any(
                 f.get("arrival_airport") == forced_iata
                 and f.get("direction", "ida").startswith("vuelta")
                 for f in all_legs
-            )
-            has_forced_flights = has_forced_ida and has_forced_vuelta
-            if forced_iata and used_flights and not has_forced_flights:
-                try:
-                    destino = quote_request.get("destino", "Cancun")
-                    dest_iata = _city_to_iata(destino)
-                    filtered = _fetch_flights_with_airport_filter(page, forced_iata, dest_iata)
-                    if filtered:
-                        # Mark the cheapest ida + cheapest vuelta as
-                        # selected so the frontend's baseline logic has
-                        # a reference for delta math on swaps.
-                        ida = [f for f in filtered if not f.get("direction","ida").startswith("vuelta")]
-                        vuelta = [f for f in filtered if f.get("direction","ida").startswith("vuelta")]
-                        ida.sort(key=lambda f: f.get("package_price") or 10**9)
-                        vuelta.sort(key=lambda f: f.get("package_price") or 10**9)
-                        if ida:
-                            ida[0]["selected"] = True
-                        if vuelta:
-                            vuelta[0]["selected"] = True
-                        flight_data["flight_details"] = (
-                            ([ida[0]] if ida else []) + ([vuelta[0]] if vuelta else [])
-                        )
-                        # Apply civil-hours + best-score filter again so
-                        # we cap at 3 alts per direction.
-                        flight_data["all_flight_options"] = _filter_flights_to_civil_hours(
-                            filtered, keep_per_direction=3,
-                            required_origin_iata=forced_iata,
-                        )
-                        flight_data["origin_mismatch"] = False
-                        print(f"[Xiinbal] Applied {forced_iata} filter, {len(flight_data['all_flight_options'])} legs", flush=True)
-                except Exception as e:
-                    print(f"[Xiinbal] Edita-filter fallback failed ({e}) — keeping post-filter result", flush=True)
+            ) if forced_iata else True
+            drop_for_origin = forced_iata and used_flights and not (has_forced_ida and has_forced_vuelta)
+            if drop_for_origin:
+                print(f"[Xiinbal] No complete {forced_iata}-to-{forced_iata} combo available — dropping Xiinbal results for this search", flush=True)
+                raw = []
 
-            # Flag when the client asked for a specific airport but the
-            # portal couldn't supply any matching flights — both the
-            # origin filter in _select_flights AND the Edita-page
-            # fallback above came back empty.
             origin_mismatch = bool(flight_data.get('origin_mismatch'))
             if origin_mismatch:
                 print("[Xiinbal] Origin mismatch: client wanted MEX, portal had no MEX flights", flush=True)
