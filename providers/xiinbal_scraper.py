@@ -1550,11 +1550,22 @@ def search_xiinbal(quote_request, max_results=5):
             # origin_mismatch badge still warns the agent.
             salida_raw = (quote_request.get("ciudad_salida") or "").strip()
             forced_iata = _forced_origin_iata(salida_raw)
-            has_forced_flights = any(
-                (f.get("departure_airport") == forced_iata and not f.get("direction", "ida").startswith("vuelta"))
-                or (f.get("arrival_airport") == forced_iata and f.get("direction", "ida").startswith("vuelta"))
-                for f in flight_data.get("all_flight_options") or []
-            ) if forced_iata else True
+            # Require BOTH directions to contain the forced IATA before
+            # we call the vmash extract "good". A search that returned
+            # MEX vuelta but only NLU ida (common for Los Cabos) still
+            # needs the Edita fallback to fill in the ida side.
+            all_legs = flight_data.get("all_flight_options") or []
+            has_forced_ida = any(
+                f.get("departure_airport") == forced_iata
+                and not f.get("direction", "ida").startswith("vuelta")
+                for f in all_legs
+            )
+            has_forced_vuelta = any(
+                f.get("arrival_airport") == forced_iata
+                and f.get("direction", "ida").startswith("vuelta")
+                for f in all_legs
+            )
+            has_forced_flights = has_forced_ida and has_forced_vuelta
             if forced_iata and used_flights and not has_forced_flights:
                 try:
                     destino = quote_request.get("destino", "Cancun")
