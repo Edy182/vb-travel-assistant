@@ -1132,72 +1132,53 @@ def _search(page, quote_request):
         }""", iata)
 
     def _fill_autocomplete(page, input_id, value, prefer_iata=""):
-        print(f"[Xiinbal] _fill_autocomplete({input_id}, value={value!r}, prefer_iata={prefer_iata!r})", flush=True)
+        """Single-pass autocomplete fill. Type `value` once, let
+        PrimeFaces settle, then:
+
+          1. If prefer_iata is set and an airport row for it is
+             visible in the suggestion table, click it.
+          2. Otherwise click the first Destination (city) row.
+
+        We do NOT multi-type different search terms — clearing and
+        retyping destabilized the PrimeFaces model binding badly
+        enough that the Buscar button no longer navigated to vmash.
+        Xiinbal's autocomplete only exposes city rows anyway, so the
+        airport-row fast path almost never hits; the Edita-page
+        fallback in search_xiinbal is where the AICM force actually
+        happens.
+        """
         try:
             inp = page.query_selector(f'[id="{input_id}"]')
-            if not inp:
-                print(f"[Xiinbal]   element {input_id} not found in DOM", flush=True)
+            if not inp or not inp.is_visible():
                 return False
-            if not inp.is_visible():
-                print(f"[Xiinbal]   element {input_id} not visible", flush=True)
-                return False
-
-            # Try airport-specific search terms first when an IATA is
-            # required. Each term is typed, we wait for autocomplete,
-            # then look for a row containing "(IATA)" in its label.
-            if prefer_iata:
-                attempts = _IATA_AUTOCOMPLETE_TERMS.get(prefer_iata, [])
-                for term in attempts:
-                    try:
-                        inp.fill("")
-                        inp.type(term, delay=60)
-                        time.sleep(2.5)
-                        picked = _find_airport_row(prefer_iata)
-                        if picked:
-                            print(f"[Xiinbal] Autocomplete forced {prefer_iata} via '{term}': {picked[:80]}", flush=True)
-                            time.sleep(1)
-                            return True
-                        print(f"[Xiinbal] Autocomplete: '{term}' did not surface {prefer_iata} airport row", flush=True)
-                    except Exception as e:
-                        print(f"[Xiinbal] Autocomplete term '{term}' error: {e}", flush=True)
-                # Reset and fall through to the city typeahead.
-                try:
-                    inp.fill("")
-                except Exception:
-                    pass
-
-            # Default flow: type the user-provided (city-level) value
-            # and select the first CITY row.
+            inp.fill("")
             inp.type(value, delay=60)
             time.sleep(3)
             if prefer_iata:
-                # One last shot at the IATA now that the city terms
-                # have loaded — Xiinbal occasionally includes airport
-                # entries below a city match.
                 picked = _find_airport_row(prefer_iata)
                 if picked:
-                    print(f"[Xiinbal] Autocomplete forced {prefer_iata} via '{value}': {picked[:80]}", flush=True)
+                    print(f"[Xiinbal] Autocomplete forced {prefer_iata}: {picked[:80]}", flush=True)
                     time.sleep(1)
                     return True
-                print(f"[Xiinbal] Autocomplete: preferred IATA {prefer_iata} not found, falling back to city", flush=True)
-                # PrimeFaces autocomplete uses <table> with <tr> items.
-                # The first Destination item is auto-highlighted. Just Enter to select it.
-                # But verify it's a city, not a POI.
-                highlighted = page.evaluate(r"""() => {
-                    const el = document.querySelector('tr.ui-autocomplete-item.ui-state-highlight');
-                    if (el) {
-                        return {
-                            label: el.getAttribute('data-item-label') || el.textContent.trim(),
-                            value: el.getAttribute('data-item-value') || '',
-                        };
-                    }
-                    return null;
-                }""")
-                if highlighted and highlighted.get("value", "").startswith("Destination::"):
-                    print(f"[Xiinbal] Autocomplete: {highlighted['label']} (city)", flush=True)
-                    page.keyboard.press("Enter")
-                    time.sleep(1)
-                    return True
+                # Expected for CDMX — autocomplete only shows CITY.
+                # Fall through to city selection; the Edita fallback
+                # handles the actual airport restriction later.
+            # Select the highlighted city row via Enter.
+            highlighted = page.evaluate(r"""() => {
+                const el = document.querySelector('tr.ui-autocomplete-item.ui-state-highlight');
+                if (el) {
+                    return {
+                        label: el.getAttribute('data-item-label') || el.textContent.trim(),
+                        value: el.getAttribute('data-item-value') || '',
+                    };
+                }
+                return null;
+            }""")
+            if highlighted and highlighted.get("value", "").startswith("Destination::"):
+                print(f"[Xiinbal] Autocomplete: {highlighted['label']} (city)", flush=True)
+                page.keyboard.press("Enter")
+                time.sleep(1)
+                return True
                 # If auto-highlight isn't the city, click it directly
                 clicked = page.evaluate(r"""() => {
                     const rows = document.querySelectorAll('tr.ui-autocomplete-item');
