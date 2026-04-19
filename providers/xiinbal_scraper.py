@@ -279,42 +279,98 @@ def _fetch_flights_with_airport_filter(page, origin_iata, dest_iata, portal_url_
         return []
 
     # Step 1: on the hotel results page, pick the first hotel to
-    # advance to the review step. The hotel card's Seleccionar button
-    # is the primary CTA; all hotels share the same flight schedule
-    # so it doesn't matter which one we click.
+    # advance to the review step. All hotels share the same flight
+    # schedule so which one we pick doesn't matter.
     print(f"[Xiinbal] Navigating to flight-edit to apply airport filter {origin_iata}...", flush=True)
     print(f"[Xiinbal]   step1: current URL = {page.url}", flush=True)
     try:
         page.screenshot(path="static/debug_xiinbal_filter_step0.png", full_page=True)
     except Exception:
         pass
+
+    # First, enumerate candidate CTAs so the Railway log shows what
+    # the DOM actually offers. Past runs had us guessing at labels.
+    try:
+        candidates = page.evaluate(r"""() => {
+            const out = [];
+            const seen = new Set();
+            const cards = Array.from(document.querySelectorAll('[data-hotelname], .c-card--accommodation, [class*=hotel-card], [class*=accommodation]'));
+            const targets = cards.length
+                ? cards.flatMap(c => Array.from(c.querySelectorAll('a, button, [role=button], input[type=submit]')))
+                : Array.from(document.querySelectorAll('a, button, [role=button]'));
+            for (const b of targets) {
+                if (!b.offsetParent) continue;
+                const t = (b.textContent || b.value || '').trim();
+                if (!t || t.length > 40) continue;
+                const key = t.toLowerCase();
+                if (seen.has(key)) continue;
+                seen.add(key);
+                out.push({text: t, tag: b.tagName, cls: (b.className||'').slice(0,80)});
+                if (out.length >= 25) break;
+            }
+            return {in_cards: cards.length, candidates: out};
+        }""")
+        print(f"[Xiinbal]   step1 CTA survey: {candidates}", flush=True)
+    except Exception as e:
+        print(f"[Xiinbal]   step1 CTA survey error: {e}", flush=True)
+
     clicked = page.evaluate(r"""() => {
-        // Walk all visible buttons / links, look for a "Seleccionar"
-        // or "Reservar" CTA. Xiinbal label might be capitalized,
-        // spaced, or include extra text (e.g. "Seleccionar hotel").
-        const buttons = Array.from(document.querySelectorAll('a, button, [role=button], input[type=submit]'));
-        const matches = [];
-        for (const b of buttons) {
-            if (!b.offsetParent) continue;
-            const t = (b.textContent || b.value || '').trim().toLowerCase();
-            if (!t) continue;
-            if (t.startsWith('seleccionar') || t.startsWith('reservar')
-                || t === 'elegir' || t === 'ver detalle' || t === 'ver detalles'
-                || t === 'continuar') {
-                matches.push({t, tag: b.tagName, href: b.href || ''});
-                b.scrollIntoView({block: 'center', behavior: 'instant'});
-                b.click();
-                return {label: t, tag: b.tagName, href: b.href || '', total_matches: matches.length};
+        // Prefer a button inside a hotel card first. The card-scoped
+        // query reduces the chance of clicking a page-level CTA that
+        // looks similar (e.g. top-nav "Reservar").
+        const cards = Array.from(document.querySelectorAll('[data-hotelname], .c-card--accommodation, [class*=hotel-card], [class*=accommodation]'));
+        const keywords = ['seleccionar', 'reservar', 'continuar', 'elegir', 'ver detalle', 'ver detalles', 'cotizar', 'ver más', 'ver mas'];
+        const match = txt => {
+            const t = (txt || '').trim().toLowerCase();
+            if (!t) return false;
+            return keywords.some(k => t === k || t.startsWith(k));
+        };
+        const tryClick = (el, label) => {
+            if (!el || !el.offsetParent) return null;
+            try { el.scrollIntoView({block: 'center', behavior: 'instant'}); } catch(e){}
+            el.click();
+            return {label, tag: el.tagName, cls: (el.className||'').slice(0,80)};
+        };
+        // Pass 1: button inside the first hotel card matching keyword.
+        for (const card of cards) {
+            const btns = Array.from(card.querySelectorAll('a, button, [role=button], input[type=submit]'));
+            for (const b of btns) {
+                if (!b.offsetParent) continue;
+                const t = (b.textContent || b.value || '').trim().toLowerCase();
+                if (match(t)) {
+                    return tryClick(b, t) || {label: t, clicked: false};
+                }
             }
         }
-        // Last resort: click the first hotel card body.
-        const card = document.querySelector('[data-hotelname], .c-card--accommodation, [class*=hotel-card]');
-        if (card) { card.click(); return {label: 'card', tag: 'DIV', total_matches: 0}; }
+        // Pass 2: any visible button matching keyword (no card scope).
+        const loose = Array.from(document.querySelectorAll('a, button, [role=button], input[type=submit]'));
+        for (const b of loose) {
+            const t = (b.textContent || b.value || '').trim().toLowerCase();
+            if (match(t)) {
+                return tryClick(b, t) || {label: t, clicked: false};
+            }
+        }
+        // Pass 3: click the card itself (might navigate or expand).
+        if (cards[0]) {
+            cards[0].scrollIntoView({block: 'center', behavior: 'instant'});
+            cards[0].click();
+            return {label: 'card_click', cls: (cards[0].className||'').slice(0,80)};
+        }
+        // Pass 4: any link whose href implies room/flight/booking step.
+        const links = Array.from(document.querySelectorAll('a[href]'));
+        for (const a of links) {
+            const href = a.getAttribute('href') || '';
+            if (/room|availability|reserve|seleccionar|vuelo|flight/i.test(href) && a.offsetParent) {
+                a.scrollIntoView({block: 'center'});
+                a.click();
+                return {label: 'href_match', href: href.slice(0, 120)};
+            }
+        }
         return null;
     }""")
     print(f"[Xiinbal]   step1: clicked = {clicked}", flush=True)
     if not clicked:
-        print("[Xiinbal] No hotel button to advance to review", flush=True)
+        print("[Xiinbal] No hotel button/link to advance to review", flush=True)
         return []
     time.sleep(6)
     try:
@@ -328,27 +384,64 @@ def _fetch_flights_with_airport_filter(page, origin_iata, dest_iata, portal_url_
         pass
 
     # Step 2: on the review page, click "Edita" next to the ida
-    # flight block. Labels vary by layout version.
-    clicked_edit = page.evaluate(r"""() => {
-        const buttons = Array.from(document.querySelectorAll('a, button, [role=button]'));
-        const nearby = [];
-        for (const b of buttons) {
-            if (!b.offsetParent) continue;
-            const t = (b.textContent || '').trim().toLowerCase();
-            if (!t) continue;
-            if (t === 'edita' || t === 'editar' || t === 'cambiar'
-                || t === 'modificar' || t.startsWith('cambiar vuelo')
-                || t.startsWith('cambiar ida')) {
-                b.scrollIntoView({block: 'center', behavior: 'instant'});
-                b.click();
-                return {label: t};
+    # flight block. Labels vary by layout version. We enumerate all
+    # short-text buttons first so Railway logs tell us what's actually
+    # rendered if none of our guesses match.
+    try:
+        edit_survey = page.evaluate(r"""() => {
+            const out = [];
+            const seen = new Set();
+            const btns = Array.from(document.querySelectorAll('a, button, [role=button]'));
+            for (const b of btns) {
+                if (!b.offsetParent) continue;
+                const t = (b.textContent || '').trim();
+                if (!t || t.length > 24) continue;
+                const key = t.toLowerCase();
+                if (seen.has(key)) continue;
+                seen.add(key);
+                out.push({text: t, tag: b.tagName, cls: (b.className||'').slice(0,80)});
+                if (out.length >= 30) break;
             }
-            // Collect partial matches for diagnostics.
-            if (t.length < 24 && (t.includes('edit') || t.includes('cambia'))) {
-                nearby.push(t);
+            return out;
+        }""")
+        print(f"[Xiinbal]   step2 button survey: {edit_survey}", flush=True)
+    except Exception as e:
+        print(f"[Xiinbal]   step2 survey error: {e}", flush=True)
+
+    clicked_edit = page.evaluate(r"""() => {
+        const keywords = ['edita', 'editar', 'cambiar', 'modificar', 'cambiar vuelo', 'cambiar ida', 'cambiar aeropuerto', 'otras opciones', 'ver opciones', 'otras'];
+        const match = txt => {
+            const t = (txt || '').trim().toLowerCase();
+            if (!t) return false;
+            return keywords.some(k => t === k || t.startsWith(k));
+        };
+        // Scope to flight-related containers when possible so we don't
+        // accidentally click a hotel Edita.
+        const flightBlocks = Array.from(document.querySelectorAll('[class*=flight], [class*=transport], [class*=vuelo], [class*=ida]'));
+        for (const blk of flightBlocks) {
+            const btns = Array.from(blk.querySelectorAll('a, button, [role=button]'));
+            for (const b of btns) {
+                if (!b.offsetParent) continue;
+                const t = (b.textContent || '').trim().toLowerCase();
+                if (match(t)) {
+                    b.scrollIntoView({block: 'center', behavior: 'instant'});
+                    b.click();
+                    return {label: t, scoped: 'flight_block'};
+                }
             }
         }
-        return {label: null, nearby: nearby.slice(0, 10)};
+        // Global fallback.
+        const all = Array.from(document.querySelectorAll('a, button, [role=button]'));
+        for (const b of all) {
+            if (!b.offsetParent) continue;
+            const t = (b.textContent || '').trim().toLowerCase();
+            if (match(t)) {
+                b.scrollIntoView({block: 'center', behavior: 'instant'});
+                b.click();
+                return {label: t, scoped: 'global'};
+            }
+        }
+        return {label: null};
     }""")
     print(f"[Xiinbal]   step2: clicked_edit = {clicked_edit}", flush=True)
     if not clicked_edit or not clicked_edit.get("label"):
@@ -356,7 +449,7 @@ def _fetch_flights_with_airport_filter(page, origin_iata, dest_iata, portal_url_
             page.screenshot(path="static/debug_xiinbal_filter_step2_noedit.png", full_page=True)
         except Exception:
             pass
-        print("[Xiinbal] No Edita button on review page", flush=True)
+        print("[Xiinbal] No Edita/Cambiar button on review page", flush=True)
         return []
     time.sleep(6)
     try:
@@ -417,25 +510,47 @@ def _apply_airport_filter(page, iata):
     """
     if not iata:
         return 0
+    # Diagnostic pass: survey filter-looking text on the page so we
+    # can see in Railway logs what's actually there.
+    try:
+        survey = page.evaluate(r"""(iata) => {
+            const needle = '(' + iata.toUpperCase() + ')';
+            const filters = Array.from(document.querySelectorAll('label, li, [class*=facet], [class*=filter], [class*=chkbox]'));
+            const matching = [];
+            let total = 0;
+            for (const el of filters) {
+                const text = (el.innerText || el.textContent || '').trim();
+                if (!text || text.length > 120) continue;
+                total += 1;
+                const upper = text.toUpperCase();
+                if (upper.includes('AEROPUERTO') || upper.includes('SALIDA') || upper.includes('LLEGADA') || upper.includes(needle) || upper.includes('AIFA') || upper.includes('AICM') || upper.includes('TOLUCA')) {
+                    matching.push({text: text.slice(0, 80), cls: (el.className||'').slice(0,60)});
+                }
+                if (matching.length >= 20) break;
+            }
+            return {total_scanned: total, airport_like: matching};
+        }""", iata)
+        print(f"[Xiinbal]   filter survey: {survey}", flush=True)
+    except Exception as e:
+        print(f"[Xiinbal]   filter survey error: {e}", flush=True)
+
     toggled = page.evaluate(r"""(iata) => {
         const needle = '(' + iata.toUpperCase() + ')';
         let count = 0;
-        // Checkboxes are typically wrapped in <label> or in a li
-        // whose text content contains "(MEX)". Prefer the checkbox
-        // input so we don't accidentally toggle a collapsible panel.
-        const candidates = Array.from(document.querySelectorAll('label, li, .ui-chkbox, [class*=facet], [class*=filter]'));
+        const candidates = Array.from(document.querySelectorAll('label, li, .ui-chkbox, [class*=facet], [class*=filter], [class*=chkbox], span, div'));
         const seen = new Set();
         for (const el of candidates) {
             const text = (el.innerText || el.textContent || '').toUpperCase();
             if (!text.includes(needle)) continue;
+            if (text.length > 200) continue;  // skip giant containers
             const cb = el.querySelector('input[type=checkbox]');
             if (cb && !cb.checked && !seen.has(cb)) {
                 seen.add(cb);
                 cb.click();
                 count += 1;
-            } else if (!cb) {
-                // PrimeFaces-style ui-chkbox-box div; click the
-                // nearest box-like element.
+                continue;
+            }
+            if (!cb) {
                 const box = el.querySelector('.ui-chkbox-box, [class*=checkbox-box], [role=checkbox]');
                 if (box && !seen.has(box)) {
                     seen.add(box);
@@ -1630,14 +1745,9 @@ def search_xiinbal(quote_request, max_results=5):
             # list irreversibly, so we do it AFTER extracting all
             # hotels. Fails gracefully: if anything throws, the
             # origin_mismatch badge still warns the agent.
-            # When the client forced a specific origin airport and the
-            # post-filter ended up with 0 ida OR 0 vuelta from that
-            # airport, the hotel is effectively un-bookable under the
-            # client's constraint — dropping it from the results is
-            # more honest than showing "0 ida · 3 regreso" with a
-            # warning that agents miss. The Edita-navigation attempt
-            # to fetch MEX flights via the portal filter turned out
-            # too fragile (worker SIGTERMs, variable DOM). Left out.
+            # Edita-flow fallback: when the vmash scrape lacks the
+            # client-forced airport for either direction, drive through
+            # hotel → review → Edita → tick filter → read.
             salida_raw = (quote_request.get("ciudad_salida") or "").strip()
             forced_iata = _forced_origin_iata(salida_raw)
             all_legs = flight_data.get("all_flight_options") or []
@@ -1651,10 +1761,35 @@ def search_xiinbal(quote_request, max_results=5):
                 and f.get("direction", "ida").startswith("vuelta")
                 for f in all_legs
             ) if forced_iata else True
-            drop_for_origin = forced_iata and used_flights and not (has_forced_ida and has_forced_vuelta)
-            if drop_for_origin:
-                print(f"[Xiinbal] No complete {forced_iata}-to-{forced_iata} combo available — dropping Xiinbal results for this search", flush=True)
-                raw = []
+            if forced_iata and used_flights and not (has_forced_ida and has_forced_vuelta):
+                print(f"[Xiinbal] Triggering Edita fallback for {forced_iata} (has_ida={has_forced_ida}, has_vuelta={has_forced_vuelta})", flush=True)
+                try:
+                    destino = quote_request.get("destino", "Cancun")
+                    dest_iata = _city_to_iata(destino)
+                    filtered = _fetch_flights_with_airport_filter(page, forced_iata, dest_iata)
+                    if filtered:
+                        ida = [f for f in filtered if not f.get("direction","ida").startswith("vuelta")]
+                        vuelta = [f for f in filtered if f.get("direction","ida").startswith("vuelta")]
+                        ida.sort(key=lambda f: f.get("package_price") or 10**9)
+                        vuelta.sort(key=lambda f: f.get("package_price") or 10**9)
+                        if ida:
+                            ida[0]["selected"] = True
+                        if vuelta:
+                            vuelta[0]["selected"] = True
+                        flight_data["flight_details"] = (
+                            ([ida[0]] if ida else []) + ([vuelta[0]] if vuelta else [])
+                        )
+                        flight_data["all_flight_options"] = _filter_flights_to_civil_hours(
+                            filtered, keep_per_direction=3,
+                            required_origin_iata=forced_iata,
+                        )
+                        flight_data["origin_mismatch"] = False
+                        print(f"[Xiinbal] Edita fallback merged {len(flight_data['all_flight_options'])} legs ({len(ida)} ida / {len(vuelta)} vuelta raw)", flush=True)
+                    else:
+                        print("[Xiinbal] Edita fallback returned no flights", flush=True)
+                except Exception as e:
+                    import traceback
+                    print(f"[Xiinbal] Edita fallback crashed: {e}\n{traceback.format_exc()}", flush=True)
 
             origin_mismatch = bool(flight_data.get('origin_mismatch'))
             if origin_mismatch:
