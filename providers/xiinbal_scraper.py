@@ -173,6 +173,16 @@ def _is_aicm_request(raw):
     return v in ("ciudad de mexico", "ciudad de méxico", "cdmx", "aicm", "mex")
 
 
+def _forced_origin_iata(ciudad_salida_raw):
+    """Return the IATA code we should force the portal to use for
+    the origin, or empty string if the client didn't pin a specific
+    airport. Any ciudad_salida that maps to an IATA via _CITY_IATA
+    is treated as a hard ask — the portal otherwise picks the cheapest
+    metro-area airport (e.g. NLU over MEX when the client said CDMX).
+    """
+    return _city_to_iata(ciudad_salida_raw)
+
+
 def _needs_flights(quote_request):
     """Determine if flight+hotel tab should be used."""
     tipo = (quote_request.get("tipo") or "").lower()
@@ -184,6 +194,169 @@ def _needs_flights(quote_request):
 
 
 from providers.flight_filter import filter_flight_options as _filter_flights_to_civil_hours
+
+
+def _extract_filtered_flight_cards(page, destiata=""):
+    """Scrape the flight list currently visible on the flight-picker
+    page into the same shape as _select_flights' main extraction.
+    Same card selectors, same direction inference by arrival airport —
+    lets us merge these into all_flight_options downstream."""
+    return page.evaluate(r"""(destIata) => {
+        const allCards = Array.from(document.querySelectorAll('.c-transport, .c-transport--selected, [class*=flight-option]'));
+        const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+        const parse = (card, fallbackDir) => {
+            const nameEl = card.querySelector('.c-transport-journey__name-company, [class*=name-company]');
+            let airline = clean(nameEl ? nameEl.textContent : '');
+            airline = airline.replace(/\s*-\s*[A-Z]{1,3}\s*\d{2,5}.*$/, '').trim();
+            const timeEls = card.querySelectorAll('.c-transport-journey__point-head b, [class*=point-head] b');
+            const times = Array.from(timeEls).map(t => clean(t.textContent)).filter(t => t.match(/\d{1,2}:\d{2}/));
+            const pointInfos = card.querySelectorAll('.c-transport-journey__point-info, [class*=point-info]');
+            const airports = Array.from(pointInfos).map(p => {
+                const m = p.textContent.match(/\(([A-Z]{3})\)/);
+                return m ? m[1] : '';
+            }).filter(a => a);
+            const durEl = card.querySelector('.c-transport-journey__path-info, [class*=path-info]');
+            const duration = clean(durEl ? durEl.textContent : '');
+            const header = card.innerText || '';
+            let stops = 0;
+            if (header.match(/directo/i)) stops = 0;
+            else if (header.match(/(\d)\s*escala/i)) stops = parseInt(RegExp.$1);
+            const priceEl = card.querySelector('.c-transport__selection, [class*=selection]');
+            let price = 0;
+            if (priceEl) {
+                const m = priceEl.textContent.match(/([+-]?[\d,.]+)\s*MXN/);
+                if (m) price = parseFloat(m[1].replace(/[+,\s]/g, ''));
+            }
+            const tagEl = card.querySelector('.c-transport__tags, [class*=tags]');
+            const tags = clean(tagEl ? tagEl.textContent : '');
+            if (!airline && times.length === 0) return null;
+            const depAp = airports[0] || '';
+            const arrAp = airports[1] || '';
+            let direction = fallbackDir;
+            if (destIata) {
+                if (arrAp === destIata) direction = 'ida';
+                else if (depAp === destIata) direction = 'vuelta';
+            }
+            return {
+                airline,
+                departure_time: times[0] || '',
+                arrival_time: times[1] || '',
+                departure_airport: depAp,
+                arrival_airport: arrAp,
+                duration, stops, price,
+                package_price: price,
+                baggage: tags,
+                direction,
+                selected: false,
+            };
+        };
+        const out = [];
+        const half = Math.ceil(allCards.length / 2);
+        allCards.forEach((card, i) => {
+            const parsed = parse(card, i < half ? 'ida' : 'vuelta');
+            if (parsed) out.push(parsed);
+        });
+        return out;
+    }""", destiata or "")
+
+
+def _fetch_flights_with_airport_filter(page, origin_iata, dest_iata, portal_url_hint=""):
+    """Drive the Xiinbal wizard to the Edita-flight page, tick the
+    origin-airport filter, and return the filtered card list.
+
+    The filter sidebar only appears on the flight-edit page reached
+    via: hotel results → pick hotel → review → "Edita" on the ida
+    flight block. Heavy flow; every step can fail if Xiinbal tweaks
+    its DOM, so callers MUST wrap this in try/except and fall back
+    to post-filtering the vmash scrape if this returns an empty list.
+
+    Returns a list of flight cards (same shape as _select_flights)
+    or []. Doesn't try to restore the previous wizard state — the
+    caller should assume the browser is now on an Edita-flight page
+    and navigate away explicitly if it needs the hotel list again.
+    """
+    if not origin_iata:
+        return []
+
+    # Step 1: if we're on the hotel results page, pick the first
+    # hotel to advance to the review step. The hotel card's
+    # Seleccionar button is a primary CTA; we take the first visible
+    # one since all hotels share the same flight schedule.
+    print(f"[Xiinbal] Navigating to flight-edit to apply airport filter {origin_iata}...", flush=True)
+    clicked = page.evaluate(r"""() => {
+        // Prefer cards with an explicit "Seleccionar"/"Reservar" CTA.
+        const buttons = Array.from(document.querySelectorAll('a, button'));
+        for (const b of buttons) {
+            if (!b.offsetParent) continue;
+            const t = (b.textContent || '').trim().toLowerCase();
+            if (t === 'seleccionar' || t === 'reservar' || t.startsWith('seleccionar ')) {
+                b.scrollIntoView({block: 'center', behavior: 'instant'});
+                b.click();
+                return t;
+            }
+        }
+        // Fallback: click the first hotel card itself.
+        const card = document.querySelector('[data-hotelname], .c-card--accommodation, [class*=hotel-card]');
+        if (card) { card.click(); return 'card'; }
+        return null;
+    }""")
+    if not clicked:
+        print("[Xiinbal] No hotel button to advance to review", flush=True)
+        return []
+    time.sleep(6)
+    try:
+        page.wait_for_load_state("networkidle", timeout=20000)
+    except Exception:
+        pass
+
+    # Step 2: on the review page, click "Edita" next to the ida
+    # flight block. Labels are Edita/Editar/Cambiar vuelo depending
+    # on layout version.
+    clicked_edit = page.evaluate(r"""() => {
+        const buttons = Array.from(document.querySelectorAll('a, button'));
+        for (const b of buttons) {
+            if (!b.offsetParent) continue;
+            const t = (b.textContent || '').trim().toLowerCase();
+            if (t === 'edita' || t === 'editar' || t === 'cambiar' || t.startsWith('cambiar vuelo')) {
+                b.scrollIntoView({block: 'center', behavior: 'instant'});
+                b.click();
+                return t;
+            }
+        }
+        return null;
+    }""")
+    if not clicked_edit:
+        print("[Xiinbal] No Edita button on review page", flush=True)
+        return []
+    time.sleep(6)
+    try:
+        page.wait_for_load_state("networkidle", timeout=20000)
+    except Exception:
+        pass
+
+    # Step 3: apply the airport filter. Ticks both "Salida desde"
+    # and "Llegada a" in one sweep if both are present.
+    toggled = _apply_airport_filter(page, origin_iata)
+    if not toggled:
+        print(f"[Xiinbal] Filter checkbox for {origin_iata} not found on Edita page", flush=True)
+        # Still try to read what's on the page — might already be
+        # defaulted to the right airport.
+
+    # Step 4: wait for portal to re-render with filter applied.
+    time.sleep(3)
+    try:
+        page.wait_for_selector('.c-transport, [class*=transport-journey], [class*=flight-option]', timeout=15000)
+    except Exception:
+        pass
+
+    flights = _extract_filtered_flight_cards(page, dest_iata)
+    # Tag every leg as a filter-sourced alternative so the frontend
+    # can show them in the Usar dropdown, and so downstream logic
+    # can tell them apart from the original vmash selection.
+    for f in flights:
+        f['source'] = 'airport_filter'
+    print(f"[Xiinbal] Filter-page extracted {len(flights)} flight legs for {origin_iata}", flush=True)
+    return flights
 
 
 def _apply_airport_filter(page, iata):
@@ -1264,12 +1437,14 @@ def search_xiinbal(quote_request, max_results=5):
                 try:
                     destino = quote_request.get("destino", "Cancun")
                     dest_iata = _city_to_iata(destino)
-                    # When the client explicitly asked for CDMX/AICM,
-                    # require every shown leg to depart/arrive at MEX —
-                    # Xiinbal otherwise shows NLU/TLC alternatives which
-                    # the agent would have to manually reject.
+                    # When the client pinned a specific origin airport
+                    # (CDMX/AICM → MEX, AIFA → NLU, Monterrey → MTY, …)
+                    # require every shown leg to match. Xiinbal otherwise
+                    # happily surfaces alternatives from sibling metro
+                    # airports that the agent would have to manually
+                    # reject for every quote.
                     salida_raw = (quote_request.get("ciudad_salida") or "").strip()
-                    req_origin = "MEX" if _is_aicm_request(salida_raw) else ""
+                    req_origin = _forced_origin_iata(salida_raw)
                     flight_data = _select_flights(
                         page,
                         dest_iata=dest_iata,
@@ -1363,11 +1538,58 @@ def search_xiinbal(quote_request, max_results=5):
                 if base_pkg > 0:
                     print(f"[Xiinbal] Base package price from page: ${base_pkg:,.0f}", flush=True)
 
-            # Flag when the client asked for AICM but the portal
-            # couldn't supply any MEX-originating flights — the
-            # origin filter in _select_flights dropped everything,
-            # so flight_details is now empty even though the portal
-            # returned flights (from NLU/TLC) for this hotel.
+            # If the client pinned a specific origin airport AND the
+            # vmash extraction came back empty of it (portal defaulted
+            # to a different metro airport), drive the wizard one hotel
+            # deeper to reach the Edita-flight page where the airport
+            # filter sidebar lives, tick the filter, and read the
+            # filtered list. These become the shared flight options for
+            # every hotel in the result. Navigates away from the hotel
+            # list irreversibly, so we do it AFTER extracting all
+            # hotels. Fails gracefully: if anything throws, the
+            # origin_mismatch badge still warns the agent.
+            salida_raw = (quote_request.get("ciudad_salida") or "").strip()
+            forced_iata = _forced_origin_iata(salida_raw)
+            has_forced_flights = any(
+                (f.get("departure_airport") == forced_iata and not f.get("direction", "ida").startswith("vuelta"))
+                or (f.get("arrival_airport") == forced_iata and f.get("direction", "ida").startswith("vuelta"))
+                for f in flight_data.get("all_flight_options") or []
+            ) if forced_iata else True
+            if forced_iata and used_flights and not has_forced_flights:
+                try:
+                    destino = quote_request.get("destino", "Cancun")
+                    dest_iata = _city_to_iata(destino)
+                    filtered = _fetch_flights_with_airport_filter(page, forced_iata, dest_iata)
+                    if filtered:
+                        # Mark the cheapest ida + cheapest vuelta as
+                        # selected so the frontend's baseline logic has
+                        # a reference for delta math on swaps.
+                        ida = [f for f in filtered if not f.get("direction","ida").startswith("vuelta")]
+                        vuelta = [f for f in filtered if f.get("direction","ida").startswith("vuelta")]
+                        ida.sort(key=lambda f: f.get("package_price") or 10**9)
+                        vuelta.sort(key=lambda f: f.get("package_price") or 10**9)
+                        if ida:
+                            ida[0]["selected"] = True
+                        if vuelta:
+                            vuelta[0]["selected"] = True
+                        flight_data["flight_details"] = (
+                            ([ida[0]] if ida else []) + ([vuelta[0]] if vuelta else [])
+                        )
+                        # Apply civil-hours + best-score filter again so
+                        # we cap at 3 alts per direction.
+                        flight_data["all_flight_options"] = _filter_flights_to_civil_hours(
+                            filtered, keep_per_direction=3,
+                            required_origin_iata=forced_iata,
+                        )
+                        flight_data["origin_mismatch"] = False
+                        print(f"[Xiinbal] Applied {forced_iata} filter, {len(flight_data['all_flight_options'])} legs", flush=True)
+                except Exception as e:
+                    print(f"[Xiinbal] Edita-filter fallback failed ({e}) — keeping post-filter result", flush=True)
+
+            # Flag when the client asked for a specific airport but the
+            # portal couldn't supply any matching flights — both the
+            # origin filter in _select_flights AND the Edita-page
+            # fallback above came back empty.
             origin_mismatch = bool(flight_data.get('origin_mismatch'))
             if origin_mismatch:
                 print("[Xiinbal] Origin mismatch: client wanted MEX, portal had no MEX flights", flush=True)
