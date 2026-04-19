@@ -65,6 +65,13 @@ export interface SupplierFlightLeg {
   // combo that produced the shown package total). Used as the baseline
   // for delta calculations on flight swaps.
   selected?: boolean;
+  // Portal-verified per-person package total WITH this leg selected,
+  // captured by the Xiinbal scraper at search time by actually clicking
+  // each alternative on the vmash page and reading the recomputed
+  // sidebar price. When present, the frontend uses this as the exact
+  // baseline for swap deltas (no Aprox badge) instead of compounding
+  // the raw card price with tax rounding.
+  portal_total_per_person?: number;
 }
 
 export interface SupplierResult {
@@ -450,12 +457,15 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       const v = d.includes("vuelta") || d.includes("regreso");
       return isVuelta ? v : !v;
     });
-    // If any leg is marked selected, use ITS price as the baseline even
-    // when that price is 0 — on Xiinbal the selected vuelta often shows
-    // "Seleccionado" (no $ amount) while alternatives show the delta
-    // "+ $X MXN"; treating that 0 as the baseline makes alt.price the
-    // correct signed delta.
+    // Prefer the portal-verified per-person total on the selected leg
+    // when the scraper managed to click through and record it. That's
+    // the exact Xiinbal number — deltas against it match the portal
+    // to the MXN. Falls back to the raw per-leg package_price, then
+    // to min-of-alternatives, so older cached searches still work.
     const selected = sameDir.find((f) => f.selected);
+    if (selected?.portal_total_per_person) {
+      return selected.portal_total_per_person;
+    }
     if (selected && typeof selected.package_price === "number") {
       return selected.package_price;
     }
@@ -663,12 +673,22 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       return isVuelta ? v : !v;
     });
     const baselineIsReal = sameDir.some((f) => f.selected) || baseline > 0;
+    // Use the portal-verified per-person total when the scraper
+    // recorded one for this specific alt (Xiinbal reprice loop); that
+    // gives Xiinbal-exact deltas with no tax drift. Otherwise fall
+    // back to the raw package_price. `portalExact` gates whether we
+    // keep the Verified badge after the swap.
+    const legPortal = leg.portal_total_per_person;
+    const legPrice = typeof legPortal === "number" && legPortal > 0
+      ? legPortal
+      : (typeof leg.package_price === "number" ? leg.package_price : undefined);
+    const portalExact = typeof legPortal === "number" && legPortal > 0;
     const hasUsablePrice =
-      typeof leg.package_price === "number" &&
-      leg.package_price >= 0 &&
+      typeof legPrice === "number" &&
+      legPrice >= 0 &&
       baselineIsReal;
     const newDelta = hasUsablePrice
-      ? Math.round((leg.package_price as number) - baseline)
+      ? Math.round((legPrice as number) - baseline)
       : (isVuelta
           ? (selections[optionId]?.vueltaFlightDelta ?? 0)
           : (selections[optionId]?.idaFlightDelta ?? 0));
@@ -692,7 +712,11 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       roomChanged: !!prevSel.roomChanged,
       idaChanged: isVuelta ? !!prevSel.idaChanged : true,
       vueltaChanged: isVuelta ? true : !!prevSel.vueltaChanged,
-      priceDirty: !hasUsablePrice || !!(prevSel as { priceDirty?: boolean }).priceDirty,
+      // Only mark priceDirty when the swap had NO usable price AND
+      // no portal-exact verification — a portal-verified swap should
+      // stay Verified even though an axis was touched.
+      priceDirty: (!hasUsablePrice && !portalExact)
+        || !!(prevSel as { priceDirty?: boolean }).priceDirty,
     };
     if (optionId) {
       setSelections((prev) => ({ ...prev, [optionId]: nextSel }));
@@ -1156,9 +1180,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             const isVueltaLeg = (leg.direction || "").includes("vuelta")
                               || (leg.direction || "").includes("regreso");
                             const baseline = isVueltaLeg ? vueltaBaseline : idaBaseline;
-                            const legPrice = typeof leg.package_price === "number"
-                              ? leg.package_price
-                              : undefined;
+                            // Same precedence as handleUseFlight: portal
+                            // verified > raw card price > nothing.
+                            const legPrice = typeof leg.portal_total_per_person === "number"
+                                && leg.portal_total_per_person > 0
+                              ? leg.portal_total_per_person
+                              : (typeof leg.package_price === "number"
+                                ? leg.package_price
+                                : undefined);
                             const isSelected = !!leg.selected;
                             const deltaPerPerson = legPrice != null
                               ? legPrice - baseline

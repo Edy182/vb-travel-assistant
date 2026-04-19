@@ -310,21 +310,58 @@ def _select_flights(page, dest_iata=""):
     else:
         print("[Xiinbal] No flight info found on summary page", flush=True)
 
-    # Read base package price from summary before navigating away
-    base_price = page.evaluate(r"""() => {
-        const text = document.body.innerText || '';
-        // Look for "Precio total" or "precio del paquete"
-        const m = text.match(/Precio total[^\d]*([\d,.]+)\s*MXN/i)
-            || text.match(/precio del paquete[^\d]*([\d,.]+)\s*MXN/i)
-            || text.match(/([\d,.]+)\s*MXN\s*Precio total/i);
-        return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
-    }""") or 0
-    if base_price > 0:
-        print(f"[Xiinbal] Base package price (from summary): ${base_price:,.0f} MXN", flush=True)
+    # Read the package-per-person as shown in the vmash sidebar. This
+    # is the authoritative number Xiinbal displays for the selected
+    # combo, and the anchor we delta against when repricing alts.
+    def _read_vmash_per_person():
+        return page.evaluate(r"""() => {
+            const text = document.body.innerText || '';
+            const m = text.match(/([\d,.]+)\s*MXN\s*precio del paquete por persona/i)
+                  || text.match(/precio del paquete por persona[^\d]*([\d,.]+)\s*MXN/i);
+            return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
+        }""") or 0
 
-    # Navigate to hotel selection (click "Continuar" or proceed link)
+    def _read_vmash_total():
+        return page.evaluate(r"""() => {
+            const text = document.body.innerText || '';
+            const m = text.match(/([\d,.]+)\s*MXN\s*Precio total/i)
+                  || text.match(/Precio total[^\d]*([\d,.]+)\s*MXN/i);
+            return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
+        }""") or 0
+
+    base_per_person = _read_vmash_per_person()
+    base_price = _read_vmash_total()
+    if base_price > 0:
+        print(f"[Xiinbal] Base package: ${base_per_person:,.0f} p/p, ${base_price:,.0f} total", flush=True)
+
+    # Civil-hours filter first so we only reprice the alternatives the
+    # UI will actually show — clicking through 12 alts when we'll only
+    # display 6 wastes ~20s per search.
+    all_flight_options = _filter_flights_to_civil_hours(all_flight_options, keep_per_direction=3)
+    print(f"[Xiinbal] After civil-hours filter: {len(all_flight_options)} legs", flush=True)
+
+    # Stamp the portal's current (baseline) per-person total onto each
+    # selected leg so the frontend can use it directly as the baseline
+    # for delta math, bypassing the raw card prices which don't account
+    # for Xiinbal's server-side tax/fee recomputation.
+    for f in all_flight_options:
+        if f.get('selected') and base_per_person > 0:
+            f['portal_total_per_person'] = base_per_person
+
+    # Precompute REAL portal package totals for each alternative by
+    # actually clicking it on the vmash page and reading the recomputed
+    # sidebar price. This is the only way to match Xiinbal to the MXN
+    # without re-querying per click. Wrapped in try/except so any
+    # portal quirk degrades gracefully to the previous delta-math
+    # behavior instead of breaking the whole search.
+    try:
+        _reprice_alternatives_on_vmash(page, all_flight_options, _read_vmash_per_person)
+    except Exception as e:
+        print(f"[Xiinbal] Alt reprice failed ({e}) — falling back to card-price deltas", flush=True)
+
+    # Navigate to hotel selection (click "Continuar" or proceed link).
+    # Do this AFTER repricing so the vmash page is still interactive.
     page.evaluate(r"""() => {
-        // Look for continue/hotel selection link
         const links = document.querySelectorAll('a, button');
         for (const l of links) {
             const t = (l.textContent || '').trim().toLowerCase();
@@ -342,18 +379,115 @@ def _select_flights(page, dest_iata=""):
         pass
     time.sleep(3)
 
-    # Keep the list tight: drop redeyes, keep the portal-selected combo +
-    # the 3 alternatives per direction whose hours are closest to hotel
-    # check-in (15:00) / check-out (12:00). Saves the agent from
-    # scrolling through 20 options that no client would book anyway.
-    all_flight_options = _filter_flights_to_civil_hours(all_flight_options, keep_per_direction=3)
-    print(f"[Xiinbal] After civil-hours filter: {len(all_flight_options)} legs", flush=True)
-
     return {
         'flight_details': flight_details,
         'all_flight_options': all_flight_options,
         'base_package_price': base_price,
+        'base_per_person': base_per_person,
     }
+
+
+def _reprice_alternatives_on_vmash(page, flights, read_per_person_fn):
+    """Click each non-selected flight alternative on Xiinbal's vmash
+    summary page, read the portal's recomputed per-person package price,
+    and stamp it onto the leg as `portal_total_per_person`. After each
+    alt is priced, click back to the originally selected leg so the
+    rest of the search flow (hotel picker) runs against the default
+    combo — its card prices are computed against that combo, and a
+    stuck-on-alt sidebar would poison every hotel's price.
+
+    Matches cards by the stable tuple (direction, airline, departure_time,
+    departure_airport) so a DOM re-render between clicks doesn't break
+    the loop. Falls back silently if clicking fails — caller catches
+    exceptions.
+    """
+    if not flights:
+        return
+
+    alts_by_dir = {"ida": [], "vuelta": []}
+    selected_by_dir = {"ida": None, "vuelta": None}
+    for f in flights:
+        d = "vuelta" if (("vuelta" in (f.get("direction") or "").lower())
+                          or ("regreso" in (f.get("direction") or "").lower())) else "ida"
+        if f.get("selected"):
+            selected_by_dir[d] = f
+        else:
+            alts_by_dir[d].append(f)
+
+    def card_key(f):
+        return {
+            "airline": f.get("airline", ""),
+            "dep_time": f.get("departure_time", ""),
+            "dep_ap": f.get("departure_airport", ""),
+            "arr_ap": f.get("arrival_airport", ""),
+        }
+
+    def click_card(key):
+        """Find the vmash card whose airline+dep_time+route match `key`
+        and trigger its selection. Returns True on click."""
+        return bool(page.evaluate(r"""(k) => {
+            const clean = s => (s || '').replace(/\s+/g, ' ').replace(/\s*-\s*[A-Z]{1,3}\s*\d+.*$/, '').trim();
+            const cards = Array.from(document.querySelectorAll('.c-transport, .c-transport--selected, [class*=flight-option]'));
+            for (const card of cards) {
+                const nameEl = card.querySelector('.c-transport-journey__name-company, [class*=name-company]');
+                const airline = clean(nameEl ? nameEl.textContent : '');
+                const timeEls = card.querySelectorAll('.c-transport-journey__point-head b, [class*=point-head] b');
+                const times = Array.from(timeEls).map(t => (t.textContent || '').trim()).filter(t => t.match(/\d{1,2}:\d{2}/));
+                const pointInfos = card.querySelectorAll('.c-transport-journey__point-info, [class*=point-info]');
+                const airports = Array.from(pointInfos).map(p => {
+                    const m = p.textContent.match(/\(([A-Z]{3})\)/);
+                    return m ? m[1] : '';
+                }).filter(a => a);
+                if (airline === k.airline && times[0] === k.dep_time
+                        && airports[0] === k.dep_ap && airports[1] === k.arr_ap) {
+                    // Prefer a Seleccionar button if the card isn't
+                    // already selected — clicking the card body itself
+                    // sometimes just toggles details instead of
+                    // selecting.
+                    const btn = card.querySelector('button:not([disabled]), a.c-btn, [class*=selection] button, [class*=selection] a');
+                    const target = btn || card;
+                    target.scrollIntoView({block: 'center', behavior: 'instant'});
+                    target.click();
+                    return true;
+                }
+            }
+            return false;
+        }""", key))
+
+    def wait_for_recalc(previous_value):
+        """Wait for the per-person sidebar figure to change from
+        `previous_value` — that's the signal AJAX finished. Falls
+        back to a fixed delay if no change is detected in 4s (the
+        selected value might legitimately equal the previous alt's)."""
+        for _ in range(8):
+            time.sleep(0.5)
+            cur = read_per_person_fn()
+            if cur > 0 and cur != previous_value:
+                return cur
+        return read_per_person_fn()
+
+    last_total = read_per_person_fn()
+    print(f"[Xiinbal] Repricing {sum(len(v) for v in alts_by_dir.values())} alternatives...", flush=True)
+
+    for direction in ("ida", "vuelta"):
+        for alt in alts_by_dir[direction]:
+            key = card_key(alt)
+            if not click_card(key):
+                print(f"[Xiinbal]   skip {direction} {key['airline']} {key['dep_time']} — card not found", flush=True)
+                continue
+            new_total = wait_for_recalc(last_total)
+            if new_total > 0:
+                alt["portal_total_per_person"] = new_total
+                print(f"[Xiinbal]   ✓ {direction} {key['airline']} {key['dep_time']} {key['dep_ap']}-{key['arr_ap']}: ${new_total:,.0f} p/p", flush=True)
+                last_total = new_total
+            else:
+                print(f"[Xiinbal]   × {direction} {key['airline']} {key['dep_time']}: no total read", flush=True)
+            # Reset to the originally selected leg for this direction
+            # so the next alt is priced against a clean baseline and
+            # the hotel picker inherits the default combo.
+            sel = selected_by_dir.get(direction)
+            if sel and click_card(card_key(sel)):
+                last_total = wait_for_recalc(last_total)
 
 
 def _load_more_hotels(page):
