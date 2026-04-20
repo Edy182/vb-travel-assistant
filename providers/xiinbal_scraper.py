@@ -2438,17 +2438,18 @@ def search_xiinbal(quote_request, max_results=5):
 
             used_flights = _search(page, quote_request)
 
-            # If flight+hotel flow, handle flight selection wizard
+            # If flight+hotel flow, handle flight selection wizard.
+            # Keep the airport-force picker: when the client asks for
+            # AICM/MEX (or other specific airport), we apply the
+            # Xiinbal (MEX) filter and commit whatever flight combo
+            # Xiinbal defaults to after filtering. Per-hotel rate
+            # commits are OFF by default (created session-drifted
+            # totals), so every hotel just carries the committed
+            # default combo + the list-page total.
             if used_flights:
                 try:
                     destino = quote_request.get("destino", "Cancun")
                     dest_iata = _city_to_iata(destino)
-                    # When the client pinned a specific origin airport
-                    # (CDMX/AICM → MEX, AIFA → NLU, Monterrey → MTY, …)
-                    # require every shown leg to match. Xiinbal otherwise
-                    # happily surfaces alternatives from sibling metro
-                    # airports that the agent would have to manually
-                    # reject for every quote.
                     salida_raw = (quote_request.get("ciudad_salida") or "").strip()
                     req_origin = _forced_origin_iata(salida_raw)
                     flight_data = _select_flights(
@@ -2619,18 +2620,17 @@ def search_xiinbal(quote_request, max_results=5):
             if origin_mismatch:
                 print("[Xiinbal] Origin mismatch: client wanted MEX, portal had no MEX flights", flush=True)
 
-            # When the picker committed a forced-airport combo, the
-            # accommodation list shows pre-recompute totals. For the
-            # top N hotels, open the detail page and scrape EVERY
-            # rate row with its per-person price (matches what the
-            # portal shows when the agent clicks through). Agent picks
-            # the specific rate in the UI.
+            # Per-hotel rate commit loop is OFF by default — session-
+            # dependent Xiinbal quoting made those per-rate totals
+            # drift from the agent's portal view. Every hotel now
+            # carries the accommodation-list total against the
+            # committed MEX combo base (what Xiinbal serves on the
+            # list itself). XIINBAL_PER_HOTEL_RATES=1 re-enables the
+            # advanced flow if we want to revisit.
             hotel_rate_options = {}
             fd_picker_landed = bool(flight_data.get('picker_landed_on_hotels'))
-            if fd_picker_landed:
-                # Capped at 3 hotels × up to 3 rates each = ~9 commits.
-                # Each commit is 2 page nav + extract (~15s). Total
-                # budget ~140s added — keeps under Railway watchdog.
+            per_hotel_rates_enabled = os.getenv("XIINBAL_PER_HOTEL_RATES", "").strip().lower() in ("1", "true", "yes")
+            if fd_picker_landed and per_hotel_rates_enabled:
                 top_n = min(3, len(raw))
                 print(f"[Xiinbal] Fetching rate options per hotel (top {top_n})...", flush=True)
                 for hi in range(top_n):
