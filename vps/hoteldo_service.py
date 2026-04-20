@@ -100,6 +100,19 @@ def update_cookies():
         return jsonify({"error": str(e)[:200]}), 500
 
 
+@app.route("/debug-screenshot", methods=["GET"])
+@require_auth
+def debug_screenshot():
+    from flask import send_file
+    name = request.args.get("name", "debug_hoteldo_results.png")
+    if "/" in name or ".." in name:
+        return jsonify({"error": "invalid name"}), 400
+    path = PROJECT_ROOT / "static" / name
+    if not path.exists():
+        return jsonify({"error": f"not found: {name}"}), 404
+    return send_file(path, mimetype="image/png")
+
+
 if __name__ == "__main__":
     port = int(os.getenv("PORT", 8081))
     app.run(host="0.0.0.0", port=port)
