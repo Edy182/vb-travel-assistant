@@ -1352,17 +1352,28 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                         combo_data = featured_combo
 
                     # Flag the result when the client asked for AICM
-                    # explicitly but the portal fell back to NLU/TLC.
-                    # `ciudad_salida` here is scoped to search_hoteldo_scraper,
-                    # so pull it from quote_request directly.
+                    # explicitly but the portal fell back to NLU/TLC on
+                    # either the departure (ida) or return (vuelta) leg.
+                    # HotelDO's flight picker has no inbound airport
+                    # filter, so the return can land at a different
+                    # airport than the forced outbound — agent needs
+                    # to see both cases.
                     origin_mismatch = False
+                    return_mismatch = False
                     if _is_aicm_request((quote_request.get("ciudad_salida") or "").strip()):
                         ida_leg = next(
                             (l for l in flight_details if (l.get("direction") or "").startswith("ida")),
                             None,
                         )
+                        vuelta_leg = next(
+                            (l for l in flight_details if (l.get("direction") or "").startswith("vuelta")
+                             or (l.get("direction") or "").startswith("regreso")),
+                            None,
+                        )
                         if ida_leg and ida_leg.get("departure_airport") and ida_leg.get("departure_airport") != "MEX":
                             origin_mismatch = True
+                        if vuelta_leg and vuelta_leg.get("arrival_airport") and vuelta_leg.get("arrival_airport") != "MEX":
+                            return_mismatch = True
 
                     all_results.append({
                         "hotel_name": h.get("hotel_name", ""),
@@ -1372,6 +1383,7 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                         "board": h.get("board", ""),
                         "nights": n,
                         "origin_mismatch": origin_mismatch,
+                        "return_mismatch": return_mismatch,
                         # NOTE: field name is misleading — frontend convention
                         # (set by TravelInn, see quote-card.tsx:155-167) is that
                         # `price_per_person` holds the PARTY PACKAGE TOTAL, and
