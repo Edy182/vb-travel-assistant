@@ -1055,7 +1055,12 @@ def search_hoteldo_scraper(quote_request, max_results=10):
     """
     t0 = time.time()
 
-    # Try VPS delegation first
+    # Try VPS delegation first. When VPS is configured we DO NOT fall
+    # back to a local scraper — Railway has no Chrome installed, so a
+    # local attempt just produces a confusing "Chromium distribution
+    # 'chrome' is not found" error. Much better to surface the real
+    # VPS-call failure and let the UI show HotelDO as unavailable for
+    # this search.
     vps_url = os.getenv("HOTELDO_VPS_URL", "").rstrip("/")
     vps_token = os.getenv("HOTELDO_VPS_TOKEN", "")
     if vps_url and vps_token:
@@ -1072,9 +1077,13 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                 data = resp.json()
                 print(f"[HotelDO] VPS returned {len(data.get('results', []))} results in {data.get('vps_time', '?')}s", flush=True)
                 return data
-            print(f"[HotelDO] VPS error {resp.status_code}: {resp.text[:200]}", flush=True)
+            msg = f"VPS error {resp.status_code}: {resp.text[:120]}"
+            print(f"[HotelDO] {msg}", flush=True)
+            return {"source": "hoteldo", "results": [], "errors": [msg]}
         except Exception as e:
-            print(f"[HotelDO] VPS call failed ({e}), falling back to local scraper", flush=True)
+            msg = f"VPS call failed ({type(e).__name__}: {e})"
+            print(f"[HotelDO] {msg}", flush=True)
+            return {"source": "hoteldo", "results": [], "errors": [msg]}
 
     all_results = []
     errors = []
