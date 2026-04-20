@@ -964,11 +964,23 @@ def search_hoteldo_scraper(quote_request, max_results=10):
             browser = None
             page = context.pages[0] if context.pages else context.new_page()
         else:
-            browser = p.chromium.launch(headless=True)
+            # Cookie mode — mirror profile mode's anti-detection so
+            # datadome/Cloudflare can't fingerprint us as Playwright
+            # (otherwise the /trip/start/FH URL silently redirects to
+            # the login screen and returns an empty render).
+            browser = p.chromium.launch(
+                headless=True,
+                channel="chrome",
+                args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
+                ignore_default_args=["--enable-automation"],
+            )
             context = browser.new_context(
                 user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
                 viewport={"width": 1280, "height": 900},
                 locale="es-MX",
+            )
+            context.add_init_script(
+                "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
             )
             page = context.new_page()
 
