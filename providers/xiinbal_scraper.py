@@ -458,22 +458,11 @@ def _fetch_hotel_rate_options(page, hotel_name):
     }""")
     time.sleep(3)
 
-    # Scrape every rate row. Xiinbal renders each rate as a block
-    # within a `booking-options` container; each block contains the
-    # room name, board, cancellation policy text, any badges ("deal
-    # of the day", "Oferta", etc), and a per-person price with the
-    # "Elegir" button. Match by ancestor: each "Elegir" link sits
-    # inside a rate row; walk up until we hit a visible container
-    # and extract its fields from there.
+    detail_url = page.url
+    # First pass: extract metadata for each rate row (no price math
+    # yet — the visible "+X MXN" is a DIFFERENCE, not a total).
     rates = page.evaluate(r"""() => {
         const clean = s => (s || '').replace(/\s+/g, ' ').trim();
-        const extractPrice = text => {
-            if (!text) return 0;
-            // Prefer a "MXN" hit; fallback to any number with $ prefix.
-            const m = text.match(/([\d,.]+)\s*MXN/)
-                   || text.match(/\$\s*([\d,.]+)/);
-            return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
-        };
         const elegirs = Array.from(document.querySelectorAll(
             'a.dev-select-combination-and-continue, a[id*=selectLinkAndContinue], a[class*=dev-select-combination]'
         )).filter(el => el.offsetParent && /^elegir$/i.test((el.textContent || '').trim()));
@@ -513,51 +502,83 @@ def _fetch_hotel_rate_options(page, hotel_name):
             if (/oferta/i.test(rowText)) badges.push('Oferta');
             if (/promo/i.test(rowText)) badges.push('Promo');
             if (/descuento/i.test(rowText)) badges.push('Descuento');
-            // Price. Xiinbal rate rows can show up to 3 prices:
-            //   1. strikethrough base ("Precio sin descuento")
-            //   2. applied "Deal of the day" discount amount
-            //   3. final price per person (what we want)
-            // Dump every price-like element + its classes so we can
-            // pick the right one per iteration.
-            const priceDiag = [];
-            const priceCandidates = row.querySelectorAll(
-                '[class*=price], [class*=total], [class*=amount], [class*=discount], [class*=final]'
-            );
-            priceCandidates.forEach(el => {
-                const val = extractPrice(el.innerText);
-                if (val > 0) {
-                    priceDiag.push({
-                        v: val,
-                        cls: (el.className || '').slice(0, 60),
-                        strike: (window.getComputedStyle(el).textDecorationLine || '').includes('line-through'),
-                    });
-                }
-            });
-            // Prefer: final/brand-colored price, else non-strikethrough,
-            // else lowest value (final price is usually the lowest).
-            let picked = priceDiag.find(p =>
-                /final|actual|brand|primary/.test(p.cls) && !p.strike
-            );
-            if (!picked) picked = priceDiag.find(p => !p.strike);
-            if (!picked && priceDiag.length) {
-                // Last resort: lowest value that isn't clearly labeled
-                // as a discount amount ("Ahorra", "Descuento" would
-                // appear near these).
-                picked = priceDiag.reduce((a, b) => (a && a.v < b.v ? a : b), null);
-            }
-            const price = picked ? picked.v : extractPrice(rowText);
+            // Capture the Elegir button's unique id so we can re-click
+            // it after returning from summary for the NEXT rate. JSF
+            // ids follow `booking-options:j_id_ry:IDX:j_id_rz:j_id_t3:0:j_id_t5:selectLinkAndContinue`.
+            const btnId = btn.id || '';
             out.push({
                 idx,
                 room_type: roomType.slice(0, 120),
                 board,
                 cancellation,
                 badges,
-                price_total: price,  // per-person on Xiinbal
-                _price_candidates: priceDiag,  // for diagnostics
+                btn_id: btnId,
+                price_total: 0,  // filled per-rate by the commit loop
             });
         });
         return out;
     }""")
+
+    # Per-rate commit loop: for each scraped rate, click its Elegir,
+    # read the summary page's Precio total (the real portal number),
+    # navigate back to the detail page, repeat. Capped at 3 rates
+    # per hotel to keep total runtime under the Railway watchdog.
+    if rates:
+        max_rates_to_price = 3
+        rates_to_price = rates[:max_rates_to_price]
+        print(f"[Xiinbal]     rates: committing {len(rates_to_price)}/{len(rates)} to fetch totals...", flush=True)
+        for ri, rate in enumerate(rates_to_price):
+            btn_id = rate.get("btn_id") or ""
+            if not btn_id:
+                continue
+            # Click the specific rate's Elegir by id.
+            clicked_rate = page.evaluate(r"""(id) => {
+                const el = document.getElementById(id);
+                if (!el || !el.offsetParent) return false;
+                el.scrollIntoView({block: 'center'});
+                el.click();
+                return true;
+            }""", btn_id)
+            if not clicked_rate:
+                print(f"[Xiinbal]     rate {ri}: Elegir id {btn_id[:60]} not clickable", flush=True)
+                continue
+            # Wait for summary.
+            time.sleep(6)
+            try:
+                page.wait_for_load_state("networkidle", timeout=15000)
+            except Exception:
+                pass
+            total = page.evaluate(r"""() => {
+                const text = document.body.innerText || '';
+                const m = text.match(/([\d,.]+)\s*MXN\s*Precio total/i)
+                      || text.match(/Precio total[^\d]*([\d,.]+)\s*MXN/i);
+                return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
+            }""") or 0
+            rate["price_total"] = total
+            print(f"[Xiinbal]     rate {ri}: '{(rate.get('room_type') or '')[:40]}' → ${total:,.0f}", flush=True)
+            # Navigate back to the hotel detail page (not the list —
+            # that'd lose rate context and force another Ver opciones
+            # click). Direct-URL nav preserves session.
+            if ri < len(rates_to_price) - 1:
+                try:
+                    page.goto(detail_url, wait_until="domcontentloaded", timeout=30000)
+                    time.sleep(4)
+                    try:
+                        page.wait_for_load_state("networkidle", timeout=10000)
+                    except Exception:
+                        pass
+                    # Re-activate Habitaciones tab if needed.
+                    page.evaluate(r"""() => {
+                        const tabs = Array.from(document.querySelectorAll('a.dev-go-to-section-rooms, a[class*=dev-go-to-section-rooms]'));
+                        for (const t of tabs) {
+                            if (t.offsetParent) { t.scrollIntoView({block: 'center'}); t.click(); return true; }
+                        }
+                        return false;
+                    }""")
+                    time.sleep(2)
+                except Exception as e:
+                    print(f"[Xiinbal]     rate {ri}: detail re-nav failed: {e}", flush=True)
+                    break
 
     # Return to the hotel list via the breadcrumb.
     returned = page.evaluate(r"""() => {
@@ -2474,7 +2495,10 @@ def search_xiinbal(quote_request, max_results=5):
             hotel_rate_options = {}
             fd_picker_landed = bool(flight_data.get('picker_landed_on_hotels'))
             if fd_picker_landed:
-                top_n = min(5, len(raw))
+                # Capped at 3 hotels × up to 3 rates each = ~9 commits.
+                # Each commit is 2 page nav + extract (~15s). Total
+                # budget ~140s added — keeps under Railway watchdog.
+                top_n = min(3, len(raw))
                 print(f"[Xiinbal] Fetching rate options per hotel (top {top_n})...", flush=True)
                 for hi in range(top_n):
                     hname = raw[hi].get("hotel_name", "")
@@ -2484,7 +2508,7 @@ def search_xiinbal(quote_request, max_results=5):
                         rates = _fetch_hotel_rate_options(page, hname)
                         if rates:
                             hotel_rate_options[hname] = rates
-                            print(f"[Xiinbal]   ✓ {hname[:40]}: {len(rates)} rates — cheapest ${rates[0].get('price_total', 0):,.0f}/pp", flush=True)
+                            print(f"[Xiinbal]   ✓ {hname[:40]}: {len(rates)} rates — cheapest total ${rates[0].get('price_total', 0):,.0f}", flush=True)
                         else:
                             print(f"[Xiinbal]   × {hname[:40]}: no rates scraped", flush=True)
                     except Exception as e:
@@ -2499,19 +2523,17 @@ def search_xiinbal(quote_request, max_results=5):
                     if price_total < 0:
                         price_total = 0
 
-                # Prefer the cheapest-rate price from the detail-page
-                # scrape when available (portal-exact per rate).
+                # Prefer the cheapest-rate committed total when
+                # available (portal-exact per rate). `price_total`
+                # on each rate dict is already the full party total
+                # read from the summary page — no multiplication.
                 hname = h.get("hotel_name", "")
                 rate_options = hotel_rate_options.get(hname) or []
                 review_exact = None
                 if rate_options:
-                    # price_total on a rate dict is per-person; multiply
-                    # by party size to get the full package total for
-                    # the hotel's cheapest rate.
-                    cheapest_pp = rate_options[0].get("price_total") or 0
-                    pax_count = max(1, (quote_request.get("adultos") or 2) + (quote_request.get("ninos") or 0))
-                    if cheapest_pp > 0:
-                        review_exact = cheapest_pp * pax_count
+                    cheapest_total = rate_options[0].get("price_total") or 0
+                    if cheapest_total > 0:
+                        review_exact = cheapest_total
                         price_total = review_exact
 
                 # Skip hotels with invalid prices
@@ -2527,18 +2549,16 @@ def search_xiinbal(quote_request, max_results=5):
                 price_approximate = bool(fd_picker_landed) and not (review_exact and review_exact > 0)
 
                 # Convert scraped rate options into the shared
-                # ProviderRoom shape the frontend already renders:
-                # price_total here is PARTY total (multiply per-person
-                # by pax), so the UI's "total {fmtPrice(rm.price_total)}"
-                # and packageToPerPerson() logic just work.
-                pax_count = max(1, (quote_request.get("adultos") or 2) + (quote_request.get("ninos") or 0))
+                # ProviderRoom shape the frontend already renders.
+                # price_total on each rate is already the full party
+                # total from the committed summary page — pass through
+                # as-is (frontend divides by totalTravelers for p/p).
                 rooms_list = []
                 for rate in rate_options:
-                    pp = rate.get("price_total") or 0
                     rooms_list.append({
                         "room_type": rate.get("room_type", ""),
                         "board": rate.get("board", "") or h.get("board", ""),
-                        "price_total": int(round(pp * pax_count)) if pp else 0,
+                        "price_total": int(round(rate.get("price_total") or 0)),
                         "cancellation": rate.get("cancellation", ""),
                         "badge": ", ".join(rate.get("badges") or []),
                     })
