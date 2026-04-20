@@ -449,7 +449,7 @@ def _apply_outbound_airport_filter(page, origin_iata):
         print(f"[HotelDO] Flight picker nav failed: {e}", flush=True)
         return False
     try:
-        page.wait_for_selector("li.outboundAirports", timeout=20000)
+        page.wait_for_selector("li.outboundAirports", timeout=40000)
     except Exception:
         print("[HotelDO] outboundAirports filter did not render", flush=True)
         return False
