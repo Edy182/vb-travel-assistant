@@ -480,45 +480,55 @@ def _apply_outbound_airport_filter(page, origin_iata):
     print(f"[HotelDO] Filter {origin_iata} applied; waiting for flight list to refresh", flush=True)
     time.sleep(5)
 
-    # The filter narrows the list but does NOT auto-swap the selected
-    # flight — HotelDO keeps whatever was originally chosen (typically
-    # the NLU default). We must explicitly click a flight whose OUTBOUND
-    # origin matches `origin_iata` to make the picker re-select it.
-    #
-    # Each cluster text has both legs ("NLU 14:11 Directo CUN 17:35 /
-    # CUN 17:30 Directo MEX 19:05"). A naive substring match for
-    # `iata` would also accept flights where MEX only appears in the
-    # return arrival — so we specifically check the .route divs: the
-    # FIRST route is outbound, and its first IATA code must equal
-    # origin_iata.
-    picked = page.evaluate(r"""(iata) => {
-        const clusters = Array.from(document.querySelectorAll(
-            '.eva-3-cluster-basic, [class*=cluster-container]'
-        ));
-        for (const c of clusters) {
-            if (c.classList.contains('flightHotelSelectedCluster')) continue;
-            if (c.querySelector('.flightHotelSelectedCluster')) continue;
-            const routes = c.querySelectorAll('.route, [class*=flight-data]');
-            if (!routes.length) continue;
-            const outboundText = (routes[0].innerText || '').trim();
-            const outboundCodes = outboundText.match(/\b[A-Z]{3}\b/g) || [];
-            if (!outboundCodes.length || outboundCodes[0] !== iata) continue;
-            if (!/\d{2}:\d{2}/.test(outboundText)) continue;
-            const cta = Array.from(c.querySelectorAll('a, button')).find(el =>
-                /elegir|seleccionar|elige|selecciona/i.test((el.innerText || '').trim())
-            );
-            if (cta) { cta.scrollIntoView(); cta.click(); return true; }
-            c.scrollIntoView();
-            c.click();
-            return true;
-        }
-        return false;
-    }""", origin_iata)
-    if not picked:
-        print(f"[HotelDO] No {origin_iata}-origin flight in filtered list — HotelDO can't serve this route from that airport", flush=True)
-        return False
-    print(f"[HotelDO] Selected a {origin_iata}-origin flight; waiting for picker to update", flush=True)
-    time.sleep(5)
+    # First: is the already-selected cluster ALREADY our target IATA?
+    # HotelDO's default pick may already be MEX-outbound (happens for
+    # routes where MEX is the cheapest/best option). In that case
+    # there's no need to click a different flight — just commit the
+    # selection via Siguiente.
+    sel_first_iata = page.evaluate(r"""() => {
+        const sel = document.querySelector('.flightHotelSelectedCluster');
+        if (!sel) return null;
+        const routes = sel.querySelectorAll('.route, [class*=flight-data]');
+        if (!routes.length) return null;
+        const codes = ((routes[0].innerText || '').match(/\b[A-Z]{3}\b/g) || []);
+        return codes[0] || null;
+    }""")
+    if sel_first_iata == origin_iata:
+        print(f"[HotelDO] Default-selected flight is already {origin_iata}-origin — committing directly", flush=True)
+    else:
+        # The filter narrows the list but does NOT auto-swap the selected
+        # flight. Each cluster text has both legs; naive substring match
+        # for `iata` would accept flights where MEX only appears in the
+        # RETURN arrival, so we inspect the first `.route` div and require
+        # its first IATA code to equal origin_iata.
+        picked = page.evaluate(r"""(iata) => {
+            const clusters = Array.from(document.querySelectorAll(
+                '.eva-3-cluster-basic, [class*=cluster-container]'
+            ));
+            for (const c of clusters) {
+                if (c.classList.contains('flightHotelSelectedCluster')) continue;
+                if (c.querySelector('.flightHotelSelectedCluster')) continue;
+                const routes = c.querySelectorAll('.route, [class*=flight-data]');
+                if (!routes.length) continue;
+                const outboundText = (routes[0].innerText || '').trim();
+                const outboundCodes = outboundText.match(/\b[A-Z]{3}\b/g) || [];
+                if (!outboundCodes.length || outboundCodes[0] !== iata) continue;
+                if (!/\d{2}:\d{2}/.test(outboundText)) continue;
+                const cta = Array.from(c.querySelectorAll('a, button')).find(el =>
+                    /elegir|seleccionar|elige|selecciona/i.test((el.innerText || '').trim())
+                );
+                if (cta) { cta.scrollIntoView(); cta.click(); return true; }
+                c.scrollIntoView();
+                c.click();
+                return true;
+            }
+            return false;
+        }""", origin_iata)
+        if not picked:
+            print(f"[HotelDO] No {origin_iata}-origin flight available (default was {sel_first_iata!r}, no alternatives match) — HotelDO can't serve this route from that airport", flush=True)
+            return False
+        print(f"[HotelDO] Selected a {origin_iata}-origin flight (was {sel_first_iata!r}); waiting for picker to update", flush=True)
+        time.sleep(5)
 
     # Now the .flightHotelSelectedCluster shows our MEX flight. Click
     # its Siguiente to commit. HotelDO navigates to /trips/xs/PC<NEW>
