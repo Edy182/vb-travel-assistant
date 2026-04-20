@@ -424,67 +424,71 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                 </div>
               </FormField>
 
-              {/* Hotel */}
+              {/* Hotel — full-width textarea so long hotel+room
+                  combos wrap instead of truncating at the right edge. */}
               <div className="col-span-2">
                 <FormField label="Hotel / Habitación">
-                  <input
-                    type="text"
-                    placeholder="Nombre del hotel"
+                  <textarea
+                    placeholder="Nombre del hotel y tipo de habitación"
                     value={opt.hotel}
                     onChange={(e) => updateOption(i, "hotel", e.target.value)}
-                    className="h-9 rounded-lg border-black/[0.1] bg-white text-[14px] placeholder-[#ccc] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#635bff]/40 focus-visible:ring-[#635bff]/10"
+                    rows={2}
+                    className="min-h-[56px] w-full resize-y rounded-lg border border-black/[0.1] bg-white px-3 py-2 text-[14px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
                     aria-label="Hotel"
                   />
                 </FormField>
               </div>
 
-              {/* Airline + Total side-by-side */}
-              <FormField label="Aerolínea" icon={<Plane />}>
-                <input
-                  type="text"
-                  placeholder="Sin vuelo"
-                  value={opt.flight_airline}
-                  onChange={(e) => updateOption(i, "flight_airline", e.target.value)}
-                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
-                  aria-label="Aerolínea"
-                />
-              </FormField>
-
-              {/* Package total (auto-calculated, readonly).
-                  = Precio por persona × number of travelers. */}
-              <FormField label={`Paquete total (${totalTravelers} pax)`}>
-                <input
-                  type="text"
-                  readOnly
-                  value={totalForOption(opt)}
-                  placeholder="$0,000"
-                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f4f4f5] px-3 text-[14px] font-bold text-[#0a0a0a] placeholder-[#ccc] outline-none"
-                  aria-label="Total para todos los viajeros"
-                  tabIndex={-1}
-                />
-              </FormField>
-
-              {/* Vuelo de ida — full-width row so the long route+time
-                  string actually fits without truncation. */}
+              {/* Paquete total alone on its row, full width —
+                  the Aerolínea standalone field was removed since
+                  airline now lives inline with each flight row. */}
               <div className="col-span-2">
-                <FormField label="Vuelo de ida">
+                <FormField label={`Paquete total (${totalTravelers} pax)`}>
                   <input
                     type="text"
-                    placeholder="ej. AM 06:00-10:30 MEX-CUN Directo"
-                    value={opt.flight_schedule_ida}
-                    onChange={(e) => updateOption(i, "flight_schedule_ida", e.target.value)}
-                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
-                    aria-label="Vuelo de ida"
+                    readOnly
+                    value={totalForOption(opt)}
+                    placeholder="$0,000"
+                    className="h-10 w-full rounded-lg border border-black/[0.1] bg-[#f4f4f5] px-3 text-[15px] font-bold text-[#0a0a0a] placeholder-[#ccc] outline-none"
+                    aria-label="Total para todos los viajeros"
+                    tabIndex={-1}
                   />
                 </FormField>
               </div>
 
-              {/* Vuelo de regreso — same, full-width row. */}
+              {/* Vuelo de ida — split into airline (left) and
+                  schedule (right). Airline is the single
+                  flight_airline field; typically ida/vuelta share
+                  the same carrier so this reads cleanly here. */}
+              <div className="col-span-2 grid grid-cols-[1fr_2fr] gap-3">
+                <FormField label="Vuelo de ida · Aerolínea" icon={<Plane />}>
+                  <input
+                    type="text"
+                    placeholder="Aerolínea"
+                    value={opt.flight_airline}
+                    onChange={(e) => updateOption(i, "flight_airline", e.target.value)}
+                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                    aria-label="Aerolínea ida"
+                  />
+                </FormField>
+                <FormField label="Horario ida">
+                  <input
+                    type="text"
+                    placeholder="ej. 12:15-13:37 MEX-SJD Directo"
+                    value={opt.flight_schedule_ida}
+                    onChange={(e) => updateOption(i, "flight_schedule_ida", e.target.value)}
+                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                    aria-label="Horario ida"
+                  />
+                </FormField>
+              </div>
+
+              {/* Vuelo de regreso — schedule only, full width. */}
               <div className="col-span-2">
                 <FormField label="Vuelo de regreso">
                   <input
                     type="text"
-                    placeholder="ej. AM 16:00-21:30 CUN-MEX Directo"
+                    placeholder="ej. 19:55-23:05 SJD-MEX Directo"
                     value={opt.flight_schedule_vuelta}
                     onChange={(e) => updateOption(i, "flight_schedule_vuelta", e.target.value)}
                     className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
@@ -493,15 +497,15 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                 </FormField>
               </div>
 
-              {/* Notes */}
+              {/* Notas — textarea so comments / conditions wrap. */}
               <div className="col-span-2">
                 <FormField label="Notas">
-                  <input
-                    type="text"
-                    placeholder="Opcional"
+                  <textarea
+                    placeholder="Opcional — condiciones, observaciones, cortesías…"
                     value={opt.notes}
                     onChange={(e) => updateOption(i, "notes", e.target.value)}
-                    className="h-9 rounded-lg border-black/[0.1] bg-white text-[14px] placeholder-[#ccc] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#635bff]/40 focus-visible:ring-[#635bff]/10"
+                    rows={3}
+                    className="min-h-[72px] w-full resize-y rounded-lg border border-black/[0.1] bg-white px-3 py-2 text-[14px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
                     aria-label="Notas"
                   />
                 </FormField>
