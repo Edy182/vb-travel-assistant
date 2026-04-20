@@ -758,9 +758,24 @@ def _extract_featured_combo(page):
 def _extract_results(page, max_results=10):
     """Extract hotels from HotelDO results page."""
     time.sleep(3)
-    for _ in range(5):
+    # Scroll deeper so the virtualized list renders more cards. Out of
+    # ~20 extracted with 5 scrolls, only ~4 typically match 5★ + All
+    # Inclusive for Cabo/Cancún; 12 scrolls usually surfaces 40+ cards
+    # so the filter has enough signal to hit max_results.
+    for _ in range(12):
         page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-        time.sleep(1.5)
+        time.sleep(1.2)
+    # Also click any "Ver más / Load more" button once visible, in
+    # case HotelDO gates the next batch behind an explicit action.
+    try:
+        page.evaluate(r"""() => {
+            const btns = Array.from(document.querySelectorAll('button, a, [role=button]'));
+            const more = btns.find(b => /ver m[aá]s|load more|cargar m[aá]s|mostrar m[aá]s/i.test((b.innerText || '').trim()));
+            if (more && more.offsetParent) { more.scrollIntoView(); more.click(); }
+        }""")
+        time.sleep(3)
+    except Exception:
+        pass
 
     results = page.evaluate("""() => {
         const results = [];
