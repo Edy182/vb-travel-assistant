@@ -911,15 +911,26 @@ def search_hoteldo_scraper(quote_request, max_results=10):
     all_results = []
     errors = []
 
-    # Cookie mode takes priority when HOTELDO_FORCE_COOKIES is set
-    # OR when the Chrome profile directory doesn't exist. We introduced
-    # this flag because the VPS still has a chrome_profile/hoteldo/
-    # folder from the VNC-setup days, and whenever the profile's
-    # HotelDO login expires the scraper errors with "Chrome profile
-    # not logged in". Fresh cookies pushed via /cookies work fine on
-    # their own — no need to require a VNC re-login.
+    # Cookie mode takes priority over Chrome profile when EITHER:
+    #   - HOTELDO_FORCE_COOKIES=1, or
+    #   - the cookies file was updated in the last 2 hours
+    #     (agent just re-pushed from their browser — skip the
+    #     stale Chrome profile even if it still exists),
+    #   - the profile dir doesn't exist at all (unchanged).
+    # This avoids the "Chrome profile not logged in — reconnect VNC"
+    # dead-end when fresh cookies are sitting right there.
     force_cookies = os.getenv("HOTELDO_FORCE_COOKIES", "").strip().lower() in ("1", "true", "yes")
-    use_profile = CHROME_PROFILE_DIR.exists() and not force_cookies
+    cookies_fresh = False
+    try:
+        if COOKIES_PATH.exists():
+            cookies_age_sec = time.time() - COOKIES_PATH.stat().st_mtime
+            cookies_fresh = cookies_age_sec < 2 * 3600  # 2 hours
+    except Exception:
+        pass
+    use_profile = CHROME_PROFILE_DIR.exists() and not force_cookies and not cookies_fresh
+    if not use_profile and CHROME_PROFILE_DIR.exists():
+        reason = "HOTELDO_FORCE_COOKIES" if force_cookies else "recent cookie push"
+        print(f"[HotelDO] Skipping Chrome profile ({reason}) — using cookies instead", flush=True)
     with sync_playwright() as p:
         if use_profile:
             # VPS mode — reuse the Chrome profile we logged in with via VNC.
