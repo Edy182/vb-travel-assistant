@@ -283,13 +283,17 @@ def _search(page, quote_request):
         # pick any airport in the metro; this step narrows the package
         # combos to the requested airport via the flight picker.
         #
-        # Non-destructive: if any step of the flight-picker dance fails
-        # (filter not offered, commit doesn't navigate, etc.), restore
-        # the original unfiltered packages page so the rest of the
-        # scrape proceeds with default combos. The card UI already
-        # shows a "Vuelo no sale de AICM" pill when the origin airport
-        # mismatches the client's ask, so worst case the agent sees
-        # the mismatch and decides.
+        # Success path: we land on /trips/xs/PC<NEW> (single-combo
+        # checkout). The featured combo there has a MEX-origin flight.
+        # We signal this to the caller via a page-level attribute so the
+        # extractor knows to emit just one result from the wizard (the
+        # /trips/xs/ page has no 20-hotel list).
+        #
+        # Failure path (filter not offered, Siguiente doesn't navigate,
+        # etc.): restore the original unfiltered packages URL so the
+        # normal 20-hotel extraction still returns something. The UI's
+        # "Vuelo no sale de AICM" pill communicates the mismatch.
+        page._hd_forced_airport_ok = False  # type: ignore[attr-defined]
         if prefer_origin:
             original_results_url = page.url
             try:
@@ -297,7 +301,9 @@ def _search(page, quote_request):
             except Exception as e:
                 print(f"[HotelDO] Outbound filter error: {e}", flush=True)
                 applied = False
-            if not applied:
+            if applied:
+                page._hd_forced_airport_ok = True  # type: ignore[attr-defined]
+            else:
                 try:
                     page.goto(original_results_url, wait_until="domcontentloaded", timeout=60000)
                     page.wait_for_selector(
@@ -472,26 +478,48 @@ def _apply_outbound_airport_filter(page, origin_iata):
         print(f"[HotelDO] IATA {origin_iata} not offered for this route — falling back", flush=True)
         return False
     print(f"[HotelDO] Filter {origin_iata} applied; waiting for flight list to refresh", flush=True)
-    # Filter refresh is async; selected-flight cluster re-renders when
-    # the backend returns the airport-filtered itinerary list.
-    for _ in range(15):
-        time.sleep(1)
-        has_sel = page.evaluate(r"""() => {
-            const sel = document.querySelector('.flightHotelSelectedCluster');
-            return !!(sel && /\d{2}:\d{2}/.test(sel.innerText || ''));
-        }""")
-        if has_sel:
-            break
+    time.sleep(5)
 
-    # HotelDO auto-selects the top filtered flight in the
-    # `.flightHotelSelectedCluster` card; click the "Siguiente" button
-    # INSIDE that card to commit and navigate back to
-    # /accommodations/results/PC<NEW_TOKEN>.
+    # The filter narrows the list but does NOT auto-swap the selected
+    # flight — HotelDO keeps whatever was originally chosen (typically
+    # the NLU default). We must explicitly click a flight whose origin
+    # matches `origin_iata` to make the picker re-select it.
+    picked = page.evaluate(r"""(iata) => {
+        const clusters = Array.from(document.querySelectorAll(
+            '.eva-3-cluster-basic, [class*=cluster-container]'
+        ));
+        for (const c of clusters) {
+            if (c.classList.contains('flightHotelSelectedCluster')) continue;
+            const text = c.innerText || '';
+            if (!text.includes(iata)) continue;
+            if (!/\d{2}:\d{2}/.test(text)) continue;
+            // The CTA inside each non-selected cluster is usually an
+            // "Elegir"/"Seleccionar" anchor — click it if present,
+            // otherwise click the whole cluster.
+            const cta = Array.from(c.querySelectorAll('a, button')).find(el =>
+                /elegir|seleccionar|elige|selecciona/i.test((el.innerText || '').trim())
+            );
+            if (cta) { cta.scrollIntoView(); cta.click(); return true; }
+            c.scrollIntoView();
+            c.click();
+            return true;
+        }
+        return false;
+    }""", origin_iata)
+    if not picked:
+        print(f"[HotelDO] No {origin_iata}-origin flight in filtered list — HotelDO can't serve this route from that airport", flush=True)
+        return False
+    print(f"[HotelDO] Selected a {origin_iata}-origin flight; waiting for picker to update", flush=True)
+    time.sleep(5)
+
+    # Now the .flightHotelSelectedCluster shows our MEX flight. Click
+    # its Siguiente to commit. HotelDO navigates to /trips/xs/PC<NEW>
+    # which is the single-combo checkout page — that's fine, we'll
+    # extract the featured combo from there (same wizard structure).
     clicked = page.evaluate(r"""() => {
         const sel = document.querySelector('.flightHotelSelectedCluster');
         const scope = sel || document;
-        const candidates = Array.from(scope.querySelectorAll('a, button'));
-        const next = candidates.find(el =>
+        const next = Array.from(scope.querySelectorAll('a, button')).find(el =>
             /^\s*siguiente\s*$/i.test((el.innerText || '').trim())
         );
         if (!next) return false;
@@ -500,43 +528,15 @@ def _apply_outbound_airport_filter(page, origin_iata):
         return true;
     }""")
     if not clicked:
-        print("[HotelDO] Siguiente button not found after filter", flush=True)
+        print("[HotelDO] Siguiente button not found after selecting flight", flush=True)
         return False
-    # HotelDO's Siguiente commit jumps to /trips/xs/PC<NEW> (checkout),
-    # not back to the accommodations list. Wait for that navigation,
-    # then bounce back to /accommodations/results/PC<NEW> so downstream
-    # extraction can scrape the now-airport-filtered package combos.
     try:
-        page.wait_for_url(
-            "**/trips/xs/**",
-            timeout=30000,
-        )
+        page.wait_for_url("**/trips/xs/**", timeout=30000)
     except Exception:
-        print(f"[HotelDO] Did not navigate after Siguiente; current URL: {page.url[:120]}", flush=True)
-        return False
-    import re as _re
-    new_token_m = _re.search(r"/trips/xs/([A-Za-z0-9]+)", page.url)
-    new_sp_m = _re.search(r"searchParams=([^&]+)", page.url)
-    if not (new_token_m and new_sp_m):
-        print(f"[HotelDO] Could not extract new PC token from xs URL: {page.url[:120]}", flush=True)
-        return False
-    new_pc, new_sp = new_token_m.group(1), new_sp_m.group(1)
-    back_url = f"{HOTELDO_URL}/trip/accommodations/results/{new_pc}?searchParams={new_sp}"
-    try:
-        page.goto(back_url, wait_until="domcontentloaded", timeout=60000)
-    except Exception as e:
-        print(f"[HotelDO] Back-nav to accommodations failed: {e}", flush=True)
-        return False
-    try:
-        page.wait_for_selector(
-            ".accommodation-cluster, .results-cluster-container, [class*=cluster]",
-            timeout=30000,
-        )
-    except Exception:
-        print("[HotelDO] Accommodations list didn't render after flight commit", flush=True)
+        print(f"[HotelDO] Did not navigate to /trips/xs/ after Siguiente; current URL: {page.url[:120]}", flush=True)
         return False
     time.sleep(3)
-    print(f"[HotelDO] Committed {origin_iata} flight; back on {page.url[:120]}", flush=True)
+    print(f"[HotelDO] Committed {origin_iata} flight; on {page.url[:120]}", flush=True)
     return True
 
 
@@ -1259,19 +1259,42 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                     except Exception as e:
                         print(f"[HotelDO] Featured combo extraction error: {e}", flush=True)
 
-                try:
-                    if mode != "flights":
-                        _apply_filters(page, quote_request)
-                except Exception as e:
-                    print(f"[HotelDO] Filter error: {e}", flush=True)
+                # If the force-airport step succeeded we're on /trips/xs/
+                # (single-combo checkout). That page has the same wizard
+                # (hotel + flight legs + price) as the results page, so
+                # _extract_featured_combo above captured the MEX-forced
+                # combo. We short-circuit here and emit that combo as a
+                # single synthetic hotel row — the 20-hotel accommodation
+                # list doesn't exist on /trips/xs/.
+                forced_airport_ok = getattr(page, "_hd_forced_airport_ok", False)
+                if forced_airport_ok and featured_combo:
+                    print("[HotelDO] Force-airport succeeded — emitting single-hotel result", flush=True)
+                    raw = [{
+                        "hotel_name": featured_combo.get("hotel_name", ""),
+                        "stars": featured_combo.get("stars", 0),
+                        "zone": featured_combo.get("zone", ""),
+                        "board": featured_combo.get("board_raw", ""),
+                        "price_total": featured_combo.get("price_total", 0) or featured_combo.get("price_per_person", 0) * max(adultos, 1),
+                        "price_per_person": featured_combo.get("price_per_person", 0),
+                        "price_currency": featured_combo.get("price_currency", "MXN"),
+                        "nights": featured_combo.get("nights", 0),
+                        "rating": featured_combo.get("rating", ""),
+                        "commission": "",
+                    }]
+                else:
+                    try:
+                        if mode != "flights":
+                            _apply_filters(page, quote_request)
+                    except Exception as e:
+                        print(f"[HotelDO] Filter error: {e}", flush=True)
 
-                try:
-                    page.screenshot(path="static/debug_hoteldo_results.png", full_page=True)
-                except Exception:
-                    pass
+                    try:
+                        page.screenshot(path="static/debug_hoteldo_results.png", full_page=True)
+                    except Exception:
+                        pass
 
-                raw = _extract_results(page, max_results=max(max_results * 3, 30))
-                print(f"[HotelDO] Extracted {len(raw)} hotels", flush=True)
+                    raw = _extract_results(page, max_results=max(max_results * 3, 30))
+                    print(f"[HotelDO] Extracted {len(raw)} hotels", flush=True)
 
                 # AI vision fallback if DOM extraction returned nothing
                 if len(raw) == 0:
