@@ -1519,13 +1519,20 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
                     if replaced:
                         replaced[0].pop("_landed_on_hotels", None)
                     # Flag Aprox only when the commit path didn't land
-                    # on hotels. When we DID land there, the per-hotel
-                    # review-page scrape (done later in the hotel loop)
-                    # will pull the portal-exact total and clear the
-                    # flag on a per-hotel basis.
+                    # on hotels. When we DID land, the list-page total
+                    # IS the portal-exact number for the committed
+                    # combo — no Aprox needed.
                     if not picker_landed_on_hotels:
                         for f in replaced:
                             f["from_airport_filter"] = True
+                    # Trim to ONE ida + ONE vuelta (the selected pair).
+                    # We're no longer surfacing flight alternatives in
+                    # the UI — one default combo per option, matching
+                    # the portal's own default view.
+                    only_selected = [f for f in replaced if f.get("selected")]
+                    if only_selected:
+                        flight_data["all_flight_options"] = only_selected
+                        flight_data["flight_details"] = only_selected
             except Exception as e:
                 import traceback
                 print(f"[Xiinbal] Picker-page fallback failed: {e}\n{traceback.format_exc()}", flush=True)
@@ -2696,6 +2703,25 @@ def search_xiinbal(quote_request, max_results=5):
                         "badge": ", ".join(rate.get("badges") or []),
                     })
 
+                # Per-hotel flight list: one ida + one vuelta (the
+                # committed default). Strip alternatives so the UI
+                # dropdown only shows the single chosen combo.
+                default_flights = flight_data.get('flight_details', [])
+                if not default_flights:
+                    # Fallback to the selected legs inside
+                    # all_flight_options if flight_details wasn't
+                    # populated (non-AICM path).
+                    default_flights = [
+                        f for f in flight_data.get('all_flight_options', []) or []
+                        if f.get("selected")
+                    ]
+                    if not default_flights:
+                        # Last resort: first ida + first vuelta.
+                        all_f = flight_data.get('all_flight_options', []) or []
+                        ida_first = next((f for f in all_f if not (f.get("direction") or "").startswith("vuelta")), None)
+                        vuelta_first = next((f for f in all_f if (f.get("direction") or "").startswith("vuelta")), None)
+                        default_flights = [x for x in (ida_first, vuelta_first) if x]
+
                 all_results.append({
                     "hotel_name": h.get("hotel_name", ""),
                     "supplier": "Xiinbal",
@@ -2715,8 +2741,10 @@ def search_xiinbal(quote_request, max_results=5):
                     "recommended_room": rooms_list[0] if rooms_list else (
                         {"room_type": h.get("room_type", "")} if h.get("room_type") else {}
                     ),
-                    "flight_details": flight_data.get('flight_details', []),
-                    "all_flight_options": flight_data.get('all_flight_options', []),
+                    "flight_details": default_flights,
+                    # Only the committed pair — no alternatives to
+                    # swap. One flight combo per Xiinbal option.
+                    "all_flight_options": default_flights,
                     "cheapest_combo": {},
                     "flight_included": used_flights,
                     "option_id": f"xiinbal_{i}",
