@@ -259,27 +259,53 @@ def _force_flight_via_picker(page, origin_iata, dest_iata):
     if not ida_cards:
         return [], False
 
-    # Pick the cheapest card whose departure airport MATCHES the
-    # forced IATA AND is not already the portal's selected default.
-    # Just sorting by package_price would put the already-selected
-    # NLU default first (its .c-transport__selection shows
-    # "Seleccionado" with no Seleccionar button to click, so the
-    # commit silently no-ops).
+    # Pick order: 1) portal's highlighted default MEX card (if
+    # present) → guarantees our price matches the agent's manual
+    # click-through. 2) otherwise cheapest MEX in civil hours.
+    # 3) otherwise any MEX.
+    from providers.flight_filter import is_civil as _is_civil_time
     def _matches_origin(f):
         return (f.get("departure_airport") or "").upper() == origin_iata.upper()
-    ida_commitable = [f for f in ida_cards if _matches_origin(f) and not f.get("selected")]
-    if not ida_commitable:
-        # Everything matching the origin is already selected (nothing
-        # to commit) OR nothing matches. Either way we can still
-        # return the filtered list; the caller won't get the portal-
-        # exact pricing path but at least flights are correct.
+    mex_ida = [f for f in ida_cards if _matches_origin(f)]
+    portal_default = next((f for f in mex_ida if f.get("portal_default")), None)
+    # DOM order on the picker page = Xiinbal's recommended order
+    # (factoring preferred airline, time convenience, price). Taking
+    # the FIRST MEX card in DOM order matches the portal's manual
+    # click-through behavior better than always-cheapest.
+    civil_first = next(
+        (f for f in mex_ida if not f.get("selected") and _is_civil_time(f)),
+        None,
+    )
+    if portal_default:
+        chosen_ida = portal_default
+        print(f"[Xiinbal] Picker: using portal-default ida {chosen_ida.get('airline')} {chosen_ida.get('departure_time')}", flush=True)
+    elif civil_first:
+        chosen_ida = civil_first
+        print(f"[Xiinbal] Picker: DOM-first civil MEX ida: {chosen_ida.get('airline')} {chosen_ida.get('departure_time')}", flush=True)
+    elif mex_ida:
+        chosen_ida = mex_ida[0]
+    else:
         print(f"[Xiinbal] Picker: no commitable {origin_iata} ida — keeping read-only result", flush=True)
         return ida_cards, False
-    ida_sorted = sorted(ida_commitable, key=lambda f: f.get("package_price") or 10**9)
-    chosen_ida = ida_sorted[0]
     chosen_ida["selected"] = True
     print(f"[Xiinbal] Picker: committing ida {chosen_ida.get('airline')} {chosen_ida.get('departure_time')} {chosen_ida.get('departure_airport')}->{chosen_ida.get('arrival_airport')}", flush=True)
-    _click_flight_card(page, chosen_ida)
+    # Click the chosen card by its stable Seleccionar button id —
+    # bypasses airline-text matching that was failing on multi-line
+    # name-company elements.
+    ida_btn_id = chosen_ida.get("select_btn_id") or ""
+    if ida_btn_id:
+        clicked_ok = page.evaluate(r"""(id) => {
+            const el = document.getElementById(id);
+            if (!el || !el.offsetParent) return false;
+            el.scrollIntoView({block: 'center'});
+            el.click();
+            return true;
+        }""", ida_btn_id)
+        print(f"[Xiinbal] Picker: ida click by id {ida_btn_id[-50:]}: {clicked_ok}", flush=True)
+        if not clicked_ok:
+            _click_flight_card(page, chosen_ida)
+    else:
+        _click_flight_card(page, chosen_ida)
     time.sleep(6)
     try:
         page.wait_for_load_state("networkidle", timeout=15000)
@@ -304,36 +330,50 @@ def _force_flight_via_picker(page, origin_iata, dest_iata):
     v_raw = _extract_filtered_flight_cards(page, dest_iata)
     vuelta_cards = [f for f in v_raw if (f.get("direction") or "").startswith("vuelta")]
     print(f"[Xiinbal] Picker: {len(vuelta_cards)} vuelta legs after filter (same URL)", flush=True)
-    vuelta_commitable = [
-        f for f in vuelta_cards
-        if (f.get("arrival_airport") or "").upper() == origin_iata.upper()
-        and not f.get("selected")
-    ]
+    # Vuelta: same portal-default > civil-cheapest > any preference.
+    def _vuelta_origin(f):
+        return (f.get("arrival_airport") or "").upper() == origin_iata.upper()
+    mex_vuelta = [f for f in vuelta_cards if _vuelta_origin(f)]
+    vuelta_portal = next((f for f in mex_vuelta if f.get("portal_default")), None)
+    vuelta_civil = [f for f in mex_vuelta if not f.get("selected") and _is_civil_time(f)]
+    if vuelta_portal:
+        vuelta_commitable = [vuelta_portal]
+        print(f"[Xiinbal] Picker: using portal-default vuelta {vuelta_portal.get('airline')} {vuelta_portal.get('departure_time')}", flush=True)
+    elif vuelta_civil:
+        vuelta_commitable = vuelta_civil
+        print(f"[Xiinbal] Picker: {len(vuelta_civil)}/{len(mex_vuelta)} MEX vuelta in civil hours", flush=True)
+    else:
+        vuelta_commitable = mex_vuelta
     if vuelta_commitable:
         vu_sorted = sorted(vuelta_commitable, key=lambda f: f.get("package_price") or 10**9)
         chosen_vuelta = vu_sorted[0]
         chosen_vuelta["selected"] = True
         print(f"[Xiinbal] Picker: committing vuelta {chosen_vuelta.get('airline')} {chosen_vuelta.get('departure_time')} {chosen_vuelta.get('departure_airport')}->{chosen_vuelta.get('arrival_airport')}", flush=True)
-        vcommit = page.evaluate(r"""() => {
-            // Click the FIRST visible Seleccionar button anywhere on
-            // the page whose id contains `selectAndContinueToAccommodation`
-            // — that's the picker-card commit link. The filter is
-            // already sticky to MEX, and the page is sorted cheapest-
-            // first, so this commits exactly what we want.
-            const btns = Array.from(document.querySelectorAll(
-                'a.dev-select-and-continu, a[id*=selectAndContinueToAccommodation], a.dev-select-and-continue-to-accommodation, .c-transport__select a'
-            ));
-            for (const b of btns) {
-                if (!b.offsetParent) continue;
-                const t = (b.textContent || '').trim().toLowerCase();
-                if (t.startsWith('seleccionar') && !t.includes('tarifa')) {
-                    b.scrollIntoView({block: 'center'});
-                    b.click();
-                    return {clicked: true, id: b.id, text: t};
+        vuelta_btn_id = chosen_vuelta.get("select_btn_id") or ""
+        if vuelta_btn_id:
+            vcommit = page.evaluate(r"""(id) => {
+                const el = document.getElementById(id);
+                if (!el || !el.offsetParent) return {clicked: false};
+                el.scrollIntoView({block: 'center'});
+                el.click();
+                return {clicked: true, id};
+            }""", vuelta_btn_id)
+        else:
+            vcommit = page.evaluate(r"""() => {
+                const btns = Array.from(document.querySelectorAll(
+                    'a.dev-select-and-continu, a[id*=selectAndContinueToAccommodation]'
+                ));
+                for (const b of btns) {
+                    if (!b.offsetParent) continue;
+                    const t = (b.textContent || '').trim().toLowerCase();
+                    if (t.startsWith('seleccionar') && !t.includes('tarifa')) {
+                        b.scrollIntoView({block: 'center'});
+                        b.click();
+                        return {clicked: true, id: b.id, text: t};
+                    }
                 }
-            }
-            return {clicked: false};
-        }""")
+                return {clicked: false};
+            }""")
         print(f"[Xiinbal] Picker: vuelta commit click → {vcommit}", flush=True)
         time.sleep(8)
         try:
@@ -794,7 +834,11 @@ def _extract_filtered_flight_cards(page, destiata=""):
     page into the same shape as _select_flights' main extraction.
     Visibility matters: the portal hides filtered-out cards via CSS
     rather than removing them from the DOM, and grabbing hidden
-    cards would re-include the NLU default we're trying to exclude."""
+    cards would re-include the NLU default we're trying to exclude.
+    Each card also carries its selectAndContinueToAccommodation
+    button id so the caller can click a specific flight without
+    relying on textual airline matching (which breaks on Xiinbal's
+    multi-line name-company elements)."""
     return page.evaluate(r"""(destIata) => {
         const allCards = Array.from(document.querySelectorAll('.c-transport, .c-transport--selected, [class*=flight-option]'))
             .filter(c => c.offsetParent !== null);
@@ -832,6 +876,18 @@ def _extract_filtered_flight_cards(page, destiata=""):
                 if (arrAp === destIata) direction = 'ida';
                 else if (depAp === destIata) direction = 'vuelta';
             }
+            // Grab the Seleccionar button id so the caller can click
+            // this specific card by id instead of by airline/time
+            // matching (fragile on multi-line name-company text).
+            const selectBtn = card.querySelector('a[id*=selectAndContinueToAccommodation], a[class*=dev-select-and-continue]');
+            // Detect whether THIS card is the portal's highlighted
+            // default (modifier class `--selected` or text badge
+            // "Seleccionad[oa]"). We want to pick this one in the
+            // commit step so the scraper's price matches what the
+            // agent sees when they click through manually.
+            const cardCls = (card.className || '');
+            const portalDefault = /--selected/.test(cardCls)
+                || /seleccionad[oa]/i.test(card.innerText || '');
             return {
                 airline,
                 departure_time: times[0] || '',
@@ -843,6 +899,8 @@ def _extract_filtered_flight_cards(page, destiata=""):
                 baggage: tags,
                 direction,
                 selected: false,
+                select_btn_id: selectBtn ? (selectBtn.id || '') : '',
+                portal_default: portalDefault,
             };
         };
         const out = [];
