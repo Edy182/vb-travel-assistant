@@ -1214,7 +1214,12 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 label="REGRESO"
                                 accent="border-indigo-300/60 bg-indigo-50/70 text-indigo-800"
                               />
-                              {flightList.length > 1 && (
+                              {/* Only expose the dropdown when there's
+                                  actually more than one option per
+                                  direction. With single-combo suppliers
+                                  (Xiinbal after the trim, HotelDO)
+                                  this tag is noise. */}
+                              {(idaCount > 1 || vueltaCount > 1) && (
                                 <button
                                   type="button"
                                   onClick={() => toggleFlights(key)}
