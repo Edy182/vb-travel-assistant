@@ -396,6 +396,141 @@ def _force_flight_via_picker(page, origin_iata, dest_iata):
     return combined, landed_on_hotels
 
 
+def _fetch_hotel_review_total(page, hotel_name):
+    """From the accommodation list, click a specific hotel's Ver
+    opciones, commit a room, read the summary.xhtml Precio total,
+    and navigate back. Returns the numeric total or 0 on any
+    failure. Matches hotels by name — stable across DOM reshuffles."""
+    list_url = page.url
+    target_lc = (hotel_name or "").strip().lower()
+    if not target_lc:
+        return 0
+
+    # Click "Ver opciones" on the hotel card matching the name.
+    clicked = page.evaluate(r"""(target) => {
+        const cards = Array.from(document.querySelectorAll('[data-hotelname], .c-card--accommodation, [class*=hotel-card], [class*=accommodation]'));
+        for (const card of cards) {
+            const nm = (card.getAttribute('data-hotelname') || '').trim().toLowerCase();
+            const txt = (card.innerText || '').toLowerCase();
+            if (nm === target || txt.indexOf(target) !== -1) {
+                const btns = Array.from(card.querySelectorAll('a, button'));
+                for (const b of btns) {
+                    if (!b.offsetParent) continue;
+                    const t = (b.textContent || '').trim().toLowerCase();
+                    if (t.startsWith('ver opcion')) {
+                        b.scrollIntoView({block: 'center'});
+                        b.click();
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }""", target_lc)
+    if not clicked:
+        print(f"[Xiinbal]     review: Ver opciones not found for '{hotel_name[:40]}'", flush=True)
+        return 0
+    time.sleep(5)
+    try:
+        page.wait_for_load_state("networkidle", timeout=15000)
+    except Exception:
+        pass
+    print(f"[Xiinbal]     review: URL after Ver opciones = {page.url}", flush=True)
+
+    # On some hotels the default tab is "Alojamiento" overview and
+    # rooms only render after the "Habitaciones" tab is activated.
+    # Click it (no-op if already active or missing).
+    page.evaluate(r"""() => {
+        const tabs = Array.from(document.querySelectorAll('a.dev-go-to-section-rooms, a[class*=dev-go-to-section-rooms]'));
+        for (const t of tabs) {
+            if (t.offsetParent) { t.scrollIntoView({block: 'center'}); t.click(); return true; }
+        }
+        return false;
+    }""")
+    time.sleep(3)
+
+    # Commit the first room → navigates to summary.xhtml. Xiinbal's
+    # room-select link is called "Elegir" (class dev-select-combination)
+    # with id booking-options:...:selectLinkAndContinue. Also accept
+    # Seleccionar as a fallback for layout variants.
+    committed = page.evaluate(r"""() => {
+        const primary = Array.from(document.querySelectorAll(
+            'a.dev-select-combination-and-continue, a[id*=selectLinkAndContinue], a[class*=dev-select-combination]'
+        ));
+        for (const b of primary) {
+            if (!b.offsetParent) continue;
+            const t = (b.textContent || '').trim().toLowerCase();
+            if (t === 'elegir' || t === 'seleccionar' || t.startsWith('elegir') || t.startsWith('seleccionar ')) {
+                if (t.includes('condiciones') || t.includes('tarifa')) continue;
+                b.scrollIntoView({block: 'center'});
+                b.click();
+                return {matched: t, via: 'primary'};
+            }
+        }
+        // Fallback: any visible Elegir/Seleccionar that isn't a
+        // tarifa/cancellation detail link.
+        const all = Array.from(document.querySelectorAll('a, button'));
+        for (const b of all) {
+            if (!b.offsetParent) continue;
+            const t = (b.textContent || '').trim().toLowerCase();
+            if (t === 'elegir' || (t === 'seleccionar' && !t.includes('tarifa'))) {
+                b.scrollIntoView({block: 'center'});
+                b.click();
+                return {matched: t, via: 'loose'};
+            }
+        }
+        return null;
+    }""")
+    if not committed:
+        print(f"[Xiinbal]     review: no Elegir/Seleccionar button (URL={page.url})", flush=True)
+        try:
+            page.go_back(wait_until="domcontentloaded", timeout=15000)
+        except Exception:
+            page.goto(list_url, wait_until="domcontentloaded", timeout=30000)
+        return 0
+    print(f"[Xiinbal]     review: room commit clicked ({committed}), waiting for summary...", flush=True)
+    time.sleep(6)
+    try:
+        page.wait_for_load_state("networkidle", timeout=15000)
+    except Exception:
+        pass
+
+    total = page.evaluate(r"""() => {
+        const text = document.body.innerText || '';
+        const m = text.match(/([\d,.]+)\s*MXN\s*Precio total/i)
+              || text.match(/Precio total[^\d]*([\d,.]+)\s*MXN/i);
+        return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
+    }""") or 0
+
+    # Return to the hotel list so the loop can process the next
+    # hotel. Prefer the breadcrumb (preserves state) over a fresh
+    # URL load.
+    returned = page.evaluate(r"""() => {
+        const crumbs = Array.from(document.querySelectorAll('a.c-breadcrumb__link, .c-breadcrumb a'));
+        for (const c of crumbs) {
+            if (!c.offsetParent) continue;
+            const t = (c.textContent || '').trim().toLowerCase();
+            if (t === 'transporte + alojamiento' || t === 'alojamiento') {
+                c.click();
+                return t;
+            }
+        }
+        return null;
+    }""")
+    time.sleep(4)
+    try:
+        page.wait_for_load_state("networkidle", timeout=15000)
+    except Exception:
+        pass
+    if not returned or "accommodation" not in page.url:
+        try:
+            page.goto(list_url, wait_until="domcontentloaded", timeout=30000)
+            time.sleep(3)
+        except Exception:
+            pass
+    return total
+
+
 def _survey_page_buttons(page, label):
     """Dump all visible buttons/links on the current page so log
     readers can spot the right wizard Continuar selector."""
@@ -1166,11 +1301,11 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
                     # Clean the sentinel used for caller-side routing.
                     if replaced:
                         replaced[0].pop("_landed_on_hotels", None)
-                    # If we DIDN'T land on the hotels page (commit path
-                    # failed partway), the NLU-default hotel prices are
-                    # still what the scraper sees — mark approximate.
-                    # If we DID land on hotels, those prices are
-                    # portal-exact for the MEX combo; no Aprox flag.
+                    # Flag Aprox only when the commit path didn't land
+                    # on hotels. When we DID land there, the per-hotel
+                    # review-page scrape (done later in the hotel loop)
+                    # will pull the portal-exact total and clear the
+                    # flag on a per-hotel basis.
                     if not picker_landed_on_hotels:
                         for f in replaced:
                             f["from_airport_filter"] = True
@@ -2267,6 +2402,30 @@ def search_xiinbal(quote_request, max_results=5):
             if origin_mismatch:
                 print("[Xiinbal] Origin mismatch: client wanted MEX, portal had no MEX flights", flush=True)
 
+            # When the picker committed a forced-airport combo, the
+            # accommodation list still shows pre-recompute totals. Do
+            # a per-hotel review-page roundtrip for the top N hotels
+            # to fetch the portal-exact total. Capped because each
+            # roundtrip is 2-3 page navs × 3-4s = ~10s per hotel.
+            review_totals = {}
+            fd_picker_landed = bool(flight_data.get('picker_landed_on_hotels'))
+            if fd_picker_landed:
+                top_n = min(5, len(raw))
+                print(f"[Xiinbal] Fetching portal-exact totals via per-hotel review roundtrip (top {top_n})...", flush=True)
+                for hi in range(top_n):
+                    hname = raw[hi].get("hotel_name", "")
+                    if not hname:
+                        continue
+                    try:
+                        total = _fetch_hotel_review_total(page, hname)
+                        if total and total > 0:
+                            review_totals[hname] = total
+                            print(f"[Xiinbal]   ✓ {hname[:40]}: ${total:,.0f} (review page)", flush=True)
+                        else:
+                            print(f"[Xiinbal]   × {hname[:40]}: review read failed", flush=True)
+                    except Exception as e:
+                        print(f"[Xiinbal]   × {hname[:40]}: review roundtrip exception: {e}", flush=True)
+
             for i, h in enumerate(raw):
                 price_total = h.get("price_total", 0)
 
@@ -2276,21 +2435,23 @@ def search_xiinbal(quote_request, max_results=5):
                     if price_total < 0:
                         price_total = 0
 
+                # Prefer the review-page total when we fetched it.
+                hname = h.get("hotel_name", "")
+                review_exact = review_totals.get(hname)
+                if review_exact and review_exact > 0:
+                    price_total = review_exact
+
                 # Skip hotels with invalid prices
                 if price_total <= 0:
                     continue
 
                 price_per_night = round(price_total / nights, 2) if nights > 0 and price_total > 0 else 0
 
-                # If any leg came from the airport-filter picker, the
-                # hotel price here is still computed against the
-                # portal's default (NLU) combo because we didn't
-                # commit the forced selection. Flag so the UI shows
-                # ≈ Aprox and the agent reconfirms in the portal.
-                price_approximate = any(
-                    f.get("from_airport_filter")
-                    for f in flight_data.get("all_flight_options") or []
-                )
+                # If the picker path ran AND we didn't successfully
+                # fetch a review-page total for this hotel, the listed
+                # total is approximate. Clear the flag when review
+                # gave us the portal-exact number.
+                price_approximate = bool(fd_picker_landed) and not (review_exact and review_exact > 0)
 
                 all_results.append({
                     "hotel_name": h.get("hotel_name", ""),
