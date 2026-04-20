@@ -32,9 +32,24 @@ export const PROVIDERS = [
  */
 export function matchProvider(supplier: string | undefined): string {
   if (!supplier) return "Travel Inn";
-  const needle = supplier.toLowerCase().split(" ")[0];
+  // Normalize both sides by stripping all whitespace so "TravelInn"
+  // (scraper) matches "Travel Inn" (dropdown label). Explicit aliases
+  // come first for the handful of scrapers we control directly.
+  const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, "");
+  const needle = normalize(supplier);
+  const aliases: Record<string, string> = {
+    "travelinn": "Travel Inn",
+    "traveinn": "Travel Inn",
+    "hoteldo": "Hotel DO",
+    "xiinbal": "Xiinbal",
+    "azabache": "Azabache",
+  };
+  if (aliases[needle]) return aliases[needle];
   for (const p of PROVIDERS) {
-    if (p.toLowerCase().includes(needle)) return p;
+    if (normalize(p) === needle) return p;
+  }
+  for (const p of PROVIDERS) {
+    if (normalize(p).includes(needle) || needle.includes(normalize(p))) return p;
   }
   return supplier;
 }
