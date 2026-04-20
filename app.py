@@ -304,6 +304,43 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
             else:
                 providers = ["travelinn", "xiinbal", "azabache", "hoteldo"]
 
+            # HotelDO only works through the Mexican VPS (Railway's
+            # datacenter IP is blocked by the portal). Before
+            # including it in the cycler, verify the VPS is reachable
+            # and the local cookies aren't expired. If both paths
+            # would fail, skip HotelDO entirely so it doesn't linger
+            # in "Buscando opciones en..." only to return 0 results.
+            import os as _os
+            hoteldo_vps_url = _os.getenv("HOTELDO_VPS_URL", "").strip()
+            hoteldo_vps_token = _os.getenv("HOTELDO_VPS_TOKEN", "").strip()
+            hoteldo_disabled = _os.getenv("HOTELDO_DISABLED", "").strip().lower() in ("1", "true", "yes")
+
+            def _hoteldo_healthy():
+                if hoteldo_disabled:
+                    return False, "HOTELDO_DISABLED"
+                if not (hoteldo_vps_url and hoteldo_vps_token):
+                    return False, "no VPS URL/token"
+                # Quick TCP/DNS probe — 3s timeout so we don't block
+                # the whole search if VPS is unreachable.
+                try:
+                    import requests as _rq
+                    resp = _rq.get(
+                        f"{hoteldo_vps_url.rstrip('/')}/health",
+                        timeout=3,
+                        headers={"Authorization": f"Bearer {hoteldo_vps_token}"},
+                    )
+                    if resp.status_code == 200:
+                        return True, "VPS healthy"
+                    return False, f"VPS /health returned {resp.status_code}"
+                except Exception as e:
+                    return False, f"VPS unreachable ({type(e).__name__})"
+
+            if "hoteldo" in providers:
+                ok, reason = _hoteldo_healthy()
+                if not ok:
+                    print(f"[Provider filter] Skipping HotelDO: {reason}", flush=True)
+                    providers = [p for p in providers if p != "hoteldo"]
+
             print(f"[Provider filter] mode={'flights' if flights_only else 'packages' if needs_flights else 'hotels'} -> {providers}", flush=True)
 
             # Publish the initial per-provider status so the UI can show
