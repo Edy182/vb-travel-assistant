@@ -720,11 +720,14 @@ def _fetch_hotel_rate_options(page, hotel_name):
         except Exception:
             pass
 
-    # The prices scraped are per-person; callers also want totals.
-    # For now leave as price_total = per-person and let the caller
-    # multiply by travelers. Sort cheapest first.
+    # Keep DOM order rather than sorting by cheapest total. Xiinbal's
+    # detail page lists rates in the order the portal features them
+    # (deal-of-the-day / featured rate first, then sibling tiers). The
+    # agent's portal-eye sees that featured rate's total — sorting by
+    # price here was surfacing a cheaper sibling tier that mismatched
+    # the portal screenshot by ~1-2%. `rates[0]` is now the featured
+    # rate, which matches what the agent sees.
     rates = [r for r in (rates or []) if r.get("price_total", 0) > 0]
-    rates.sort(key=lambda r: r.get("price_total") or 10**9)
     for r in rates:
         r.pop("_price_candidates", None)
     return rates
