@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 def multi_provider_search(
     quote_request: dict,
     providers: list = None,
-    max_results_per_provider: int = 10,
+    max_results_per_provider: int = 15,
     on_provider_done=None,
 ) -> dict:
     """Search multiple providers in parallel and merge results.

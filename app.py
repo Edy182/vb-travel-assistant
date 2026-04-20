@@ -382,7 +382,7 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
                         "errors": errors_so_far,
                         "providers_searched": providers,
                     }
-                    processed_partial = process_results(partial_raw, quote_request, max_results=15)
+                    processed_partial = process_results(partial_raw, quote_request, max_results=20)
                     c["supplier_results"] = processed_partial.get("ranked", [])
                     c["supplier_raw"] = partial_raw
                     c["supplier_stats"] = {**processed_partial.get("stats", {}), "streaming": True}
@@ -438,7 +438,7 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
         # Run intelligence layer: dedup, AI rank, format
         try:
             from providers.intelligence import process_results
-            processed = process_results(results, quote_request, max_results=15)
+            processed = process_results(results, quote_request, max_results=20)
             ranked_results = processed.get("ranked", [])
             whatsapp_msg = processed.get("whatsapp_message", "")
             stats = processed.get("stats", {})
