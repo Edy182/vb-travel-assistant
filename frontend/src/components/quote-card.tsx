@@ -601,7 +601,10 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       provider: matchProvider(option.supplier),
       hotel: hotelLabel,
       price_per_person: fmtMoneyStr(baselineRoom),
+      // Mirror the airline to both ida + vuelta by default; agent
+      // can override the vuelta carrier if different.
       flight_airline: airline,
+      flight_airline_vuelta: airline,
       flight_schedule_ida: ida,
       flight_schedule_vuelta: vuelta,
       notes: composeNotes(option, room),
@@ -734,20 +737,19 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
 
     const partial: {
       flight_airline?: string;
+      flight_airline_vuelta?: string;
       flight_schedule_ida?: string;
       flight_schedule_vuelta?: string;
       price_per_person?: string;
       verified?: boolean;
     } = {
-      flight_airline: leg.airline || "",
-      // Verified iff at most ONE axis is touched AND the swap produced
-      // a real price delta. Otherwise we flip to Aprox so the agent
-      // knows to double-check the total against the portal.
       verified: isVerified(nextSel) && !nextSel.priceDirty,
     };
     if (isVuelta) {
+      partial.flight_airline_vuelta = leg.airline || "";
       partial.flight_schedule_vuelta = formatted;
     } else {
+      partial.flight_airline = leg.airline || "";
       partial.flight_schedule_ida = formatted;
     }
     const combined = roomPP + idaDelta + vueltaDelta;
@@ -794,6 +796,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       hotel: hotelLabel,
       price_per_person: fmtMoneyStr(perPerson),
       flight_airline: combo.airline || "",
+      flight_airline_vuelta: combo.airline || "",
       flight_schedule_ida: combo.ida_text || "",
       flight_schedule_vuelta: combo.vuelta_text || "",
       notes: notesParts.join(" - "),

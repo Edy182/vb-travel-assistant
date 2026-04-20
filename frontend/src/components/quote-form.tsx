@@ -43,7 +43,8 @@ interface PriceOption {
   provider: string;
   hotel: string;
   price_per_person: string;
-  flight_airline: string;
+  flight_airline: string;         // Ida carrier
+  flight_airline_vuelta: string;  // Regreso carrier (can differ from ida)
   // Split into ida + vuelta so each direction has its own visible
   // text field — TravelInn often returns long route+time strings
   // that don't fit in a single field. Submitted to the backend
@@ -65,6 +66,7 @@ const emptyOption: PriceOption = {
   hotel: "",
   price_per_person: "",
   flight_airline: "",
+  flight_airline_vuelta: "",
   flight_schedule_ida: "",
   flight_schedule_vuelta: "",
   notes: "",
@@ -456,15 +458,14 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                 </FormField>
               </div>
 
-              {/* Vuelo de ida — split into airline (left) and
-                  schedule (right). Airline is the single
-                  flight_airline field; typically ida/vuelta share
-                  the same carrier so this reads cleanly here. */}
-              <div className="col-span-2 grid grid-cols-[1fr_2fr] gap-3">
-                <FormField label="Vuelo de ida · Aerolínea" icon={<Plane />}>
+              {/* Two identical airline+schedule rows — one for ida,
+                  one for regreso. Equal columns so the four inputs
+                  form a tidy 2×2 grid. */}
+              <div className="col-span-2 grid grid-cols-2 gap-3">
+                <FormField label="Aerolínea ida" icon={<Plane />}>
                   <input
                     type="text"
-                    placeholder="Aerolínea"
+                    placeholder="ej. Aeroméxico"
                     value={opt.flight_airline}
                     onChange={(e) => updateOption(i, "flight_airline", e.target.value)}
                     className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
@@ -481,18 +482,24 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
                     aria-label="Horario ida"
                   />
                 </FormField>
-              </div>
-
-              {/* Vuelo de regreso — schedule only, full width. */}
-              <div className="col-span-2">
-                <FormField label="Vuelo de regreso">
+                <FormField label="Aerolínea regreso" icon={<Plane />}>
+                  <input
+                    type="text"
+                    placeholder="ej. VIVA AEROBUS"
+                    value={opt.flight_airline_vuelta}
+                    onChange={(e) => updateOption(i, "flight_airline_vuelta", e.target.value)}
+                    className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                    aria-label="Aerolínea regreso"
+                  />
+                </FormField>
+                <FormField label="Horario regreso">
                   <input
                     type="text"
                     placeholder="ej. 19:55-23:05 SJD-MEX Directo"
                     value={opt.flight_schedule_vuelta}
                     onChange={(e) => updateOption(i, "flight_schedule_vuelta", e.target.value)}
                     className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#ccc] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
-                    aria-label="Vuelo de regreso"
+                    aria-label="Horario regreso"
                   />
                 </FormField>
               </div>
