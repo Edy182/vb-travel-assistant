@@ -396,15 +396,27 @@ def _force_flight_via_picker(page, origin_iata, dest_iata):
     return combined, landed_on_hotels
 
 
-def _fetch_hotel_review_total(page, hotel_name):
-    """From the accommodation list, click a specific hotel's Ver
-    opciones, commit a room, read the summary.xhtml Precio total,
-    and navigate back. Returns the numeric total or 0 on any
-    failure. Matches hotels by name — stable across DOM reshuffles."""
+def _fetch_hotel_rate_options(page, hotel_name):
+    """From the accommodation list, open a specific hotel's detail
+    page and scrape EVERY rate row shown under Habitaciones (room +
+    board + conditions + displayed package total + any badges like
+    'deal of the day'). The displayed price on Xiinbal's rate rows
+    equals the committed summary total for that rate, verified
+    against the portal ($13,959 pp on detail → $41,877 total on
+    summary for the cheapest Krystal Grand rate). So we can skip
+    the expensive per-rate commit roundtrip and return the rate
+    list directly.
+
+    Returns a list of dicts:
+        {"room_type", "board", "cancellation", "badges",
+         "price_per_person", "price_total"}
+    sorted cheapest-first. Returns [] on any failure. Navigates
+    back to the accommodation list before returning.
+    """
     list_url = page.url
     target_lc = (hotel_name or "").strip().lower()
     if not target_lc:
-        return 0
+        return []
 
     # Click "Ver opciones" on the hotel card matching the name.
     clicked = page.evaluate(r"""(target) => {
@@ -428,18 +440,15 @@ def _fetch_hotel_review_total(page, hotel_name):
         return false;
     }""", target_lc)
     if not clicked:
-        print(f"[Xiinbal]     review: Ver opciones not found for '{hotel_name[:40]}'", flush=True)
-        return 0
+        print(f"[Xiinbal]     rates: Ver opciones not found for '{hotel_name[:40]}'", flush=True)
+        return []
     time.sleep(5)
     try:
         page.wait_for_load_state("networkidle", timeout=15000)
     except Exception:
         pass
-    print(f"[Xiinbal]     review: URL after Ver opciones = {page.url}", flush=True)
 
-    # On some hotels the default tab is "Alojamiento" overview and
-    # rooms only render after the "Habitaciones" tab is activated.
-    # Click it (no-op if already active or missing).
+    # Activate Habitaciones tab (some hotels default to overview).
     page.evaluate(r"""() => {
         const tabs = Array.from(document.querySelectorAll('a.dev-go-to-section-rooms, a[class*=dev-go-to-section-rooms]'));
         for (const t of tabs) {
@@ -449,62 +458,77 @@ def _fetch_hotel_review_total(page, hotel_name):
     }""")
     time.sleep(3)
 
-    # Commit the first room → navigates to summary.xhtml. Xiinbal's
-    # room-select link is called "Elegir" (class dev-select-combination)
-    # with id booking-options:...:selectLinkAndContinue. Also accept
-    # Seleccionar as a fallback for layout variants.
-    committed = page.evaluate(r"""() => {
-        const primary = Array.from(document.querySelectorAll(
+    # Scrape every rate row. Xiinbal renders each rate as a block
+    # within a `booking-options` container; each block contains the
+    # room name, board, cancellation policy text, any badges ("deal
+    # of the day", "Oferta", etc), and a per-person price with the
+    # "Elegir" button. Match by ancestor: each "Elegir" link sits
+    # inside a rate row; walk up until we hit a visible container
+    # and extract its fields from there.
+    rates = page.evaluate(r"""() => {
+        const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+        const extractPrice = text => {
+            if (!text) return 0;
+            // Prefer a "MXN" hit; fallback to any number with $ prefix.
+            const m = text.match(/([\d,.]+)\s*MXN/)
+                   || text.match(/\$\s*([\d,.]+)/);
+            return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
+        };
+        const elegirs = Array.from(document.querySelectorAll(
             'a.dev-select-combination-and-continue, a[id*=selectLinkAndContinue], a[class*=dev-select-combination]'
-        ));
-        for (const b of primary) {
-            if (!b.offsetParent) continue;
-            const t = (b.textContent || '').trim().toLowerCase();
-            if (t === 'elegir' || t === 'seleccionar' || t.startsWith('elegir') || t.startsWith('seleccionar ')) {
-                if (t.includes('condiciones') || t.includes('tarifa')) continue;
-                b.scrollIntoView({block: 'center'});
-                b.click();
-                return {matched: t, via: 'primary'};
+        )).filter(el => el.offsetParent && /^elegir$/i.test((el.textContent || '').trim()));
+
+        const out = [];
+        elegirs.forEach((btn, idx) => {
+            // Walk up to find a container that holds the room
+            // info — typically 4-8 levels up where class contains
+            // "booking-option" or "room".
+            let row = btn;
+            for (let i = 0; i < 8; i++) {
+                if (!row.parentElement) break;
+                row = row.parentElement;
+                const cls = (row.className || '').toLowerCase();
+                if (cls.includes('booking-option') || cls.includes('room-option') || cls.includes('rate') || cls.includes('c-accomo')) break;
             }
-        }
-        // Fallback: any visible Elegir/Seleccionar that isn't a
-        // tarifa/cancellation detail link.
-        const all = Array.from(document.querySelectorAll('a, button'));
-        for (const b of all) {
-            if (!b.offsetParent) continue;
-            const t = (b.textContent || '').trim().toLowerCase();
-            if (t === 'elegir' || (t === 'seleccionar' && !t.includes('tarifa'))) {
-                b.scrollIntoView({block: 'center'});
-                b.click();
-                return {matched: t, via: 'loose'};
-            }
-        }
-        return null;
+            const rowText = row.innerText || '';
+            // Try to pull room name — first short line or element
+            // labelled as heading / name.
+            const nameEl = row.querySelector('[class*=room-name], [class*=roomName], h2, h3, h4, strong');
+            const roomType = clean(nameEl ? nameEl.textContent : rowText.split('\n')[0] || '');
+            // Board: search common strings.
+            let board = '';
+            const lower = rowText.toLowerCase();
+            if (/todo incluido|all inclusive/.test(lower)) board = 'Todo Incluido';
+            else if (/desayuno/.test(lower)) board = 'Desayuno';
+            else if (/media pensi[oó]n/.test(lower)) board = 'Media Pension';
+            else if (/pensi[oó]n completa/.test(lower)) board = 'Pension Completa';
+            else if (/solo (alojamiento|hospedaje|habitaci)/.test(lower)) board = 'Solo Hospedaje';
+            // Cancellation.
+            let cancellation = '';
+            if (/cancelaci[oó]n gratuita|cancelaci[oó]n gratis/i.test(rowText)) cancellation = 'Cancelación gratuita';
+            else if (/no reembolsable|no\s*refundable/i.test(rowText)) cancellation = 'No reembolsable';
+            // Badges (deal of the day, oferta, etc).
+            const badges = [];
+            if (/deal of the day/i.test(rowText)) badges.push('Deal of the day');
+            if (/oferta/i.test(rowText)) badges.push('Oferta');
+            if (/promo/i.test(rowText)) badges.push('Promo');
+            if (/descuento/i.test(rowText)) badges.push('Descuento');
+            // Price. Prefer a dedicated price element if present.
+            const priceEl = row.querySelector('[class*=price], [class*=total], [class*=amount]');
+            const price = extractPrice(priceEl ? priceEl.innerText : rowText);
+            out.push({
+                idx,
+                room_type: roomType.slice(0, 120),
+                board,
+                cancellation,
+                badges,
+                price_total: price,  // per-person on Xiinbal
+            });
+        });
+        return out;
     }""")
-    if not committed:
-        print(f"[Xiinbal]     review: no Elegir/Seleccionar button (URL={page.url})", flush=True)
-        try:
-            page.go_back(wait_until="domcontentloaded", timeout=15000)
-        except Exception:
-            page.goto(list_url, wait_until="domcontentloaded", timeout=30000)
-        return 0
-    print(f"[Xiinbal]     review: room commit clicked ({committed}), waiting for summary...", flush=True)
-    time.sleep(6)
-    try:
-        page.wait_for_load_state("networkidle", timeout=15000)
-    except Exception:
-        pass
 
-    total = page.evaluate(r"""() => {
-        const text = document.body.innerText || '';
-        const m = text.match(/([\d,.]+)\s*MXN\s*Precio total/i)
-              || text.match(/Precio total[^\d]*([\d,.]+)\s*MXN/i);
-        return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
-    }""") or 0
-
-    # Return to the hotel list so the loop can process the next
-    # hotel. Prefer the breadcrumb (preserves state) over a fresh
-    # URL load.
+    # Return to the hotel list via the breadcrumb.
     returned = page.evaluate(r"""() => {
         const crumbs = Array.from(document.querySelectorAll('a.c-breadcrumb__link, .c-breadcrumb a'));
         for (const c of crumbs) {
@@ -528,7 +552,13 @@ def _fetch_hotel_review_total(page, hotel_name):
             time.sleep(3)
         except Exception:
             pass
-    return total
+
+    # The prices scraped are per-person; callers also want totals.
+    # For now leave as price_total = per-person and let the caller
+    # multiply by travelers. Sort cheapest first.
+    rates = [r for r in (rates or []) if r.get("price_total", 0) > 0]
+    rates.sort(key=lambda r: r.get("price_total") or 10**9)
+    return rates
 
 
 def _survey_page_buttons(page, label):
@@ -2403,28 +2433,29 @@ def search_xiinbal(quote_request, max_results=5):
                 print("[Xiinbal] Origin mismatch: client wanted MEX, portal had no MEX flights", flush=True)
 
             # When the picker committed a forced-airport combo, the
-            # accommodation list still shows pre-recompute totals. Do
-            # a per-hotel review-page roundtrip for the top N hotels
-            # to fetch the portal-exact total. Capped because each
-            # roundtrip is 2-3 page navs × 3-4s = ~10s per hotel.
-            review_totals = {}
+            # accommodation list shows pre-recompute totals. For the
+            # top N hotels, open the detail page and scrape EVERY
+            # rate row with its per-person price (matches what the
+            # portal shows when the agent clicks through). Agent picks
+            # the specific rate in the UI.
+            hotel_rate_options = {}
             fd_picker_landed = bool(flight_data.get('picker_landed_on_hotels'))
             if fd_picker_landed:
                 top_n = min(5, len(raw))
-                print(f"[Xiinbal] Fetching portal-exact totals via per-hotel review roundtrip (top {top_n})...", flush=True)
+                print(f"[Xiinbal] Fetching rate options per hotel (top {top_n})...", flush=True)
                 for hi in range(top_n):
                     hname = raw[hi].get("hotel_name", "")
                     if not hname:
                         continue
                     try:
-                        total = _fetch_hotel_review_total(page, hname)
-                        if total and total > 0:
-                            review_totals[hname] = total
-                            print(f"[Xiinbal]   ✓ {hname[:40]}: ${total:,.0f} (review page)", flush=True)
+                        rates = _fetch_hotel_rate_options(page, hname)
+                        if rates:
+                            hotel_rate_options[hname] = rates
+                            print(f"[Xiinbal]   ✓ {hname[:40]}: {len(rates)} rates — cheapest ${rates[0].get('price_total', 0):,.0f}/pp", flush=True)
                         else:
-                            print(f"[Xiinbal]   × {hname[:40]}: review read failed", flush=True)
+                            print(f"[Xiinbal]   × {hname[:40]}: no rates scraped", flush=True)
                     except Exception as e:
-                        print(f"[Xiinbal]   × {hname[:40]}: review roundtrip exception: {e}", flush=True)
+                        print(f"[Xiinbal]   × {hname[:40]}: rate scrape exception: {e}", flush=True)
 
             for i, h in enumerate(raw):
                 price_total = h.get("price_total", 0)
@@ -2435,11 +2466,20 @@ def search_xiinbal(quote_request, max_results=5):
                     if price_total < 0:
                         price_total = 0
 
-                # Prefer the review-page total when we fetched it.
+                # Prefer the cheapest-rate price from the detail-page
+                # scrape when available (portal-exact per rate).
                 hname = h.get("hotel_name", "")
-                review_exact = review_totals.get(hname)
-                if review_exact and review_exact > 0:
-                    price_total = review_exact
+                rate_options = hotel_rate_options.get(hname) or []
+                review_exact = None
+                if rate_options:
+                    # price_total on a rate dict is per-person; multiply
+                    # by party size to get the full package total for
+                    # the hotel's cheapest rate.
+                    cheapest_pp = rate_options[0].get("price_total") or 0
+                    pax_count = max(1, (quote_request.get("adultos") or 2) + (quote_request.get("ninos") or 0))
+                    if cheapest_pp > 0:
+                        review_exact = cheapest_pp * pax_count
+                        price_total = review_exact
 
                 # Skip hotels with invalid prices
                 if price_total <= 0:
@@ -2452,6 +2492,23 @@ def search_xiinbal(quote_request, max_results=5):
                 # total is approximate. Clear the flag when review
                 # gave us the portal-exact number.
                 price_approximate = bool(fd_picker_landed) and not (review_exact and review_exact > 0)
+
+                # Convert scraped rate options into the shared
+                # ProviderRoom shape the frontend already renders:
+                # price_total here is PARTY total (multiply per-person
+                # by pax), so the UI's "total {fmtPrice(rm.price_total)}"
+                # and packageToPerPerson() logic just work.
+                pax_count = max(1, (quote_request.get("adultos") or 2) + (quote_request.get("ninos") or 0))
+                rooms_list = []
+                for rate in rate_options:
+                    pp = rate.get("price_total") or 0
+                    rooms_list.append({
+                        "room_type": rate.get("room_type", ""),
+                        "board": rate.get("board", "") or h.get("board", ""),
+                        "price_total": int(round(pp * pax_count)) if pp else 0,
+                        "cancellation": rate.get("cancellation", ""),
+                        "badge": ", ".join(rate.get("badges") or []),
+                    })
 
                 all_results.append({
                     "hotel_name": h.get("hotel_name", ""),
@@ -2468,8 +2525,10 @@ def search_xiinbal(quote_request, max_results=5):
                     "price_currency": h.get("price_currency", "MXN"),
                     "badge": "",
                     "highlights": "",
-                    "rooms": [],
-                    "recommended_room": {"room_type": h.get("room_type", "")} if h.get("room_type") else {},
+                    "rooms": rooms_list,
+                    "recommended_room": rooms_list[0] if rooms_list else (
+                        {"room_type": h.get("room_type", "")} if h.get("room_type") else {}
+                    ),
                     "flight_details": flight_data.get('flight_details', []),
                     "all_flight_options": flight_data.get('all_flight_options', []),
                     "cheapest_combo": {},
