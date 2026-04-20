@@ -276,31 +276,14 @@ def _force_flight_via_picker(page, origin_iata, dest_iata):
     # to cheapest if no arrival_time is available.
     from providers.flight_filter import score_flight as _score_time
     civil_matches = [f for f in mex_ida if not f.get("selected") and _is_civil_time(f)]
-    def _depart_min(f):
-        t = f.get("departure_time") or ""
-        try:
-            hh, mm = t.split(":")[:2]
-            return int(hh) * 60 + int(mm)
-        except Exception:
-            return 0
-    if portal_default and _is_civil_time(portal_default):
+    if portal_default:
         chosen_ida = portal_default
         print(f"[Xiinbal] Picker: using portal-default ida {chosen_ida.get('airline')} {chosen_ida.get('departure_time')}", flush=True)
     elif civil_matches:
         chosen_ida = sorted(civil_matches, key=lambda f: (_score_time(f), f.get("package_price") or 10**9))[0]
         print(f"[Xiinbal] Picker: closest-to-check-in MEX ida: {chosen_ida.get('airline')} {chosen_ida.get('departure_time')}->{chosen_ida.get('arrival_time')} (score={_score_time(chosen_ida)})", flush=True)
     elif mex_ida:
-        # Hard rule: no pre-dawn ida either. Prefer the earliest
-        # civil-hour departure (arrival anchor 15:00) even at a
-        # higher price; fall back to latest if everything is early.
-        mex_ida_sorted = sorted(mex_ida, key=_depart_min)
-        after_dawn = [f for f in mex_ida_sorted if _depart_min(f) >= 9 * 60]
-        if after_dawn:
-            chosen_ida = after_dawn[0]
-            print(f"[Xiinbal] Picker: no civil ida, earliest-post-9:00 {chosen_ida.get('airline')} {chosen_ida.get('departure_time')}", flush=True)
-        else:
-            chosen_ida = mex_ida_sorted[-1]
-            print(f"[Xiinbal] Picker: all ida pre-dawn, using LATEST {chosen_ida.get('airline')} {chosen_ida.get('departure_time')}", flush=True)
+        chosen_ida = sorted(mex_ida, key=lambda f: f.get("package_price") or 10**9)[0]
     else:
         print(f"[Xiinbal] Picker: no commitable {origin_iata} ida — keeping read-only result", flush=True)
         return ida_cards, False
@@ -347,47 +330,21 @@ def _force_flight_via_picker(page, origin_iata, dest_iata):
     v_raw = _extract_filtered_flight_cards(page, dest_iata)
     vuelta_cards = [f for f in v_raw if (f.get("direction") or "").startswith("vuelta")]
     print(f"[Xiinbal] Picker: {len(vuelta_cards)} vuelta legs after filter (same URL)", flush=True)
-    # Vuelta: portal-default → closest-to-checkout within civil hours.
-    # Civil is a HARD cap: we never commit a pre-11:00 AM vuelta
-    # because no client wants to wake up at 4 AM after checkout.
-    # If civil list is empty, fall back to the LATEST available
-    # (closer to civil hours from the late side) rather than the
-    # cheapest 6 AM red-eye.
+    # Vuelta: prefer portal-default, then closest-to-checkout
+    # (~12:00 anchor via score_flight), then any.
     def _vuelta_origin(f):
         return (f.get("arrival_airport") or "").upper() == origin_iata.upper()
-    def _depart_minutes(f):
-        t = f.get("departure_time") or ""
-        try:
-            hh, mm = t.split(":")[:2]
-            return int(hh) * 60 + int(mm)
-        except Exception:
-            return 0
     mex_vuelta = [f for f in vuelta_cards if _vuelta_origin(f)]
     vuelta_portal = next((f for f in mex_vuelta if f.get("portal_default")), None)
     vuelta_civil = [f for f in mex_vuelta if not f.get("selected") and _is_civil_time(f)]
-    if vuelta_portal and _is_civil_time(vuelta_portal):
+    if vuelta_portal:
         vuelta_commitable = [vuelta_portal]
         print(f"[Xiinbal] Picker: using portal-default vuelta {vuelta_portal.get('airline')} {vuelta_portal.get('departure_time')}", flush=True)
     elif vuelta_civil:
         vuelta_commitable = sorted(vuelta_civil, key=lambda f: (_score_time(f), f.get("package_price") or 10**9))
         print(f"[Xiinbal] Picker: closest-to-checkout vuelta from {len(vuelta_civil)} civil options", flush=True)
     else:
-        # Hard rule: NEVER a pre-11:00 AM departure. Sort all MEX
-        # vuelta by departure time and pick the FIRST one at/after
-        # 11:00. If every option is pre-11:00, grab the latest.
-        mex_vuelta_sorted = sorted(mex_vuelta, key=_depart_minutes)
-        after_morning = [f for f in mex_vuelta_sorted if _depart_minutes(f) >= 11 * 60]
-        if after_morning:
-            vuelta_commitable = [after_morning[0]]
-            print(f"[Xiinbal] Picker: no civil vuelta, using earliest-post-11:00 "
-                  f"{after_morning[0].get('airline')} {after_morning[0].get('departure_time')}", flush=True)
-        elif mex_vuelta_sorted:
-            latest = mex_vuelta_sorted[-1]
-            vuelta_commitable = [latest]
-            print(f"[Xiinbal] Picker: no post-11 vuelta available, using LATEST "
-                  f"{latest.get('airline')} {latest.get('departure_time')}", flush=True)
-        else:
-            vuelta_commitable = []
+        vuelta_commitable = mex_vuelta
     if vuelta_commitable:
         vu_sorted = sorted(vuelta_commitable, key=lambda f: f.get("package_price") or 10**9)
         chosen_vuelta = vu_sorted[0]
