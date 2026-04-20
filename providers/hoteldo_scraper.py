@@ -482,20 +482,28 @@ def _apply_outbound_airport_filter(page, origin_iata):
 
     # The filter narrows the list but does NOT auto-swap the selected
     # flight — HotelDO keeps whatever was originally chosen (typically
-    # the NLU default). We must explicitly click a flight whose origin
-    # matches `origin_iata` to make the picker re-select it.
+    # the NLU default). We must explicitly click a flight whose OUTBOUND
+    # origin matches `origin_iata` to make the picker re-select it.
+    #
+    # Each cluster text has both legs ("NLU 14:11 Directo CUN 17:35 /
+    # CUN 17:30 Directo MEX 19:05"). A naive substring match for
+    # `iata` would also accept flights where MEX only appears in the
+    # return arrival — so we specifically check the .route divs: the
+    # FIRST route is outbound, and its first IATA code must equal
+    # origin_iata.
     picked = page.evaluate(r"""(iata) => {
         const clusters = Array.from(document.querySelectorAll(
             '.eva-3-cluster-basic, [class*=cluster-container]'
         ));
         for (const c of clusters) {
             if (c.classList.contains('flightHotelSelectedCluster')) continue;
-            const text = c.innerText || '';
-            if (!text.includes(iata)) continue;
-            if (!/\d{2}:\d{2}/.test(text)) continue;
-            // The CTA inside each non-selected cluster is usually an
-            // "Elegir"/"Seleccionar" anchor — click it if present,
-            // otherwise click the whole cluster.
+            if (c.querySelector('.flightHotelSelectedCluster')) continue;
+            const routes = c.querySelectorAll('.route, [class*=flight-data]');
+            if (!routes.length) continue;
+            const outboundText = (routes[0].innerText || '').trim();
+            const outboundCodes = outboundText.match(/\b[A-Z]{3}\b/g) || [];
+            if (!outboundCodes.length || outboundCodes[0] !== iata) continue;
+            if (!/\d{2}:\d{2}/.test(outboundText)) continue;
             const cta = Array.from(c.querySelectorAll('a, button')).find(el =>
                 /elegir|seleccionar|elige|selecciona/i.test((el.innerText || '').trim())
             );
@@ -537,6 +545,13 @@ def _apply_outbound_airport_filter(page, origin_iata):
         return False
     time.sleep(3)
     print(f"[HotelDO] Committed {origin_iata} flight; on {page.url[:120]}", flush=True)
+    # Dump HTML of /trips/xs/ for debugging — lets us tune the extractor
+    # without needing the tab to stay open.
+    try:
+        Path("static").mkdir(exist_ok=True)
+        Path("static/debug_hoteldo_xs.html").write_text(page.content(), encoding="utf-8")
+    except Exception:
+        pass
     return True
 
 
@@ -555,7 +570,14 @@ def _extract_featured_combo(page):
         const out = {};
 
         // ── 1. Wizard bar (hotel name, flight legs, combo price) ──
-        const wizard = document.querySelector('.package-wizard-wrapper');
+        // On /trip/accommodations/results/ the wizard is wrapped in
+        // `.package-wizard-wrapper`. On /trips/xs/ (single-combo
+        // checkout reached via force-airport) the wrapper class is
+        // missing but `.wizard-step-container.HOTEL|FLIGHT` are still
+        // at document root. Fall back to document scope so we can
+        // extract on both page types.
+        const wizard = document.querySelector('.package-wizard-wrapper')
+                    || (document.querySelector('.wizard-step-container.HOTEL') ? document : null);
         if (wizard) {
             // Hotel info from HOTEL step
             // Lines follow a fixed pattern:
@@ -616,8 +638,10 @@ def _extract_featured_combo(page):
                 });
             }
 
-            // Combo price from wizard price area
-            const wizText = wizard.innerText || '';
+            // Combo price from wizard price area. When `wizard` is
+            // the document (fallback for /trips/xs/), .innerText is
+            // undefined so use document.body.innerText.
+            const wizText = (wizard === document ? document.body.innerText : wizard.innerText) || '';
             // Per-person: "MXN$ 24,649" after "Precio final por persona"
             const ppm = wizText.match(/Precio final por persona[\s\S]*?(MXN|USD)\$?\s*([\d,.]+)/);
             if (ppm) {
