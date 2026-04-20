@@ -1214,7 +1214,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 label="REGRESO"
                                 accent="border-indigo-300/60 bg-indigo-50/70 text-indigo-800"
                               />
-                              {flightList.length > 1 && (
+                              {(idaCount > 1 || vueltaCount > 1) && (
                                 <button
                                   type="button"
                                   onClick={() => toggleFlights(key)}
