@@ -720,14 +720,24 @@ def _fetch_hotel_rate_options(page, hotel_name):
         except Exception:
             pass
 
-    # Keep DOM order rather than sorting by cheapest total. Xiinbal's
-    # detail page lists rates in the order the portal features them
-    # (deal-of-the-day / featured rate first, then sibling tiers). The
-    # agent's portal-eye sees that featured rate's total — sorting by
-    # price here was surfacing a cheaper sibling tier that mismatched
-    # the portal screenshot by ~1-2%. `rates[0]` is now the featured
-    # rate, which matches what the agent sees.
+    # Rate-ordering heuristic aligned with what the portal features:
+    #   1. Rates tagged "Deal of the day" / "Oferta" / "Promo" /
+    #      "Descuento" first — these are what the portal highlights
+    #      on the summary page the agent sees.
+    #   2. Otherwise preserve DOM order (Xiinbal's detail page lists
+    #      rates in portal-display order).
+    # Sorting by raw cheapest total was surfacing a sibling LIGHT
+    # tier ~1-2% cheaper than the portal's featured rate, which made
+    # the hotel card's headline drift from the portal screenshot.
     rates = [r for r in (rates or []) if r.get("price_total", 0) > 0]
+    def _featured_priority(r):
+        badges = [str(b).lower() for b in (r.get("badges") or [])]
+        blob = " ".join(badges)
+        if any(k in blob for k in ("deal of the day", "oferta", "promo", "descuento")):
+            return 0
+        return 1
+    # stable sort — preserves DOM order within each priority bucket
+    rates.sort(key=_featured_priority)
     for r in rates:
         r.pop("_price_candidates", None)
     return rates
