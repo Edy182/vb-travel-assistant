@@ -256,6 +256,8 @@ def _force_flight_via_picker(page, origin_iata, dest_iata):
     ida_cards = _extract_filtered_flight_cards(page, dest_iata)
     ida_cards = [f for f in ida_cards if not (f.get("direction") or "").startswith("vuelta")]
     print(f"[Xiinbal] Picker: {len(ida_cards)} ida legs after filter", flush=True)
+    for i, f in enumerate(ida_cards):
+        print(f"[Xiinbal]   ida[{i}] {f.get('airline'):<25} {f.get('departure_time'):>5} {f.get('departure_airport')}->{f.get('arrival_airport')} ${f.get('package_price') or 0:,.0f} pd={f.get('portal_default')}", flush=True)
     if not ida_cards:
         return [], False
 
@@ -268,22 +270,20 @@ def _force_flight_via_picker(page, origin_iata, dest_iata):
         return (f.get("departure_airport") or "").upper() == origin_iata.upper()
     mex_ida = [f for f in ida_cards if _matches_origin(f)]
     portal_default = next((f for f in mex_ida if f.get("portal_default")), None)
-    # DOM order on the picker page = Xiinbal's recommended order
-    # (factoring preferred airline, time convenience, price). Taking
-    # the FIRST MEX card in DOM order matches the portal's manual
-    # click-through behavior better than always-cheapest.
-    civil_first = next(
-        (f for f in mex_ida if not f.get("selected") and _is_civil_time(f)),
-        None,
-    )
+    # Portal's pick pattern (observed): among MEX civil flights,
+    # choose the one whose arrival is closest to hotel check-in
+    # (~15:00). Time-anchor proximity beats raw price. Falls back
+    # to cheapest if no arrival_time is available.
+    from providers.flight_filter import score_flight as _score_time
+    civil_matches = [f for f in mex_ida if not f.get("selected") and _is_civil_time(f)]
     if portal_default:
         chosen_ida = portal_default
         print(f"[Xiinbal] Picker: using portal-default ida {chosen_ida.get('airline')} {chosen_ida.get('departure_time')}", flush=True)
-    elif civil_first:
-        chosen_ida = civil_first
-        print(f"[Xiinbal] Picker: DOM-first civil MEX ida: {chosen_ida.get('airline')} {chosen_ida.get('departure_time')}", flush=True)
+    elif civil_matches:
+        chosen_ida = sorted(civil_matches, key=lambda f: (_score_time(f), f.get("package_price") or 10**9))[0]
+        print(f"[Xiinbal] Picker: closest-to-check-in MEX ida: {chosen_ida.get('airline')} {chosen_ida.get('departure_time')}->{chosen_ida.get('arrival_time')} (score={_score_time(chosen_ida)})", flush=True)
     elif mex_ida:
-        chosen_ida = mex_ida[0]
+        chosen_ida = sorted(mex_ida, key=lambda f: f.get("package_price") or 10**9)[0]
     else:
         print(f"[Xiinbal] Picker: no commitable {origin_iata} ida — keeping read-only result", flush=True)
         return ida_cards, False
@@ -330,7 +330,8 @@ def _force_flight_via_picker(page, origin_iata, dest_iata):
     v_raw = _extract_filtered_flight_cards(page, dest_iata)
     vuelta_cards = [f for f in v_raw if (f.get("direction") or "").startswith("vuelta")]
     print(f"[Xiinbal] Picker: {len(vuelta_cards)} vuelta legs after filter (same URL)", flush=True)
-    # Vuelta: same portal-default > civil-cheapest > any preference.
+    # Vuelta: prefer portal-default, then closest-to-checkout
+    # (~12:00 anchor via score_flight), then any.
     def _vuelta_origin(f):
         return (f.get("arrival_airport") or "").upper() == origin_iata.upper()
     mex_vuelta = [f for f in vuelta_cards if _vuelta_origin(f)]
@@ -340,8 +341,8 @@ def _force_flight_via_picker(page, origin_iata, dest_iata):
         vuelta_commitable = [vuelta_portal]
         print(f"[Xiinbal] Picker: using portal-default vuelta {vuelta_portal.get('airline')} {vuelta_portal.get('departure_time')}", flush=True)
     elif vuelta_civil:
-        vuelta_commitable = vuelta_civil
-        print(f"[Xiinbal] Picker: {len(vuelta_civil)}/{len(mex_vuelta)} MEX vuelta in civil hours", flush=True)
+        vuelta_commitable = sorted(vuelta_civil, key=lambda f: (_score_time(f), f.get("package_price") or 10**9))
+        print(f"[Xiinbal] Picker: closest-to-checkout vuelta from {len(vuelta_civil)} civil options", flush=True)
     else:
         vuelta_commitable = mex_vuelta
     if vuelta_commitable:
