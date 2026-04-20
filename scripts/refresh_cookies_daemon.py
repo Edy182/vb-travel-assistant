@@ -47,6 +47,7 @@ import requests
 PROVIDERS = {
     "HOTELDO_COOKIES_B64": PROJECT_ROOT / "hoteldo_cookies.json",
     "TRAVELINN_COOKIES_B64": PROJECT_ROOT / "travelinn_cookies.json",
+    "XIINBAL_COOKIES_B64": PROJECT_ROOT / "xiinbal_cookies.json",
 }
 
 REFRESH_INTERVAL_HOURS = 4
