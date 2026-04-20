@@ -241,6 +241,17 @@ def _search(page, quote_request):
         page.goto(url, wait_until="domcontentloaded", timeout=60000)
 
         time.sleep(8)
+        print(f"[HotelDO] After-goto URL: {page.url}", flush=True)
+        try:
+            body_text = (page.evaluate("() => document.body.innerText") or "")[:400]
+            print(f"[HotelDO] Body preview: {body_text!r}", flush=True)
+            try:
+                Path("static").mkdir(exist_ok=True)
+                Path("static/debug_hoteldo_packages.html").write_text(page.content(), encoding="utf-8")
+            except Exception:
+                pass
+        except Exception as _e:
+            print(f"[HotelDO] Body preview failed: {_e}", flush=True)
         try:
             page.wait_for_selector('.accommodation-cluster, .results-cluster-container, [class*=cluster]', timeout=30000)
             print("[HotelDO] Package results loaded", flush=True)
