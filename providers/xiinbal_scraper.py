@@ -662,6 +662,7 @@ def _fetch_hotel_rate_options(page, hotel_name):
                 page.wait_for_load_state("networkidle", timeout=15000)
             except Exception:
                 pass
+
             total = page.evaluate(r"""() => {
                 const text = document.body.innerText || '';
                 const m = text.match(/([\d,.]+)\s*MXN\s*Precio total/i)
