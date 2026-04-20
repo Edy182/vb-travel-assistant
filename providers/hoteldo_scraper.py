@@ -278,6 +278,36 @@ def _search(page, quote_request):
                 time.sleep(10)
                 print("[HotelDO] Package results wait extended", flush=True)
 
+        # Force the outbound airport when the client asked for a specific
+        # one (e.g. AICM). HotelDO's city-level codes (CIT_4474) let it
+        # pick any airport in the metro; this step narrows the package
+        # combos to the requested airport via the flight picker.
+        #
+        # Non-destructive: if any step of the flight-picker dance fails
+        # (filter not offered, commit doesn't navigate, etc.), restore
+        # the original unfiltered packages page so the rest of the
+        # scrape proceeds with default combos. The card UI already
+        # shows a "Vuelo no sale de AICM" pill when the origin airport
+        # mismatches the client's ask, so worst case the agent sees
+        # the mismatch and decides.
+        if prefer_origin:
+            original_results_url = page.url
+            try:
+                applied = _apply_outbound_airport_filter(page, prefer_origin)
+            except Exception as e:
+                print(f"[HotelDO] Outbound filter error: {e}", flush=True)
+                applied = False
+            if not applied:
+                try:
+                    page.goto(original_results_url, wait_until="domcontentloaded", timeout=60000)
+                    page.wait_for_selector(
+                        ".accommodation-cluster, .results-cluster-container, [class*=cluster]",
+                        timeout=30000,
+                    )
+                    print("[HotelDO] Restored unfiltered results after failed force-airport", flush=True)
+                except Exception as re:
+                    print(f"[HotelDO] Could not restore unfiltered results: {re}", flush=True)
+
         return mode, []
 
     else:
@@ -381,6 +411,133 @@ def _apply_filters(page, quote_request):
         if clicked:
             print(f"[HotelDO] Applied meal filter (index {target_meal_idx})", flush=True)
             time.sleep(3)
+
+
+def _apply_outbound_airport_filter(page, origin_iata):
+    """On the packages results page, navigate to the flight picker
+    (/trip/flight/{PC_TOKEN}?searchParams=...), apply the outboundAirports
+    filter for the given IATA, commit the top remaining flight to land
+    back on /trip/accommodations/results/PC... with MEX-locked combos.
+
+    HotelDO has no inbound airport filter — it auto-pairs the return
+    leg. If that lands on a different airport (e.g. SJD→NLU when user
+    forced MEX), the caller should annotate the card.
+
+    Returns True if the filter was applied and we're back on a results
+    page; False if HotelDO doesn't offer the requested IATA or the
+    filter couldn't be applied, in which case the caller falls back to
+    the default unfiltered combo.
+    """
+    import re as _re
+    m = _re.search(r"/trip/accommodations/results/([A-Za-z0-9]+)", page.url)
+    sp = _re.search(r"searchParams=([^&]+)", page.url)
+    if not (m and sp):
+        print(f"[HotelDO] Cannot extract PC token from URL: {page.url[:120]}", flush=True)
+        return False
+    pc_token, search_params = m.group(1), sp.group(1)
+    flight_url = f"{HOTELDO_URL}/trip/flight/{pc_token}?searchParams={search_params}"
+    print(f"[HotelDO] Navigating to flight picker to force {origin_iata}", flush=True)
+    try:
+        page.goto(flight_url, wait_until="domcontentloaded", timeout=60000)
+    except Exception as e:
+        print(f"[HotelDO] Flight picker nav failed: {e}", flush=True)
+        return False
+    try:
+        page.wait_for_selector("li.outboundAirports", timeout=20000)
+    except Exception:
+        print("[HotelDO] outboundAirports filter did not render", flush=True)
+        return False
+    time.sleep(2)
+
+    # Expand the filter section (it's usually collapsed by default).
+    page.evaluate(r"""() => {
+        const title = document.querySelector('li.outboundAirports .dropdown-item-container');
+        if (title) title.click();
+    }""")
+    time.sleep(1)
+
+    # Uncheck "Todos los aeropuertos" (NA) and check the target IATA.
+    ok = page.evaluate(
+        "(iata) => {"
+        "  const na = document.querySelector('input[name=\"inline-filters-outboundAirports\"][value=\"NA\"]');"
+        "  const tgt = document.querySelector('input[name=\"inline-filters-outboundAirports\"][value=\"' + iata + '\"]');"
+        "  if (!tgt) return false;"
+        "  if (na && na.checked) { const lbl = na.closest('label'); (lbl || na).click(); }"
+        "  if (!tgt.checked) { const lbl = tgt.closest('label'); (lbl || tgt).click(); }"
+        "  return true;"
+        "}",
+        origin_iata,
+    )
+    if not ok:
+        print(f"[HotelDO] IATA {origin_iata} not offered for this route — falling back", flush=True)
+        return False
+    print(f"[HotelDO] Filter {origin_iata} applied; waiting for flight list to refresh", flush=True)
+    # Filter refresh is async; selected-flight cluster re-renders when
+    # the backend returns the airport-filtered itinerary list.
+    for _ in range(15):
+        time.sleep(1)
+        has_sel = page.evaluate(r"""() => {
+            const sel = document.querySelector('.flightHotelSelectedCluster');
+            return !!(sel && /\d{2}:\d{2}/.test(sel.innerText || ''));
+        }""")
+        if has_sel:
+            break
+
+    # HotelDO auto-selects the top filtered flight in the
+    # `.flightHotelSelectedCluster` card; click the "Siguiente" button
+    # INSIDE that card to commit and navigate back to
+    # /accommodations/results/PC<NEW_TOKEN>.
+    clicked = page.evaluate(r"""() => {
+        const sel = document.querySelector('.flightHotelSelectedCluster');
+        const scope = sel || document;
+        const candidates = Array.from(scope.querySelectorAll('a, button'));
+        const next = candidates.find(el =>
+            /^\s*siguiente\s*$/i.test((el.innerText || '').trim())
+        );
+        if (!next) return false;
+        next.scrollIntoView();
+        next.click();
+        return true;
+    }""")
+    if not clicked:
+        print("[HotelDO] Siguiente button not found after filter", flush=True)
+        return False
+    # HotelDO's Siguiente commit jumps to /trips/xs/PC<NEW> (checkout),
+    # not back to the accommodations list. Wait for that navigation,
+    # then bounce back to /accommodations/results/PC<NEW> so downstream
+    # extraction can scrape the now-airport-filtered package combos.
+    try:
+        page.wait_for_url(
+            "**/trips/xs/**",
+            timeout=30000,
+        )
+    except Exception:
+        print(f"[HotelDO] Did not navigate after Siguiente; current URL: {page.url[:120]}", flush=True)
+        return False
+    import re as _re
+    new_token_m = _re.search(r"/trips/xs/([A-Za-z0-9]+)", page.url)
+    new_sp_m = _re.search(r"searchParams=([^&]+)", page.url)
+    if not (new_token_m and new_sp_m):
+        print(f"[HotelDO] Could not extract new PC token from xs URL: {page.url[:120]}", flush=True)
+        return False
+    new_pc, new_sp = new_token_m.group(1), new_sp_m.group(1)
+    back_url = f"{HOTELDO_URL}/trip/accommodations/results/{new_pc}?searchParams={new_sp}"
+    try:
+        page.goto(back_url, wait_until="domcontentloaded", timeout=60000)
+    except Exception as e:
+        print(f"[HotelDO] Back-nav to accommodations failed: {e}", flush=True)
+        return False
+    try:
+        page.wait_for_selector(
+            ".accommodation-cluster, .results-cluster-container, [class*=cluster]",
+            timeout=30000,
+        )
+    except Exception:
+        print("[HotelDO] Accommodations list didn't render after flight commit", flush=True)
+        return False
+    time.sleep(3)
+    print(f"[HotelDO] Committed {origin_iata} flight; back on {page.url[:120]}", flush=True)
+    return True
 
 
 def _extract_featured_combo(page):
