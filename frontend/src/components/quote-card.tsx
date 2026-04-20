@@ -270,10 +270,12 @@ function fmtFlightSummary(legs?: SupplierFlightLeg[]): string {
 
 // Format a single flight leg for the form's flight_schedule_ida or
 // flight_schedule_vuelta input. Compact inline format like
-// "AM 06:00-10:30 MEX-CUN Directo".
+// "06:00-10:30 MEX-CUN Directo". Airline is DROPPED here because
+// the form now has a dedicated Aerolínea column next to each
+// schedule — including airline in both places duplicates it and
+// overflows the narrow schedule box.
 function fmtLegForField(l?: SupplierFlightLeg): string {
   if (!l) return "";
-  const airline = l.airline || "";
   const time = l.departure_time && l.arrival_time
     ? `${l.departure_time}-${l.arrival_time}`
     : "";
@@ -285,7 +287,7 @@ function fmtLegForField(l?: SupplierFlightLeg): string {
     : l.stops
       ? `${l.stops} esc.`
       : "";
-  return [airline, time, route, stops].filter(Boolean).join(" ");
+  return [time, route, stops].filter(Boolean).join(" ");
 }
 
 // Split a flight_details list into the ida and vuelta legs that go into
