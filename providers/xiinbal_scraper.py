@@ -562,10 +562,83 @@ def _fetch_hotel_rate_options(page, hotel_name):
 
     # Per-rate commit loop: for each scraped rate, click its Elegir,
     # read the summary page's Precio total (the real portal number),
-    # navigate back to the detail page, repeat. Capped at 3 rates
-    # per hotel to keep total runtime under the Railway watchdog.
+    # navigate back to the detail page, repeat.
+    # Before per-rate commits, try to expand every "Ver más tarifas"
+    # / "Seleccionar tarifa" button so hidden fare families (LIGHT,
+    # CLASSIC, PREMIER, "Deal of the day" variants) become part of
+    # the rate list. Those hidden tiers are often where the portal's
+    # displayed price actually lives.
+    try:
+        expanded = page.evaluate(r"""() => {
+            const btns = Array.from(document.querySelectorAll(
+                'a[id*=openMoreFares], a[class*=collapse-button--fares], a.c-transport__collapse-button--fares'
+            ));
+            let n = 0;
+            for (const b of btns) {
+                if (!b.offsetParent) continue;
+                const t = (b.textContent || '').trim().toLowerCase();
+                if (t.includes('tarifa') || t.includes('ver más') || t.includes('ver mas')) {
+                    b.click();
+                    n += 1;
+                }
+            }
+            return n;
+        }""")
+        if expanded:
+            print(f"[Xiinbal]     rates: expanded {expanded} fare-family panels", flush=True)
+            time.sleep(2)
+            # Re-scrape the rate list now that more rows are visible.
+            extra_rates = page.evaluate(r"""() => {
+                const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+                const elegirs = Array.from(document.querySelectorAll(
+                    'a.dev-select-combination-and-continue, a[id*=selectLinkAndContinue], a[class*=dev-select-combination]'
+                )).filter(el => el.offsetParent && /^elegir$/i.test((el.textContent || '').trim()));
+                const known = new Set();
+                const out = [];
+                elegirs.forEach((btn, idx) => {
+                    if (known.has(btn.id)) return;
+                    known.add(btn.id);
+                    let row = btn;
+                    for (let j = 0; j < 8; j++) {
+                        if (!row.parentElement) break;
+                        row = row.parentElement;
+                        const cls = (row.className || '').toLowerCase();
+                        if (cls.includes('booking-option') || cls.includes('room-option') || cls.includes('rate') || cls.includes('c-accomo')) break;
+                    }
+                    const rowText = row.innerText || '';
+                    const nameEl = row.querySelector('[class*=room-name], [class*=roomName], h2, h3, h4, strong');
+                    const roomType = clean(nameEl ? nameEl.textContent : rowText.split('\n')[0] || '');
+                    let board = '';
+                    const lower = rowText.toLowerCase();
+                    if (/todo incluido|all inclusive/.test(lower)) board = 'Todo Incluido';
+                    else if (/desayuno/.test(lower)) board = 'Desayuno';
+                    let cancellation = '';
+                    if (/cancelaci[oó]n gratuita|cancelaci[oó]n gratis/i.test(rowText)) cancellation = 'Cancelación gratuita';
+                    else if (/no reembolsable/i.test(rowText)) cancellation = 'No reembolsable';
+                    const badges = [];
+                    if (/deal of the day/i.test(rowText)) badges.push('Deal of the day');
+                    if (/oferta/i.test(rowText)) badges.push('Oferta');
+                    if (/promo/i.test(rowText)) badges.push('Promo');
+                    if (/tarifa publica|tarifa pública|pública/i.test(rowText)) badges.push('Tarifa pública');
+                    if (/light|classic|premier|flex/i.test(rowText)) {
+                        const m = rowText.match(/\b(light|classic|premier|flex\w*)\b/i);
+                        if (m) badges.push(m[1].toUpperCase());
+                    }
+                    out.push({idx, room_type: roomType.slice(0, 120), board, cancellation, badges, btn_id: btn.id || '', price_total: 0});
+                });
+                return out;
+            }""")
+            if extra_rates and len(extra_rates) > len(rates):
+                print(f"[Xiinbal]     rates: found {len(extra_rates)} rates after expansion (was {len(rates)})", flush=True)
+                rates = extra_rates
+    except Exception as e:
+        print(f"[Xiinbal]     rates: fare-family expansion failed: {e}", flush=True)
+
     if rates:
-        max_rates_to_price = 3
+        # Keep a conservative cap so watchdog doesn't fire. Fare
+        # expansion above may surface extra rates; we still only
+        # price the first 4 by default.
+        max_rates_to_price = 4
         rates_to_price = rates[:max_rates_to_price]
         print(f"[Xiinbal]     rates: committing {len(rates_to_price)}/{len(rates)} to fetch totals...", flush=True)
         for ri, rate in enumerate(rates_to_price):
