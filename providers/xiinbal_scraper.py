@@ -1506,10 +1506,25 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
                         f["selected"] = False
                     ida_replaced = [f for f in replaced if not (f.get("direction") or "").startswith("vuelta")]
                     vuelta_replaced = [f for f in replaced if (f.get("direction") or "").startswith("vuelta")]
+                    # Sort so civil-hours legs rank above pre-dawn ones,
+                    # THEN by price. This keeps the old "mark cheapest"
+                    # behavior but prevents the cheapest-option-being-
+                    # a-6-AM-redeye problem. score_flight returns
+                    # distance-from-ideal in minutes (15:00 ida / 12:00
+                    # vuelta) — smaller wins.
+                    def _civil_first_key(f):
+                        # Civil = inside the flight_filter's civil window;
+                        # returns (0, price) for civil, (1, time-score)
+                        # for non-civil so any civil option beats any
+                        # non-civil one.
+                        from providers.flight_filter import is_civil as _ic, score_flight as _sc
+                        civil = _ic(f)
+                        return (0 if civil else 1,
+                                f.get("package_price") or 10**9 if civil else _sc(f))
                     if ida_replaced:
-                        sorted(ida_replaced, key=lambda f: f.get("package_price") or 10**9)[0]["selected"] = True
+                        sorted(ida_replaced, key=_civil_first_key)[0]["selected"] = True
                     if vuelta_replaced:
-                        sorted(vuelta_replaced, key=lambda f: f.get("package_price") or 10**9)[0]["selected"] = True
+                        sorted(vuelta_replaced, key=_civil_first_key)[0]["selected"] = True
                     all_flight_options = replaced
                     flight_details = [f for f in replaced if f.get("selected")]
                     n_ida_sel = sum(1 for f in flight_details if not (f.get("direction") or "").startswith("vuelta"))
