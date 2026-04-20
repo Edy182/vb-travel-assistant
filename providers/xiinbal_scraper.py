@@ -513,9 +513,39 @@ def _fetch_hotel_rate_options(page, hotel_name):
             if (/oferta/i.test(rowText)) badges.push('Oferta');
             if (/promo/i.test(rowText)) badges.push('Promo');
             if (/descuento/i.test(rowText)) badges.push('Descuento');
-            // Price. Prefer a dedicated price element if present.
-            const priceEl = row.querySelector('[class*=price], [class*=total], [class*=amount]');
-            const price = extractPrice(priceEl ? priceEl.innerText : rowText);
+            // Price. Xiinbal rate rows can show up to 3 prices:
+            //   1. strikethrough base ("Precio sin descuento")
+            //   2. applied "Deal of the day" discount amount
+            //   3. final price per person (what we want)
+            // Dump every price-like element + its classes so we can
+            // pick the right one per iteration.
+            const priceDiag = [];
+            const priceCandidates = row.querySelectorAll(
+                '[class*=price], [class*=total], [class*=amount], [class*=discount], [class*=final]'
+            );
+            priceCandidates.forEach(el => {
+                const val = extractPrice(el.innerText);
+                if (val > 0) {
+                    priceDiag.push({
+                        v: val,
+                        cls: (el.className || '').slice(0, 60),
+                        strike: (window.getComputedStyle(el).textDecorationLine || '').includes('line-through'),
+                    });
+                }
+            });
+            // Prefer: final/brand-colored price, else non-strikethrough,
+            // else lowest value (final price is usually the lowest).
+            let picked = priceDiag.find(p =>
+                /final|actual|brand|primary/.test(p.cls) && !p.strike
+            );
+            if (!picked) picked = priceDiag.find(p => !p.strike);
+            if (!picked && priceDiag.length) {
+                // Last resort: lowest value that isn't clearly labeled
+                // as a discount amount ("Ahorra", "Descuento" would
+                // appear near these).
+                picked = priceDiag.reduce((a, b) => (a && a.v < b.v ? a : b), null);
+            }
+            const price = picked ? picked.v : extractPrice(rowText);
             out.push({
                 idx,
                 room_type: roomType.slice(0, 120),
@@ -523,6 +553,7 @@ def _fetch_hotel_rate_options(page, hotel_name):
                 cancellation,
                 badges,
                 price_total: price,  // per-person on Xiinbal
+                _price_candidates: priceDiag,  // for diagnostics
             });
         });
         return out;
@@ -558,6 +589,8 @@ def _fetch_hotel_rate_options(page, hotel_name):
     # multiply by travelers. Sort cheapest first.
     rates = [r for r in (rates or []) if r.get("price_total", 0) > 0]
     rates.sort(key=lambda r: r.get("price_total") or 10**9)
+    for r in rates:
+        r.pop("_price_candidates", None)
     return rates
 
 
