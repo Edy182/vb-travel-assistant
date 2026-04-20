@@ -938,12 +938,24 @@ def search_hoteldo_scraper(quote_request, max_results=10):
             cookies_fresh = cookies_age_sec < 2 * 3600  # 2 hours
     except Exception:
         pass
-    use_profile = CHROME_PROFILE_DIR.exists() and not force_cookies and not cookies_fresh
-    if not use_profile and CHROME_PROFILE_DIR.exists():
+    # CDP attach to the user's already-logged-in Chrome takes highest
+    # priority — DataDome trusts that browser instance, so we don't need
+    # to replay cookies or manage a Chrome profile at all. Only set when
+    # the agent keeps a Chrome running with --remote-debugging-port.
+    cdp_url = os.getenv("HOTELDO_CDP_URL", "").strip()
+    use_cdp = bool(cdp_url)
+    use_profile = not use_cdp and CHROME_PROFILE_DIR.exists() and not force_cookies and not cookies_fresh
+    if use_cdp:
+        print(f"[HotelDO] CDP attach to {cdp_url}", flush=True)
+    elif not use_profile and CHROME_PROFILE_DIR.exists():
         reason = "HOTELDO_FORCE_COOKIES" if force_cookies else "recent cookie push"
         print(f"[HotelDO] Skipping Chrome profile ({reason}) — using cookies instead", flush=True)
     with sync_playwright() as p:
-        if use_profile:
+        if use_cdp:
+            browser = p.chromium.connect_over_cdp(cdp_url)
+            context = browser.contexts[0] if browser.contexts else browser.new_context()
+            page = context.new_page()
+        elif use_profile:
             # VPS mode — reuse the Chrome profile we logged in with via VNC.
             # Same binary, same fingerprint, same IP as the manual login.
             print(f"[HotelDO] Using persistent Chrome profile at {CHROME_PROFILE_DIR}", flush=True)
@@ -985,20 +997,32 @@ def search_hoteldo_scraper(quote_request, max_results=10):
             page = context.new_page()
 
         try:
-            # In profile mode the login is already done (manually via VNC);
-            # just verify we land on an authenticated page. In cookie mode,
-            # run the existing _login flow.
-            if use_profile:
+            # In CDP mode the user's Chrome is already authenticated — we
+            # just need to verify the session is still valid. Profile mode
+            # is the same check (the manual VNC login persists). Cookie
+            # mode runs the _login flow.
+            if use_cdp or use_profile:
                 try:
                     page.goto(HOTELDO_URL, wait_until="domcontentloaded", timeout=30000)
                     time.sleep(2)
                     if "login" in page.url.lower():
-                        errors.append("Chrome profile not logged in — reconnect VNC and re-login in Chrome.")
-                        context.close()
+                        msg = ("CDP Chrome session expired — log in again in the attached Chrome."
+                               if use_cdp
+                               else "Chrome profile not logged in — reconnect VNC and re-login in Chrome.")
+                        errors.append(msg)
+                        if use_cdp:
+                            try: page.close()
+                            except Exception: pass
+                        else:
+                            context.close()
                         return {"source": "hoteldo", "results": [], "errors": errors}
                 except Exception as e:
-                    errors.append(f"Profile login check failed: {e}")
-                    context.close()
+                    errors.append(f"Session check failed: {e}")
+                    if use_cdp:
+                        try: page.close()
+                        except Exception: pass
+                    else:
+                        context.close()
                     return {"source": "hoteldo", "results": [], "errors": errors}
             elif not _login(page, context):
                 errors.append("Login failed — run scripts/hoteldo_manual_login.py")
@@ -1193,7 +1217,13 @@ def search_hoteldo_scraper(quote_request, max_results=10):
             errors.append(str(e)[:200])
         finally:
             try:
-                if browser is not None:
+                if use_cdp:
+                    # CDP: detach without touching the user's browser. Close
+                    # just the page(s) we opened — never call browser.close()
+                    # on a CDP-attached Chrome, that would disturb the user.
+                    try: page.close()
+                    except Exception: pass
+                elif browser is not None:
                     browser.close()
                 else:
                     context.close()
