@@ -194,5 +194,6 @@
   }
   html {
     @apply font-sans;
+    font-size: 93.75%; /* 15px base (was 16px) — shrinks everything rem-based by ~6% */
   }
 }
