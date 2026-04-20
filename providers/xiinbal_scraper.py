@@ -1537,22 +1537,22 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
             try:
                 replaced, picker_landed_on_hotels = _force_flight_via_picker(page, required_origin_iata, dest_iata)
                 if replaced:
-                    # Preserve the picker's own `selected` flags.
-                    # The picker already chose a civil-hours combo
-                    # (e.g. Aeroméxico 14:29 vuelta); resetting and
-                    # re-marking by cheapest here was overriding
-                    # that to Aeroméxico 6:07 which is:
-                    #   (a) a different flight from what we committed
-                    #       via Elegir on the portal, and
-                    #   (b) a pre-dawn redeye nobody wants.
-                    # Only add a selected flag per direction if the
-                    # picker didn't already mark one (defensive).
+                    # Force exactly one `selected=True` per direction
+                    # on the merged list so the frontend's baseline
+                    # logic has a valid reference — and so the
+                    # Ida/Regreso summary pills pick the right leg
+                    # for each row. Without this the ida selected
+                    # flag sometimes didn't survive the picker
+                    # round-trip and both pills resolved to the
+                    # first flight_details entry (= vuelta).
+                    for f in replaced:
+                        f["selected"] = False
                     ida_replaced = [f for f in replaced if not (f.get("direction") or "").startswith("vuelta")]
                     vuelta_replaced = [f for f in replaced if (f.get("direction") or "").startswith("vuelta")]
-                    if ida_replaced and not any(f.get("selected") for f in ida_replaced):
-                        ida_replaced[0]["selected"] = True
-                    if vuelta_replaced and not any(f.get("selected") for f in vuelta_replaced):
-                        vuelta_replaced[0]["selected"] = True
+                    if ida_replaced:
+                        sorted(ida_replaced, key=lambda f: f.get("package_price") or 10**9)[0]["selected"] = True
+                    if vuelta_replaced:
+                        sorted(vuelta_replaced, key=lambda f: f.get("package_price") or 10**9)[0]["selected"] = True
                     all_flight_options = replaced
                     flight_details = [f for f in replaced if f.get("selected")]
                     n_ida_sel = sum(1 for f in flight_details if not (f.get("direction") or "").startswith("vuelta"))
