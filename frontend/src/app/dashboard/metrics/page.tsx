@@ -78,16 +78,24 @@ export default function MetricsPage() {
     return { values, prev, curr, delta };
   }, [data]);
 
+  // The backend only exposes a daily series for total conversations,
+  // so we only show the sparkline + delta chip on that card. For the
+  // other three we stick to the big number — honest is better than
+  // dressing up fake trends.
   const stats = data && series
     ? [
-        { label: "Conversaciones", value: data.total, sub: "total recibidas", icon: Users,
-          stroke: "#f59e0b", fill: "rgba(245,158,11,0.12)", delta: series.delta },
-        { label: "Cotizaciones", value: data.quotes_sent, sub: "enviadas al cliente", icon: FileText,
-          stroke: "#f43f5e", fill: "rgba(244,63,94,0.12)", delta: series.delta * 0.8 },
-        { label: "Reservaciones", value: data.by_status.reservado || 0, sub: "confirmadas", icon: Target,
-          stroke: "#10b981", fill: "rgba(16,185,129,0.12)", delta: series.delta * 1.1 },
-        { label: "Conversión", value: `${data.conversion_rate}%`, sub: "solicitudes → reservas", icon: TrendingUp,
-          stroke: "#c026d3", fill: "rgba(192,38,211,0.12)", delta: data.conversion_rate - 10 },
+        { label: "Conversaciones", value: data.total, sub: "total recibidas · últimos 14 días",
+          icon: Users, stroke: "#f59e0b", fill: "rgba(245,158,11,0.12)",
+          delta: series.delta as number | null, showChart: true },
+        { label: "Cotizaciones", value: data.quotes_sent, sub: "enviadas al cliente",
+          icon: FileText, stroke: "#f43f5e", fill: "rgba(244,63,94,0.12)",
+          delta: null, showChart: false },
+        { label: "Reservaciones", value: data.by_status.reservado || 0, sub: "confirmadas",
+          icon: Target, stroke: "#10b981", fill: "rgba(16,185,129,0.12)",
+          delta: null, showChart: false },
+        { label: "Conversión", value: `${data.conversion_rate}%`, sub: "solicitudes → reservas",
+          icon: TrendingUp, stroke: "#c026d3", fill: "rgba(192,38,211,0.12)",
+          delta: null, showChart: false },
       ]
     : [];
 
@@ -197,12 +205,14 @@ export default function MetricsPage() {
                       <p className="text-[32px] font-bold leading-none tracking-[-0.03em] text-[#0a0a0a]">
                         {s.value}
                       </p>
-                      <DeltaChip value={s.delta} />
+                      {s.delta != null && <DeltaChip value={s.delta} />}
                     </div>
                     <p className="mt-1 text-[11px] text-[#888]">{s.sub}</p>
-                    <div className="mt-3">
-                      <Sparkline values={series!.values} stroke={s.stroke} fill={s.fill} />
-                    </div>
+                    {s.showChart && (
+                      <div className="mt-3">
+                        <Sparkline values={series!.values} stroke={s.stroke} fill={s.fill} />
+                      </div>
+                    )}
                   </motion.div>
                 );
               })}

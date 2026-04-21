@@ -380,7 +380,7 @@ export default function TranscriptPage() {
                   {[...(data.search_history || [])].reverse().map((snap) => (
                     <li
                       key={snap.idx}
-                      className="flex items-center justify-between gap-4 rounded-lg bg-[#f7f7f7] px-4 py-2.5 transition-colors hover:bg-rose-50/60"
+                      className="flex items-center justify-between gap-4 rounded-lg border border-rose-100/60 bg-gradient-to-r from-amber-50/40 via-white to-fuchsia-50/40 px-4 py-2.5 transition-colors hover:border-rose-200 hover:from-amber-50/80 hover:to-fuchsia-50/80"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <Clock className="h-3.5 w-3.5 shrink-0 text-[#bbb]" />
