@@ -306,6 +306,49 @@ def process_results(raw_results, quote_request, max_results=10):
     # Step 3: Format
     whatsapp_msg = format_for_whatsapp(ranked, quote_request)
 
+    # Annotate each raw result with WHY it was discarded (if it was).
+    # Lets the UI's debug panel show "descartado — duplicado de Xiinbal
+    # $28,011" instead of just a generic "descartado" label, so the
+    # agent can trust the ranker's decisions.
+    def _row_key(r):
+        return (
+            (r.get("supplier") or "").lower(),
+            (r.get("hotel_name") or "").strip().lower(),
+            r.get("price_total") or 0,
+        )
+    dedup_keys = {_row_key(r) for r in deduped}
+    ranked_keys = {_row_key(r) for r in ranked}
+    # For rows dropped by dedup, find the winner in their group so we
+    # can show the agent what beat them.
+    dedup_winner_for = {}
+    for winner in deduped:
+        wname = (winner.get("hotel_name") or "").strip().lower()
+        wsup = (winner.get("supplier") or "")
+        wprice = winner.get("price_total") or 0
+        for r in results_list:
+            if (r.get("hotel_name") or "").strip().lower() != wname:
+                continue
+            if _row_key(r) == _row_key(winner):
+                continue
+            # Use name-based matching instead of exact similarity check
+            # so duplicates from the deduplicate_results() similarity
+            # pass also get labeled.
+            dedup_winner_for[_row_key(r)] = (wsup, wprice)
+    for r in results_list:
+        k = _row_key(r)
+        if k in ranked_keys:
+            continue  # Made it into the final ranking
+        if k in dedup_keys:
+            r["discarded_reason"] = f"Fuera del top {max_results} (ranking IA)"
+        elif k in dedup_winner_for:
+            w_sup, w_price = dedup_winner_for[k]
+            r["discarded_reason"] = (
+                f"Duplicado — ganó {w_sup} a ${int(w_price):,}"
+                if w_price else f"Duplicado — ganó {w_sup}"
+            )
+        else:
+            r["discarded_reason"] = "Descartado por el pipeline"
+
     # Record prices for future "desde" estimates
     try:
         from db import record_prices

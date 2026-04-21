@@ -110,6 +110,11 @@ export interface SupplierResult {
   origin_mismatch?: boolean;
   return_mismatch?: boolean;
   return_predawn?: boolean;
+  // Debug field — populated by intelligence.process_results when this
+  // row didn't survive the dedup/rank pipeline. Surfaced in the
+  // "Detalle por proveedor" panel next to the "descartado" label so
+  // the agent can see why a hotel was dropped.
+  discarded_reason?: string;
   // True when the scraper had to force-swap the default flight combo
   // (e.g. via Xiinbal's picker-page airport filter). The MEX flights
   // are correct but the hotel total is still computed against the
@@ -1593,7 +1598,17 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                             {ranked && rankedHit ? (
                                               <span className="text-emerald-700">pos #{rankedHit.rank}</span>
                                             ) : (
-                                              <span className="text-[#bbb]">descartado</span>
+                                              <span
+                                                className="text-[#bbb]"
+                                                title={x.discarded_reason || "Descartado"}
+                                              >
+                                                descartado
+                                                {x.discarded_reason ? (
+                                                  <span className="ml-1 text-[#888]">
+                                                    · {x.discarded_reason}
+                                                  </span>
+                                                ) : null}
+                                              </span>
                                             )}
                                           </td>
                                         </tr>
