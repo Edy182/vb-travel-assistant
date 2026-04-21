@@ -91,7 +91,7 @@ export default function MetricsPage() {
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: i * 0.06, duration: 0.5, ease }}
-                    className="group rounded-2xl border border-white/60 bg-white/70 p-5 backdrop-blur-xl transition-all duration-300 hover:bg-white/90 hover:shadow-[0_8px_30px_rgba(0,0,0,0.06)]"
+                    className="group rounded-lg border border-[#e5e7eb] bg-white p-5 transition-colors hover:border-[#635bff]/30"
                     style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03), inset 0 1px 0 rgba(255,255,255,0.5)" }}
                   >
                     <div className="flex items-center gap-2.5">
@@ -162,7 +162,7 @@ export default function MetricsPage() {
               </p>
             </div>
             <div
-              className="rounded-2xl border border-white/60 bg-white/60 p-4 backdrop-blur-xl"
+              className="rounded-lg border border-[#e5e7eb] bg-white p-4"
               style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
             >
               <div className="grid grid-cols-7 gap-2">
@@ -215,7 +215,7 @@ export default function MetricsPage() {
           >
             <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Destinos populares</p>
             <div
-              className="rounded-2xl border border-white/60 bg-white/60 backdrop-blur-xl"
+              className="rounded-lg border border-[#e5e7eb] bg-white"
               style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
             >
               {data.top_destinations.map((d, i) => (

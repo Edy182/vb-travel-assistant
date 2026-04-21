@@ -150,7 +150,7 @@ export default function AdminPage() {
             >
               <form
                 onSubmit={handleCreate}
-                className="rounded-2xl border border-[#635bff]/20 bg-white/80 p-6 backdrop-blur-xl"
+                className="rounded-lg border border-[#635bff]/20 bg-white p-6"
                 style={{ boxShadow: "0 4px 16px rgba(99,91,255,0.06)" }}
               >
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -200,8 +200,8 @@ export default function AdminPage() {
         {/* Tenant list */}
         {!loading && tenants.length === 0 && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-col items-center py-32">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl" style={{ background: "linear-gradient(135deg, rgba(168,85,247,0.08) 0%, rgba(99,102,241,0.06) 100%)" }}>
-              <Building2 className="h-7 w-7 text-purple-500" strokeWidth={1.5} />
+            <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-[#635bff]/15 bg-[#635bff]/5">
+              <Building2 className="h-6 w-6 text-[#635bff]" strokeWidth={1.5} />
             </div>
             <h3 className="mt-6 text-[16px] font-semibold text-[#0a0a0a]">Sin franquicias</h3>
             <p className="mt-1.5 text-[14px] text-[#999]">Agrega tu primera agencia</p>
@@ -219,7 +219,7 @@ export default function AdminPage() {
               <div
                 role="article"
                 aria-label={`Franquicia ${t.name}${t.is_admin ? ", administrador" : ""}, ${t.active ? "activa" : "inactiva"}`}
-                className="flex items-center gap-4 rounded-2xl border border-white/60 bg-white/70 px-6 py-4 backdrop-blur-xl transition-all duration-200 hover:bg-white/90 hover:shadow-[0_4px_16px_rgba(0,0,0,0.04)]"
+                className="flex items-center gap-4 rounded-lg border border-[#e5e7eb] bg-white px-6 py-4 transition-colors hover:border-[#635bff]/30"
                 style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.02)" }}
               >
                 <div
@@ -282,7 +282,7 @@ export default function AdminPage() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.98 }}
               transition={{ ease }}
-              className="w-full max-w-xl rounded-2xl border border-white/60 bg-white p-6 shadow-2xl"
+              className="w-full max-w-xl rounded-lg border border-[#e5e7eb] bg-white p-6 shadow-lg"
             >
               <div className="mb-5 flex items-center justify-between">
                 <h2 className="text-[16px] font-bold tracking-[-0.02em] text-[#0a0a0a]">Editar franquicia</h2>

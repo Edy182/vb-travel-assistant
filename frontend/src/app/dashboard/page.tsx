@@ -133,14 +133,8 @@ export default function PendingQuotesPage() {
             role="status"
             aria-label="Sin cotizaciones pendientes"
           >
-            <div
-              className="flex h-16 w-16 items-center justify-center rounded-2xl"
-              style={{
-                background: "linear-gradient(135deg, rgba(99,91,255,0.08) 0%, rgba(118,75,162,0.06) 100%)",
-                boxShadow: "0 0 0 1px rgba(99,91,255,0.08)",
-              }}
-            >
-              <Inbox className="h-7 w-7 text-[#635bff]" strokeWidth={1.5} />
+            <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-[#635bff]/15 bg-[#635bff]/5">
+              <Inbox className="h-6 w-6 text-[#635bff]" strokeWidth={1.5} />
             </div>
             <h3 className="mt-6 text-[16px] font-semibold text-[#0a0a0a]">
               Sin cotizaciones pendientes

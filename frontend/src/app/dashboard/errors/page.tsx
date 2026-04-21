@@ -56,7 +56,7 @@ export default function ErrorsPage() {
               <StuckRowSkeleton key={i} delay={i * 0.05} />
             ))}
             <div
-              className="rounded-2xl border border-white/60 bg-white/60 backdrop-blur-xl"
+              className="rounded-lg border border-[#e5e7eb] bg-white"
               style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
             >
               {[0, 1, 2, 3].map((i) => (
@@ -68,8 +68,8 @@ export default function ErrorsPage() {
 
         {!loading && errors.length === 0 && stuck.length === 0 && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-col items-center py-32">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl" style={{ background: "linear-gradient(135deg, rgba(67,233,123,0.08) 0%, rgba(56,249,215,0.06) 100%)" }}>
-              <CheckCircle className="h-7 w-7 text-emerald-500" strokeWidth={1.5} />
+            <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-emerald-500/15 bg-emerald-500/5">
+              <CheckCircle className="h-6 w-6 text-emerald-500" strokeWidth={1.5} />
             </div>
             <h3 className="mt-6 text-[16px] font-semibold text-[#0a0a0a]">Sin errores</h3>
             <p className="mt-1.5 text-[14px] text-[#999]">Todo funciona correctamente</p>
@@ -89,7 +89,7 @@ export default function ErrorsPage() {
                   transition={{ delay: i * 0.04, ease }}
                 >
                   <div
-                    className="rounded-2xl border border-amber-200/40 bg-white/70 backdrop-blur-xl"
+                    className="rounded-lg border border-amber-300/50 bg-white"
                     style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.02)" }}
                   >
                     <div className="flex items-center gap-4 px-5 py-4">
@@ -121,7 +121,7 @@ export default function ErrorsPage() {
           <div>
             <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Errores recientes</p>
             <div
-              className="rounded-2xl border border-white/60 bg-white/60 backdrop-blur-xl"
+              className="rounded-lg border border-[#e5e7eb] bg-white"
               style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
             >
               {errors.slice(0, 20).map((err, i) => (

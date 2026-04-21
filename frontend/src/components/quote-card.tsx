@@ -848,7 +848,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       <div
         role="article"
         aria-label={`Cotización de ${r.nombre_cliente || "Cliente"} para ${r.destino}`}
-        className="group rounded-2xl border border-white/60 bg-white/70 backdrop-blur-xl transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white/90 hover:shadow-[0_8px_30px_rgba(0,0,0,0.06)]"
+        className="group rounded-lg border border-[#e5e7eb] bg-white transition-colors hover:border-[#635bff]/30"
         style={{
           boxShadow: "0 2px 8px rgba(0,0,0,0.03), inset 0 1px 0 rgba(255,255,255,0.5)",
         }}

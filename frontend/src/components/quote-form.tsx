@@ -273,14 +273,8 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
         transition={{ ease }}
         className="flex flex-col items-center py-12"
       >
-        <div
-          className="flex h-14 w-14 items-center justify-center rounded-2xl"
-          style={{
-            background: "linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)",
-            boxShadow: "0 4px 12px rgba(67,233,123,0.3)",
-          }}
-        >
-          <Check className="h-7 w-7 text-white" strokeWidth={2.5} />
+        <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-emerald-500">
+          <Check className="h-6 w-6 text-white" strokeWidth={2.5} />
         </div>
         <h3 className="mt-5 text-[16px] font-semibold text-[#0a0a0a]">
           Cotización enviada

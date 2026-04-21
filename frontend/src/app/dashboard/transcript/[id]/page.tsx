@@ -354,12 +354,12 @@ export default function TranscriptPage() {
 
                     <div
                       className={cn(
-                        "max-w-[75%] rounded-2xl px-4 py-2.5 text-[14px] leading-relaxed",
+                        "max-w-[75%] rounded-lg px-4 py-2.5 text-[14px] leading-relaxed",
                         isUser
                           ? "bg-[#0a0a0a] text-white"
                           : isAgent
                           ? "border border-amber-200/40 bg-amber-50/50 text-[#333]"
-                          : "border border-white/60 bg-white/70 text-[#333] backdrop-blur-sm",
+                          : "border border-[#e5e7eb] bg-white text-[#333]",
                         isUser ? "rounded-br-md" : "rounded-bl-md"
                       )}
                       style={

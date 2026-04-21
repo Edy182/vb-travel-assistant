@@ -91,7 +91,7 @@ export default function HistoryPage() {
             role="status"
             aria-label="Cargando historial"
             aria-busy="true"
-            className="overflow-hidden rounded-2xl border border-white/60 bg-white/60 backdrop-blur-xl"
+            className="overflow-hidden rounded-lg border border-[#e5e7eb] bg-white"
             style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
           >
             {[0, 1, 2, 3, 4].map((i) => (
@@ -103,7 +103,7 @@ export default function HistoryPage() {
         {/* Table */}
         {!loading && (
           <div
-            className="overflow-hidden rounded-2xl border border-white/60 bg-white/60 backdrop-blur-xl"
+            className="overflow-hidden rounded-lg border border-[#e5e7eb] bg-white"
             style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03), inset 0 1px 0 rgba(255,255,255,0.5)" }}
           >
             <table className="w-full">

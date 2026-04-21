@@ -148,8 +148,8 @@ export default function MonitorPage() {
 
         {!loading && convos.length === 0 && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-col items-center py-32">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl" style={{ background: "linear-gradient(135deg, rgba(67,233,123,0.08) 0%, rgba(56,249,215,0.06) 100%)" }}>
-              <Shield className="h-7 w-7 text-emerald-500" strokeWidth={1.5} />
+            <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-emerald-500/15 bg-emerald-500/5">
+              <Shield className="h-6 w-6 text-emerald-500" strokeWidth={1.5} />
             </div>
             <h3 className="mt-6 text-[16px] font-semibold text-[#0a0a0a]">Todo en orden</h3>
             <p className="mt-1.5 text-[14px] text-[#999]">No hay conversaciones activas</p>
@@ -167,13 +167,12 @@ export default function MonitorPage() {
               role="article"
               aria-label={`Conversación de ${c.client_name || "cliente sin nombre"}${c.destino ? ` para ${c.destino}` : ""}, ${c.msg_count} mensajes, etapa ${stageLabels[c.stage]?.label || c.stage}`}
               className={cn(
-                "rounded-2xl border bg-white/70 backdrop-blur-xl transition-all duration-200 hover:bg-white/90 hover:shadow-[0_4px_16px_rgba(0,0,0,0.04)]",
-                c.flags.length > 0 ? "border-amber-200/40" : "border-white/60"
+                "rounded-lg border bg-white transition-colors",
+                c.flags.length > 0 ? "border-amber-300/60 hover:border-amber-400" : "border-[#e5e7eb] hover:border-[#635bff]/30"
               )}
-              style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.02)" }}
             >
               <div className="flex items-center gap-4 px-5 py-4">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-100 to-teal-100 text-[13px] font-bold text-emerald-700">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-[13px] font-bold text-emerald-700">
                   {(c.client_name || "?")[0].toUpperCase()}
                 </div>
                 <div className="min-w-0 flex-1">
