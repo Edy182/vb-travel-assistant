@@ -70,9 +70,16 @@ const statusOptions = [
 // Quick replies grouped by stage of the sales conversation. The agent
 // can scan a section and pick the line that matches where the customer
 // currently is. Tone matches the system prompt: warm, direct, WhatsApp-y.
-const quickReplyGroups: Array<{ label: string; replies: string[] }> = [
+// Quick-reply groups carry a `stage` so the drawer can surface only
+// the section that matches where the conversation currently is. The
+// "Seguimiento amable" group is always shown as a fallback when nothing
+// else fits (e.g. on a brand-new conversation with no quote yet).
+type QuickReplyStage = "preparing" | "sent" | "closing" | "followup";
+const quickReplyGroups: Array<{ label: string; stage: QuickReplyStage; tone: "amber" | "rose" | "emerald" | "fuchsia"; replies: string[] }> = [
   {
     label: "Mientras preparo la cotización",
+    stage: "preparing",
+    tone: "amber",
     replies: [
       "Estoy revisando disponibilidad con varios proveedores, te confirmo en breve.",
       "Ya tengo dos opciones interesantes para ti, déjame validar precios y te las paso.",
@@ -81,6 +88,8 @@ const quickReplyGroups: Array<{ label: string; replies: string[] }> = [
   },
   {
     label: "Después de enviar la cotización",
+    stage: "sent",
+    tone: "rose",
     replies: [
       "¿Qué te parecieron las opciones que te envié?",
       "Ese hotel tiene excelentes reseñas, los huéspedes destacan el servicio y la ubicación.",
@@ -89,6 +98,8 @@ const quickReplyGroups: Array<{ label: string; replies: string[] }> = [
   },
   {
     label: "Cierre de venta",
+    stage: "closing",
+    tone: "emerald",
     replies: [
       "Las opciones están sujetas a disponibilidad, ¿te animas a apartarla hoy?",
       "Te comparto los métodos de pago.",
@@ -96,12 +107,21 @@ const quickReplyGroups: Array<{ label: string; replies: string[] }> = [
   },
   {
     label: "Seguimiento amable",
+    stage: "followup",
+    tone: "fuchsia",
     replies: [
       "Solo paso a saludarte, ¿hay algo más en lo que te pueda ayudar con tu viaje?",
       "Si necesitas tiempo para decidir, no hay problema. Quedo atento por aquí.",
     ],
   },
 ];
+
+const toneStyles: Record<"amber" | "rose" | "emerald" | "fuchsia", { chip: string; label: string }> = {
+  amber:    { chip: "border-amber-200   bg-amber-50/80   text-amber-800   hover:bg-amber-100",   label: "text-amber-700"   },
+  rose:     { chip: "border-rose-200    bg-rose-50/80    text-rose-800    hover:bg-rose-100",    label: "text-rose-700"    },
+  emerald:  { chip: "border-emerald-200 bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100", label: "text-emerald-700" },
+  fuchsia:  { chip: "border-fuchsia-200 bg-fuchsia-50/80 text-fuchsia-800 hover:bg-fuchsia-100", label: "text-fuchsia-700" },
+};
 
 export default function TranscriptPage() {
   const params = useParams();
@@ -478,25 +498,43 @@ export default function TranscriptPage() {
                   className="overflow-hidden"
                 >
                   <div className="space-y-3 px-6 pb-3">
-                    {quickReplyGroups.map((group) => (
-                      <div key={group.label}>
-                        <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#bbb]">
-                          {group.label}
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          {group.replies.map((qr) => (
-                            <button
-                              key={qr}
-                              type="button"
-                              onClick={() => setReply(qr)}
-                              className="rounded-full border border-black/[0.06] bg-white/60 px-3 py-1.5 text-[12px] font-medium text-[#888] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
-                            >
-                              {qr}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
+                    {(() => {
+                      // Pick the stages that match the current lead
+                      // status. This keeps the drawer focused on replies
+                      // the agent actually needs right now instead of
+                      // dumping all 10 suggestions on them every time.
+                      const status = data?.lead_status || "";
+                      const stageMap: Record<string, QuickReplyStage[]> = {
+                        nuevo: ["preparing"],
+                        cotizado: ["sent", "closing"],
+                        reservado: ["followup"],
+                        perdido: ["followup"],
+                      };
+                      const relevant = stageMap[status] || ["followup"];
+                      const visible = quickReplyGroups.filter((g) => relevant.includes(g.stage));
+                      return visible.map((group) => {
+                        const styles = toneStyles[group.tone];
+                        return (
+                          <div key={group.label}>
+                            <p className={`mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] ${styles.label}`}>
+                              {group.label}
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {group.replies.map((qr) => (
+                                <button
+                                  key={qr}
+                                  type="button"
+                                  onClick={() => setReply(qr)}
+                                  className={`rounded-full border px-3 py-1.5 text-[12px] font-medium transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ${styles.chip}`}
+                                >
+                                  {qr}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      });
+                    })()}
                   </div>
                 </motion.div>
               )}
@@ -602,20 +640,20 @@ export default function TranscriptPage() {
             {replyError && (
               <p className="mb-2 text-[13px] text-red-500">{replyError}</p>
             )}
-            <div className="mx-auto flex max-w-3xl gap-3">
+            <div className="mx-auto flex w-full max-w-4xl gap-3">
               <Input
                 value={reply}
                 onChange={(e) => setReply(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSendReply()}
-                placeholder="Escribe un mensaje..."
-                className="!h-16 flex-1 rounded-2xl border-black/[0.08] bg-white/90 px-6 text-[16px] shadow-sm backdrop-blur-sm transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-rose-400/40 focus-visible:ring-rose-300/20"
+                placeholder="Escribe un mensaje…"
+                className="!h-20 flex-1 rounded-3xl border-black/[0.08] bg-white/90 px-7 !text-[17px] shadow-sm backdrop-blur-sm transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-rose-400/40 focus-visible:ring-rose-300/20 placeholder:text-[#b0b0b0]"
                 disabled={sending}
                 aria-label="Mensaje de respuesta"
               />
               <Button
                 onClick={handleSendReply}
                 disabled={sending || !reply.trim()}
-                className="h-16 w-16 rounded-2xl p-0"
+                className="h-20 w-20 rounded-3xl p-0"
                 style={{
                   background: "linear-gradient(135deg, #f59e0b 0%, #f43f5e 50%, #c026d3 100%)",
                   boxShadow: "0 2px 8px rgba(244,63,94,0.3)",

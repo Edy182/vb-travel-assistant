@@ -850,57 +850,64 @@ class TravelAgent:
 
         parts = []
 
-        # Header — destination, dates, travelers, option count.
+        # Header — clean, low-emoji, Booking/Expedia-style: brand line,
+        # personalized intro, and a compact spec row. The emoji-prefix
+        # icons on every data row were adding visual noise without
+        # helping readability, so we drop them in favor of plain text.
         n_opts = len(prices)
+        opciones_word = "opción" if n_opts == 1 else "opciones"
         header = [
-            f"*{brand.upper()}*",
-            f"Hola {client_name}, tu cotización para *{destino}*:",
+            f"*{brand}*",
+            f"Hola {client_name}, esta es tu cotización para *{destino}*.",
             f"",
-            f"📅 {fechas_str}",
-            f"👥 {viajeros_str}",
-            f"✨ {n_opts} {'opción seleccionada' if n_opts == 1 else 'opciones seleccionadas'}",
+            f"{fechas_str}  ·  {viajeros_str}  ·  {n_opts} {opciones_word}",
         ]
         parts.append("\n".join(header))
 
-        # One message per option. Breathing room, emojis as visual anchors,
-        # flight legs each on their own line with airline+airports+times
-        # (much easier to scan than a single mashed-up line).
+        # One message per option. Each option leads with the hotel name
+        # + stars, then a bold price anchor, then a single flight summary
+        # line per direction, then the note in italics. No 🏨 💰 ✨
+        # decoration — clutter the client doesn't need.
         for i, price in enumerate(prices, 1):
             hotel_pp = self._parse_price(price.get("price_per_person", ""))
             flight_pp = self._parse_price(price.get("flight_price", ""))
             total_pp = hotel_pp + flight_pp
             total_all = total_pp * total_travelers
             hotel_name = self._title_case(price.get("hotel", "N/A"))
+            stars = price.get("stars") or price.get("hotel_stars")
+            try:
+                stars_int = int(stars) if stars else 0
+            except (TypeError, ValueError):
+                stars_int = 0
+            stars_suffix = f"  {'★' * stars_int}" if stars_int else ""
 
-            opt_lines = [f"*Opción {i}: {hotel_name}*"]
+            opt_lines = [f"*Opción {i} — {hotel_name}*{stars_suffix}"]
 
             if is_package and flight_pp == 0 and total_pp > 0:
-                opt_lines.append(f"💰 *{self._format_price(total_pp)}* por persona  ·  Total {self._format_price(total_all)}")
+                opt_lines.append(f"*{self._format_price(total_pp)}* por persona  ·  Total {self._format_price(total_all)}")
             else:
-                # Hotel-only or separate flight: show breakdown succinctly.
                 if flight_pp > 0:
-                    opt_lines.append(f"🏨 Hospedaje: {self._format_price(hotel_pp)} p/p")
-                    opt_lines.append(f"✈️ Vuelo: {self._format_price(flight_pp)} p/p")
+                    opt_lines.append(f"Hospedaje {self._format_price(hotel_pp)} p/p  ·  Vuelo {self._format_price(flight_pp)} p/p")
                 if total_pp > 0:
-                    opt_lines.append(f"💰 *Total {self._format_price(total_pp)} p/p*  ·  {self._format_price(total_all)} total")
+                    opt_lines.append(f"*Total {self._format_price(total_pp)} p/p*  ·  {self._format_price(total_all)} el viaje")
 
-            # Flight legs — each on its own line, "✈️ 18:55 MEX → 22:23 CUN · Aeroméxico"
+            # Flight summary — one line per direction, no airplane emoji.
             flight_lines = self._format_flight_legs(price)
             if flight_lines:
                 opt_lines.append("")
                 opt_lines.extend(flight_lines)
 
             if price.get("notes"):
-                opt_lines.append(f"")
+                opt_lines.append("")
                 opt_lines.append(f"_{price['notes']}_")
 
             parts.append("\n".join(opt_lines))
 
-        # Footer — call to action + disclaimer.
+        # Footer — short CTA, no disclaimers stacked.
         footer = [
-            f"Responde con el número de la opción que te interesa o dime si necesitas ajustes.",
+            f"Responde con el número de la opción que prefieres, o dime si quieres ajustar algo (fechas, hotel, categoría).",
             f"",
-            f"_Precios sujetos a disponibilidad · {brand}_",
+            f"_Precios sujetos a disponibilidad._",
         ]
         parts.append("\n".join(footer))
 
@@ -952,15 +959,15 @@ class TravelAgent:
         lines = []
         if ida:
             carrier = f" · {airline_ida}" if airline_ida else ""
-            lines.append(f"✈️ Ida: {ida}{carrier}")
+            lines.append(f"Ida: {ida}{carrier}")
         if vuelta:
             carrier = f" · {airline_vuelta}" if airline_vuelta else ""
-            lines.append(f"↩️ Regreso: {vuelta}{carrier}")
+            lines.append(f"Regreso: {vuelta}{carrier}")
         if not lines:
             combined = (price.get("flight_schedule") or "").strip()
             if combined:
                 carrier = f" · {airline_ida}" if airline_ida else ""
-                lines.append(f"✈️ {combined}{carrier}")
+                lines.append(f"Vuelo: {combined}{carrier}")
         return lines
 
     def _format_flight_detail(self, price):
