@@ -2773,24 +2773,25 @@ def search_xiinbal(quote_request, max_results=5):
                         vuelta_first = next((f for f in all_f if (f.get("direction") or "").startswith("vuelta")), None)
                         default_flights = [x for x in (ida_first, vuelta_first) if x]
 
-                # Pre-dawn return warning: a vuelta whose departure
-                # time is before ~07:00 means the traveler leaves the
-                # hotel in the middle of the night. Even when this was
-                # the only MEX-return option available, the agent
-                # should see a pill so they can flag it to the client.
-                def _is_predawn(t):
+                # Pre-dawn return warning: a vuelta whose departure is
+                # before 11:00 requires the traveler to leave the
+                # hotel in the early morning (e.g. 7:03 departure =
+                # check-out around 4:30 AM). Aligns with flight_filter's
+                # VUELTA_DEPARTURE_MIN (11:00) so the scraper picker
+                # and the pill agree on what counts as "civil hours".
+                def _is_uncivil_return(t):
                     if not t or ":" not in t: return False
                     try:
                         h_, m_ = t.split(":")[:2]
                         total = int(h_) * 60 + int(m_)
-                        return total < 7 * 60  # before 07:00
+                        return total < 11 * 60 or total > 22 * 60  # civil window 11:00-22:00
                     except Exception:
                         return False
                 return_predawn = False
                 for leg in default_flights:
                     d = (leg.get("direction") or "").lower()
                     if d.startswith("vuelta") or d.startswith("regreso"):
-                        if _is_predawn(leg.get("departure_time")):
+                        if _is_uncivil_return(leg.get("departure_time")):
                             return_predawn = True
                         break
 

@@ -1043,9 +1043,9 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             {opt.return_predawn ? (
                               <p
                                 className="mt-0.5 text-[10px] font-medium text-amber-700"
-                                title="El vuelo de regreso sale antes de las 7:00 AM. El cliente tendría que dejar el hotel de madrugada. El portal no tenía otra opción con horario civil para esta combinación — confirma con el cliente antes de cotizar."
+                                title="El vuelo de regreso está fuera del horario civil (11:00-22:00) — el cliente tendría que dejar el hotel de madrugada o llegar muy tarde a casa. El portal no tenía otra opción con horario civil para esta combinación. Confirma con el cliente antes de cotizar."
                               >
-                                ⚠ Regreso de madrugada — verifica horario
+                                ⚠ Regreso fuera de horario civil — verifica
                               </p>
                             ) : null}
                             {opt.price_approximate ? (
