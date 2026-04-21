@@ -731,7 +731,15 @@ class TravelAgent:
         return f"${amount:,.0f} MXN"
 
     def generate_quotation(self, convo, prices, tenant_name=None):
-        """Generate a formatted quotation from the prices the agent submitted."""
+        """Concatenated full-message form (kept for display/storage)."""
+        return "\n\n".join(self.generate_quotation_parts(convo, prices, tenant_name))
+
+    def generate_quotation_parts(self, convo, prices, tenant_name=None):
+        """Return quotation as a list of messages: header, one per option,
+        footer. The WhatsApp sender iterates through this list and sends
+        each part as a separate message so the client isn't hit with a
+        wall of text. Cleaner per-option cards with flight legs broken
+        out line by line."""
         quote = convo.get("quote_request") or {}
         client_name = self._title_case(quote.get("nombre_cliente", "Cliente"))
         destino = self._title_case(quote.get("destino", ""))
@@ -742,79 +750,78 @@ class TravelAgent:
         total_travelers = adultos + ninos
         tipo = quote.get("tipo", "")
 
-        # Singular/plural aware viajero string: "1 adulto, 1 niño" not
-        # "1 adultos, 1 ninos".
         def _pl(n, singular, plural):
             return f"{n} {singular if n == 1 else plural}"
-        viajeros_parts = [_pl(adultos, "adulto", "adultos")]
+        viajeros_parts_str = [_pl(adultos, "adulto", "adultos")]
         if ninos:
-            viajeros_parts.append(_pl(ninos, "niño", "niños"))
-        viajeros_str = ", ".join(viajeros_parts)
+            viajeros_parts_str.append(_pl(ninos, "niño", "niños"))
+        viajeros_str = ", ".join(viajeros_parts_str)
 
-        # Compact date range: "del 4 al 9 de julio 2026" when same month,
-        # otherwise "4 de julio al 9 de agosto 2026".
         fechas_str = self._format_date_range(fecha_ida_raw, fecha_vuelta_raw)
-
         brand = (tenant_name or "").strip() or "Agencia de Viajes"
 
-        lines = [
-            f"*{brand.upper()}*",
-            f"Cotización para *{client_name}*",
-            f"",
-            f"*Destino:* {destino}",
-            f"*Fechas:* {fechas_str}",
-            f"*Viajeros:* {viajeros_str}",
-            f"*Tipo:* {tipo}",
-        ]
-
-        # Detect package mode from tipo — when the agent flagged this as
-        # a vuelo+hotel package, the single price-per-person already
-        # includes the flight. In that case we skip the "Hospedaje /
-        # Vuelo / Total" breakdown (same number three times) and just
-        # show one clean line per option.
         is_package = any(
             k in (tipo or "").lower()
             for k in ("vuelo", "paquete", "flight", "package")
         )
 
+        parts = []
+
+        # Header — destination, dates, travelers, option count.
+        n_opts = len(prices)
+        header = [
+            f"*{brand.upper()}*",
+            f"Hola {client_name}, tu cotización para *{destino}*:",
+            f"",
+            f"📅 {fechas_str}",
+            f"👥 {viajeros_str}",
+            f"✨ {n_opts} {'opción seleccionada' if n_opts == 1 else 'opciones seleccionadas'}",
+        ]
+        parts.append("\n".join(header))
+
+        # One message per option. Breathing room, emojis as visual anchors,
+        # flight legs each on their own line with airline+airports+times
+        # (much easier to scan than a single mashed-up line).
         for i, price in enumerate(prices, 1):
             hotel_pp = self._parse_price(price.get("price_per_person", ""))
             flight_pp = self._parse_price(price.get("flight_price", ""))
             total_pp = hotel_pp + flight_pp
             total_all = total_pp * total_travelers
-
-            lines.append(f"")
             hotel_name = self._title_case(price.get("hotel", "N/A"))
-            lines.append(f"*{i}. {hotel_name}*")
+
+            opt_lines = [f"*Opción {i}: {hotel_name}*"]
 
             if is_package and flight_pp == 0 and total_pp > 0:
-                # Package: single all-in price per person. Show flight
-                # schedule separately so the client knows timings.
-                lines.append(f"   *Precio p/persona: {self._format_price(total_pp)}*")
-                lines.append(f"   *Total {viajeros_str}: {self._format_price(total_all)}*")
-                flight_detail = self._format_flight_detail(price)
-                if flight_detail:
-                    lines.append(f"   {flight_detail}")
+                opt_lines.append(f"💰 *{self._format_price(total_pp)}* por persona  ·  Total {self._format_price(total_all)}")
             else:
-                lines.append(f"   Hospedaje p/persona: {self._format_price(hotel_pp)}")
+                # Hotel-only or separate flight: show breakdown succinctly.
                 if flight_pp > 0:
-                    airline = self._title_case(price.get("flight_airline") or "")
-                    label = f"Vuelo ({airline})" if airline else "Vuelo p/persona"
-                    lines.append(f"   {label}: {self._format_price(flight_pp)}")
+                    opt_lines.append(f"🏨 Hospedaje: {self._format_price(hotel_pp)} p/p")
+                    opt_lines.append(f"✈️ Vuelo: {self._format_price(flight_pp)} p/p")
                 if total_pp > 0:
-                    lines.append(f"   *Total p/persona: {self._format_price(total_pp)}*")
-                    lines.append(f"   *Total {viajeros_str}: {self._format_price(total_all)}*")
+                    opt_lines.append(f"💰 *Total {self._format_price(total_pp)} p/p*  ·  {self._format_price(total_all)} total")
+
+            # Flight legs — each on its own line, "✈️ 18:55 MEX → 22:23 CUN · Aeroméxico"
+            flight_lines = self._format_flight_legs(price)
+            if flight_lines:
+                opt_lines.append("")
+                opt_lines.extend(flight_lines)
 
             if price.get("notes"):
-                lines.append(f"   _{price['notes']}_")
+                opt_lines.append(f"")
+                opt_lines.append(f"_{price['notes']}_")
 
-        lines.append(f"")
-        lines.append(f"Responde a este mensaje si te interesa alguna opción o si necesitas ajustes.")
-        lines.append(f"")
-        lines.append(f"_Precios sujetos a disponibilidad._")
-        lines.append(f"_{brand}_")
+            parts.append("\n".join(opt_lines))
 
-        return "\n".join(lines)
+        # Footer — call to action + disclaimer.
+        footer = [
+            f"Responde con el número de la opción que te interesa o dime si necesitas ajustes.",
+            f"",
+            f"_Precios sujetos a disponibilidad · {brand}_",
+        ]
+        parts.append("\n".join(footer))
+
+        return parts
 
     @staticmethod
     def _format_date_range(fecha_ida, fecha_vuelta):
@@ -841,6 +848,37 @@ class TravelAgent:
             f"{d1.day} de {MESES[d1.month]} {d1.year} al "
             f"{d2.day} de {MESES[d2.month]} {d2.year}"
         )
+
+    def _format_flight_legs(self, price):
+        """Return a list of strings, one per flight leg. Each line has
+        the schedule + airline on its own line so the client can scan
+        them quickly without parsing a dense comma-separated mash.
+
+        Examples returned:
+            ["✈️ Ida: 18:55 MEX→CUN · Aeroméxico",
+             "↩️ Regreso: 18:34 CUN→MEX · VivaAerobus"]
+
+        Falls back to a single combined line when the split fields are
+        missing but the legacy combined flight_schedule string is there.
+        Returns [] when nothing useful is available.
+        """
+        ida = (price.get("flight_schedule_ida") or "").strip()
+        vuelta = (price.get("flight_schedule_vuelta") or "").strip()
+        airline_ida = self._title_case((price.get("flight_airline") or "").strip())
+        airline_vuelta = self._title_case((price.get("flight_airline_vuelta") or "").strip()) or airline_ida
+        lines = []
+        if ida:
+            carrier = f" · {airline_ida}" if airline_ida else ""
+            lines.append(f"✈️ Ida: {ida}{carrier}")
+        if vuelta:
+            carrier = f" · {airline_vuelta}" if airline_vuelta else ""
+            lines.append(f"↩️ Regreso: {vuelta}{carrier}")
+        if not lines:
+            combined = (price.get("flight_schedule") or "").strip()
+            if combined:
+                carrier = f" · {airline_ida}" if airline_ida else ""
+                lines.append(f"✈️ {combined}{carrier}")
+        return lines
 
     def _format_flight_detail(self, price):
         """Build a single-line flight summary from the schedule + airline

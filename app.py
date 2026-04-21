@@ -919,7 +919,12 @@ def submit_prices():
     convo["lead_status"] = "cotizado"
 
     current_tenant = get_current_tenant()
-    quotation = agent.generate_quotation(convo, prices, tenant_name=(current_tenant or {}).get("name"))
+    # Split quotation into messages (header, one per option, footer) so
+    # the client gets digestible chunks instead of a wall of text. The
+    # concatenated form is still stored in convo["quotation"] for
+    # display in the agent panel.
+    quotation_parts = agent.generate_quotation_parts(convo, prices, tenant_name=(current_tenant or {}).get("name"))
+    quotation = "\n\n".join(quotation_parts)
     convo["quotation"] = quotation
 
     convo["history"].append({
@@ -927,10 +932,14 @@ def submit_prices():
         "content": f"[SISTEMA: Se le envió esta cotización al cliente:]\n{quotation}\n\n[INSTRUCCIÓN CRÍTICA: La cotización YA fue entregada. A partir de ahora NUNCA generes ###QUOTE_REQUEST###. Si el cliente dice que le gusta, le interesa, o quiere reservar, responde: '¡Excelente elección! Te comunico con uno de nuestros agentes para finalizar tu reservación. Te contactará en breve.' Si quiere cambios, responde: 'Entendido, le pido a nuestro equipo que busque más opciones. Te avisamos pronto.' NUNCA vuelvas a generar JSON.]"
     })
 
-    # Send quotation via WhatsApp if this is a WhatsApp conversation
+    # Send quotation via WhatsApp if this is a WhatsApp conversation.
+    # Each part is its own message — header first, then one per option,
+    # then footer. The client sees a chat flow instead of a text dump.
     wa_number = convo.get("whatsapp_number")
     if wa_number:
-        send_whatsapp_message(wa_number, quotation, current_tenant)
+        for part in quotation_parts:
+            if part.strip():
+                send_whatsapp_message(wa_number, part, current_tenant)
         base_url = request.host_url.rstrip("/")
         for att in convo.get("attachments", []):
             att_url = f"{base_url}/api/download/{att['saved_name']}"

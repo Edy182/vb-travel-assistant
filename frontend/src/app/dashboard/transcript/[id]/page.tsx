@@ -331,12 +331,15 @@ export default function TranscriptPage() {
             ran for this conversation. Caps at 10 (server-side) and
             only shows the header when there's at least one entry. */}
         {data && (data.search_history?.length ?? 0) > 0 && (
-          <div className="border-b border-[#eee] bg-white">
+          <div className="border-b border-[#eee] bg-[#635bff]/[0.03]">
             <details className="group">
-              <summary className="flex cursor-pointer items-center justify-between gap-2 px-6 py-2.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#888] transition-colors hover:text-[#635bff]">
+              <summary className="flex cursor-pointer items-center justify-between gap-2 px-6 py-3 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#635bff] transition-colors hover:bg-[#635bff]/[0.06]">
                 <span className="flex items-center gap-2">
-                  <HistoryIcon className="h-3.5 w-3.5" />
-                  Búsquedas anteriores ({data.search_history!.length})
+                  <HistoryIcon className="h-4 w-4" />
+                  Búsquedas anteriores
+                  <span className="rounded-full bg-[#635bff] px-2 py-0.5 text-[10px] font-bold text-white">
+                    {data.search_history!.length}
+                  </span>
                 </span>
                 <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
               </summary>

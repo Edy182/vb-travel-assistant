@@ -18,3 +18,6 @@ probe_*.png
 *_probe.png
 vb_poc.db
 voyage_teaching_guide.pdf
+
+chrome_cdp/
+chrome_profile/

@@ -28,14 +28,16 @@ export default function MetricsPage() {
     getMetrics().then(setData).catch(console.error).finally(() => setLoading(false));
   }, []);
 
-  // Stat cards now share a single neutral icon treatment instead of four
-  // bright gradients. The number is the hero, the icon is just a label.
+  // Each KPI gets its own subtle accent — helps the agent scan four
+  // distinct numbers at a glance (the previous uniform grey was
+  // functional but flat). Background + icon tint share the same hue,
+  // the number stays ink-black so the hierarchy is clear.
   const stats = data
     ? [
-        { label: "Conversaciones", value: data.total, icon: Users },
-        { label: "Cotizaciones", value: data.quotes_sent, icon: FileText },
-        { label: "Reservaciones", value: data.by_status.reservado || 0, icon: Target },
-        { label: "Conversión", value: `${data.conversion_rate}%`, icon: TrendingUp },
+        { label: "Conversaciones", value: data.total,                      icon: Users,       tint: { bg: "bg-indigo-50",  fg: "text-indigo-600"  } },
+        { label: "Cotizaciones",   value: data.quotes_sent,                icon: FileText,    tint: { bg: "bg-[#635bff]/[0.08]", fg: "text-[#635bff]" } },
+        { label: "Reservaciones",  value: data.by_status.reservado || 0,   icon: Target,      tint: { bg: "bg-emerald-50", fg: "text-emerald-600" } },
+        { label: "Conversión",     value: `${data.conversion_rate}%`,      icon: TrendingUp,  tint: { bg: "bg-amber-50",   fg: "text-amber-600"   } },
       ]
     : [];
 
@@ -91,8 +93,8 @@ export default function MetricsPage() {
                     className="group rounded-xl bg-white p-5 shadow-[var(--elev-1)] transition-shadow hover:shadow-[var(--elev-2)]"
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#635bff]/[0.08]">
-                        <Icon className="h-4 w-4 text-[#635bff]" strokeWidth={1.75} />
+                      <div className={`flex h-9 w-9 items-center justify-center rounded-lg ${s.tint.bg}`}>
+                        <Icon className={`h-4 w-4 ${s.tint.fg}`} strokeWidth={1.75} />
                       </div>
                       <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#888]">{s.label}</p>
                     </div>

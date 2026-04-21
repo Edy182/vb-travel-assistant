@@ -251,6 +251,13 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
           hotel: o.hotel,
           price_per_person: o.price_per_person,
           flight_airline: o.flight_airline,
+          // Both airlines + split schedule legs sent so chat.py's
+          // generate_quotation can render each leg on its own line
+          // (airline · aeropuertos · horario). Without these the
+          // WhatsApp output only got a combined string with no carrier.
+          flight_airline_vuelta: o.flight_airline_vuelta || o.flight_airline,
+          flight_schedule_ida: o.flight_schedule_ida,
+          flight_schedule_vuelta: o.flight_schedule_vuelta,
           flight_schedule,
           notes: o.notes,
         };
