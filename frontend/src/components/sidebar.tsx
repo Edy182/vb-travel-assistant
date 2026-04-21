@@ -168,20 +168,20 @@ export function Sidebar({
           )}
         </div>
 
-        <nav className={cn("flex-1 overflow-y-auto pt-2", narrow ? "md:px-2" : "px-3")}>
+        <nav className={cn("flex-1 overflow-y-auto pt-6", narrow ? "md:px-2" : "px-3")}>
           {sections.map((section, si) => (
-            <div key={si} className={cn(si > 0 && "mt-8")}>
+            <div key={si} className={cn(si > 0 && "mt-10")}>
               {section.label && (
                 <p
                   className={cn(
-                    "mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#aaa]",
+                    "mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#aaa]",
                     narrow && "md:hidden"
                   )}
                 >
                   {section.label}
                 </p>
               )}
-              <div className="space-y-1">
+              <div className="space-y-2">
                 {section.items.map((item) => {
                   const isActive =
                     pathname === item.href ||
@@ -197,7 +197,7 @@ export function Sidebar({
                       aria-current={isActive ? "page" : undefined}
                       title={narrow ? item.label : undefined}
                       className={cn(
-                        "group relative flex h-9 items-center rounded-lg text-[14px] font-medium",
+                        "group relative flex h-11 items-center rounded-lg text-[14px] font-medium",
                         "transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
                         narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3",
                         isActive ? "text-[#0a0a0a]" : "text-[#888] hover:text-[#555]"

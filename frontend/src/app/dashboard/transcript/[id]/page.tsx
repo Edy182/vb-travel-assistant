@@ -291,8 +291,8 @@ export default function TranscriptPage() {
                   <div
                     className="flex h-10 w-10 items-center justify-center rounded-full text-[14px] font-bold text-white"
                     style={{
-                      background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
-                      boxShadow: "0 2px 8px rgba(99,91,255,0.3)",
+                      background: "linear-gradient(135deg, #f59e0b 0%, #f43f5e 50%, #c026d3 100%)",
+                      boxShadow: "0 2px 8px rgba(244,63,94,0.3)",
                     }}
                   >
                     {(data.client_name || "?")[0].toUpperCase()}
@@ -602,23 +602,23 @@ export default function TranscriptPage() {
             {replyError && (
               <p className="mb-2 text-[13px] text-red-500">{replyError}</p>
             )}
-            <div className="mx-auto flex max-w-2xl gap-3">
+            <div className="mx-auto flex max-w-3xl gap-3">
               <Input
                 value={reply}
                 onChange={(e) => setReply(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSendReply()}
                 placeholder="Escribe un mensaje..."
-                className="h-10 flex-1 rounded-xl border-black/[0.08] bg-white/80 text-[14px] backdrop-blur-sm transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#635bff]/30 focus-visible:ring-[#635bff]/10"
+                className="h-14 flex-1 rounded-2xl border-black/[0.08] bg-white/90 px-5 text-[15px] shadow-sm backdrop-blur-sm transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-rose-400/40 focus-visible:ring-rose-300/20"
                 disabled={sending}
                 aria-label="Mensaje de respuesta"
               />
               <Button
                 onClick={handleSendReply}
                 disabled={sending || !reply.trim()}
-                className="h-10 w-10 rounded-xl p-0"
+                className="h-14 w-14 rounded-2xl p-0"
                 style={{
-                  background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
-                  boxShadow: "0 2px 6px rgba(99,91,255,0.25)",
+                  background: "linear-gradient(135deg, #f59e0b 0%, #f43f5e 50%, #c026d3 100%)",
+                  boxShadow: "0 2px 8px rgba(244,63,94,0.3)",
                 }}
                 aria-label="Enviar respuesta"
               >
