@@ -1,5 +1,10 @@
 async function fetchAPI(path: string, options?: RequestInit) {
   const res = await fetch(path, {
+    // Polling endpoints (transcript, needs-attention, pending-quotes)
+    // would otherwise get served from the browser's HTTP cache and the
+    // agent would see stale data. `no-store` forces a network round-trip
+    // on every call; cost is negligible for JSON of this size.
+    cache: "no-store",
     ...options,
     headers: {
       "Content-Type": "application/json",

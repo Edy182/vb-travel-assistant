@@ -332,7 +332,7 @@ export default function TranscriptPage() {
             always knows where to look. Server caps the array at 10
             most recent. */}
         {data && (data.search_history?.length ?? 0) === 0 && (
-          <div className="border-b border-[#eee] bg-[#f7f7f7]">
+          <div className="sticky top-[73px] z-20 border-b border-[#eee] bg-[#f7f7f7]">
             <div className="flex items-center gap-2 px-6 py-2.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#999]">
               <HistoryIcon className="h-3.5 w-3.5" />
               Sin búsquedas guardadas para esta conversación
@@ -340,7 +340,7 @@ export default function TranscriptPage() {
           </div>
         )}
         {data && (data.search_history?.length ?? 0) > 0 && (
-          <div className="border-b border-[#eee] bg-[#635bff]/[0.03]">
+          <div className="sticky top-[73px] z-20 border-b border-[#eee] bg-[#635bff]/[0.03] backdrop-blur-sm">
             <details className="group">
               <summary className="flex cursor-pointer items-center justify-between gap-2 px-6 py-3 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#635bff] transition-colors hover:bg-[#635bff]/[0.06]">
                 <span className="flex items-center gap-2">
@@ -426,7 +426,7 @@ export default function TranscriptPage() {
             in localStorage. */}
         {data && data.channel === "WhatsApp" && (
           <div
-            className="sticky top-[73px] z-20 border-b border-white/40 backdrop-blur-xl"
+            className="sticky top-[113px] z-20 border-b border-white/40 backdrop-blur-xl"
             style={{ background: "rgba(250,250,250,0.55)" }}
           >
             <button
