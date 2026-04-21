@@ -327,9 +327,18 @@ export default function TranscriptPage() {
           </div>
         </div>
 
-        {/* Prior searches — collapsible summary of every scrape that
-            ran for this conversation. Caps at 10 (server-side) and
-            only shows the header when there's at least one entry. */}
+        {/* Prior searches — always rendered for conversations (with an
+            empty-state when there's no history yet) so the agent
+            always knows where to look. Server caps the array at 10
+            most recent. */}
+        {data && (data.search_history?.length ?? 0) === 0 && (
+          <div className="border-b border-[#eee] bg-[#f7f7f7]">
+            <div className="flex items-center gap-2 px-6 py-2.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#999]">
+              <HistoryIcon className="h-3.5 w-3.5" />
+              Sin búsquedas guardadas para esta conversación
+            </div>
+          </div>
+        )}
         {data && (data.search_history?.length ?? 0) > 0 && (
           <div className="border-b border-[#eee] bg-[#635bff]/[0.03]">
             <details className="group">
