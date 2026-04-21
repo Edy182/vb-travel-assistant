@@ -856,11 +856,23 @@ class TravelAgent:
         # helping readability, so we drop them in favor of plain text.
         n_opts = len(prices)
         opciones_word = "opción" if n_opts == 1 else "opciones"
+
+        # Night count for the spec row — pros show it next to the dates
+        # so the client can verify the trip length at a glance.
+        nights = 0
+        try:
+            d1 = datetime.strptime(fecha_ida_raw, "%Y-%m-%d")
+            d2 = datetime.strptime(fecha_vuelta_raw, "%Y-%m-%d")
+            nights = max(0, (d2 - d1).days)
+        except (ValueError, TypeError):
+            pass
+        nights_bit = f"{nights} noches  ·  " if nights else ""
+
         header = [
             f"*{brand}*",
             f"Hola {client_name}, esta es tu cotización para *{destino}*.",
             f"",
-            f"{fechas_str}  ·  {viajeros_str}  ·  {n_opts} {opciones_word}",
+            f"{fechas_str}  ·  {nights_bit}{viajeros_str}  ·  {n_opts} {opciones_word}",
         ]
         parts.append("\n".join(header))
 
@@ -881,7 +893,10 @@ class TravelAgent:
                 stars_int = 0
             stars_suffix = f"  {'★' * stars_int}" if stars_int else ""
 
-            opt_lines = [f"*Opción {i} — {hotel_name}*{stars_suffix}"]
+            opt_lines = [
+                f"*Opción {i} — {hotel_name}*{stars_suffix}",
+                f"_Ref. OPT-{i:02d}_",
+            ]
 
             if is_package and flight_pp == 0 and total_pp > 0:
                 opt_lines.append(f"*{self._format_price(total_pp)}* por persona  ·  Total {self._format_price(total_all)}")
@@ -903,11 +918,17 @@ class TravelAgent:
 
             parts.append("\n".join(opt_lines))
 
-        # Footer — short CTA, no disclaimers stacked.
+        # Footer — explicit numeric-reply CTA so the client knows the
+        # interaction is "responde N", plus a one-line disclaimer.
+        if n_opts == 1:
+            cta = "Responde *sí* si quieres apartarla, o dime si prefieres ajustar algo (fechas, hotel, categoría)."
+        else:
+            numeros = ", ".join(str(i) for i in range(1, n_opts))
+            cta = f"Responde con *{numeros} o {n_opts}* según la opción que prefieres, o dime si quieres ajustar algo (fechas, hotel, categoría)."
         footer = [
-            f"Responde con el número de la opción que prefieres, o dime si quieres ajustar algo (fechas, hotel, categoría).",
-            f"",
-            f"_Precios sujetos a disponibilidad._",
+            cta,
+            "",
+            "_Precios sujetos a disponibilidad._",
         ]
         parts.append("\n".join(footer))
 
