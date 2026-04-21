@@ -678,25 +678,47 @@ class TravelAgent:
         quote = convo.get("quote_request") or {}
         client_name = self._title_case(quote.get("nombre_cliente", "Cliente"))
         destino = self._title_case(quote.get("destino", ""))
-        fecha_ida = self._format_date(quote.get("fecha_ida", ""))
-        fecha_vuelta = self._format_date(quote.get("fecha_vuelta", ""))
+        fecha_ida_raw = quote.get("fecha_ida", "")
+        fecha_vuelta_raw = quote.get("fecha_vuelta", "")
         adultos = quote.get("adultos", 0)
         ninos = quote.get("ninos", 0)
         total_travelers = adultos + ninos
         tipo = quote.get("tipo", "")
 
-        viajeros_str = f"{adultos} adultos" + (f", {ninos} ninos" if ninos else "")
+        # Singular/plural aware viajero string: "1 adulto, 1 niño" not
+        # "1 adultos, 1 ninos".
+        def _pl(n, singular, plural):
+            return f"{n} {singular if n == 1 else plural}"
+        viajeros_parts = [_pl(adultos, "adulto", "adultos")]
+        if ninos:
+            viajeros_parts.append(_pl(ninos, "niño", "niños"))
+        viajeros_str = ", ".join(viajeros_parts)
+
+        # Compact date range: "del 4 al 9 de julio 2026" when same month,
+        # otherwise "4 de julio al 9 de agosto 2026".
+        fechas_str = self._format_date_range(fecha_ida_raw, fecha_vuelta_raw)
+
         brand = (tenant_name or "").strip() or "Agencia de Viajes"
 
         lines = [
             f"*{brand.upper()}*",
-            f"Cotizacion para *{client_name}*",
+            f"Cotización para *{client_name}*",
             f"",
             f"*Destino:* {destino}",
-            f"*Fechas:* {fecha_ida} al {fecha_vuelta}",
+            f"*Fechas:* {fechas_str}",
             f"*Viajeros:* {viajeros_str}",
             f"*Tipo:* {tipo}",
         ]
+
+        # Detect package mode from tipo — when the agent flagged this as
+        # a vuelo+hotel package, the single price-per-person already
+        # includes the flight. In that case we skip the "Hospedaje /
+        # Vuelo / Total" breakdown (same number three times) and just
+        # show one clean line per option.
+        is_package = any(
+            k in (tipo or "").lower()
+            for k in ("vuelo", "paquete", "flight", "package")
+        )
 
         for i, price in enumerate(prices, 1):
             hotel_pp = self._parse_price(price.get("price_per_person", ""))
@@ -707,22 +729,91 @@ class TravelAgent:
             lines.append(f"")
             hotel_name = self._title_case(price.get("hotel", "N/A"))
             lines.append(f"*{i}. {hotel_name}*")
-            lines.append(f"   Hospedaje p/persona: {self._format_price(hotel_pp)}")
-            if price.get("flight_airline"):
-                airline = self._title_case(price["flight_airline"])
-                lines.append(f"   Vuelo ({airline}): {self._format_price(flight_pp)}")
-            elif flight_pp > 0:
-                lines.append(f"   Vuelo p/persona: {self._format_price(flight_pp)}")
-            if total_pp > 0:
-                lines.append(f"   *Total p/persona: {self._format_price(total_pp)}*")
+
+            if is_package and flight_pp == 0 and total_pp > 0:
+                # Package: single all-in price per person. Show flight
+                # schedule separately so the client knows timings.
+                lines.append(f"   *Precio p/persona: {self._format_price(total_pp)}*")
                 lines.append(f"   *Total {viajeros_str}: {self._format_price(total_all)}*")
+                flight_detail = self._format_flight_detail(price)
+                if flight_detail:
+                    lines.append(f"   {flight_detail}")
+            else:
+                lines.append(f"   Hospedaje p/persona: {self._format_price(hotel_pp)}")
+                if flight_pp > 0:
+                    airline = self._title_case(price.get("flight_airline") or "")
+                    label = f"Vuelo ({airline})" if airline else "Vuelo p/persona"
+                    lines.append(f"   {label}: {self._format_price(flight_pp)}")
+                if total_pp > 0:
+                    lines.append(f"   *Total p/persona: {self._format_price(total_pp)}*")
+                    lines.append(f"   *Total {viajeros_str}: {self._format_price(total_all)}*")
+
             if price.get("notes"):
                 lines.append(f"   _{price['notes']}_")
 
         lines.append(f"")
-        lines.append(f"Responde a este mensaje si te interesa alguna opcion o si necesitas ajustes.")
+        lines.append(f"Responde a este mensaje si te interesa alguna opción o si necesitas ajustes.")
         lines.append(f"")
         lines.append(f"_Precios sujetos a disponibilidad._")
         lines.append(f"_{brand}_")
 
         return "\n".join(lines)
+
+    @staticmethod
+    def _format_date_range(fecha_ida, fecha_vuelta):
+        """Compact human-friendly date range. Same month: 'del 4 al 9 de
+        julio 2026'. Different month: '4 de julio al 9 de agosto 2026'.
+        Falls back to the raw strings if parsing fails."""
+        MESES = [
+            "", "enero", "febrero", "marzo", "abril", "mayo", "junio",
+            "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+        ]
+        try:
+            d1 = datetime.strptime(fecha_ida, "%Y-%m-%d")
+            d2 = datetime.strptime(fecha_vuelta, "%Y-%m-%d")
+        except (ValueError, TypeError):
+            # Fall back to whatever we got
+            if fecha_ida and fecha_vuelta:
+                return f"{fecha_ida} al {fecha_vuelta}"
+            return fecha_ida or fecha_vuelta or ""
+        if d1.month == d2.month and d1.year == d2.year:
+            return f"del {d1.day} al {d2.day} de {MESES[d1.month]} {d1.year}"
+        if d1.year == d2.year:
+            return f"{d1.day} de {MESES[d1.month]} al {d2.day} de {MESES[d2.month]} {d1.year}"
+        return (
+            f"{d1.day} de {MESES[d1.month]} {d1.year} al "
+            f"{d2.day} de {MESES[d2.month]} {d2.year}"
+        )
+
+    def _format_flight_detail(self, price):
+        """Build a single-line flight summary from the schedule + airline
+        fields the agent has in the form. Returns empty string if nothing
+        useful is available. Examples:
+            'Vuelo: 18:55 MEX→CUN / 18:34 CUN→MEX · Aeroméxico'
+            'Vuelo: Aeroméxico (ida) · VivaAerobus (regreso)'
+        """
+        ida = (price.get("flight_schedule_ida") or "").strip()
+        vuelta = (price.get("flight_schedule_vuelta") or "").strip()
+        airline_ida = (price.get("flight_airline") or "").strip()
+        airline_vuelta = (price.get("flight_airline_vuelta") or "").strip() or airline_ida
+
+        parts = []
+        if ida:
+            parts.append(ida)
+        if vuelta:
+            parts.append(vuelta)
+        schedule = " / ".join(parts)
+
+        carriers = []
+        if airline_ida and airline_vuelta and airline_ida != airline_vuelta:
+            carriers = [f"{airline_ida} (ida)", f"{airline_vuelta} (regreso)"]
+        elif airline_ida:
+            carriers = [airline_ida]
+
+        if schedule and carriers:
+            return f"Vuelo: {schedule} · {' · '.join(carriers)}"
+        if schedule:
+            return f"Vuelo: {schedule}"
+        if carriers:
+            return f"Vuelo: {' · '.join(carriers)}"
+        return ""
