@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { getTranscript, sendReply, updateStatus } from "@/lib/api";
+import { getTranscript, sendReply, updateStatus, getSearchSnapshot } from "@/lib/api";
 import {
   ArrowLeft,
   Send,
@@ -18,6 +18,8 @@ import {
   Sparkles,
   History as HistoryIcon,
   Clock,
+  X,
+  Plane,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AnimatedGradient } from "@/components/animated-gradient";
@@ -114,7 +116,44 @@ export default function TranscriptPage() {
   // in localStorage so it remembers the agent's preference between
   // page loads on the same machine.
   const [quickRepliesOpen, setQuickRepliesOpen] = useState(false);
+  // Snapshot modal state. `snapshotIdx` is the history entry the
+  // agent clicked "Ver detalle" on; `snapshot` is the fetched full
+  // payload. Closed when snapshotIdx === null.
+  const [snapshotIdx, setSnapshotIdx] = useState<number | null>(null);
+  const [snapshot, setSnapshot] = useState<{
+    ts?: string;
+    quote_request?: { destino?: string; fecha_ida?: string; fecha_vuelta?: string; adultos?: number; ninos?: number };
+    supplier_results?: Array<Record<string, unknown>>;
+    supplier_stats?: Record<string, unknown>;
+  } | null>(null);
+  const [snapshotLoading, setSnapshotLoading] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  const openSnapshot = useCallback(async (idx: number) => {
+    setSnapshotIdx(idx);
+    setSnapshot(null);
+    setSnapshotLoading(true);
+    try {
+      const s = await getSearchSnapshot(id, idx);
+      setSnapshot(s);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setSnapshotLoading(false);
+    }
+  }, [id]);
+  const closeSnapshot = useCallback(() => {
+    setSnapshotIdx(null);
+    setSnapshot(null);
+  }, []);
+
+  // ESC to close the modal
+  useEffect(() => {
+    if (snapshotIdx === null) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeSnapshot(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [snapshotIdx, closeSnapshot]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -281,7 +320,7 @@ export default function TranscriptPage() {
                   {[...(data.search_history || [])].reverse().map((snap) => (
                     <li
                       key={snap.idx}
-                      className="flex items-center justify-between gap-4 rounded-lg bg-[#f7f7f7] px-4 py-2.5"
+                      className="flex items-center justify-between gap-4 rounded-lg bg-[#f7f7f7] px-4 py-2.5 transition-colors hover:bg-pink-50/60"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <Clock className="h-3.5 w-3.5 shrink-0 text-[#bbb]" />
@@ -312,19 +351,29 @@ export default function TranscriptPage() {
                           </p>
                         </div>
                       </div>
-                      <div className="shrink-0 text-right">
-                        {snap.cheapest_total != null ? (
-                          <p className="text-[12px] font-semibold text-[#ec4899]">
-                            desde ${Math.round(snap.cheapest_total).toLocaleString("es-MX")}
-                          </p>
-                        ) : (
-                          <p className="text-[11px] text-[#bbb]">sin opciones</p>
-                        )}
-                        {snap.providers_searched.length > 0 && (
-                          <p className="text-[10px] text-[#999]">
-                            {snap.providers_searched.join(" · ")}
-                          </p>
-                        )}
+                      <div className="flex shrink-0 items-center gap-3">
+                        <div className="text-right">
+                          {snap.cheapest_total != null ? (
+                            <p className="text-[12px] font-semibold text-[#ec4899]">
+                              desde ${Math.round(snap.cheapest_total).toLocaleString("es-MX")}
+                            </p>
+                          ) : (
+                            <p className="text-[11px] text-[#bbb]">sin opciones</p>
+                          )}
+                          {snap.providers_searched.length > 0 && (
+                            <p className="text-[10px] text-[#999]">
+                              {snap.providers_searched.join(" · ")}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openSnapshot(snap.idx)}
+                          className="rounded-md bg-[#ec4899] px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#db2777]"
+                          aria-label={`Ver detalle de búsqueda del ${snap.ts || ""}`}
+                        >
+                          Ver detalle
+                        </button>
                       </div>
                     </li>
                   ))}
@@ -523,6 +572,183 @@ export default function TranscriptPage() {
           </div>
         )}
       </div>
+
+      {/* Historical snapshot modal — opens when the agent clicks
+          "Ver detalle" on any prior search. Full-screen overlay with
+          the captured supplier_results rendered read-only so the
+          agent can review what the client was shown at that moment
+          without re-scraping. ESC closes. */}
+      <AnimatePresence>
+        {snapshotIdx !== null && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+            onClick={closeSnapshot}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.15 }}
+              className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-[var(--elev-2)]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-4 border-b border-[#eee] px-6 py-4">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#ec4899]">
+                    Búsqueda anterior
+                  </p>
+                  <h2 className="mt-1 text-[16px] font-semibold text-[#0a0a0a]">
+                    {snapshot?.quote_request?.destino || "Sin destino"}
+                    {snapshot?.quote_request?.fecha_ida && (
+                      <span className="ml-2 text-[13px] font-normal text-[#888]">
+                        {snapshot.quote_request.fecha_ida}
+                        {snapshot.quote_request.fecha_vuelta
+                          ? ` → ${snapshot.quote_request.fecha_vuelta}`
+                          : ""}
+                      </span>
+                    )}
+                  </h2>
+                  <p className="mt-0.5 text-[12px] text-[#888]">
+                    {snapshot?.ts
+                      ? new Date(snapshot.ts).toLocaleString("es-MX", {
+                          day: "numeric", month: "short", year: "numeric",
+                          hour: "2-digit", minute: "2-digit",
+                        })
+                      : "—"}
+                    {snapshot?.supplier_results && (
+                      <span> · {snapshot.supplier_results.length} opciones</span>
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeSnapshot}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#888] transition-colors hover:bg-[#f7f7f7]"
+                  aria-label="Cerrar"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-6 py-4">
+                {snapshotLoading && (
+                  <div className="flex items-center justify-center py-16 text-[#aaa]">
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  </div>
+                )}
+                {!snapshotLoading && snapshot && (
+                  <ul className="space-y-3">
+                    {(snapshot.supplier_results || []).map((r, i) => {
+                      const opt = r as Record<string, unknown>;
+                      const name = String(opt.hotel_name || "—");
+                      const supplier = String(opt.supplier || "");
+                      const board = String(opt.board || "");
+                      const stars = Number(opt.stars || 0);
+                      const nights = Number(opt.nights || 0);
+                      const priceTotal = Number(opt.price_total || 0);
+                      const flights = (opt.flight_details as Array<Record<string, unknown>> | undefined) || [];
+                      const originMismatch = !!opt.origin_mismatch;
+                      const returnMismatch = !!opt.return_mismatch;
+                      const returnPredawn = !!opt.return_predawn;
+                      const noPackage = !!opt.no_package_available;
+                      const priceApprox = !!opt.price_approximate;
+                      return (
+                        <li
+                          key={i}
+                          className="rounded-xl bg-white px-4 py-3 shadow-[var(--elev-0)]"
+                        >
+                          <div className="flex items-center gap-3">
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ec4899] text-[11px] font-bold text-white">
+                              {i + 1}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <p className="truncate text-[13px] font-semibold text-[#0a0a0a]">{name}</p>
+                                {stars > 0 && (
+                                  <span className="shrink-0 text-[9px] text-amber-500">
+                                    {"★".repeat(stars)}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-[#555]">
+                                <span className="font-semibold text-[#ec4899]">{supplier}</span>
+                                {board && <span> · <span className="font-semibold">{board}</span></span>}
+                                {nights ? <span className="text-[#888]"> · {nights} noches</span> : null}
+                              </p>
+                            </div>
+                            <div className="shrink-0 text-right">
+                              <p className="text-[14px] font-bold text-[#0a0a0a]">
+                                ${Math.round(priceTotal).toLocaleString("es-MX")}
+                                <span className="text-[9px] font-medium text-[#888]"> total</span>
+                              </p>
+                            </div>
+                          </div>
+                          {flights.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-[#555]">
+                              {flights.map((leg, li) => {
+                                const dir = String(leg.direction || "");
+                                const dep = String(leg.departure_airport || "");
+                                const arr = String(leg.arrival_airport || "");
+                                const dt = String(leg.departure_time || "");
+                                const at = String(leg.arrival_time || "");
+                                const airline = String(leg.airline || "");
+                                const arrow = dir.startsWith("vuelta") || dir.startsWith("regreso") ? "↩" : "✈";
+                                return (
+                                  <span
+                                    key={li}
+                                    className="inline-flex items-center gap-1.5 rounded-md bg-[#f7f7f7] px-2 py-1"
+                                  >
+                                    <Plane className="h-2.5 w-2.5 text-[#888]" />
+                                    <span className="font-semibold">{arrow} {dir || "—"}</span>
+                                    <span>{dep}→{arr}</span>
+                                    {dt && at && <span className="text-[#888]">{dt}–{at}</span>}
+                                    {airline && <span className="text-[#888]">· {airline}</span>}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {(originMismatch || returnMismatch || returnPredawn || noPackage || priceApprox) && (
+                            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-medium">
+                              {originMismatch && <span className="text-amber-700">⚠ Vuelo no sale de AICM</span>}
+                              {returnMismatch && <span className="text-amber-700">⚠ Vuelo no regresa a AICM</span>}
+                              {returnPredawn && <span className="text-amber-700">⚠ Regreso fuera de horario civil</span>}
+                              {noPackage && <span className="text-rose-700">⚠ Sin paquete con vuelo</span>}
+                              {priceApprox && <span className="text-amber-700">⚠ Precio aproximado</span>}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                    {(!snapshot.supplier_results || snapshot.supplier_results.length === 0) && (
+                      <li className="py-12 text-center text-[13px] text-[#aaa]">
+                        Esta búsqueda no devolvió opciones.
+                      </li>
+                    )}
+                  </ul>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-t border-[#eee] bg-[#fafafa] px-6 py-3">
+                <p className="text-[11px] text-[#888]">
+                  Vista de solo lectura — estos datos son los del scrape en ese momento.
+                </p>
+                <button
+                  type="button"
+                  onClick={closeSnapshot}
+                  className="rounded-md bg-white px-3 py-1.5 text-[12px] font-semibold text-[#555] shadow-[var(--elev-0)] transition-colors hover:bg-[#f7f7f7]"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </PageTransition>
   );
 }
+
