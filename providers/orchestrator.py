@@ -58,27 +58,32 @@ def multi_provider_search(
             elapsed = time.time() - t_start
             results = result.get("results", [])
             errors = result.get("errors", [])
+            raw_count = result.get("raw_count")
             # Tag each result with the source if not already set
             for r in results:
                 if not r.get("supplier"):
                     r["supplier"] = name.capitalize()
-            print(f"[multi_search] {name}: {len(results)} results in {elapsed:.1f}s", flush=True)
-            return name, results, errors
+            extra = f" (raw {raw_count})" if raw_count is not None else ""
+            print(f"[multi_search] {name}: {len(results)} results{extra} in {elapsed:.1f}s", flush=True)
+            return name, results, errors, raw_count
         except Exception as e:
             print(f"[multi_search] {name} FAILED: {e}", flush=True)
             traceback.print_exc()
-            return name, [], [f"{name}: {str(e)[:200]}"]
+            return name, [], [f"{name}: {str(e)[:200]}"], None
 
     # Run all providers in parallel. As each finishes, optionally invoke
     # on_provider_done so the caller can persist partial results and keep
     # the UI streaming (first results show as soon as fastest provider
     # returns, instead of waiting for all of them).
+    provider_raw_counts = {}
     with ThreadPoolExecutor(max_workers=len(providers)) as pool:
         futures = {pool.submit(_run_provider, name): name for name in providers}
         for future in as_completed(futures):
-            name, results, errors = future.result()
+            name, results, errors, raw_count = future.result()
             all_results.extend(results)
             all_errors.extend(errors)
+            if raw_count is not None:
+                provider_raw_counts[name] = raw_count
             if on_provider_done:
                 try:
                     on_provider_done(name, results, errors, list(all_results), list(all_errors))
@@ -106,4 +111,5 @@ def multi_provider_search(
         "errors": all_errors,
         "providers_searched": providers,
         "search_time_seconds": round(total_time, 1),
+        "provider_raw_counts": provider_raw_counts,
     }

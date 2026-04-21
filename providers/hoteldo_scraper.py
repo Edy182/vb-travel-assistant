@@ -1380,6 +1380,7 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                     except Exception as e:
                         print(f"[HotelDO] AI vision fallback failed: {e}", flush=True)
 
+                raw_count_pre_filter = len(raw)
                 raw = _filter_results(raw, quote_request)
                 raw = raw[:max_results]
 
@@ -1485,4 +1486,5 @@ def search_hoteldo_scraper(quote_request, max_results=10):
         "results": all_results,
         "errors": errors,
         "search_time_seconds": round(time.time() - t0, 1),
+        "raw_count": locals().get("raw_count_pre_filter"),
     }

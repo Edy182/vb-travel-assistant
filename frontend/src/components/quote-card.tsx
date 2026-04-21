@@ -165,6 +165,7 @@ export interface PendingQuote {
     providers_searched?: string[];
     search_time_seconds?: number;
     errors?: string[];
+    provider_raw_counts?: Record<string, number>;
   };
   // Live per-provider status emitted while a search is running so the
   // "Buscando opciones en..." chip row can hide failed providers and the
@@ -1513,11 +1514,21 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       return (
                         <>
                           <div className="flex flex-wrap gap-1.5">
-                            {provs.map((p) => (
-                              <span key={p} className="rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-[#333] ring-1 ring-[#e5e5e5]">
-                                {p}: {byProv[p].length}
-                              </span>
-                            ))}
+                            {provs.map((p) => {
+                              const rawCount = stats.provider_raw_counts?.[p.toLowerCase()];
+                              const afterFilter = byProv[p].length;
+                              return (
+                                <span key={p} className="rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-[#333] ring-1 ring-[#e5e5e5]"
+                                  title={rawCount !== undefined
+                                    ? `${rawCount} raw cards scraped from the portal, ${afterFilter} survived the per-provider star/meal filter`
+                                    : undefined}>
+                                  {p}: {afterFilter}
+                                  {rawCount !== undefined && rawCount !== afterFilter ? (
+                                    <span className="text-[#888]"> / {rawCount} raw</span>
+                                  ) : null}
+                                </span>
+                              );
+                            })}
                             {stats.total_raw != null && (
                               <span className="rounded-full bg-white px-2 py-0.5 text-[10px] text-[#555] ring-1 ring-[#e5e5e5]">
                                 raw {stats.total_raw} → dedup {stats.total_deduped ?? "?"} → AI top {stats.total_ranked ?? "?"}

@@ -328,6 +328,11 @@ def process_results(raw_results, quote_request, max_results=10):
             "total_ranked": len(ranked),
             "search_time_seconds": search_time,
             "errors": errors,
+            # Per-provider raw card count from the DOM BEFORE each
+            # scraper's own star/meal filter trimmed things down.
+            # Lets the UI tell apart "HotelDO only has 4 hotels" from
+            # "HotelDO had 40 but 36 got filtered to non-5★ / non-AI".
+            "provider_raw_counts": raw_results.get("provider_raw_counts") or {},
         },
     }
 
