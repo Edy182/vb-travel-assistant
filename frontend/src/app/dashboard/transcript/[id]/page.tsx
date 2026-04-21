@@ -187,6 +187,31 @@ export default function TranscriptPage() {
 
   useEffect(() => {
     load();
+    // Poll every 5s so new client replies, agent-sent quotations, and
+    // freshly-scraped supplier results surface without a manual reload.
+    // Stops while the browser tab is hidden (no point hammering the
+    // backend when the agent isn't looking), resumes on visibilitychange.
+    let timer: number | null = null;
+    const schedule = () => {
+      if (document.visibilityState === "hidden") return;
+      timer = window.setTimeout(async () => {
+        await load();
+        schedule();
+      }, 5000);
+    };
+    schedule();
+    const onVis = () => {
+      if (document.visibilityState !== "hidden") {
+        load();
+        if (timer != null) window.clearTimeout(timer);
+        schedule();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      if (timer != null) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [load]);
 
   useEffect(() => {
