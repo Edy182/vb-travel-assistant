@@ -1227,6 +1227,25 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             const arr = leg.arrival_airport || "";
                             const dt = leg.departure_time || "";
                             const at = leg.arrival_time || "";
+                            // Provider returned a leg object but every field is
+                            // blank (scraper fallback with partial data).
+                            // Rendering empty dashes looks broken — render a
+                            // compact "sin datos" line instead so the agent
+                            // knows to check the portal manually.
+                            if (!dep && !arr && !dt && !at && !leg.airline) {
+                              const empty = tone === "ida"
+                                ? { ring: "ring-amber-200", bg: "bg-amber-50/70", labelFg: "text-amber-700", dotFg: "text-amber-600" }
+                                : { ring: "ring-fuchsia-200", bg: "bg-fuchsia-50/60", labelFg: "text-fuchsia-700", dotFg: "text-fuchsia-600" };
+                              return (
+                                <div className={`flex items-center gap-2 rounded-lg ${empty.bg} px-3 py-2 ring-1 ${empty.ring}`}>
+                                  <Plane className={`h-3.5 w-3.5 shrink-0 ${empty.dotFg} ${tone === "regreso" ? "-scale-x-100" : ""}`} strokeWidth={2.25} />
+                                  <div className="flex items-baseline gap-1.5">
+                                    <span className={`text-[9px] font-bold uppercase tracking-[0.12em] ${empty.labelFg}`}>{label}</span>
+                                    <span className="text-[11px] italic text-[#999]">vuelo sin detalles — verifica en portal</span>
+                                  </div>
+                                </div>
+                              );
+                            }
                             const colors = tone === "ida"
                               ? { ring: "ring-amber-200", bg: "bg-amber-50/70", labelFg: "text-amber-700", dotFg: "text-amber-600" }
                               : { ring: "ring-fuchsia-200", bg: "bg-fuchsia-50/60", labelFg: "text-fuchsia-700", dotFg: "text-fuchsia-600" };
