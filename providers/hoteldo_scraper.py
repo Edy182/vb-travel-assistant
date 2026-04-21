@@ -1505,6 +1505,60 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                 raw = _filter_results(raw, quote_request)
                 raw = raw[:max_results]
 
+                # Per-hotel flight deep-dive. HotelDO's results page only
+                # ships flight data for the single "featured" combo at the
+                # top; the other 19 hotel cards expose nothing but name,
+                # stars and price. Clicking each hotel swaps the wizard
+                # banner to that hotel's own combo, so we can read its
+                # specific ida/vuelta legs by re-running _extract_featured_combo.
+                # Gated by HOTELDO_DEEP_DIVE_TOP (default 3, 0 = disabled).
+                deep_n = 0
+                try:
+                    deep_n = int(os.getenv("HOTELDO_DEEP_DIVE_TOP", "3"))
+                except (TypeError, ValueError):
+                    deep_n = 3
+                if mode == "packages" and deep_n > 0 and raw and not forced_airport_ok:
+                    for h in raw[:deep_n]:
+                        name = h.get("hotel_name") or ""
+                        if not name:
+                            continue
+                        try:
+                            clicked = page.evaluate("""(targetName) => {
+                                const cards = document.querySelectorAll('.accommodation-cluster, .results-cluster-container');
+                                for (const c of cards) {
+                                    const nameEl = c.querySelector('h2.accommodation-name, [class*=accommodation-name]');
+                                    if (nameEl && nameEl.textContent.trim() === targetName) {
+                                        // Prefer an explicit select/view button, else the card itself.
+                                        const btn = c.querySelector('button.select-button, a.select-accommodation, [class*=select]')
+                                                 || c.querySelector('a[href]')
+                                                 || c;
+                                        btn.click();
+                                        return true;
+                                    }
+                                }
+                                return false;
+                            }""", name)
+                            if not clicked:
+                                continue
+                            # Give the wizard time to refresh against the
+                            # picked hotel. Deliberately short — the page
+                            # usually rerenders in 1-2s; anything longer
+                            # means the click didn't trigger a request.
+                            time.sleep(3)
+                            combo = _extract_featured_combo(page)
+                            legs = combo.get("flight_legs") or []
+                            # Only overwrite if the deep-dive returned
+                            # *real* legs (not shell entries).
+                            real = [
+                                l for l in legs
+                                if (l.get("airline") or l.get("departure_airport") or l.get("departure_time"))
+                            ]
+                            if real:
+                                h["_deep_flight_legs"] = real
+                                print(f"[HotelDO] Deep-dive {name}: {len(real)} leg(s)", flush=True)
+                        except Exception as e:
+                            print(f"[HotelDO] Deep-dive failed for {name}: {e}", flush=True)
+
                 # Read the 'No hay paquetes' flag set earlier in the
                 # search loop so every result row inherits it.
                 no_package_this_search = bool(getattr(page, "_hd_no_package_available", False))
@@ -1519,8 +1573,11 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                     # only with an empty direction. Shipping those to the UI
                     # produced a leg card with empty dashes and no data.
                     flight_details = []
-                    if mode == "packages" and featured_combo.get("flight_legs"):
-                        for leg in featured_combo["flight_legs"]:
+                    # Prefer per-hotel deep-dive legs when we have them;
+                    # fall back to the shared featured combo otherwise.
+                    source_legs = h.get("_deep_flight_legs") or featured_combo.get("flight_legs") or []
+                    if mode == "packages" and source_legs:
+                        for leg in source_legs:
                             airline = (leg.get("airline") or "").strip()
                             dep_ap = (leg.get("departure_airport") or "").strip()
                             arr_ap = (leg.get("arrival_airport") or "").strip()
