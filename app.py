@@ -1522,27 +1522,62 @@ def whatsapp_webhook():
 
 @app.route("/api/health-check", methods=["GET"])
 def health_check():
-    """Daily scraper health check. Hit by an external cron (cron-job.org).
-    Runs a minimal TravelInn scrape and sends a WhatsApp alert with the
-    result. Protected by a simple secret to prevent abuse."""
+    """Scraper health check. Hit by an external cron (cron-job.org).
+    Protected by a simple secret. Query params:
+        secret=<HEALTH_CHECK_SECRET>        required
+        provider=travelinn|hoteldo|xiinbal|all   default: all
+        destino=<city>                      default: Cancun
+    Runs the selected scraper(s) in a background thread and sends a
+    WhatsApp alert via send_alert() on any failure."""
     secret = request.args.get("secret", "")
     expected = os.getenv("HEALTH_CHECK_SECRET", "voyage-health-2026")
     if secret != expected:
         return jsonify({"error": "unauthorized"}), 403
 
+    provider = (request.args.get("provider") or "all").lower()
+    if provider not in ("travelinn", "hoteldo", "xiinbal", "all"):
+        provider = "all"
+    destino = request.args.get("destino") or "Cancun"
+
     import threading
 
     def _run_check():
         try:
-            from scripts.health_check import main
-            main()
-        except SystemExit:
-            pass  # health_check.py calls sys.exit
+            # Single-provider legacy path still calls the TravelInn-only
+            # script so its send_alert path and exit codes stay intact.
+            if provider == "travelinn":
+                from scripts.health_check import main
+                main()
+                return
+            # Multi-provider path runs the unified runner in-process and
+            # alerts via the same send_alert helper on any failure.
+            import sys
+            from scripts.health_check_all import _run_one, _build_quote
+            from scripts.health_check import send_alert
+            quote = _build_quote(destino)
+            results = []
+            if provider in ("travelinn", "all"):
+                from browser_agent import search_travelinn
+                results.append(_run_one("TravelInn", search_travelinn, quote, 3))
+            if provider in ("hoteldo", "all"):
+                from providers.hoteldo_scraper import search_hoteldo_scraper
+                results.append(_run_one("HotelDO", search_hoteldo_scraper, quote, 3))
+            if provider in ("xiinbal", "all"):
+                from providers.xiinbal_scraper import search_xiinbal
+                results.append(_run_one("Xiinbal", search_xiinbal, quote, 3))
+            failed = [r for r in results if not r["ok"]]
+            if failed:
+                lines = [f"- {r['provider']}: {r['reason']}" for r in failed]
+                send_alert(
+                    f"⚠️ VOYAGE HEALTH CHECK\n\n"
+                    f"Búsqueda: {quote['destino']} {quote['fecha_ida']} → {quote['fecha_vuelta']}\n"
+                    f"Fallas:\n" + "\n".join(lines)
+                )
         except Exception as e:
             print(f"[health_check] endpoint error: {e}", flush=True)
 
     threading.Thread(target=_run_check, daemon=True).start()
-    return jsonify({"status": "running", "message": "Health check started in background"})
+    return jsonify({"status": "running", "provider": provider, "destino": destino})
 
 
 @app.route("/api/get-quotation/<session_id>", methods=["GET"])
