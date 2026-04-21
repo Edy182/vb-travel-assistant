@@ -376,16 +376,51 @@ def _search(page, quote_request):
         # etc.): restore the original unfiltered packages URL so the
         # normal 20-hotel extraction still returns something. The UI's
         # "Vuelo no sale de AICM" pill communicates the mismatch.
+        # Airport fallback policy: when the client asked for AICM (MEX),
+        # try MEX first. If the portal genuinely has no MEX combos for
+        # these dates/hotels, fall back to NLU (AIFA) — still Mexico
+        # City metro. Never fall back to TLC (Toluca): it's a different
+        # city entirely and shipping those quotes under a "CDMX" ask has
+        # burned agents. The loop records which airport actually stuck
+        # so downstream code can tell MEX from an AIFA fallback.
         page._hd_forced_airport_ok = False  # type: ignore[attr-defined]
+        page._hd_forced_airport = None  # type: ignore[attr-defined]
         if prefer_origin:
             original_results_url = page.url
-            try:
-                applied = _apply_outbound_airport_filter(page, prefer_origin)
-            except Exception as e:
-                print(f"[HotelDO] Outbound filter error: {e}", flush=True)
-                applied = False
-            if applied:
+            # MEX requested → try MEX, then NLU. Any other explicit
+            # airport → try only that one.
+            if prefer_origin.upper() == "MEX":
+                fallback_chain = ["MEX", "NLU"]
+            else:
+                fallback_chain = [prefer_origin.upper()]
+            applied_code: str | None = None
+            for candidate in fallback_chain:
+                try:
+                    ok = _apply_outbound_airport_filter(page, candidate)
+                except Exception as e:
+                    print(f"[HotelDO] Outbound filter error ({candidate}): {e}", flush=True)
+                    ok = False
+                if ok:
+                    applied_code = candidate
+                    break
+                # Restore the results page before the next attempt so we
+                # re-enter the filter UI from a known state.
+                try:
+                    page.goto(original_results_url, wait_until="domcontentloaded", timeout=60000)
+                    page.wait_for_selector(
+                        ".accommodation-cluster, .results-cluster-container, [class*=cluster]",
+                        timeout=30000,
+                    )
+                except Exception:
+                    pass
+            if applied_code:
                 page._hd_forced_airport_ok = True  # type: ignore[attr-defined]
+                page._hd_forced_airport = applied_code  # type: ignore[attr-defined]
+                if applied_code != prefer_origin.upper():
+                    print(
+                        f"[HotelDO] No {prefer_origin.upper()} inventory — fell back to {applied_code}",
+                        flush=True,
+                    )
             else:
                 try:
                     page.goto(original_results_url, wait_until="domcontentloaded", timeout=60000)
@@ -393,7 +428,10 @@ def _search(page, quote_request):
                         ".accommodation-cluster, .results-cluster-container, [class*=cluster]",
                         timeout=30000,
                     )
-                    print("[HotelDO] Restored unfiltered results after failed force-airport", flush=True)
+                    print(
+                        f"[HotelDO] Neither {'/'.join(fallback_chain)} worked — restored unfiltered results (UI will flag mismatch)",
+                        flush=True,
+                    )
                 except Exception as re:
                     print(f"[HotelDO] Could not restore unfiltered results: {re}", flush=True)
 
@@ -1519,6 +1557,19 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                             origin_mismatch = True
                         if vuelta_leg and vuelta_leg.get("arrival_airport") and vuelta_leg.get("arrival_airport") != "MEX":
                             return_mismatch = True
+                        # Hard policy: when the client asked for AICM, MEX/NLU are
+                        # acceptable (same metro), but TLC (Toluca) is not.
+                        # Drop the result entirely rather than dressing it up
+                        # with a warning pill — the agent asked for CDMX.
+                        ida_dep = (ida_leg or {}).get("departure_airport", "")
+                        vuelta_arr = (vuelta_leg or {}).get("arrival_airport", "")
+                        if ida_dep == "TLC" or vuelta_arr == "TLC":
+                            print(
+                                f"[HotelDO] Dropping {h.get('hotel_name','?')} — TLC leg "
+                                f"({ida_dep}→…/…→{vuelta_arr}); client asked for AICM",
+                                flush=True,
+                            )
+                            continue
 
                     all_results.append({
                         "hotel_name": h.get("hotel_name", ""),

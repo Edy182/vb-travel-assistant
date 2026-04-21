@@ -1216,61 +1216,59 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             return d.includes("vuelta") || d.includes("regreso");
                           }).length;
                           const LegPill = ({
-                            leg, arrow, label, accent,
+                            leg, label, tone,
                           }: {
                             leg?: SupplierFlightLeg;
-                            arrow: string;
                             label: string;
-                            accent: string;
+                            tone: "ida" | "regreso";
                           }) => {
                             if (!leg) return null;
-                            const route = leg.departure_airport && leg.arrival_airport
-                              ? `${leg.departure_airport}-${leg.arrival_airport}`
-                              : leg.route || "";
-                            const times = leg.departure_time && leg.arrival_time
-                              ? `${leg.departure_time}→${leg.arrival_time}`
-                              : "";
+                            const dep = leg.departure_airport || "";
+                            const arr = leg.arrival_airport || "";
+                            const dt = leg.departure_time || "";
+                            const at = leg.arrival_time || "";
+                            const colors = tone === "ida"
+                              ? { ring: "ring-amber-200", bg: "bg-amber-50/70", labelFg: "text-amber-700", dotFg: "text-amber-600" }
+                              : { ring: "ring-fuchsia-200", bg: "bg-fuchsia-50/60", labelFg: "text-fuchsia-700", dotFg: "text-fuchsia-600" };
                             return (
-                              <div className={`flex items-center gap-2 rounded-lg border ${accent} px-2.5 py-1.5`}>
-                                <span className="shrink-0 text-[12px] font-bold uppercase tracking-wide">
-                                  {arrow} {label}
-                                </span>
-                                <span className="font-mono text-[14px] font-bold tabular-nums text-[#0a0a0a]">
-                                  {times || "—"}
-                                </span>
-                                {route && (
-                                  <span className="text-[12px] font-semibold text-[#333]">{route}</span>
-                                )}
-                                {leg.stops === 0 && (
-                                  <span className="text-[10px] font-medium text-emerald-700">directo</span>
-                                )}
-                                {leg.airline && (
-                                  <span className="truncate text-[11px] text-[#666]">· {leg.airline}</span>
-                                )}
+                              <div className={`group flex min-w-0 items-center gap-3 rounded-lg ${colors.bg} px-3 py-2 ring-1 ${colors.ring}`}>
+                                <Plane
+                                  className={`h-3.5 w-3.5 shrink-0 ${colors.dotFg} ${tone === "regreso" ? "-scale-x-100" : ""}`}
+                                  strokeWidth={2.25}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-baseline gap-1.5">
+                                    <span className={`text-[9px] font-bold uppercase tracking-[0.12em] ${colors.labelFg}`}>{label}</span>
+                                    {leg.stops === 0 && (
+                                      <span className="rounded-full bg-emerald-100/80 px-1.5 text-[9px] font-semibold text-emerald-700">directo</span>
+                                    )}
+                                  </div>
+                                  <div className="mt-0.5 flex items-baseline gap-1.5">
+                                    <span className="text-[13px] font-bold tabular-nums text-[#0a0a0a]">{dt || "—"}</span>
+                                    <span className="text-[11px] text-[#aaa]">→</span>
+                                    <span className="text-[13px] font-bold tabular-nums text-[#0a0a0a]">{at || "—"}</span>
+                                    <span className="ml-1 truncate text-[11px] font-semibold text-[#555]">
+                                      {dep}<span className="text-[#bbb]">→</span>{arr}
+                                    </span>
+                                  </div>
+                                  {leg.airline && (
+                                    <p className="mt-0.5 truncate text-[10px] text-[#888]">{leg.airline}</p>
+                                  )}
+                                </div>
                               </div>
                             );
                           };
                           return (
-                            <div className="mt-2 flex flex-wrap items-center gap-2">
-                              <LegPill
-                                leg={idaSel}
-                                arrow="✈"
-                                label="IDA"
-                                accent="border-amber-300/60 bg-amber-50/70 text-amber-800"
-                              />
-                              <LegPill
-                                leg={vueltaSel}
-                                arrow="↩"
-                                label="REGRESO"
-                                accent="border-indigo-300/60 bg-indigo-50/70 text-indigo-800"
-                              />
+                            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              <LegPill leg={idaSel} label="Ida" tone="ida" />
+                              <LegPill leg={vueltaSel} label="Regreso" tone="regreso" />
                               {(idaCount > 1 || vueltaCount > 1) && (
                                 <button
                                   type="button"
                                   onClick={() => toggleFlights(key)}
-                                  className="rounded-full border border-[#635bff]/30 bg-[#635bff]/10 px-2.5 py-1 text-[11px] font-semibold text-[#635bff] hover:bg-[#635bff]/20"
+                                  className="col-span-full justify-self-start rounded-full border border-rose-400/30 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
                                 >
-                                  {flightsOpen ? "▴ Ocultar" : "▾"} {idaCount} ida · {vueltaCount} regreso
+                                  {flightsOpen ? "▴ Ocultar alternativas" : "▾"} {idaCount} ida · {vueltaCount} regreso
                                 </button>
                               )}
                             </div>
