@@ -885,6 +885,22 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                   <span> · {formatDate(r.fecha_ida)} – {formatDate(r.fecha_vuelta)}</span>
                 )}
               </p>
+              {(() => {
+                // Far-dates warning: >11 months out most airlines haven't
+                // released fares and wholesalers' catalogs are sparse.
+                // Agent should know the quote is approximate.
+                if (!r.fecha_ida) return null;
+                const daysOut = (new Date(r.fecha_ida).getTime() - Date.now()) / 86400000;
+                if (daysOut < 335) return null; // ~11 months
+                return (
+                  <p
+                    className="mt-0.5 text-[11px] font-medium text-amber-700"
+                    title="Las aerolíneas liberan tarifas con ~12 meses de antelación. Para fechas más lejanas los precios pueden ser parciales o más altos de lo normal. Confirma disponibilidad con el cliente antes de cotizar."
+                  >
+                    ⚠ Fechas lejanas — disponibilidad parcial de aerolíneas
+                  </p>
+                );
+              })()}
             </div>
           </div>
           <div className="flex items-center gap-2">
