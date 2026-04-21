@@ -100,7 +100,7 @@ export default function LoginPage() {
               <motion.div
                 className="rounded-lg border transition-all duration-200"
                 style={{
-                  borderColor: focused === "email" ? "#635bff" : "rgba(0,0,0,0.12)",
+                  borderColor: focused === "email" ? "#ec4899" : "rgba(0,0,0,0.12)",
                   boxShadow: focused === "email" ? "0 0 0 3px rgba(99,91,255,0.12)" : "0 1px 2px rgba(0,0,0,0.04)",
                 }}
               >
@@ -126,14 +126,14 @@ export default function LoginPage() {
                 <label htmlFor="password" className="text-[13px] font-medium text-[#444]">
                   Contraseña
                 </label>
-                <a href="#" className="text-[13px] font-medium text-[#635bff] hover:text-[#4b45c6]">
+                <a href="#" className="text-[13px] font-medium text-[#ec4899] hover:text-[#4b45c6]">
                   ¿Olvidaste tu contraseña?
                 </a>
               </div>
               <motion.div
                 className="rounded-lg border transition-all duration-200"
                 style={{
-                  borderColor: focused === "password" ? "#635bff" : "rgba(0,0,0,0.12)",
+                  borderColor: focused === "password" ? "#ec4899" : "rgba(0,0,0,0.12)",
                   boxShadow: focused === "password" ? "0 0 0 3px rgba(99,91,255,0.12)" : "0 1px 2px rgba(0,0,0,0.04)",
                 }}
               >
@@ -156,7 +156,7 @@ export default function LoginPage() {
             <motion.button
               type="submit"
               disabled={loading}
-              className="relative mt-2 h-10 w-full rounded-lg bg-[#635bff] text-[15px] font-semibold text-white disabled:opacity-50"
+              className="relative mt-2 h-10 w-full rounded-lg bg-[#ec4899] text-[15px] font-semibold text-white disabled:opacity-50"
               whileHover={{ opacity: 0.9 }}
               whileTap={{ scale: 0.98 }}
               transition={{ duration: 0.15, ease: [0.23, 1, 0.32, 1] }}

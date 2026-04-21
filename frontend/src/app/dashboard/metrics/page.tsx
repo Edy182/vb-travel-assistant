@@ -91,7 +91,7 @@ export default function MetricsPage() {
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: i * 0.06, duration: 0.5, ease }}
-                    className="group rounded-lg border border-[#e5e7eb] bg-white p-5 transition-colors hover:border-[#635bff]/30"
+                    className="group rounded-lg border border-[#e5e7eb] bg-white p-5 transition-colors hover:border-[#ec4899]/30"
                     style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03), inset 0 1px 0 rgba(255,255,255,0.5)" }}
                   >
                     <div className="flex items-center gap-2.5">

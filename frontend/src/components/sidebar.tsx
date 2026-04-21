@@ -125,7 +125,7 @@ export function Sidebar({
               onClick={handleBellClick}
               className={cn(
                 "flex h-8 w-8 items-center justify-center rounded-lg transition-colors",
-                muted ? "text-[#bbb] hover:bg-black/[0.04]" : "text-[#635bff] hover:bg-purple-50"
+                muted ? "text-[#bbb] hover:bg-black/[0.04]" : "text-[#ec4899] hover:bg-purple-50"
               )}
               title={muted ? "Notificaciones silenciadas" : "Notificaciones activas"}
               aria-label={muted ? "Activar notificaciones" : "Silenciar notificaciones"}
@@ -217,7 +217,7 @@ export function Sidebar({
                       <Icon
                         className={cn(
                           "relative z-10 h-[16px] w-[16px] shrink-0 transition-colors duration-200",
-                          isActive ? "text-[#635bff]" : "text-[#bbb] group-hover:text-[#888]"
+                          isActive ? "text-[#ec4899]" : "text-[#bbb] group-hover:text-[#888]"
                         )}
                         strokeWidth={isActive ? 2 : 1.5}
                       />
