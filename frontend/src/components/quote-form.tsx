@@ -392,18 +392,27 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              {/* Provider */}
+              {/* Provider — plain text input. Auto-filled by `Usar`
+                  via matchProvider(), and the agent can edit it
+                  freely when the scraper doesn't recognize the
+                  supplier. Kept as text because the dropdown's 20
+                  options were friction for a field that's 95%
+                  correct from the card click. */}
               <FormField label="Proveedor" icon={<Hotel />}>
-                <select
+                <input
+                  type="text"
                   value={opt.provider}
                   onChange={(e) => updateOption(i, "provider", e.target.value)}
+                  list={`proveedores-${i}`}
                   className="h-9 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
                   aria-label="Proveedor"
-                >
+                  placeholder="Travel Inn, Xiinbal, Hotel DO, ..."
+                />
+                <datalist id={`proveedores-${i}`}>
                   {PROVIDERS.map((p) => (
-                    <option key={p} value={p}>{p}</option>
+                    <option key={p} value={p} />
                   ))}
-                </select>
+                </datalist>
               </FormField>
 
               {/* Price PER PERSON. The package_total field below is
