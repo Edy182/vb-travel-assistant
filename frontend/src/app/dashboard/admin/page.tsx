@@ -17,6 +17,8 @@ interface Tenant {
   is_admin: boolean;
   active: boolean;
   auto_scrape_enabled?: boolean;
+  twilio_phone?: string;
+  notify_numbers?: string;
   created_at: string;
 }
 
@@ -77,8 +79,8 @@ export default function AdminPage() {
       password: "",
       twilio_account_sid: "",
       twilio_auth_token: "",
-      twilio_phone: "",
-      notify_numbers: "",
+      twilio_phone: t.twilio_phone || "",
+      notify_numbers: t.notify_numbers || "",
       auto_scrape_enabled: !!t.auto_scrape_enabled,
     });
   }

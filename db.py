@@ -253,7 +253,7 @@ def list_tenants():
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, slug, name, email, is_admin, active, auto_scrape_enabled, created_at FROM tenants ORDER BY id")
+            cur.execute("SELECT id, slug, name, email, is_admin, active, auto_scrape_enabled, twilio_phone, notify_numbers, created_at FROM tenants ORDER BY id")
             cols = [d[0] for d in cur.description]
             return [dict(zip(cols, row)) for row in cur.fetchall()]
     finally:
