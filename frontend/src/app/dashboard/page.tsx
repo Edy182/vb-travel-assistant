@@ -47,33 +47,27 @@ export default function PendingQuotesPage() {
     <PageTransition>
     <div className="min-h-screen">
       <AnimatedGradient variant="default" intensity="soft" />
-      {/* Header — glassmorphic sticky */}
-      <div
-        className="sticky top-14 z-30 border-b border-white/60 px-4 py-4 backdrop-blur-2xl md:top-0 md:px-8 md:py-5"
-        style={{
-          background: "rgba(250,250,250,0.7)",
-          boxShadow: "0 1px 3px rgba(0,0,0,0.02), inset 0 -1px 0 rgba(255,255,255,0.5)",
-        }}
-      >
+      {/* Header — Trivago-style: clean white, hairline divider, generous spacing */}
+      <div className="sticky top-14 z-30 border-b border-[#eee] bg-white px-4 py-5 md:top-0 md:px-8 md:py-6">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">
+            <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#0a0a0a]">
               Pendientes
             </h1>
-            <p className="mt-0.5 text-[14px] text-[#888]">
+            <p className="mt-1 text-[14px] text-[#6b6b6b]">
               {loading
-                ? "Cargando..."
+                ? "Cargando…"
                 : quotes.length === 0
                 ? "Sin solicitudes pendientes"
                 : `${quotes.length} solicitud${quotes.length !== 1 ? "es" : ""} esperando precios`}
             </p>
           </div>
-          <div className="flex items-center gap-2.5 rounded-full border border-emerald-200/60 bg-emerald-50/50 px-3 py-1.5">
+          <div className="flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5">
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
             </span>
-            <span className="text-[12px] font-semibold text-emerald-600">En vivo</span>
+            <span className="text-[12px] font-semibold text-emerald-700">En vivo</span>
           </div>
         </div>
       </div>

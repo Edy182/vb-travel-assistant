@@ -138,7 +138,7 @@ export default function PricingPage() {
           className="relative overflow-hidden rounded-3xl border-2 border-[#ec4899]/20 bg-white p-8 text-center"
           style={{
             boxShadow:
-              "0 8px 40px rgba(99, 91, 255, 0.08), 0 1px 3px rgba(0,0,0,0.04)",
+              "0 8px 40px rgba(236, 72, 153, 0.08), 0 1px 3px rgba(0,0,0,0.04)",
           }}
         >
           {/* Promo badge */}

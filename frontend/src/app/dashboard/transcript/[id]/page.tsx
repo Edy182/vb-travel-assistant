@@ -198,7 +198,7 @@ export default function TranscriptPage() {
                     className="flex h-10 w-10 items-center justify-center rounded-full text-[14px] font-bold text-white"
                     style={{
                       background: "linear-gradient(135deg, #ec4899 0%, #764ba2 100%)",
-                      boxShadow: "0 2px 8px rgba(99,91,255,0.3)",
+                      boxShadow: "0 2px 8px rgba(236,72,153,0.3)",
                     }}
                   >
                     {(data.client_name || "?")[0].toUpperCase()}
@@ -422,7 +422,7 @@ export default function TranscriptPage() {
                 className="h-10 w-10 rounded-xl p-0"
                 style={{
                   background: "linear-gradient(135deg, #ec4899 0%, #764ba2 100%)",
-                  boxShadow: "0 2px 6px rgba(99,91,255,0.25)",
+                  boxShadow: "0 2px 6px rgba(236,72,153,0.25)",
                 }}
                 aria-label="Enviar respuesta"
               >

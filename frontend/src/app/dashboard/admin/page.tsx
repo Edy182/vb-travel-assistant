@@ -117,8 +117,7 @@ export default function AdminPage() {
       <AnimatedGradient variant="purple" intensity="soft" />
 
       <div
-        className="sticky top-14 z-30 border-b border-white/60 px-4 py-4 backdrop-blur-2xl md:top-0 md:px-8 md:py-5"
-        style={{ background: "rgba(250,250,250,0.7)" }}
+        className="sticky top-14 z-30 border-b border-[#eee] bg-white px-4 py-5 md:top-0 md:px-8 md:py-6"
       >
         <div className="flex items-center justify-between">
           <div>
@@ -151,7 +150,7 @@ export default function AdminPage() {
               <form
                 onSubmit={handleCreate}
                 className="rounded-lg border border-[#ec4899]/20 bg-white p-6"
-                style={{ boxShadow: "0 4px 16px rgba(99,91,255,0.06)" }}
+                style={{ boxShadow: "0 4px 16px rgba(236,72,153,0.06)" }}
               >
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {[
@@ -181,7 +180,7 @@ export default function AdminPage() {
                   className="mt-5 h-10 rounded-lg bg-[#ec4899] px-6 text-[14px] font-semibold text-white disabled:opacity-50"
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
-                  style={{ boxShadow: "0 1px 3px rgba(99,91,255,0.3)" }}
+                  style={{ boxShadow: "0 1px 3px rgba(236,72,153,0.3)" }}
                 >
                   {saving ? "Creando..." : "Crear franquicia"}
                 </motion.button>
@@ -228,7 +227,7 @@ export default function AdminPage() {
                     background: t.is_admin
                       ? "linear-gradient(135deg, #a855f7 0%, #6366f1 100%)"
                       : "linear-gradient(135deg, #ec4899 0%, #764ba2 100%)",
-                    boxShadow: "0 2px 8px rgba(99,91,255,0.25)",
+                    boxShadow: "0 2px 8px rgba(236,72,153,0.25)",
                   }}
                 >
                   {t.name[0].toUpperCase()}
@@ -357,7 +356,7 @@ export default function AdminPage() {
                   className="h-10 rounded-lg bg-[#ec4899] px-6 text-[14px] font-semibold text-white disabled:opacity-50"
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
-                  style={{ boxShadow: "0 1px 3px rgba(99,91,255,0.3)" }}
+                  style={{ boxShadow: "0 1px 3px rgba(236,72,153,0.3)" }}
                 >
                   {editSaving ? "Guardando..." : "Guardar"}
                 </motion.button>

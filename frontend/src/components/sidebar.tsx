@@ -208,8 +208,8 @@ export function Sidebar({
                           layoutId="nav-pill"
                           className="absolute inset-0 rounded-lg"
                           style={{
-                            background: "linear-gradient(135deg, rgba(99,91,255,0.08) 0%, rgba(118,75,162,0.06) 100%)",
-                            boxShadow: "0 0 0 1px rgba(99,91,255,0.1), 0 1px 3px rgba(99,91,255,0.06)",
+                            background: "linear-gradient(135deg, rgba(236,72,153,0.08) 0%, rgba(118,75,162,0.06) 100%)",
+                            boxShadow: "0 0 0 1px rgba(236,72,153,0.1), 0 1px 3px rgba(236,72,153,0.06)",
                           }}
                           transition={{ type: "spring", stiffness: 380, damping: 28 }}
                         />

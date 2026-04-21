@@ -324,13 +324,13 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
               y: 0,
               // Brief background pulse when this option just got filled
               backgroundColor: isFlashed
-                ? "rgba(99, 91, 255, 0.10)"
+                ? "rgba(236, 72, 153, 0.10)"
                 : "rgba(255, 255, 255, 0.92)",
               borderColor: isFlashed
-                ? "rgba(99, 91, 255, 0.55)"
+                ? "rgba(236, 72, 153, 0.55)"
                 : isNext
-                  ? "rgba(99, 91, 255, 0.40)"
-                  : "rgba(99, 91, 255, 0.18)",
+                  ? "rgba(236, 72, 153, 0.40)"
+                  : "rgba(236, 72, 153, 0.18)",
             }}
             exit={{ opacity: 0, height: 0 }}
             transition={{
@@ -339,7 +339,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
               borderColor: { duration: 0.3 },
             }}
             className="rounded-xl border-2 p-5 backdrop-blur-sm"
-            style={{ boxShadow: "0 4px 12px rgba(99, 91, 255, 0.06)" }}
+            style={{ boxShadow: "0 4px 12px rgba(236, 72, 153, 0.06)" }}
           >
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -561,7 +561,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
         className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-[15px] font-semibold text-white disabled:opacity-40"
         style={{
           background: "linear-gradient(135deg, #ec4899 0%, #764ba2 100%)",
-          boxShadow: "0 2px 8px rgba(99,91,255,0.3)",
+          boxShadow: "0 2px 8px rgba(236,72,153,0.3)",
         }}
         whileHover={{ scale: 1.005 }}
         whileTap={{ scale: 0.98 }}

@@ -867,7 +867,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
               className="flex h-11 w-11 items-center justify-center rounded-full text-[15px] font-bold text-white"
               style={{
                 background: "linear-gradient(135deg, #ec4899 0%, #764ba2 100%)",
-                boxShadow: "0 2px 8px rgba(99,91,255,0.3)",
+                boxShadow: "0 2px 8px rgba(236,72,153,0.3)",
               }}
             >
               {initials}
@@ -941,8 +941,8 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
             <div
               className="mt-5 rounded-xl px-4 py-3"
               style={{
-                background: "linear-gradient(135deg, rgba(99,91,255,0.04) 0%, rgba(118,75,162,0.03) 100%)",
-                boxShadow: "inset 0 0 0 1px rgba(99,91,255,0.06)",
+                background: "linear-gradient(135deg, rgba(236,72,153,0.04) 0%, rgba(118,75,162,0.03) 100%)",
+                boxShadow: "inset 0 0 0 1px rgba(236,72,153,0.06)",
               }}
             >
               <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Preferencias</p>

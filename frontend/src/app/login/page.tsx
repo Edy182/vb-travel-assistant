@@ -101,7 +101,7 @@ export default function LoginPage() {
                 className="rounded-lg border transition-all duration-200"
                 style={{
                   borderColor: focused === "email" ? "#ec4899" : "rgba(0,0,0,0.12)",
-                  boxShadow: focused === "email" ? "0 0 0 3px rgba(99,91,255,0.12)" : "0 1px 2px rgba(0,0,0,0.04)",
+                  boxShadow: focused === "email" ? "0 0 0 3px rgba(236,72,153,0.12)" : "0 1px 2px rgba(0,0,0,0.04)",
                 }}
               >
                 <input
@@ -134,7 +134,7 @@ export default function LoginPage() {
                 className="rounded-lg border transition-all duration-200"
                 style={{
                   borderColor: focused === "password" ? "#ec4899" : "rgba(0,0,0,0.12)",
-                  boxShadow: focused === "password" ? "0 0 0 3px rgba(99,91,255,0.12)" : "0 1px 2px rgba(0,0,0,0.04)",
+                  boxShadow: focused === "password" ? "0 0 0 3px rgba(236,72,153,0.12)" : "0 1px 2px rgba(0,0,0,0.04)",
                 }}
               >
                 <input
@@ -161,7 +161,7 @@ export default function LoginPage() {
               whileTap={{ scale: 0.98 }}
               transition={{ duration: 0.15, ease: [0.23, 1, 0.32, 1] }}
               style={{
-                boxShadow: "0 1px 3px rgba(99,91,255,0.3), 0 1px 2px rgba(0,0,0,0.08)",
+                boxShadow: "0 1px 3px rgba(236,72,153,0.3), 0 1px 2px rgba(0,0,0,0.08)",
               }}
             >
               {loading ? (
