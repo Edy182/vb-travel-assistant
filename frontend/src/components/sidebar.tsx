@@ -118,7 +118,7 @@ export function Sidebar({
             show only a centered toggle. On mobile + desktop-expanded,
             show the normal brand + bell + (mobile-only) close button. */}
         <div className={cn("flex h-16 items-center px-4", narrow ? "md:justify-center md:px-2" : "justify-between px-6")}>
-          <VoyageWordmark className={cn("text-[#3b82f6]", narrow && "md:hidden")} />
+          <VoyageWordmark className={cn("text-[#ec4899]", narrow && "md:hidden")} />
           <div className={cn("flex items-center gap-1", narrow && "md:hidden")}>
             <button
               type="button"

@@ -74,7 +74,7 @@ export default function LoginPage() {
         >
           {/* Logo */}
           <div className="mb-6 flex justify-center">
-            <VoyageWordmark className="text-[#3b82f6]" />
+            <VoyageWordmark className="text-[#ec4899]" />
           </div>
 
           <h1 className="text-center text-[22px] font-semibold tracking-[-0.03em] text-[#0a0a0a]">
