@@ -295,12 +295,15 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
                 k in tipo for k in ("vuelo", "flight", "paquete", "transporte")
             )
 
-            # Provider ordering: start slowest first so we use parallelism
-            # best (TravelInn often 100-200s, others 40-90s).
+            # Provider ordering. For the dynamic package path
+            # (needs_flights) HotelDO goes first so its results populate
+            # the UI earliest — with per-rate commits Xiinbal is often
+            # the long tail and TravelInn is mid. Same reasoning for
+            # flights-only. Pure-hotel path keeps the prior order.
             if flights_only:
-                providers = ["travelinn", "hoteldo"]
+                providers = ["hoteldo", "travelinn"]
             elif needs_flights:
-                providers = ["travelinn", "xiinbal", "hoteldo"]
+                providers = ["hoteldo", "travelinn", "xiinbal"]
             else:
                 providers = ["travelinn", "xiinbal", "azabache", "hoteldo"]
 
