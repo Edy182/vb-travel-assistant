@@ -37,8 +37,37 @@ RAIL_PID = os.getenv("RAILWAY_PROJECT_ID")
 RAIL_EID = os.getenv("RAILWAY_ENVIRONMENT_ID")
 RAIL_SID = os.getenv("RAILWAY_SERVICE_ID")
 MUTATION = "mutation variableUpsert($input: VariableUpsertInput!) { variableUpsert(input: $input) }"
+# variableUpsert updates the stored config but does NOT restart running
+# workers, so os.environ on Railway still holds the previous (dead) URL
+# until the service redeploys. Trigger a redeploy of the latest
+# deployment so the new URL takes effect immediately.
+REDEPLOY_MUTATION = (
+    "mutation serviceInstanceRedeploy($serviceId: String!, $environmentId: String!) {"
+    " serviceInstanceRedeploy(serviceId: $serviceId, environmentId: $environmentId) }"
+)
 
 URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+
+
+def trigger_redeploy():
+    """Kick a redeploy so the live workers pick up the new env var."""
+    if not all([RAIL_TOKEN, RAIL_EID, RAIL_SID]):
+        return
+    try:
+        resp = requests.post(
+            "https://backboard.railway.app/graphql/v2",
+            headers={"Authorization": f"Bearer {RAIL_TOKEN}",
+                     "Content-Type": "application/json"},
+            json={"query": REDEPLOY_MUTATION, "variables": {
+                "serviceId": RAIL_SID, "environmentId": RAIL_EID}},
+            timeout=30,
+        )
+        if resp.status_code == 200 and "errors" not in resp.json():
+            print("[keeper] Railway redeploy triggered", flush=True)
+        else:
+            print(f"[keeper] Redeploy failed: {resp.status_code} {resp.text[:200]}", flush=True)
+    except Exception as e:
+        print(f"[keeper] Redeploy exc: {type(e).__name__}: {e}", flush=True)
 
 
 def push_railway(url):
@@ -60,6 +89,7 @@ def push_railway(url):
             )
             if resp.status_code == 200 and "errors" not in resp.json():
                 print(f"[keeper] Railway: HOTELDO_VPS_URL -> {url}", flush=True)
+                trigger_redeploy()
                 return True
             print(f"[keeper] Railway attempt {attempt+1} failed: "
                   f"{resp.status_code} {resp.text[:200]}", flush=True)
