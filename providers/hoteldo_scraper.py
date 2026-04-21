@@ -1513,20 +1513,34 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                     price_total = h.get("price_total", 0)
                     price_per_night = round(price_total / n, 2) if n > 0 and price_total > 0 else 0
 
-                    # Build flight_details from featured combo legs (shared flight for all packages)
+                    # Build flight_details from featured combo legs (shared flight for all packages).
+                    # Skip legs whose critical fields are all blank — DataDome or
+                    # partial-DOM fallbacks occasionally leave a leg dict populated
+                    # only with an empty direction. Shipping those to the UI
+                    # produced a leg card with empty dashes and no data.
                     flight_details = []
                     if mode == "packages" and featured_combo.get("flight_legs"):
                         for leg in featured_combo["flight_legs"]:
+                            airline = (leg.get("airline") or "").strip()
+                            dep_ap = (leg.get("departure_airport") or "").strip()
+                            arr_ap = (leg.get("arrival_airport") or "").strip()
+                            dep_t = (leg.get("departure_time") or "").strip()
+                            arr_t = (leg.get("arrival_time") or "").strip()
+                            if not (airline or dep_ap or arr_ap or dep_t or arr_t):
+                                continue
                             flight_details.append({
                                 "direction": leg.get("direction", ""),
-                                "airline": leg.get("airline", ""),
-                                "departure_airport": leg.get("departure_airport", ""),
-                                "departure_time": leg.get("departure_time", ""),
-                                "arrival_airport": leg.get("arrival_airport", ""),
-                                "arrival_time": leg.get("arrival_time", ""),
+                                "airline": airline,
+                                "departure_airport": dep_ap,
+                                "departure_time": dep_t,
+                                "arrival_airport": arr_ap,
+                                "arrival_time": arr_t,
                                 "stops": leg.get("stops", 0),
                             })
-                    elif mode == "packages":
+                    if mode == "packages" and not flight_details:
+                        # No usable legs came back — use the generic placeholder
+                        # so the agent still sees "flight included" context on
+                        # the card without fake times.
                         flight_details = [{"note": "Vuelo incluido en precio, itinerario se elige al reservar"}]
 
                     # Attach featured combo as cheapest_combo on the first result

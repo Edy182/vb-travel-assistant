@@ -72,6 +72,10 @@ export interface SupplierFlightLeg {
   // baseline for swap deltas (no Aprox badge) instead of compounding
   // the raw card price with tax rounding.
   portal_total_per_person?: number;
+  // Placeholder copy when the provider confirms a flight is included
+  // but hasn't exposed the itinerary yet ("Vuelo incluido en precio…").
+  // Rendered as a single info line in place of the leg pill.
+  note?: string;
 }
 
 export interface SupplierResult {
@@ -1227,6 +1231,22 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             const arr = leg.arrival_airport || "";
                             const dt = leg.departure_time || "";
                             const at = leg.arrival_time || "";
+                            // Note-only leg: scraper confirmed a flight is
+                            // included but couldn't extract the itinerary.
+                            // Render the note verbatim in a tinted pill so
+                            // the agent sees "vuelo incluido" instead of an
+                            // empty card.
+                            if (leg.note && !dep && !arr && !dt && !at && !leg.airline) {
+                              const placeholder = tone === "ida"
+                                ? { ring: "ring-amber-200", bg: "bg-amber-50/70", labelFg: "text-amber-700", dotFg: "text-amber-600" }
+                                : { ring: "ring-fuchsia-200", bg: "bg-fuchsia-50/60", labelFg: "text-fuchsia-700", dotFg: "text-fuchsia-600" };
+                              return (
+                                <div className={`flex items-center gap-2 rounded-lg ${placeholder.bg} px-3 py-2 ring-1 ${placeholder.ring} sm:col-span-2`}>
+                                  <Plane className={`h-3.5 w-3.5 shrink-0 ${placeholder.dotFg}`} strokeWidth={2.25} />
+                                  <span className="text-[11px] italic text-[#666]">{leg.note}</span>
+                                </div>
+                              );
+                            }
                             // Provider returned a leg object but every field is
                             // blank (scraper fallback with partial data).
                             // Rendering empty dashes looks broken — render a
