@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { getErrors } from "@/lib/api";
-import { Bug, Clock, CheckCircle } from "lucide-react";
+import { getErrors, clearErrors } from "@/lib/api";
+import { Bug, Clock, CheckCircle, Trash2, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
@@ -32,20 +32,51 @@ export default function ErrorsPage() {
   const [errors, setErrors] = useState<ErrorItem[]>([]);
   const [stuck, setStuck] = useState<StuckItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [clearing, setClearing] = useState(false);
 
   useEffect(() => {
     getErrors().then((d) => { setErrors(d.errors); setStuck(d.stuck); }).catch(console.error).finally(() => setLoading(false));
   }, []);
+
+  async function handleClear() {
+    if (errors.length === 0) return;
+    const ok = window.confirm(`¿Borrar ${errors.length} error${errors.length === 1 ? "" : "es"} del historial? Las conversaciones en "Requieren atención" no se tocan.`);
+    if (!ok) return;
+    setClearing(true);
+    try {
+      await clearErrors();
+      setErrors([]);
+    } catch (e) {
+      console.error(e);
+      alert("No se pudieron borrar los errores.");
+    } finally {
+      setClearing(false);
+    }
+  }
 
   return (
     <PageTransition><div className="min-h-screen">
       <AnimatedGradient variant="error" intensity="soft" />
 
       <div
-        className="sticky top-14 z-30 border-b border-[#eee] bg-white px-4 py-5 md:top-0 md:px-8 md:py-6"
+        className="sticky top-14 z-30 flex items-start justify-between gap-4 border-b border-[#eee] bg-white px-4 py-5 md:top-0 md:px-8 md:py-6"
       >
-        <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Errores</h1>
-        <p className="mt-0.5 text-[14px] text-[#888]">Errores recientes y conversaciones atascadas</p>
+        <div>
+          <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Errores</h1>
+          <p className="mt-0.5 text-[14px] text-[#888]">Errores recientes y conversaciones atascadas</p>
+        </div>
+        <button
+          type="button"
+          onClick={handleClear}
+          disabled={clearing || errors.length === 0}
+          className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-[12px] font-semibold text-rose-700 transition-colors hover:border-rose-300 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
+          aria-label="Borrar errores"
+        >
+          {clearing
+            ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            : <Trash2 className="h-3.5 w-3.5" strokeWidth={2.25} />}
+          Limpiar
+        </button>
       </div>
 
       <div className="p-4 space-y-8 md:p-8" aria-busy={loading}>

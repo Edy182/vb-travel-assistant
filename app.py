@@ -20,7 +20,7 @@ STRIPE_PRICE_PRO = os.getenv("STRIPE_PRICE_PRO", "")      # $999 MXN plan
 
 from chat import TravelAgent
 from db import (init_db, load_conversation, save_conversation, load_all_conversations,
-                log_error, load_errors, delete_conversation, get_conversation_tenant_id,
+                log_error, load_errors, clear_errors, delete_conversation, get_conversation_tenant_id,
                 get_tenant, get_tenant_by_email, get_tenant_by_twilio_phone,
                 get_tenant_by_slug, list_tenants, create_tenant, update_tenant)
 # Supplier integration. search_hotels routes between TravelgateX (API),
@@ -1290,6 +1290,14 @@ def get_errors():
                 "last_message": convo.get("history", [{}])[-1].get("content", "")[:100] if convo.get("history") else "",
             })
     return jsonify({"errors": errors, "stuck": stuck})
+
+
+@app.route("/api/errors", methods=["DELETE"])
+@require_auth
+def clear_errors_endpoint():
+    tenant_id = get_tenant_id()
+    removed = clear_errors(tenant_id=tenant_id)
+    return jsonify({"success": True, "removed": removed})
 
 
 @app.route("/api/quote-history", methods=["GET"])

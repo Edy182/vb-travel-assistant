@@ -127,6 +127,11 @@ export async function getErrors() {
   return res.json();
 }
 
+export async function clearErrors() {
+  const res = await fetchAPI("/api/errors", { method: "DELETE" });
+  return res.json();
+}
+
 export async function getTranscript(sessionId: string) {
   const res = await fetchAPI(`/api/transcript/${sessionId}`);
   return res.json();

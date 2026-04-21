@@ -391,6 +391,24 @@ def load_errors(limit=50, tenant_id=None):
         _pool.putconn(conn)
 
 
+def clear_errors(tenant_id=None):
+    """Delete all error_log rows for a tenant (or all rows if tenant_id
+    is None, reserved for admin maintenance). Returns the row count that
+    was removed."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            if tenant_id is not None:
+                cur.execute("DELETE FROM error_log WHERE tenant_id = %s", (tenant_id,))
+            else:
+                cur.execute("DELETE FROM error_log")
+            removed = cur.rowcount
+        conn.commit()
+        return removed
+    finally:
+        _pool.putconn(conn)
+
+
 def delete_conversation(session_id):
     conn = _pool.getconn()
     try:
