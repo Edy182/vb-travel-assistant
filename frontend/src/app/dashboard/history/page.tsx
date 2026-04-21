@@ -81,7 +81,7 @@ export default function HistoryPage() {
             placeholder="Buscar por cliente o destino..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-10 w-full rounded-xl border border-white/60 bg-white/60 pl-10 pr-4 text-[14px] text-[#0a0a0a] placeholder-[#aaa] outline-none backdrop-blur-xl transition-all duration-200 focus:border-[#ec4899]/30 focus:ring-2 focus:ring-[#ec4899]/10"
+            className="h-10 w-full rounded-xl border border-white/60 bg-white/60 pl-10 pr-4 text-[14px] text-[#0a0a0a] placeholder-[#aaa] outline-none backdrop-blur-xl transition-all duration-200 focus:border-[#635bff]/30 focus:ring-2 focus:ring-[#635bff]/10"
             style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.02)" }}
           />
         </div>
@@ -134,7 +134,7 @@ export default function HistoryPage() {
                         router.push(`/dashboard/transcript/${encodeURIComponent(item.session_id)}`);
                       }
                     }}
-                    className="group cursor-pointer border-b border-black/[0.03] transition-colors duration-150 last:border-0 hover:bg-pink-50/40 focus:bg-pink-50/40 focus:outline-none"
+                    className="group cursor-pointer border-b border-black/[0.03] transition-colors duration-150 last:border-0 hover:bg-[#635bff]/[0.04] focus:bg-[#635bff]/[0.04] focus:outline-none"
                     aria-label={`Abrir conversación de ${item.client_name || "cliente"} para ${item.destino || "viaje"}`}
                   >
                     <td className="px-5 py-3.5">

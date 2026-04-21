@@ -100,7 +100,7 @@ export default function PendingQuotesPage() {
                 "flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold transition-colors",
                 muted
                   ? "bg-[#f7f7f7] text-[#888] hover:bg-[#eee]"
-                  : "bg-pink-50 text-[#ec4899] hover:bg-pink-100"
+                  : "bg-[#635bff]/[0.08] text-[#635bff] hover:bg-[#635bff]/[0.12]"
               )}
               aria-pressed={!muted}
               title={muted ? "Alertas silenciadas — clic para activar sonido" : "Alertas sonoras activas — clic para silenciar"}
@@ -174,8 +174,8 @@ export default function PendingQuotesPage() {
             role="status"
             aria-label="Sin cotizaciones pendientes"
           >
-            <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-[#ec4899]/15 bg-[#ec4899]/5">
-              <Inbox className="h-6 w-6 text-[#ec4899]" strokeWidth={1.5} />
+            <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-[#635bff]/15 bg-[#635bff]/5">
+              <Inbox className="h-6 w-6 text-[#635bff]" strokeWidth={1.5} />
             </div>
             <h3 className="mt-6 text-[16px] font-semibold text-[#0a0a0a]">
               Sin cotizaciones pendientes

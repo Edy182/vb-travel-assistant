@@ -118,14 +118,14 @@ export function Sidebar({
             show only a centered toggle. On mobile + desktop-expanded,
             show the normal brand + bell + (mobile-only) close button. */}
         <div className={cn("flex h-16 items-center px-4", narrow ? "md:justify-center md:px-2" : "justify-between px-6")}>
-          <VoyageWordmark className={cn("text-[#ec4899]", narrow && "md:hidden")} />
+          <VoyageWordmark className={cn("text-[#3b82f6]", narrow && "md:hidden")} />
           <div className={cn("flex items-center gap-1", narrow && "md:hidden")}>
             <button
               type="button"
               onClick={handleBellClick}
               className={cn(
                 "flex h-8 w-8 items-center justify-center rounded-lg transition-colors",
-                muted ? "text-[#bbb] hover:bg-black/[0.04]" : "text-[#ec4899] hover:bg-purple-50"
+                muted ? "text-[#bbb] hover:bg-black/[0.04]" : "text-[#635bff] hover:bg-purple-50"
               )}
               title={muted ? "Notificaciones silenciadas" : "Notificaciones activas"}
               aria-label={muted ? "Activar notificaciones" : "Silenciar notificaciones"}
@@ -208,8 +208,8 @@ export function Sidebar({
                           layoutId="nav-pill"
                           className="absolute inset-0 rounded-lg"
                           style={{
-                            background: "linear-gradient(135deg, rgba(236,72,153,0.08) 0%, rgba(118,75,162,0.06) 100%)",
-                            boxShadow: "0 0 0 1px rgba(236,72,153,0.1), 0 1px 3px rgba(236,72,153,0.06)",
+                            background: "linear-gradient(135deg, rgba(99,91,255,0.08) 0%, rgba(118,75,162,0.06) 100%)",
+                            boxShadow: "0 0 0 1px rgba(99,91,255,0.1), 0 1px 3px rgba(99,91,255,0.06)",
                           }}
                           transition={{ type: "spring", stiffness: 380, damping: 28 }}
                         />
@@ -217,7 +217,7 @@ export function Sidebar({
                       <Icon
                         className={cn(
                           "relative z-10 h-[16px] w-[16px] shrink-0 transition-colors duration-200",
-                          isActive ? "text-[#ec4899]" : "text-[#bbb] group-hover:text-[#888]"
+                          isActive ? "text-[#635bff]" : "text-[#bbb] group-hover:text-[#888]"
                         )}
                         strokeWidth={isActive ? 2 : 1.5}
                       />

@@ -123,7 +123,7 @@ export default function TermsPage() {
       <H2>6. Privacidad y datos personales</H2>
       <P>
         El tratamiento de tus datos personales se rige por nuestro{" "}
-        <a href="/privacy" className="text-[#ec4899] underline underline-offset-2 hover:text-[#4b45c6]">
+        <a href="/privacy" className="text-[#635bff] underline underline-offset-2 hover:text-[#4b45c6]">
           Aviso de Privacidad
         </a>
         , conforme a la Ley Federal de Protección de Datos Personales en

@@ -106,7 +106,7 @@
 :root {
   /* Trivago-pass design tokens. Single accent color per brief
      ("un solo color de acento vibrante pero profesional") — we pick
-     pink #ec4899 (Tailwind pink-500) as the accent, with the user's
+     pink #635bff (Tailwind pink-500) as the accent, with the user's
      liked #f093fb and #fa709a available for decorative gradients
      via --voyage-pink-light / --voyage-rose. The old voyage-purple
      tokens are preserved so any component that still references them
@@ -117,19 +117,19 @@
   --card-foreground: #0a0a0a;
   --popover: #ffffff;
   --popover-foreground: #0a0a0a;
-  --primary: #ec4899;
+  --primary: #635bff;
   --primary-foreground: #ffffff;
   --secondary: #f7f7f7;
   --secondary-foreground: #0a0a0a;
   --muted: #f7f7f7;
   --muted-foreground: #6b6b6b;
-  --accent: #fdf2f8; /* pink-50 — soft surface for selected/hover states */
-  --accent-foreground: #ec4899;
+  --accent: rgba(99, 91, 255, 0.08); /* pink-50 — soft surface for selected/hover states */
+  --accent-foreground: #635bff;
   --destructive: #ef4444;
   --border: rgba(0, 0, 0, 0.08);
   --input: rgba(0, 0, 0, 0.10);
-  --ring: rgba(236, 72, 153, 0.35);
-  --chart-1: #ec4899;
+  --ring: rgba(99, 91, 255, 0.35);
+  --chart-1: #635bff;
   --chart-2: #f093fb;
   --chart-3: #43e97b;
   --chart-4: #fbbf24;
@@ -137,24 +137,24 @@
   --radius: 0.75rem; /* 12px — Trivago/Airbnb card radius */
   --sidebar: #ffffff;
   --sidebar-foreground: #0a0a0a;
-  --sidebar-primary: #ec4899;
+  --sidebar-primary: #635bff;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgba(236, 72, 153, 0.08);
-  --sidebar-accent-foreground: #ec4899;
+  --sidebar-accent: rgba(99, 91, 255, 0.08);
+  --sidebar-accent-foreground: #635bff;
   --sidebar-border: rgba(0, 0, 0, 0.06);
-  --sidebar-ring: rgba(236, 72, 153, 0.4);
+  --sidebar-ring: rgba(99, 91, 255, 0.4);
 
   /* Voyage brand tokens — pink-centric now. The old purple tokens
      stay aliased for legacy component use; anything new should pull
      from --voyage-pink or --voyage-pink-soft. */
-  --voyage-pink: #ec4899;
-  --voyage-pink-deep: #db2777;
-  --voyage-pink-soft: rgba(236, 72, 153, 0.08);
+  --voyage-pink: #635bff;
+  --voyage-pink-deep: #5249ff;
+  --voyage-pink-soft: rgba(99, 91, 255, 0.08);
   --voyage-pink-light: #f093fb; /* the one the user specifically liked */
   --voyage-rose: #fa709a;       /* the other pink from the animated gradient */
-  --voyage-purple: #ec4899;     /* alias — keeps old components working */
-  --voyage-purple-deep: #db2777;
-  --voyage-purple-soft: rgba(236, 72, 153, 0.08);
+  --voyage-purple: #635bff;     /* alias — keeps old components working */
+  --voyage-purple-deep: #5249ff;
+  --voyage-purple-soft: rgba(99, 91, 255, 0.08);
   --voyage-violet: #f093fb;
   --voyage-ink: #0a0a0a;
   --voyage-text-soft: #6b6b6b;

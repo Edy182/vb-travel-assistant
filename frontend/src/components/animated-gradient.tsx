@@ -28,9 +28,9 @@ export function AnimatedGradient({ brandPersonality }: AnimatedGradientProps = {
   }
 
   // The pink palette keepsake — #f093fb and #fa709a are the two the
-  // user called out as "the pinks I liked". #ec4899 is the new single
+  // user called out as "the pinks I liked". #635bff is the new single
   // accent, and #fdf2f8 (pink-50) grounds the background.
-  const colors = ["#ec4899", "#f093fb", "#fa709a", "#fdf2f8"];
+  const colors = ["#635bff", "#f093fb", "#fa709a", "#fdf2f8"];
 
   return (
     <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">

@@ -169,7 +169,7 @@ export default function MonitorPage() {
               aria-label={`Abrir conversación de ${c.client_name || "cliente sin nombre"}${c.destino ? ` para ${c.destino}` : ""}, ${c.msg_count} mensajes, etapa ${stageLabels[c.stage]?.label || c.stage}`}
               className={cn(
                 "block rounded-lg border bg-white transition-colors",
-                c.flags.length > 0 ? "border-amber-300/60 hover:border-amber-400" : "border-[#e5e7eb] hover:border-[#ec4899]/30"
+                c.flags.length > 0 ? "border-amber-300/60 hover:border-amber-400" : "border-[#e5e7eb] hover:border-[#635bff]/30"
               )}
             >
               <div className="flex items-center gap-4 px-5 py-4">
@@ -229,7 +229,7 @@ export default function MonitorPage() {
                 <div className="border-t border-black/[0.03] px-5 py-3 space-y-1.5">
                   {c.preview.slice(-2).map((m, mi) => (
                     <div key={mi} className="flex gap-2 text-[13px]">
-                      <span className={cn("shrink-0 font-semibold", m.role === "user" ? "text-[#ec4899]" : "text-[#999]")}>
+                      <span className={cn("shrink-0 font-semibold", m.role === "user" ? "text-[#635bff]" : "text-[#999]")}>
                         {m.role === "user" ? "Cliente:" : "Bot:"}
                       </span>
                       <span className="truncate text-[#666]">{m.content}</span>

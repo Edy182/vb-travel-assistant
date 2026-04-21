@@ -252,8 +252,8 @@ export default function TranscriptPage() {
                   <div
                     className="flex h-10 w-10 items-center justify-center rounded-full text-[14px] font-bold text-white"
                     style={{
-                      background: "linear-gradient(135deg, #ec4899 0%, #764ba2 100%)",
-                      boxShadow: "0 2px 8px rgba(236,72,153,0.3)",
+                      background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
+                      boxShadow: "0 2px 8px rgba(99,91,255,0.3)",
                     }}
                   >
                     {(data.client_name || "?")[0].toUpperCase()}
@@ -266,7 +266,7 @@ export default function TranscriptPage() {
                       {data.channel === "WhatsApp" ? (
                         <Phone className="h-3 w-3 text-emerald-500" />
                       ) : (
-                        <Globe className="h-3 w-3 text-[#ec4899]" />
+                        <Globe className="h-3 w-3 text-[#635bff]" />
                       )}
                       <span>{data.destino || "Sin destino"}</span>
                       {data.whatsapp_number && (
@@ -308,7 +308,7 @@ export default function TranscriptPage() {
         {data && (data.search_history?.length ?? 0) > 0 && (
           <div className="border-b border-[#eee] bg-white">
             <details className="group">
-              <summary className="flex cursor-pointer items-center justify-between gap-2 px-6 py-2.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#888] transition-colors hover:text-[#ec4899]">
+              <summary className="flex cursor-pointer items-center justify-between gap-2 px-6 py-2.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#888] transition-colors hover:text-[#635bff]">
                 <span className="flex items-center gap-2">
                   <HistoryIcon className="h-3.5 w-3.5" />
                   Búsquedas anteriores ({data.search_history!.length})
@@ -320,7 +320,7 @@ export default function TranscriptPage() {
                   {[...(data.search_history || [])].reverse().map((snap) => (
                     <li
                       key={snap.idx}
-                      className="flex items-center justify-between gap-4 rounded-lg bg-[#f7f7f7] px-4 py-2.5 transition-colors hover:bg-pink-50/60"
+                      className="flex items-center justify-between gap-4 rounded-lg bg-[#f7f7f7] px-4 py-2.5 transition-colors hover:bg-[#635bff]/[0.05]"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <Clock className="h-3.5 w-3.5 shrink-0 text-[#bbb]" />
@@ -354,7 +354,7 @@ export default function TranscriptPage() {
                       <div className="flex shrink-0 items-center gap-3">
                         <div className="text-right">
                           {snap.cheapest_total != null ? (
-                            <p className="text-[12px] font-semibold text-[#ec4899]">
+                            <p className="text-[12px] font-semibold text-[#635bff]">
                               desde ${Math.round(snap.cheapest_total).toLocaleString("es-MX")}
                             </p>
                           ) : (
@@ -369,7 +369,7 @@ export default function TranscriptPage() {
                         <button
                           type="button"
                           onClick={() => openSnapshot(snap.idx)}
-                          className="rounded-md bg-[#ec4899] px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#db2777]"
+                          className="rounded-md bg-[#635bff] px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#5249ff]"
                           aria-label={`Ver detalle de búsqueda del ${snap.ts || ""}`}
                         >
                           Ver detalle
@@ -397,7 +397,7 @@ export default function TranscriptPage() {
               onClick={toggleQuickReplies}
               aria-expanded={quickRepliesOpen}
               aria-controls="quick-replies-drawer"
-              className="flex w-full items-center justify-between gap-2 px-6 py-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#888] transition-colors hover:text-[#ec4899]"
+              className="flex w-full items-center justify-between gap-2 px-6 py-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#888] transition-colors hover:text-[#635bff]"
             >
               <span className="flex items-center gap-2">
                 <Sparkles className="h-3 w-3" />
@@ -429,7 +429,7 @@ export default function TranscriptPage() {
                               key={qr}
                               type="button"
                               onClick={() => setReply(qr)}
-                              className="rounded-full border border-black/[0.06] bg-white/60 px-3 py-1.5 text-[12px] font-medium text-[#888] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#ec4899]/20 hover:text-[#ec4899]"
+                              className="rounded-full border border-black/[0.06] bg-white/60 px-3 py-1.5 text-[12px] font-medium text-[#888] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
                             >
                               {qr}
                             </button>
@@ -478,12 +478,12 @@ export default function TranscriptPage() {
                         "flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
                         isAgent
                           ? "bg-amber-100"
-                          : "bg-[#ec4899]/10"
+                          : "bg-[#635bff]/10"
                       )}>
                         {isAgent ? (
                           <Shield className="h-3.5 w-3.5 text-amber-600" />
                         ) : (
-                          <Bot className="h-3.5 w-3.5 text-[#ec4899]" />
+                          <Bot className="h-3.5 w-3.5 text-[#635bff]" />
                         )}
                       </div>
                     )}
@@ -548,7 +548,7 @@ export default function TranscriptPage() {
                 onChange={(e) => setReply(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSendReply()}
                 placeholder="Escribe un mensaje..."
-                className="h-10 flex-1 rounded-xl border-black/[0.08] bg-white/80 text-[14px] backdrop-blur-sm transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#ec4899]/30 focus-visible:ring-[#ec4899]/10"
+                className="h-10 flex-1 rounded-xl border-black/[0.08] bg-white/80 text-[14px] backdrop-blur-sm transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#635bff]/30 focus-visible:ring-[#635bff]/10"
                 disabled={sending}
                 aria-label="Mensaje de respuesta"
               />
@@ -557,8 +557,8 @@ export default function TranscriptPage() {
                 disabled={sending || !reply.trim()}
                 className="h-10 w-10 rounded-xl p-0"
                 style={{
-                  background: "linear-gradient(135deg, #ec4899 0%, #764ba2 100%)",
-                  boxShadow: "0 2px 6px rgba(236,72,153,0.25)",
+                  background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
+                  boxShadow: "0 2px 6px rgba(99,91,255,0.25)",
                 }}
                 aria-label="Enviar respuesta"
               >
@@ -597,7 +597,7 @@ export default function TranscriptPage() {
             >
               <div className="flex items-start justify-between gap-4 border-b border-[#eee] px-6 py-4">
                 <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#ec4899]">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#635bff]">
                     Búsqueda anterior
                   </p>
                   <h2 className="mt-1 text-[16px] font-semibold text-[#0a0a0a]">
@@ -661,7 +661,7 @@ export default function TranscriptPage() {
                           className="rounded-xl bg-white px-4 py-3 shadow-[var(--elev-0)]"
                         >
                           <div className="flex items-center gap-3">
-                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ec4899] text-[11px] font-bold text-white">
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#635bff] text-[11px] font-bold text-white">
                               {i + 1}
                             </span>
                             <div className="min-w-0 flex-1">
@@ -674,7 +674,7 @@ export default function TranscriptPage() {
                                 )}
                               </div>
                               <p className="text-[11px] text-[#555]">
-                                <span className="font-semibold text-[#ec4899]">{supplier}</span>
+                                <span className="font-semibold text-[#635bff]">{supplier}</span>
                                 {board && <span> · <span className="font-semibold">{board}</span></span>}
                                 {nights ? <span className="text-[#888]"> · {nights} noches</span> : null}
                               </p>

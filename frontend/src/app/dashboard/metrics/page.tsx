@@ -91,8 +91,8 @@ export default function MetricsPage() {
                     className="group rounded-xl bg-white p-5 shadow-[var(--elev-1)] transition-shadow hover:shadow-[var(--elev-2)]"
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-pink-50">
-                        <Icon className="h-4 w-4 text-[#ec4899]" strokeWidth={1.75} />
+                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#635bff]/[0.08]">
+                        <Icon className="h-4 w-4 text-[#635bff]" strokeWidth={1.75} />
                       </div>
                       <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#888]">{s.label}</p>
                     </div>
@@ -115,7 +115,7 @@ export default function MetricsPage() {
                 // Semantic tints realigned to the pink-accent palette:
                 // neutral → brand (pink = cotizado) → success → failure.
                 { key: "nuevo",     label: "Nuevos",     bg: "bg-[#f7f7f7]",  text: "text-[#0a0a0a]", labelText: "text-[#666]" },
-                { key: "cotizado",  label: "Cotizados",  bg: "bg-pink-50",    text: "text-[#0a0a0a]", labelText: "text-[#ec4899]" },
+                { key: "cotizado",  label: "Cotizados",  bg: "bg-[#635bff]/[0.08]",    text: "text-[#0a0a0a]", labelText: "text-[#635bff]" },
                 { key: "reservado", label: "Reservados", bg: "bg-emerald-50", text: "text-[#0a0a0a]", labelText: "text-emerald-700" },
                 { key: "perdido",   label: "Perdidos",   bg: "bg-rose-50",    text: "text-[#0a0a0a]", labelText: "text-rose-700" },
               ].map((f) => (
@@ -168,7 +168,7 @@ export default function MetricsPage() {
                       className={cn(
                         "flex flex-col items-center justify-center rounded-xl py-4 transition-colors",
                         d.isToday
-                          ? "bg-pink-50 ring-1 ring-[#ec4899]/20"
+                          ? "bg-[#635bff]/[0.08] ring-1 ring-[#635bff]/20"
                           : hasCount
                             ? "bg-[#fafafa]"
                             : "bg-[#f7f7f7]"
@@ -177,7 +177,7 @@ export default function MetricsPage() {
                       <span
                         className={cn(
                           "text-[10px] font-semibold uppercase tracking-[0.08em]",
-                          d.isToday ? "text-[#ec4899]" : "text-[#bbb]"
+                          d.isToday ? "text-[#635bff]" : "text-[#bbb]"
                         )}
                       >
                         {d.label}
@@ -214,7 +214,7 @@ export default function MetricsPage() {
                   <span className="text-[14px] font-semibold text-[#0a0a0a]">{d.count}</span>
                   <div className="h-1.5 w-24 overflow-hidden rounded-full bg-[#f4f4f5]">
                     <div
-                      className="h-full rounded-full bg-[#ec4899]"
+                      className="h-full rounded-full bg-[#635bff]"
                       style={{
                         width: `${(d.count / data.top_destinations[0].count) * 100}%`,
                       }}
