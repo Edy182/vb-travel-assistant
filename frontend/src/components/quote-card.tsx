@@ -1016,18 +1016,16 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                     return (
                       <div
                         key={key}
-                        className={`rounded-xl bg-white px-4 py-3 shadow-[var(--elev-0)] transition-shadow hover:shadow-[var(--elev-1)] ${
+                        className={`rounded-xl px-4 py-3 shadow-[var(--elev-0)] transition-shadow hover:shadow-[var(--elev-1)] ${
                           opt.rank === 1
-                            ? "ring-2 ring-[#635bff]/30"
-                            : ""
+                            ? "bg-gradient-to-br from-amber-50/60 via-white to-fuchsia-50/40 ring-2 ring-amber-300/60"
+                            : "bg-white"
                         }`}
                       >
                         {/* Clean top row: rank + name + stars + price + Usar */}
                         <div className="flex items-center gap-2.5">
                           {opt.rank ? (
-                            <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white ${
-                              opt.rank === 1 ? "bg-[#635bff]" : "bg-[#8a83ff]"
-                            }`}>
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 text-[11px] font-bold text-white shadow-sm">
                               {opt.rank}
                             </span>
                           ) : null}
@@ -1102,7 +1100,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                           <button
                             type="button"
                             onClick={() => handleUse(opt)}
-                            className="shrink-0 rounded-md bg-[#635bff] px-3 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#5249ff]"
+                            className="shrink-0 rounded-lg bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm transition-shadow hover:shadow-md"
                           >
                             Usar
                           </button>
@@ -1188,7 +1186,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                   <button
                                     type="button"
                                     onClick={() => handleUseRoom(opt, rm)}
-                                    className="shrink-0 rounded border border-[#635bff]/30 px-2 py-0.5 text-[10px] font-semibold text-[#635bff] transition-colors hover:bg-[#635bff] hover:text-white hover:border-[#635bff]"
+                                    className="shrink-0 rounded border border-rose-400/40 px-2 py-0.5 text-[10px] font-semibold text-rose-600 transition-colors hover:bg-gradient-to-br hover:from-amber-500 hover:to-fuchsia-600 hover:text-white hover:border-transparent"
                                   >
                                     Usar
                                   </button>
@@ -1434,11 +1432,11 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
               )}
 
               {status === "searching" && !hasSuggestions && (
-                <div className="mt-1 overflow-hidden rounded-lg border border-[#e5e7eb] bg-white p-4 sm:p-5">
-                  <div className="mb-2.5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#635bff]">
+                <div className="mt-1 overflow-hidden rounded-xl bg-gradient-to-br from-amber-50 via-white to-fuchsia-50 p-4 ring-1 ring-amber-100 sm:p-5">
+                  <div className="mb-2.5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-700">
                     <span className="relative flex h-2 w-2 shrink-0">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#635bff] opacity-60"></span>
-                      <span className="relative inline-flex h-2 w-2 rounded-full bg-[#635bff]"></span>
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-500 opacity-60"></span>
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-500"></span>
                     </span>
                     Búsqueda multi-proveedor con IA
                   </div>
@@ -1481,7 +1479,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       premium and reads cleanly at any width. */}
                   <div className="relative mt-3 h-[2px] overflow-hidden rounded-full bg-[#f0f0f2]">
                     <motion.div
-                      className="voyage-pink-gradient-bar absolute inset-y-0 w-1/3 rounded-full"
+                      className="absolute inset-y-0 w-1/3 rounded-full bg-gradient-to-r from-amber-500 via-rose-500 to-fuchsia-600"
                       animate={{ x: ["-100%", "300%"] }}
                       transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
                     />
@@ -1499,7 +1497,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             (isDone
                               ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
                               : active
-                              ? "bg-[#635bff] text-white"
+                              ? "bg-gradient-to-r from-amber-500 to-fuchsia-600 text-white shadow-sm"
                               : "bg-white text-[#777] ring-1 ring-[#e5e7eb]")
                           }
                         >
