@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { getMonitor, archiveConversation, unarchiveConversation } from "@/lib/api";
-import { Eye, Shield, Archive, ArchiveRestore } from "lucide-react";
+import { getMonitor, archiveConversation, unarchiveConversation, deleteConversation } from "@/lib/api";
+import { Eye, Shield, Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
@@ -51,6 +51,23 @@ export default function MonitorPage() {
     const interval = setInterval(load, 10000);
     return () => { cancelled = true; clearInterval(interval); };
   }, [showArchived]);
+
+  async function handleDelete(sid: string) {
+    const confirmed = window.confirm(
+      "¿Eliminar esta conversación permanentemente? El bot la olvidará por completo."
+    );
+    if (!confirmed) return;
+    setBusyId(sid);
+    setConvos((prev) => prev.filter((c) => c.session_id !== sid));
+    try {
+      await deleteConversation(sid);
+    } catch (e) {
+      console.error(e);
+      try { setConvos(await getMonitor(showArchived)); } catch { /* ignore */ }
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function handleArchive(sid: string, currentlyArchived: boolean) {
     setBusyId(sid);
@@ -183,6 +200,16 @@ export default function MonitorPage() {
                   {c.archived
                     ? <ArchiveRestore className="h-3.5 w-3.5" />
                     : <Archive className="h-3.5 w-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); handleDelete(c.session_id); }}
+                  disabled={busyId === c.session_id}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#999] transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+                  title="Eliminar (borra la memoria del bot)"
+                  aria-label="Eliminar conversación"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
 

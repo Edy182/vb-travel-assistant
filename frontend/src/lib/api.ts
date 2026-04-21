@@ -101,6 +101,13 @@ export async function unarchiveConversation(sessionId: string) {
   return res.json();
 }
 
+export async function deleteConversation(sessionId: string) {
+  const res = await fetchAPI(`/api/conversations/${encodeURIComponent(sessionId)}`, {
+    method: "DELETE",
+  });
+  return res.json();
+}
+
 export async function getErrors() {
   const res = await fetchAPI("/api/errors");
   return res.json();

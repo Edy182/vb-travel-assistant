@@ -303,7 +303,7 @@ function QuoteForm({ sessionId, clientName, totalTravelers = 1, onSubmitted }, r
         </p>
       </div>
 
-      <div className="space-y-7">
+      <div className="max-h-[70vh] space-y-7 overflow-y-auto overflow-x-hidden pr-1">
       <AnimatePresence>
         {options.map((opt, i) => {
           const isNext = i === nextIdx;
