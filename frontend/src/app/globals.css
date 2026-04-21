@@ -218,3 +218,39 @@
     font-size: 62.5%;
   }
 }
+
+/* Voyage brand accent — animated multi-pink gradient used on the
+   provider-cycling text and the search progress bar. The colors are
+   the three the user asked to keep together: brand pink #ec4899,
+   soft pink #f093fb, and rose #fa709a. Background-size 200% lets the
+   `background-position` animation slide the gradient across the
+   element, which gives the feel of an animated palette rather than
+   a static two-tone. Respects prefers-reduced-motion. */
+@keyframes voyage-gradient-flow {
+  0%   { background-position:   0% 50%; }
+  50%  { background-position: 100% 50%; }
+  100% { background-position:   0% 50%; }
+}
+
+.voyage-pink-gradient-text {
+  background-image: linear-gradient(90deg, #ec4899 0%, #f093fb 50%, #fa709a 100%);
+  background-size: 200% 200%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: voyage-gradient-flow 6s ease-in-out infinite;
+}
+
+.voyage-pink-gradient-bar {
+  background-image: linear-gradient(90deg, #ec4899 0%, #f093fb 50%, #fa709a 100%);
+  background-size: 200% 200%;
+  animation: voyage-gradient-flow 4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voyage-pink-gradient-text,
+  .voyage-pink-gradient-bar {
+    animation: none;
+    background-position: 0% 50%;
+  }
+}

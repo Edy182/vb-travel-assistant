@@ -1467,7 +1467,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             animate={{ y: 0, opacity: 1 }}
                             exit={{ y: -8, opacity: 0 }}
                             transition={{ duration: 0.25 }}
-                            className="text-[15px] font-bold text-[#ec4899] sm:text-[17px]"
+                            className="voyage-pink-gradient-text text-[15px] font-bold sm:text-[17px]"
                           >
                             {current}
                           </motion.span>
@@ -1481,7 +1481,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       premium and reads cleanly at any width. */}
                   <div className="relative mt-3 h-[2px] overflow-hidden rounded-full bg-[#f0f0f2]">
                     <motion.div
-                      className="absolute inset-y-0 w-1/3 rounded-full bg-[#ec4899]"
+                      className="voyage-pink-gradient-bar absolute inset-y-0 w-1/3 rounded-full"
                       animate={{ x: ["-100%", "300%"] }}
                       transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
                     />
