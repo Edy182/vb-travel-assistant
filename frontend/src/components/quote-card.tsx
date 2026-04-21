@@ -858,10 +858,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       <div
         role="article"
         aria-label={`Cotización de ${r.nombre_cliente || "Cliente"} para ${r.destino}`}
-        className="group rounded-lg border border-[#e5e7eb] bg-white transition-colors hover:border-[#635bff]/30"
-        style={{
-          boxShadow: "0 2px 8px rgba(0,0,0,0.03), inset 0 1px 0 rgba(255,255,255,0.5)",
-        }}
+        className="group rounded-xl bg-white shadow-[var(--elev-1)] transition-shadow hover:shadow-[var(--elev-2)]"
       >
         {/* Header — client + chat link + channel badge */}
         <div className="flex items-center justify-between px-6 py-5">
@@ -869,8 +866,8 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
             <div
               className="flex h-11 w-11 items-center justify-center rounded-full text-[15px] font-bold text-white"
               style={{
-                background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
-                boxShadow: "0 2px 8px rgba(99,91,255,0.3)",
+                background: "linear-gradient(135deg, #ec4899 0%, #764ba2 100%)",
+                boxShadow: "0 2px 8px rgba(236,72,153,0.3)",
               }}
             >
               {initials}
@@ -906,7 +903,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
           <div className="flex items-center gap-2">
             <Link
               href={`/dashboard/transcript/${q.session_id}`}
-              className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[14px] font-medium text-[#aaa] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
+              className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[14px] font-medium text-[#aaa] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#ec4899]/20 hover:text-[#ec4899]"
               aria-label="Ver conversación"
             >
               <MessageSquare className="h-3 w-3" />
@@ -914,7 +911,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
             </Link>
             <span className={cn(
               "rounded-full px-3 py-1 text-[14px] font-semibold",
-              isWa ? "bg-emerald-500/10 text-emerald-600" : "bg-[#635bff]/10 text-[#635bff]"
+              isWa ? "bg-emerald-500/10 text-emerald-600" : "bg-[#ec4899]/10 text-[#ec4899]"
             )}>
               {isWa ? "WhatsApp" : "Web"}
             </span>
@@ -944,8 +941,8 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
             <div
               className="mt-5 rounded-xl px-4 py-3"
               style={{
-                background: "linear-gradient(135deg, rgba(99,91,255,0.04) 0%, rgba(118,75,162,0.03) 100%)",
-                boxShadow: "inset 0 0 0 1px rgba(99,91,255,0.06)",
+                background: "linear-gradient(135deg, rgba(236,72,153,0.04) 0%, rgba(118,75,162,0.03) 100%)",
+                boxShadow: "inset 0 0 0 1px rgba(236,72,153,0.06)",
               }}
             >
               <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Preferencias</p>
@@ -963,7 +960,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                 <>
                   <div className="mb-3 flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <Bot className="h-3.5 w-3.5 text-[#635bff]" strokeWidth={1.75} />
+                      <Bot className="h-3.5 w-3.5 text-[#ec4899]" strokeWidth={1.75} />
                       <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#888]">
                         Sugerencias automáticas
                       </p>
@@ -988,7 +985,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         type="button"
                         onClick={handleRefresh}
                         disabled={refreshing || status === "searching"}
-                        className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[14px] font-medium text-[#888] transition-colors hover:border-[#635bff]/20 hover:text-[#635bff] disabled:opacity-40"
+                        className="flex items-center gap-1.5 rounded-full border border-black/[0.06] px-3 py-1 text-[14px] font-medium text-[#888] transition-colors hover:border-[#ec4899]/20 hover:text-[#ec4899] disabled:opacity-40"
                         aria-label="Volver a buscar opciones"
                       >
                         {refreshing || status === "searching" ? (
@@ -1019,17 +1016,17 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                     return (
                       <div
                         key={key}
-                        className={`rounded-lg border bg-white px-4 py-3 transition-colors hover:border-[#635bff]/30 ${
+                        className={`rounded-xl bg-white px-4 py-3 shadow-[var(--elev-0)] transition-shadow hover:shadow-[var(--elev-1)] ${
                           opt.rank === 1
-                            ? "border-[#635bff]/40 ring-1 ring-[#635bff]/10"
-                            : "border-[#e5e7eb]"
+                            ? "ring-2 ring-[#ec4899]/30"
+                            : ""
                         }`}
                       >
                         {/* Clean top row: rank + name + stars + price + Usar */}
                         <div className="flex items-center gap-2.5">
                           {opt.rank ? (
                             <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white ${
-                              opt.rank === 1 ? "bg-[#635bff]" : "bg-[#8a83ff]"
+                              opt.rank === 1 ? "bg-[#ec4899]" : "bg-[#8a83ff]"
                             }`}>
                               {opt.rank}
                             </span>
@@ -1044,7 +1041,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                               ) : null}
                             </div>
                             <p className="text-[11px] text-[#555]">
-                              <span className="font-semibold text-[#635bff]">{opt.supplier}</span>
+                              <span className="font-semibold text-[#ec4899]">{opt.supplier}</span>
                               {opt.board && (
                                 <span className="text-[#0a0a0a]"> · <span className="font-semibold">{opt.board}</span></span>
                               )}
@@ -1098,14 +1095,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                               {fmtPrice(packageToPerPerson(opt.price_per_person, totalTravelers))}
                               <span className="text-[9px] font-medium text-[#888]"> p/p</span>
                             </p>
-                            <p className="text-[11px] font-semibold text-[#635bff]">
+                            <p className="text-[11px] font-semibold text-[#ec4899]">
                               total {fmtPrice(opt.price_per_person)}
                             </p>
                           </div>
                           <button
                             type="button"
                             onClick={() => handleUse(opt)}
-                            className="shrink-0 rounded-md bg-[#635bff] px-3 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#5249ff]"
+                            className="shrink-0 rounded-md bg-[#ec4899] px-3 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#db2777]"
                           >
                             Usar
                           </button>
@@ -1153,7 +1150,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                               <button
                                 type="button"
                                 onClick={() => toggleRooms(key)}
-                                className="text-[10px] font-semibold text-[#635bff] hover:underline"
+                                className="text-[10px] font-semibold text-[#ec4899] hover:underline"
                               >
                                 {roomsOpen ? "▴" : "▾"} {roomList.length} habitaciones
                               </button>
@@ -1191,7 +1188,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                   <button
                                     type="button"
                                     onClick={() => handleUseRoom(opt, rm)}
-                                    className="shrink-0 rounded border border-[#635bff]/30 px-2 py-0.5 text-[10px] font-semibold text-[#635bff] transition-colors hover:bg-[#635bff] hover:text-white hover:border-[#635bff]"
+                                    className="shrink-0 rounded border border-[#ec4899]/30 px-2 py-0.5 text-[10px] font-semibold text-[#ec4899] transition-colors hover:bg-[#ec4899] hover:text-white hover:border-[#ec4899]"
                                   >
                                     Usar
                                   </button>
@@ -1273,7 +1270,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 <button
                                   type="button"
                                   onClick={() => toggleFlights(key)}
-                                  className="rounded-full border border-[#635bff]/30 bg-[#635bff]/10 px-2.5 py-1 text-[11px] font-semibold text-[#635bff] hover:bg-[#635bff]/20"
+                                  className="rounded-full border border-[#ec4899]/30 bg-[#ec4899]/10 px-2.5 py-1 text-[11px] font-semibold text-[#ec4899] hover:bg-[#ec4899]/20"
                                 >
                                   {flightsOpen ? "▴ Ocultar" : "▾"} {idaCount} ida · {vueltaCount} regreso
                                 </button>
@@ -1388,7 +1385,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 <button
                                   type="button"
                                   onClick={() => handleUseFlight(opt, leg)}
-                                  className="shrink-0 rounded border border-[#635bff]/30 px-2 py-0.5 text-[10px] font-semibold text-[#635bff] transition-colors hover:bg-[#635bff] hover:text-white hover:border-[#635bff]"
+                                  className="shrink-0 rounded border border-[#ec4899]/30 px-2 py-0.5 text-[10px] font-semibold text-[#ec4899] transition-colors hover:bg-[#ec4899] hover:text-white hover:border-[#ec4899]"
                                 >
                                   Usar
                                 </button>
@@ -1399,7 +1396,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             <div className="mt-2 space-y-2 rounded-lg border border-amber-200/60 bg-amber-50/30 p-2.5">
                               {idaLegs.length > 0 && (
                                 <div>
-                                  <div className="mb-2 flex items-center gap-2 border-b border-[#635bff]/15 pb-1">
+                                  <div className="mb-2 flex items-center gap-2 border-b border-[#ec4899]/15 pb-1">
                                     <span className="rounded bg-amber-100 px-2 py-0.5 text-[14px] font-bold uppercase tracking-wider text-amber-700">
                                       ✈ Ida
                                     </span>
@@ -1413,8 +1410,8 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 </div>
                               )}
                               {vueltaLegs.length > 0 && (
-                                <div className="mt-3 border-t-2 border-dashed border-[#635bff]/20 pt-3">
-                                  <div className="mb-2 flex items-center gap-2 border-b border-[#635bff]/15 pb-1">
+                                <div className="mt-3 border-t-2 border-dashed border-[#ec4899]/20 pt-3">
+                                  <div className="mb-2 flex items-center gap-2 border-b border-[#ec4899]/15 pb-1">
                                     <span className="rounded bg-amber-100 px-2 py-0.5 text-[14px] font-bold uppercase tracking-wider text-amber-700">
                                       ↩ Regreso
                                     </span>
@@ -1438,10 +1435,10 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
 
               {status === "searching" && !hasSuggestions && (
                 <div className="mt-1 overflow-hidden rounded-lg border border-[#e5e7eb] bg-white p-4 sm:p-5">
-                  <div className="mb-2.5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#635bff]">
+                  <div className="mb-2.5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#ec4899]">
                     <span className="relative flex h-2 w-2 shrink-0">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#635bff] opacity-60"></span>
-                      <span className="relative inline-flex h-2 w-2 rounded-full bg-[#635bff]"></span>
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#ec4899] opacity-60"></span>
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-[#ec4899]"></span>
                     </span>
                     Búsqueda multi-proveedor con IA
                   </div>
@@ -1470,7 +1467,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             animate={{ y: 0, opacity: 1 }}
                             exit={{ y: -8, opacity: 0 }}
                             transition={{ duration: 0.25 }}
-                            className="text-[15px] font-bold text-[#635bff] sm:text-[17px]"
+                            className="text-[15px] font-bold text-[#ec4899] sm:text-[17px]"
                           >
                             {current}
                           </motion.span>
@@ -1484,7 +1481,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       premium and reads cleanly at any width. */}
                   <div className="relative mt-3 h-[2px] overflow-hidden rounded-full bg-[#f0f0f2]">
                     <motion.div
-                      className="absolute inset-y-0 w-1/3 rounded-full bg-[#635bff]"
+                      className="absolute inset-y-0 w-1/3 rounded-full bg-[#ec4899]"
                       animate={{ x: ["-100%", "300%"] }}
                       transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
                     />
@@ -1502,7 +1499,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             (isDone
                               ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
                               : active
-                              ? "bg-[#635bff] text-white"
+                              ? "bg-[#ec4899] text-white"
                               : "bg-white text-[#777] ring-1 ring-[#e5e7eb]")
                           }
                         >

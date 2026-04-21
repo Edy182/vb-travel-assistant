@@ -197,8 +197,8 @@ export default function TranscriptPage() {
                   <div
                     className="flex h-10 w-10 items-center justify-center rounded-full text-[14px] font-bold text-white"
                     style={{
-                      background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
-                      boxShadow: "0 2px 8px rgba(99,91,255,0.3)",
+                      background: "linear-gradient(135deg, #ec4899 0%, #764ba2 100%)",
+                      boxShadow: "0 2px 8px rgba(236,72,153,0.3)",
                     }}
                   >
                     {(data.client_name || "?")[0].toUpperCase()}
@@ -211,7 +211,7 @@ export default function TranscriptPage() {
                       {data.channel === "WhatsApp" ? (
                         <Phone className="h-3 w-3 text-emerald-500" />
                       ) : (
-                        <Globe className="h-3 w-3 text-[#635bff]" />
+                        <Globe className="h-3 w-3 text-[#ec4899]" />
                       )}
                       <span>{data.destino || "Sin destino"}</span>
                       {data.whatsapp_number && (
@@ -261,7 +261,7 @@ export default function TranscriptPage() {
               onClick={toggleQuickReplies}
               aria-expanded={quickRepliesOpen}
               aria-controls="quick-replies-drawer"
-              className="flex w-full items-center justify-between gap-2 px-6 py-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#888] transition-colors hover:text-[#635bff]"
+              className="flex w-full items-center justify-between gap-2 px-6 py-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#888] transition-colors hover:text-[#ec4899]"
             >
               <span className="flex items-center gap-2">
                 <Sparkles className="h-3 w-3" />
@@ -293,7 +293,7 @@ export default function TranscriptPage() {
                               key={qr}
                               type="button"
                               onClick={() => setReply(qr)}
-                              className="rounded-full border border-black/[0.06] bg-white/60 px-3 py-1.5 text-[12px] font-medium text-[#888] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#635bff]/20 hover:text-[#635bff]"
+                              className="rounded-full border border-black/[0.06] bg-white/60 px-3 py-1.5 text-[12px] font-medium text-[#888] transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-[#ec4899]/20 hover:text-[#ec4899]"
                             >
                               {qr}
                             </button>
@@ -342,12 +342,12 @@ export default function TranscriptPage() {
                         "flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
                         isAgent
                           ? "bg-amber-100"
-                          : "bg-[#635bff]/10"
+                          : "bg-[#ec4899]/10"
                       )}>
                         {isAgent ? (
                           <Shield className="h-3.5 w-3.5 text-amber-600" />
                         ) : (
-                          <Bot className="h-3.5 w-3.5 text-[#635bff]" />
+                          <Bot className="h-3.5 w-3.5 text-[#ec4899]" />
                         )}
                       </div>
                     )}
@@ -412,7 +412,7 @@ export default function TranscriptPage() {
                 onChange={(e) => setReply(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSendReply()}
                 placeholder="Escribe un mensaje..."
-                className="h-10 flex-1 rounded-xl border-black/[0.08] bg-white/80 text-[14px] backdrop-blur-sm transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#635bff]/30 focus-visible:ring-[#635bff]/10"
+                className="h-10 flex-1 rounded-xl border-black/[0.08] bg-white/80 text-[14px] backdrop-blur-sm transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-[#ec4899]/30 focus-visible:ring-[#ec4899]/10"
                 disabled={sending}
                 aria-label="Mensaje de respuesta"
               />
@@ -421,8 +421,8 @@ export default function TranscriptPage() {
                 disabled={sending || !reply.trim()}
                 className="h-10 w-10 rounded-xl p-0"
                 style={{
-                  background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
-                  boxShadow: "0 2px 6px rgba(99,91,255,0.25)",
+                  background: "linear-gradient(135deg, #ec4899 0%, #764ba2 100%)",
+                  boxShadow: "0 2px 6px rgba(236,72,153,0.25)",
                 }}
                 aria-label="Enviar respuesta"
               >

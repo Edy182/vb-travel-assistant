@@ -67,8 +67,7 @@ export default function MetricsPage() {
       <AnimatedGradient variant="default" intensity="soft" />
 
       <div
-        className="sticky top-14 z-30 border-b border-white/60 px-4 py-4 backdrop-blur-2xl md:top-0 md:px-8 md:py-5"
-        style={{ background: "rgba(250,250,250,0.7)" }}
+        className="sticky top-14 z-30 border-b border-[#eee] bg-white px-4 py-5 md:top-0 md:px-8 md:py-6"
       >
         <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Métricas</h1>
         <p className="mt-0.5 text-[14px] text-[#888]">Resumen de operación</p>
@@ -91,7 +90,7 @@ export default function MetricsPage() {
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: i * 0.06, duration: 0.5, ease }}
-                    className="group rounded-lg border border-[#e5e7eb] bg-white p-5 transition-colors hover:border-[#635bff]/30"
+                    className="group rounded-lg border border-[#e5e7eb] bg-white p-5 transition-colors hover:border-[#ec4899]/30"
                     style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03), inset 0 1px 0 rgba(255,255,255,0.5)" }}
                   >
                     <div className="flex items-center gap-2.5">

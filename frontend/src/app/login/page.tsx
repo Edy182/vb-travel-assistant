@@ -35,24 +35,27 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f6f6f6]">
-      {/* Animated gradient mesh background */}
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-white">
+      {/* Pink-palette animated mesh — Voyage brand personality.
+          Kept only on login/landing; agent dashboards stay clean per
+          the Trivago brief. Colors: #ec4899 (pink-500, single accent),
+          #f093fb and #fa709a (the two pinks the user asked to keep). */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div
           className="absolute -right-[200px] -top-[100px] h-[700px] w-[700px] rounded-full animate-blob1"
-          style={{ background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)", opacity: 0.7, filter: "blur(80px)" }}
+          style={{ background: "linear-gradient(135deg, #ec4899 0%, #f093fb 100%)", opacity: 0.45, filter: "blur(80px)" }}
         />
         <div
           className="absolute -bottom-[200px] -left-[100px] h-[600px] w-[600px] rounded-full animate-blob2"
-          style={{ background: "linear-gradient(135deg, #f093fb 0%, #f5576c 100%)", opacity: 0.6, filter: "blur(80px)" }}
+          style={{ background: "linear-gradient(135deg, #f093fb 0%, #fa709a 100%)", opacity: 0.55, filter: "blur(80px)" }}
         />
         <div
           className="absolute bottom-[10%] right-[20%] h-[400px] w-[400px] rounded-full animate-blob3"
-          style={{ background: "linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)", opacity: 0.5, filter: "blur(80px)" }}
+          style={{ background: "linear-gradient(135deg, #fa709a 0%, #ec4899 100%)", opacity: 0.4, filter: "blur(80px)" }}
         />
         <div
           className="absolute left-[30%] top-[10%] h-[350px] w-[350px] rounded-full animate-blob4"
-          style={{ background: "linear-gradient(135deg, #fa709a 0%, #fee140 100%)", opacity: 0.4, filter: "blur(80px)" }}
+          style={{ background: "linear-gradient(135deg, #fdf2f8 0%, #f093fb 100%)", opacity: 0.35, filter: "blur(80px)" }}
         />
       </div>
 
@@ -100,8 +103,8 @@ export default function LoginPage() {
               <motion.div
                 className="rounded-lg border transition-all duration-200"
                 style={{
-                  borderColor: focused === "email" ? "#635bff" : "rgba(0,0,0,0.12)",
-                  boxShadow: focused === "email" ? "0 0 0 3px rgba(99,91,255,0.12)" : "0 1px 2px rgba(0,0,0,0.04)",
+                  borderColor: focused === "email" ? "#ec4899" : "rgba(0,0,0,0.12)",
+                  boxShadow: focused === "email" ? "0 0 0 3px rgba(236,72,153,0.12)" : "0 1px 2px rgba(0,0,0,0.04)",
                 }}
               >
                 <input
@@ -126,15 +129,15 @@ export default function LoginPage() {
                 <label htmlFor="password" className="text-[13px] font-medium text-[#444]">
                   Contraseña
                 </label>
-                <a href="#" className="text-[13px] font-medium text-[#635bff] hover:text-[#4b45c6]">
+                <a href="#" className="text-[13px] font-medium text-[#ec4899] hover:text-[#4b45c6]">
                   ¿Olvidaste tu contraseña?
                 </a>
               </div>
               <motion.div
                 className="rounded-lg border transition-all duration-200"
                 style={{
-                  borderColor: focused === "password" ? "#635bff" : "rgba(0,0,0,0.12)",
-                  boxShadow: focused === "password" ? "0 0 0 3px rgba(99,91,255,0.12)" : "0 1px 2px rgba(0,0,0,0.04)",
+                  borderColor: focused === "password" ? "#ec4899" : "rgba(0,0,0,0.12)",
+                  boxShadow: focused === "password" ? "0 0 0 3px rgba(236,72,153,0.12)" : "0 1px 2px rgba(0,0,0,0.04)",
                 }}
               >
                 <input
@@ -156,12 +159,12 @@ export default function LoginPage() {
             <motion.button
               type="submit"
               disabled={loading}
-              className="relative mt-2 h-10 w-full rounded-lg bg-[#635bff] text-[15px] font-semibold text-white disabled:opacity-50"
+              className="relative mt-2 h-10 w-full rounded-lg bg-[#ec4899] text-[15px] font-semibold text-white disabled:opacity-50"
               whileHover={{ opacity: 0.9 }}
               whileTap={{ scale: 0.98 }}
               transition={{ duration: 0.15, ease: [0.23, 1, 0.32, 1] }}
               style={{
-                boxShadow: "0 1px 3px rgba(99,91,255,0.3), 0 1px 2px rgba(0,0,0,0.08)",
+                boxShadow: "0 1px 3px rgba(236,72,153,0.3), 0 1px 2px rgba(0,0,0,0.08)",
               }}
             >
               {loading ? (

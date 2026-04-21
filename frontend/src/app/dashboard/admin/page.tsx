@@ -117,8 +117,7 @@ export default function AdminPage() {
       <AnimatedGradient variant="purple" intensity="soft" />
 
       <div
-        className="sticky top-14 z-30 border-b border-white/60 px-4 py-4 backdrop-blur-2xl md:top-0 md:px-8 md:py-5"
-        style={{ background: "rgba(250,250,250,0.7)" }}
+        className="sticky top-14 z-30 border-b border-[#eee] bg-white px-4 py-5 md:top-0 md:px-8 md:py-6"
       >
         <div className="flex items-center justify-between">
           <div>
@@ -150,8 +149,8 @@ export default function AdminPage() {
             >
               <form
                 onSubmit={handleCreate}
-                className="rounded-lg border border-[#635bff]/20 bg-white p-6"
-                style={{ boxShadow: "0 4px 16px rgba(99,91,255,0.06)" }}
+                className="rounded-lg border border-[#ec4899]/20 bg-white p-6"
+                style={{ boxShadow: "0 4px 16px rgba(236,72,153,0.06)" }}
               >
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {[
@@ -169,7 +168,7 @@ export default function AdminPage() {
                         placeholder={field.placeholder}
                         value={form[field.key as keyof typeof form] as string}
                         onChange={(e) => setForm({ ...form, [field.key]: e.target.value })}
-                        className="h-10 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#bbb] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                        className="h-10 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#bbb] outline-none transition-all duration-200 focus:border-[#ec4899]/40 focus:ring-2 focus:ring-[#ec4899]/10"
                         required={["name", "slug", "email", "password"].includes(field.key)}
                       />
                     </div>
@@ -178,10 +177,10 @@ export default function AdminPage() {
                 <motion.button
                   type="submit"
                   disabled={saving}
-                  className="mt-5 h-10 rounded-lg bg-[#635bff] px-6 text-[14px] font-semibold text-white disabled:opacity-50"
+                  className="mt-5 h-10 rounded-lg bg-[#ec4899] px-6 text-[14px] font-semibold text-white disabled:opacity-50"
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
-                  style={{ boxShadow: "0 1px 3px rgba(99,91,255,0.3)" }}
+                  style={{ boxShadow: "0 1px 3px rgba(236,72,153,0.3)" }}
                 >
                   {saving ? "Creando..." : "Crear franquicia"}
                 </motion.button>
@@ -200,8 +199,8 @@ export default function AdminPage() {
         {/* Tenant list */}
         {!loading && tenants.length === 0 && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-col items-center py-32">
-            <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-[#635bff]/15 bg-[#635bff]/5">
-              <Building2 className="h-6 w-6 text-[#635bff]" strokeWidth={1.5} />
+            <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-[#ec4899]/15 bg-[#ec4899]/5">
+              <Building2 className="h-6 w-6 text-[#ec4899]" strokeWidth={1.5} />
             </div>
             <h3 className="mt-6 text-[16px] font-semibold text-[#0a0a0a]">Sin franquicias</h3>
             <p className="mt-1.5 text-[14px] text-[#999]">Agrega tu primera agencia</p>
@@ -219,7 +218,7 @@ export default function AdminPage() {
               <div
                 role="article"
                 aria-label={`Franquicia ${t.name}${t.is_admin ? ", administrador" : ""}, ${t.active ? "activa" : "inactiva"}`}
-                className="flex items-center gap-4 rounded-lg border border-[#e5e7eb] bg-white px-6 py-4 transition-colors hover:border-[#635bff]/30"
+                className="flex items-center gap-4 rounded-lg border border-[#e5e7eb] bg-white px-6 py-4 transition-colors hover:border-[#ec4899]/30"
                 style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.02)" }}
               >
                 <div
@@ -227,8 +226,8 @@ export default function AdminPage() {
                   style={{
                     background: t.is_admin
                       ? "linear-gradient(135deg, #a855f7 0%, #6366f1 100%)"
-                      : "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
-                    boxShadow: "0 2px 8px rgba(99,91,255,0.25)",
+                      : "linear-gradient(135deg, #ec4899 0%, #764ba2 100%)",
+                    boxShadow: "0 2px 8px rgba(236,72,153,0.25)",
                   }}
                 >
                   {t.name[0].toUpperCase()}
@@ -318,7 +317,7 @@ export default function AdminPage() {
                       placeholder={field.placeholder}
                       value={editForm[field.key as keyof EditForm] as string}
                       onChange={(e) => setEditForm({ ...editForm, [field.key]: e.target.value })}
-                      className="h-10 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#bbb] outline-none transition-all duration-200 focus:border-[#635bff]/40 focus:ring-2 focus:ring-[#635bff]/10"
+                      className="h-10 w-full rounded-lg border border-black/[0.1] bg-white px-3 text-[14px] text-[#0a0a0a] placeholder-[#bbb] outline-none transition-all duration-200 focus:border-[#ec4899]/40 focus:ring-2 focus:ring-[#ec4899]/10"
                     />
                   </div>
                 ))}
@@ -331,7 +330,7 @@ export default function AdminPage() {
                   id={`edit-auto-scrape-${editingId}`}
                   checked={editForm.auto_scrape_enabled}
                   onChange={(e) => setEditForm({ ...editForm, auto_scrape_enabled: e.target.checked })}
-                  className="mt-0.5 h-4 w-4 cursor-pointer rounded border-black/20 text-[#635bff] focus:ring-2 focus:ring-[#635bff]/30"
+                  className="mt-0.5 h-4 w-4 cursor-pointer rounded border-black/20 text-[#ec4899] focus:ring-2 focus:ring-[#ec4899]/30"
                 />
                 <label htmlFor={`edit-auto-scrape-${editingId}`} className="cursor-pointer">
                   <span className="block text-[14px] font-semibold text-[#0a0a0a]">
@@ -354,10 +353,10 @@ export default function AdminPage() {
                 <motion.button
                   type="submit"
                   disabled={editSaving}
-                  className="h-10 rounded-lg bg-[#635bff] px-6 text-[14px] font-semibold text-white disabled:opacity-50"
+                  className="h-10 rounded-lg bg-[#ec4899] px-6 text-[14px] font-semibold text-white disabled:opacity-50"
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
-                  style={{ boxShadow: "0 1px 3px rgba(99,91,255,0.3)" }}
+                  style={{ boxShadow: "0 1px 3px rgba(236,72,153,0.3)" }}
                 >
                   {editSaving ? "Guardando..." : "Guardar"}
                 </motion.button>

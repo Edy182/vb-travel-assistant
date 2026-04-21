@@ -62,8 +62,7 @@ export default function HistoryPage() {
       <AnimatedGradient variant="warm" intensity="soft" />
 
       <div
-        className="sticky top-14 z-30 border-b border-white/60 px-4 py-4 backdrop-blur-2xl md:top-0 md:px-8 md:py-5"
-        style={{ background: "rgba(250,250,250,0.7)" }}
+        className="sticky top-14 z-30 border-b border-[#eee] bg-white px-4 py-5 md:top-0 md:px-8 md:py-6"
       >
         <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Historial</h1>
         <p className="mt-0.5 text-[14px] text-[#888]">
@@ -80,7 +79,7 @@ export default function HistoryPage() {
             placeholder="Buscar por cliente o destino..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-10 w-full rounded-xl border border-white/60 bg-white/60 pl-10 pr-4 text-[14px] text-[#0a0a0a] placeholder-[#aaa] outline-none backdrop-blur-xl transition-all duration-200 focus:border-[#635bff]/30 focus:ring-2 focus:ring-[#635bff]/10"
+            className="h-10 w-full rounded-xl border border-white/60 bg-white/60 pl-10 pr-4 text-[14px] text-[#0a0a0a] placeholder-[#aaa] outline-none backdrop-blur-xl transition-all duration-200 focus:border-[#ec4899]/30 focus:ring-2 focus:ring-[#ec4899]/10"
             style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.02)" }}
           />
         </div>

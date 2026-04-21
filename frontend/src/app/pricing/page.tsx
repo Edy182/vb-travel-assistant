@@ -82,7 +82,7 @@ export default function PricingPage() {
           className="absolute -left-32 -top-32 h-[500px] w-[500px] rounded-full opacity-[0.08]"
           style={{
             background:
-              "radial-gradient(circle, #635bff 0%, transparent 70%)",
+              "radial-gradient(circle, #ec4899 0%, transparent 70%)",
             animation: "blob1 30s ease-in-out infinite",
           }}
         />
@@ -101,7 +101,7 @@ export default function PricingPage() {
         <VoyageWordmark />
         <a
           href="/login"
-          className="rounded-full border border-[#635bff]/20 bg-white/80 px-4 py-2 text-[14px] font-semibold text-[#635bff] backdrop-blur-sm transition-all hover:bg-[#635bff] hover:text-white"
+          className="rounded-full border border-[#ec4899]/20 bg-white/80 px-4 py-2 text-[14px] font-semibold text-[#ec4899] backdrop-blur-sm transition-all hover:bg-[#ec4899] hover:text-white"
         >
           Iniciar sesión
         </a>
@@ -116,7 +116,7 @@ export default function PricingPage() {
       >
         <h1 className="text-[36px] font-extrabold leading-tight tracking-tight text-[#0a0a0a] sm:text-[44px]">
           Tu agencia de viajes,{" "}
-          <span className="bg-gradient-to-r from-[#635bff] to-[#764ba2] bg-clip-text text-transparent">
+          <span className="bg-gradient-to-r from-[#ec4899] to-[#764ba2] bg-clip-text text-transparent">
             atendiendo 24/7
           </span>
         </h1>
@@ -135,10 +135,10 @@ export default function PricingPage() {
         className="mx-auto max-w-md px-6 pb-20"
       >
         <div
-          className="relative overflow-hidden rounded-3xl border-2 border-[#635bff]/20 bg-white p-8 text-center"
+          className="relative overflow-hidden rounded-3xl border-2 border-[#ec4899]/20 bg-white p-8 text-center"
           style={{
             boxShadow:
-              "0 8px 40px rgba(99, 91, 255, 0.08), 0 1px 3px rgba(0,0,0,0.04)",
+              "0 8px 40px rgba(236, 72, 153, 0.08), 0 1px 3px rgba(0,0,0,0.04)",
           }}
         >
           {/* Promo badge */}
@@ -146,7 +146,7 @@ export default function PricingPage() {
             Promo
           </div>
 
-          <p className="text-[13px] font-bold uppercase tracking-[0.15em] text-[#635bff]">
+          <p className="text-[13px] font-bold uppercase tracking-[0.15em] text-[#ec4899]">
             Todo incluido
           </p>
 
@@ -170,7 +170,7 @@ export default function PricingPage() {
             Primeros 6 meses. Después $999 MXN/mes.
           </p>
 
-          <div className="my-6 h-px bg-gradient-to-r from-transparent via-[#635bff]/15 to-transparent" />
+          <div className="my-6 h-px bg-gradient-to-r from-transparent via-[#ec4899]/15 to-transparent" />
 
           <ul className="space-y-2.5 text-left">
             {INCLUDED.map((item) => (
@@ -188,7 +188,7 @@ export default function PricingPage() {
             href="https://wa.me/5215518542255?text=Hola%2C%20me%20interesa%20Voyage%20para%20mi%20agencia"
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-8 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#635bff] to-[#764ba2] text-[15px] font-bold text-white shadow-lg shadow-[#635bff]/20 transition-all hover:shadow-xl hover:shadow-[#635bff]/30"
+            className="mt-8 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#ec4899] to-[#764ba2] text-[15px] font-bold text-white shadow-lg shadow-[#ec4899]/20 transition-all hover:shadow-xl hover:shadow-[#ec4899]/30"
           >
             <MessageSquare className="h-4 w-4" />
             Solicitar demo por WhatsApp
@@ -223,7 +223,7 @@ export default function PricingPage() {
                 boxShadow: "0 2px 8px rgba(0,0,0,0.02)",
               }}
             >
-              <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-[#635bff]/10 text-[#635bff]">
+              <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-[#ec4899]/10 text-[#ec4899]">
                 {f.icon}
               </div>
               <h3 className="text-[15px] font-semibold text-[#0a0a0a]">
@@ -239,8 +239,8 @@ export default function PricingPage() {
 
       {/* Social proof placeholder */}
       <section className="mx-auto max-w-3xl px-6 pb-20 text-center">
-        <div className="rounded-2xl border border-dashed border-[#635bff]/20 bg-[#635bff]/[0.02] p-8">
-          <p className="text-[15px] font-medium text-[#635bff]">
+        <div className="rounded-2xl border border-dashed border-[#ec4899]/20 bg-[#ec4899]/[0.02] p-8">
+          <p className="text-[15px] font-medium text-[#ec4899]">
             &ldquo;Pensaba que era imposible atender clientes de madrugada.
             Ahora me despierto con las cotizaciones listas.&rdquo;
           </p>
