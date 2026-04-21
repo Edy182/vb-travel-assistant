@@ -502,11 +502,22 @@ def _fetch_hotel_rate_options(page, hotel_name):
     detail_url = page.url
     # First pass: extract metadata for each rate row (no price math
     # yet — the visible "+X MXN" is a DIFFERENCE, not a total).
+    #
+    # CRITICAL: the portal pre-selects one rate ("Tu selección") which
+    # carries a "Continuar" button instead of "Elegir". The agent sees
+    # THAT rate's total as the headline, so we include it first in the
+    # rate list even though the DOM button text differs.
     rates = page.evaluate(r"""() => {
         const clean = s => (s || '').replace(/\s+/g, ' ').trim();
-        const elegirs = Array.from(document.querySelectorAll(
-            'a.dev-select-combination-and-continue, a[id*=selectLinkAndContinue], a[class*=dev-select-combination]'
-        )).filter(el => el.offsetParent && /^elegir$/i.test((el.textContent || '').trim()));
+        const ctaSelector = 'a.dev-select-combination-and-continue, a[id*=selectLinkAndContinue], a[class*=dev-select-combination]';
+        const allCtas = Array.from(document.querySelectorAll(ctaSelector))
+            .filter(el => el.offsetParent && /^(elegir|continuar)$/i.test((el.textContent || '').trim()));
+        // Preselected row (Tu selección) first — its button text is
+        // "Continuar" rather than "Elegir". Everything else next.
+        const preselected = allCtas.filter(el => /^continuar$/i.test((el.textContent || '').trim()));
+        const elegirs = preselected.concat(
+            allCtas.filter(el => /^elegir$/i.test((el.textContent || '').trim()))
+        );
 
         const out = [];
         elegirs.forEach((btn, idx) => {
@@ -590,9 +601,13 @@ def _fetch_hotel_rate_options(page, hotel_name):
             # Re-scrape the rate list now that more rows are visible.
             extra_rates = page.evaluate(r"""() => {
                 const clean = s => (s || '').replace(/\s+/g, ' ').trim();
-                const elegirs = Array.from(document.querySelectorAll(
-                    'a.dev-select-combination-and-continue, a[id*=selectLinkAndContinue], a[class*=dev-select-combination]'
-                )).filter(el => el.offsetParent && /^elegir$/i.test((el.textContent || '').trim()));
+                const ctaSelector = 'a.dev-select-combination-and-continue, a[id*=selectLinkAndContinue], a[class*=dev-select-combination]';
+                const allCtas = Array.from(document.querySelectorAll(ctaSelector))
+                    .filter(el => el.offsetParent && /^(elegir|continuar)$/i.test((el.textContent || '').trim()));
+                const preselected = allCtas.filter(el => /^continuar$/i.test((el.textContent || '').trim()));
+                const elegirs = preselected.concat(
+                    allCtas.filter(el => /^elegir$/i.test((el.textContent || '').trim()))
+                );
                 const known = new Set();
                 const out = [];
                 elegirs.forEach((btn, idx) => {
