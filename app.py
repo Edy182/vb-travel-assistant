@@ -1039,9 +1039,12 @@ def get_supplier_results(session_id):
 
 
 @app.route("/api/conversations/<session_id>", methods=["DELETE"])
-@require_auth
+@require_admin
 def delete_conversation_endpoint(session_id):
-    """Delete a conversation — useful for testing to reset the bot's memory."""
+    """Delete a conversation — admin-only because this wipes the bot's
+    memory permanently. Non-admin agents can still archive via the
+    separate /archive endpoint, which hides from the dashboard
+    without destroying history."""
     verify_tenant_access(session_id)
     from db import delete_conversation
     delete_conversation(session_id)

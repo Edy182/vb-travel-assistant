@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { getMonitor, archiveConversation, unarchiveConversation, deleteConversation } from "@/lib/api";
+import { getMonitor, archiveConversation, unarchiveConversation, deleteConversation, checkAuth } from "@/lib/api";
 import { Eye, Shield, Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageTransition } from "@/components/page-transition";
@@ -37,6 +37,15 @@ export default function MonitorPage() {
   const [loading, setLoading] = useState(true);
   const [showArchived, setShowArchived] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    checkAuth().then((r) => {
+      if (!cancelled) setIsAdmin(!!r?.is_admin);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -201,16 +210,18 @@ export default function MonitorPage() {
                     ? <ArchiveRestore className="h-3.5 w-3.5" />
                     : <Archive className="h-3.5 w-3.5" />}
                 </button>
-                <button
-                  type="button"
-                  onClick={(e) => { e.stopPropagation(); handleDelete(c.session_id); }}
-                  disabled={busyId === c.session_id}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#999] transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
-                  title="Eliminar (borra la memoria del bot)"
-                  aria-label="Eliminar conversación"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); handleDelete(c.session_id); }}
+                    disabled={busyId === c.session_id}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#999] transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+                    title="Eliminar (solo admin — borra la memoria del bot)"
+                    aria-label="Eliminar conversación"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
 
               {/* Preview messages */}
