@@ -158,6 +158,40 @@ def _is_aicm_request(raw):
     return v in ("ciudad de mexico", "ciudad de méxico", "cdmx", "aicm", "mex")
 
 
+# HotelDO's /trip/start/FH package URL only renders the flight+hotel
+# wizard when the origin is a CITY-level code (CIT_XXXX). If the
+# autocomplete returns an AIRPORT-level code (AIR_XXXX for inputs like
+# "AIFA"/"NLU"), the page comes back with hotels but no .FLIGHT step,
+# so we extract hotels without flight legs. Map common airport-name
+# inputs to their parent city BEFORE resolving, so the autocomplete
+# returns CITY for packages mode.
+_AIRPORT_TO_CITY_HINT = {
+    "aifa": "Ciudad de Mexico",
+    "nlu": "Ciudad de Mexico",
+    "mex": "Ciudad de Mexico",
+    "aicm": "Ciudad de Mexico",
+    "tlc": "Toluca",
+    "gdl": "Guadalajara",
+    "mty": "Monterrey",
+    "cun": "Cancun",
+    "sjd": "Los Cabos",
+    "pvr": "Puerto Vallarta",
+    "hux": "Huatulco",
+    "mzt": "Mazatlan",
+    "bjx": "Leon",
+}
+
+
+def _package_origin_hint(ciudad_salida):
+    """Return a city-level hint for package-URL construction. Maps
+    airport codes/names to the city; otherwise returns the input
+    unchanged. See _AIRPORT_TO_CITY_HINT."""
+    if not ciudad_salida:
+        return "Ciudad de Mexico"
+    key = ciudad_salida.strip().lower()
+    return _AIRPORT_TO_CITY_HINT.get(key, ciudad_salida)
+
+
 def _build_occ_str(adultos, ninos, edades_ninos):
     """Build occupancy string: adults[-childage1[-childage2...]]"""
     parts = [str(adultos)]
@@ -221,8 +255,28 @@ def _search(page, quote_request):
         return mode, []
 
     elif mode == "packages":
-        # Resolve CIT codes for origin + destination
-        origin = _resolve_city(page, ciudad_salida or "Ciudad de Mexico", profile="sbox-flights", prefer_iata=prefer_origin)
+        # Resolve CIT codes for origin + destination. For packages the
+        # origin MUST resolve to a city-level (CIT_) code — if we pass
+        # an airport code (AIR_), HotelDO's /trip/start/FH page comes
+        # back with hotels but no flight wizard, so extracted combos
+        # are flight-less. Map airport names/codes (AIFA, NLU, MEX,
+        # TLC, ...) to the parent city BEFORE autocomplete so we get
+        # a CIT_ result. The airport preference (if any) is still
+        # honored later via `_apply_outbound_airport_filter`.
+        origin_hint = _package_origin_hint(ciudad_salida)
+        origin = _resolve_city(page, origin_hint, profile="sbox-flights", prefer_iata=prefer_origin)
+        # Defensive: if the autocomplete still returned an AIR_ code
+        # (possible for ambiguous inputs), drop back to the safe CDMX
+        # default so at least we render packages rather than flightless
+        # hotel rows.
+        if origin and (origin.get("code") or "").startswith("AIR_"):
+            print(
+                f"[HotelDO] Autocomplete returned airport code {origin['code']} for "
+                f"origin hint {origin_hint!r}; swapping to CIT_4474 so the packages "
+                f"wizard renders with flight legs",
+                flush=True,
+            )
+            origin = {"code": "CIT_4474", "iata": origin.get("iata") or "MEX", "display": "Ciudad de México"}
         dest = _resolve_city(page, destino, profile="sbox-hotels-facet")
         if not dest:
             print(f"[HotelDO] Could not resolve city for '{destino}'", flush=True)
@@ -256,27 +310,56 @@ def _search(page, quote_request):
             page.wait_for_selector('.accommodation-cluster, .results-cluster-container, [class*=cluster]', timeout=30000)
             print("[HotelDO] Package results loaded", flush=True)
         except Exception:
-            # If paquetes has no results, fall back to hotel-only
-            no_results = page.evaluate(r"""() => {
-                return document.body.innerText.includes('No hay paquetes') || document.body.innerText.includes('no results');
-            }""")
-            if no_results:
-                print("[HotelDO] No packages found — falling back to hotel-only", flush=True)
-                city_code = dest_code
-                url = (
-                    f"{HOTELDO_URL}/accommodations/results/{city_code}"
+            time.sleep(10)
+            print("[HotelDO] Package results wait extended", flush=True)
+
+        # HotelDO sometimes renders "No hay paquetes" as a banner on the
+        # packages page when there's no flight+hotel combo for these
+        # dates/route. It may or may not render the hotel list below —
+        # depends on the dest/date combo. Detect the banner regardless
+        # of cluster presence, and if clusters are missing, explicitly
+        # navigate to the hotel-only URL so the agent still gets hotel
+        # prices. Flag the whole search so downstream rows get tagged
+        # as hotel-only (no flight legs + warning pill).
+        no_package_available = False
+        try:
+            no_package_available = bool(page.evaluate(r"""() => {
+                const t = document.body.innerText || '';
+                return /No hay paquetes/i.test(t);
+            }"""))
+        except Exception:
+            pass
+        if no_package_available:
+            print("[HotelDO] Portal says 'No hay paquetes' — downgrading to hotel-only with warning pill", flush=True)
+            page._hd_no_package_available = True  # type: ignore[attr-defined]
+            # If the page didn't render clusters, bounce to the hotel-only
+            # URL so we still return something useful to the agent.
+            cluster_count = 0
+            try:
+                cluster_count = page.evaluate(
+                    "() => document.querySelectorAll('.accommodation-cluster, .results-cluster-container').length"
+                ) or 0
+            except Exception:
+                pass
+            if cluster_count == 0:
+                hotel_only_url = (
+                    f"{HOTELDO_URL}/accommodations/results/{dest_code}"
                     f"/{fecha_ida}/{fecha_vuelta}/{occ_str}"
                     f"?from=SB2&facet=city&reSearch=true"
                 )
-                page.goto(url, wait_until="domcontentloaded", timeout=60000)
-                time.sleep(5)
                 try:
-                    page.wait_for_selector('.accommodation-cluster, .results-cluster-container', timeout=30000)
-                except Exception:
-                    pass
-            else:
-                time.sleep(10)
-                print("[HotelDO] Package results wait extended", flush=True)
+                    page.goto(hotel_only_url, wait_until="domcontentloaded", timeout=60000)
+                    time.sleep(5)
+                    try:
+                        page.wait_for_selector(
+                            ".accommodation-cluster, .results-cluster-container",
+                            timeout=30000,
+                        )
+                    except Exception:
+                        pass
+                    print("[HotelDO] Fallback hotel-only URL loaded", flush=True)
+                except Exception as e:
+                    print(f"[HotelDO] Hotel-only fallback failed: {e}", flush=True)
 
         # Force the outbound airport when the client asked for a specific
         # one (e.g. AICM). HotelDO's city-level codes (CIT_4474) let it
@@ -1384,6 +1467,9 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                 raw = _filter_results(raw, quote_request)
                 raw = raw[:max_results]
 
+                # Read the 'No hay paquetes' flag set earlier in the
+                # search loop so every result row inherits it.
+                no_package_this_search = bool(getattr(page, "_hd_no_package_available", False))
                 for i, h in enumerate(raw):
                     n = h.get("nights") or nights
                     price_total = h.get("price_total", 0)
@@ -1456,10 +1542,11 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                         "highlights": h.get("rating", ""),
                         "rooms": [],
                         "recommended_room": {},
-                        "flight_details": flight_details,
+                        "flight_details": [] if no_package_this_search else flight_details,
                         "all_flight_options": [],
                         "cheapest_combo": combo_data,
-                        "flight_included": mode == "packages",
+                        "flight_included": (mode == "packages") and not no_package_this_search,
+                        "no_package_available": no_package_this_search,
                         "option_id": f"hoteldo_{i}",
                     })
 

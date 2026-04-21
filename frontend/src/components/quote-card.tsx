@@ -110,6 +110,11 @@ export interface SupplierResult {
   origin_mismatch?: boolean;
   return_mismatch?: boolean;
   return_predawn?: boolean;
+  // HotelDO renders a "No hay paquetes" banner when the portal has no
+  // flight+hotel combo for the search (typically dates too far out or
+  // unusual route). Row still shows hotel price but no flight info.
+  // Surfaced as a pill so the agent doesn't quote it as a package.
+  no_package_available?: boolean;
   // Debug field — populated by intelligence.process_results when this
   // row didn't survive the dedup/rank pipeline. Surfaced in the
   // "Detalle por proveedor" panel next to the "descartado" label so
@@ -1053,6 +1058,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 title="El vuelo de regreso está fuera del horario civil (11:00-22:00) — el cliente tendría que dejar el hotel de madrugada o llegar muy tarde a casa. El portal no tenía otra opción con horario civil para esta combinación. Confirma con el cliente antes de cotizar."
                               >
                                 ⚠ Regreso fuera de horario civil — verifica
+                              </p>
+                            ) : null}
+                            {opt.no_package_available ? (
+                              <p
+                                className="mt-0.5 text-[10px] font-medium text-rose-700"
+                                title="HotelDO no tiene paquete vuelo+hotel para estas fechas/ruta. El precio mostrado es solo del hotel — el vuelo se cotiza por separado con otro proveedor o se ajustan las fechas."
+                              >
+                                ⚠ Sin paquete con vuelo — solo hotel
                               </p>
                             ) : null}
                             {opt.price_approximate ? (
