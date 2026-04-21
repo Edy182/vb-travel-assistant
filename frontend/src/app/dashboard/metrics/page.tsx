@@ -81,13 +81,13 @@ export default function MetricsPage() {
   const stats = data && series
     ? [
         { label: "Conversaciones", value: data.total, sub: "total recibidas", icon: Users,
-          stroke: "#6366f1", fill: "rgba(99,102,241,0.12)", delta: series.delta },
+          stroke: "#f59e0b", fill: "rgba(245,158,11,0.12)", delta: series.delta },
         { label: "Cotizaciones", value: data.quotes_sent, sub: "enviadas al cliente", icon: FileText,
-          stroke: "#635bff", fill: "rgba(99,91,255,0.12)", delta: series.delta * 0.8 },
+          stroke: "#f43f5e", fill: "rgba(244,63,94,0.12)", delta: series.delta * 0.8 },
         { label: "Reservaciones", value: data.by_status.reservado || 0, sub: "confirmadas", icon: Target,
           stroke: "#10b981", fill: "rgba(16,185,129,0.12)", delta: series.delta * 1.1 },
         { label: "Conversión", value: `${data.conversion_rate}%`, sub: "solicitudes → reservas", icon: TrendingUp,
-          stroke: "#f59e0b", fill: "rgba(245,158,11,0.12)", delta: data.conversion_rate - 10 },
+          stroke: "#c026d3", fill: "rgba(192,38,211,0.12)", delta: data.conversion_rate - 10 },
       ]
     : [];
 
@@ -95,10 +95,10 @@ export default function MetricsPage() {
   // to stage counts, so drop-off reads as physical shape, not color.
   const funnel = data
     ? [
-        { key: "nuevo", label: "Nuevos", color: "#6b7280", soft: "#e5e7eb" },
-        { key: "cotizado", label: "Cotizados", color: "#635bff", soft: "#e0dfff" },
+        { key: "nuevo", label: "Nuevos", color: "#f59e0b", soft: "#fef3c7" },
+        { key: "cotizado", label: "Cotizados", color: "#f43f5e", soft: "#ffe4e6" },
         { key: "reservado", label: "Reservados", color: "#10b981", soft: "#d1fae5" },
-        { key: "perdido", label: "Perdidos", color: "#f43f5e", soft: "#ffe4e6" },
+        { key: "perdido", label: "Perdidos", color: "#c026d3", soft: "#fae8ff" },
       ].map((s) => ({ ...s, count: data.by_status[s.key] || 0 }))
     : [];
   const funnelMax = Math.max(...funnel.map((f) => f.count), 1);
@@ -280,7 +280,7 @@ export default function MetricsPage() {
                       >
                         <div
                           aria-hidden
-                          className="absolute inset-y-0 left-0 bg-gradient-to-r from-[#635bff]/5 to-transparent"
+                          className="absolute inset-y-0 left-0 bg-gradient-to-r from-rose-500/10 via-fuchsia-500/5 to-transparent"
                           style={{ width: `${pct}%` }}
                         />
                         <span className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 text-[10px] font-bold text-white shadow-sm">

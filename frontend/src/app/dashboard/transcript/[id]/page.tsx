@@ -341,18 +341,18 @@ export default function TranscriptPage() {
           </div>
         )}
         {data && (data.search_history?.length ?? 0) > 0 && (
-          <div className={`relative sticky top-[73px] border-b border-[#eee] bg-[#635bff]/[0.03] backdrop-blur-sm ${historyOpen ? "z-40" : "z-20"}`}>
+          <div className={`relative sticky top-[73px] border-b border-amber-100 bg-gradient-to-r from-amber-50/60 via-rose-50/40 to-fuchsia-50/40 backdrop-blur-sm ${historyOpen ? "z-40" : "z-20"}`}>
             <button
               type="button"
               onClick={() => setHistoryOpen((v) => !v)}
               aria-expanded={historyOpen}
               aria-controls="search-history-panel"
-              className="flex w-full cursor-pointer items-center justify-between gap-2 px-6 py-3 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#635bff] transition-colors hover:bg-[#635bff]/[0.06]"
+              className="flex w-full cursor-pointer items-center justify-between gap-2 px-6 py-3 text-[12px] font-semibold uppercase tracking-[0.08em] text-rose-700 transition-colors hover:bg-white/40"
             >
               <span className="flex items-center gap-2">
                 <HistoryIcon className="h-4 w-4" />
                 Búsquedas anteriores
-                <span className="rounded-full bg-[#635bff] px-2 py-0.5 text-[10px] font-bold text-white">
+                <span className="rounded-full bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-sm">
                   {data.search_history!.length}
                 </span>
               </span>
@@ -367,7 +367,7 @@ export default function TranscriptPage() {
                   {[...(data.search_history || [])].reverse().map((snap) => (
                     <li
                       key={snap.idx}
-                      className="flex items-center justify-between gap-4 rounded-lg bg-[#f7f7f7] px-4 py-2.5 transition-colors hover:bg-[#635bff]/[0.05]"
+                      className="flex items-center justify-between gap-4 rounded-lg bg-[#f7f7f7] px-4 py-2.5 transition-colors hover:bg-rose-50/60"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <Clock className="h-3.5 w-3.5 shrink-0 text-[#bbb]" />
@@ -401,7 +401,7 @@ export default function TranscriptPage() {
                       <div className="flex shrink-0 items-center gap-3">
                         <div className="text-right">
                           {snap.cheapest_total != null ? (
-                            <p className="text-[12px] font-semibold text-[#635bff]">
+                            <p className="bg-gradient-to-r from-amber-600 via-rose-500 to-fuchsia-600 bg-clip-text text-[12px] font-bold text-transparent">
                               desde ${Math.round(snap.cheapest_total).toLocaleString("es-MX")}
                             </p>
                           ) : (
@@ -416,7 +416,7 @@ export default function TranscriptPage() {
                         <button
                           type="button"
                           onClick={() => openSnapshot(snap.idx)}
-                          className="rounded-md bg-[#635bff] px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#5249ff]"
+                          className="rounded-md bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm transition-shadow hover:shadow-md"
                           aria-label={`Ver detalle de búsqueda del ${snap.ts || ""}`}
                         >
                           Ver detalle
