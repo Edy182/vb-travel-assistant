@@ -467,7 +467,8 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
             convo["supplier_whatsapp"] = whatsapp_msg
             convo["supplier_stats"] = stats
             convo["supplier_status"] = "done"
-            convo["supplier_searched_at"] = datetime.now().isoformat()
+            searched_at = datetime.now().isoformat()
+            convo["supplier_searched_at"] = searched_at
             # Force-close any provider still marked "pending" at the
             # end of the search. Without this, a provider whose
             # on_provider_done callback never fired (timed out, hung,
@@ -478,6 +479,20 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
                 if s == "pending":
                     pstatus[p] = "failed"
             convo["supplier_provider_status"] = pstatus
+
+            # Snapshot this search so the agent can time-travel later.
+            # Cap at 10 entries (oldest drops off) to keep the conversation
+            # JSON manageable — typical snapshot is 50-200 KB.
+            history = convo.get("search_history") or []
+            history.append({
+                "ts": searched_at,
+                "quote_request": convo.get("quote_request") or {},
+                "supplier_raw": results,
+                "supplier_results": ranked_results,
+                "supplier_stats": stats,
+            })
+            convo["search_history"] = history[-10:]
+
             save_conversation(session_id, convo, tenant_id=tenant_id)
             print(
                 f"Supplier search done for {session_id}: "
@@ -971,6 +986,27 @@ def get_transcript(session_id):
         convo["human_handled"] = True
         save_conversation(session_id, convo)
     quote_req = convo.get("quote_request") or {}
+    # Surface prior search snapshots (up to 10) so the transcript UI
+    # can offer time-travel. The full snapshot payload is large, so we
+    # only ship a thin summary here and serve the full snapshot via
+    # /api/transcript/<sid>/search-history/<idx> on demand.
+    search_history_summary = []
+    for idx, snap in enumerate(convo.get("search_history") or []):
+        stats = snap.get("supplier_stats") or {}
+        results = snap.get("supplier_results") or []
+        search_history_summary.append({
+            "idx": idx,
+            "ts": snap.get("ts"),
+            "destino": (snap.get("quote_request") or {}).get("destino", ""),
+            "fecha_ida": (snap.get("quote_request") or {}).get("fecha_ida", ""),
+            "fecha_vuelta": (snap.get("quote_request") or {}).get("fecha_vuelta", ""),
+            "total_ranked": stats.get("total_ranked") or len(results),
+            "total_raw": stats.get("total_raw"),
+            "search_time_seconds": stats.get("search_time_seconds"),
+            "providers_searched": stats.get("providers_searched") or [],
+            "cheapest_total": min((r.get("price_total") or 10**9 for r in results), default=None) if results else None,
+        })
+
     return jsonify({
         "session_id": session_id,
         "lead_status": convo.get("lead_status", "nuevo"),
@@ -979,6 +1015,32 @@ def get_transcript(session_id):
         "whatsapp_number": convo.get("whatsapp_number", ""),
         "channel": "WhatsApp" if session_id.startswith("wa_") else "Web",
         "messages": [{"role": m["role"], "content": m["content"], "ts": m.get("ts")} for m in convo.get("history", [])],
+        "search_history": search_history_summary,
+    })
+
+
+@app.route("/api/transcript/<session_id>/search-history/<int:idx>", methods=["GET"])
+@require_auth
+def get_search_snapshot(session_id, idx):
+    """Full snapshot payload for a specific entry in the conversation's
+    search_history. Indices match /api/transcript's `search_history[].idx`.
+    """
+    verify_tenant_access(session_id)
+    convo = load_conversation(session_id)
+    if convo is None:
+        return jsonify({"error": "Not found"}), 404
+    history = convo.get("search_history") or []
+    if idx < 0 or idx >= len(history):
+        return jsonify({"error": "Index out of range"}), 404
+    snap = history[idx]
+    return jsonify({
+        "session_id": session_id,
+        "idx": idx,
+        "ts": snap.get("ts"),
+        "quote_request": snap.get("quote_request") or {},
+        "supplier_raw": snap.get("supplier_raw") or {},
+        "supplier_results": snap.get("supplier_results") or [],
+        "supplier_stats": snap.get("supplier_stats") or {},
     })
 
 

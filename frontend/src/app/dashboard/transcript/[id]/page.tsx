@@ -16,6 +16,8 @@ import {
   ChevronDown,
   ChevronUp,
   Sparkles,
+  History as HistoryIcon,
+  Clock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AnimatedGradient } from "@/components/animated-gradient";
@@ -32,6 +34,19 @@ interface Message {
   ts?: string;
 }
 
+interface SearchHistoryItem {
+  idx: number;
+  ts: string;
+  destino: string;
+  fecha_ida: string;
+  fecha_vuelta: string;
+  total_ranked?: number;
+  total_raw?: number;
+  search_time_seconds?: number;
+  providers_searched: string[];
+  cheapest_total: number | null;
+}
+
 interface TranscriptData {
   session_id: string;
   lead_status: string;
@@ -40,6 +55,7 @@ interface TranscriptData {
   whatsapp_number: string;
   channel: string;
   messages: Message[];
+  search_history?: SearchHistoryItem[];
 }
 
 const statusOptions = [
@@ -246,6 +262,77 @@ export default function TranscriptPage() {
             )}
           </div>
         </div>
+
+        {/* Prior searches — collapsible summary of every scrape that
+            ran for this conversation. Caps at 10 (server-side) and
+            only shows the header when there's at least one entry. */}
+        {data && (data.search_history?.length ?? 0) > 0 && (
+          <div className="border-b border-[#eee] bg-white">
+            <details className="group">
+              <summary className="flex cursor-pointer items-center justify-between gap-2 px-6 py-2.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#888] transition-colors hover:text-[#ec4899]">
+                <span className="flex items-center gap-2">
+                  <HistoryIcon className="h-3.5 w-3.5" />
+                  Búsquedas anteriores ({data.search_history!.length})
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="px-6 pb-4">
+                <ul className="space-y-2">
+                  {[...(data.search_history || [])].reverse().map((snap) => (
+                    <li
+                      key={snap.idx}
+                      className="flex items-center justify-between gap-4 rounded-lg bg-[#f7f7f7] px-4 py-2.5"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <Clock className="h-3.5 w-3.5 shrink-0 text-[#bbb]" />
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-[#0a0a0a]">
+                            {snap.destino || "Sin destino"}
+                            {snap.fecha_ida && (
+                              <span className="font-normal text-[#888]">
+                                {" · "}
+                                {snap.fecha_ida}
+                                {snap.fecha_vuelta ? ` → ${snap.fecha_vuelta}` : ""}
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[11px] text-[#888]">
+                            {snap.ts
+                              ? new Date(snap.ts).toLocaleString("es-MX", {
+                                  month: "short",
+                                  day: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })
+                              : "—"}
+                            {snap.total_ranked != null && ` · ${snap.total_ranked} opciones`}
+                            {snap.total_raw != null && ` (${snap.total_raw} raw)`}
+                            {snap.search_time_seconds != null &&
+                              ` · ${snap.search_time_seconds.toFixed(0)}s`}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        {snap.cheapest_total != null ? (
+                          <p className="text-[12px] font-semibold text-[#ec4899]">
+                            desde ${Math.round(snap.cheapest_total).toLocaleString("es-MX")}
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-[#bbb]">sin opciones</p>
+                        )}
+                        {snap.providers_searched.length > 0 && (
+                          <p className="text-[10px] text-[#999]">
+                            {snap.providers_searched.join(" · ")}
+                          </p>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+          </div>
+        )}
 
         {/* Quick replies — collapsible drawer. Closed by default so the
             chat takes the full visible area; opens like a curtain when
