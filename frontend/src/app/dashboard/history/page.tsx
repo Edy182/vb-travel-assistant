@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { getQuoteHistory } from "@/lib/api";
 import { Search } from "lucide-react";
@@ -46,6 +47,7 @@ export default function HistoryPage() {
   const [items, setItems] = useState<HistoryItem[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const router = useRouter();
 
   useEffect(() => {
     getQuoteHistory().then(setItems).catch(console.error).finally(() => setLoading(false));
@@ -123,7 +125,17 @@ export default function HistoryPage() {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     transition={{ delay: i * 0.02, ease }}
-                    className="group cursor-pointer border-b border-black/[0.03] transition-colors duration-150 last:border-0 hover:bg-black/[0.015]"
+                    onClick={() => router.push(`/dashboard/transcript/${encodeURIComponent(item.session_id)}`)}
+                    role="link"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        router.push(`/dashboard/transcript/${encodeURIComponent(item.session_id)}`);
+                      }
+                    }}
+                    className="group cursor-pointer border-b border-black/[0.03] transition-colors duration-150 last:border-0 hover:bg-pink-50/40 focus:bg-pink-50/40 focus:outline-none"
+                    aria-label={`Abrir conversación de ${item.client_name || "cliente"} para ${item.destino || "viaje"}`}
                   >
                     <td className="px-5 py-3.5">
                       <p className="text-[14px] font-semibold text-[#0a0a0a]">{item.client_name}</p>

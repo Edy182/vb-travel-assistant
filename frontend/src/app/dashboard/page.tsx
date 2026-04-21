@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { getPendingQuotes, getNeedsAttention } from "@/lib/api";
 import Link from "next/link";
-import { Inbox, AlertCircle, ChevronRight } from "lucide-react";
+import { Inbox, AlertCircle, ChevronRight, Bell, BellOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { QuoteCardSkeleton } from "@/components/shimmer-skeleton";
 import { QuoteCard, type PendingQuote } from "@/components/quote-card";
 import { PageTransition } from "@/components/page-transition";
+import { useNewItemAlert } from "@/hooks/useNewItemAlert";
+import { isMuted, setMuted, requestNotifPermission } from "@/lib/notify";
 
 interface AttentionItem {
   session_id: string;
@@ -25,6 +27,17 @@ export default function PendingQuotesPage() {
   const [quotes, setQuotes] = useState<PendingQuote[]>([]);
   const [attention, setAttention] = useState<AttentionItem[]>([]);
   const [loading, setLoading] = useState(true);
+  // Audio alerts mute toggle — persisted in localStorage via lib/notify.
+  const [muted, setMutedState] = useState(false);
+  useEffect(() => { setMutedState(isMuted()); }, []);
+  const toggleMuted = useCallback(() => {
+    setMutedState((prev) => {
+      const next = !prev;
+      setMuted(next);
+      if (!next) requestNotifPermission();
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     async function load() {
@@ -42,6 +55,23 @@ export default function PendingQuotesPage() {
     const interval = setInterval(load, 5000);
     return () => clearInterval(interval);
   }, []);
+
+  // Audio chime + system notification when a new pending quote arrives.
+  useNewItemAlert(quotes, {
+    title: "Nueva solicitud de cotización",
+    getId: (q) => q.session_id,
+    buildBody: (q) => `${q.quote_request?.nombre_cliente || "Cliente"} — ${q.quote_request?.destino || "Sin destino"}`,
+    enabled: !muted,
+  });
+
+  // Audio chime + system notification when a client replies to a quote
+  // (the "Cliente respondió a cotización" attention row).
+  useNewItemAlert(attention, {
+    title: "Cliente respondió a cotización",
+    getId: (a) => a.session_id,
+    buildBody: (a) => `${a.client_name} — ${a.reason}`,
+    enabled: !muted,
+  });
 
   return (
     <PageTransition>
@@ -62,12 +92,29 @@ export default function PendingQuotesPage() {
                 : `${quotes.length} solicitud${quotes.length !== 1 ? "es" : ""} esperando precios`}
             </p>
           </div>
-          <div className="flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-            </span>
-            <span className="text-[12px] font-semibold text-emerald-700">En vivo</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleMuted}
+              className={cn(
+                "flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold transition-colors",
+                muted
+                  ? "bg-[#f7f7f7] text-[#888] hover:bg-[#eee]"
+                  : "bg-pink-50 text-[#ec4899] hover:bg-pink-100"
+              )}
+              aria-pressed={!muted}
+              title={muted ? "Alertas silenciadas — clic para activar sonido" : "Alertas sonoras activas — clic para silenciar"}
+            >
+              {muted ? <BellOff className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
+              {muted ? "Silenciado" : "Alertas"}
+            </button>
+            <div className="flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5">
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              </span>
+              <span className="text-[12px] font-semibold text-emerald-700">En vivo</span>
+            </div>
           </div>
         </div>
       </div>
