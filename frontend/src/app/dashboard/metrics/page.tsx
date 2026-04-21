@@ -241,18 +241,24 @@ export default function MetricsPage() {
                         <div className="w-24 shrink-0">
                           <p className="text-[10px] font-semibold uppercase tracking-[0.08em]" style={{ color: f.color }}>{f.label}</p>
                         </div>
-                        <div className="relative flex h-8 flex-1 items-center overflow-hidden rounded-lg bg-[#f7f7f9]">
+                        <div
+                          className="relative flex h-9 flex-1 items-center overflow-hidden rounded-full"
+                          style={{ backgroundColor: `${f.color}14` }}
+                        >
                           <motion.div
                             initial={{ width: 0 }}
                             animate={{ width: `${pct}%` }}
                             transition={{ delay: 0.25 + i * 0.08, duration: 0.6, ease }}
-                            className="h-full rounded-lg"
-                            style={{ backgroundColor: f.color }}
+                            className="h-full rounded-full"
+                            style={{
+                              background: `linear-gradient(90deg, ${f.color}cc 0%, ${f.color}80 100%)`,
+                              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.35)`,
+                            }}
                             aria-hidden
                           />
-                          <div className="pointer-events-none absolute inset-0 flex items-center justify-between px-3">
-                            <span className="text-[14px] font-bold tabular-nums text-white mix-blend-difference">{f.count}</span>
-                            <span className="text-[10px] font-semibold text-[#888]">{convPct}%</span>
+                          <div className="pointer-events-none absolute inset-0 flex items-center justify-between px-4">
+                            <span className="text-[13px] font-bold tabular-nums" style={{ color: f.color }}>{f.count}</span>
+                            <span className="text-[10px] font-semibold text-[#666]">{convPct}%</span>
                           </div>
                         </div>
                       </motion.div>

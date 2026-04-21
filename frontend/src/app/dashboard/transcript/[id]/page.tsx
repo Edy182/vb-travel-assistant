@@ -215,8 +215,21 @@ export default function TranscriptPage() {
     };
   }, [load]);
 
+  // Auto-scroll to bottom only when the user is already near the bottom —
+  // otherwise a 5s poll while they're reading older messages would yank
+  // them back down and make scrolling up impossible.
+  const prevMsgCountRef = useRef(0);
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const count = data?.messages?.length ?? 0;
+    const grew = count > prevMsgCountRef.current;
+    prevMsgCountRef.current = count;
+    if (!grew) return;
+    const nearBottom =
+      window.innerHeight + window.scrollY >=
+      document.documentElement.scrollHeight - 200;
+    if (nearBottom) {
+      chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
   }, [data?.messages]);
 
   async function handleSendReply() {
@@ -341,7 +354,7 @@ export default function TranscriptPage() {
           </div>
         )}
         {data && (data.search_history?.length ?? 0) > 0 && (
-          <div className={`relative sticky top-[73px] border-b border-amber-100 bg-gradient-to-r from-amber-50/60 via-rose-50/40 to-fuchsia-50/40 backdrop-blur-sm ${historyOpen ? "z-40" : "z-20"}`}>
+          <div className={`relative sticky top-[73px] border-b border-rose-100/60 bg-white/85 backdrop-blur-xl ${historyOpen ? "z-40" : "z-20"}`}>
             <button
               type="button"
               onClick={() => setHistoryOpen((v) => !v)}
