@@ -194,6 +194,6 @@
   }
   html {
     @apply font-sans;
-    font-size: 62.5%; /* 10px base (was 16px) — 37.5% smaller overall */
+    font-size: 56.25%; /* 9px base (was 16px) — 43.75% smaller overall */
   }
 }

@@ -1002,20 +1002,20 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         {/* Clean top row: rank + name + stars + price + Usar */}
                         <div className="flex items-center gap-2.5">
                           {opt.rank ? (
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 text-[14px] font-bold text-white shadow-sm">
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 text-[11px] font-bold text-white shadow-sm">
                               {opt.rank}
                             </span>
                           ) : null}
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
-                              <p className="truncate text-[15px] font-semibold text-[#0a0a0a]">
+                              <p className="truncate text-[13px] font-semibold text-[#0a0a0a]">
                                 {opt.flight_only ? (opt.flight_details?.[0] as SupplierFlightLeg)?.airline || "Vuelo" : opt.hotel_name || "Hotel"}
                               </p>
                               {opt.stars ? (
-                                <span className="shrink-0 text-[10px] text-amber-500">{"★".repeat(opt.stars)}</span>
+                                <span className="shrink-0 text-[9px] text-amber-500">{"★".repeat(opt.stars)}</span>
                               ) : null}
                             </div>
-                            <p className="text-[14px] text-[#555]">
+                            <p className="text-[11px] text-[#555]">
                               <span className="font-semibold text-[#635bff]">{opt.supplier}</span>
                               {opt.board && (
                                 <span className="text-[#0a0a0a]"> · <span className="font-semibold">{opt.board}</span></span>
@@ -1058,18 +1058,18 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             ) : null}
                           </div>
                           <div className="shrink-0 text-right">
-                            <p className="text-[18px] font-bold leading-tight text-[#0a0a0a]">
+                            <p className="text-[15px] font-bold leading-tight text-[#0a0a0a]">
                               {fmtPrice(packageToPerPerson(opt.price_per_person, totalTravelers))}
-                              <span className="text-[11px] font-medium text-[#888]"> p/p</span>
+                              <span className="text-[9px] font-medium text-[#888]"> p/p</span>
                             </p>
-                            <p className="text-[13px] font-semibold text-[#635bff]">
+                            <p className="text-[11px] font-semibold text-[#635bff]">
                               total {fmtPrice(opt.price_per_person)}
                             </p>
                           </div>
                           <button
                             type="button"
                             onClick={() => handleUse(opt)}
-                            className="shrink-0 rounded-lg bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 px-3 py-1.5 text-[14px] font-semibold text-white shadow-sm transition-shadow hover:shadow-md"
+                            className="shrink-0 rounded-lg bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm transition-shadow hover:shadow-md"
                           >
                             Usar
                           </button>
