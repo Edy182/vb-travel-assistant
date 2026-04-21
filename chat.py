@@ -581,6 +581,46 @@ class TravelAgent:
                 had_delivered_quotation = bool(convo.get("quotation"))
                 is_fresh_trip = had_delivered_quotation or destino_changed
 
+                # Dedup: if Claude re-emits the SAME ###QUOTE_REQUEST### on a
+                # follow-up confirmation turn (e.g. client typed "Di" and
+                # then "Si" a second apart, both confirming the same trip),
+                # we used to re-run the whole fresh-trip flow and send the
+                # handoff line + agent notification TWICE. Skip processing
+                # when the core fields are identical to the current live
+                # request AND we already kicked this trip recently (< 60s).
+                def _core_key(q):
+                    return (
+                        (q.get("destino") or "").strip().lower(),
+                        q.get("fecha_ida") or "",
+                        q.get("fecha_vuelta") or "",
+                        int(q.get("adultos") or 0),
+                        int(q.get("ninos") or 0),
+                        (q.get("ciudad_salida") or "").strip().lower(),
+                        (q.get("categoria_hotel") or "").strip().lower(),
+                        (q.get("tipo") or "").strip().lower(),
+                    )
+                if prev_quote and _core_key(prev_quote) == _core_key(quote_data):
+                    # Check recency via quote_requested_at (seconds).
+                    try:
+                        last = datetime.fromisoformat(convo.get("quote_requested_at") or "")
+                        recent = (datetime.now() - last.replace(tzinfo=None)).total_seconds() < 60
+                    except Exception:
+                        recent = False
+                    if recent:
+                        print(f"Skipping duplicate quote_request (same core fields, <60s)", flush=True)
+                        # Strip the JSON from the reply and let the history
+                        # append at the end of respond() handle the rest;
+                        # no state changes, no re-notification.
+                        assistant_message = assistant_message.split("###QUOTE_REQUEST###")[0].strip()
+                        if not assistant_message:
+                            assistant_message = "Ya tengo tu solicitud, el equipo está trabajando en ella. 😊"
+                        convo["history"].append({
+                            "role": "assistant",
+                            "content": assistant_message,
+                            "ts": datetime.now(MEXICO_TZ).isoformat(),
+                        })
+                        return assistant_message
+
                 if prev_quote and not is_fresh_trip:
                     # Amendment to the same trip — preserve fields the
                     # customer didn't explicitly change. Pull the last 3
