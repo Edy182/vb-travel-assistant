@@ -108,6 +108,15 @@ export async function deleteConversation(sessionId: string) {
   return res.json();
 }
 
+/** Full snapshot payload for a specific past search — used by the
+ *  "Búsquedas anteriores → Ver detalle" modal on the transcript page. */
+export async function getSearchSnapshot(sessionId: string, idx: number) {
+  const res = await fetchAPI(
+    `/api/transcript/${encodeURIComponent(sessionId)}/search-history/${idx}`,
+  );
+  return res.json();
+}
+
 export async function getErrors() {
   const res = await fetchAPI("/api/errors");
   return res.json();
