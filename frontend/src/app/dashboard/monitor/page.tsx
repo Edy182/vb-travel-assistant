@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
+import Link from "next/link";
 import { getMonitor, archiveConversation, unarchiveConversation, deleteConversation, checkAuth } from "@/lib/api";
 import { Eye, Shield, Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -163,11 +164,12 @@ export default function MonitorPage() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: i * 0.03, ease }}
           >
-            <div
+            <Link
+              href={`/dashboard/transcript/${encodeURIComponent(c.session_id)}`}
               role="article"
-              aria-label={`Conversación de ${c.client_name || "cliente sin nombre"}${c.destino ? ` para ${c.destino}` : ""}, ${c.msg_count} mensajes, etapa ${stageLabels[c.stage]?.label || c.stage}`}
+              aria-label={`Abrir conversación de ${c.client_name || "cliente sin nombre"}${c.destino ? ` para ${c.destino}` : ""}, ${c.msg_count} mensajes, etapa ${stageLabels[c.stage]?.label || c.stage}`}
               className={cn(
-                "rounded-lg border bg-white transition-colors",
+                "block rounded-lg border bg-white transition-colors",
                 c.flags.length > 0 ? "border-amber-300/60 hover:border-amber-400" : "border-[#e5e7eb] hover:border-[#635bff]/30"
               )}
             >
@@ -199,7 +201,7 @@ export default function MonitorPage() {
                 </span>
                 <button
                   type="button"
-                  onClick={(e) => { e.stopPropagation(); handleArchive(c.session_id, !!c.archived); }}
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleArchive(c.session_id, !!c.archived); }}
                   disabled={busyId === c.session_id}
                   className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#999] transition-colors hover:bg-black/[0.04] hover:text-[#444] disabled:opacity-40"
                   title={c.archived ? "Restaurar" : "Archivar"}
@@ -212,7 +214,7 @@ export default function MonitorPage() {
                 {isAdmin && (
                   <button
                     type="button"
-                    onClick={(e) => { e.stopPropagation(); handleDelete(c.session_id); }}
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleDelete(c.session_id); }}
                     disabled={busyId === c.session_id}
                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#999] transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
                     title="Eliminar (solo admin — borra la memoria del bot)"
@@ -236,7 +238,7 @@ export default function MonitorPage() {
                   ))}
                 </div>
               )}
-            </div>
+            </Link>
           </motion.div>
         ))}
       </div>

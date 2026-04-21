@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { getPendingQuotes, getNeedsAttention } from "@/lib/api";
-import { Inbox, AlertCircle } from "lucide-react";
+import Link from "next/link";
+import { Inbox, AlertCircle, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { QuoteCardSkeleton } from "@/components/shimmer-skeleton";
@@ -89,27 +90,26 @@ export default function PendingQuotesPage() {
               transition={{ ease }}
               className="mb-4"
             >
-              <div
-                className="flex items-center gap-4 rounded-xl border border-amber-200/40 px-5 py-4 backdrop-blur-xl"
-                style={{ background: "rgba(255,251,235,0.6)" }}
+              <Link
+                href={`/dashboard/transcript/${encodeURIComponent(a.session_id)}`}
+                className="flex items-center gap-4 rounded-lg border border-amber-300/60 bg-amber-50 px-5 py-4 transition-colors hover:border-amber-400 hover:bg-amber-100/60"
+                aria-label={`Abrir conversación con ${a.client_name} — ${a.reason}`}
               >
-                <div
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-                  style={{ background: "linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)", boxShadow: "0 2px 8px rgba(245,158,11,0.25)" }}
-                >
-                  <AlertCircle className="h-5 w-5 text-white" />
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500">
+                  <AlertCircle className="h-4 w-4 text-white" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-[15px] font-semibold text-[#0a0a0a]">{a.client_name}</p>
-                  <p className="text-[14px] text-amber-700">{a.reason}</p>
+                  <p className="text-[14px] text-amber-800">{a.reason}</p>
                 </div>
                 <span className={cn(
-                  "shrink-0 rounded-full px-3 py-1 text-[12px] font-semibold",
-                  a.channel === "WhatsApp" ? "bg-emerald-500/10 text-emerald-600" : "bg-gray-100 text-gray-500"
+                  "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                  a.channel === "WhatsApp" ? "bg-emerald-500/10 text-emerald-700" : "bg-gray-100 text-gray-600"
                 )}>
                   {a.channel}
                 </span>
-              </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+              </Link>
             </motion.div>
           ))}
         </AnimatePresence>
