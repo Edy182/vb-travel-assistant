@@ -116,6 +116,7 @@ export default function TranscriptPage() {
   // in localStorage so it remembers the agent's preference between
   // page loads on the same machine.
   const [quickRepliesOpen, setQuickRepliesOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   // Snapshot modal state. `snapshotIdx` is the history entry the
   // agent clicked "Ver detalle" on; `snapshot` is the fetched full
   // payload. Closed when snapshotIdx === null.
@@ -340,19 +341,28 @@ export default function TranscriptPage() {
           </div>
         )}
         {data && (data.search_history?.length ?? 0) > 0 && (
-          <div className="sticky top-[73px] z-20 border-b border-[#eee] bg-[#635bff]/[0.03] backdrop-blur-sm">
-            <details className="group">
-              <summary className="flex cursor-pointer items-center justify-between gap-2 px-6 py-3 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#635bff] transition-colors hover:bg-[#635bff]/[0.06]">
-                <span className="flex items-center gap-2">
-                  <HistoryIcon className="h-4 w-4" />
-                  Búsquedas anteriores
-                  <span className="rounded-full bg-[#635bff] px-2 py-0.5 text-[10px] font-bold text-white">
-                    {data.search_history!.length}
-                  </span>
+          <div className={`relative sticky top-[73px] border-b border-[#eee] bg-[#635bff]/[0.03] backdrop-blur-sm ${historyOpen ? "z-40" : "z-20"}`}>
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((v) => !v)}
+              aria-expanded={historyOpen}
+              aria-controls="search-history-panel"
+              className="flex w-full cursor-pointer items-center justify-between gap-2 px-6 py-3 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#635bff] transition-colors hover:bg-[#635bff]/[0.06]"
+            >
+              <span className="flex items-center gap-2">
+                <HistoryIcon className="h-4 w-4" />
+                Búsquedas anteriores
+                <span className="rounded-full bg-[#635bff] px-2 py-0.5 text-[10px] font-bold text-white">
+                  {data.search_history!.length}
                 </span>
-                <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-              </summary>
-              <div className="px-6 pb-4">
+              </span>
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${historyOpen ? "rotate-180" : ""}`} />
+            </button>
+            {historyOpen && (
+              <div
+                id="search-history-panel"
+                className="absolute left-0 right-0 top-full max-h-[60vh] overflow-y-auto border-b border-[#eee] bg-white px-6 py-4 shadow-lg"
+              >
                 <ul className="space-y-2">
                   {[...(data.search_history || [])].reverse().map((snap) => (
                     <li
@@ -416,7 +426,7 @@ export default function TranscriptPage() {
                   ))}
                 </ul>
               </div>
-            </details>
+            )}
           </div>
         )}
 
