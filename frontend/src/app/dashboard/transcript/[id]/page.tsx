@@ -657,7 +657,7 @@ export default function TranscriptPage() {
             >
               <div className="flex items-start justify-between gap-4 border-b border-[#eee] px-6 py-4">
                 <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#635bff]">
+                  <p className="bg-gradient-to-r from-amber-600 via-rose-500 to-fuchsia-600 bg-clip-text text-[11px] font-semibold uppercase tracking-[0.1em] text-transparent">
                     Búsqueda anterior
                   </p>
                   <h2 className="mt-1 text-[16px] font-semibold text-[#0a0a0a]">
@@ -721,7 +721,7 @@ export default function TranscriptPage() {
                           className="rounded-xl bg-white px-4 py-3 shadow-[var(--elev-0)]"
                         >
                           <div className="flex items-center gap-3">
-                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#635bff] text-[11px] font-bold text-white">
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 text-[11px] font-bold text-white shadow-sm">
                               {i + 1}
                             </span>
                             <div className="min-w-0 flex-1">
@@ -734,7 +734,7 @@ export default function TranscriptPage() {
                                 )}
                               </div>
                               <p className="text-[11px] text-[#555]">
-                                <span className="font-semibold text-[#635bff]">{supplier}</span>
+                                <span className="font-semibold text-rose-600">{supplier}</span>
                                 {board && <span> · <span className="font-semibold">{board}</span></span>}
                                 {nights ? <span className="text-[#888]"> · {nights} noches</span> : null}
                               </p>

@@ -866,8 +866,8 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
             <div
               className="flex h-11 w-11 items-center justify-center rounded-full text-[15px] font-bold text-white"
               style={{
-                background: "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
-                boxShadow: "0 2px 8px rgba(99,91,255,0.3)",
+                background: "linear-gradient(135deg, #f59e0b 0%, #f43f5e 50%, #c026d3 100%)",
+                boxShadow: "0 2px 8px rgba(244,63,94,0.3)",
               }}
             >
               {initials}

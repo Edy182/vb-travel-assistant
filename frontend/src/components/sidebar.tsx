@@ -125,7 +125,7 @@ export function Sidebar({
               onClick={handleBellClick}
               className={cn(
                 "flex h-8 w-8 items-center justify-center rounded-lg transition-colors",
-                muted ? "text-[#bbb] hover:bg-black/[0.04]" : "text-[#635bff] hover:bg-purple-50"
+                muted ? "text-[#bbb] hover:bg-black/[0.04]" : "text-rose-500 hover:bg-rose-50"
               )}
               title={muted ? "Notificaciones silenciadas" : "Notificaciones activas"}
               aria-label={muted ? "Activar notificaciones" : "Silenciar notificaciones"}
@@ -208,8 +208,8 @@ export function Sidebar({
                           layoutId="nav-pill"
                           className="absolute inset-0 rounded-lg"
                           style={{
-                            background: "linear-gradient(135deg, rgba(99,91,255,0.08) 0%, rgba(118,75,162,0.06) 100%)",
-                            boxShadow: "0 0 0 1px rgba(99,91,255,0.1), 0 1px 3px rgba(99,91,255,0.06)",
+                            background: "linear-gradient(135deg, rgba(245,158,11,0.12) 0%, rgba(244,63,94,0.10) 50%, rgba(192,38,211,0.10) 100%)",
+                            boxShadow: "0 0 0 1px rgba(244,63,94,0.15), 0 1px 3px rgba(244,63,94,0.08)",
                           }}
                           transition={{ type: "spring", stiffness: 380, damping: 28 }}
                         />
@@ -217,7 +217,7 @@ export function Sidebar({
                       <Icon
                         className={cn(
                           "relative z-10 h-[16px] w-[16px] shrink-0 transition-colors duration-200",
-                          isActive ? "text-[#635bff]" : "text-[#bbb] group-hover:text-[#888]"
+                          isActive ? "text-rose-600" : "text-[#bbb] group-hover:text-[#888]"
                         )}
                         strokeWidth={isActive ? 2 : 1.5}
                       />
