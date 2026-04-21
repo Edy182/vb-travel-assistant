@@ -224,10 +224,8 @@ export default function AdminPage() {
                 <div
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[15px] font-bold text-white"
                   style={{
-                    background: t.is_admin
-                      ? "linear-gradient(135deg, #a855f7 0%, #6366f1 100%)"
-                      : "linear-gradient(135deg, #635bff 0%, #764ba2 100%)",
-                    boxShadow: "0 2px 8px rgba(99,91,255,0.25)",
+                    background: "linear-gradient(135deg, #f59e0b 0%, #f43f5e 50%, #c026d3 100%)",
+                    boxShadow: "0 2px 8px rgba(244,63,94,0.3)",
                   }}
                 >
                   {t.name[0].toUpperCase()}

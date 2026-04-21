@@ -457,7 +457,7 @@ export default function TranscriptPage() {
               onClick={toggleQuickReplies}
               aria-expanded={quickRepliesOpen}
               aria-controls="quick-replies-drawer"
-              className="flex w-full items-center justify-between gap-2 px-6 py-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#888] transition-colors hover:text-[#635bff]"
+              className="flex w-full items-center justify-between gap-2 px-6 py-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-rose-700 transition-colors hover:text-rose-800"
             >
               <span className="flex items-center gap-2">
                 <Sparkles className="h-3 w-3" />
@@ -608,14 +608,14 @@ export default function TranscriptPage() {
                 onChange={(e) => setReply(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSendReply()}
                 placeholder="Escribe un mensaje..."
-                className="h-14 flex-1 rounded-2xl border-black/[0.08] bg-white/90 px-5 text-[15px] shadow-sm backdrop-blur-sm transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-rose-400/40 focus-visible:ring-rose-300/20"
+                className="!h-16 flex-1 rounded-2xl border-black/[0.08] bg-white/90 px-6 text-[16px] shadow-sm backdrop-blur-sm transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-rose-400/40 focus-visible:ring-rose-300/20"
                 disabled={sending}
                 aria-label="Mensaje de respuesta"
               />
               <Button
                 onClick={handleSendReply}
                 disabled={sending || !reply.trim()}
-                className="h-14 w-14 rounded-2xl p-0"
+                className="h-16 w-16 rounded-2xl p-0"
                 style={{
                   background: "linear-gradient(135deg, #f59e0b 0%, #f43f5e 50%, #c026d3 100%)",
                   boxShadow: "0 2px 8px rgba(244,63,94,0.3)",
