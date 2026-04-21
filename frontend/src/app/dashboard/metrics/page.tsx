@@ -224,39 +224,38 @@ export default function MetricsPage() {
                 <p className="text-[12px] text-[#888]">drop-off por etapa</p>
               </div>
               <div className="rounded-xl bg-white p-6 shadow-[var(--elev-1)]">
-                <div className="flex flex-col items-stretch gap-0.5">
+                <div className="flex flex-col gap-3">
                   {funnel.map((f, i) => {
-                    const w = Math.max(20, (f.count / funnelMax) * 100);
-                    const nextW = funnel[i + 1] ? Math.max(20, (funnel[i + 1].count / funnelMax) * 100) : w;
-                    const dropPct = i < funnel.length - 1 && f.count
-                      ? Math.round(((f.count - funnel[i + 1].count) / f.count) * 100)
-                      : null;
+                    const pct = funnelMax ? (f.count / funnelMax) * 100 : 0;
+                    const convPct = i > 0 && funnel[0].count
+                      ? Math.round((f.count / funnel[0].count) * 100)
+                      : i === 0 ? 100 : 0;
                     return (
-                      <div key={f.key} className="flex items-center gap-4">
-                        <div className="w-24 shrink-0 text-right">
-                          <p className="text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: f.color }}>{f.label}</p>
-                          <p className="text-[18px] font-bold tracking-[-0.02em] text-[#0a0a0a]">{f.count}</p>
+                      <motion.div
+                        key={f.key}
+                        initial={{ opacity: 0, x: -8 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ delay: 0.2 + i * 0.06, ease }}
+                        className="flex items-center gap-4"
+                      >
+                        <div className="w-24 shrink-0">
+                          <p className="text-[10px] font-semibold uppercase tracking-[0.08em]" style={{ color: f.color }}>{f.label}</p>
                         </div>
-                        <div className="relative flex h-14 flex-1 items-center justify-center">
+                        <div className="relative flex h-8 flex-1 items-center overflow-hidden rounded-lg bg-[#f7f7f9]">
                           <motion.div
-                            initial={{ opacity: 0, scaleY: 0.6 }}
-                            animate={{ opacity: 1, scaleY: 1 }}
-                            transition={{ delay: 0.25 + i * 0.08, ease }}
+                            initial={{ width: 0 }}
+                            animate={{ width: `${pct}%` }}
+                            transition={{ delay: 0.25 + i * 0.08, duration: 0.6, ease }}
+                            className="h-full rounded-lg"
+                            style={{ backgroundColor: f.color }}
                             aria-hidden
-                            className="h-full"
-                            style={{
-                              width: "100%",
-                              background: f.color,
-                              clipPath: `polygon(${(100 - w) / 2}% 0%, ${100 - (100 - w) / 2}% 0%, ${100 - (100 - nextW) / 2}% 100%, ${(100 - nextW) / 2}% 100%)`,
-                            }}
                           />
-                          {dropPct !== null && dropPct > 0 && (
-                            <span className="pointer-events-none absolute right-2 top-1 rounded-full bg-white/80 px-1.5 py-0.5 text-[9px] font-bold text-rose-700 shadow-sm backdrop-blur">
-                              −{dropPct}%
-                            </span>
-                          )}
+                          <div className="pointer-events-none absolute inset-0 flex items-center justify-between px-3">
+                            <span className="text-[14px] font-bold tabular-nums text-white mix-blend-difference">{f.count}</span>
+                            <span className="text-[10px] font-semibold text-[#888]">{convPct}%</span>
+                          </div>
                         </div>
-                      </div>
+                      </motion.div>
                     );
                   })}
                 </div>
