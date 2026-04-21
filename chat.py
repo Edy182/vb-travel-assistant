@@ -523,9 +523,14 @@ class TravelAgent:
             convo["history"].pop()
             raise
 
-        # Check if the response contains a quote request
-        # Don't process new JSON if quotation was already delivered to client
-        if "###QUOTE_REQUEST###" in assistant_message and not convo.get("quotation"):
+        # Check if the response contains a quote request.
+        # Historically we skipped re-processing once a quotation had been
+        # delivered. That made the bot ignore clients who asked for a
+        # second, separate trip in the same thread. Now we accept a NEW
+        # ###QUOTE_REQUEST### even post-delivery and treat it as a fresh
+        # trip (the previous search is already preserved in search_history
+        # from its scrape completion snapshot).
+        if "###QUOTE_REQUEST###" in assistant_message:
             try:
                 json_str = assistant_message.split("###QUOTE_REQUEST###")[1].split("###END_QUOTE###")[0].strip()
                 quote_data = json.loads(json_str)
@@ -557,16 +562,27 @@ class TravelAgent:
                     except (ValueError, TypeError):
                         pass  # Unparseable date, let it through
 
-                # Code-level guard rail: if there was a previous quote_request,
-                # diff against it and revert any field whose change isn't
-                # backed by a keyword in the customer's recent text. Catches
-                # the bot "normalizing" or "inferring" fields the customer
-                # didn't ask to change. See _preserve_unmentioned_fields.
+                # Decide if this is a fresh trip (client asked for a new
+                # destination / dates after a previous quote was already
+                # delivered) or an amendment to the current request.
+                # Two signals mean "fresh trip":
+                #   - a quotation was already delivered for the previous
+                #     request, OR
+                #   - the destino changed meaningfully from the previous
+                #     quote_request.
                 prev_quote = convo.get("quote_request") or {}
-                if prev_quote:
-                    # Pull the last 3 user messages so a confirmation like
-                    # "sí" still counts as mentioning the field that was
-                    # discussed in the previous turn.
+                prev_destino = (prev_quote.get("destino") or "").strip().lower()
+                new_destino = (quote_data.get("destino") or "").strip().lower()
+                destino_changed = bool(prev_destino and new_destino and prev_destino != new_destino)
+                had_delivered_quotation = bool(convo.get("quotation"))
+                is_fresh_trip = had_delivered_quotation or destino_changed
+
+                if prev_quote and not is_fresh_trip:
+                    # Amendment to the same trip — preserve fields the
+                    # customer didn't explicitly change. Pull the last 3
+                    # user messages so a confirmation like "sí" still
+                    # counts as mentioning the field that was discussed
+                    # in the previous turn.
                     recent_user_msgs = [
                         m["content"]
                         for m in convo.get("history", [])[-6:]
@@ -586,6 +602,21 @@ class TravelAgent:
                 convo["quotation"] = None
                 convo["followups_sent"] = 0
                 convo["attachments"] = []
+                if is_fresh_trip:
+                    # Fresh trip: clear the prior scrape state so the
+                    # agent panel doesn't mix yesterday's Las Vegas
+                    # options with today's Cancún request. The previous
+                    # snapshot already lives in search_history.
+                    convo["supplier_results"] = None
+                    convo["supplier_raw"] = None
+                    convo["supplier_stats"] = None
+                    convo["supplier_status"] = None
+                    convo["supplier_provider_status"] = {}
+                    convo["supplier_searched_at"] = None
+                    convo["wa_quotation_sent"] = False
+                    # Signal for app.py to re-fire the auto-scrape even
+                    # though quote_ready was already True before this turn.
+                    convo["quote_replaced_at"] = datetime.now().isoformat()
                 # Always use our controlled handoff message
                 client_name = quote_data.get("nombre_cliente", "")
                 name_greeting = f" {client_name}," if client_name else ","
@@ -613,16 +644,24 @@ class TravelAgent:
                 except Exception:
                     pass
 
-                assistant_message = (
-                    f"¡Perfecto{name_greeting} tengo toda tu información! "
-                    f"Nuestro equipo ya está buscando las mejores opciones para tu viaje a {destino}."
-                    f"{estimate_msg} "
-                    f"{tiempo_msg} 😊"
-                )
+                if is_fresh_trip:
+                    assistant_message = (
+                        f"¡Claro{name_greeting} guardé la cotización anterior por si quieres retomarla después. "
+                        f"Nuestro equipo ya está buscando opciones para tu nuevo viaje a {destino}."
+                        f"{estimate_msg} "
+                        f"{tiempo_msg} 😊"
+                    )
+                else:
+                    assistant_message = (
+                        f"¡Perfecto{name_greeting} tengo toda tu información! "
+                        f"Nuestro equipo ya está buscando las mejores opciones para tu viaje a {destino}."
+                        f"{estimate_msg} "
+                        f"{tiempo_msg} 😊"
+                    )
                 # Add system note so the AI knows the quote was already generated
                 convo["history"].append({
                     "role": "assistant",
-                    "content": "[SISTEMA: La solicitud de cotización ya fue enviada al equipo. NUNCA vuelvas a generar ###QUOTE_REQUEST###. El equipo está buscando precios. Si el cliente dice algo, responde conversacionalmente: si pregunta cuánto tardará, di que el equipo está trabajando en ello. Si pide cambios, pregunta qué quiere cambiar. Si pide hablar con un agente, maneja según el horario. NO repitas el mensaje de 'buscando opciones'.]",
+                    "content": "[SISTEMA: La solicitud de cotización ya fue enviada al equipo. NUNCA vuelvas a generar ###QUOTE_REQUEST### para este mismo viaje. Si el cliente pide explícitamente otro viaje distinto (otro destino / otras fechas), SÍ puedes generar un nuevo ###QUOTE_REQUEST### con los datos del nuevo viaje — guardaremos el anterior automáticamente. Si pregunta cuánto tardará, di que el equipo está trabajando. Si pide cambios al actual, pregunta qué quiere cambiar. NO repitas el mensaje de 'buscando opciones'.]",
                     "ts": datetime.now(MEXICO_TZ).isoformat(),
                 })
             except (json.JSONDecodeError, IndexError):

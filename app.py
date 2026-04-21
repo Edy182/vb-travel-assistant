@@ -1373,15 +1373,19 @@ def chat():
         convo = agent.new_conversation()
 
     was_quote_ready = convo.get("quote_ready", False)
+    prev_replaced_at = convo.get("quote_replaced_at")
     response = agent.respond(convo, message, tenant_name=(tenant or {}).get("name"))
     save_conversation(session_id, convo, tenant_id=tenant_id)
 
-    # Notify tenant when new quote is ready (web chat)
-    if convo.get("quote_ready") and not was_quote_ready and tenant:
+    # Notify tenant when new quote is ready (web chat), OR when the bot
+    # swapped in a fresh trip replacing a previously-quoted one.
+    quote_replaced = convo.get("quote_replaced_at") and convo.get("quote_replaced_at") != prev_replaced_at
+    if convo.get("quote_ready") and (not was_quote_ready or quote_replaced) and tenant:
         quote_req = convo.get("quote_request") or {}
         client = quote_req.get("nombre_cliente", "Cliente")
         dest = quote_req.get("destino", "")
-        notify_agents(f"Nueva solicitud de cotizacion (Web):\n*{client}* - {dest}\n\nRevisa el panel de agente.", tenant)
+        prefix = "Nueva solicitud de cotizacion" if not quote_replaced else "Segunda solicitud (mismo cliente)"
+        notify_agents(f"{prefix} (Web):\n*{client}* - {dest}\n\nRevisa el panel de agente.", tenant)
         # Auto-search suppliers if the tenant has the flag enabled.
         _maybe_kick_supplier_search(tenant, session_id, quote_req)
 
@@ -1429,6 +1433,7 @@ def _process_whatsapp_message(from_number, to_number, body):
     try:
         was_quote_ready = convo.get("quote_ready", False)
         was_needs_human = convo.get("needs_human", False)
+        prev_replaced_at = convo.get("quote_replaced_at")
 
         print(f"WhatsApp: calling AI...", flush=True)
         response_text = agent.respond(convo, body, tenant_name=tenant.get("name"))
@@ -1443,11 +1448,13 @@ def _process_whatsapp_message(from_number, to_number, body):
                 import time as _t; _t.sleep(1)
         print(f"WhatsApp: sent OK ({len(parts)} part{'s' if len(parts)>1 else ''})", flush=True)
 
-        if convo.get("quote_ready") and not was_quote_ready:
+        quote_replaced = convo.get("quote_replaced_at") and convo.get("quote_replaced_at") != prev_replaced_at
+        if convo.get("quote_ready") and (not was_quote_ready or quote_replaced):
             quote_req = convo.get("quote_request") or {}
             client = quote_req.get("nombre_cliente", "Cliente")
             dest = quote_req.get("destino", "")
-            notify_agents(f"Nueva solicitud de cotizacion:\n*{client}* - {dest}\n\nRevisa el panel de agente.", tenant)
+            prefix = "Nueva solicitud de cotizacion" if not quote_replaced else "Segunda solicitud (mismo cliente)"
+            notify_agents(f"{prefix}:\n*{client}* - {dest}\n\nRevisa el panel de agente.", tenant)
             # Auto-search suppliers if the tenant has the flag enabled.
             _maybe_kick_supplier_search(tenant, session_id, quote_req)
 
