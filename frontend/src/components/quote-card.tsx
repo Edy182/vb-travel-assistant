@@ -109,6 +109,7 @@ export interface SupplierResult {
   // the UI as a yellow badge so the agent can warn the client.
   origin_mismatch?: boolean;
   return_mismatch?: boolean;
+  return_predawn?: boolean;
   // True when the scraper had to force-swap the default flight combo
   // (e.g. via Xiinbal's picker-page airport filter). The MEX flights
   // are correct but the hotel total is still computed against the
@@ -1037,6 +1038,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 title="El vuelo de regreso no aterriza en AICM sino en otro aeropuerto (AIFA/Toluca). HotelDO empareja el regreso automáticamente y no siempre puede forzarse a AICM. Confirma con el cliente antes de cotizar."
                               >
                                 ⚠ Vuelo no regresa a AICM
+                              </p>
+                            ) : null}
+                            {opt.return_predawn ? (
+                              <p
+                                className="mt-0.5 text-[10px] font-medium text-amber-700"
+                                title="El vuelo de regreso sale antes de las 7:00 AM. El cliente tendría que dejar el hotel de madrugada. El portal no tenía otra opción con horario civil para esta combinación — confirma con el cliente antes de cotizar."
+                              >
+                                ⚠ Regreso de madrugada — verifica horario
                               </p>
                             ) : null}
                             {opt.price_approximate ? (

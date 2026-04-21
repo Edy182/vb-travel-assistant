@@ -336,13 +336,21 @@ def _force_flight_via_picker(page, origin_iata, dest_iata):
         return (f.get("arrival_airport") or "").upper() == origin_iata.upper()
     mex_vuelta = [f for f in vuelta_cards if _vuelta_origin(f)]
     vuelta_portal = next((f for f in mex_vuelta if f.get("portal_default")), None)
-    vuelta_civil = [f for f in mex_vuelta if not f.get("selected") and _is_civil_time(f)]
-    if vuelta_portal:
+    vuelta_civil = [f for f in mex_vuelta if _is_civil_time(f)]
+    # Priority:
+    #   1. Portal default if it's civil-hours (best: matches portal exactly)
+    #   2. Any civil-hours MEX vuelta (prefer civilized times over portal exactness)
+    #   3. Portal default even if pre-dawn (last resort, will raise pill)
+    #   4. Any MEX vuelta
+    if vuelta_portal and _is_civil_time(vuelta_portal):
         vuelta_commitable = [vuelta_portal]
-        print(f"[Xiinbal] Picker: using portal-default vuelta {vuelta_portal.get('airline')} {vuelta_portal.get('departure_time')}", flush=True)
+        print(f"[Xiinbal] Picker: portal-default vuelta is civil — using {vuelta_portal.get('airline')} {vuelta_portal.get('departure_time')}", flush=True)
     elif vuelta_civil:
         vuelta_commitable = sorted(vuelta_civil, key=lambda f: (_score_time(f), f.get("package_price") or 10**9))
-        print(f"[Xiinbal] Picker: closest-to-checkout vuelta from {len(vuelta_civil)} civil options", flush=True)
+        print(f"[Xiinbal] Picker: portal default pre-dawn or missing — preferring civil from {len(vuelta_civil)} options", flush=True)
+    elif vuelta_portal:
+        vuelta_commitable = [vuelta_portal]
+        print(f"[Xiinbal] Picker: no civil vuelta — falling back to portal default at {vuelta_portal.get('departure_time')} (will raise pre-dawn warning)", flush=True)
     else:
         vuelta_commitable = mex_vuelta
     if vuelta_commitable:
@@ -2765,6 +2773,27 @@ def search_xiinbal(quote_request, max_results=5):
                         vuelta_first = next((f for f in all_f if (f.get("direction") or "").startswith("vuelta")), None)
                         default_flights = [x for x in (ida_first, vuelta_first) if x]
 
+                # Pre-dawn return warning: a vuelta whose departure
+                # time is before ~07:00 means the traveler leaves the
+                # hotel in the middle of the night. Even when this was
+                # the only MEX-return option available, the agent
+                # should see a pill so they can flag it to the client.
+                def _is_predawn(t):
+                    if not t or ":" not in t: return False
+                    try:
+                        h_, m_ = t.split(":")[:2]
+                        total = int(h_) * 60 + int(m_)
+                        return total < 7 * 60  # before 07:00
+                    except Exception:
+                        return False
+                return_predawn = False
+                for leg in default_flights:
+                    d = (leg.get("direction") or "").lower()
+                    if d.startswith("vuelta") or d.startswith("regreso"):
+                        if _is_predawn(leg.get("departure_time")):
+                            return_predawn = True
+                        break
+
                 all_results.append({
                     "hotel_name": h.get("hotel_name", ""),
                     "supplier": "Xiinbal",
@@ -2773,6 +2802,7 @@ def search_xiinbal(quote_request, max_results=5):
                     "board": h.get("board", ""),
                     "nights": nights,
                     "origin_mismatch": origin_mismatch,
+                    "return_predawn": return_predawn,
                     "price_approximate": price_approximate,
                     "price_per_person": price_total,
                     "price_per_night": price_per_night,
