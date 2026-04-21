@@ -187,6 +187,31 @@ export default function TranscriptPage() {
 
   useEffect(() => {
     load();
+    // Poll every 5s so new client replies, agent-sent quotations, and
+    // freshly-scraped supplier results surface without a manual reload.
+    // Stops while the browser tab is hidden (no point hammering the
+    // backend when the agent isn't looking), resumes on visibilitychange.
+    let timer: number | null = null;
+    const schedule = () => {
+      if (document.visibilityState === "hidden") return;
+      timer = window.setTimeout(async () => {
+        await load();
+        schedule();
+      }, 5000);
+    };
+    schedule();
+    const onVis = () => {
+      if (document.visibilityState !== "hidden") {
+        load();
+        if (timer != null) window.clearTimeout(timer);
+        schedule();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      if (timer != null) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [load]);
 
   useEffect(() => {
@@ -306,12 +331,15 @@ export default function TranscriptPage() {
             ran for this conversation. Caps at 10 (server-side) and
             only shows the header when there's at least one entry. */}
         {data && (data.search_history?.length ?? 0) > 0 && (
-          <div className="border-b border-[#eee] bg-white">
+          <div className="border-b border-[#eee] bg-[#635bff]/[0.03]">
             <details className="group">
-              <summary className="flex cursor-pointer items-center justify-between gap-2 px-6 py-2.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#888] transition-colors hover:text-[#635bff]">
+              <summary className="flex cursor-pointer items-center justify-between gap-2 px-6 py-3 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#635bff] transition-colors hover:bg-[#635bff]/[0.06]">
                 <span className="flex items-center gap-2">
-                  <HistoryIcon className="h-3.5 w-3.5" />
-                  Búsquedas anteriores ({data.search_history!.length})
+                  <HistoryIcon className="h-4 w-4" />
+                  Búsquedas anteriores
+                  <span className="rounded-full bg-[#635bff] px-2 py-0.5 text-[10px] font-bold text-white">
+                    {data.search_history!.length}
+                  </span>
                 </span>
                 <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
               </summary>
