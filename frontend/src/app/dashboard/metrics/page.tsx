@@ -66,11 +66,9 @@ export default function MetricsPage() {
     <PageTransition><div className="min-h-screen">
       <AnimatedGradient variant="default" intensity="soft" />
 
-      <div
-        className="sticky top-14 z-30 border-b border-[#eee] bg-white px-4 py-5 md:top-0 md:px-8 md:py-6"
-      >
-        <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Métricas</h1>
-        <p className="mt-0.5 text-[14px] text-[#888]">Resumen de operación</p>
+      <div className="sticky top-14 z-30 border-b border-[#eee] bg-white px-4 py-5 md:top-0 md:px-8 md:py-6">
+        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#0a0a0a]">Métricas</h1>
+        <p className="mt-1 text-[14px] text-[#6b6b6b]">Resumen de operación</p>
       </div>
 
       <div className="p-4 space-y-8 md:p-8" aria-busy={loading}>
@@ -90,16 +88,15 @@ export default function MetricsPage() {
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: i * 0.06, duration: 0.5, ease }}
-                    className="group rounded-lg border border-[#e5e7eb] bg-white p-5 transition-colors hover:border-[#ec4899]/30"
-                    style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03), inset 0 1px 0 rgba(255,255,255,0.5)" }}
+                    className="group rounded-xl bg-white p-5 shadow-[var(--elev-1)] transition-shadow hover:shadow-[var(--elev-2)]"
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.06] bg-[#f4f4f5]">
-                        <Icon className="h-4 w-4 text-[#444]" strokeWidth={1.75} />
+                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-pink-50">
+                        <Icon className="h-4 w-4 text-[#ec4899]" strokeWidth={1.75} />
                       </div>
-                      <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#888]">{s.label}</p>
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#888]">{s.label}</p>
                     </div>
-                    <p className="mt-3 text-[28px] font-bold tracking-[-0.03em] text-[#0a0a0a]">{s.value}</p>
+                    <p className="mt-3 text-[28px] font-semibold tracking-[-0.02em] text-[#0a0a0a]">{s.value}</p>
                   </motion.div>
                 );
               })}
@@ -115,21 +112,20 @@ export default function MetricsPage() {
             <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Embudo de ventas</p>
             <div className="flex gap-3">
               {[
-                // Subtle semantic tints. Color carries meaning here (neutral
-                // → progress → success → failure) but the values are muted
-                // and the numbers are dark, not white. Premium-data-viz look.
-                { key: "nuevo",     label: "Nuevos",     bg: "bg-[#f4f4f5]",  text: "text-[#0a0a0a]", labelText: "text-[#666]" },
-                { key: "cotizado",  label: "Cotizados",  bg: "bg-[#eef0ff]",  text: "text-[#0a0a0a]", labelText: "text-[#5b53e8]" },
-                { key: "reservado", label: "Reservados", bg: "bg-[#ecfdf5]",  text: "text-[#0a0a0a]", labelText: "text-[#047857]" },
-                { key: "perdido",   label: "Perdidos",   bg: "bg-[#fef2f2]",  text: "text-[#0a0a0a]", labelText: "text-[#b91c1c]" },
+                // Semantic tints realigned to the pink-accent palette:
+                // neutral → brand (pink = cotizado) → success → failure.
+                { key: "nuevo",     label: "Nuevos",     bg: "bg-[#f7f7f7]",  text: "text-[#0a0a0a]", labelText: "text-[#666]" },
+                { key: "cotizado",  label: "Cotizados",  bg: "bg-pink-50",    text: "text-[#0a0a0a]", labelText: "text-[#ec4899]" },
+                { key: "reservado", label: "Reservados", bg: "bg-emerald-50", text: "text-[#0a0a0a]", labelText: "text-emerald-700" },
+                { key: "perdido",   label: "Perdidos",   bg: "bg-rose-50",    text: "text-[#0a0a0a]", labelText: "text-rose-700" },
               ].map((f) => (
                 <div
                   key={f.key}
                   role="group"
                   aria-label={`${f.label}: ${data.by_status[f.key] || 0}`}
-                  className={`flex flex-1 flex-col items-center justify-center rounded-xl border border-black/[0.04] ${f.bg} py-5`}
+                  className={`flex flex-1 flex-col items-center justify-center rounded-xl ${f.bg} py-6`}
                 >
-                  <span className={`text-[24px] font-bold tracking-[-0.03em] ${f.text}`}>
+                  <span className={`text-[24px] font-semibold tracking-[-0.02em] ${f.text}`}>
                     {data.by_status[f.key] || 0}
                   </span>
                   <span className={`mt-1 text-[10px] font-semibold uppercase tracking-[0.1em] ${f.labelText}`}>
@@ -160,10 +156,7 @@ export default function MetricsPage() {
                 {" cotización"}{weekTotal !== 1 ? "es" : ""} esta semana
               </p>
             </div>
-            <div
-              className="rounded-lg border border-[#e5e7eb] bg-white p-4"
-              style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
-            >
+            <div className="rounded-xl bg-white p-5 shadow-[var(--elev-1)]">
               <div className="grid grid-cols-7 gap-2">
                 {last7Days.map((d) => {
                   const hasCount = d.count > 0;
@@ -173,25 +166,25 @@ export default function MetricsPage() {
                       role="group"
                       aria-label={`${d.iso}: ${d.count} cotizaciones${d.isToday ? ", hoy" : ""}`}
                       className={cn(
-                        "flex flex-col items-center justify-center rounded-xl border py-3 transition-colors",
+                        "flex flex-col items-center justify-center rounded-xl py-4 transition-colors",
                         d.isToday
-                          ? "border-[#3f3f46]/30 bg-[#3f3f46]/[0.04]"
+                          ? "bg-pink-50 ring-1 ring-[#ec4899]/20"
                           : hasCount
-                            ? "border-black/[0.05] bg-white/40"
-                            : "border-black/[0.03] bg-white/20"
+                            ? "bg-[#fafafa]"
+                            : "bg-[#f7f7f7]"
                       )}
                     >
                       <span
                         className={cn(
                           "text-[10px] font-semibold uppercase tracking-[0.08em]",
-                          d.isToday ? "text-[#3f3f46]" : "text-[#bbb]"
+                          d.isToday ? "text-[#ec4899]" : "text-[#bbb]"
                         )}
                       >
                         {d.label}
                       </span>
                       <span
                         className={cn(
-                          "mt-1 text-[20px] font-bold tracking-[-0.03em]",
+                          "mt-1 text-[20px] font-semibold tracking-[-0.02em]",
                           hasCount ? "text-[#0a0a0a]" : "text-[#ddd]"
                         )}
                       >
@@ -213,18 +206,15 @@ export default function MetricsPage() {
             transition={{ delay: 0.4, ease }}
           >
             <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">Destinos populares</p>
-            <div
-              className="rounded-lg border border-[#e5e7eb] bg-white"
-              style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
-            >
+            <div className="rounded-xl bg-white shadow-[var(--elev-1)]">
               {data.top_destinations.map((d, i) => (
-                <div key={d.destino} className={`flex items-center gap-4 px-5 py-3 ${i < data.top_destinations.length - 1 ? "border-b border-black/[0.03]" : ""}`}>
-                  <span className="text-[13px] font-bold text-[#bbb]">{i + 1}</span>
+                <div key={d.destino} className={`flex items-center gap-4 px-5 py-3.5 ${i < data.top_destinations.length - 1 ? "border-b border-[#f3f3f3]" : ""}`}>
+                  <span className="w-5 text-[13px] font-semibold text-[#bbb]">{i + 1}</span>
                   <span className="flex-1 text-[14px] font-medium text-[#333]">{d.destino}</span>
                   <span className="text-[14px] font-semibold text-[#0a0a0a]">{d.count}</span>
-                  <div className="h-1.5 w-24 overflow-hidden rounded-full bg-black/[0.04]">
+                  <div className="h-1.5 w-24 overflow-hidden rounded-full bg-[#f4f4f5]">
                     <div
-                      className="h-full rounded-full bg-[#3f3f46]"
+                      className="h-full rounded-full bg-[#ec4899]"
                       style={{
                         width: `${(d.count / data.top_destinations[0].count) * 100}%`,
                       }}
