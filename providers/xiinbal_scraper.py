@@ -1465,6 +1465,43 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
     }""", (dest_iata or ""))
 
     if flights:
+        # Post-process: the vmash DOM occasionally reuses the same
+        # c-transport card in the ida and vuelta slots during an async
+        # re-render, so we can end up with two legs that describe the
+        # identical PVR→MEX flight — one mislabeled as ida. Two fixes:
+        #   1. Force direction from the route whenever we know the
+        #      destination IATA. Route is authoritative; positional
+        #      fallbacks can lie.
+        #   2. Drop duplicate (dep, arr, dep_time, arr_time) tuples per
+        #      direction so we don't render the same leg twice.
+        if dest_iata:
+            for f in flights:
+                dep = (f.get('departure_airport') or '').upper()
+                arr = (f.get('arrival_airport') or '').upper()
+                if arr == dest_iata.upper():
+                    f['direction'] = 'ida'
+                elif dep == dest_iata.upper():
+                    f['direction'] = 'vuelta'
+        seen = set()
+        deduped = []
+        for f in flights:
+            key = (
+                f.get('direction'),
+                f.get('departure_airport'),
+                f.get('arrival_airport'),
+                f.get('departure_time'),
+                f.get('arrival_time'),
+                f.get('airline'),
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            deduped.append(f)
+        dropped = len(flights) - len(deduped)
+        if dropped:
+            print(f"[Xiinbal] Dropped {dropped} duplicate flight leg(s) after route-correction", flush=True)
+        flights = deduped
+
         # Selected cards → the "chosen combo" shown in the main card header.
         # All cards (selected + alternatives) → informational list in the UI.
         for f in flights:
