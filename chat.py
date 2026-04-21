@@ -678,15 +678,20 @@ class TravelAgent:
                 else:  # Weekday after hours
                     tiempo_msg = "Nuestro equipo te tendrá lista tu cotización mañana a primera hora."
 
-                # Try to give an instant price estimate from historical data
+                # Instant price estimate (historical range "desde $X hasta $Y")
+                # is gated by an env var. Disabled by default because anchoring
+                # the customer on a ballpark before the real scrape anchors
+                # negotiation against the agent — if we come back higher the
+                # client feels upsold. Flip to "1" to re-enable later.
                 estimate_msg = ""
-                try:
-                    from providers.intelligence import get_instant_estimate
-                    estimate = get_instant_estimate(destino, quote_data)
-                    if estimate:
-                        estimate_msg = f" Opciones para {destino} normalmente van {estimate}."
-                except Exception:
-                    pass
+                if os.getenv("VOYAGE_INSTANT_ESTIMATE", "0") == "1":
+                    try:
+                        from providers.intelligence import get_instant_estimate
+                        estimate = get_instant_estimate(destino, quote_data)
+                        if estimate:
+                            estimate_msg = f" Opciones para {destino} normalmente van {estimate}."
+                    except Exception:
+                        pass
 
                 if is_fresh_trip:
                     assistant_message = (
