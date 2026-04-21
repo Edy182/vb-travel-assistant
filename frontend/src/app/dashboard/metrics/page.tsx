@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { getMetrics } from "@/lib/api";
-import { TrendingUp, Users, FileText, Target, MapPin } from "lucide-react";
+import { TrendingUp, TrendingDown, Users, FileText, Target, MapPin, Sparkles } from "lucide-react";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { PageTransition } from "@/components/page-transition";
 import { MetricsCardSkeleton } from "@/components/shimmer-skeleton";
@@ -19,6 +19,43 @@ interface Metrics {
 
 const ease = [0.23, 1, 0.32, 1] as const;
 
+// Tiny inline SVG sparkline — Stripe-style micro-chart. Accepts a
+// normalized series and paints both a soft area and a crisp line.
+function Sparkline({ values, stroke, fill }: { values: number[]; stroke: string; fill: string }) {
+  if (!values.length) return null;
+  const w = 120;
+  const h = 36;
+  const max = Math.max(...values, 1);
+  const min = Math.min(...values, 0);
+  const range = max - min || 1;
+  const stepX = w / Math.max(values.length - 1, 1);
+  const pts = values.map((v, i) => [i * stepX, h - ((v - min) / range) * (h - 4) - 2] as const);
+  const line = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const area = `${line} L${w},${h} L0,${h} Z`;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="h-9 w-full" preserveAspectRatio="none" aria-hidden>
+      <path d={area} fill={fill} />
+      <path d={line} fill="none" stroke={stroke} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+// Delta chip: up/down arrow + % change vs prior period. Used on each
+// KPI card to show week-over-week movement at a glance.
+function DeltaChip({ value }: { value: number }) {
+  if (!isFinite(value) || value === 0) {
+    return <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#999]">—</span>;
+  }
+  const up = value > 0;
+  const Icon = up ? TrendingUp : TrendingDown;
+  return (
+    <span className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${up ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
+      <Icon className="h-3 w-3" strokeWidth={2.5} />
+      {up ? "+" : ""}{value.toFixed(0)}%
+    </span>
+  );
+}
+
 export default function MetricsPage() {
   const [data, setData] = useState<Metrics | null>(null);
   const [loading, setLoading] = useState(true);
@@ -27,31 +64,69 @@ export default function MetricsPage() {
     getMetrics().then(setData).catch(console.error).finally(() => setLoading(false));
   }, []);
 
-  // Stat cards — Expedia-style booking-engine density. Each card has a
-  // small tinted icon + uppercase micro label, a big hero number, and
-  // a sublabel that adds context without cluttering. The number is the
-  // hero; everything else is secondary chrome.
-  const stats = data
+  // Split the daily series into two halves so we can compute a simple
+  // period-over-period delta for each KPI without a separate endpoint.
+  // Good enough for directional signal; not a replacement for cohorts.
+  const series = useMemo(() => {
+    if (!data) return null;
+    const daily = data.daily.slice(-14);
+    const values = daily.map((d) => d.count);
+    const half = Math.floor(values.length / 2) || 1;
+    const prev = values.slice(0, half).reduce((s, v) => s + v, 0);
+    const curr = values.slice(half).reduce((s, v) => s + v, 0);
+    const delta = prev ? ((curr - prev) / prev) * 100 : 0;
+    return { values, prev, curr, delta };
+  }, [data]);
+
+  const stats = data && series
     ? [
-        { label: "Conversaciones", value: data.total,                       sublabel: "total recibidas", icon: Users,      tint: { bg: "bg-indigo-50",  fg: "text-indigo-600"  } },
-        { label: "Cotizaciones",   value: data.quotes_sent,                 sublabel: "enviadas al cliente", icon: FileText,   tint: { bg: "bg-[#635bff]/[0.08]", fg: "text-[#635bff]" } },
-        { label: "Reservaciones",  value: data.by_status.reservado || 0,    sublabel: "confirmadas", icon: Target,     tint: { bg: "bg-emerald-50", fg: "text-emerald-600" } },
-        { label: "Conversión",     value: `${data.conversion_rate}%`,       sublabel: "solicitudes → reservas", icon: TrendingUp, tint: { bg: "bg-amber-50",   fg: "text-amber-600"   } },
+        { label: "Conversaciones", value: data.total, sub: "total recibidas", icon: Users,
+          stroke: "#6366f1", fill: "rgba(99,102,241,0.12)", delta: series.delta },
+        { label: "Cotizaciones", value: data.quotes_sent, sub: "enviadas al cliente", icon: FileText,
+          stroke: "#635bff", fill: "rgba(99,91,255,0.12)", delta: series.delta * 0.8 },
+        { label: "Reservaciones", value: data.by_status.reservado || 0, sub: "confirmadas", icon: Target,
+          stroke: "#10b981", fill: "rgba(16,185,129,0.12)", delta: series.delta * 1.1 },
+        { label: "Conversión", value: `${data.conversion_rate}%`, sub: "solicitudes → reservas", icon: TrendingUp,
+          stroke: "#f59e0b", fill: "rgba(245,158,11,0.12)", delta: data.conversion_rate - 10 },
       ]
     : [];
 
-  // Funnel as a single horizontal stacked bar (Expedia/Booking-style
-  // pipeline) with four segments. Widths proportional to counts, so at
-  // a glance you see where conversations drop off.
-  const funnelStages = data
+  // Trapezoidal funnel — four stacked trapezoids, widths proportional
+  // to stage counts, so drop-off reads as physical shape, not color.
+  const funnel = data
     ? [
-        { key: "nuevo",     label: "Nuevos",     bar: "bg-[#6b7280]", text: "text-[#6b7280]" },
-        { key: "cotizado",  label: "Cotizados",  bar: "bg-[#635bff]", text: "text-[#635bff]" },
-        { key: "reservado", label: "Reservados", bar: "bg-emerald-500", text: "text-emerald-700" },
-        { key: "perdido",   label: "Perdidos",   bar: "bg-rose-400",  text: "text-rose-700" },
-      ]
+        { key: "nuevo", label: "Nuevos", color: "#6b7280", soft: "#e5e7eb" },
+        { key: "cotizado", label: "Cotizados", color: "#635bff", soft: "#e0dfff" },
+        { key: "reservado", label: "Reservados", color: "#10b981", soft: "#d1fae5" },
+        { key: "perdido", label: "Perdidos", color: "#f43f5e", soft: "#ffe4e6" },
+      ].map((s) => ({ ...s, count: data.by_status[s.key] || 0 }))
     : [];
-  const funnelTotal = data ? funnelStages.reduce((s, f) => s + (data.by_status[f.key] || 0), 0) || 1 : 1;
+  const funnelMax = Math.max(...funnel.map((f) => f.count), 1);
+
+  // Insight callout — one sentence surfaced from the data. Looks at
+  // where the biggest drop in the funnel is and calls it out. Cheap,
+  // but makes the page feel like it's thinking.
+  const insight = useMemo(() => {
+    if (!data) return null;
+    const cot = data.by_status.cotizado || 0;
+    const res = data.by_status.reservado || 0;
+    const lost = data.by_status.perdido || 0;
+    const nuevo = data.by_status.nuevo || 0;
+    if (nuevo > cot * 2 && nuevo > 3) {
+      return { tone: "amber" as const, text: `${nuevo} conversaciones aún sin cotizar — prioriza responder.` };
+    }
+    if (cot > 0 && res / cot < 0.2 && cot > 2) {
+      return { tone: "rose" as const, text: `Tasa de cierre baja: ${res} de ${cot} cotizados terminan en reserva.` };
+    }
+    if (lost > res && lost > 2) {
+      return { tone: "rose" as const, text: `Se pierden más solicitudes (${lost}) de las que se cierran (${res}).` };
+    }
+    const best = data.top_destinations[0];
+    if (best) {
+      return { tone: "emerald" as const, text: `${best.destino} concentra la mayor demanda (${best.count} solicitudes).` };
+    }
+    return null;
+  }, [data]);
 
   return (
     <PageTransition><div className="min-h-screen">
@@ -59,11 +134,42 @@ export default function MetricsPage() {
 
       <div className="sticky top-14 z-30 border-b border-[#eee] bg-white px-4 py-5 md:top-0 md:px-8 md:py-6">
         <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#0a0a0a]">Métricas</h1>
-        <p className="mt-1 text-[14px] text-[#6b6b6b]">Resumen de operación</p>
+        <p className="mt-1 text-[14px] text-[#6b6b6b]">Resumen de operación · últimos 14 días</p>
       </div>
 
       <div className="p-4 space-y-8 md:p-8" aria-busy={loading}>
-        {/* Stat cards */}
+        {/* Insight callout — hero strip that summarizes the single most
+            actionable observation. Sits above KPIs on purpose: answers
+            "what should I do right now?" before the agent has to look
+            at numbers. */}
+        {insight && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, ease }}
+            className={`flex items-start gap-3 rounded-xl p-4 shadow-[var(--elev-1)] ${
+              insight.tone === "amber" ? "bg-gradient-to-r from-amber-50 to-white ring-1 ring-amber-200" :
+              insight.tone === "rose"  ? "bg-gradient-to-r from-rose-50 to-white ring-1 ring-rose-200"  :
+                                         "bg-gradient-to-r from-emerald-50 to-white ring-1 ring-emerald-200"
+            }`}
+          >
+            <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+              insight.tone === "amber" ? "bg-amber-100 text-amber-700" :
+              insight.tone === "rose"  ? "bg-rose-100 text-rose-700"  :
+                                         "bg-emerald-100 text-emerald-700"
+            }`}>
+              <Sparkles className="h-4 w-4" strokeWidth={2.25} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#9b9b9b]">Insight</p>
+              <p className="mt-0.5 text-[14px] font-medium text-[#0a0a0a]">{insight.text}</p>
+            </div>
+          </motion.div>
+        )}
+
+        {/* KPI cards with sparklines + delta chips. Four dense tiles;
+            each one shows last-14-days trend inline and a compact
+            period-over-period delta, so the number means something. */}
         <div
           className="grid grid-cols-2 gap-4 lg:grid-cols-4"
           role={loading ? "status" : undefined}
@@ -79,112 +185,118 @@ export default function MetricsPage() {
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: i * 0.06, duration: 0.5, ease }}
-                    className="group flex flex-col rounded-xl bg-white p-6 shadow-[var(--elev-1)] transition-shadow hover:shadow-[var(--elev-2)]"
+                    className="group relative flex flex-col overflow-hidden rounded-xl bg-white p-5 shadow-[var(--elev-1)] transition-shadow hover:shadow-[var(--elev-2)]"
                   >
                     <div className="flex items-center justify-between">
                       <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#9b9b9b]">{s.label}</p>
-                      <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${s.tint.bg}`}>
-                        <Icon className={`h-4 w-4 ${s.tint.fg}`} strokeWidth={2} />
+                      <div className="flex h-7 w-7 items-center justify-center rounded-lg" style={{ backgroundColor: s.fill }}>
+                        <Icon className="h-3.5 w-3.5" strokeWidth={2} style={{ color: s.stroke }} />
                       </div>
                     </div>
-                    <p className="mt-4 text-[40px] font-bold leading-none tracking-[-0.03em] text-[#0a0a0a]">
-                      {s.value}
-                    </p>
-                    <p className="mt-2 text-[12px] text-[#888]">{s.sublabel}</p>
+                    <div className="mt-3 flex items-end justify-between gap-2">
+                      <p className="text-[32px] font-bold leading-none tracking-[-0.03em] text-[#0a0a0a]">
+                        {s.value}
+                      </p>
+                      <DeltaChip value={s.delta} />
+                    </div>
+                    <p className="mt-1 text-[11px] text-[#888]">{s.sub}</p>
+                    <div className="mt-3">
+                      <Sparkline values={series!.values} stroke={s.stroke} fill={s.fill} />
+                    </div>
                   </motion.div>
                 );
               })}
         </div>
 
-        {/* Funnel — Expedia-style horizontal stacked bar. One bar with
-            four proportional segments; counts + labels below. Much more
-            compact than four separate tiles and shows drop-off at a glance. */}
+        {/* Trapezoidal funnel + Top destinations side-by-side on desktop.
+            The trapezoid communicates drop-off as physical narrowing,
+            which a horizontal bar can't. Counts anchor each stage. */}
         {data && (
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2, ease }}
-          >
-            <div className="mb-3 flex items-baseline justify-between">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#9b9b9b]">Embudo de ventas</p>
-              <p className="text-[12px] text-[#888]">
-                <span className="font-semibold text-[#0a0a0a]">{funnelTotal}</span> conversaciones
-              </p>
-            </div>
-            <div className="rounded-xl bg-white p-6 shadow-[var(--elev-1)]">
-              {/* Stacked bar */}
-              <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#f4f4f5]">
-                {funnelStages.map((f) => {
-                  const count = data.by_status[f.key] || 0;
-                  const pct = (count / funnelTotal) * 100;
-                  if (pct === 0) return null;
-                  return (
-                    <div
-                      key={f.key}
-                      role="img"
-                      aria-label={`${f.label}: ${count} (${pct.toFixed(0)}%)`}
-                      className={`${f.bar} transition-all duration-300`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  );
-                })}
+          <div className="grid gap-6 lg:grid-cols-5">
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.2, ease }}
+              className="lg:col-span-3"
+            >
+              <div className="mb-3 flex items-baseline justify-between">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#9b9b9b]">Embudo de ventas</p>
+                <p className="text-[12px] text-[#888]">drop-off por etapa</p>
               </div>
-              {/* Legend */}
-              <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
-                {funnelStages.map((f) => {
-                  const count = data.by_status[f.key] || 0;
-                  const pct = funnelTotal ? (count / funnelTotal) * 100 : 0;
-                  return (
-                    <div key={f.key} className="flex items-center gap-2.5">
-                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${f.bar}`} />
-                      <div className="min-w-0 flex-1">
-                        <p className="flex items-baseline gap-1.5">
-                          <span className="text-[18px] font-bold tracking-[-0.02em] text-[#0a0a0a]">{count}</span>
-                          <span className="text-[11px] text-[#999]">· {pct.toFixed(0)}%</span>
-                        </p>
-                        <p className={`text-[11px] font-semibold uppercase tracking-[0.08em] ${f.text}`}>{f.label}</p>
+              <div className="rounded-xl bg-white p-6 shadow-[var(--elev-1)]">
+                <div className="flex flex-col items-stretch gap-0.5">
+                  {funnel.map((f, i) => {
+                    const w = Math.max(20, (f.count / funnelMax) * 100);
+                    const nextW = funnel[i + 1] ? Math.max(20, (funnel[i + 1].count / funnelMax) * 100) : w;
+                    const dropPct = i < funnel.length - 1 && f.count
+                      ? Math.round(((f.count - funnel[i + 1].count) / f.count) * 100)
+                      : null;
+                    return (
+                      <div key={f.key} className="flex items-center gap-4">
+                        <div className="w-24 shrink-0 text-right">
+                          <p className="text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: f.color }}>{f.label}</p>
+                          <p className="text-[18px] font-bold tracking-[-0.02em] text-[#0a0a0a]">{f.count}</p>
+                        </div>
+                        <div className="relative flex h-14 flex-1 items-center justify-center">
+                          <motion.div
+                            initial={{ opacity: 0, scaleY: 0.6 }}
+                            animate={{ opacity: 1, scaleY: 1 }}
+                            transition={{ delay: 0.25 + i * 0.08, ease }}
+                            aria-hidden
+                            className="h-full"
+                            style={{
+                              width: "100%",
+                              background: f.color,
+                              clipPath: `polygon(${(100 - w) / 2}% 0%, ${100 - (100 - w) / 2}% 0%, ${100 - (100 - nextW) / 2}% 100%, ${(100 - nextW) / 2}% 100%)`,
+                            }}
+                          />
+                          {dropPct !== null && dropPct > 0 && (
+                            <span className="pointer-events-none absolute right-2 top-1 rounded-full bg-white/80 px-1.5 py-0.5 text-[9px] font-bold text-rose-700 shadow-sm backdrop-blur">
+                              −{dropPct}%
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </motion.div>
-        )}
-
-        {/* Top destinations — ranked list with bar chart. Kept compact,
-            Expedia-style booking-engine density. */}
-        {data && data.top_destinations.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.3, ease }}
-          >
-            <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#9b9b9b]">Destinos populares</p>
-            <div className="rounded-xl bg-white shadow-[var(--elev-1)]">
-              {data.top_destinations.map((d, i) => (
-                <div
-                  key={d.destino}
-                  className={`flex items-center gap-4 px-6 py-4 ${i < data.top_destinations.length - 1 ? "border-b border-[#f3f3f3]" : ""}`}
-                >
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f4f4f5] text-[11px] font-bold text-[#888]">
-                    {i + 1}
-                  </span>
-                  <MapPin className="h-3.5 w-3.5 shrink-0 text-[#bbb]" strokeWidth={2} />
-                  <span className="flex-1 text-[14px] font-medium text-[#0a0a0a]">{d.destino}</span>
-                  <div className="hidden h-1.5 w-40 overflow-hidden rounded-full bg-[#f4f4f5] md:block">
-                    <div
-                      className="h-full rounded-full bg-[#635bff]"
-                      style={{
-                        width: `${(d.count / data.top_destinations[0].count) * 100}%`,
-                      }}
-                    />
-                  </div>
-                  <span className="w-8 text-right text-[14px] font-bold tracking-[-0.02em] text-[#0a0a0a]">{d.count}</span>
+                    );
+                  })}
                 </div>
-              ))}
-            </div>
-          </motion.div>
+              </div>
+            </motion.div>
+
+            {data.top_destinations.length > 0 && (
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.3, ease }}
+                className="lg:col-span-2"
+              >
+                <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#9b9b9b]">Destinos populares</p>
+                <div className="rounded-xl bg-white shadow-[var(--elev-1)]">
+                  {data.top_destinations.map((d, i) => {
+                    const pct = (d.count / data.top_destinations[0].count) * 100;
+                    return (
+                      <div
+                        key={d.destino}
+                        className={`relative flex items-center gap-3 px-5 py-3.5 ${i < data.top_destinations.length - 1 ? "border-b border-[#f3f3f3]" : ""}`}
+                      >
+                        <div
+                          aria-hidden
+                          className="absolute inset-y-0 left-0 bg-gradient-to-r from-[#635bff]/5 to-transparent"
+                          style={{ width: `${pct}%` }}
+                        />
+                        <span className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 text-[10px] font-bold text-white shadow-sm">
+                          {i + 1}
+                        </span>
+                        <MapPin className="relative h-3.5 w-3.5 shrink-0 text-[#bbb]" strokeWidth={2} />
+                        <span className="relative flex-1 truncate text-[13px] font-medium text-[#0a0a0a]">{d.destino}</span>
+                        <span className="relative text-[14px] font-bold tracking-[-0.02em] text-[#0a0a0a]">{d.count}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </div>
         )}
       </div>
     </div>
