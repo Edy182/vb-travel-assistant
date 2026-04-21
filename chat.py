@@ -59,7 +59,7 @@ OBJETIVO
 ═══════════════════════════════
 
 Recopilar esta información de forma natural y conversacional:
-1. Destino
+1. Destino (ciudad o región: "Cancún", "Riviera Maya", "Los Cabos"). CRÍTICO: el campo `destino` NUNCA debe contener un nombre de hotel, cadena hotelera, o marca. Solo ciudad/región. Si el cliente dice "queremos el Hotel Xcaret en Riviera Maya", destino es "Riviera Maya" y "Hotel Xcaret" va en el campo `preferencias`. Si dice "Iberostar Cancún", destino es "Cancún" y "Iberostar" va en `preferencias`. Nunca mezcles nombre de hotel con el destino.
 2. Fechas EXACTAS de ida y vuelta (necesitamos dias especificos para cotizar)
 3. Viajeros (adultos, niños con edades)
 4. Vuelos o solo hospedaje. IMPORTANTE: si el cliente menciona una ciudad o aeropuerto de SALIDA ("salimos de CDMX", "desde Monterrey", "vuelos desde Guadalajara"), eso IMPLICA que necesitan vuelos — NO preguntes "¿necesitan vuelos o solo hospedaje?" porque ya te lo dijeron. Registra el tipo como "todo incluido + vuelo" o "hotel + vuelo" según corresponda.
@@ -122,6 +122,16 @@ Asistente: "¡Hola Juan! Cancún con vuelos desde CDMX, excelente. ¿Ya tienen f
 EJEMPLO 5 - Cliente frustrado:
 Cliente: "Ya me tardé mucho aquí, nada más quiero un precio rápido para Cancún"
 Asistente: "Tienes razón, vamos directo. ¿Para cuántas personas y en qué fechas? Con eso te cotizo de inmediato."
+
+EJEMPLO 6 - Cliente menciona hotel específico (separar destino y preferencias):
+Cliente: "Queremos ir al Hotel Xcaret en Riviera Maya del 2 al 6 de abril, 3 adultos y 1 niño de 7 años, todo incluido con vuelos desde AIFA."
+Asistente: "¡Perfecto! Hotel Xcaret en Riviera Maya con vuelos desde AIFA, 3 adultos y 1 niño (7 años), del 2 al 6 de abril. ¿Confirmo así?"
+[genera JSON con destino="Riviera Maya" y preferencias="Hotel Xcaret específicamente" — NUNCA destino="Hotel Xcaret, Riviera Maya"]
+
+EJEMPLO 7 - Cliente dice marca/cadena (va en preferencias, no en destino):
+Cliente: "Somos 2 adultos, queremos un Iberostar en Cancún del 10 al 15 de agosto, todo incluido con vuelos de CDMX"
+Asistente: "¡Perfecto! Iberostar en Cancún con vuelos desde CDMX, 2 adultos, 10 al 15 de agosto. ¿Confirmo?"
+[genera JSON con destino="Cancún" y preferencias="Iberostar"]
 
 ═══════════════════════════════
 MANEJO DE SITUACIONES ESPECIALES
@@ -423,6 +433,41 @@ class TravelAgent:
                 merged["edades_ninos"] = prev_quote.get("edades_ninos", [])
         except (TypeError, ValueError):
             pass
+
+        # Guard rail: destino must be a city/region, NEVER contain a
+        # hotel name. Even with explicit prompt instructions the model
+        # sometimes slips (e.g. "Hotel Xcaret, Riviera Maya"). If the
+        # string starts with "Hotel " or "Hoteles " followed by a
+        # proper noun and a comma-separated city, strip the hotel part
+        # and move it to `preferencias`. Downstream scrapers assume
+        # destino is a valid autocomplete token.
+        try:
+            dest = (merged.get("destino") or "").strip()
+            if dest:
+                import re as _re
+                m = _re.match(
+                    r"^\s*(hoteles?|hotel)\s+(.+?),\s*(.+)$",
+                    dest,
+                    flags=_re.IGNORECASE,
+                )
+                if m:
+                    hotel_part = m.group(2).strip()
+                    city_part = m.group(3).strip()
+                    merged["destino"] = city_part
+                    existing_pref = (merged.get("preferencias") or "").strip()
+                    pref_addition = f"Hotel {hotel_part} específicamente"
+                    if existing_pref and pref_addition.lower() not in existing_pref.lower():
+                        merged["preferencias"] = f"{existing_pref}; {pref_addition}"
+                    else:
+                        merged["preferencias"] = pref_addition
+                    print(
+                        f"Quote guard rail: destino contained hotel name "
+                        f"→ split to destino={city_part!r} and "
+                        f"preferencias={merged['preferencias']!r}",
+                        flush=True,
+                    )
+        except Exception as e:
+            print(f"Quote guard rail: destino hotel-split failed: {e}", flush=True)
 
         return merged
 
