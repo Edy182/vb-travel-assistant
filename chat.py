@@ -1044,7 +1044,7 @@ class TravelAgent:
         sm = re.search(r"\b(directo|\d+\s*escalas?)\b", s, flags=re.IGNORECASE)
         if sm:
             stops_hint = f", {sm.group(1).lower()}"
-        return f"de {c1} a {c2}, {t1} a {t2}{stops_hint}"
+        return f"{c1} - {c2}, {t1} - {t2}{stops_hint}"
 
     def _flight_sentence(self, price, is_package: bool) -> str:
         """Render the flight info as a single prose sentence instead of
