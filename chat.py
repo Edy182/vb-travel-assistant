@@ -907,18 +907,20 @@ class TravelAgent:
             # Price line — compact.
             if is_package and flight_pp == 0 and total_pp > 0:
                 price_line = (
-                    f"*{self._format_price(total_pp)}* p/p  ·  "
-                    f"Total {self._format_price(total_all)}"
+                    f"*{self._format_price(total_pp)}* por persona. "
+                    f"Total {self._format_price(total_all)}."
                 )
             else:
                 bits = []
                 if flight_pp > 0:
                     bits.append(
-                        f"Hotel {self._format_price(hotel_pp)} + vuelo {self._format_price(flight_pp)} p/p"
+                        f"Hotel {self._format_price(hotel_pp)} y vuelo "
+                        f"{self._format_price(flight_pp)} por persona."
                     )
                 if total_pp > 0:
                     bits.append(
-                        f"*{self._format_price(total_pp)}* p/p  ·  Total {self._format_price(total_all)}"
+                        f"*{self._format_price(total_pp)}* por persona. "
+                        f"Total {self._format_price(total_all)}."
                     )
                 price_line = "\n".join(bits)
 
@@ -1042,7 +1044,7 @@ class TravelAgent:
         sm = re.search(r"\b(directo|\d+\s*escalas?)\b", s, flags=re.IGNORECASE)
         if sm:
             stops_hint = f", {sm.group(1).lower()}"
-        return f"{c1} → {c2} {t1}-{t2}{stops_hint}"
+        return f"de {c1} a {c2}, {t1} a {t2}{stops_hint}"
 
     def _flight_sentence(self, price, is_package: bool) -> str:
         """Render the flight info as a single prose sentence instead of
