@@ -949,12 +949,18 @@ def submit_prices():
 
     # Send quotation via WhatsApp if this is a WhatsApp conversation.
     # Each part is its own message — header first, then one per option,
-    # then footer. The client sees a chat flow instead of a text dump.
+    # then footer. Pause ~1.5s between sends so WhatsApp doesn't reorder
+    # messages delivered in the same second (observed: Opción 1 and 2
+    # landing before the header).
+    import time as _t
     wa_number = convo.get("whatsapp_number")
     if wa_number:
-        for part in quotation_parts:
-            if part.strip():
-                send_whatsapp_message(wa_number, part, current_tenant)
+        for idx, part in enumerate(quotation_parts):
+            if not part.strip():
+                continue
+            send_whatsapp_message(wa_number, part, current_tenant)
+            if idx < len(quotation_parts) - 1:
+                _t.sleep(1.5)
         base_url = request.host_url.rstrip("/")
         for att in convo.get("attachments", []):
             att_url = f"{base_url}/api/download/{att['saved_name']}"

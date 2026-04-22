@@ -912,10 +912,19 @@ class TravelAgent:
                     opt_lines.append(f"*Total {self._format_price(total_pp)} p/p*  ·  {self._format_price(total_all)} el viaje")
 
             # Flight summary — one line per direction, no airplane emoji.
+            # If the agent submitted prices without filling flight fields
+            # (e.g. they used "Usar" on one option but not the others), we
+            # still want the client to see a flight-context line so the
+            # option doesn't look like hotel-only. Fall back to a generic
+            # "itinerario al confirmar" line when we have a package but
+            # no leg data.
             flight_lines = self._format_flight_legs(price)
             if flight_lines:
                 opt_lines.append("")
                 opt_lines.extend(flight_lines)
+            elif is_package:
+                opt_lines.append("")
+                opt_lines.append("Vuelo incluido — itinerario se confirma al apartar")
 
             if price.get("notes"):
                 opt_lines.append("")
