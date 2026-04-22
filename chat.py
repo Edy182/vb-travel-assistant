@@ -871,15 +871,16 @@ class TravelAgent:
             nights = max(0, (d2 - d1).days)
         except (ValueError, TypeError):
             pass
-        nights_bit = f"{nights} noches  ·  " if nights else ""
-
-        header = [
-            f"*{brand}*",
-            f"Hola {client_name}, esta es tu cotización para *{destino}*.",
-            f"",
-            f"{fechas_str}  ·  {nights_bit}{viajeros_str}  ·  {n_opts} {opciones_word}",
-        ]
-        parts.append("\n".join(header))
+        # Conversational header — no bulleted spec row. Reads like a
+        # message from a human agent, not a form receipt.
+        noches_prose = f" ({nights} noches)" if nights else ""
+        header = (
+            f"*{brand}*\n"
+            f"Hola {client_name}, te comparto la cotización para tu viaje a *{destino}* "
+            f"{fechas_str}{noches_prose} para {viajeros_str}. "
+            f"Preparé {n_opts} {opciones_word} para ti."
+        )
+        parts.append(header)
 
         # One message per option. Each option leads with the hotel name
         # + stars, then a bold price anchor, then a single flight summary
@@ -898,39 +899,47 @@ class TravelAgent:
                 stars_int = 0
             stars_suffix = f"  {'★' * stars_int}" if stars_int else ""
 
-            opt_lines = [
-                f"*Opción {i} — {hotel_name}*{stars_suffix}",
-                f"_Ref. OPT-{i:02d}_",
-            ]
+            # Build one flowing paragraph per option. Starts with the
+            # hotel + stars + ref line, then sentences for price and
+            # flights woven together — reads like a message a human
+            # agent would write, not a checklist.
+            title = f"*Opción {i} — {hotel_name}*"
+            if stars_int:
+                title += f" {'★' * stars_int}"
+            title += f"  _(Ref. OPT-{i:02d})_"
 
+            # Price sentence
             if is_package and flight_pp == 0 and total_pp > 0:
-                opt_lines.append(f"*{self._format_price(total_pp)}* por persona  ·  Total {self._format_price(total_all)}")
+                price_line = (
+                    f"*{self._format_price(total_pp)}* por persona, "
+                    f"total {self._format_price(total_all)}."
+                )
             else:
+                bits = []
                 if flight_pp > 0:
-                    opt_lines.append(f"Hospedaje {self._format_price(hotel_pp)} p/p  ·  Vuelo {self._format_price(flight_pp)} p/p")
+                    bits.append(
+                        f"Hospedaje {self._format_price(hotel_pp)} y vuelo "
+                        f"{self._format_price(flight_pp)} por persona"
+                    )
                 if total_pp > 0:
-                    opt_lines.append(f"*Total {self._format_price(total_pp)} p/p*  ·  {self._format_price(total_all)} el viaje")
+                    bits.append(
+                        f"*{self._format_price(total_pp)}* por persona "
+                        f"(total {self._format_price(total_all)})"
+                    )
+                price_line = ". ".join(bits) + "." if bits else ""
 
-            # Flight summary — one line per direction, no airplane emoji.
-            # If the agent submitted prices without filling flight fields
-            # (e.g. they used "Usar" on one option but not the others), we
-            # still want the client to see a flight-context line so the
-            # option doesn't look like hotel-only. Fall back to a generic
-            # "itinerario al confirmar" line when we have a package but
-            # no leg data.
-            flight_lines = self._format_flight_legs(price)
-            if flight_lines:
-                opt_lines.append("")
-                opt_lines.extend(flight_lines)
-            elif is_package:
-                opt_lines.append("")
-                opt_lines.append("Vuelo incluido — itinerario se confirma al apartar")
+            # Flight sentence — weave Ida and Regreso into prose.
+            flight_sentence = self._flight_sentence(price, is_package)
 
+            paragraph = title
+            if price_line:
+                paragraph += f"\n{price_line}"
+            if flight_sentence:
+                paragraph += f" {flight_sentence}"
             if price.get("notes"):
-                opt_lines.append("")
-                opt_lines.append(f"_{price['notes']}_")
+                paragraph += f" _{price['notes']}_"
 
-            parts.append("\n".join(opt_lines))
+            parts.append(paragraph)
 
         # Footer — explicit numeric-reply CTA so the client knows the
         # interaction is "responde N", plus a one-line disclaimer.
@@ -973,6 +982,41 @@ class TravelAgent:
             f"{d1.day} de {MESES[d1.month]} {d1.year} al "
             f"{d2.day} de {MESES[d2.month]} {d2.year}"
         )
+
+    def _flight_sentence(self, price, is_package: bool) -> str:
+        """Render the flight info as a single prose sentence instead of
+        stacked Ida / Regreso bullets. Returns '' when we genuinely know
+        nothing; falls back to a generic 'vuelo incluido' note on packages
+        so the option doesn't read as hotel-only.
+
+        Examples:
+            'Volaris, ida 12:35 TLC-PVR y regreso 14:27 PVR-TLC, directo ambos tramos.'
+            'Vuelo incluido — el itinerario se confirma al apartar.'
+        """
+        ida = (price.get("flight_schedule_ida") or "").strip()
+        vuelta = (price.get("flight_schedule_vuelta") or "").strip()
+        airline_ida = self._title_case((price.get("flight_airline") or "").strip())
+        airline_vuelta = self._title_case((price.get("flight_airline_vuelta") or "").strip()) or airline_ida
+
+        if ida and vuelta:
+            same_carrier = airline_ida and (airline_ida == airline_vuelta)
+            carrier_bit = f"con {airline_ida}, " if same_carrier else ""
+            ida_carrier = f" ({airline_ida})" if airline_ida and not same_carrier else ""
+            vuelta_carrier = f" ({airline_vuelta})" if airline_vuelta and not same_carrier else ""
+            return f"Vuelos {carrier_bit}ida {ida}{ida_carrier} y regreso {vuelta}{vuelta_carrier}."
+        if ida:
+            carrier_bit = f" con {airline_ida}" if airline_ida else ""
+            return f"Vuelo de ida {ida}{carrier_bit}."
+        if vuelta:
+            carrier_bit = f" con {airline_vuelta}" if airline_vuelta else ""
+            return f"Vuelo de regreso {vuelta}{carrier_bit}."
+        combined = (price.get("flight_schedule") or "").strip()
+        if combined:
+            carrier_bit = f" con {airline_ida}" if airline_ida else ""
+            return f"Vuelo {combined}{carrier_bit}."
+        if is_package:
+            return "Vuelo incluido — el itinerario se confirma al apartar."
+        return ""
 
     def _format_flight_legs(self, price):
         """Return a list of strings, one per flight leg. Each line has
