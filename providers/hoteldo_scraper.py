@@ -1279,6 +1279,25 @@ def search_hoteldo_scraper(quote_request, max_results=10):
     # to replay cookies or manage a Chrome profile at all. Only set when
     # the agent keeps a Chrome running with --remote-debugging-port.
     cdp_url = os.getenv("HOTELDO_CDP_URL", "").strip()
+    # Surfsky cloud-browser override — when enabled and credentials are
+    # set, we mint a one-time anti-detect profile and drop its WebSocket
+    # URL into cdp_url. The rest of the scraper then runs the exact same
+    # CDP path it uses for a locally-attached Chrome, so there's one code
+    # path to maintain. On any Surfsky error we silently fall back to the
+    # local modes (profile / cookies) so a vendor outage doesn't take
+    # HotelDO offline.
+    if not cdp_url and os.getenv("HOTELDO_USE_SURFSKY", "").strip().lower() in ("1", "true", "yes"):
+        try:
+            from providers.surfsky_browser import _create_profile, SurfskyUnavailable
+            _sk_token = (os.getenv("SURFSKY_API_TOKEN") or "").strip()
+            _sk_proxy = (os.getenv("SURFSKY_PROXY") or "").strip() or None
+            if _sk_token:
+                _sk_profile = _create_profile(_sk_token, proxy=_sk_proxy)
+                cdp_url = (_sk_profile.get("ws_url") or _sk_profile.get("wsUrl") or "").strip()
+                if cdp_url:
+                    print(f"[HotelDO] Surfsky cloud profile minted", flush=True)
+        except Exception as _sk_err:
+            print(f"[HotelDO] Surfsky unavailable ({_sk_err}) — falling back to local modes", flush=True)
     use_cdp = bool(cdp_url)
     use_profile = not use_cdp and CHROME_PROFILE_DIR.exists() and not force_cookies and not cookies_fresh
     if use_cdp:
