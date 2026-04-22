@@ -974,6 +974,76 @@ class TravelAgent:
             f"{d2.day} de {MESES[d2.month]} {d2.year}"
         )
 
+    # IATA → human city label. Covers every Mexican commercial airport
+    # plus the US/Canada/Caribbean destinations the agency touches most.
+    # Unknown codes fall through to the original IATA.
+    _IATA_CITY = {
+        # Mexico
+        "MEX": "Ciudad de México",
+        "NLU": "AIFA (Ciudad de México)",
+        "TLC": "Toluca",
+        "GDL": "Guadalajara", "MTY": "Monterrey", "CUN": "Cancún",
+        "PVR": "Puerto Vallarta", "SJD": "Los Cabos", "BJX": "Bajío",
+        "MZT": "Mazatlán", "ZIH": "Ixtapa-Zihuatanejo", "HUX": "Huatulco",
+        "OAX": "Oaxaca", "VER": "Veracruz", "MID": "Mérida",
+        "ACA": "Acapulco", "LAP": "La Paz", "CUU": "Chihuahua",
+        "CJS": "Ciudad Juárez", "TIJ": "Tijuana", "CZM": "Cozumel",
+        "CPE": "Campeche", "CTM": "Chetumal", "VSA": "Villahermosa",
+        "SLP": "San Luis Potosí", "AGU": "Aguascalientes",
+        "QRO": "Querétaro", "TAM": "Tampico", "REX": "Reynosa",
+        "TRC": "Torreón", "DGO": "Durango", "ZCL": "Zacatecas",
+        "PBC": "Puebla", "UPN": "Uruapan", "CUL": "Culiacán",
+        "HMO": "Hermosillo", "CEN": "Ciudad Obregón", "LMM": "Los Mochis",
+        "MXL": "Mexicali", "LZC": "Lázaro Cárdenas", "MTT": "Minatitlán",
+        "PAZ": "Poza Rica", "PXM": "Puerto Escondido", "TGZ": "Tuxtla Gutiérrez",
+        # US
+        "LAX": "Los Ángeles", "JFK": "Nueva York (JFK)", "EWR": "Nueva York (Newark)",
+        "LGA": "Nueva York (LGA)", "MIA": "Miami", "MCO": "Orlando",
+        "SFO": "San Francisco", "LAS": "Las Vegas", "ORD": "Chicago",
+        "DFW": "Dallas", "IAH": "Houston", "ATL": "Atlanta",
+        "SAN": "San Diego", "PHX": "Phoenix", "SEA": "Seattle",
+        "BOS": "Boston", "DCA": "Washington DC", "IAD": "Washington Dulles",
+        "DEN": "Denver", "MSP": "Minneapolis", "DTW": "Detroit",
+        # Canada
+        "YYZ": "Toronto", "YVR": "Vancouver", "YUL": "Montreal",
+        # Caribbean / Latam common
+        "HAV": "La Habana", "PUJ": "Punta Cana", "SDQ": "Santo Domingo",
+        "SJU": "San Juan", "MBJ": "Montego Bay", "NAS": "Nassau",
+        "BOG": "Bogotá", "LIM": "Lima", "SCL": "Santiago",
+        "BUE": "Buenos Aires", "GRU": "São Paulo", "GIG": "Río de Janeiro",
+        # Europe key
+        "MAD": "Madrid", "BCN": "Barcelona", "CDG": "París",
+        "LHR": "Londres", "FCO": "Roma", "AMS": "Amsterdam",
+    }
+
+    @classmethod
+    def _iata_to_city(cls, code: str) -> str:
+        code = (code or "").strip().upper()
+        return cls._IATA_CITY.get(code, code)
+
+    @classmethod
+    def _humanize_schedule(cls, schedule: str) -> str:
+        """Convert "12:35-13:57 TLC-PVR" → "Toluca → Puerto Vallarta, 12:35-13:57".
+        If the pattern doesn't match, returns the input unchanged."""
+        import re
+        s = (schedule or "").strip()
+        if not s:
+            return s
+        # Match time range + airport pair in any order; tolerate extra trailing words.
+        time_m = re.search(r"(\d{1,2}:\d{2})\s*[-a→]\s*(\d{1,2}:\d{2})", s)
+        ap_m = re.search(r"\b([A-Z]{3})\s*[-→]\s*([A-Z]{3})\b", s)
+        if not (time_m and ap_m):
+            return s
+        t1, t2 = time_m.group(1), time_m.group(2)
+        a1, a2 = ap_m.group(1), ap_m.group(2)
+        c1, c2 = cls._iata_to_city(a1), cls._iata_to_city(a2)
+        # Carry through "directo" / "N escala" hints if present.
+        stops_hint = ""
+        sm = re.search(r"\b(directo|\d+\s*escalas?)\b", s, flags=re.IGNORECASE)
+        if sm:
+            stops_hint = f", {sm.group(1).lower()}"
+        return f"{c1} → {c2} {t1}-{t2}{stops_hint}"
+
     def _flight_sentence(self, price, is_package: bool) -> str:
         """Render the flight info as a single prose sentence instead of
         stacked Ida / Regreso bullets. Returns '' when we genuinely know
@@ -984,28 +1054,29 @@ class TravelAgent:
             'Volaris, ida 12:35 TLC-PVR y regreso 14:27 PVR-TLC, directo ambos tramos.'
             'Vuelo incluido — el itinerario se confirma al apartar.'
         """
-        ida = (price.get("flight_schedule_ida") or "").strip()
-        vuelta = (price.get("flight_schedule_vuelta") or "").strip()
+        ida = self._humanize_schedule((price.get("flight_schedule_ida") or "").strip())
+        vuelta = self._humanize_schedule((price.get("flight_schedule_vuelta") or "").strip())
         airline_ida = self._title_case((price.get("flight_airline") or "").strip())
         airline_vuelta = self._title_case((price.get("flight_airline_vuelta") or "").strip()) or airline_ida
 
         if ida and vuelta:
             same_carrier = airline_ida and (airline_ida == airline_vuelta)
             if same_carrier:
-                return f"Vuelos {airline_ida}: {ida} / {vuelta}"
+                return f"Vuelos {airline_ida}.\nIda: {ida}\nRegreso: {vuelta}"
             ida_c = f" ({airline_ida})" if airline_ida else ""
             vuelta_c = f" ({airline_vuelta})" if airline_vuelta else ""
-            return f"Vuelos: {ida}{ida_c} / {vuelta}{vuelta_c}"
+            return f"Ida: {ida}{ida_c}\nRegreso: {vuelta}{vuelta_c}"
         if ida:
-            c = f" ({airline_ida})" if airline_ida else ""
-            return f"Vuelo ida: {ida}{c}"
+            c = f" con {airline_ida}" if airline_ida else ""
+            return f"Ida: {ida}{c}"
         if vuelta:
-            c = f" ({airline_vuelta})" if airline_vuelta else ""
-            return f"Vuelo regreso: {vuelta}{c}"
+            c = f" con {airline_vuelta}" if airline_vuelta else ""
+            return f"Regreso: {vuelta}{c}"
         combined = (price.get("flight_schedule") or "").strip()
         if combined:
-            c = f" ({airline_ida})" if airline_ida else ""
-            return f"Vuelo: {combined}{c}"
+            hum = self._humanize_schedule(combined)
+            c = f" con {airline_ida}" if airline_ida else ""
+            return f"Vuelo: {hum}{c}"
         if is_package:
             return "Vuelo incluido."
         return ""
