@@ -556,9 +556,23 @@ export default function TranscriptPage() {
                 const isUser = msg.role === "user";
                 const isAgent = msg.content.startsWith("[AGENTE]");
                 const isSystem = msg.content.startsWith("[SISTEMA");
-                const content = isAgent ? msg.content.replace("[AGENTE] ", "") : msg.content;
+                let content = isAgent ? msg.content.replace("[AGENTE] ", "") : msg.content;
 
-                if (isSystem) return null;
+                // Back-compat: quotations sent before 2026-04-22 were
+                // bundled as one [SISTEMA: Se le envió esta cotización al
+                // cliente:]\n<quotation>\n\n[INSTRUCCIÓN CRÍTICA: …]
+                // assistant message, which the isSystem filter below hid
+                // entirely. Detect that specific shape, unwrap the body,
+                // and render it as a visible quotation bubble so old
+                // threads show the options the client actually received.
+                const oldQuoteMatch = isSystem
+                  ? msg.content.match(/^\[SISTEMA: Se le envió esta cotización al cliente:\]\n([\s\S]*?)(?:\n*\[INSTRUCCIÓN CRÍTICA:[\s\S]*)?$/)
+                  : null;
+                if (oldQuoteMatch) {
+                  content = oldQuoteMatch[1].trim();
+                } else if (isSystem) {
+                  return null;
+                }
 
                 return (
                   <motion.div
