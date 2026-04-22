@@ -927,9 +927,24 @@ def submit_prices():
     quotation = "\n\n".join(quotation_parts)
     convo["quotation"] = quotation
 
+    # Append each quotation part as its own visible assistant message so
+    # the agent sees on the transcript exactly what the client received.
+    # Previously this was bundled into one big [SISTEMA:] note, which the
+    # UI filters out — the agent couldn't see the quote they just sent.
+    now_iso = datetime.now().isoformat()
+    for part in quotation_parts:
+        if part.strip():
+            convo["history"].append({
+                "role": "assistant",
+                "content": part,
+                "ts": now_iso,
+            })
+    # Separate SISTEMA note for Claude so it doesn't re-emit a new JSON.
+    # Hidden from the UI by the existing [SISTEMA prefix filter.
     convo["history"].append({
         "role": "assistant",
-        "content": f"[SISTEMA: Se le envió esta cotización al cliente:]\n{quotation}\n\n[INSTRUCCIÓN CRÍTICA: La cotización YA fue entregada. A partir de ahora NUNCA generes ###QUOTE_REQUEST###. Si el cliente dice que le gusta, le interesa, o quiere reservar, responde: '¡Excelente elección! Te comunico con uno de nuestros agentes para finalizar tu reservación. Te contactará en breve.' Si quiere cambios, responde: 'Entendido, le pido a nuestro equipo que busque más opciones. Te avisamos pronto.' NUNCA vuelvas a generar JSON.]"
+        "content": "[SISTEMA: La cotización YA fue entregada al cliente. NUNCA vuelvas a generar ###QUOTE_REQUEST### para este mismo viaje. Si el cliente dice que le gusta, le interesa o quiere reservar: '¡Excelente elección! Te comunico con uno de nuestros agentes para finalizar tu reservación. Te contactará en breve.' Si pide cambios: 'Entendido, le pido a nuestro equipo que busque más opciones. Te avisamos pronto.' NUNCA vuelvas a generar JSON para este viaje.]",
+        "ts": now_iso,
     })
 
     # Send quotation via WhatsApp if this is a WhatsApp conversation.
