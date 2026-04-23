@@ -1285,10 +1285,12 @@ def search_hoteldo_scraper(quote_request, max_results=10):
     # silently falls through to the next so a single vendor outage
     # doesn't kill HotelDO.
     _steel_session_id: str | None = None  # set below if Steel session wins; released after
+    is_cloud_browser = False  # True when the CDP endpoint is a remote anti-detect service, not our local Chrome. Signals the scraper to inject cookies on a fresh session.
     if not cdp_url and os.getenv("HOTELDO_USE_STEEL", "").strip().lower() in ("1", "true", "yes"):
         try:
             from providers.steel_browser import mint_cdp_url as _steel_mint, SteelUnavailable
             cdp_url, _steel_session_id = _steel_mint()
+            is_cloud_browser = True
             print(f"[HotelDO] Steel.dev session minted ({_steel_session_id[:8]}...)", flush=True)
         except Exception as _st_err:
             print(f"[HotelDO] Steel.dev unavailable ({_st_err}) — trying Surfsky next", flush=True)
@@ -1301,6 +1303,7 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                 _sk_profile = _create_profile(_sk_token, proxy=_sk_proxy)
                 cdp_url = (_sk_profile.get("ws_url") or _sk_profile.get("wsUrl") or "").strip()
                 if cdp_url:
+                    is_cloud_browser = True
                     print(f"[HotelDO] Surfsky cloud profile minted", flush=True)
         except Exception as _sk_err:
             print(f"[HotelDO] Surfsky unavailable ({_sk_err}) — falling back to local modes", flush=True)
@@ -1358,11 +1361,20 @@ def search_hoteldo_scraper(quote_request, max_results=10):
             page = context.new_page()
 
         try:
-            # In CDP mode the user's Chrome is already authenticated — we
-            # just need to verify the session is still valid. Profile mode
-            # is the same check (the manual VNC login persists). Cookie
-            # mode runs the _login flow.
-            if use_cdp or use_profile:
+            # In CDP mode we're either attached to a locally-logged-in
+            # Chrome (user's real browser on port 9222) OR to a fresh
+            # cloud browser session (Steel.dev / Surfsky). The cloud
+            # sessions come up empty — no cookies, no auth — so we need
+            # to inject cookies from the saved file before the session
+            # check. Local CDP skips injection because the user's real
+            # Chrome already has the session.
+            if use_cdp and is_cloud_browser:
+                if not _login(page, context):
+                    errors.append("Cloud CDP login failed — cookies expired. Refresh via scripts/hoteldo_manual_login.py")
+                    try: page.close()
+                    except Exception: pass
+                    return {"source": "hoteldo", "results": [], "errors": errors}
+            elif use_cdp or use_profile:
                 try:
                     page.goto(HOTELDO_URL, wait_until="domcontentloaded", timeout=30000)
                     time.sleep(2)
