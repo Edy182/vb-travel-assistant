@@ -321,6 +321,15 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
             def _hoteldo_healthy():
                 if hoteldo_disabled:
                     return False, "HOTELDO_DISABLED"
+                # When Steel.dev (or Surfsky) is the primary browser path,
+                # HotelDO runs entirely in the cloud — no local VPS / tunnel
+                # required. Skip the VPS probe so a dead cloudflared URL
+                # doesn't knock HotelDO out of the provider rotation.
+                if _os.getenv("HOTELDO_USE_STEEL", "").strip().lower() in ("1", "true", "yes"):
+                    return True, "Steel.dev enabled"
+                if _os.getenv("HOTELDO_USE_SURFSKY", "").strip().lower() in ("1", "true", "yes") \
+                        and _os.getenv("SURFSKY_API_TOKEN", "").strip():
+                    return True, "Surfsky enabled"
                 if not (hoteldo_vps_url and hoteldo_vps_token):
                     return False, "no VPS URL/token"
                 # Quick TCP/DNS probe — 3s timeout so we don't block
