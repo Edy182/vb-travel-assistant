@@ -1233,7 +1233,16 @@ def search_hoteldo_scraper(quote_request, max_results=10):
     # this search.
     vps_url = os.getenv("HOTELDO_VPS_URL", "").rstrip("/")
     vps_token = os.getenv("HOTELDO_VPS_TOKEN", "")
-    if vps_url and vps_token:
+    # When a cloud-browser override (Steel.dev / Surfsky) is enabled we
+    # run the scraper in-process against the cloud browser instead of
+    # delegating to the old Mexico-VPS tunnel. Skip the VPS branch so a
+    # stale tunnel URL doesn't intercept Steel-bound searches.
+    _cloud_browser_enabled = (
+        os.getenv("HOTELDO_USE_STEEL", "").strip().lower() in ("1", "true", "yes")
+        or (os.getenv("HOTELDO_USE_SURFSKY", "").strip().lower() in ("1", "true", "yes")
+            and os.getenv("SURFSKY_API_TOKEN", "").strip())
+    )
+    if vps_url and vps_token and not _cloud_browser_enabled:
         try:
             import requests
             print(f"[HotelDO] Delegating to VPS: {vps_url}", flush=True)
