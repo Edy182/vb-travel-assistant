@@ -41,6 +41,7 @@ def _create_session(
     use_proxy: bool = False,
     solve_captcha: bool = False,
     session_context: Optional[dict] = None,
+    proxy_url: Optional[str] = None,
     timeout: int = 30,
 ) -> dict:
     """Mint a one-time Steel session. Returns the full session dict so
@@ -49,13 +50,22 @@ def _create_session(
     `session_context` (optional): a dict previously captured from
     steel.sessions.context(id) — cookies + localStorage bound to Steel's
     fingerprint. Passing it makes the new session boot already
-    authenticated against the target portal."""
+    authenticated against the target portal.
+
+    `proxy_url` (optional, BYOP): a full `http://user:pass@host:port`
+    URL Steel will route the session through. Used to pin a Mexican
+    residential IP for HotelDO-style portals without paying for Steel's
+    managed proxy tier. Takes precedence over `use_proxy`."""
     headers = {
         "Content-Type": "application/json",
         "steel-api-key": api_key,
     }
     body: dict = {}
-    if use_proxy:
+    if proxy_url:
+        # Steel's BYOP field expects the full URL. Do NOT also set
+        # useProxy=True or Steel will try to layer managed + BYOP.
+        body["proxyUrl"] = proxy_url
+    elif use_proxy:
         body["useProxy"] = True
     if solve_captcha:
         body["solveCaptcha"] = True
@@ -112,7 +122,8 @@ def _load_context_from_env(env_var: str) -> Optional[dict]:
 def mint_cdp_url(use_proxy: Optional[bool] = None,
                  solve_captcha: Optional[bool] = None,
                  session_context: Optional[dict] = None,
-                 context_env_var: Optional[str] = None) -> tuple[str, str]:
+                 context_env_var: Optional[str] = None,
+                 proxy_url: Optional[str] = None) -> tuple[str, str]:
     """Return (ws_url, session_id) for a fresh Steel session.
 
     Callers pass ws_url to p.chromium.connect_over_cdp(...) exactly as
@@ -131,6 +142,8 @@ def mint_cdp_url(use_proxy: Optional[bool] = None,
         use_proxy = os.getenv("STEEL_USE_PROXY", "").strip().lower() in ("1", "true", "yes")
     if solve_captcha is None:
         solve_captcha = os.getenv("STEEL_SOLVE_CAPTCHA", "").strip().lower() in ("1", "true", "yes")
+    if proxy_url is None:
+        proxy_url = (os.getenv("STEEL_PROXY_URL") or "").strip() or None
     if session_context is None and context_env_var:
         session_context = _load_context_from_env(context_env_var)
     session = _create_session(
@@ -138,6 +151,7 @@ def mint_cdp_url(use_proxy: Optional[bool] = None,
         use_proxy=use_proxy,
         solve_captcha=solve_captcha,
         session_context=session_context,
+        proxy_url=proxy_url,
     )
     sid = session.get("id") or session.get("sessionId")
     if not sid:
