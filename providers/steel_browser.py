@@ -1,0 +1,109 @@
+"""Steel.dev cloud-browser integration.
+
+Steel.dev is a managed anti-detect cloud browser purpose-built for
+AI agents and scrapers. Cheaper than Surfsky at our scale ($99/mo
+covers ~1200 browser-hours vs Surfsky's $199+), with lower stealth
+benchmarks against DataDome but good enough for 85-90% of our traffic.
+Failures fall through to the AI-agent tier.
+
+Architecture identical to surfsky_browser.py — mint a session via REST,
+return a WebSocket URL the scraper connects to with CDP. Zero change
+to the scraper body downstream.
+
+Env vars:
+    STEEL_API_KEY       required
+    STEEL_USE_PROXY     optional, "1" to enable Steel's residential proxy
+    STEEL_SOLVE_CAPTCHA optional, "1" to auto-solve CAPTCHAs
+
+If STEEL_API_KEY is not set, helpers raise SteelUnavailable so callers
+can fall back to a local browser mode. Never take the scraper down on
+a vendor outage.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from typing import Optional
+
+import requests
+
+_SESSIONS_URL = "https://api.steel.dev/v1/sessions"
+_CONNECT_URL = "wss://connect.steel.dev"
+
+
+class SteelUnavailable(RuntimeError):
+    """Raised when Steel credentials are missing or the session API fails."""
+
+
+def _create_session(
+    api_key: str,
+    use_proxy: bool = False,
+    solve_captcha: bool = False,
+    timeout: int = 30,
+) -> dict:
+    """Mint a one-time Steel session. Returns the full session dict so
+    callers can extract whichever fields they need."""
+    headers = {
+        "Content-Type": "application/json",
+        "steel-api-key": api_key,
+    }
+    body: dict = {}
+    if use_proxy:
+        body["useProxy"] = True
+    if solve_captcha:
+        body["solveCaptcha"] = True
+    for attempt in range(3):
+        try:
+            resp = requests.post(_SESSIONS_URL, headers=headers, json=body, timeout=timeout)
+            if resp.status_code in (200, 201):
+                return resp.json()
+            if 400 <= resp.status_code < 500:
+                raise SteelUnavailable(
+                    f"Steel /sessions returned {resp.status_code}: {resp.text[:200]}"
+                )
+        except requests.RequestException as e:
+            if attempt == 2:
+                raise SteelUnavailable(f"Steel API unreachable: {e}") from e
+            time.sleep(1.5 * (attempt + 1))
+            continue
+        # 5xx — retry
+        time.sleep(1.5 * (attempt + 1))
+    raise SteelUnavailable("Steel /sessions failed after 3 attempts")
+
+
+def _release_session(api_key: str, session_id: str) -> None:
+    """Best-effort session release. Steel charges for browser-hours, so
+    releasing promptly matters. Silent failure — if the release call
+    doesn't land, Steel will garbage-collect after its idle timeout."""
+    try:
+        requests.post(
+            f"{_SESSIONS_URL}/{session_id}/release",
+            headers={"steel-api-key": api_key},
+            timeout=10,
+        )
+    except requests.RequestException:
+        pass
+
+
+def mint_cdp_url(use_proxy: Optional[bool] = None,
+                 solve_captcha: Optional[bool] = None) -> tuple[str, str]:
+    """Return (ws_url, session_id) for a fresh Steel session.
+
+    Callers pass ws_url to p.chromium.connect_over_cdp(...) exactly as
+    they would a local CDP URL. Call `_release_session(key, session_id)`
+    when done to stop the meter.
+    """
+    api_key = (os.getenv("STEEL_API_KEY") or "").strip()
+    if not api_key:
+        raise SteelUnavailable("STEEL_API_KEY not set")
+    if use_proxy is None:
+        use_proxy = os.getenv("STEEL_USE_PROXY", "").strip().lower() in ("1", "true", "yes")
+    if solve_captcha is None:
+        solve_captcha = os.getenv("STEEL_SOLVE_CAPTCHA", "").strip().lower() in ("1", "true", "yes")
+    session = _create_session(api_key, use_proxy=use_proxy, solve_captcha=solve_captcha)
+    sid = session.get("id") or session.get("sessionId")
+    if not sid:
+        raise SteelUnavailable(f"Steel session response missing id: {session}")
+    ws_url = f"{_CONNECT_URL}?apiKey={api_key}&sessionId={sid}"
+    return ws_url, sid

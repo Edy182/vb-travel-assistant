@@ -1279,13 +1279,19 @@ def search_hoteldo_scraper(quote_request, max_results=10):
     # to replay cookies or manage a Chrome profile at all. Only set when
     # the agent keeps a Chrome running with --remote-debugging-port.
     cdp_url = os.getenv("HOTELDO_CDP_URL", "").strip()
-    # Surfsky cloud-browser override — when enabled and credentials are
-    # set, we mint a one-time anti-detect profile and drop its WebSocket
-    # URL into cdp_url. The rest of the scraper then runs the exact same
-    # CDP path it uses for a locally-attached Chrome, so there's one code
-    # path to maintain. On any Surfsky error we silently fall back to the
-    # local modes (profile / cookies) so a vendor outage doesn't take
-    # HotelDO offline.
+    # Cloud-browser override ladder: try Steel.dev first (cheapest with
+    # decent stealth), then Surfsky (more expensive, higher success
+    # against DataDome), then local Chrome modes. Any layer's failure
+    # silently falls through to the next so a single vendor outage
+    # doesn't kill HotelDO.
+    _steel_session_id: str | None = None  # set below if Steel session wins; released after
+    if not cdp_url and os.getenv("HOTELDO_USE_STEEL", "").strip().lower() in ("1", "true", "yes"):
+        try:
+            from providers.steel_browser import mint_cdp_url as _steel_mint, SteelUnavailable
+            cdp_url, _steel_session_id = _steel_mint()
+            print(f"[HotelDO] Steel.dev session minted ({_steel_session_id[:8]}...)", flush=True)
+        except Exception as _st_err:
+            print(f"[HotelDO] Steel.dev unavailable ({_st_err}) — trying Surfsky next", flush=True)
     if not cdp_url and os.getenv("HOTELDO_USE_SURFSKY", "").strip().lower() in ("1", "true", "yes"):
         try:
             from providers.surfsky_browser import _create_profile, SurfskyUnavailable
@@ -1708,6 +1714,17 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                     context.close()
             except Exception:
                 pass
+
+    # Release the Steel.dev session so we stop being billed. Best-effort
+    # — if the API call fails, Steel GCs after its idle timeout anyway.
+    if _steel_session_id:
+        try:
+            from providers.steel_browser import _release_session
+            _st_key = (os.getenv("STEEL_API_KEY") or "").strip()
+            if _st_key:
+                _release_session(_st_key, _steel_session_id)
+        except Exception:
+            pass
 
     return {
         "source": "hoteldo",
