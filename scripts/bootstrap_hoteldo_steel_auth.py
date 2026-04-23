@@ -1,0 +1,162 @@
+"""One-time bootstrap: capture a Steel.dev auth context for HotelDO.
+
+Why this script exists:
+  HotelDO's DataDome binds cookies to the browser fingerprint + IP that
+  issued them. Cookies captured in your local Chrome don't work when
+  replayed from a Steel cloud browser. Solution: log into HotelDO once
+  INSIDE a Steel session, capture that session's auth context, and
+  replay it on every subsequent scrape — context stays bound to Steel.
+
+What this script does:
+  1. Creates a Steel session and opens its Session Viewer URL in your
+     default browser — you see Steel's cloud Chrome live.
+  2. You log into HotelDO manually in that window (solve any CAPTCHA).
+  3. Once you hit the HotelDO dashboard, press Enter in the terminal.
+  4. The script calls client.sessions.context(session.id), captures the
+     cookies + localStorage blob Steel just built up, base64-encodes it,
+     and pushes it to Railway as HOTELDO_STEEL_CONTEXT_B64.
+  5. From that point every scrape starts already authenticated — no
+     login, no CAPTCHA, no cookie refresh ceremony.
+
+Run once, re-run only when HotelDO invalidates the session (likely
+weeks apart, not daily).
+
+    python scripts/bootstrap_hoteldo_steel_auth.py
+
+Requires STEEL_API_KEY + RAILWAY_* env vars in .env.
+"""
+
+import base64
+import json
+import os
+import sys
+import time
+import webbrowser
+from pathlib import Path
+
+import requests
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(PROJECT_ROOT / ".env", override=True)
+except ImportError:
+    pass
+
+HOTELDO_LOGIN_URL = "https://ag00098279-hoteldo.e-agencias.com/login/signin"
+
+
+def main():
+    api_key = (os.getenv("STEEL_API_KEY") or "").strip()
+    if not api_key:
+        print("ERROR: STEEL_API_KEY not set in .env")
+        sys.exit(1)
+
+    # Create a session long enough for a human to log in.
+    print("Creating Steel session (15-min timeout)...")
+    resp = requests.post(
+        "https://api.steel.dev/v1/sessions",
+        headers={"Content-Type": "application/json", "steel-api-key": api_key},
+        json={"timeout": 900000},  # 15 min
+        timeout=30,
+    )
+    if resp.status_code not in (200, 201):
+        print(f"ERROR: Steel /sessions returned {resp.status_code}: {resp.text}")
+        sys.exit(1)
+    session = resp.json()
+    sid = session["id"]
+    viewer_url = session.get("sessionViewerUrl") or session.get("debugUrl")
+
+    print(f"\n  Session ID: {sid}")
+    print(f"  Viewer URL: {viewer_url}\n")
+    print("Opening Steel's Session Viewer in your default browser.")
+    print("In that window:")
+    print(f"  1. Navigate to {HOTELDO_LOGIN_URL}")
+    print("  2. Log in with your HotelDO credentials")
+    print("  3. Solve any CAPTCHA / DataDome challenge")
+    print("  4. Wait until you land on the HotelDO dashboard (URL loses '/login')")
+    print()
+    if viewer_url:
+        webbrowser.open(viewer_url)
+
+    input("When you're on the HotelDO dashboard inside Steel, press Enter to capture the auth context... ")
+
+    print("\nCapturing session context from Steel...")
+    resp = requests.get(
+        f"https://api.steel.dev/v1/sessions/{sid}/context",
+        headers={"steel-api-key": api_key},
+        timeout=30,
+    )
+    if resp.status_code != 200:
+        print(f"ERROR: Steel context fetch returned {resp.status_code}: {resp.text}")
+        _release(api_key, sid)
+        sys.exit(1)
+    context = resp.json()
+    print(f"  Captured context: {len(json.dumps(context))} bytes of cookies+storage")
+
+    # Base64-encode for Railway env var transport.
+    blob = base64.b64encode(json.dumps(context).encode("utf-8")).decode("ascii")
+
+    # Push to Railway.
+    rail_token = os.getenv("RAILWAY_API_TOKEN")
+    rail_project = os.getenv("RAILWAY_PROJECT_ID")
+    rail_env = os.getenv("RAILWAY_ENVIRONMENT_ID")
+    rail_service = os.getenv("RAILWAY_SERVICE_ID")
+    if all([rail_token, rail_project, rail_env, rail_service]):
+        print("\nPushing HOTELDO_STEEL_CONTEXT_B64 to Railway...")
+        mutation = "mutation variableUpsert($input: VariableUpsertInput!) { variableUpsert(input: $input) }"
+        r = requests.post(
+            "https://backboard.railway.app/graphql/v2",
+            headers={"Authorization": f"Bearer {rail_token}", "Content-Type": "application/json"},
+            json={
+                "query": mutation,
+                "variables": {
+                    "input": {
+                        "projectId": rail_project,
+                        "environmentId": rail_env,
+                        "serviceId": rail_service,
+                        "name": "HOTELDO_STEEL_CONTEXT_B64",
+                        "value": blob,
+                    }
+                },
+            },
+            timeout=30,
+        )
+        if r.status_code == 200 and "errors" not in r.json():
+            print("  Railway env updated. Triggering redeploy...")
+            rd = "mutation serviceInstanceRedeploy($serviceId: String!, $environmentId: String!) { serviceInstanceRedeploy(serviceId: $serviceId, environmentId: $environmentId) }"
+            requests.post(
+                "https://backboard.railway.app/graphql/v2",
+                headers={"Authorization": f"Bearer {rail_token}", "Content-Type": "application/json"},
+                json={"query": rd, "variables": {"serviceId": rail_service, "environmentId": rail_env}},
+                timeout=30,
+            )
+            print("  Redeploy triggered. In ~2 min HotelDO scrapes will use the new auth context.")
+        else:
+            print(f"  Railway push failed: {r.status_code} {r.text[:200]}")
+            print("\n  Fallback — copy this value manually into Railway's HOTELDO_STEEL_CONTEXT_B64 env var:\n")
+            print(blob)
+    else:
+        print("\nRailway creds missing in .env — manual step:")
+        print("  Add this value to Railway's HOTELDO_STEEL_CONTEXT_B64 env var, then redeploy:\n")
+        print(blob)
+
+    _release(api_key, sid)
+    print("\nDone.")
+
+
+def _release(api_key: str, sid: str) -> None:
+    try:
+        requests.post(
+            f"https://api.steel.dev/v1/sessions/{sid}/release",
+            headers={"steel-api-key": api_key},
+            timeout=10,
+        )
+    except Exception:
+        pass
+
+
+if __name__ == "__main__":
+    main()

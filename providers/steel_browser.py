@@ -40,10 +40,16 @@ def _create_session(
     api_key: str,
     use_proxy: bool = False,
     solve_captcha: bool = False,
+    session_context: Optional[dict] = None,
     timeout: int = 30,
 ) -> dict:
     """Mint a one-time Steel session. Returns the full session dict so
-    callers can extract whichever fields they need."""
+    callers can extract whichever fields they need.
+
+    `session_context` (optional): a dict previously captured from
+    steel.sessions.context(id) — cookies + localStorage bound to Steel's
+    fingerprint. Passing it makes the new session boot already
+    authenticated against the target portal."""
     headers = {
         "Content-Type": "application/json",
         "steel-api-key": api_key,
@@ -53,6 +59,8 @@ def _create_session(
         body["useProxy"] = True
     if solve_captcha:
         body["solveCaptcha"] = True
+    if session_context:
+        body["sessionContext"] = session_context
     for attempt in range(3):
         try:
             resp = requests.post(_SESSIONS_URL, headers=headers, json=body, timeout=timeout)
@@ -86,13 +94,35 @@ def _release_session(api_key: str, session_id: str) -> None:
         pass
 
 
+def _load_context_from_env(env_var: str) -> Optional[dict]:
+    """Decode a base64'd JSON session_context blob from an env var.
+    Returns None if unset / malformed. Used by scrapers to restore a
+    previously-captured Steel authentication context."""
+    import base64, json
+    raw = (os.getenv(env_var) or "").strip()
+    if not raw:
+        return None
+    try:
+        return json.loads(base64.b64decode(raw).decode("utf-8"))
+    except Exception as e:
+        print(f"[Steel] Failed to decode {env_var}: {e}", flush=True)
+        return None
+
+
 def mint_cdp_url(use_proxy: Optional[bool] = None,
-                 solve_captcha: Optional[bool] = None) -> tuple[str, str]:
+                 solve_captcha: Optional[bool] = None,
+                 session_context: Optional[dict] = None,
+                 context_env_var: Optional[str] = None) -> tuple[str, str]:
     """Return (ws_url, session_id) for a fresh Steel session.
 
     Callers pass ws_url to p.chromium.connect_over_cdp(...) exactly as
     they would a local CDP URL. Call `_release_session(key, session_id)`
     when done to stop the meter.
+
+    `session_context`: if passed, the session boots already authenticated
+    (skips the portal's login flow). Typically loaded from a provider-
+    specific env var like HOTELDO_STEEL_CONTEXT_B64 — pass `context_env_var`
+    to have this function do the decode itself.
     """
     api_key = (os.getenv("STEEL_API_KEY") or "").strip()
     if not api_key:
@@ -101,7 +131,14 @@ def mint_cdp_url(use_proxy: Optional[bool] = None,
         use_proxy = os.getenv("STEEL_USE_PROXY", "").strip().lower() in ("1", "true", "yes")
     if solve_captcha is None:
         solve_captcha = os.getenv("STEEL_SOLVE_CAPTCHA", "").strip().lower() in ("1", "true", "yes")
-    session = _create_session(api_key, use_proxy=use_proxy, solve_captcha=solve_captcha)
+    if session_context is None and context_env_var:
+        session_context = _load_context_from_env(context_env_var)
+    session = _create_session(
+        api_key,
+        use_proxy=use_proxy,
+        solve_captcha=solve_captcha,
+        session_context=session_context,
+    )
     sid = session.get("id") or session.get("sessionId")
     if not sid:
         raise SteelUnavailable(f"Steel session response missing id: {session}")

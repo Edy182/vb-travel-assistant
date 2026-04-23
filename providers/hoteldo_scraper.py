@@ -1295,12 +1295,19 @@ def search_hoteldo_scraper(quote_request, max_results=10):
     # doesn't kill HotelDO.
     _steel_session_id: str | None = None  # set below if Steel session wins; released after
     is_cloud_browser = False  # True when the CDP endpoint is a remote anti-detect service, not our local Chrome. Signals the scraper to inject cookies on a fresh session.
+    steel_auth_preloaded = False  # True when Steel session already carries a captured auth context — skip the cookie injection + login check below
     if not cdp_url and os.getenv("HOTELDO_USE_STEEL", "").strip().lower() in ("1", "true", "yes"):
         try:
-            from providers.steel_browser import mint_cdp_url as _steel_mint, SteelUnavailable
-            cdp_url, _steel_session_id = _steel_mint()
+            from providers.steel_browser import mint_cdp_url as _steel_mint, _load_context_from_env, SteelUnavailable
+            # Try to load a previously-captured Steel auth context. When
+            # present, the session boots already logged-in against
+            # HotelDO and we skip the cookie replay entirely.
+            _steel_ctx = _load_context_from_env("HOTELDO_STEEL_CONTEXT_B64")
+            cdp_url, _steel_session_id = _steel_mint(session_context=_steel_ctx)
             is_cloud_browser = True
-            print(f"[HotelDO] Steel.dev session minted ({_steel_session_id[:8]}...)", flush=True)
+            steel_auth_preloaded = bool(_steel_ctx)
+            _auth_tag = " (auth-preloaded)" if steel_auth_preloaded else ""
+            print(f"[HotelDO] Steel.dev session minted ({_steel_session_id[:8]}...){_auth_tag}", flush=True)
         except Exception as _st_err:
             print(f"[HotelDO] Steel.dev unavailable ({_st_err}) — trying Surfsky next", flush=True)
     if not cdp_url and os.getenv("HOTELDO_USE_SURFSKY", "").strip().lower() in ("1", "true", "yes"):
@@ -1378,8 +1385,26 @@ def search_hoteldo_scraper(quote_request, max_results=10):
             # check. Local CDP skips injection because the user's real
             # Chrome already has the session.
             if use_cdp and is_cloud_browser:
-                if not _login(page, context):
-                    errors.append("Cloud CDP login failed — cookies expired. Refresh via scripts/hoteldo_manual_login.py")
+                if steel_auth_preloaded:
+                    # Steel session booted with a captured auth context —
+                    # we're already logged in, just verify by landing on
+                    # the dashboard and proceed.
+                    try:
+                        page.goto(HOTELDO_URL, wait_until="domcontentloaded", timeout=30000)
+                        time.sleep(2)
+                        if "login" in page.url.lower():
+                            errors.append("Steel auth context expired — rerun scripts/bootstrap_hoteldo_steel_auth.py")
+                            try: page.close()
+                            except Exception: pass
+                            return {"source": "hoteldo", "results": [], "errors": errors}
+                        print(f"[HotelDO] Steel auth context valid: {page.url}", flush=True)
+                    except Exception as e:
+                        errors.append(f"Steel dashboard check failed: {e}")
+                        try: page.close()
+                        except Exception: pass
+                        return {"source": "hoteldo", "results": [], "errors": errors}
+                elif not _login(page, context):
+                    errors.append("Cloud CDP login failed — cookies fingerprint-bound to laptop. Run scripts/bootstrap_hoteldo_steel_auth.py to capture a Steel-native auth context.")
                     try: page.close()
                     except Exception: pass
                     return {"source": "hoteldo", "results": [], "errors": errors}
