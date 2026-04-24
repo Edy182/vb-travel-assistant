@@ -122,16 +122,35 @@ def _release_session(api_key: str, session_id: str) -> None:
 def _load_context_from_env(env_var: str) -> Optional[dict]:
     """Decode a base64'd JSON session_context blob from an env var.
     Returns None if unset / malformed. Used by scrapers to restore a
-    previously-captured Steel authentication context."""
-    import base64, json
+    previously-captured Steel authentication context.
+
+    Also strips any already-expired cookies before returning — notably
+    __cf_bm (Cloudflare's ~30-min Bot Management token), which issues
+    challenges if replayed after expiry instead of letting the browser
+    get a fresh one. Expired cookies in a session_context cause more
+    problems than they solve."""
+    import base64, json, time
     raw = (os.getenv(env_var) or "").strip()
     if not raw:
         return None
     try:
-        return json.loads(base64.b64decode(raw).decode("utf-8"))
+        data = json.loads(base64.b64decode(raw).decode("utf-8"))
     except Exception as e:
         print(f"[Steel] Failed to decode {env_var}: {e}", flush=True)
         return None
+    cookies = data.get("cookies") or []
+    now = time.time()
+    kept, dropped = [], []
+    for c in cookies:
+        exp = c.get("expires")
+        if exp and exp > 0 and exp < now:
+            dropped.append(c.get("name"))
+            continue
+        kept.append(c)
+    if dropped:
+        print(f"[Steel] Dropped {len(dropped)} expired cookie(s) from context: {dropped}", flush=True)
+    data["cookies"] = kept
+    return data
 
 
 def mint_cdp_url(use_proxy: Optional[bool] = None,
