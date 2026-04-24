@@ -1,0 +1,6 @@
+# Fixture screenshots can get large (~50MB per run). Keep them local
+# only — commit the recorder/replayer scripts, not the binary blobs.
+# If a specific fixture needs to be reproducible across machines,
+# opt in by removing its directory from this ignore.
+run_*/
+*.png
