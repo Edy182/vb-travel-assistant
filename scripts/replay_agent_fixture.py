@@ -78,17 +78,22 @@ def main():
     task = _build_task(quote)
 
     import anthropic
+    from providers.computer_use_agent import _schema_to_json_schema
     client = anthropic.Anthropic()
     system = (
         _BASE_SYSTEM
-        + "\n\nExtraction task: inspect the screenshot and produce a JSON "
-          "object matching EXACTLY this schema:\n"
-        + json.dumps(schema, indent=2)
-        + "\n\nReply with ONLY the JSON object — no prose, no markdown fences."
+        + "\n\nExtract structured results from the screenshot. Call the "
+          "`return_results` tool with your answer. Do NOT emit free-form "
+          "text — only call the tool."
     )
+    return_tool = {
+        "name": "return_results",
+        "description": "Return the structured extraction results. Call this exactly once.",
+        "input_schema": _schema_to_json_schema(schema),
+    }
     resp = client.beta.messages.create(
         model=args.model,
-        max_tokens=4096,
+        max_tokens=8192,
         system=[{"type": "text", "text": system,
                  "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": [
@@ -97,11 +102,16 @@ def main():
                 "type": "base64", "media_type": "image/png", "data": img_b64,
             }},
         ]}],
-        # No tools — just extraction, no computer use.
+        tools=[return_tool],
+        tool_choice={"type": "tool", "name": "return_results"},
     )
-    text = next((b.text for b in resp.content if getattr(b, "type", "") == "text"), "").strip()
-    if text.startswith("```"):
-        text = text.strip("`").split("\n", 1)[-1].rsplit("```", 1)[0]
+    tool_use = next((b for b in resp.content if getattr(b, "type", "") == "tool_use"), None)
+    if tool_use is not None:
+        text = json.dumps(tool_use.input)
+    else:
+        text = next((b.text for b in resp.content if getattr(b, "type", "") == "text"), "").strip()
+        if text.startswith("```"):
+            text = text.strip("`").split("\n", 1)[-1].rsplit("```", 1)[0]
 
     # Cost log
     usage = resp.usage
@@ -118,7 +128,10 @@ def main():
     print("\n=== Extracted JSON ===")
     try:
         data = json.loads(text)
-        print(json.dumps(data, indent=2, ensure_ascii=False)[:2000])
+        # ensure_ascii=True so Windows cp1252 console doesn't choke on
+        # em-dashes / arrows / accents. The saved file stays UTF-8
+        # faithful — only the terminal preview is ASCII-escaped.
+        print(json.dumps(data, indent=2)[:2000])
         if args.save_output:
             args.save_output.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
             print(f"\nSaved to {args.save_output}")

@@ -50,14 +50,32 @@ How to work on this page:
     an empty search form), do NOT try to navigate there — report
     `authentication_failed: true` or `no_inventory_reason="unexpected page state"`
     and stop.
-  - Scroll the page to see all hotel options. Click individual hotel
-    cards if you need to see detailed flight times — a details panel
-    opens on the right.
-  - For each hotel you want to return: extract name, stars, board
-    (Todo Incluido / etc.), price per person, price total, and flight
-    details (ida + vuelta times, IATA airport codes, airline, stops).
-  - When you have enough options (3-5), call the `return_results` tool
-    with your answer. Do not continue navigating once you have the data.
+  - USE THE SIDEBAR FILTERS when the client has specified preferences.
+    HotelDO's left-side sidebar has filters for: star rating, meal plan
+    (Todo Incluido / Desayuno / etc.), hotel zone / neighborhood,
+    price range, airline, and amenities. Apply the filters that match
+    the client's stated preferences BEFORE extracting. This narrows
+    the list to accurate, filter-respecting options instead of
+    requiring you to filter visually after the fact.
+  - Scroll the results list to see all remaining hotel options after
+    filtering. Click individual hotel cards if you need to see detailed
+    flight times — a details panel opens on the right with ida + vuelta
+    schedules, IATA airport codes, and airline.
+  - For each hotel you return: extract name, stars, board, price per
+    person, price total, and flight details from the detail panel.
+  - When you have 3-5 solid options, call the `return_results` tool.
+    Don't keep navigating once you have the data.
+
+STOP CONDITIONS (apply strictly — failing these wastes turns and money):
+  - If you can see 3 or more hotel cards in the current viewport, STOP
+    scrolling and call return_results with what's visible. You do NOT
+    need to scroll to the bottom of the list.
+  - Do not scroll more than 3 times total. The first page of results
+    has enough data to answer the query; deeper scrolling burns turns
+    without adding value.
+  - A "hotel card" is any card showing a hotel name + price. You can
+    extract from the summary card alone — flight times not visible is
+    acceptable; set time fields to empty string when you can't read them.
 """
 
 
