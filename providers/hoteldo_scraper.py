@@ -1388,10 +1388,13 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                 if steel_auth_preloaded:
                     # Steel session booted with a captured auth context —
                     # we're already logged in, just verify by landing on
-                    # the dashboard and proceed.
+                    # the dashboard and proceed. Residential BYOP proxies
+                    # add latency, so use `commit` (returns as soon as
+                    # the response arrives) and a 60s ceiling instead of
+                    # waiting for full domcontentloaded.
                     try:
-                        page.goto(HOTELDO_URL, wait_until="domcontentloaded", timeout=30000)
-                        time.sleep(2)
+                        page.goto(HOTELDO_URL, wait_until="commit", timeout=60000)
+                        time.sleep(5)  # let JS settle
                         if "login" in page.url.lower():
                             errors.append("Steel auth context expired — rerun scripts/bootstrap_hoteldo_steel_auth.py")
                             try: page.close()
