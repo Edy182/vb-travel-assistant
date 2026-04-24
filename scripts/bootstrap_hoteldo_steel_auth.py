@@ -54,12 +54,25 @@ def main():
         print("ERROR: STEEL_API_KEY not set in .env")
         sys.exit(1)
 
-    # Create a session long enough for a human to log in.
+    # Create a session long enough for a human to log in. Use the same
+    # BYOP proxy the runtime scraper uses so the cookies we capture are
+    # bound to the same egress IP — otherwise HotelDO's DataDome
+    # invalidates them the moment the runtime scraper comes from a
+    # different IP. Auto-CAPTCHA saves us from solving challenges by hand.
+    body: dict = {"timeout": 900000}
+    proxy_url = (os.getenv("STEEL_PROXY_URL") or "").strip()
+    if proxy_url:
+        body["useProxy"] = {"server": proxy_url}
+        print(f"Using BYOP proxy (len={len(proxy_url)} chars)")
+    if os.getenv("STEEL_SOLVE_CAPTCHA", "").strip().lower() in ("1", "true", "yes"):
+        body["solveCaptcha"] = True
+        print("Auto-CAPTCHA enabled")
+
     print("Creating Steel session (15-min timeout)...")
     resp = requests.post(
         "https://api.steel.dev/v1/sessions",
         headers={"Content-Type": "application/json", "steel-api-key": api_key},
-        json={"timeout": 900000},  # 15 min
+        json=body,
         timeout=30,
     )
     if resp.status_code not in (200, 201):
