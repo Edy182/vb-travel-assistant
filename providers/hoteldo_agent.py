@@ -147,19 +147,26 @@ def search_hoteldo_agent(quote_request: dict, max_results: int = 5) -> dict:
         return {"source": "hoteldo", "results": [], "errors": [f"Steel mint failed: {e}"]}
 
     try:
+        viewport = (
+            int(os.getenv("AGENT_SCREENSHOT_WIDTH", "1280")),
+            int(os.getenv("AGENT_SCREENSHOT_HEIGHT", "768")),
+        )
         with sync_playwright() as pw:
             browser = pw.chromium.connect_over_cdp(cdp_url)
             ctx = browser.contexts[0] if browser.contexts else browser.new_context()
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            # Pin the viewport size to match what we declare to Claude.
+            # Steel's session dimensions set the default, but any page
+            # reload / context.new_page would otherwise drift. Applying
+            # here makes it explicit.
+            try:
+                page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
+            except Exception:
+                pass
             # Land on the dashboard so the agent starts from a
             # predictable spot instead of a blank tab.
             page.goto(HOTELDO_URL, wait_until="commit", timeout=90000)
             time.sleep(5)
-
-            viewport = (
-                int(os.getenv("AGENT_SCREENSHOT_WIDTH", "1280")),
-                int(os.getenv("AGENT_SCREENSHOT_HEIGHT", "768")),
-            )
             agent = ComputerUseAgent(page, viewport=viewport)
             task = _build_task(quote_request)
             system_full = _BASE_SYSTEM + "\n\n=== TASK ===\n" + task

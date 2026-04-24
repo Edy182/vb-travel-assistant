@@ -63,7 +63,16 @@ def _create_session(
         "Content-Type": "application/json",
         "steel-api-key": api_key,
     }
-    body: dict = {"timeout": session_timeout_ms}
+    # Pin session dimensions to match what agent clients declare to
+    # Claude's Computer Use tool (display_width_px/display_height_px).
+    # Mismatched viewports cause Claude's click coordinates to land
+    # outside the real elements and the agent flails.
+    vw = int(os.getenv("STEEL_VIEWPORT_WIDTH") or 1280)
+    vh = int(os.getenv("STEEL_VIEWPORT_HEIGHT") or 768)
+    body: dict = {
+        "timeout": session_timeout_ms,
+        "dimensions": {"width": vw, "height": vh},
+    }
     if proxy_url:
         # Steel's BYOP schema: useProxy is an OBJECT with a `server` key
         # holding the full http[s]://user:pass@host:port URL. Not a
