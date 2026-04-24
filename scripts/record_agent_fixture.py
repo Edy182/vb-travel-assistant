@@ -116,17 +116,29 @@ def _patch_agent_to_record(run_dir: Path):
 
 
 def run_hoteldo(run_dir: Path, quote: dict):
-    # Ensure Railway context is available locally.
     _pull_railway_env_into_os()
     from providers.hoteldo_agent import search_hoteldo_agent
+    return _run_portal(run_dir, "hoteldo", quote, search_hoteldo_agent)
+
+
+def run_xiinbal(run_dir: Path, quote: dict):
+    # Pull Railway env too — Xiinbal doesn't need Steel but we still
+    # need ANTHROPIC_API_KEY + XIINBAL_USER/XIINBAL_PASS to run the
+    # agent + login flow.
+    _pull_railway_env_into_os()
+    from providers.xiinbal_agent import search_xiinbal_agent
+    return _run_portal(run_dir, "xiinbal", quote, search_xiinbal_agent)
+
+
+def _run_portal(run_dir: Path, portal: str, quote: dict, search_fn):
     restore = _patch_agent_to_record(run_dir)
     try:
-        result = search_hoteldo_agent(quote, max_results=5)
+        result = search_fn(quote, max_results=5)
     finally:
         restore()
     (run_dir / "summary.json").write_text(
         json.dumps({
-            "portal": "hoteldo",
+            "portal": portal,
             "quote": quote,
             "turns": result.get("agent_turns"),
             "cost_usd": result.get("agent_cost_usd"),
@@ -179,6 +191,8 @@ def main():
     print(f"Recording to: {run_dir}")
     if args.portal == "hoteldo":
         result = run_hoteldo(run_dir, quote)
+    elif args.portal == "xiinbal":
+        result = run_xiinbal(run_dir, quote)
     else:
         print(f"Portal {args.portal} not wired yet.")
         return
