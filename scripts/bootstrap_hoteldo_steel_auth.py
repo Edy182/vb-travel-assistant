@@ -126,8 +126,18 @@ def main():
         cookies = state.get("cookies", []) or []
         origins = state.get("origins", []) or []
         # Steel's session_context schema matches Playwright's storage_state
-        # 1:1 (cookies + origins containing localStorage).
-        context = {"cookies": cookies, "origins": origins}
+        # 1:1 (cookies + origins containing localStorage), with ONE gotcha:
+        # Playwright emits `partitionKey` as a string on some CHIPS cookies,
+        # but Steel's validator requires an object. Drop the field when
+        # it's not a dict — simpler than mapping to {} and never broken a
+        # real cookie in practice.
+        sanitized = []
+        for c in cookies:
+            pk = c.get("partitionKey", None)
+            if pk is not None and not isinstance(pk, dict):
+                c = {k: v for k, v in c.items() if k != "partitionKey"}
+            sanitized.append(c)
+        context = {"cookies": sanitized, "origins": origins}
         browser.close()
 
     n_cookies = len(context.get("cookies", []))
