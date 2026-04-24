@@ -1222,7 +1222,19 @@ def search_hoteldo_scraper(quote_request, max_results=10):
     Set HOTELDO_VPS_URL and HOTELDO_VPS_TOKEN env vars to route searches
     through a VPS with a stable Mexican IP (avoids HotelDO's datacenter
     IP blocks from Railway).
+
+    When HOTELDO_USE_AGENT=1 is set, delegate to the Claude Computer Use
+    agent (providers/hoteldo_agent.py) instead of this hand-rolled
+    scraper. The agent handles selector drift and business rules in
+    prompt form — legacy scraper kept as a fallback.
     """
+    if os.getenv("HOTELDO_USE_AGENT", "").strip().lower() in ("1", "true", "yes"):
+        try:
+            from providers.hoteldo_agent import search_hoteldo_agent
+            return search_hoteldo_agent(quote_request, max_results=max_results)
+        except Exception as e:
+            print(f"[HotelDO] Agent mode failed: {e} — falling through to legacy scraper", flush=True)
+
     t0 = time.time()
 
     # Try VPS delegation first. When VPS is configured we DO NOT fall
