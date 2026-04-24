@@ -1,67 +1,64 @@
-# Claude Agent SDK — migration plan for `computer_use_agent.py`
+# Claude Agent SDK — investigation outcome
 
-Status: **not started**. Tracked here so we don't forget; execute when
-we have 2+ portals on the agent pattern (Xiinbal + HotelDO) and the
-custom loop becomes harder to maintain than the SDK would.
+**Status: NOT a fit for this project. No migration planned.**
 
-## What this replaces
+Updated 2026-04-25 after reading the actual SDK README. Leaving this
+file so future-us (or a future contributor) doesn't re-investigate
+from scratch.
 
-`providers/computer_use_agent.py` currently hand-rolls:
-- The conversation loop (`while turns < cap`) with tool_use / tool_result
-  alternation.
-- Per-turn token accounting via Anthropic's raw usage dict.
+## What we assumed
+
+That `claude-agent-sdk` (Python) was a generic tool-use loop helper —
+something that would manage the `tool_use` / `tool_result` alternation,
+token counting, streaming, etc. for any agent.
+
+## What it actually is
+
+A framework purpose-built for Claude-Code-style coding agents:
+
+- **Async-first API** (`async for message in query(...)`).
+- **Built-in tools** are `Read`, `Write`, `Bash`, `Edit`, etc. — meant
+  for agents that edit source code.
+- **Custom tools must be MCP servers** (`create_sdk_mcp_server`),
+  which is heavier boilerplate than our direct `messages.create(...)`.
+- **No documented per-turn model swapping** — our two-model routing
+  (Haiku for nav, Sonnet for extraction) isn't first-class.
+- **No documented token / cost tracking** — we'd keep our own
+  budget guardrails anyway.
+
+## Why this breaks for us
+
+1. Our pipeline is 100% sync (Flask, Playwright sync API, Twilio
+   webhook handlers). Migrating to async would require rewriting the
+   scraper pipeline, which gains us nothing.
+2. Our Computer Use + Playwright bridge is a direct function call.
+   Wrapping it in an MCP server adds indirection with no upside.
+3. Our two-model routing is our biggest cost lever. Giving that up
+   would make every scrape 3-4x more expensive.
+4. The features the SDK adds (streaming output, permission hooks,
+   session checkpoints) aren't things our scraper needs.
+
+## What we keep instead
+
+`providers/computer_use_agent.py` — our own ~400-line implementation.
+Already handles:
+- Two-model routing (Haiku nav + Sonnet extract).
+- Tool-based structured output via dedicated `return_results` tool.
+- Budget guardrails (per-run + daily USD caps).
+- Context trimming (stale screenshot pruning after 6 turns).
 - Playwright-direct action translation.
-- Context-trimming of stale screenshots.
-- Error handling around closed pages / timeouts.
+- Graceful error handling on closed pages.
 
-Anthropic ships `claude-agent-sdk` (Python) which gives all of the above
-except the Playwright translation for free.
+Total custom code is not much bigger than the SDK integration would
+have been, and it fits our stack cleanly.
 
-## Why we don't do it today
+## Trigger to revisit
 
-1. SDK not yet in `requirements.txt` — needs `pip install claude-agent-sdk`
-   and a Railway requirements rebuild.
-2. Our loop has a custom two-model routing pattern (Haiku for nav,
-   Sonnet for extraction). SDK may or may not support that split
-   natively — investigation needed. Worst case we keep the split as
-   "SDK for nav, standalone client call for extraction."
-3. The budget-guardrail + daily-spend tracker is our own invention; not
-   sure SDK has an equivalent. We'd either keep our tracker or build a
-   custom middleware if SDK supports that.
-4. Still debugging the live flow — migrating mid-debug is a bad idea.
-   Migrate after the current implementation is proven in shadow mode.
-
-## Migration steps (when we get to it)
-
-1. `pip install claude-agent-sdk` → commit to `requirements.txt`.
-2. Rewrite `ComputerUseAgent.run` as an SDK `Agent` subclass:
-   - System prompt → SDK's `instructions` arg.
-   - Computer tool → register via SDK's tool decorator.
-   - Our `_execute_action` stays — it's the Playwright bridge and has
-     nothing to do with Anthropic's SDK.
-   - Budget guardrails → SDK middleware hook (check if exists;
-     otherwise wrap `agent.run` with our own check).
-3. Keep `_extract` as a standalone `client.beta.messages.create` call —
-   single-shot, doesn't need the agent loop.
-4. Context trimming: SDK may expose a `context_strategy` param that
-   does this natively; if so, delete our `_prune_stale_screenshots`.
-5. Test against the fixture suite (see `scripts/replay_agent_fixture.py`).
-   If replay outputs match pre-migration, ship.
-
-## Expected impact
-
-- Code line count: ~300 → ~150 in `computer_use_agent.py`.
-- New features we get for free: streaming output, native checkpoint /
-  resume, per-session token telemetry, better error messages.
-- Cost: same (we're not changing models or prompts).
-- Risk: SDK quirks we haven't discovered yet. Keep the old file in the
-  repo under `.deprecated/` until we've run 50+ production scrapes on
-  the new path.
-
-## Decision trigger
-
-Move this out of "plan" status when any of:
-- We're onboarding a 3rd portal and the repetition is obvious.
-- Anthropic releases an SDK feature we want (e.g. better Computer Use
-  tracing, native context management).
-- Custom loop causes a specific bug SDK wouldn't have.
+Revisit only if:
+- Anthropic ships a **non-Claude-Code-oriented** agent SDK purpose-built
+  for tool-use / Computer Use use cases.
+- We start building actual Claude-Code-style coding agents on the side
+  (unlikely for a travel-quotation product).
+- A specific SDK feature becomes must-have — e.g., if they expose a
+  standard API for session resume / checkpointing that our scraper
+  genuinely needs.
