@@ -2510,7 +2510,19 @@ def _calculate_nights(fecha_ida, fecha_vuelta):
 
 
 def search_xiinbal(quote_request, max_results=5):
-    """Main entry point — login, search, extract, return."""
+    """Main entry point — login, search, extract, return.
+
+    When XIINBAL_USE_AGENT=1, delegates to the Claude Computer Use
+    agent (providers/xiinbal_agent.py) instead of the hand-rolled
+    extraction. Flag-gated, falls back to legacy on agent error.
+    """
+    if os.getenv("XIINBAL_USE_AGENT", "").strip().lower() in ("1", "true", "yes"):
+        try:
+            from providers.xiinbal_agent import search_xiinbal_agent
+            return search_xiinbal_agent(quote_request, max_results=max_results)
+        except Exception as e:
+            print(f"[Xiinbal] Agent mode failed: {e} — falling through to legacy scraper", flush=True)
+
     t0 = time.time()
     all_results = []
     errors = []
