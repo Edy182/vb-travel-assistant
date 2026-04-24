@@ -43,6 +43,9 @@ def _create_session(
     session_context: Optional[dict] = None,
     proxy_url: Optional[str] = None,
     timeout: int = 30,
+    session_timeout_ms: int = 900000,  # Steel-side session lifetime; 15 min default.
+                                        # Agent runs through residential proxies routinely
+                                        # take 4-8 min, so the old 5-min default tripped.
 ) -> dict:
     """Mint a one-time Steel session. Returns the full session dict so
     callers can extract whichever fields they need.
@@ -60,7 +63,7 @@ def _create_session(
         "Content-Type": "application/json",
         "steel-api-key": api_key,
     }
-    body: dict = {}
+    body: dict = {"timeout": session_timeout_ms}
     if proxy_url:
         # Steel's BYOP schema: useProxy is an OBJECT with a `server` key
         # holding the full http[s]://user:pass@host:port URL. Not a

@@ -56,11 +56,13 @@ _PRICING = {
     "claude-opus-4-7":    {"input": 15.0, "output": 75.00, "cache_read": 1.50},
 }
 
-# Computer Use tool spec — current beta at the time of writing.
-# Update the version + beta header together; Anthropic occasionally
-# bumps both simultaneously.
-_COMPUTER_TOOL_TYPE = "computer_20251124"
-_COMPUTER_BETA = "computer-use-2025-11-24"
+# Computer Use tool spec. Haiku 4.5 only supports the 2025-01-24
+# tool version; the newer 2025-11-24 is Sonnet-only. We use the
+# older tool universally so the same agent loop works with both models
+# (nav=Haiku, extract=Sonnet). Update paired tool+beta if Anthropic
+# ships a version both models support.
+_COMPUTER_TOOL_TYPE = "computer_20250124"
+_COMPUTER_BETA = "computer-use-2025-01-24"
 
 
 @dataclass
@@ -306,17 +308,47 @@ class ComputerUseAgent:
                                          "content": [{"type": "text", "text": str(e)}],
                                          "is_error": True})
                     continue
+                except Exception as e:
+                    # Page could have been closed by a navigation, Steel
+                    # session timed out, network hiccup, etc. Tell the
+                    # agent so it can try another approach instead of
+                    # aborting the whole scrape.
+                    msg = f"Action failed: {type(e).__name__}: {e}"
+                    tool_results.append({"type": "tool_result", "tool_use_id": a.id,
+                                         "content": [{"type": "text", "text": msg}],
+                                         "is_error": True})
+                    # If the page is gone we can't screenshot either,
+                    # so bail the loop with a structured error.
+                    if "has been closed" in str(e) or "Target closed" in str(e):
+                        return AgentResult(
+                            ok=False,
+                            message=f"Browser context closed on turn {turns} ({e})",
+                            turns_used=turns, cost_usd=self._cost, traces=self._traces,
+                        )
+                    continue
                 # Small settle + screenshot back.
                 time.sleep(0.4)
-                shot = _screenshot(self.page, *self.viewport)
-                tool_results.append({
-                    "type": "tool_result",
-                    "tool_use_id": a.id,
-                    "content": [{"type": "image",
-                                 "source": {"type": "base64",
-                                            "media_type": "image/png",
-                                            "data": shot}}],
-                })
+                try:
+                    shot = _screenshot(self.page, *self.viewport)
+                    tool_results.append({
+                        "type": "tool_result",
+                        "tool_use_id": a.id,
+                        "content": [{"type": "image",
+                                     "source": {"type": "base64",
+                                                "media_type": "image/png",
+                                                "data": shot}}],
+                    })
+                except Exception as e:
+                    if "has been closed" in str(e) or "Target closed" in str(e):
+                        return AgentResult(
+                            ok=False,
+                            message=f"Screenshot failed — context closed on turn {turns}",
+                            turns_used=turns, cost_usd=self._cost, traces=self._traces,
+                        )
+                    tool_results.append({"type": "tool_result", "tool_use_id": a.id,
+                                         "content": [{"type": "text",
+                                                      "text": f"Screenshot failed: {e}"}],
+                                         "is_error": True})
             messages.append({"role": "user", "content": tool_results})
         return AgentResult(ok=False, message=f"Hit max_turns={cap} without completing",
                            turns_used=turns, cost_usd=self._cost, traces=self._traces)
