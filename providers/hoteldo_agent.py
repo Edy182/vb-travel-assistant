@@ -98,6 +98,48 @@ _EXTRACTION_SCHEMA = {
 }
 
 
+def _build_package_url(page, quote_request: dict) -> Optional[str]:
+    """Construct HotelDO's direct package-search URL without going
+    through the SPA form. Returns None if we can't resolve a city code
+    (caller falls back to letting the agent drive the form visually).
+
+    Shape: {base}/trip/start/FH/{origin_cit}/{dest_cit}/{ida}/{vuelta}/
+           {dest_cit}/{ida}/{vuelta}/{pax_spec}?from=PSB&nw=true&reSearch=true
+    """
+    try:
+        from providers.hoteldo_scraper import (
+            _resolve_city, _package_origin_hint, _is_aicm_request, _occupancy_string,
+        )
+    except Exception:
+        return None
+
+    dest = (quote_request.get("destino") or "").strip()
+    origin_raw = (quote_request.get("ciudad_salida") or "").strip()
+    fecha_ida = (quote_request.get("fecha_ida") or "").strip()
+    fecha_vuelta = (quote_request.get("fecha_vuelta") or "").strip()
+    if not (dest and origin_raw and fecha_ida and fecha_vuelta):
+        return None
+
+    origin_hint = _package_origin_hint(origin_raw) if _is_aicm_request(origin_raw) else origin_raw
+    try:
+        origin = _resolve_city(page, origin_hint)
+        destination = _resolve_city(page, dest)
+    except Exception as e:
+        print(f"[HotelDO agent] City resolve failed: {e}", flush=True)
+        return None
+    if not (origin and destination):
+        return None
+
+    occ = _occupancy_string(quote_request)
+    base = HOTELDO_URL
+    return (
+        f"{base}/trip/start/FH/"
+        f"{origin['code']}/{destination['code']}/{fecha_ida}/{fecha_vuelta}/"
+        f"{destination['code']}/{fecha_ida}/{fecha_vuelta}/{occ}"
+        f"?from=PSB&nw=true&reSearch=true"
+    )
+
+
 def _build_task(quote_request: dict) -> str:
     """Provide the search context as a task prompt. The navigation has
     already been executed by deterministic code; the agent's job is to
@@ -168,30 +210,37 @@ def search_hoteldo_agent(quote_request: dict, max_results: int = 5) -> dict:
                 page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
             except Exception:
                 pass
-            # Hybrid pattern: Playwright drives the deterministic
-            # navigation (dashboard → Paquetes → fill form → Buscar)
-            # and lands us on the results page. The agent is only
-            # invoked for the part that actually needs vision — DOM-
-            # churning hotel cards + flight details.
-            from providers.hoteldo_scraper import _search
+            # Hybrid pattern: Playwright drives a minimal deterministic
+            # navigation to land on HotelDO's package results page, then
+            # the agent takes over for extraction. We deliberately skip
+            # the legacy _search()'s force-airport fallback logic — it
+            # times out and leaves the page in a bad state. The agent's
+            # system prompt enforces "no TLC under AICM" visually instead.
             try:
                 page.goto(HOTELDO_URL, wait_until="commit", timeout=90000)
                 time.sleep(5)
-                # Guard: if the dashboard navigation bounced to login,
-                # the Steel auth context is stale. Bail loud so the
-                # caller knows to re-bootstrap.
                 if "login" in page.url.lower():
                     return {"source": "hoteldo", "results": [],
                             "errors": ["Steel auth context expired — rerun bootstrap"]}
-                # Drive the search form with the battle-tested selectors.
-                _search(page, quote_request)
-                # We're on the results page (or close enough). Give JS
-                # a moment to settle before the agent starts clicking.
-                time.sleep(4)
+                # Build and navigate the package-search URL directly.
+                # This mirrors the URL shape HotelDO's own search form
+                # produces, minus the SPA wrapper — same destination.
+                pkg_url = _build_package_url(page, quote_request)
+                if pkg_url:
+                    page.goto(pkg_url, wait_until="commit", timeout=90000)
+                    time.sleep(8)  # let the results page render
+                    if "login" in page.url.lower():
+                        return {"source": "hoteldo", "results": [],
+                                "errors": ["Package search bounced to login — auth incomplete"]}
+                else:
+                    # Fallback: just drop the agent on the dashboard and
+                    # let it figure out the navigation itself. Cheaper
+                    # than failing loud.
+                    print("[HotelDO agent] No direct URL possible — agent will navigate", flush=True)
             except Exception as e:
                 browser.close()
                 return {"source": "hoteldo", "results": [],
-                        "errors": [f"Deterministic navigation failed: {type(e).__name__}: {e}"]}
+                        "errors": [f"Navigation failed: {type(e).__name__}: {e}"]}
             agent = ComputerUseAgent(page, viewport=viewport)
             task = _build_task(quote_request)
             system_full = _BASE_SYSTEM + "\n\n=== TASK ===\n" + task
