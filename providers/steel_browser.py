@@ -62,9 +62,12 @@ def _create_session(
     }
     body: dict = {}
     if proxy_url:
-        # Steel's BYOP field expects the full URL. Do NOT also set
-        # useProxy=True or Steel will try to layer managed + BYOP.
-        body["proxyUrl"] = proxy_url
+        # Steel's BYOP schema: useProxy is an OBJECT with a `server` key
+        # holding the full http[s]://user:pass@host:port URL. Not a
+        # top-level proxyUrl string (that field doesn't exist and
+        # silently fell through to Steel's managed proxy attempt,
+        # which Free-tier rejects with ERR_TUNNEL_CONNECTION_FAILED).
+        body["useProxy"] = {"server": proxy_url}
     elif use_proxy:
         body["useProxy"] = True
     if solve_captcha:
