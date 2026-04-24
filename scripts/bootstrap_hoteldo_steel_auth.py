@@ -96,18 +96,45 @@ def main():
 
     input("When you're on the HotelDO dashboard inside Steel, press Enter to capture the auth context... ")
 
-    print("\nCapturing session context from Steel...")
-    resp = requests.get(
-        f"https://api.steel.dev/v1/sessions/{sid}/context",
-        headers={"steel-api-key": api_key},
-        timeout=30,
-    )
-    if resp.status_code != 200:
-        print(f"ERROR: Steel context fetch returned {resp.status_code}: {resp.text}")
+    # Steel's native GET /sessions/{id}/context endpoint was returning
+    # empty {} for manual-login flows — cookies weren't synced back to
+    # the API by the time we queried. Instead, connect directly to the
+    # still-live Steel session over CDP and use Playwright's
+    # storage_state() — battle-tested cookie + localStorage extraction
+    # that always reads what the browser actually has.
+    print("\nCapturing session state via Playwright CDP...")
+    ws_url = session.get("websocketUrl") or f"wss://connect.steel.dev?apiKey={api_key}&sessionId={sid}"
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        print("ERROR: playwright not installed in this venv")
         _release(api_key, sid)
         sys.exit(1)
-    context = resp.json()
-    print(f"  Captured context: {len(json.dumps(context))} bytes of cookies+storage")
+
+    context: dict = {}
+    with sync_playwright() as pw:
+        browser = pw.chromium.connect_over_cdp(ws_url)
+        if not browser.contexts:
+            print("ERROR: Steel session has no browser contexts — did you close the window?")
+            _release(api_key, sid)
+            sys.exit(1)
+        state = browser.contexts[0].storage_state()
+        cookies = state.get("cookies", []) or []
+        origins = state.get("origins", []) or []
+        # Steel's session_context schema matches Playwright's storage_state
+        # 1:1 (cookies + origins containing localStorage).
+        context = {"cookies": cookies, "origins": origins}
+        browser.close()
+
+    n_cookies = len(context.get("cookies", []))
+    n_origins = len(context.get("origins", []))
+    print(f"  Captured: {n_cookies} cookies across {n_origins} origins "
+          f"({len(json.dumps(context))} bytes)")
+    if n_cookies == 0:
+        print("WARNING: 0 cookies captured — login didn't persist. Re-run and make sure")
+        print("         you're on the HotelDO dashboard (NOT the login page) before pressing Enter.")
+        _release(api_key, sid)
+        sys.exit(1)
 
     # Base64-encode for Railway env var transport.
     blob = base64.b64encode(json.dumps(context).encode("utf-8")).decode("ascii")
