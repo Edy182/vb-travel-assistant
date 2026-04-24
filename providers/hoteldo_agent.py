@@ -21,9 +21,10 @@ from providers.computer_use_agent import ComputerUseAgent, AgentResult
 HOTELDO_URL = "https://ag00098279-hoteldo.e-agencias.com"
 
 
-_BASE_SYSTEM = """You are a travel agent's automation assistant searching HotelDO
-for vacation packages. You have access to a logged-in HotelDO session
-via the computer tool. Your deliverable is a structured list of options.
+_BASE_SYSTEM = """You are a travel agent's automation assistant. You are looking at
+HotelDO's package-search RESULTS page — the navigation and search have
+already been executed by deterministic code. Your job is to inspect
+the current page and extract the top matching hotel packages.
 
 Strict business rules (do not violate):
   1. AIRPORTS: Only accept flights from/to the client's requested origin
@@ -35,25 +36,28 @@ Strict business rules (do not violate):
      different airport than origin (e.g. forced MEX → returns to NLU),
      include the option but flag `return_mismatch: true`.
   3. CIVIL HOURS: Mark `return_predawn: true` if the return leg departs
-     before 05:00 or arrives after 23:30 — agents need to warn the client.
-  4. NO INVENTORY: If HotelDO genuinely has no matching packages, return
-     an empty list with a short explanation in `notes`. Do not invent
-     results.
+     before 05:00 or arrives after 23:30.
+  4. NO INVENTORY: If HotelDO shows no matching packages, return an
+     empty list with a short explanation in `no_inventory_reason`.
+     Do not invent results.
   5. FLIGHTS INCLUDED: Only return "package" style results (hotel + flight).
-     Skip hotel-only rows unless the client explicitly asked for hotel-only.
-  6. RANKING: Order by best value (price vs. star rating). If tied on
-     price, prefer hotels closer to the client's zone preference.
+  6. RANKING: Order by best value (price vs. star rating).
 
-Navigation tips for HotelDO specifically:
-  - Package search: click "Paquetes" in the top nav, fill origin/destination/dates/pax, click Buscar.
-  - If the destination autocomplete doesn't show a result, try the city name
-    without accents then the airport IATA code.
-  - Results page shows 10-20 hotels; you only need the top 3-5 matching options.
-  - To see flight times per hotel, click the hotel card — details panel opens
-    on the right. Extract times, airport codes (IATA), airline.
-  - If HotelDO redirects to /login at any point, STOP and report
-    `authentication_failed: true` in your final response — do not try
-    to log in yourself.
+How to work on this page:
+  - You should already be on the results page when you start. The
+    "Alojamientos" list / accommodation cards should be visible. If
+    you are NOT on the results page (e.g. you see a login screen or
+    an empty search form), do NOT try to navigate there — report
+    `authentication_failed: true` or `no_inventory_reason="unexpected page state"`
+    and stop.
+  - Scroll the page to see all hotel options. Click individual hotel
+    cards if you need to see detailed flight times — a details panel
+    opens on the right.
+  - For each hotel you want to return: extract name, stars, board
+    (Todo Incluido / etc.), price per person, price total, and flight
+    details (ida + vuelta times, IATA airport codes, airline, stops).
+  - When you have enough options (3-5), call the `return_results` tool
+    with your answer. Do not continue navigating once you have the data.
 """
 
 
@@ -95,9 +99,9 @@ _EXTRACTION_SCHEMA = {
 
 
 def _build_task(quote_request: dict) -> str:
-    """Turn the structured quote into a natural-language task for the
-    agent. Leaves navigation specifics to the prompt rules above;
-    here we just state what to find and what to return."""
+    """Provide the search context as a task prompt. The navigation has
+    already been executed by deterministic code; the agent's job is to
+    READ this results page and return matching packages."""
     q = quote_request
     dest = q.get("destino") or ""
     origin = q.get("ciudad_salida") or ""
@@ -110,18 +114,23 @@ def _build_task(quote_request: dict) -> str:
     tipo = q.get("tipo") or "paquete"
 
     lines = [
-        f"Search HotelDO for a {tipo} to {dest}.",
-        f"Origin: {origin}.",
-        f"Dates: {fecha_ida} to {fecha_vuelta}.",
-        f"Party: {adults} adults" + (f", {kids} children" if kids else "") + ".",
+        f"The page below shows HotelDO results for a {tipo} search.",
+        f"Client context:",
+        f"  Destination: {dest}",
+        f"  Origin: {origin}",
+        f"  Dates: {fecha_ida} → {fecha_vuelta}",
+        f"  Party: {adults} adults" + (f", {kids} children" if kids else ""),
     ]
     if categoria:
-        lines.append(f"Hotel preference: {categoria}.")
+        lines.append(f"  Preferred category: {categoria}")
     if prefs:
-        lines.append(f"Client notes: {prefs}.")
+        lines.append(f"  Client notes: {prefs}")
+    lines.append("")
     lines.append(
-        "Return the top 3-5 packages that satisfy the business rules. "
-        "If HotelDO has no matching inventory, return an empty list with the reason."
+        "Read the hotels shown on this page, click any cards needed to see "
+        "flight details, and return the top 3-5 matching packages via the "
+        "return_results tool. Respect the business rules above — especially "
+        "the airport rule (no TLC under an AICM ask)."
     )
     return "\n".join(lines)
 
@@ -155,18 +164,34 @@ def search_hoteldo_agent(quote_request: dict, max_results: int = 5) -> dict:
             browser = pw.chromium.connect_over_cdp(cdp_url)
             ctx = browser.contexts[0] if browser.contexts else browser.new_context()
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
-            # Pin the viewport size to match what we declare to Claude.
-            # Steel's session dimensions set the default, but any page
-            # reload / context.new_page would otherwise drift. Applying
-            # here makes it explicit.
             try:
                 page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
             except Exception:
                 pass
-            # Land on the dashboard so the agent starts from a
-            # predictable spot instead of a blank tab.
-            page.goto(HOTELDO_URL, wait_until="commit", timeout=90000)
-            time.sleep(5)
+            # Hybrid pattern: Playwright drives the deterministic
+            # navigation (dashboard → Paquetes → fill form → Buscar)
+            # and lands us on the results page. The agent is only
+            # invoked for the part that actually needs vision — DOM-
+            # churning hotel cards + flight details.
+            from providers.hoteldo_scraper import _search
+            try:
+                page.goto(HOTELDO_URL, wait_until="commit", timeout=90000)
+                time.sleep(5)
+                # Guard: if the dashboard navigation bounced to login,
+                # the Steel auth context is stale. Bail loud so the
+                # caller knows to re-bootstrap.
+                if "login" in page.url.lower():
+                    return {"source": "hoteldo", "results": [],
+                            "errors": ["Steel auth context expired — rerun bootstrap"]}
+                # Drive the search form with the battle-tested selectors.
+                _search(page, quote_request)
+                # We're on the results page (or close enough). Give JS
+                # a moment to settle before the agent starts clicking.
+                time.sleep(4)
+            except Exception as e:
+                browser.close()
+                return {"source": "hoteldo", "results": [],
+                        "errors": [f"Deterministic navigation failed: {type(e).__name__}: {e}"]}
             agent = ComputerUseAgent(page, viewport=viewport)
             task = _build_task(quote_request)
             system_full = _BASE_SYSTEM + "\n\n=== TASK ===\n" + task
