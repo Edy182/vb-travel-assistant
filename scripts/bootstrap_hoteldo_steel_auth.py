@@ -122,9 +122,35 @@ def main():
             print("ERROR: Steel session has no browser contexts — did you close the window?")
             _release(api_key, sid)
             sys.exit(1)
-        state = browser.contexts[0].storage_state()
+        bctx = browser.contexts[0]
+        state = bctx.storage_state()
         cookies = state.get("cookies", []) or []
         origins = state.get("origins", []) or []
+
+        # storage_state() covers cookies + localStorage but NOT
+        # sessionStorage (per-tab, not persisted) or IndexedDB. HotelDO
+        # has been session-stuck even with valid cookies, so capture
+        # sessionStorage explicitly from every open page and merge it
+        # into the context under a custom key the replay side knows
+        # about. Cheap; nothing breaks if sessionStorage is empty.
+        session_storage = {}
+        for pg in bctx.pages:
+            try:
+                url = pg.url
+                if not url or url.startswith("about:"):
+                    continue
+                ss = pg.evaluate(
+                    "() => { const o = {}; for (let i = 0; i < sessionStorage.length; i++) "
+                    "{ const k = sessionStorage.key(i); o[k] = sessionStorage.getItem(k); } return o; }"
+                )
+                if ss:
+                    # Key by origin so the replay side can restore per-origin.
+                    from urllib.parse import urlparse
+                    origin = f"{urlparse(url).scheme}://{urlparse(url).netloc}"
+                    session_storage.setdefault(origin, {}).update(ss)
+            except Exception as e:
+                print(f"  sessionStorage capture on {pg.url}: {e}")
+
         # Steel's session_context schema matches Playwright's storage_state
         # 1:1 (cookies + origins containing localStorage), with ONE gotcha:
         # Playwright emits `partitionKey` as a string on some CHIPS cookies,
@@ -137,13 +163,27 @@ def main():
             if pk is not None and not isinstance(pk, dict):
                 c = {k: v for k, v in c.items() if k != "partitionKey"}
             sanitized.append(c)
-        context = {"cookies": sanitized, "origins": origins}
+        context = {
+            "cookies": sanitized,
+            "origins": origins,
+            # Custom key — Steel's validator ignores unknown top-level
+            # keys, so this rides along safely. Replay-side code reads
+            # it and restores via add_init_script.
+            "_sessionStorage": session_storage,
+        }
         browser.close()
 
     n_cookies = len(context.get("cookies", []))
     n_origins = len(context.get("origins", []))
+    ss = context.get("_sessionStorage", {}) or {}
+    n_ss_origins = len(ss)
+    n_ss_keys = sum(len(v) for v in ss.values())
     print(f"  Captured: {n_cookies} cookies across {n_origins} origins "
           f"({len(json.dumps(context))} bytes)")
+    print(f"  sessionStorage: {n_ss_keys} keys across {n_ss_origins} origins")
+    if n_ss_origins:
+        for origin, kvs in ss.items():
+            print(f"    {origin}: {list(kvs.keys())}")
     if n_cookies == 0:
         print("WARNING: 0 cookies captured — login didn't persist. Re-run and make sure")
         print("         you're on the HotelDO dashboard (NOT the login page) before pressing Enter.")

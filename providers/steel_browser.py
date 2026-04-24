@@ -153,6 +153,59 @@ def _load_context_from_env(env_var: str) -> Optional[dict]:
     return data
 
 
+def restore_session_storage(page, context_blob: dict) -> int:
+    """Replay per-origin sessionStorage from a captured context. Called
+    by agent/scraper code AFTER connecting to the Steel session but
+    BEFORE navigating to the target URL — we register an init-script
+    so that as soon as the matching origin loads, the script seeds
+    sessionStorage with the captured values.
+
+    Returns the number of keys restored (telemetry; 0 is fine if the
+    site doesn't use sessionStorage).
+
+    The `_sessionStorage` key in the context is a custom extension we
+    add during bootstrap (see scripts/bootstrap_hoteldo_steel_auth.py).
+    Steel's validator ignores unknown top-level keys, so the blob rides
+    through their API unchanged.
+    """
+    ss_map = (context_blob or {}).get("_sessionStorage") or {}
+    if not ss_map:
+        return 0
+    total = 0
+    for origin, kv in ss_map.items():
+        if not kv:
+            continue
+        # Use a tiny init-script that only fires on the matching origin.
+        # Playwright pages have add_init_script on the context; for a
+        # single-page session it's simpler to apply directly.
+        js_kv = repr(kv)  # Python dict literal; JS can eval with JSON.parse safely below.
+        script = (
+            "(() => {"
+            f" if (location.origin === {origin!r}) {{"
+            f"   const kv = {json_lib_dumps(kv)};"
+            "    for (const [k, v] of Object.entries(kv)) {"
+            "      try { sessionStorage.setItem(k, v); } catch (e) {}"
+            "    }"
+            "  }"
+            "})();"
+        )
+        try:
+            page.add_init_script(script)
+            total += len(kv)
+        except Exception as e:
+            print(f"[Steel] sessionStorage restore error on {origin}: {e}", flush=True)
+    if total:
+        print(f"[Steel] Staged {total} sessionStorage key(s) for restore on navigation", flush=True)
+    return total
+
+
+# Lazy import alias so the JS-escaping dict->JSON call doesn't need a
+# global json import (the rest of the module uses json inside functions).
+def json_lib_dumps(obj):
+    import json as _json
+    return _json.dumps(obj)
+
+
 def mint_cdp_url(use_proxy: Optional[bool] = None,
                  solve_captcha: Optional[bool] = None,
                  session_context: Optional[dict] = None,

@@ -189,13 +189,20 @@ def search_hoteldo_agent(quote_request: dict, max_results: int = 5) -> dict:
     # Mint browser the same way the legacy scraper does. We import
     # lazily to avoid pulling playwright at module import time.
     from playwright.sync_api import sync_playwright
-    from providers.steel_browser import mint_cdp_url, _release_session, SteelUnavailable
+    from providers.steel_browser import (
+        mint_cdp_url, _release_session, SteelUnavailable,
+        _load_context_from_env, restore_session_storage,
+    )
 
     steel_sid: Optional[str] = None
     try:
         cdp_url, steel_sid = mint_cdp_url(context_env_var="HOTELDO_STEEL_CONTEXT_B64")
     except SteelUnavailable as e:
         return {"source": "hoteldo", "results": [], "errors": [f"Steel mint failed: {e}"]}
+    # Also load the raw blob ourselves so we can replay sessionStorage —
+    # mint_cdp_url already uses it for Steel's session_context, but we
+    # need the _sessionStorage extension on our side for the init script.
+    _ctx_blob = _load_context_from_env("HOTELDO_STEEL_CONTEXT_B64") or {}
 
     try:
         viewport = (
@@ -210,6 +217,14 @@ def search_hoteldo_agent(quote_request: dict, max_results: int = 5) -> dict:
                 page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
             except Exception:
                 pass
+            # Restore sessionStorage BEFORE any navigation so the init
+            # script fires on the first page load. Cookies + localStorage
+            # come from Steel's session_context path already; this adds
+            # the sessionStorage layer that storage_state() doesn't carry.
+            try:
+                restore_session_storage(page, _ctx_blob)
+            except Exception as e:
+                print(f"[HotelDO agent] sessionStorage restore error: {e}", flush=True)
             # Hybrid pattern: Playwright drives a minimal deterministic
             # navigation to land on HotelDO's package results page, then
             # the agent takes over for extraction. We deliberately skip
