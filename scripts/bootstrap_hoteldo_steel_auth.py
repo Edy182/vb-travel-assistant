@@ -103,7 +103,11 @@ def main():
     # storage_state() — battle-tested cookie + localStorage extraction
     # that always reads what the browser actually has.
     print("\nCapturing session state via Playwright CDP...")
-    ws_url = session.get("websocketUrl") or f"wss://connect.steel.dev?apiKey={api_key}&sessionId={sid}"
+    # Always build the CDP URL with apiKey — Steel's returned
+    # websocketUrl omits it and Playwright's connect_over_cdp then
+    # fails with 502 Bad Gateway because Steel's CDP proxy rejects
+    # anonymous connections.
+    ws_url = f"wss://connect.steel.dev?apiKey={api_key}&sessionId={sid}"
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
