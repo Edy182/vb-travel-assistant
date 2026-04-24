@@ -216,6 +216,38 @@ class ComputerUseAgent:
         self._traces: list[dict] = []
         self._cost: float = 0.0
 
+    @staticmethod
+    def _prune_stale_screenshots(messages: list[dict], keep_full: int) -> None:
+        """Replace screenshot tool_results in OLD user messages with a
+        text stub ('[screenshot omitted to save tokens]'). Keeps the
+        action trace intact so Claude remembers what it did, but stops
+        us from re-paying for 25 turns of stale PNGs on turn 26.
+
+        Mutates `messages` in place. Safe to call every turn — it's
+        idempotent once a message has been pruned."""
+        # Find indices of user-role messages carrying tool_results.
+        tool_result_indices = [
+            i for i, m in enumerate(messages)
+            if m.get("role") == "user"
+            and isinstance(m.get("content"), list)
+            and any(isinstance(c, dict) and c.get("type") == "tool_result"
+                    for c in m["content"])
+        ]
+        if len(tool_result_indices) <= keep_full:
+            return
+        stale = tool_result_indices[:-keep_full]
+        for idx in stale:
+            for c in messages[idx]["content"]:
+                if not (isinstance(c, dict) and c.get("type") == "tool_result"):
+                    continue
+                # Already pruned? content will be a single text block.
+                cc = c.get("content")
+                if isinstance(cc, list) and len(cc) == 1 and cc[0].get("type") == "text":
+                    continue
+                c["content"] = [{"type": "text",
+                                 "text": "[screenshot omitted — turn older than "
+                                         f"keep_full={keep_full}]"}]
+
     def _call_claude(
         self,
         model: str,
@@ -277,8 +309,15 @@ class ComputerUseAgent:
         }]
 
         turns = 0
+        # How many recent turns' tool_results we keep in full (screenshots
+        # intact). Older ones get replaced with a short text placeholder
+        # so Claude remembers the action it took but we don't pay for
+        # the stale screenshot. Screenshots are 1.5k-3k tokens each;
+        # this alone can cut 30-turn-loop cost by ~50%.
+        keep_full = int(os.getenv("AGENT_KEEP_FULL_TURNS", "6"))
         while turns < cap:
             turns += 1
+            self._prune_stale_screenshots(messages, keep_full)
             resp, turn_cost = self._call_claude(self.nav_model, system, messages)
             if self._cost > budget_usd:
                 return AgentResult(ok=False, message=f"Budget ${budget_usd:.2f} exceeded at turn {turns}",
@@ -354,36 +393,97 @@ class ComputerUseAgent:
                            turns_used=turns, cost_usd=self._cost, traces=self._traces)
 
     def _extract(self, agent_summary: str, schema: dict, base_system: str) -> dict:
-        """One-shot extraction: take the current page's screenshot +
-        the nav agent's summary, ask Sonnet to produce structured data
-        matching `schema`. Kept separate so navigation runs on Haiku
-        but extraction uses the better reasoning model."""
+        """Structured extraction via a dedicated tool.
+
+        Instead of asking Claude for JSON in text and parsing it
+        (failure-prone: markdown fences, stray explanations, truncated
+        strings), we register a `return_results` tool whose input
+        schema IS our extraction schema. Claude's tool_use output is
+        guaranteed-valid JSON against that schema — the API won't
+        accept malformed input. One less parse failure mode.
+        """
         ss = _screenshot(self.page, *self.viewport)
         system = (
             base_system
-            + "\n\nExtraction task: inspect the screenshot and the "
-              "agent's summary, then produce a JSON object matching "
-              "EXACTLY this schema:\n"
-            + json.dumps(schema, indent=2)
-            + "\n\nReply with ONLY the JSON object — no prose, no "
-              "markdown fences."
+            + "\n\nExtract structured results from the current page. "
+              "Call the `return_results` tool with your answer. "
+              "Do NOT emit free-form text — only call the tool."
         )
-        resp, _ = self._call_claude(
-            self.extract_model,
-            system,
-            [{"role": "user", "content": [
+        return_tool = {
+            "name": "return_results",
+            "description": (
+                "Return the structured extraction results. Call this exactly "
+                "once when you have inspected the page."
+            ),
+            "input_schema": _schema_to_json_schema(schema),
+        }
+        resp = self.client.beta.messages.create(
+            model=self.extract_model,
+            max_tokens=4096,
+            system=[{"type": "text", "text": system,
+                     "cache_control": {"type": "ephemeral"}}],
+            messages=[{"role": "user", "content": [
                 {"type": "text", "text": f"Agent summary: {agent_summary}"},
                 {"type": "image", "source": {"type": "base64",
                                              "media_type": "image/png",
                                              "data": ss}},
             ]}],
-            max_tokens=4096,
+            tools=[return_tool],
+            tool_choice={"type": "tool", "name": "return_results"},
+            betas=[_COMPUTER_BETA],
         )
-        text = next((b.text for b in resp.content if getattr(b, "type", "") == "text"), "").strip()
-        # Be tolerant of occasional ```json fences even though we asked for none.
-        if text.startswith("```"):
-            text = text.strip("`").split("\n", 1)[-1].rsplit("```", 1)[0]
-        try:
-            return json.loads(text)
-        except Exception as e:
-            return {"_extract_error": str(e), "_raw": text[:500]}
+        usage = {
+            "input_tokens": getattr(resp.usage, "input_tokens", 0),
+            "cache_read_input_tokens": getattr(resp.usage, "cache_read_input_tokens", 0),
+            "output_tokens": getattr(resp.usage, "output_tokens", 0),
+        }
+        turn_cost = _token_cost(self.extract_model, usage)
+        self._cost += turn_cost
+        _record_spend(turn_cost)
+        tool_use = next((b for b in resp.content if getattr(b, "type", "") == "tool_use"), None)
+        if tool_use is None:
+            # Model emitted text instead of the tool — fall back to the
+            # old parse path. Rare since we set tool_choice=force.
+            text = next((b.text for b in resp.content if getattr(b, "type", "") == "text"), "").strip()
+            if text.startswith("```"):
+                text = text.strip("`").split("\n", 1)[-1].rsplit("```", 1)[0]
+            try:
+                return json.loads(text)
+            except Exception as e:
+                return {"_extract_error": f"no tool_use and text parse failed: {e}",
+                        "_raw": text[:500]}
+        return tool_use.input
+
+
+def _schema_to_json_schema(schema: dict) -> dict:
+    """Convert our human-friendly schema sketches (values are short type
+    descriptions like 'string — hotel name' or nested dicts/lists) into
+    the strict JSON Schema the Anthropic tool API expects. Rough heuristic
+    mapping — good enough for our portal-extraction use case; rewrite
+    if we ever need OneOf / enum / format constraints."""
+    def _leaf(desc):
+        d = (desc or "").lower()
+        if d.startswith("int") or "integer" in d:
+            return {"type": "integer"}
+        if "number" in d or "float" in d or "price" in d:
+            return {"type": "number"}
+        if "bool" in d or "true" in d or "false" in d:
+            return {"type": "boolean"}
+        return {"type": "string", "description": desc}
+
+    def _conv(node):
+        if isinstance(node, dict):
+            return {
+                "type": "object",
+                "properties": {k: _conv(v) for k, v in node.items()},
+            }
+        if isinstance(node, list):
+            # List-of-one-dict convention: treat as array of that shape.
+            if node and isinstance(node[0], dict):
+                return {"type": "array", "items": _conv(node[0])}
+            return {"type": "array", "items": {"type": "string"}}
+        if isinstance(node, str):
+            return _leaf(node)
+        return {"type": "string"}
+
+    return _conv(schema)
