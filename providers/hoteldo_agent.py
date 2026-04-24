@@ -225,33 +225,25 @@ def search_hoteldo_agent(quote_request: dict, max_results: int = 5) -> dict:
                 restore_session_storage(page, _ctx_blob)
             except Exception as e:
                 print(f"[HotelDO agent] sessionStorage restore error: {e}", flush=True)
-            # Hybrid pattern: Playwright drives a minimal deterministic
-            # navigation to land on HotelDO's package results page, then
-            # the agent takes over for extraction. We deliberately skip
-            # the legacy _search()'s force-airport fallback logic — it
-            # times out and leaves the page in a bad state. The agent's
-            # system prompt enforces "no TLC under AICM" visually instead.
+            # Hybrid pattern: use _search() (force_airport=False) to let
+            # HotelDO generate the results URL itself via its own form
+            # flow. Direct-URL navigation bounces to login because the
+            # generated URL carries a session-bound nonce / searchId
+            # that the server validates. The agent's airport rule
+            # ("no TLC under AICM") is enforced in its extraction prompt
+            # — we don't need the fragile force-MEX click logic here.
+            from providers.hoteldo_scraper import _search
             try:
                 page.goto(HOTELDO_URL, wait_until="commit", timeout=90000)
                 time.sleep(5)
                 if "login" in page.url.lower():
                     return {"source": "hoteldo", "results": [],
                             "errors": ["Steel auth context expired — rerun bootstrap"]}
-                # Build and navigate the package-search URL directly.
-                # This mirrors the URL shape HotelDO's own search form
-                # produces, minus the SPA wrapper — same destination.
-                pkg_url = _build_package_url(page, quote_request)
-                if pkg_url:
-                    page.goto(pkg_url, wait_until="commit", timeout=90000)
-                    time.sleep(8)  # let the results page render
-                    if "login" in page.url.lower():
-                        return {"source": "hoteldo", "results": [],
-                                "errors": ["Package search bounced to login — auth incomplete"]}
-                else:
-                    # Fallback: just drop the agent on the dashboard and
-                    # let it figure out the navigation itself. Cheaper
-                    # than failing loud.
-                    print("[HotelDO agent] No direct URL possible — agent will navigate", flush=True)
+                _search(page, quote_request, force_airport=False)
+                time.sleep(4)  # let results page settle
+                if "login" in page.url.lower():
+                    return {"source": "hoteldo", "results": [],
+                            "errors": ["Package search bounced to login — auth incomplete"]}
             except Exception as e:
                 browser.close()
                 return {"source": "hoteldo", "results": [],

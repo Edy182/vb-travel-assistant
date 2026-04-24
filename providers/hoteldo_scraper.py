@@ -203,11 +203,16 @@ def _build_occ_str(adultos, ninos, edades_ninos):
     return "-".join(parts)
 
 
-def _search(page, quote_request):
+def _search(page, quote_request, force_airport: bool = True):
     """Navigate to results URL based on search mode.
 
     Returns: (mode, flight_data) where mode is 'hotels'/'packages'/'flights'
     and flight_data is a list of extracted flights (for flights mode).
+
+    `force_airport=False` skips the force-MEX/NLU airport filter loop
+    (including its fallback "restore unfiltered results" nav). The
+    agent path uses this — force-airport logic breaks more often than
+    it helps, and the agent handles airport rules in its prompt instead.
     """
     destino = quote_request.get("destino", "Cancun")
     fecha_ida = quote_request.get("fecha_ida", "")
@@ -385,7 +390,7 @@ def _search(page, quote_request):
         # so downstream code can tell MEX from an AIFA fallback.
         page._hd_forced_airport_ok = False  # type: ignore[attr-defined]
         page._hd_forced_airport = None  # type: ignore[attr-defined]
-        if prefer_origin:
+        if prefer_origin and force_airport:
             original_results_url = page.url
             # MEX requested → try MEX, then NLU. Any other explicit
             # airport → try only that one.
