@@ -2,10 +2,7 @@
   "mcpServers": {
     "postgres": {
       "command": "cmd",
-      "args": ["/c", "npx", "-y", "@modelcontextprotocol/server-postgres@latest"],
-      "env": {
-        "DATABASE_URL": "${DATABASE_PUBLIC_URL}"
-      }
+      "args": ["/c", "npx", "-y", "@henkey/postgres-mcp-server@latest", "--connection-string", "${DATABASE_PUBLIC_URL}"]
     },
     "playwright": {
       "command": "cmd",
