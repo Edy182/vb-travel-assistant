@@ -224,7 +224,17 @@ class ComputerUseAgent:
         self.page = page
         self.viewport = viewport
         self.nav_model = nav_model or os.getenv("AGENT_HAIKU_MODEL", "claude-haiku-4-5")
-        self.extract_model = extract_model or os.getenv("AGENT_SONNET_MODEL", "claude-sonnet-4-6")
+        # Default extraction to Haiku — offline batch test against today's
+        # 6 HotelDO fixtures showed Haiku 4.5 produces identical hotel
+        # names + flight times + airlines as Sonnet 4.5/4.6 for 3.8x less
+        # cost. Override with AGENT_EXTRACT_MODEL or AGENT_SONNET_MODEL
+        # if a portal needs the bigger model.
+        self.extract_model = (
+            extract_model
+            or os.getenv("AGENT_EXTRACT_MODEL")
+            or os.getenv("AGENT_SONNET_MODEL")
+            or "claude-haiku-4-5"
+        )
         self.client = client or anthropic.Anthropic()
         self._tools = [{
             "type": _COMPUTER_TOOL_TYPE,
