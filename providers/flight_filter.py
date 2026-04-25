@@ -188,11 +188,18 @@ def filter_flight_options(
                 continue
         selected = [f for f in same if f.get("selected")]
         alts = [f for f in same if not f.get("selected") and is_civil(f)]
+        # CUN→AICM and similar routes have NO civil-hours options
+        # (Aeromexico's morning bank is all 6-9 AM). When that happens,
+        # falling back to the full non-selected pool lets the agent
+        # see the next-best non-civil alternatives instead of staring
+        # at a single pre-dawn portal default with no neighbours.
+        if not alts:
+            alts = [f for f in same if not f.get("selected")]
 
         # Normalization anchors: cheapest price and median duration
-        # across the civil-hours alternatives in this direction. Missing
-        # data (e.g. TravelInn scraper not populating `stops`) just
-        # reduces that component's contribution — the rest still sorts.
+        # across the alternatives in this direction. Missing data
+        # (e.g. TravelInn scraper not populating `stops`) just reduces
+        # that component's contribution — the rest still sorts.
         prices = [_leg_price(a) for a in alts]
         prices = [p for p in prices if p > 0]
         cheapest = min(prices) if prices else 0.0
@@ -203,5 +210,34 @@ def filter_flight_options(
         )
 
         alts.sort(key=lambda a: _composite_score(a, cheapest, median_duration))
+
+        # Tie-break promotion: if the portal-selected leg is materially
+        # worse than the top alt at essentially the same price, swap
+        # them. Portals routinely default to the first DOM card within
+        # a tied price tier — for CUN→MEX that's the 06:03 AM departure
+        # over the 07:58 AM at +0 MXN delta. Same price = same booking
+        # cost = safe swap. Keeps the original selected as a (now
+        # demoted) alternative so the agent can revert if needed.
+        if selected and alts:
+            sel = selected[0]
+            sel_price = _leg_price(sel)
+            sel_score = _composite_score(sel, cheapest, median_duration)
+            top_alt = alts[0]
+            top_alt_price = _leg_price(top_alt)
+            top_alt_score = _composite_score(top_alt, cheapest, median_duration)
+            same_price = (
+                sel_price == 0
+                or top_alt_price == 0
+                or abs(top_alt_price - sel_price) / sel_price <= 0.02
+            )
+            # Threshold of 10 composite points ≈ a leg whose anchor time
+            # is ~36 min better than the selected. Smaller deltas don't
+            # meaningfully change the client's day; larger ones do.
+            if same_price and (sel_score - top_alt_score) >= 10:
+                top_alt["selected"] = True
+                sel["selected"] = False
+                selected = [top_alt]
+                alts = [sel] + [a for a in alts[1:]]
+
         result.extend(selected + alts[:keep_per_direction])
     return result
