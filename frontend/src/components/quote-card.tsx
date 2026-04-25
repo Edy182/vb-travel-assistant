@@ -1636,6 +1636,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                       <th className="px-2 py-1 font-medium">Hotel</th>
                                       <th className="px-2 py-1 font-medium">Régimen</th>
                                       <th className="px-2 py-1 font-medium text-right">★</th>
+                                      <th className="px-2 py-1 font-medium">Vuelo</th>
                                       <th className="px-2 py-1 font-medium text-right">Total</th>
                                       <th className="px-2 py-1 font-medium">AI</th>
                                     </tr>
@@ -1647,11 +1648,27 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                       const rankedHit = (q.supplier_results || []).find(
                                         (y) => y.supplier === x.supplier && y.hotel_name === x.hotel_name && y.price_total === x.price_total
                                       );
+                                      const fd = (x as { flight_details?: Array<{ direction?: string; departure_airport?: string; arrival_airport?: string; departure_time?: string; arrival_time?: string; airline?: string; stops?: number }> }).flight_details || [];
+                                      const ida = fd.find((f) => f.direction === "ida") || fd[0];
+                                      const vuelta = fd.find((f) => f.direction === "vuelta") || fd[1];
+                                      const flightCell = ida?.departure_airport && ida?.arrival_airport
+                                        ? `${ida.departure_airport}-${ida.arrival_airport}`
+                                          + (vuelta?.departure_airport && vuelta?.arrival_airport
+                                            ? ` / ${vuelta.departure_airport}-${vuelta.arrival_airport}`
+                                            : "")
+                                        : "—";
+                                      const flightTitle = ida || vuelta
+                                        ? [
+                                            ida ? `Ida: ${ida.departure_airport || "?"} ${ida.departure_time || ""} → ${ida.arrival_airport || "?"} ${ida.arrival_time || ""}${ida.airline ? ` · ${ida.airline}` : ""}${ida.stops ? ` · ${ida.stops} escala${ida.stops === 1 ? "" : "s"}` : " · directo"}` : "",
+                                            vuelta ? `Vuelta: ${vuelta.departure_airport || "?"} ${vuelta.departure_time || ""} → ${vuelta.arrival_airport || "?"} ${vuelta.arrival_time || ""}${vuelta.airline ? ` · ${vuelta.airline}` : ""}${vuelta.stops ? ` · ${vuelta.stops} escala${vuelta.stops === 1 ? "" : "s"}` : " · directo"}` : "",
+                                          ].filter(Boolean).join("\n")
+                                        : "Sin información de vuelo";
                                       return (
                                         <tr key={idx} className={ranked ? "" : "text-[#aaa]"}>
                                           <td className="px-2 py-1 truncate max-w-[220px]" title={x.hotel_name || ""}>{x.hotel_name || "?"}</td>
                                           <td className="px-2 py-1 truncate max-w-[130px]" title={x.board || ""}>{x.board || "—"}</td>
                                           <td className="px-2 py-1 text-right">{x.stars ?? "—"}</td>
+                                          <td className="px-2 py-1 truncate max-w-[140px] font-mono text-[12px]" title={flightTitle}>{flightCell}</td>
                                           <td className="px-2 py-1 text-right font-mono">
                                             {x.price_total != null ? `$${Math.round(Number(x.price_total)).toLocaleString()}` : "—"}
                                           </td>

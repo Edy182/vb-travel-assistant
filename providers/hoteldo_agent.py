@@ -61,19 +61,24 @@ How to work on this page:
     to return to the hotels list paired with the new flight. If the
     flight picker shows no MEX/NLU options, return to the hotels
     list as-is and extract with `origin_mismatch: true` flagged.
-  - USE THE SIDEBAR FILTERS when the client has specified preferences.
-    HotelDO's left-side sidebar has filters for: star rating, meal plan
-    (Todo Incluido / Desayuno / etc.), hotel zone / neighborhood,
-    price range, airline, and amenities. Apply the filters that match
-    the client's stated preferences BEFORE extracting. This narrows
-    the list to accurate, filter-respecting options instead of
-    requiring you to filter visually after the fact.
-  - Scroll the results list to see all remaining hotel options after
-    filtering. Click individual hotel cards if you need to see detailed
-    flight times — a details panel opens on the right with ida + vuelta
-    schedules, IATA airport codes, and airline.
+  - SIDEBAR FILTERS are applied for you BEFORE you start (deterministic
+    code clicks the star + meal-plan checkboxes the client requested).
+    You don't need to click filter checkboxes yourself — just trust the
+    list shown and extract from it.
+  - Scroll the results list to see ALL hotel options. The page often
+    has 15-30 cards; scroll until you've seen the full list, then
+    extract every card visible.
+  - FLIGHT INFO LOCATION — the top-of-page bar shows the LOCKED flight
+    that pairs with every hotel card on this page. It looks like:
+    "TLC ✕ PVR  12:35 → 13:57  Volaris  Directo" for ida and the same
+    structure for vuelta. Read those values once from the top bar and
+    apply them to EVERY hotel you extract — they all share the same
+    flight. Look for: IATA airport codes (3-letter caps), HH:MM times,
+    airline name (Volaris / Aeromexico / Viva / Magnicharters / etc),
+    and stops (Directo = 0, "1 escala" = 1).
   - For each hotel you return: extract name, stars, board, price per
-    person, price total, and flight details from the detail panel.
+    person, price total, AND flight details from the top-of-page flight
+    bar (NOT empty strings — the times and airline are right there).
   - When you have 3-5 solid options, call the `return_results` tool.
     Don't keep navigating once you have the data.
 
@@ -265,7 +270,7 @@ def search_hoteldo_agent(quote_request: dict, max_results: int = 5) -> dict:
             # defaults to TLC — which the agent then has to drop per
             # business rule #1, leaving zero usable results. The
             # force-MEX click logic itself is in _search().
-            from providers.hoteldo_scraper import _search
+            from providers.hoteldo_scraper import _search, _apply_filters
             try:
                 page.goto(HOTELDO_URL, wait_until="commit", timeout=90000)
                 time.sleep(5)
@@ -274,6 +279,15 @@ def search_hoteldo_agent(quote_request: dict, max_results: int = 5) -> dict:
                             "errors": ["Steel auth context expired — rerun bootstrap"]}
                 _search(page, quote_request, force_airport=False)
                 time.sleep(4)  # let results page settle
+                # Deterministic star + meal filters BEFORE the agent runs.
+                # Haiku 4.5 ignores complex multi-step prompt instructions
+                # ("click these checkboxes"), so we click them directly via
+                # known checkbox IDs. Same code the legacy scraper uses.
+                try:
+                    _apply_filters(page, quote_request)
+                    time.sleep(3)
+                except Exception as e:
+                    print(f"[HotelDO agent] _apply_filters error: {e}", flush=True)
                 if "login" in page.url.lower():
                     return {"source": "hoteldo", "results": [],
                             "errors": ["Package search bounced to login — auth incomplete"]}
