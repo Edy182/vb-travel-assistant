@@ -1226,7 +1226,25 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             label: string;
                             tone: "ida" | "regreso";
                           }) => {
-                            if (!leg) return null;
+                            // Missing leg = scraper extracted ida but no vuelta
+                            // (or vice versa). Render a clear placeholder so
+                            // the agent knows to verify in the portal instead
+                            // of silently dropping the pill — silently dropping
+                            // makes it look like "this is a one-way flight".
+                            if (!leg) {
+                              const empty = tone === "ida"
+                                ? { ring: "ring-amber-200", bg: "bg-amber-50/70", labelFg: "text-amber-700", dotFg: "text-amber-600" }
+                                : { ring: "ring-fuchsia-200", bg: "bg-fuchsia-50/60", labelFg: "text-fuchsia-700", dotFg: "text-fuchsia-600" };
+                              return (
+                                <div className={`flex items-center gap-2 rounded-lg ${empty.bg} px-3 py-2 ring-1 ${empty.ring}`}>
+                                  <Plane className={`h-3.5 w-3.5 shrink-0 ${empty.dotFg} ${tone === "regreso" ? "-scale-x-100" : ""}`} strokeWidth={2.25} />
+                                  <div className="flex items-baseline gap-1.5">
+                                    <span className={`text-[9px] font-bold uppercase tracking-[0.12em] ${empty.labelFg}`}>{label}</span>
+                                    <span className="text-[11px] italic text-[#999]">por confirmar — verifica en portal</span>
+                                  </div>
+                                </div>
+                              );
+                            }
                             const dep = leg.departure_airport || "";
                             const arr = leg.arrival_airport || "";
                             const dt = leg.departure_time || "";
