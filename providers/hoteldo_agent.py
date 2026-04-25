@@ -50,6 +50,17 @@ How to work on this page:
     an empty search form), do NOT try to navigate there — report
     `authentication_failed: true` or `no_inventory_reason="unexpected page state"`
     and stop.
+  - HOTELDO QUIRK — top-of-page flight is locked: HotelDO selects ONE
+    outbound flight at the top of the results page (with airline / IATA
+    / time visible in a colored bar) and pairs ALL hotel cards below
+    with that same flight. Scrolling NEVER changes the flight. If the
+    top-of-page flight shows the wrong origin airport (e.g. TLC when
+    the client asked for AICM/MEX), click the "Cambiar vuelo" button
+    in that top bar — it opens a flight picker. Pick a MEX or NLU
+    departure if any are listed, then click "Siguiente" / "Confirmar"
+    to return to the hotels list paired with the new flight. If the
+    flight picker shows no MEX/NLU options, return to the hotels
+    list as-is and extract with `origin_mismatch: true` flagged.
   - USE THE SIDEBAR FILTERS when the client has specified preferences.
     HotelDO's left-side sidebar has filters for: star rating, meal plan
     (Todo Incluido / Desayuno / etc.), hotel zone / neighborhood,
@@ -67,15 +78,21 @@ How to work on this page:
     Don't keep navigating once you have the data.
 
 STOP CONDITIONS (apply strictly — failing these wastes turns and money):
-  - If you can see 3 or more hotel cards in the current viewport, STOP
-    scrolling and call return_results with what's visible. You do NOT
-    need to scroll to the bottom of the list.
-  - Do not scroll more than 3 times total. The first page of results
-    has enough data to answer the query; deeper scrolling burns turns
-    without adding value.
-  - A "hotel card" is any card showing a hotel name + price. You can
-    extract from the summary card alone — flight times not visible is
-    acceptable; set time fields to empty string when you can't read them.
+  - On turn 1 you take ONE screenshot. By turn 2 you must EITHER apply a
+    sidebar filter OR call return_results. No other actions.
+  - If even ONE hotel card with a name + price is visible, that is enough
+    to call return_results. You do not need 3+ hotels — extract whatever
+    is visible. HotelDO often shows a single "featured combo" package
+    with flight + hotel — that single package IS the result.
+  - Maximum 2 scrolls in the entire run. If after 2 scrolls you have not
+    found more cards, call return_results with what you have seen so far.
+  - Maximum 1 sidebar filter click per run (only if the client preference
+    clearly matches a filter). Don't get lost in filter exploration.
+  - Hard ceiling: by turn 8 you MUST have called return_results, even if
+    the data is partial. Set unknown fields to empty string / 0. The
+    `notes` field is where you flag any extraction limitations.
+  - If the page shows only flight options (no hotel cards anywhere),
+    return empty hotels list with no_inventory_reason explaining why.
 """
 
 
@@ -243,13 +260,11 @@ def search_hoteldo_agent(quote_request: dict, max_results: int = 5) -> dict:
                 restore_session_storage(page, _ctx_blob)
             except Exception as e:
                 print(f"[HotelDO agent] sessionStorage restore error: {e}", flush=True)
-            # Hybrid pattern: use _search() (force_airport=False) to let
-            # HotelDO generate the results URL itself via its own form
-            # flow. Direct-URL navigation bounces to login because the
-            # generated URL carries a session-bound nonce / searchId
-            # that the server validates. The agent's airport rule
-            # ("no TLC under AICM") is enforced in its extraction prompt
-            # — we don't need the fragile force-MEX click logic here.
+            # Hybrid pattern: use _search() with force_airport=True so
+            # HotelDO's form picks MEX/NLU as origin. Without this it
+            # defaults to TLC — which the agent then has to drop per
+            # business rule #1, leaving zero usable results. The
+            # force-MEX click logic itself is in _search().
             from providers.hoteldo_scraper import _search
             try:
                 page.goto(HOTELDO_URL, wait_until="commit", timeout=90000)

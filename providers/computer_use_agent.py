@@ -389,6 +389,27 @@ class ComputerUseAgent:
                                                       "text": f"Screenshot failed: {e}"}],
                                          "is_error": True})
             messages.append({"role": "user", "content": tool_results})
+        # Nav timed out, but the current page often has extractable data
+        # (the agent was stuck in scroll/click loops, not because results
+        # were missing). Force-extract from the final screenshot so a
+        # noisy navigation still produces a usable answer.
+        if extraction_schema is not None:
+            try:
+                data = self._extract(
+                    f"Navigation timed out at turn {cap}; extracting from current page state.",
+                    extraction_schema, system,
+                )
+                return AgentResult(
+                    ok=True, data=data,
+                    message=f"Hit max_turns={cap}; force-extracted from final page",
+                    turns_used=turns, cost_usd=self._cost, traces=self._traces,
+                )
+            except Exception as e:
+                return AgentResult(
+                    ok=False,
+                    message=f"Hit max_turns={cap}; force-extract failed: {e}",
+                    turns_used=turns, cost_usd=self._cost, traces=self._traces,
+                )
         return AgentResult(ok=False, message=f"Hit max_turns={cap} without completing",
                            turns_used=turns, cost_usd=self._cost, traces=self._traces)
 
