@@ -27,11 +27,15 @@ already been executed by deterministic code. Your job is to inspect
 the current page and extract the top matching hotel packages.
 
 Strict business rules (do not violate):
-  1. AIRPORTS: Only accept flights from/to the client's requested origin
-     airport. If the client asked for CDMX / AICM / MEX, the Ida flight
-     MUST depart from MEX or NLU (both are Mexico City metro). NEVER
-     return a package whose outbound leg departs from TLC (Toluca);
-     drop the whole option rather than substitute.
+  1. AIRPORTS: When the client asked for CDMX / AICM / MEX, the
+     PREFERRED origin airports are MEX or NLU (both Mexico City metro).
+     If HotelDO's locked flight uses TLC (Toluca) instead — common when
+     HotelDO's package partner is TLC-only for that route+date — STILL
+     return the packages, but set `origin_mismatch: true` on every
+     hotel so the advisor can surface the TLC departure to the client.
+     The advisor will decide whether the TLC option is acceptable. Do
+     NOT drop the inventory; the only thing worse than a TLC option is
+     no option at all.
   2. RETURN LEG: HotelDO auto-pairs the return; if it lands at a
      different airport than origin (e.g. forced MEX → returns to NLU),
      include the option but flag `return_mismatch: true`.
