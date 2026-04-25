@@ -131,13 +131,24 @@ def _screenshot(page, width: int, height: int) -> str:
     return base64.b64encode(png).decode("ascii")
 
 
-def _screenshot_full(page) -> str:
+def _screenshot_full(page) -> tuple[str, str]:
     """Full-page screenshot for the extraction step. Captures every
     rendered card in the document, not just the viewport — without it,
     extraction sees only ~3 hotel cards (whatever was on screen when
-    the nav loop ended) even though 20+ may exist below the fold."""
-    png = page.screenshot(full_page=True, type="png")
-    return base64.b64encode(png).decode("ascii")
+    the nav loop ended) even though 20+ may exist below the fold.
+
+    Returns (base64, media_type). PNG full-pages of 30+ hotel results
+    can hit 5+ MB and blow Anthropic's 5 MB image limit, so we use
+    JPEG quality=70 — typically 5-10x smaller, lossy but the model
+    still reads card text fine. If JPEG is still too big, drop quality
+    further; only fall back to viewport-only screenshot as a last resort."""
+    for q in (70, 50, 35):
+        img = page.screenshot(full_page=True, type="jpeg", quality=q)
+        if len(img) < 5 * 1024 * 1024 - 50_000:  # 50KB headroom for base64 padding
+            return base64.b64encode(img).decode("ascii"), "image/jpeg"
+    # Last resort: viewport-only PNG (small enough by definition)
+    img = page.screenshot(full_page=False, type="png")
+    return base64.b64encode(img).decode("ascii"), "image/png"
 
 
 def _execute_action(page, action: dict) -> None:
@@ -435,9 +446,10 @@ class ComputerUseAgent:
         # Full-page screenshot so we capture all cards in the document,
         # not just the ~3 visible in the viewport when the loop ended.
         try:
-            ss = _screenshot_full(self.page)
+            ss, ss_media = _screenshot_full(self.page)
         except Exception:
             ss = _screenshot(self.page, *self.viewport)
+            ss_media = "image/png"
         system = (
             base_system
             + "\n\nExtract structured results from the current page. "
@@ -463,7 +475,7 @@ class ComputerUseAgent:
             messages=[{"role": "user", "content": [
                 {"type": "text", "text": f"Agent summary: {agent_summary}"},
                 {"type": "image", "source": {"type": "base64",
-                                             "media_type": "image/png",
+                                             "media_type": ss_media,
                                              "data": ss}},
             ]}],
             tools=[return_tool],
