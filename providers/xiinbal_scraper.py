@@ -2907,9 +2907,37 @@ def search_xiinbal(quote_request, max_results=5):
         finally:
             browser.close()
 
-    return {
+    deterministic_result = {
         "source": "xiinbal",
         "results": all_results,
         "errors": errors,
         "search_time_seconds": round(time.time() - t0, 1),
     }
+
+    # Tier-2 vision fallback. Only runs when XIINBAL_AGENT_FALLBACK=1
+    # AND the deterministic scraper produced nothing usable — i.e. zero
+    # results OR every result tagged origin_mismatch (means we forced
+    # an airport the portal couldn't honour and the deterministic pass
+    # gave up). Single-attempt, errors-on-fallback don't blow up the
+    # whole call; the deterministic result still ships if the agent
+    # also fails. Costs ~$0.05-0.30 per fallback run vs ~$0 for the
+    # deterministic path, so we only pay it when we need to.
+    if os.getenv("XIINBAL_AGENT_FALLBACK", "").strip().lower() in ("1", "true", "yes"):
+        no_useful_results = (
+            not all_results
+            or all((r.get("origin_mismatch") for r in all_results))
+        )
+        if no_useful_results:
+            print(f"[Xiinbal] Tier-2 fallback: deterministic returned {len(all_results)} useful — invoking agent", flush=True)
+            try:
+                from providers.xiinbal_agent import search_xiinbal_agent
+                agent_result = search_xiinbal_agent(quote_request, max_results=max_results)
+                if agent_result.get("results"):
+                    agent_result["fallback_used"] = True
+                    agent_result["deterministic_errors"] = errors
+                    return agent_result
+                print(f"[Xiinbal] Tier-2 fallback also returned 0 results — keeping deterministic empty result", flush=True)
+            except Exception as e:
+                print(f"[Xiinbal] Tier-2 fallback raised: {type(e).__name__}: {e}", flush=True)
+
+    return deterministic_result
