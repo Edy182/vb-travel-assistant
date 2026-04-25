@@ -131,6 +131,15 @@ def _screenshot(page, width: int, height: int) -> str:
     return base64.b64encode(png).decode("ascii")
 
 
+def _screenshot_full(page) -> str:
+    """Full-page screenshot for the extraction step. Captures every
+    rendered card in the document, not just the viewport — without it,
+    extraction sees only ~3 hotel cards (whatever was on screen when
+    the nav loop ended) even though 20+ may exist below the fold."""
+    png = page.screenshot(full_page=True, type="png")
+    return base64.b64encode(png).decode("ascii")
+
+
 def _execute_action(page, action: dict) -> None:
     """Translate a Claude Computer Use tool_use block into Playwright
     calls. Supports the core verbs we need; unknown verbs raise so we
@@ -423,10 +432,18 @@ class ComputerUseAgent:
         guaranteed-valid JSON against that schema — the API won't
         accept malformed input. One less parse failure mode.
         """
-        ss = _screenshot(self.page, *self.viewport)
+        # Full-page screenshot so we capture all cards in the document,
+        # not just the ~3 visible in the viewport when the loop ended.
+        try:
+            ss = _screenshot_full(self.page)
+        except Exception:
+            ss = _screenshot(self.page, *self.viewport)
         system = (
             base_system
             + "\n\nExtract structured results from the current page. "
+              "The screenshot is a FULL-PAGE capture — scroll mentally "
+              "from top to bottom and extract every hotel card you see, "
+              "not just the first few. "
               "Call the `return_results` tool with your answer. "
               "Do NOT emit free-form text — only call the tool."
         )
