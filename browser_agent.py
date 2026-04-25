@@ -1085,6 +1085,31 @@ def search_travelinn(quote_request, max_results=10):
                                     from providers.flight_filter import filter_flight_options
                                     all_flights = filter_flight_options(all_flights, keep_per_direction=3)
                                     results[i]["all_flight_options"] = all_flights
+                                    # Override flight_details (the headline pair the
+                                    # dashboard renders) with the filter-promoted
+                                    # selected pair. Without this the dashboard keeps
+                                    # showing the per-hotel card panel's portal
+                                    # default — usually the pre-dawn 6:03 vuelta —
+                                    # even though we already paid the cost of
+                                    # extracting the full alts pool and ranking it.
+                                    selected_legs = [f for f in all_flights if f.get("selected")]
+                                    ida_pick = next(
+                                        (f for f in selected_legs if (f.get("direction") or "ida").startswith("ida")),
+                                        None,
+                                    ) or next(
+                                        (f for f in all_flights if (f.get("direction") or "ida").startswith("ida")),
+                                        None,
+                                    )
+                                    vu_pick = next(
+                                        (f for f in selected_legs if (f.get("direction") or "").startswith("vuelta") or (f.get("direction") or "").startswith("regreso")),
+                                        None,
+                                    ) or next(
+                                        (f for f in all_flights if (f.get("direction") or "").startswith("vuelta") or (f.get("direction") or "").startswith("regreso")),
+                                        None,
+                                    )
+                                    new_flight_details = [x for x in (ida_pick, vu_pick) if x]
+                                    if new_flight_details:
+                                        results[i]["flight_details"] = new_flight_details
                                     ida_count = len([f for f in all_flights if f.get("direction") == "ida"])
                                     reg_count = len([f for f in all_flights if f.get("direction") == "vuelta"])
                                     print(f"[TravelInn]   {hotel_name_short}: {ida_count} ida + {reg_count} regreso (civil-filtered)")
