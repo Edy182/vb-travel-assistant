@@ -1373,7 +1373,7 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
     except Exception:
         time.sleep(5)
 
-    flights = page.evaluate(r"""(destIata) => {
+    extract_js = r"""(destIata) => {
         const allCards = Array.from(document.querySelectorAll('.c-transport, .c-transport--selected, [class*=flight-option]'));
         // "Seleccionado" badge; also catch the `--selected` modifier class.
         const isSelected = card => {
@@ -1462,7 +1462,31 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
             if (firstVuelta) firstVuelta.selected = true;
         }
         return out;
-    }""", (dest_iata or ""))
+    }"""
+
+    # Retry until vmash DOM exposes BOTH an arr=dest card (ida) and a
+    # dep=dest card (vuelta). The page re-renders asynchronously and an
+    # early read can return only the return leg duplicated into both
+    # slots — the route-based correction below then collapses to a
+    # single ida and vuelta is silently lost. Re-extracting after a
+    # short wait usually clears it.
+    flights = []
+    dest_upper = (dest_iata or "").upper()
+    max_attempts = 4
+    for attempt in range(1, max_attempts + 1):
+        flights = page.evaluate(extract_js, dest_iata or "")
+        if not dest_upper:
+            break
+        has_ida = any((f.get("arrival_airport") or "").upper() == dest_upper for f in flights)
+        has_vuelta = any((f.get("departure_airport") or "").upper() == dest_upper for f in flights)
+        if has_ida and has_vuelta:
+            if attempt > 1:
+                print(f"[Xiinbal] vmash extraction settled on attempt {attempt} (both directions present)", flush=True)
+            break
+        print(f"[Xiinbal] vmash extraction attempt {attempt}/{max_attempts}: ida={has_ida} vuelta={has_vuelta} — retrying in 2s", flush=True)
+        time.sleep(2)
+    else:
+        print(f"[Xiinbal] vmash extraction never converged on both directions; shipping {len(flights)} legs as-is", flush=True)
 
     if flights:
         # Post-process: the vmash DOM occasionally reuses the same
