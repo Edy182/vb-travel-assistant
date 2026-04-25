@@ -1006,6 +1006,81 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
 
               {hasSuggestions && (
                 <div className="space-y-5">
+                  {/* Search-level flight banner: when most/all hotel cards
+                      share the same chosen ida+vuelta pair (typical for
+                      Xiinbal / TravelInn package searches), surface it once
+                      at the top so the agent doesn't scan 11 identical
+                      pills. Per-row pills below stay intact — this is a
+                      summary, not a replacement. */}
+                  {(() => {
+                    const sigs = suggestions.slice(0, 10).map((opt) => {
+                      const ida =
+                        (opt.flight_details || []).find((l) =>
+                          (l.direction || "ida").includes("ida"),
+                        ) || opt.flight_details?.[0];
+                      const vu = (opt.flight_details || []).find((l) => {
+                        const d = l.direction || "";
+                        return d.includes("vuelta") || d.includes("regreso");
+                      });
+                      const sig = `${ida?.departure_time || ""}>${ida?.arrival_time || ""}/${vu?.departure_time || ""}>${vu?.arrival_time || ""}`;
+                      return { sig, ida, vu };
+                    });
+                    const counts: Record<string, number> = {};
+                    sigs.forEach((s) => {
+                      counts[s.sig] = (counts[s.sig] || 0) + 1;
+                    });
+                    const entries = Object.entries(counts).sort(
+                      ([, a], [, b]) => b - a,
+                    );
+                    const dominantSig = entries[0]?.[0];
+                    const dominantCount = dominantSig ? counts[dominantSig] : 0;
+                    if (!dominantSig || dominantCount < 2) return null;
+                    const dominant = sigs.find((s) => s.sig === dominantSig);
+                    if (!dominant?.ida && !dominant?.vu) return null;
+                    const total = sigs.length;
+                    const allMatch = dominantCount === total;
+                    return (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-amber-200/70 bg-gradient-to-br from-amber-50/60 via-white to-fuchsia-50/40 px-4 py-2.5">
+                        <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-amber-700">
+                          Vuelo elegido
+                        </span>
+                        {dominant?.ida && (
+                          <div className="flex items-center gap-1.5 text-[12px]">
+                            <Plane
+                              className="h-3.5 w-3.5 text-amber-600"
+                              strokeWidth={2.25}
+                            />
+                            <span className="font-semibold text-[#0a0a0a]">
+                              {dominant.ida.departure_time} - {dominant.ida.arrival_time}
+                            </span>
+                            <span className="text-[#888]">
+                              {dominant.ida.departure_airport}-{dominant.ida.arrival_airport}
+                            </span>
+                          </div>
+                        )}
+                        {dominant?.vu && (
+                          <div className="flex items-center gap-1.5 text-[12px]">
+                            <Plane
+                              className="h-3.5 w-3.5 -scale-x-100 text-fuchsia-600"
+                              strokeWidth={2.25}
+                            />
+                            <span className="font-semibold text-[#0a0a0a]">
+                              {dominant.vu.departure_time} - {dominant.vu.arrival_time}
+                            </span>
+                            <span className="text-[#888]">
+                              {dominant.vu.departure_airport}-{dominant.vu.arrival_airport}
+                            </span>
+                          </div>
+                        )}
+                        <span className="ml-auto text-[10px] text-[#888]">
+                          {allMatch
+                            ? `aplica a las ${total} opciones`
+                            : `aplica a ${dominantCount} de ${total} — el resto difiere`}
+                        </span>
+                      </div>
+                    );
+                  })()}
+
                   {suggestions.slice(0, 10).map((opt, idx) => {
                     const roomTopLabel = pickRoomLabel(opt);
                     const flightSummary = fmtFlightSummary(opt.flight_details);
