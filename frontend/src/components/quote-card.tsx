@@ -1004,42 +1004,47 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                 </>
               ) : null}
 
-              {hasSuggestions && (
-                <div className="space-y-5">
-                  {/* Search-level flight banner: when most/all hotel cards
-                      share the same chosen ida+vuelta pair (typical for
-                      Xiinbal / TravelInn package searches), surface it once
-                      at the top so the agent doesn't scan 11 identical
-                      pills. Per-row pills below stay intact — this is a
-                      summary, not a replacement. */}
-                  {(() => {
-                    const sigs = suggestions.slice(0, 10).map((opt) => {
-                      const ida =
-                        (opt.flight_details || []).find((l) =>
-                          (l.direction || "ida").includes("ida"),
-                        ) || opt.flight_details?.[0];
-                      const vu = (opt.flight_details || []).find((l) => {
-                        const d = l.direction || "";
-                        return d.includes("vuelta") || d.includes("regreso");
-                      });
-                      const sig = `${ida?.departure_time || ""}>${ida?.arrival_time || ""}/${vu?.departure_time || ""}>${vu?.arrival_time || ""}`;
-                      return { sig, ida, vu };
-                    });
-                    const counts: Record<string, number> = {};
-                    sigs.forEach((s) => {
-                      counts[s.sig] = (counts[s.sig] || 0) + 1;
-                    });
-                    const entries = Object.entries(counts).sort(
-                      ([, a], [, b]) => b - a,
-                    );
-                    const dominantSig = entries[0]?.[0];
-                    const dominantCount = dominantSig ? counts[dominantSig] : 0;
-                    if (!dominantSig || dominantCount < 2) return null;
-                    const dominant = sigs.find((s) => s.sig === dominantSig);
-                    if (!dominant?.ida && !dominant?.vu) return null;
-                    const total = sigs.length;
-                    const allMatch = dominantCount === total;
-                    return (
+              {hasSuggestions && (() => {
+                // Compute flight signatures + dominant pair ONCE so banner
+                // and per-card pills agree on what to show. Per-card pills
+                // hide entirely when their signature matches the dominant —
+                // the banner above already conveys it. Cards whose flights
+                // differ still render their own pills so the agent sees
+                // exactly what's different.
+                const flightSigs = suggestions.slice(0, 10).map((opt) => {
+                  const ida =
+                    (opt.flight_details || []).find((l) =>
+                      (l.direction || "ida").includes("ida"),
+                    ) || opt.flight_details?.[0];
+                  const vu = (opt.flight_details || []).find((l) => {
+                    const d = l.direction || "";
+                    return d.includes("vuelta") || d.includes("regreso");
+                  });
+                  const sig = `${ida?.departure_time || ""}>${ida?.arrival_time || ""}/${vu?.departure_time || ""}>${vu?.arrival_time || ""}`;
+                  return { sig, ida, vu };
+                });
+                const counts: Record<string, number> = {};
+                flightSigs.forEach((s) => {
+                  counts[s.sig] = (counts[s.sig] || 0) + 1;
+                });
+                const entries = Object.entries(counts).sort(
+                  ([, a], [, b]) => b - a,
+                );
+                const dominantSig = entries[0]?.[0];
+                const dominantCount = dominantSig ? counts[dominantSig] : 0;
+                const dominant = dominantSig
+                  ? flightSigs.find((s) => s.sig === dominantSig)
+                  : undefined;
+                const showBanner =
+                  !!dominantSig &&
+                  dominantCount >= 2 &&
+                  (!!dominant?.ida || !!dominant?.vu);
+                const total = flightSigs.length;
+                const allMatch = dominantCount === total;
+
+                return (
+                  <div className="space-y-5">
+                    {showBanner && (
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-amber-200/70 bg-gradient-to-br from-amber-50/60 via-white to-fuchsia-50/40 px-4 py-2.5">
                         <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-amber-700">
                           Vuelo elegido
@@ -1075,13 +1080,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         <span className="ml-auto text-[10px] text-[#888]">
                           {allMatch
                             ? `aplica a las ${total} opciones`
-                            : `aplica a ${dominantCount} de ${total} — el resto difiere`}
+                            : `aplica a ${dominantCount} de ${total} — los demás difieren`}
                         </span>
                       </div>
-                    );
-                  })()}
+                    )}
 
-                  {suggestions.slice(0, 10).map((opt, idx) => {
+                    {suggestions.slice(0, 10).map((opt, idx) => {
+                      const matchesDominantFlight =
+                        showBanner && flightSigs[idx]?.sig === dominantSig;
                     const roomTopLabel = pickRoomLabel(opt);
                     const flightSummary = fmtFlightSummary(opt.flight_details);
                     const roomList = (opt.rooms || []).filter(
@@ -1279,7 +1285,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             large, colored times so the agent can parse them
                             at a glance instead of squinting through gray
                             text. Keeps the ida/vuelta dropdown toggle. */}
-                        {(flightSummary || flightList.length > 0) && (() => {
+                        {(flightSummary || flightList.length > 0) && !matchesDominantFlight && (() => {
                           const idaSel = (opt.flight_details || []).find(
                             (l) => (l.direction || "ida").includes("ida")
                           ) || opt.flight_details?.[0];
@@ -1559,7 +1565,8 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                     );
                   })}
                 </div>
-              )}
+                );
+              })()}
 
               {status === "searching" && !hasSuggestions && (
                 <div className="mt-1 overflow-hidden rounded-xl bg-gradient-to-br from-amber-50 via-white to-fuchsia-50 p-4 ring-1 ring-amber-100 sm:p-5">
