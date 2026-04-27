@@ -1034,24 +1034,39 @@ def search_travelinn(quote_request, max_results=10):
                                 all_flights = _dom_extract_flights_from_cards(page, direction="ida")
                                 print(f"[TravelInn]   Ida: {len(all_flights)} (DOM)", flush=True)
 
-                                # --- Now get regreso flights: click first ida flight ---
+                                # --- Now get regreso flights: advance to "Vuelo de
+                                # regreso" tab. Two-step strategy:
+                                #   1. Click the breadcrumb/tab labeled "Elige
+                                #      vuelo de regreso" (v2 layout) — most
+                                #      reliable when present.
+                                #   2. Fallback: click a flight card to commit
+                                #      the ida and let the wizard auto-advance.
+                                # The old code only used step 2, but on the v2
+                                # picker the card click no longer advances the
+                                # tab silently — the page stays on ida cards
+                                # and we ship duplicate MEX→CUN legs.
                                 regreso_flights = []
                                 try:
-                                    # Try clicking a flight in either layout. Legacy
-                                    # uses article.flightCard; v2 uses .itemRate.flight-list
-                                    # (the rate card wrapper) or any clickable
-                                    # .ffflightGroup parent.
-                                    first_flight_btn = (
-                                        page.query_selector('article.flightCard')
-                                        or page.query_selector('.itemRate.flight-list')
-                                        or page.query_selector('[class*="itemRate"]')
-                                        or page.query_selector('.ffflightGroup.schedule')
-                                    )
-                                    if first_flight_btn and first_flight_btn.is_visible():
-                                        first_flight_btn.click()
+                                    advanced = page.evaluate("""() => {
+                                        const els = Array.from(document.querySelectorAll('a, button, span, div, li'));
+                                        const tab = els.find(el => /elige\\s+vuelo\\s+de\\s+regreso|^\\s*regreso\\s*$|vuelo de regreso/i.test((el.textContent || '').trim()) && el.children.length <= 3);
+                                        if (tab) { tab.scrollIntoView({block:'center'}); tab.click(); return 'tab'; }
+                                        return null;
+                                    }""")
+                                    if not advanced:
+                                        # Fallback to card-click strategy.
+                                        first_flight_btn = (
+                                            page.query_selector('article.flightCard')
+                                            or page.query_selector('.itemRate.flight-list')
+                                            or page.query_selector('[class*="itemRate"]')
+                                            or page.query_selector('.ffflightGroup.schedule')
+                                        )
+                                        if first_flight_btn and first_flight_btn.is_visible():
+                                            first_flight_btn.click()
+                                            advanced = "card"
+                                    if advanced:
                                         time.sleep(3)
                                         try:
-                                            # Same dual-layout wait as for ida.
                                             page.wait_for_function(
                                                 """() => {
                                                     const legacy = document.querySelectorAll('article.flightCard').length;
@@ -1064,11 +1079,27 @@ def search_travelinn(quote_request, max_results=10):
                                         except Exception:
                                             time.sleep(3)
                                         regreso_flights = _dom_extract_flights_from_cards(page, direction="vuelta")
-                                        print(f"[TravelInn]   Regreso: {len(regreso_flights)} (DOM)", flush=True)
+                                        # Sanity check: if the route on extracted
+                                        # cards still says MEX→CUN (i.e. dest is
+                                        # arrival), the tab click didn't actually
+                                        # advance — drop them so route-correction
+                                        # below doesn't end up with zero vuelta.
+                                        dest_iata_for_check = (
+                                            _resolve_iata_code(destino).upper() if destino else ""
+                                        )
+                                        if dest_iata_for_check and regreso_flights:
+                                            still_ida = sum(
+                                                1 for f in regreso_flights
+                                                if (f.get("arrival_airport") or "").upper() == dest_iata_for_check
+                                            )
+                                            if still_ida >= len(regreso_flights) * 0.8:
+                                                print(f"[TravelInn]   Regreso advance failed — {still_ida}/{len(regreso_flights)} cards are still {dest_iata_for_check} arrivals; discarding", flush=True)
+                                                regreso_flights = []
+                                        print(f"[TravelInn]   Regreso: {len(regreso_flights)} (DOM, via {advanced})", flush=True)
                                         page.go_back()
                                         time.sleep(1)
                                     else:
-                                        print(f"[TravelInn]   No flight card to click for regreso", flush=True)
+                                        print(f"[TravelInn]   No tab or flight card to advance to regreso", flush=True)
                                 except Exception as e:
                                     print(f"[TravelInn]   Regreso error: {e}", flush=True)
 

@@ -1354,16 +1354,19 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             // of silently dropping the pill — silently dropping
                             // makes it look like "this is a one-way flight".
                             if (!leg) {
+                              // Slim placeholder — empty regreso/ida used to
+                              // render at the same size as a populated pill,
+                              // wasting half the card width. One-line strip
+                              // makes the missing direction visible without
+                              // dominating the layout.
                               const empty = tone === "ida"
-                                ? { ring: "ring-amber-200", bg: "bg-amber-50/70", labelFg: "text-amber-700", dotFg: "text-amber-600" }
-                                : { ring: "ring-fuchsia-200", bg: "bg-fuchsia-50/60", labelFg: "text-fuchsia-700", dotFg: "text-fuchsia-600" };
+                                ? { ring: "ring-amber-200/70", bg: "bg-amber-50/40", labelFg: "text-amber-700", dotFg: "text-amber-600" }
+                                : { ring: "ring-fuchsia-200/70", bg: "bg-fuchsia-50/40", labelFg: "text-fuchsia-700", dotFg: "text-fuchsia-600" };
                               return (
-                                <div className={`flex items-center gap-2 rounded-lg ${empty.bg} px-3 py-2 ring-1 ${empty.ring}`}>
-                                  <Plane className={`h-3.5 w-3.5 shrink-0 ${empty.dotFg} ${tone === "regreso" ? "-scale-x-100" : ""}`} strokeWidth={2.25} />
-                                  <div className="flex items-baseline gap-1.5">
-                                    <span className={`text-[9px] font-bold uppercase tracking-[0.12em] ${empty.labelFg}`}>{label}</span>
-                                    <span className="text-[11px] italic text-[#999]">por confirmar — verifica en portal</span>
-                                  </div>
+                                <div className={`flex items-center gap-1.5 rounded-md ${empty.bg} px-2 py-1 ring-1 ${empty.ring}`}>
+                                  <Plane className={`h-3 w-3 shrink-0 ${empty.dotFg} ${tone === "regreso" ? "-scale-x-100" : ""}`} strokeWidth={2.25} />
+                                  <span className={`text-[9px] font-bold uppercase tracking-[0.1em] ${empty.labelFg}`}>{label}</span>
+                                  <span className="text-[10px] italic text-[#999]">por confirmar</span>
                                 </div>
                               );
                             }
