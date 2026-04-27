@@ -320,20 +320,18 @@ def _search(page, quote_request, force_airport: bool = True):
 
         # HotelDO sometimes renders "No hay paquetes" as a banner on the
         # packages page when there's no flight+hotel combo for these
-        # dates/route. It may or may not render the hotel list below —
-        # depends on the dest/date combo. Detect the banner regardless
-        # of cluster presence, and if clusters are missing, explicitly
-        # navigate to the hotel-only URL so the agent still gets hotel
-        # prices. Flag the whole search so downstream rows get tagged
-        # as hotel-only (no flight legs + warning pill).
+        # dates/route. PROBLEM: the same string can also appear when
+        # HotelDO's bot-detection serves a degraded page to our Steel/
+        # IPRoyal session even though packages exist (verified 2026-04-27:
+        # the user's browser saw 20 hotels for the same URL while our
+        # scraper saw "No hay paquetes"). False positive triggered the
+        # broken hotel-only fallback URL and burned ~$0.14/search on a
+        # confused agent thrashing on a blank page.
+        # Until we add human-like warm-up or rotate to a less-flagged
+        # proxy, treat "No hay paquetes" as advisory only — let the agent
+        # see whatever HotelDO actually serves and report no_inventory
+        # honestly instead of redirecting to a broken fallback.
         no_package_available = False
-        try:
-            no_package_available = bool(page.evaluate(r"""() => {
-                const t = document.body.innerText || '';
-                return /No hay paquetes/i.test(t);
-            }"""))
-        except Exception:
-            pass
         if no_package_available:
             print("[HotelDO] Portal says 'No hay paquetes' — downgrading to hotel-only with warning pill", flush=True)
             page._hd_no_package_available = True  # type: ignore[attr-defined]
