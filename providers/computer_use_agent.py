@@ -318,6 +318,11 @@ class ComputerUseAgent:
         final screenshot to produce the structured `extraction_schema`.
         """
         cap = max_turns or int(os.getenv("AGENT_MAX_TURNS", "30"))
+        print(f"[Agent] run start cap={cap} budget=${budget_usd:.2f} task={task[:120]!r}", flush=True)
+        try:
+            print(f"[Agent] start url={self.page.url}", flush=True)
+        except Exception:
+            pass
         system = (
             "You are a browser-automation agent. Your job is to complete "
             "a specific task on the current web page using the computer "
@@ -350,6 +355,7 @@ class ComputerUseAgent:
             self._prune_stale_screenshots(messages, keep_full)
             resp, turn_cost = self._call_claude(self.nav_model, system, messages)
             if self._cost > budget_usd:
+                print(f"[Agent] BUDGET EXCEEDED ${self._cost:.4f} > ${budget_usd:.2f} at turn {turns}", flush=True)
                 return AgentResult(ok=False, message=f"Budget ${budget_usd:.2f} exceeded at turn {turns}",
                                    turns_used=turns, cost_usd=self._cost, traces=self._traces)
             actions = [b for b in resp.content if getattr(b, "type", "") == "tool_use"]
@@ -359,14 +365,32 @@ class ComputerUseAgent:
                     (b.text for b in resp.content if getattr(b, "type", "") == "text"),
                     "",
                 )
+                print(f"[Agent] turn {turns} agent stopped (no tool_use). final_text={final_text[:200]!r}", flush=True)
                 if extraction_schema is not None:
                     data = self._extract(final_text, extraction_schema, system)
+                    n_hotels = len((data or {}).get("hotels", []) or []) if isinstance(data, dict) else 0
+                    auth_failed = bool((data or {}).get("authentication_failed")) if isinstance(data, dict) else False
+                    no_inv = (data or {}).get("no_inventory_reason", "") if isinstance(data, dict) else ""
+                    print(f"[Agent] extract done hotels={n_hotels} auth_failed={auth_failed} no_inventory={no_inv[:120]!r}", flush=True)
                 else:
                     data = {"summary": final_text}
+                print(f"[Agent] DONE turns={turns} cost=${self._cost:.4f}", flush=True)
                 return AgentResult(ok=True, data=data, message=final_text,
                                    turns_used=turns, cost_usd=self._cost, traces=self._traces)
             # Execute each tool_use, re-screenshot, feed result back.
             messages.append({"role": "assistant", "content": [b.model_dump() for b in resp.content]})
+            # One-line per-turn summary so we can see the agent's path in
+            # Railway logs without it flooding. Print BEFORE executing so
+            # if a turn hangs we know the last attempted action.
+            actions_summary = ", ".join(
+                f"{a.input.get('action', '?')}({a.input.get('coordinate') or a.input.get('text') or ''})"[:60]
+                for a in actions
+            )
+            try:
+                cur_url = self.page.url
+            except Exception:
+                cur_url = "?"
+            print(f"[Agent] turn {turns}/{cap} cost=${self._cost:.3f} actions=[{actions_summary[:160]}] url={cur_url[:80]}", flush=True)
             tool_results = []
             for a in actions:
                 self._traces.append({"turn": turns, "action": a.input.get("action"), "coord": a.input.get("coordinate")})
@@ -389,6 +413,7 @@ class ComputerUseAgent:
                     # If the page is gone we can't screenshot either,
                     # so bail the loop with a structured error.
                     if "has been closed" in str(e) or "Target closed" in str(e):
+                        print(f"[Agent] FATAL browser closed on turn {turns}: {e}", flush=True)
                         return AgentResult(
                             ok=False,
                             message=f"Browser context closed on turn {turns} ({e})",
@@ -423,12 +448,15 @@ class ComputerUseAgent:
         # (the agent was stuck in scroll/click loops, not because results
         # were missing). Force-extract from the final screenshot so a
         # noisy navigation still produces a usable answer.
+        print(f"[Agent] HIT MAX_TURNS={cap} cost=${self._cost:.4f} — attempting force-extract", flush=True)
         if extraction_schema is not None:
             try:
                 data = self._extract(
                     f"Navigation timed out at turn {cap}; extracting from current page state.",
                     extraction_schema, system,
                 )
+                n_hotels = len((data or {}).get("hotels", []) or []) if isinstance(data, dict) else 0
+                print(f"[Agent] force-extract done hotels={n_hotels}", flush=True)
                 return AgentResult(
                     ok=True, data=data,
                     message=f"Hit max_turns={cap}; force-extracted from final page",
