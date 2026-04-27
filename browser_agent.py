@@ -1075,6 +1075,44 @@ def search_travelinn(quote_request, max_results=10):
                                 # Combine ida + regreso
                                 all_flights.extend(regreso_flights)
                                 if all_flights:
+                                    # Route-correct direction labels. The
+                                    # "click first card to advance to vuelta
+                                    # tab" trick sometimes silently fails
+                                    # (UI changed) and we re-extract the same
+                                    # MEX→CUN ida cards stamped vuelta. Route
+                                    # is authoritative: arrival=dest → ida,
+                                    # departure=dest → vuelta. Dedupe after
+                                    # so the same leg never ships twice.
+                                    dest_iata_for_correction = (
+                                        _resolve_iata_code(destino).upper() if destino else ""
+                                    )
+                                    if dest_iata_for_correction:
+                                        for f in all_flights:
+                                            dep = (f.get("departure_airport") or "").upper()
+                                            arr = (f.get("arrival_airport") or "").upper()
+                                            if arr == dest_iata_for_correction:
+                                                f["direction"] = "ida"
+                                            elif dep == dest_iata_for_correction:
+                                                f["direction"] = "vuelta"
+                                        seen_legs = set()
+                                        deduped = []
+                                        for f in all_flights:
+                                            key = (
+                                                f.get("direction"),
+                                                f.get("departure_airport"),
+                                                f.get("arrival_airport"),
+                                                f.get("departure_time"),
+                                                f.get("arrival_time"),
+                                                f.get("airline"),
+                                            )
+                                            if key in seen_legs:
+                                                continue
+                                            seen_legs.add(key)
+                                            deduped.append(f)
+                                        dropped = len(all_flights) - len(deduped)
+                                        if dropped:
+                                            print(f"[TravelInn]   route-correction dropped {dropped} duplicate leg(s)", flush=True)
+                                        all_flights = deduped
                                     # Shared civil-hours filter: drop
                                     # redeyes and keep the top few
                                     # alternatives per direction close

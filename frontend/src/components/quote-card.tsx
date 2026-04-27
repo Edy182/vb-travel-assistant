@@ -1005,13 +1005,22 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
               ) : null}
 
               {hasSuggestions && (() => {
-                // Compute flight signatures + dominant pair ONCE so banner
-                // and per-card pills agree on what to show. Per-card pills
-                // hide entirely when their signature matches the dominant —
-                // the banner above already conveys it. Cards whose flights
-                // differ still render their own pills so the agent sees
-                // exactly what's different.
-                const flightSigs = suggestions.slice(0, 10).map((opt) => {
+                // Per-supplier flight banners. Xiinbal and Travel Inn run
+                // separate searches with separate inventories, so a single
+                // global "dominant flight" banner conflates them. Group by
+                // supplier first, then surface one banner per supplier
+                // whose hotels share a dominant ida+vuelta pair. Per-card
+                // pills hide only when the card matches its own supplier's
+                // banner (cards whose flights differ from their supplier's
+                // dominant still render their pills so the agent can see
+                // exactly what's different).
+                type FlightSig = {
+                  sig: string;
+                  ida?: SupplierFlightLeg;
+                  vu?: SupplierFlightLeg;
+                  supplier: string;
+                };
+                const flightSigs: FlightSig[] = suggestions.slice(0, 10).map((opt) => {
                   const ida =
                     (opt.flight_details || []).find((l) =>
                       (l.direction || "ida").includes("ida"),
@@ -1021,73 +1030,105 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                     return d.includes("vuelta") || d.includes("regreso");
                   });
                   const sig = `${ida?.departure_time || ""}>${ida?.arrival_time || ""}/${vu?.departure_time || ""}>${vu?.arrival_time || ""}`;
-                  return { sig, ida, vu };
+                  return { sig, ida, vu, supplier: opt.supplier || "Otro" };
                 });
-                const counts: Record<string, number> = {};
+
+                // Group by supplier and find each supplier's dominant
+                // signature (only when ≥2 of that supplier's hotels share
+                // the same flight pair).
+                const bySupplier: Record<string, FlightSig[]> = {};
                 flightSigs.forEach((s) => {
-                  counts[s.sig] = (counts[s.sig] || 0) + 1;
+                  if (!bySupplier[s.supplier]) bySupplier[s.supplier] = [];
+                  bySupplier[s.supplier].push(s);
                 });
-                const entries = Object.entries(counts).sort(
-                  ([, a], [, b]) => b - a,
+                type Banner = {
+                  supplier: string;
+                  sig: string;
+                  ida?: SupplierFlightLeg;
+                  vu?: SupplierFlightLeg;
+                  count: number;
+                  total: number;
+                };
+                const banners: Banner[] = [];
+                Object.entries(bySupplier).forEach(([supplier, group]) => {
+                  if (group.length < 2) return;
+                  const counts: Record<string, number> = {};
+                  group.forEach((s) => {
+                    counts[s.sig] = (counts[s.sig] || 0) + 1;
+                  });
+                  const top = Object.entries(counts).sort(
+                    ([, a], [, b]) => b - a,
+                  )[0];
+                  if (!top) return;
+                  const [domSig, domCountRaw] = top;
+                  const domCount = domCountRaw as number;
+                  if (domCount < 2) return;
+                  const d = group.find((s) => s.sig === domSig);
+                  if (!d || (!d.ida && !d.vu)) return;
+                  banners.push({
+                    supplier,
+                    sig: domSig,
+                    ida: d.ida,
+                    vu: d.vu,
+                    count: domCount,
+                    total: group.length,
+                  });
+                });
+                const bannerByKey = new Map<string, Banner>(
+                  banners.map((b) => [`${b.supplier}|${b.sig}`, b]),
                 );
-                const dominantSig = entries[0]?.[0];
-                const dominantCount = dominantSig ? counts[dominantSig] : 0;
-                const dominant = dominantSig
-                  ? flightSigs.find((s) => s.sig === dominantSig)
-                  : undefined;
-                const showBanner =
-                  !!dominantSig &&
-                  dominantCount >= 2 &&
-                  (!!dominant?.ida || !!dominant?.vu);
-                const total = flightSigs.length;
-                const allMatch = dominantCount === total;
 
                 return (
                   <div className="space-y-5">
-                    {showBanner && (
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-amber-200/70 bg-gradient-to-br from-amber-50/60 via-white to-fuchsia-50/40 px-4 py-2.5">
+                    {banners.map((b) => (
+                      <div
+                        key={`${b.supplier}|${b.sig}`}
+                        className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-amber-200/70 bg-gradient-to-br from-amber-50/60 via-white to-fuchsia-50/40 px-4 py-2.5"
+                      >
                         <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-amber-700">
-                          Vuelo elegido
+                          Vuelo · {b.supplier}
                         </span>
-                        {dominant?.ida && (
+                        {b.ida && (
                           <div className="flex items-center gap-1.5 text-[12px]">
                             <Plane
                               className="h-3.5 w-3.5 text-amber-600"
                               strokeWidth={2.25}
                             />
                             <span className="font-semibold text-[#0a0a0a]">
-                              {dominant.ida.departure_time} - {dominant.ida.arrival_time}
+                              {b.ida.departure_time} - {b.ida.arrival_time}
                             </span>
                             <span className="text-[#888]">
-                              {dominant.ida.departure_airport}-{dominant.ida.arrival_airport}
+                              {b.ida.departure_airport}-{b.ida.arrival_airport}
                             </span>
                           </div>
                         )}
-                        {dominant?.vu && (
+                        {b.vu && (
                           <div className="flex items-center gap-1.5 text-[12px]">
                             <Plane
                               className="h-3.5 w-3.5 -scale-x-100 text-fuchsia-600"
                               strokeWidth={2.25}
                             />
                             <span className="font-semibold text-[#0a0a0a]">
-                              {dominant.vu.departure_time} - {dominant.vu.arrival_time}
+                              {b.vu.departure_time} - {b.vu.arrival_time}
                             </span>
                             <span className="text-[#888]">
-                              {dominant.vu.departure_airport}-{dominant.vu.arrival_airport}
+                              {b.vu.departure_airport}-{b.vu.arrival_airport}
                             </span>
                           </div>
                         )}
                         <span className="ml-auto text-[10px] text-[#888]">
-                          {allMatch
-                            ? `aplica a las ${total} opciones`
-                            : `aplica a ${dominantCount} de ${total} — los demás difieren`}
+                          {b.count === b.total
+                            ? `aplica a las ${b.total} opciones`
+                            : `aplica a ${b.count} de ${b.total} — los demás difieren`}
                         </span>
                       </div>
-                    )}
+                    ))}
 
                     {suggestions.slice(0, 10).map((opt, idx) => {
-                      const matchesDominantFlight =
-                        showBanner && flightSigs[idx]?.sig === dominantSig;
+                      const sigEntry = flightSigs[idx];
+                      const matchesDominantFlight = sigEntry
+                        ? bannerByKey.has(`${sigEntry.supplier}|${sigEntry.sig}`)
+                        : false;
                     const roomTopLabel = pickRoomLabel(opt);
                     const flightSummary = fmtFlightSummary(opt.flight_details);
                     const roomList = (opt.rooms || []).filter(
