@@ -301,14 +301,17 @@ def _search(page, quote_request, force_airport: bool = True):
 
         # Human-like warm-up before hitting the search URL. HotelDO's
         # bot-detection serves a degraded (blank) page to sessions that
-        # land cold on a deep search URL with no prior interaction —
-        # verified 2026-04-27 by comparing user's normal browser (20
-        # hotels) vs Steel session (blank page) on the same URL with
-        # valid cookies on the same IP. Bootstrap works because the
-        # human types/clicks/captchas before cookies are captured.
-        # Replay needs the same kind of warm-up before going to search.
+        # land cold on a deep search URL — verified 2026-04-27 (your
+        # normal browser saw 20 hotels for the same URL while Steel saw
+        # blank). Mouse-moves alone didn't help (verified later same
+        # day). Now also walks home → /paquetes → deep URL so the
+        # eventual page.goto has a real internal Referer header
+        # (https://.../paquetes) instead of an empty referer that
+        # screams "bot script". /paquetes also primes any session-
+        # bound search tokens HotelDO injects on the package landing
+        # page that the deep URL might otherwise be missing.
         try:
-            print("[HotelDO] Warm-up: home → mouse moves → scroll → wait", flush=True)
+            print("[HotelDO] Warm-up: home → mouse moves → scroll → /paquetes → wait", flush=True)
             page.goto(f"{HOTELDO_URL}/", wait_until="domcontentloaded", timeout=30000)
             time.sleep(2 + random.uniform(0, 1))
             for x, y in [(420, 250), (680, 380), (520, 510), (300, 200)]:
@@ -323,7 +326,17 @@ def _search(page, quote_request, force_airport: bool = True):
                 page.mouse.wheel(0, -150)
             except Exception:
                 pass
-            time.sleep(1.5 + random.uniform(0, 1.0))
+            time.sleep(1.0 + random.uniform(0, 0.5))
+            # Navigate to the package landing — this becomes the
+            # Referer for the deep search URL below.
+            page.goto(f"{HOTELDO_URL}/paquetes", wait_until="domcontentloaded", timeout=30000)
+            time.sleep(2 + random.uniform(0, 1))
+            for x, y in [(500, 350), (680, 250)]:
+                try:
+                    page.mouse.move(x, y, steps=10 + int(random.uniform(0, 4)))
+                except Exception:
+                    pass
+                time.sleep(0.4 + random.uniform(0, 0.3))
         except Exception as _warm_e:
             print(f"[HotelDO] Warm-up failed (continuing): {_warm_e}", flush=True)
 
