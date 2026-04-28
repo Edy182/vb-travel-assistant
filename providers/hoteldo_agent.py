@@ -304,6 +304,49 @@ def search_hoteldo_agent(quote_request: dict, max_results: int = 5) -> dict:
                 browser.close()
                 return {"source": "hoteldo", "results": [],
                         "errors": [f"Navigation failed: {type(e).__name__}: {e}"]}
+            # Diagnostic: figure out if the page that the agent is about
+            # to screenshot actually has hotel content. The previous run
+            # had agent reporting "completely blank" while the same Steel
+            # session minted right after extracted 20 hotels via DOM —
+            # which means either the page is genuinely degraded for this
+            # session (H1 bot flagging), the hotels are in DOM but
+            # invisible (H2 paint mismatch), or Steel's CDP screenshot
+            # is broken under Computer Use (H3 capture bug). These three
+            # log lines + the Playwright-side screenshot tell us which.
+            try:
+                cluster_count = page.evaluate(
+                    "() => document.querySelectorAll('.accommodation-cluster, .results-cluster-container').length"
+                )
+                body_len = page.evaluate("() => (document.body.innerText || '').length")
+                viewport_blank = page.evaluate("""() => {
+                    const cs = document.querySelectorAll('.accommodation-cluster, .results-cluster-container');
+                    let visible = 0;
+                    for (const c of cs) {
+                        const r = c.getBoundingClientRect();
+                        if (r.width > 0 && r.height > 0 && c.offsetParent !== null) visible++;
+                    }
+                    return {total_clusters: cs.length, visible_clusters: visible};
+                }""")
+                page_url_now = page.url
+                print(
+                    f"[HotelDO agent] PRE-AGENT diagnostic: "
+                    f"clusters={cluster_count} body_text_len={body_len} "
+                    f"visible_clusters={viewport_blank.get('visible_clusters')} "
+                    f"url={page_url_now[:120]}",
+                    flush=True,
+                )
+                # Save a Playwright-side screenshot we can compare against
+                # the agent's first-turn screenshot. If this one shows
+                # hotels and the agent's is blank → H3 (CDP screenshot
+                # bug). If both blank → H1 or H2.
+                from pathlib import Path as _P
+                _P("static").mkdir(exist_ok=True)
+                snap_path = f"static/debug_hoteldo_pre_agent_{int(time.time())}.png"
+                page.screenshot(path=snap_path, full_page=False)
+                print(f"[HotelDO agent] PRE-AGENT screenshot saved: {snap_path}", flush=True)
+            except Exception as _diag_e:
+                print(f"[HotelDO agent] diagnostic err: {_diag_e}", flush=True)
+
             agent = ComputerUseAgent(page, viewport=viewport)
             task = _build_task(quote_request)
             system_full = _BASE_SYSTEM + "\n\n=== TASK ===\n" + task
