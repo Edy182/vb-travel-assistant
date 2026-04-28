@@ -236,15 +236,138 @@ class ComputerUseAgent:
             or "claude-haiku-4-5"
         )
         self.client = client or anthropic.Anthropic()
-        self._tools = [{
-            "type": _COMPUTER_TOOL_TYPE,
-            "name": "computer",
-            "display_width_px": viewport[0],
-            "display_height_px": viewport[1],
-            "display_number": 1,
-        }]
+        self._tools = [
+            {
+                "type": _COMPUTER_TOOL_TYPE,
+                "name": "computer",
+                "display_width_px": viewport[0],
+                "display_height_px": viewport[1],
+                "display_number": 1,
+            },
+            # dom_query lets the agent extract structured data DIRECTLY
+            # from the live DOM instead of guessing from pixels. Vision
+            # LLMs hallucinate plausible-looking entries when screenshots
+            # are partial or noisy — the DOM is the only authoritative
+            # source for "is this hotel name actually on the page?". Use
+            # the computer tool for NAVIGATION (clicks, scrolls), use
+            # dom_query for EXTRACTION (names, prices, times). Combining
+            # both removes the structured-output hallucination class.
+            {
+                "name": "dom_query",
+                "description": (
+                    "Extract structured data from the live DOM via CSS selectors. "
+                    "Use this INSTEAD of reading hotel/flight/price data from screenshots — "
+                    "screenshots can miss content or invent it; the DOM is authoritative. "
+                    "Call this for ALL data extraction; only use screenshots to decide "
+                    "what to click or where to scroll. "
+                    "Example: dom_query(selector='.accommodation-cluster', "
+                    "fields={'name': '.cluster-name h3', 'price': '.cluster-price', 'stars': '.stars-count', 'image': 'img@src'}, limit=20)"
+                ),
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "selector": {
+                            "type": "string",
+                            "description": "CSS selector for the container elements (one per record).",
+                        },
+                        "fields": {
+                            "type": "object",
+                            "description": (
+                                "Map of output field name → extraction spec. "
+                                "Specs: a CSS sub-selector picks an inner element and reads its innerText "
+                                "(e.g. '.price-tag'). Append '@attr' to read an attribute (e.g. 'img@src'). "
+                                "Use 'self.text' to read the container's own text, 'self.html' for outerHTML, "
+                                "'attr:NAME' to read the container's attribute."
+                            ),
+                            "additionalProperties": {"type": "string"},
+                        },
+                        "limit": {
+                            "type": "integer",
+                            "description": "Max elements to return (default 50).",
+                            "default": 50,
+                        },
+                    },
+                    "required": ["selector"],
+                },
+            },
+        ]
         self._traces: list[dict] = []
         self._cost: float = 0.0
+
+    def _dom_query(self, params: dict) -> str:
+        """Run a CSS-selector query against the page DOM and return the
+        extracted data as JSON text. The agent calls this to read real
+        page data instead of guessing from screenshots. Truncates over-
+        large responses so a runaway query can't blow the context."""
+        selector = (params.get("selector") or "").strip()
+        fields = params.get("fields") or {}
+        limit = int(params.get("limit") or 50)
+        if not selector:
+            return json.dumps({"error": "selector is required"})
+        js = r"""(args) => {
+            const els = Array.from(document.querySelectorAll(args.selector)).slice(0, args.limit);
+            const fields = args.fields || {};
+            const fieldNames = Object.keys(fields);
+            return els.map(el => {
+                const out = {};
+                if (fieldNames.length === 0) {
+                    // No fields specified — return innerText preview so
+                    // the agent can pick selectors based on what's there.
+                    out._text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+                    return out;
+                }
+                for (const [name, spec] of Object.entries(fields)) {
+                    let val = '';
+                    try {
+                        if (!spec || spec === 'self.text' || spec === '.') {
+                            val = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+                        } else if (spec === 'self.html') {
+                            val = (el.outerHTML || '').slice(0, 2000);
+                        } else if (spec.startsWith('attr:')) {
+                            val = el.getAttribute(spec.slice(5)) || '';
+                        } else if (spec.includes('@')) {
+                            const at = spec.lastIndexOf('@');
+                            const sel = spec.slice(0, at);
+                            const attr = spec.slice(at + 1);
+                            const sub = sel ? el.querySelector(sel) : el;
+                            val = sub ? (sub.getAttribute(attr) || '') : '';
+                        } else {
+                            const sub = el.querySelector(spec);
+                            val = sub ? (sub.innerText || sub.textContent || '').replace(/\s+/g, ' ').trim() : '';
+                        }
+                    } catch (e) { val = '<err: ' + (e.message || e) + '>'; }
+                    out[name] = val;
+                }
+                return out;
+            });
+        }"""
+        try:
+            result = self.page.evaluate(
+                js, {"selector": selector, "fields": fields, "limit": limit}
+            )
+        except Exception as e:
+            return json.dumps({"error": f"page.evaluate failed: {type(e).__name__}: {e}"})
+        try:
+            payload = json.dumps({"selector": selector, "count": len(result), "rows": result}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"error": f"json.dumps failed: {e}"})
+        # Cap response at 60 KB so a fat dump doesn't kill the context
+        # window or token budget. The agent can re-query with stricter
+        # fields or a tighter limit if it needs more.
+        if len(payload) > 60_000:
+            truncated = result[: max(1, len(result) // 2)]
+            payload = json.dumps({
+                "selector": selector,
+                "count": len(result),
+                "rows": truncated,
+                "_truncated": True,
+                "_hint": "Response capped at 60KB. Re-query with tighter fields or smaller limit.",
+            }, ensure_ascii=False)
+        print(
+            f"[Agent] dom_query selector={selector!r} fields={list(fields.keys())} limit={limit} → {len(result)} elements ({len(payload)} bytes)",
+            flush=True,
+        )
+        return payload
 
     @staticmethod
     def _prune_stale_screenshots(messages: list[dict], keep_full: int) -> None:
@@ -324,12 +447,24 @@ class ComputerUseAgent:
         except Exception:
             pass
         system = (
-            "You are a browser-automation agent. Your job is to complete "
-            "a specific task on the current web page using the computer "
-            "tool. Always wait for the page to finish loading before "
-            "acting. Do not navigate to unrelated URLs. When the task is "
-            "complete, respond with a short text summary and STOP "
-            "issuing tool calls."
+            "You are a browser-automation agent with TWO tools:\n"
+            "  • computer — for NAVIGATION (clicks, scrolls, typing, key presses, screenshots). "
+            "Use this to DECIDE what to do based on what you see.\n"
+            "  • dom_query — for EXTRACTING DATA from the page. Returns real JSON "
+            "from the live DOM via CSS selectors.\n\n"
+            "CRITICAL RULE: Never extract structured data (hotel names, prices, flight "
+            "times, room types, anything that goes into the final result) from screenshots. "
+            "Screenshots can be partially-rendered, contain shadows/skeletons, or just be "
+            "wrong, and you will hallucinate plausible-looking data. ALWAYS use dom_query "
+            "for extraction. If the DOM doesn't contain something, that means it isn't on "
+            "the page — do not invent it.\n\n"
+            "Workflow:\n"
+            "  1. Take a screenshot to see the page.\n"
+            "  2. Use the computer tool for navigation (apply filters, scroll for more results, click 'Cambiar vuelo', etc).\n"
+            "  3. Use dom_query to read the actual hotel/flight data once the page is in the right state. "
+            "Try a broad selector first (e.g. '.accommodation-cluster' returning innerText preview), then refine.\n"
+            "  4. When you have the data you need, respond with a short text summary and STOP issuing tool calls.\n\n"
+            "Always wait for the page to finish loading before acting. Do not navigate to unrelated URLs."
         )
         # Prime the first turn with the task and an initial screenshot.
         ss = _screenshot(self.page, *self.viewport)
@@ -393,6 +528,30 @@ class ComputerUseAgent:
             print(f"[Agent] turn {turns}/{cap} cost=${self._cost:.3f} actions=[{actions_summary[:160]}] url={cur_url[:80]}", flush=True)
             tool_results = []
             for a in actions:
+                # dom_query is a return-value tool — extract real DOM
+                # data and put it in the tool_result as text. No
+                # screenshot capture for this branch (the agent doesn't
+                # need to see anything; it just needs the data back).
+                tool_name = getattr(a, "name", "")
+                if tool_name == "dom_query":
+                    self._traces.append({"turn": turns, "action": "dom_query",
+                                         "selector": a.input.get("selector")})
+                    try:
+                        payload = self._dom_query(a.input)
+                        tool_results.append({
+                            "type": "tool_result",
+                            "tool_use_id": a.id,
+                            "content": [{"type": "text", "text": payload}],
+                        })
+                    except Exception as e:
+                        tool_results.append({
+                            "type": "tool_result",
+                            "tool_use_id": a.id,
+                            "content": [{"type": "text",
+                                         "text": f"dom_query crashed: {type(e).__name__}: {e}"}],
+                            "is_error": True,
+                        })
+                    continue
                 self._traces.append({"turn": turns, "action": a.input.get("action"), "coord": a.input.get("coordinate")})
                 try:
                     _execute_action(self.page, a.input)

@@ -83,6 +83,31 @@ How to work on this page:
   - For each hotel you return: extract name, stars, board, price per
     person, price total, AND flight details from the top-of-page flight
     bar (NOT empty strings — the times and airline are right there).
+  - DATA EXTRACTION: do NOT read hotel names, prices, stars, or flight
+    times from the screenshot — call the `dom_query` tool instead. The
+    DOM is authoritative; screenshots can be partially-rendered or
+    contain skeletons that look like real cards. If dom_query returns
+    [] or null for a field, that field is NOT on the page — leave it
+    empty in return_results, do NOT invent it.
+
+    Useful HotelDO selectors (verified 2026-04-28):
+      .accommodation-cluster, .results-cluster-container  → hotel cards
+      Per cluster, sub-selectors typically include:
+        .cluster-name h3, [class*=hotel-name]    → hotel name
+        .stars-count, .stars                     → star rating
+        [class*=price-tag] strong, .total-price  → price
+        [class*=board], [class*=meal]            → board (Todo Incluido / Desayuno)
+      Top-of-page flight bar:
+        [class*=flight-summary], [class*=transport-summary]
+    Suggested first call:
+      dom_query(selector='.accommodation-cluster',
+                fields={'name': '.cluster-name', 'price': '[class*=price-tag] strong',
+                        'stars': '.stars-count', 'board': '[class*=board]',
+                        'preview': 'self.text'},
+                limit=20)
+    Call dom_query first with no fields ({}) to see the innerText preview
+    and pick correct sub-selectors. Then re-query with refined fields.
+
   - When you have 3-5 solid options, call the `return_results` tool.
     Don't keep navigating once you have the data.
 
