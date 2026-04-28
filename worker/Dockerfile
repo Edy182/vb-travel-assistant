@@ -29,13 +29,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # ──────────────────────────────────────────────────────────────────────
 COPY . .
 
-# ──────────────────────────────────────────────────────────────────────
-#  Voyage repo clone — the worker needs the codebase to act on.
-# Worker pulls latest from origin/master on each task to stay current.
-# ──────────────────────────────────────────────────────────────────────
 WORKDIR /app
-RUN git clone --depth 50 https://github.com/Edy182/vb-travel-assistant.git voyage \
- || echo "(repo clone deferred to runtime — set GITHUB_TOKEN if private)"
 
 ENV WORKER_CWD=/app/voyage
 ENV CLAUDE_HOME=/root/.claude
