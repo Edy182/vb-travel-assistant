@@ -4,7 +4,10 @@
 
 [build]
 builder = "DOCKERFILE"
-dockerfilePath = "Dockerfile"
+# Railway resolves dockerfilePath relative to the repo root (NOT the
+# service's Root Directory), so we have to spell out the worker/ prefix
+# even though the file sits next to this railway.toml.
+dockerfilePath = "worker/Dockerfile"
 
 [deploy]
 startCommand = "uvicorn worker.app:api --host 0.0.0.0 --port $PORT"
