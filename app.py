@@ -438,10 +438,21 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
                     raise TimeoutError(
                         f"Búsqueda excedió {_AUTO_SEARCH_TIMEOUT_SEC}s. Intenta de nuevo."
                     )
-            # Fall back to legacy search_hotels (mock) if all providers returned nothing
-            if not results.get("results"):
+            # Fall back to legacy search_hotels (mock) if all providers returned nothing.
+            # SKIP the fallback when ANY provider is disabled via *_DISABLED env —
+            # explicit disable means "don't run this scraper at all", but the
+            # legacy fallback bypasses the orchestrator and would re-fire
+            # disabled providers (notably TravelInn through search_hotels) which
+            # defeats the debug toggle.
+            any_disabled = any(
+                os.getenv(f"{name}_DISABLED", "").strip().lower() in ("1", "true", "yes")
+                for name in ("HOTELDO", "XIINBAL", "TRAVELINN", "AZABACHE")
+            )
+            if not results.get("results") and not any_disabled:
                 print("All providers returned 0 results — falling back to search_hotels", flush=True)
                 results = search_hotels(quote_request)
+            elif not results.get("results") and any_disabled:
+                print("All enabled providers returned 0 — fallback skipped (a *_DISABLED env is active)", flush=True)
         except Exception as search_err:
             print(f"multi_provider_search CRASHED: {search_err}", flush=True)
             traceback.print_exc()
