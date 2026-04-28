@@ -372,6 +372,63 @@ def search_hoteldo_agent(quote_request: dict, max_results: int = 5) -> dict:
                         f"cls={layer.get('cls')!r}",
                         flush=True,
                     )
+
+                # FIX (2026-04-28): HotelDO's Shifu framework starts
+                # <body> with display:none and removes it after JS
+                # hydration finishes. For our agent session that hydration
+                # often doesn't complete in time, leaving body hidden and
+                # the agent's first screenshot blank. Force-show body and
+                # any related shifu hide-state classes so the agent can
+                # actually see the rendered content.
+                try:
+                    fixed = page.evaluate(r"""() => {
+                        const log = [];
+                        // Inline-style override is highest specificity
+                        if (window.getComputedStyle(document.body).display === 'none') {
+                            document.body.style.setProperty('display', 'block', 'important');
+                            log.push('forced body display=block');
+                        }
+                        // Strip any '-shifu-show-loading' / hide classes if present
+                        const beforeCls = document.body.className;
+                        const newCls = beforeCls
+                            .split(/\s+/)
+                            .filter(c => !/^-?shifu.*(loading|hide|hidden|skeleton)/i.test(c))
+                            .join(' ');
+                        if (newCls !== beforeCls) {
+                            document.body.className = newCls;
+                            log.push('cleaned shifu classes');
+                        }
+                        // Inject a guard stylesheet so future re-renders
+                        // can't re-hide body during the agent's session.
+                        if (!document.getElementById('voyage-body-show')) {
+                            const s = document.createElement('style');
+                            s.id = 'voyage-body-show';
+                            s.textContent = 'body{display:block !important;visibility:visible !important;opacity:1 !important;}';
+                            document.head.appendChild(s);
+                            log.push('injected guard stylesheet');
+                        }
+                        return log.join('; ');
+                    }""")
+                    if fixed:
+                        print(f"[HotelDO agent] body-fix: {fixed}", flush=True)
+                    # Re-screenshot after the fix so the next debug image
+                    # confirms the agent's view is now populated.
+                    snap2 = f"static/debug_hoteldo_post_fix_{int(time.time())}.png"
+                    page.screenshot(path=snap2, full_page=False)
+                    print(f"[HotelDO agent] POST-FIX screenshot saved: {snap2}", flush=True)
+                    # Re-check visible cluster count after the fix.
+                    post_visible = page.evaluate("""() => {
+                        const cs = document.querySelectorAll('.accommodation-cluster, .results-cluster-container');
+                        let v = 0;
+                        for (const c of cs) {
+                            const r = c.getBoundingClientRect();
+                            if (r.width > 0 && r.height > 0 && c.offsetParent !== null) v++;
+                        }
+                        return v;
+                    }""")
+                    print(f"[HotelDO agent] POST-FIX visible_clusters={post_visible}", flush=True)
+                except Exception as _fix_e:
+                    print(f"[HotelDO agent] body-fix err: {_fix_e}", flush=True)
                 # Save a Playwright-side screenshot we can compare against
                 # the agent's first-turn screenshot. If this one shows
                 # hotels and the agent's is blank → H3 (CDP screenshot
