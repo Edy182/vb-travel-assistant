@@ -48,6 +48,5 @@ RUN mkdir -p /app/state
 # Final WORKDIR is /app (parent of worker/) so `import worker.app` resolves.
 # The startCommand in railway.toml expects to run from /app.
 WORKDIR /app
+RUN chmod +x /app/worker/entrypoint.sh
 EXPOSE 8000
-
-CMD ["uvicorn", "worker.app:api", "--host", "0.0.0.0", "--port", "8000"]
