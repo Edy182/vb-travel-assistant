@@ -14,6 +14,7 @@ Search modes:
 import json
 import os
 import re
+import random
 import time
 import urllib.parse
 from datetime import datetime
@@ -297,6 +298,35 @@ def _search(page, quote_request, force_airport: bool = True):
             f"?from=PSB&nw=true&reSearch=true"
         )
         print(f"[HotelDO] Packages search: {url}", flush=True)
+
+        # Human-like warm-up before hitting the search URL. HotelDO's
+        # bot-detection serves a degraded (blank) page to sessions that
+        # land cold on a deep search URL with no prior interaction —
+        # verified 2026-04-27 by comparing user's normal browser (20
+        # hotels) vs Steel session (blank page) on the same URL with
+        # valid cookies on the same IP. Bootstrap works because the
+        # human types/clicks/captchas before cookies are captured.
+        # Replay needs the same kind of warm-up before going to search.
+        try:
+            print("[HotelDO] Warm-up: home → mouse moves → scroll → wait", flush=True)
+            page.goto(f"{HOTELDO_URL}/", wait_until="domcontentloaded", timeout=30000)
+            time.sleep(2 + random.uniform(0, 1))
+            for x, y in [(420, 250), (680, 380), (520, 510), (300, 200)]:
+                try:
+                    page.mouse.move(x, y, steps=8 + int(random.uniform(0, 6)))
+                except Exception:
+                    pass
+                time.sleep(0.3 + random.uniform(0, 0.4))
+            try:
+                page.mouse.wheel(0, 350)
+                time.sleep(0.6 + random.uniform(0, 0.5))
+                page.mouse.wheel(0, -150)
+            except Exception:
+                pass
+            time.sleep(1.5 + random.uniform(0, 1.0))
+        except Exception as _warm_e:
+            print(f"[HotelDO] Warm-up failed (continuing): {_warm_e}", flush=True)
+
         page.goto(url, wait_until="domcontentloaded", timeout=60000)
 
         time.sleep(8)
