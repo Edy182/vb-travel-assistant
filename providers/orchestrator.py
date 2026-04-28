@@ -11,6 +11,7 @@ Usage:
     results = multi_provider_search(quote_request, providers=["travelinn", "hoteldo"])
 """
 
+import os
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -42,6 +43,21 @@ def multi_provider_search(
 
     if providers is None:
         providers = list(PROVIDER_REGISTRY.keys())
+
+    # Debug toggle: skip a provider entirely via env var. Set on Railway
+    # like HOTELDO_DISABLED=1 to stop firing that scraper while iterating
+    # on others. Saves ~$0.15 / minute per disabled agent-path provider
+    # and shaves multi-provider search time. Tenant-level provider
+    # selection is a separate (future) feature; this is dev-only.
+    disabled = {
+        name for name in PROVIDER_REGISTRY
+        if os.getenv(f"{name.upper()}_DISABLED", "").strip().lower() in ("1", "true", "yes")
+    }
+    if disabled:
+        skipped = sorted(disabled & set(providers))
+        if skipped:
+            print(f"[multi_search] disabled via env: {skipped}", flush=True)
+            providers = [p for p in providers if p not in disabled]
 
     all_results = []
     all_errors = []
