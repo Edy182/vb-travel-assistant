@@ -45,7 +45,9 @@ ENV WORKER_STATE_DIR=/app/state
 # so the budget persists across restarts.
 RUN mkdir -p /app/state
 
-WORKDIR /app/worker
+# Final WORKDIR is /app (parent of worker/) so `import worker.app` resolves.
+# The startCommand in railway.toml expects to run from /app.
+WORKDIR /app
 EXPOSE 8000
 
 CMD ["uvicorn", "worker.app:api", "--host", "0.0.0.0", "--port", "8000"]
