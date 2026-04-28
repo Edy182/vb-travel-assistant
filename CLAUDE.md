@@ -123,3 +123,55 @@ engineer always asks:
    new files.
 
 If any of these surface a concern, raise it with the user before acting.
+
+---
+
+## Tier 3 worker — active context (updated 2026-04-28)
+
+The **Tier 3 worker** is a FastAPI service in `worker/` deployed on Railway. It listens
+for Slack messages mentioning `@Voyage`, spawns `claude --print "<task>"` as a subprocess
+(primary), and falls back to the Anthropic API (advisory only) if the CLI isn't available.
+The worker's Claude session has full tool access — Read, Edit, Bash, Grep, Glob — and
+operates in the `/app/voyage` checkout of this repo. It can open PRs.
+
+### Worker architecture
+- `worker/app.py` — Slack Bolt FastAPI app, handles `app_mention` events
+- `worker/claude_runner.py` — spawns CLI subprocess, falls back to API
+- `worker/safety.py` — daily API spend cap ($5 default, `DAILY_API_BUDGET_USD` env var)
+- `worker/entrypoint.sh` — decodes `CLAUDE_AUTH_TAR_B64` creds + clones/pulls repo on boot
+
+### Key env vars on Railway worker service
+- `CLAUDE_AUTH_TAR_B64` — base64-encoded tar of `~/.claude/` credentials (required for CLI path)
+- `GITHUB_TOKEN` — PAT with `repo` scope; used by `entrypoint.sh` to clone/pull the private repo
+- `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET` — Slack app credentials
+- `ANTHROPIC_API_KEY` — for API fallback path
+- `DAILY_API_BUDGET_USD` — default $5; safety cap on fallback API spend
+
+### How to send tasks
+Mention `@Voyage` in Slack with a plain English request. No special syntax needed.
+The worker passes your message verbatim to `claude --print`. Examples:
+- `@Voyage why is HotelDO returning blank results?`
+- `@Voyage force dom_query before extraction in the HotelDO agent`
+- `@Voyage open a PR fixing the Xiinbal vuelta flight not being extracted`
+
+For code changes: the worker will read the relevant files, make edits, and open a PR.
+**Always review the PR before merging** — the worker can misread intent on subtle changes.
+
+### HotelDO agent — key decisions (do not re-litigate)
+- **dom_query tool** exists in `providers/computer_use_agent.py`. It runs `page.evaluate`
+  against CSS selectors and returns real DOM JSON. Added to eliminate vision-extraction
+  hallucination (agent was inventing hotel names/prices from noisy screenshots).
+- **Verified selector**: `.accommodation-cluster` matches HotelDO hotel cards.
+- **Extraction model**: Haiku 4.5 (not Sonnet). Sonnet 4.6 dropped Computer Use support
+  entirely (400 error confirmed). Haiku produces identical extraction output at 3.8x lower cost.
+- **TLC origin-mismatch rule**: surface with `origin_mismatch: true`, do NOT drop the result.
+  HotelDO's package partner is TLC-only on some routes — dropping silently loses real inventory.
+- **Pending work**: `_extract()` still extracts from screenshot text. The intent is to force
+  a `dom_query` call programmatically before `_extract` runs so the model never extracts from
+  pixels. This has NOT been implemented yet — it's the next planned change to `computer_use_agent.py`.
+
+### Scraper fragility reminder
+`providers/*.py` files have each taken hours of debugging. Before editing any scraper:
+1. Read the file first — understand what it does and why.
+2. Check git log for that file — recent commits explain non-obvious decisions.
+3. Make the smallest possible change. Don't refactor while fixing.
