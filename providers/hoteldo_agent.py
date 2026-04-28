@@ -325,7 +325,32 @@ def search_hoteldo_agent(quote_request: dict, max_results: int = 5) -> dict:
                         const r = c.getBoundingClientRect();
                         if (r.width > 0 && r.height > 0 && c.offsetParent !== null) visible++;
                     }
-                    return {total_clusters: cs.length, visible_clusters: visible};
+                    // Walk up cluster[0]'s parent chain to find the ancestor
+                    // that actually hides it. The first ancestor with
+                    // computed display:none / visibility:hidden / opacity:0
+                    // / height:0 is the culprit we need to unhide.
+                    let hider_chain = [];
+                    if (cs.length > 0) {
+                        let el = cs[0];
+                        let depth = 0;
+                        while (el && depth < 25) {
+                            const cs2 = window.getComputedStyle(el);
+                            const r = el.getBoundingClientRect();
+                            const summary = {
+                                tag: el.tagName,
+                                cls: (el.className || '').toString().slice(0, 60),
+                                display: cs2.display,
+                                visibility: cs2.visibility,
+                                opacity: cs2.opacity,
+                                w: Math.round(r.width),
+                                h: Math.round(r.height),
+                            };
+                            hider_chain.push(summary);
+                            el = el.parentElement;
+                            depth++;
+                        }
+                    }
+                    return {total_clusters: cs.length, visible_clusters: visible, hider_chain};
                 }""")
                 page_url_now = page.url
                 print(
@@ -335,6 +360,18 @@ def search_hoteldo_agent(quote_request: dict, max_results: int = 5) -> dict:
                     f"url={page_url_now[:120]}",
                     flush=True,
                 )
+                # Print parent chain to identify the ancestor that hides
+                # the cluster. First entry is the cluster itself, then
+                # each parent. We want to spot display:none / opacity:0 /
+                # height:0 — that's the CSS we need to override.
+                for i, layer in enumerate(viewport_blank.get("hider_chain") or []):
+                    print(
+                        f"[HotelDO agent]   chain[{i}] {layer.get('tag')} "
+                        f"display={layer.get('display')} vis={layer.get('visibility')} "
+                        f"opacity={layer.get('opacity')} {layer.get('w')}x{layer.get('h')} "
+                        f"cls={layer.get('cls')!r}",
+                        flush=True,
+                    )
                 # Save a Playwright-side screenshot we can compare against
                 # the agent's first-turn screenshot. If this one shows
                 # hotels and the agent's is blank → H3 (CDP screenshot
