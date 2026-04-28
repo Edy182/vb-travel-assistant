@@ -1,0 +1,11 @@
+__pycache__
+*.pyc
+*.pyo
+.venv
+.env
+.env.local
+.git
+.pytest_cache
+.mypy_cache
+audit.log
+voyage_daily_spend.txt
