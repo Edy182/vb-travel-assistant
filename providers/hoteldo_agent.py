@@ -476,6 +476,10 @@ def search_hoteldo_agent(quote_request: dict, max_results: int = 5) -> dict:
                 extraction_schema=_EXTRACTION_SCHEMA,
                 max_turns=int(os.getenv("AGENT_MAX_TURNS", "25")),
                 budget_usd=float(os.getenv("AGENT_PER_RUN_BUDGET_USD", "0.75")),
+                # Force a DOM query against hotel card clusters before the
+                # extraction turn so the model reads structured JSON rather
+                # than guessing names/prices from the screenshot.
+                extract_dom_selector=".accommodation-cluster",
             )
             browser.close()
     finally:
