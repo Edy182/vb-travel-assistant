@@ -146,16 +146,92 @@ operates in the `/app/voyage` checkout of this repo. It can open PRs.
 - `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET` — Slack app credentials
 - `ANTHROPIC_API_KEY` — for API fallback path
 - `DAILY_API_BUDGET_USD` — default $5; safety cap on fallback API spend
+- `WORKER_INTERNAL_SECRET` — shared secret for `POST /internal/run-task` (required to enable cron-fired tasks; if unset the endpoint returns 503)
+- `CRON_RESULT_CHANNEL` — default Slack channel id where cron task results post (overridable per-call via the body)
 
 ### How to send tasks
-Mention `@Voyage` in Slack with a plain English request. No special syntax needed.
-The worker passes your message verbatim to `claude --print`. Examples:
-- `@Voyage why is HotelDO returning blank results?`
-- `@Voyage force dom_query before extraction in the HotelDO agent`
-- `@Voyage open a PR fixing the Xiinbal vuelta flight not being extracted`
+Mention `@Voyage` in Slack with a plain English request. The worker now runs a
+**plan-first flow** by default:
 
-For code changes: the worker will read the relevant files, make edits, and open a PR.
-**Always review the PR before merging** — the worker can misread intent on subtle changes.
+1. First mention in a thread → worker drafts a plan (no code edits) and posts
+   it back, marked with `📋 *Voyage plan*`.
+2. Reply `@Voyage go` (or `ship`/`do it`/`yes`/`👍`) in the same thread → it
+   executes the approved plan and opens a PR.
+3. Reply with anything else (e.g. `@Voyage actually focus on file X`) → it
+   re-plans, carrying your feedback as authoritative on top of the prior plan.
+4. Skip planning entirely with a `!` prefix: `@Voyage !fix the foo bar` runs
+   straight to execution. Use sparingly — the plan step is what catches
+   misreads of intent.
+
+After a PR is opened, the worker runs a **self-verify pass**: byte-compiles
+every changed `*.py` file from the head branch and posts the result as a
+comment on the PR (✅ all compile, or ⚠️ + the failures). This catches the
+common LLM-edit failure of "code looks plausible but won't even import."
+It is **not** a real test — providers don't have one. Always still review
+the PR yourself before merging.
+
+Examples:
+- `@Voyage why is HotelDO returning blank results?` → plan, then `go`
+- `@Voyage !rerun the Xiinbal smoke test` → executes immediately, no plan
+
+### Cron-fired tasks (autonomous mode)
+
+`POST /internal/run-task` is a shared-secret endpoint that runs a pre-vetted
+prompt and posts results to a Slack channel — same flow as a Slack mention
+but triggered by a scheduler instead of a human. Uses for it: nightly scraper
+health checks, weekly dependency audits, anything that reasonably runs
+unattended.
+
+Example curl (wire it into Railway cron, GitHub Actions, or any external
+scheduler):
+
+```sh
+curl -X POST https://<worker>.up.railway.app/internal/run-task \
+  -H "X-Internal-Secret: $WORKER_INTERNAL_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "task": "Run scripts/health_check_all.py against the three providers and post the summary. If any provider returns 0 hotels, open an issue with the failing provider name and the relevant log lines.",
+    "label": "nightly-scraper-health",
+    "channel": "C0123456789"
+  }'
+```
+
+`skip_plan` defaults to `true` for cron tasks (the prompt is pre-vetted by
+whoever set up the schedule). Set to `false` to force a plan-only dry run
+without code edits.
+
+### Mid-task escalation: the `ask_edgar` MCP tool
+
+The worker registers a stdio MCP server (`worker/tools/ask_edgar_mcp.py`)
+on every execute-mode task. It exposes one tool, `ask_edgar(question,
+timeout_seconds=300)`. The agent calls it when it needs human input it
+cannot produce itself: captcha challenges, ambiguous decisions, missing
+credentials, or confirmation before irreversible actions.
+
+How it works:
+
+1. Agent calls `ask_edgar(question="...")` mid-task.
+2. The MCP server posts the question to the same Slack thread the task
+   is running in, with a 🙋 emoji so it's visible.
+3. The server polls `conversations.replies` every 5s for a reply from
+   any user listed in `SLACK_ALLOWED_USERS` (defaults to anyone if the
+   list is empty).
+4. The reply text is returned to the agent, which resumes the task.
+5. If no reply within `timeout_seconds`, the tool returns a string
+   starting with `[ASK_EDGAR_TIMEOUT]` and the agent is instructed to
+   proceed with best judgement (or stop and report).
+
+Plan mode disables `ask_edgar` — the planner should write its questions
+into the plan body, not pause for them interactively.
+
+The tool is the unblocker for autonomous scraper testing: a cron-fired
+HotelDO health check that hits a captcha can now post "Steel session at
+URL X — please solve and reply 'done'", you solve it, the agent
+continues. Without `ask_edgar` autonomous flows would dead-end silently
+on the first challenge.
+
+The MCP server inherits Slack credentials from the worker's environment
+(`SLACK_BOT_TOKEN`); no extra setup needed beyond what's already there.
 
 ### HotelDO agent — key decisions (do not re-litigate)
 - **dom_query tool** exists in `providers/computer_use_agent.py`. It runs `page.evaluate`
