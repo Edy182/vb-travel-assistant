@@ -46,6 +46,23 @@ CWD = os.getenv("WORKER_CWD", "/app/voyage")  # path inside container where vb_p
 MAX_TURNS = int(os.getenv("CLAUDE_MAX_TURNS", "50"))
 PLAN_MAX_TURNS = int(os.getenv("CLAUDE_PLAN_MAX_TURNS", "8"))
 
+# Path to the stdio MCP server that exposes ask_edgar. Lives next to the
+# worker code; the in-container path is /app/worker/tools/ask_edgar_mcp.py.
+ASK_EDGAR_MCP_PATH = os.getenv(
+    "ASK_EDGAR_MCP_PATH",
+    str(Path(__file__).parent / "tools" / "ask_edgar_mcp.py"),
+)
+# Fully-qualified MCP tool name as Claude Code exposes it: mcp__<server>__<tool>.
+ASK_EDGAR_TOOL_FULLNAME = "mcp__voyage_ask_edgar__ask_edgar"
+
+_ASK_EDGAR_HINT = (
+    "\n\nThe `ask_edgar` MCP tool is available. Call it ONLY when you need "
+    "human input that you can't produce yourself — captcha challenges, "
+    "ambiguous decisions you can't resolve from the code, missing credentials, "
+    "or before an irreversible action. The tool blocks until the human replies "
+    "in Slack. Don't use it for trivia or things you can find by reading files."
+)
+
 
 @dataclass
 class RunResult:
@@ -135,13 +152,54 @@ def _build_prompt(task: str, mode: str, context: Optional[dict]) -> str:
     return "\n".join(parts)
 
 
+def _write_mcp_config(slack_channel: str, slack_thread_ts: str) -> Optional[str]:
+    """Write a per-task MCP config JSON exposing ask_edgar.
+
+    Returns the path to the temp file (caller is responsible for cleanup),
+    or None if Slack credentials aren't configured (in which case the
+    server would fail anyway and we just don't register it).
+    """
+    bot_token = os.environ.get("SLACK_BOT_TOKEN", "")
+    if not bot_token or not slack_channel or not Path(ASK_EDGAR_MCP_PATH).exists():
+        return None
+    cfg = {
+        "mcpServers": {
+            "voyage_ask_edgar": {
+                "command": sys.executable,
+                "args": [ASK_EDGAR_MCP_PATH],
+                "env": {
+                    "SLACK_BOT_TOKEN": bot_token,
+                    "ASK_EDGAR_CHANNEL": slack_channel,
+                    "ASK_EDGAR_THREAD_TS": slack_thread_ts or "",
+                    "SLACK_ALLOWED_USERS": os.environ.get("SLACK_ALLOWED_USERS", ""),
+                },
+            }
+        }
+    }
+    f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+    try:
+        json.dump(cfg, f)
+    finally:
+        f.close()
+    return f.name
+
+
 def run_via_cli(
     task: str,
     on_line: Optional[Callable[[str], None]] = None,
     mode: str = "execute",
     context: Optional[dict] = None,
+    slack_channel: str = "",
+    slack_thread_ts: str = "",
 ) -> RunResult:
-    """Spawn `claude --print` as a subprocess. Stream stdout."""
+    """Spawn `claude --print` as a subprocess. Stream stdout.
+
+    slack_channel / slack_thread_ts: when provided, register the
+    `ask_edgar` MCP tool so the agent can pause and ask the human via
+    Slack for things like captcha challenges. Plan mode disables it
+    (planner shouldn't ask interactively — questions belong in the plan
+    body). Empty channel disables it.
+    """
     prompt = _build_prompt(task, mode, context)
     turn_cap = PLAN_MAX_TURNS if mode == "plan" else MAX_TURNS
     cmd = [
@@ -151,10 +209,22 @@ def run_via_cli(
         "--max-turns", str(turn_cap),
         "--permission-mode", "bypassPermissions",
     ]
+    mcp_config_path: Optional[str] = None
+    disallowed: list[str] = []
     if mode == "plan":
         # Belt-and-suspenders: prompt says "no edits", flag enforces it at the
         # CLI layer in case the model ignores the instruction.
-        cmd += ["--disallowedTools", "Edit,Write,NotebookEdit"]
+        disallowed += ["Edit", "Write", "NotebookEdit"]
+        # Plan mode doesn't get the interactive ask_edgar tool either —
+        # questions belong in the plan body for the human to read.
+        disallowed.append(ASK_EDGAR_TOOL_FULLNAME)
+    else:
+        mcp_config_path = _write_mcp_config(slack_channel, slack_thread_ts)
+        if mcp_config_path:
+            cmd += ["--mcp-config", mcp_config_path]
+            cmd += ["--append-system-prompt", _ASK_EDGAR_HINT]
+    if disallowed:
+        cmd += ["--disallowedTools", ",".join(disallowed)]
     env = os.environ.copy()
     env["HOME"] = str(Path(CLAUDE_HOME).parent)  # so ~/.claude resolves
     proc = subprocess.Popen(
@@ -168,14 +238,19 @@ def run_via_cli(
     )
     output_chunks: list[str] = []
     assert proc.stdout is not None
-    for line in proc.stdout:
-        output_chunks.append(line)
-        if on_line:
-            try:
-                on_line(line.rstrip("\n"))
-            except Exception:
-                pass
-    proc.wait()
+    try:
+        for line in proc.stdout:
+            output_chunks.append(line)
+            if on_line:
+                try:
+                    on_line(line.rstrip("\n"))
+                except Exception:
+                    pass
+        proc.wait()
+    finally:
+        if mcp_config_path:
+            try: os.unlink(mcp_config_path)
+            except Exception: pass
     text = "".join(output_chunks)
     if proc.returncode != 0:
         # Heuristic: rate-limit / auth error → fallback. Otherwise just fail.
@@ -253,6 +328,8 @@ def run_task(
     on_line: Optional[Callable[[str], None]] = None,
     mode: str = "execute",
     context: Optional[dict] = None,
+    slack_channel: str = "",
+    slack_thread_ts: str = "",
 ) -> RunResult:
     """Primary entry point. Try CLI first, fall back to API only on
     transient (rate/auth) errors.
@@ -261,9 +338,14 @@ def run_task(
           "execute" (default) does the full tool-using loop.
     context: optional dict carrying {original_task, prior_plan, user_feedback}
              — populated by app.py when re-entering an approved-plan thread.
+    slack_channel / slack_thread_ts: routed to the ask_edgar MCP server
+             so the agent's questions land in the right Slack thread.
     """
     if _cli_available():
-        result = run_via_cli(task, on_line=on_line, mode=mode, context=context)
+        result = run_via_cli(
+            task, on_line=on_line, mode=mode, context=context,
+            slack_channel=slack_channel, slack_thread_ts=slack_thread_ts,
+        )
         if result.ok:
             return result
         # If CLI failed for a rate/auth reason, advise via API

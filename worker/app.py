@@ -176,7 +176,10 @@ def _run_in_background(task: str, channel: str, thread_ts: str, user: str, clien
               thread_ts=thread_ts)
 
     try:
-        result = claude_runner.run_task(task, on_line=on_line, mode=mode, context=context)
+        result = claude_runner.run_task(
+            task, on_line=on_line, mode=mode, context=context,
+            slack_channel=channel, slack_thread_ts=thread_ts or "",
+        )
     except Exception as e:
         traceback.print_exc()
         _post(client, channel,

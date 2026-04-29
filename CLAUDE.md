@@ -200,11 +200,38 @@ curl -X POST https://<worker>.up.railway.app/internal/run-task \
 whoever set up the schedule). Set to `false` to force a plan-only dry run
 without code edits.
 
-**Limit of autonomous mode today**: any scraper that hits a captcha or
-login challenge will dead-end silently — the worker has no way to escalate
-to a human. The next pending build is an `ask_edgar` MCP tool that lets
-the agent post "I need help" to Slack and wait for a reply, after which
-captcha-blocked autonomous flows become workable.
+### Mid-task escalation: the `ask_edgar` MCP tool
+
+The worker registers a stdio MCP server (`worker/tools/ask_edgar_mcp.py`)
+on every execute-mode task. It exposes one tool, `ask_edgar(question,
+timeout_seconds=300)`. The agent calls it when it needs human input it
+cannot produce itself: captcha challenges, ambiguous decisions, missing
+credentials, or confirmation before irreversible actions.
+
+How it works:
+
+1. Agent calls `ask_edgar(question="...")` mid-task.
+2. The MCP server posts the question to the same Slack thread the task
+   is running in, with a 🙋 emoji so it's visible.
+3. The server polls `conversations.replies` every 5s for a reply from
+   any user listed in `SLACK_ALLOWED_USERS` (defaults to anyone if the
+   list is empty).
+4. The reply text is returned to the agent, which resumes the task.
+5. If no reply within `timeout_seconds`, the tool returns a string
+   starting with `[ASK_EDGAR_TIMEOUT]` and the agent is instructed to
+   proceed with best judgement (or stop and report).
+
+Plan mode disables `ask_edgar` — the planner should write its questions
+into the plan body, not pause for them interactively.
+
+The tool is the unblocker for autonomous scraper testing: a cron-fired
+HotelDO health check that hits a captcha can now post "Steel session at
+URL X — please solve and reply 'done'", you solve it, the agent
+continues. Without `ask_edgar` autonomous flows would dead-end silently
+on the first challenge.
+
+The MCP server inherits Slack credentials from the worker's environment
+(`SLACK_BOT_TOKEN`); no extra setup needed beyond what's already there.
 
 ### HotelDO agent — key decisions (do not re-litigate)
 - **dom_query tool** exists in `providers/computer_use_agent.py`. It runs `page.evaluate`
