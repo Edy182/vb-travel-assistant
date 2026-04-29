@@ -47,7 +47,12 @@ CRON_RESULT_CHANNEL = os.environ.get("CRON_RESULT_CHANNEL", "")
 # we know it produced a plan in the current Slack thread. On the user's
 # next mention we look for it, treat the prior message as the plan, and
 # decide whether to execute or revise.
-PLAN_MARKER = "📋 *Voyage plan*"
+#
+# Two markers because we display one (with emoji) but match on the
+# emoji-free substring — Slack sometimes normalizes the emoji byte sequence
+# in conversations.replies responses, which would break a strict equality.
+PLAN_MARKER_TEXT = "*Voyage plan*"
+PLAN_MARKER = f"📋 {PLAN_MARKER_TEXT}"
 # Single-line escape hatch — `@voyage !ship the foo bar` skips planning.
 SKIP_PLAN_PREFIX = "!"
 # Approval keywords (lowercase, anchored to message start). Anything else
@@ -105,22 +110,47 @@ def _resolve_plan_state(client, channel: str, thread_ts: str, bot_user_id: str,
     if current_text.startswith(SKIP_PLAN_PREFIX):
         return "execute", {"original_task": current_text.lstrip(SKIP_PLAN_PREFIX).strip()}
 
+    msgs: list[dict] = []
+    fetch_error: str = ""
     try:
         resp = client.conversations_replies(channel=channel, ts=thread_ts, limit=50)
         msgs = resp.get("messages", []) or []
     except Exception as e:
-        print(f"[worker] conversations_replies err: {e}", flush=True)
-        msgs = []
+        # Most common failure here is `missing_scope` — the bot lacks
+        # channels:history (public) / groups:history (private) / im:history (DM).
+        # Surface it so it isn't silently swallowed into a plan/replan loop.
+        fetch_error = str(e)
+        print(f"[worker] conversations_replies err: {fetch_error}", flush=True)
 
-    # Find the most recent bot-authored plan message.
+    # Find the most recent message containing our plan marker. Don't filter on
+    # `user == bot_user_id` because Slack returns bot posts with `bot_id` set
+    # and `user` sometimes blank — that filter was the original silent-fail mode.
+    # The marker is unique enough that any message containing it IS our plan.
     last_plan_idx = -1
     for i in range(len(msgs) - 1, -1, -1):
-        m = msgs[i]
-        if m.get("user") == bot_user_id and PLAN_MARKER in (m.get("text") or ""):
+        text = msgs[i].get("text") or ""
+        if PLAN_MARKER_TEXT in text:
             last_plan_idx = i
             break
 
     if last_plan_idx < 0:
+        # If we got here because of a fetch failure AND the user's message
+        # looks like an approval ("go" etc), tell them what's wrong instead
+        # of silently re-planning with "go" as the task.
+        if fetch_error and _APPROVAL_RX.match(current_text or ""):
+            _post(
+                client, channel,
+                "⚠ I can't read this thread's history (Slack error: "
+                f"`{fetch_error[:200]}`). The plan-first flow needs the "
+                "`channels:history` / `groups:history` / `im:history` scope. "
+                "Add it on the Slack app config and reinstall the bot, then "
+                "retry. To skip planning meanwhile, send "
+                "`@voyage !<task>`.",
+                thread_ts=thread_ts,
+            )
+            # Returning execute with empty task aborts cleanly — kicker post
+            # in on_mention will already show the user we tried.
+            return "execute", {"original_task": ""}
         # First mention in this thread — kick off plan-first flow.
         return "plan", {"original_task": current_text}
 
@@ -129,7 +159,10 @@ def _resolve_plan_state(client, channel: str, thread_ts: str, bot_user_id: str,
     original_task = ""
     for j in range(last_plan_idx - 1, -1, -1):
         m = msgs[j]
-        if m.get("user") and m.get("user") != bot_user_id:
+        # A user message has `user` set AND is not our bot. (Bot posts may
+        # have `user` set to the bot user OR blank — either way, skip them.)
+        u = m.get("user") or ""
+        if u and u != bot_user_id and not m.get("bot_id"):
             original_task = (m.get("text") or "").strip()
             # strip leading bot mention if present
             original_task = _re.sub(r"^<@[A-Z0-9]+>\s*", "", original_task)
@@ -137,7 +170,7 @@ def _resolve_plan_state(client, channel: str, thread_ts: str, bot_user_id: str,
 
     prior_plan = msgs[last_plan_idx].get("text") or ""
     # Trim our own marker line so the model sees just the plan body.
-    prior_plan = prior_plan.replace(PLAN_MARKER, "").strip()
+    prior_plan = prior_plan.replace(PLAN_MARKER, "").replace(PLAN_MARKER_TEXT, "").strip()
 
     if _APPROVAL_RX.match(current_text or ""):
         return "execute", {
@@ -269,6 +302,9 @@ def on_mention(event, client, ack):
         return
 
     mode, ctx = _resolve_plan_state(client, channel, thread_ts, bot_user_id, task)
+    # Sentinel: scope error already announced in-thread; abort here.
+    if mode == "execute" and ctx.get("original_task") == "" and not ctx.get("prior_plan"):
+        return
     # Use the cleaned task (strips `!` prefix and recovers original ask in
     # approval/feedback turns) so the runner gets the right text.
     task = ctx.get("original_task") or task
