@@ -31,16 +31,16 @@ COPY . .
 
 WORKDIR /app
 
+# Non-root user — Claude CLI refuses bypassPermissions when running as root.
+RUN useradd -m -u 1001 -s /bin/sh voyage \
+ && chown -R voyage:voyage /app
+
 ENV WORKER_CWD=/app/voyage
-ENV CLAUDE_HOME=/root/.claude
+ENV CLAUDE_HOME=/home/voyage/.claude
 ENV WORKER_STATE_DIR=/app/state
+ENV HOME=/home/voyage
 
-# State dir for daily-spend file. /app/state should be a Railway volume
-# so the budget persists across restarts.
-RUN mkdir -p /app/state
+RUN mkdir -p /app/state && chmod +x /app/worker/entrypoint.sh
 
-# Final WORKDIR is /app (parent of worker/) so `import worker.app` resolves.
-# The startCommand in railway.toml expects to run from /app.
-WORKDIR /app
-RUN chmod +x /app/worker/entrypoint.sh
+USER voyage
 EXPOSE 8000

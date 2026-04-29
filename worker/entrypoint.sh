@@ -4,9 +4,9 @@ set -e
 # 1. Decode Claude CLI credentials
 if [ -n "$CLAUDE_AUTH_TAR_B64" ]; then
     echo "[worker] Decoding Claude auth..."
-    mkdir -p /root/.claude
-    echo "$CLAUDE_AUTH_TAR_B64" | base64 -d | tar xz -C /root
-    echo "[worker] Auth ready at /root/.claude/"
+    mkdir -p "$HOME/.claude"
+    echo "$CLAUDE_AUTH_TAR_B64" | base64 -d | tar xz -C "$HOME"
+    echo "[worker] Auth ready at $HOME/.claude/"
 else
     echo "[worker] WARNING: CLAUDE_AUTH_TAR_B64 not set — Claude CLI will be unauthenticated"
 fi
