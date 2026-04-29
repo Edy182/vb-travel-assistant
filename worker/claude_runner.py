@@ -420,7 +420,13 @@ def verify_pr(pr_url: str, on_line: Optional[Callable[[str], None]] = None) -> V
 
     failures: List[str] = []
     # Fetch the head branch into our local mirror so `git show` can read it.
-    subprocess.run(["git", "fetch", "origin", branch],
+    # The worker's clone is shallow (--depth 50 in entrypoint.sh), which git
+    # implicitly turns into --single-branch — only master gets a remote-tracking
+    # ref by default. To create refs/remotes/origin/<branch> for arbitrary
+    # branches we have to pass an explicit refspec; the bare-branch form
+    # downloads commits but doesn't update the local ref.
+    refspec = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
+    subprocess.run(["git", "fetch", "origin", refspec],
                    cwd=CWD, capture_output=True, text=True, timeout=60)
 
     with tempfile.TemporaryDirectory(prefix="voyage_verify_") as tmp:
