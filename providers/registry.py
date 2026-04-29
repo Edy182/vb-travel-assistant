@@ -1,14 +1,4 @@
-"""
-Provider registry — maps provider names to their search functions.
-
-Each provider module must expose a function with signature:
-    def search(quote_request: dict, max_results: int = 5) -> dict
-
-The returned dict must have:
-    {"source": "provider_name", "results": [...], "errors": [...]}
-
-Where each result follows the shape in providers/schema.py.
-"""
+"""Maps provider names to their search functions; see providers/schema.py for the expected signature and return shape."""
 
 # Import provider search functions as they're built.
 # TravelInn uses the existing browser_agent.py (hand-coded Playwright).
