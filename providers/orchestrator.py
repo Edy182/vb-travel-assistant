@@ -107,15 +107,17 @@ def multi_provider_search(
                     # Never let a callback failure break the search pipeline.
                     print(f"[multi_search] on_provider_done crashed for {name}: {cb_err}", flush=True)
 
-    # Sort by price (cheapest first). Use price_per_person as primary,
-    # fall back to price_total, then price_per_night.
+    # Sort: matching-origin results first, then by price ascending.
+    # origin_mismatch=True sorts BELOW origin_mismatch=False so a franchisee
+    # scanning top-down always sees the cheapest correctly-routed option first.
     def _sort_key(r):
-        return (
+        price = (
             r.get("price_per_person") or
             r.get("price_total") or
             r.get("price_per_night") or
             999999
         )
+        return (bool(r.get("origin_mismatch")), price)
     all_results.sort(key=_sort_key)
 
     total_time = time.time() - t0
