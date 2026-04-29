@@ -434,11 +434,19 @@ class ComputerUseAgent:
         extraction_schema: Optional[dict] = None,
         max_turns: Optional[int] = None,
         budget_usd: float = 1.0,
+        extract_dom_selector: Optional[str] = None,
     ) -> AgentResult:
         """Drive the page toward the task goal. When the agent decides
         it has the answer it returns a tool_use=None text block; we
-        then (optionally) run one Sonnet extraction turn against the
-        final screenshot to produce the structured `extraction_schema`.
+        then (optionally) run one extraction turn to produce the
+        structured `extraction_schema`.
+
+        extract_dom_selector: if set, run a dom_query against this CSS
+        selector immediately before the extraction turn. The resulting
+        DOM JSON is passed to _extract() so the model reads structured
+        data rather than guessing from pixels. Use this for any portal
+        where card-level data lives in a stable CSS class — it eliminates
+        hallucination of hotel names / prices from noisy screenshots.
         """
         cap = max_turns or int(os.getenv("AGENT_MAX_TURNS", "30"))
         print(f"[Agent] run start cap={cap} budget=${budget_usd:.2f} task={task[:120]!r}", flush=True)
@@ -502,7 +510,15 @@ class ComputerUseAgent:
                 )
                 print(f"[Agent] turn {turns} agent stopped (no tool_use). final_text={final_text[:200]!r}", flush=True)
                 if extraction_schema is not None:
-                    data = self._extract(final_text, extraction_schema, system)
+                    dom_data = None
+                    if extract_dom_selector:
+                        try:
+                            dom_data = self._dom_query({"selector": extract_dom_selector})
+                            parsed = json.loads(dom_data)
+                            print(f"[Agent] pre-extract dom_query selector={extract_dom_selector!r} → {parsed.get('count', '?')} elements", flush=True)
+                        except Exception as _dq_e:
+                            print(f"[Agent] pre-extract dom_query failed: {_dq_e}", flush=True)
+                    data = self._extract(final_text, extraction_schema, system, dom_data=dom_data)
                     n_hotels = len((data or {}).get("hotels", []) or []) if isinstance(data, dict) else 0
                     auth_failed = bool((data or {}).get("authentication_failed")) if isinstance(data, dict) else False
                     no_inv = (data or {}).get("no_inventory_reason", "") if isinstance(data, dict) else ""
@@ -610,9 +626,17 @@ class ComputerUseAgent:
         print(f"[Agent] HIT MAX_TURNS={cap} cost=${self._cost:.4f} — attempting force-extract", flush=True)
         if extraction_schema is not None:
             try:
+                dom_data = None
+                if extract_dom_selector:
+                    try:
+                        dom_data = self._dom_query({"selector": extract_dom_selector})
+                        parsed = json.loads(dom_data)
+                        print(f"[Agent] pre-force-extract dom_query selector={extract_dom_selector!r} → {parsed.get('count', '?')} elements", flush=True)
+                    except Exception as _dq_e:
+                        print(f"[Agent] pre-force-extract dom_query failed: {_dq_e}", flush=True)
                 data = self._extract(
                     f"Navigation timed out at turn {cap}; extracting from current page state.",
-                    extraction_schema, system,
+                    extraction_schema, system, dom_data=dom_data,
                 )
                 n_hotels = len((data or {}).get("hotels", []) or []) if isinstance(data, dict) else 0
                 print(f"[Agent] force-extract done hotels={n_hotels}", flush=True)
@@ -630,7 +654,8 @@ class ComputerUseAgent:
         return AgentResult(ok=False, message=f"Hit max_turns={cap} without completing",
                            turns_used=turns, cost_usd=self._cost, traces=self._traces)
 
-    def _extract(self, agent_summary: str, schema: dict, base_system: str) -> dict:
+    def _extract(self, agent_summary: str, schema: dict, base_system: str,
+                 dom_data: Optional[str] = None) -> dict:
         """Structured extraction via a dedicated tool.
 
         Instead of asking Claude for JSON in text and parsing it
@@ -639,6 +664,12 @@ class ComputerUseAgent:
         schema IS our extraction schema. Claude's tool_use output is
         guaranteed-valid JSON against that schema — the API won't
         accept malformed input. One less parse failure mode.
+
+        dom_data: pre-fetched DOM JSON from _dom_query. When provided,
+        it is the authoritative source for card-level data (names, prices,
+        stars). The screenshot is still included for context that lives
+        outside the card selector (e.g. the locked flight bar at the top
+        of HotelDO's results page).
         """
         # Full-page screenshot so we capture all cards in the document,
         # not just the ~3 visible in the viewport when the loop ended.
@@ -647,15 +678,25 @@ class ComputerUseAgent:
         except Exception:
             ss = _screenshot(self.page, *self.viewport)
             ss_media = "image/png"
-        system = (
-            base_system
-            + "\n\nExtract structured results from the current page. "
-              "The screenshot is a FULL-PAGE capture — scroll mentally "
-              "from top to bottom and extract every hotel card you see, "
-              "not just the first few. "
-              "Call the `return_results` tool with your answer. "
-              "Do NOT emit free-form text — only call the tool."
-        )
+        if dom_data:
+            extraction_hint = (
+                "DOM card data is provided below — treat it as the "
+                "authoritative source for hotel names, prices, stars, and board. "
+                "Do NOT read those fields from the screenshot. "
+                "Use the screenshot ONLY for data that is outside the card "
+                "selector (e.g. the locked top-of-page flight bar). "
+                "Call the `return_results` tool with your answer. "
+                "Do NOT emit free-form text — only call the tool."
+            )
+        else:
+            extraction_hint = (
+                "The screenshot is a FULL-PAGE capture — scroll mentally "
+                "from top to bottom and extract every hotel card you see, "
+                "not just the first few. "
+                "Call the `return_results` tool with your answer. "
+                "Do NOT emit free-form text — only call the tool."
+            )
+        system = base_system + "\n\n" + extraction_hint
         return_tool = {
             "name": "return_results",
             "description": (
@@ -664,13 +705,16 @@ class ComputerUseAgent:
             ),
             "input_schema": _schema_to_json_schema(schema),
         }
+        user_text = f"Agent summary: {agent_summary}"
+        if dom_data:
+            user_text += f"\n\nDOM card data (authoritative for hotel names/prices/stars):\n{dom_data}"
         resp = self.client.beta.messages.create(
             model=self.extract_model,
             max_tokens=4096,
             system=[{"type": "text", "text": system,
                      "cache_control": {"type": "ephemeral"}}],
             messages=[{"role": "user", "content": [
-                {"type": "text", "text": f"Agent summary: {agent_summary}"},
+                {"type": "text", "text": user_text},
                 {"type": "image", "source": {"type": "base64",
                                              "media_type": ss_media,
                                              "data": ss}},
