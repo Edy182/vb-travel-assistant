@@ -162,6 +162,8 @@ def rank_results(results, quote_request, max_results=10):
             parts = [f"#{i+1}", f"FLIGHT: {airline}", f"${r.get('price_total', 0):,.0f}"]
             if r.get("badge"):
                 parts.append(f"baggage: {r['badge']}")
+        if r.get("origin_mismatch"):
+            parts.append("⚠️ regresa a aeropuerto distinto")
         options_text.append(" | ".join(parts))
 
     options_block = "\n".join(options_text)
@@ -193,6 +195,7 @@ INSTRUCCIONES:
 - Si hay opciones del mismo hotel en múltiples proveedores, destaca cuál es más barato.
 - Para cada opción seleccionada incluye una nota breve (1 línea) explicando por qué la recomiendas.
 - Asigna un puntaje de valor 1-5 (5=excelente relación calidad-precio).
+- IMPORTANTE: Las opciones marcadas con "⚠️ regresa a aeropuerto distinto" NO regresan al aeropuerto de salida del cliente. Deben quedar SIEMPRE al final del ranking, por debajo de todas las opciones sin esa marca, sin importar el precio.
 
 Responde SOLO con un JSON array. Cada elemento:
 {{"index": <número original #N>, "value_score": <1-5>, "recommendation": "<nota breve en español>"}}
@@ -221,6 +224,12 @@ Ejemplo: [{{"index": 3, "value_score": 5, "recommendation": "Mejor precio para 5
                 r["value_score"] = entry.get("value_score", 3)
                 r["recommendation"] = entry.get("recommendation", "")
                 ranked.append(r)
+
+        # Stable re-sort: origin_mismatch always sinks to the bottom regardless
+        # of what Haiku decided. Preserves relative order within each group.
+        ranked.sort(key=lambda x: (1 if x.get("origin_mismatch") else 0))
+        for i, r in enumerate(ranked, 1):
+            r["rank"] = i
 
         print(f"[Intelligence] AI ranked {len(ranked)} options", flush=True)
         return ranked
