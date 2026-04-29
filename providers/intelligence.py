@@ -162,7 +162,7 @@ def rank_results(results, quote_request, max_results=10):
             parts = [f"#{i+1}", f"FLIGHT: {airline}", f"${r.get('price_total', 0):,.0f}"]
             if r.get("badge"):
                 parts.append(f"baggage: {r['badge']}")
-        if r.get("origin_mismatch"):
+        if r.get("origin_mismatch") or r.get("return_mismatch"):
             parts.append("⚠️ regresa a aeropuerto distinto")
         options_text.append(" | ".join(parts))
 
@@ -225,9 +225,12 @@ Ejemplo: [{{"index": 3, "value_score": 5, "recommendation": "Mejor precio para 5
                 r["recommendation"] = entry.get("recommendation", "")
                 ranked.append(r)
 
-        # Stable re-sort: origin_mismatch always sinks to the bottom regardless
-        # of what Haiku decided. Preserves relative order within each group.
-        ranked.sort(key=lambda x: (1 if x.get("origin_mismatch") else 0))
+        # Stable re-sort: origin_mismatch OR return_mismatch always sinks to
+        # the bottom regardless of what Haiku decided. Preserves relative order
+        # within each group.
+        ranked.sort(key=lambda x: (
+            1 if (x.get("origin_mismatch") or x.get("return_mismatch")) else 0
+        ))
         for i, r in enumerate(ranked, 1):
             r["rank"] = i
 

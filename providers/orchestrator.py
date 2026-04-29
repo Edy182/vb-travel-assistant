@@ -117,7 +117,7 @@ def multi_provider_search(
             r.get("price_per_night") or
             999999
         )
-        return (bool(r.get("origin_mismatch")), price)
+        return (bool(r.get("origin_mismatch") or r.get("return_mismatch")), price)
     all_results.sort(key=_sort_key)
 
     total_time = time.time() - t0
