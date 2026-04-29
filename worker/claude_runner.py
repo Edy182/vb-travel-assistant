@@ -84,8 +84,7 @@ def run_via_cli(
         "--print",
         task,
         "--max-turns", str(MAX_TURNS),
-        # Allow claude to use its full toolkit; safety hooks are configured
-        # via .claude/settings.json mounted into the container.
+        "--permission-mode", "bypassPermissions",
     ]
     env = os.environ.copy()
     env["HOME"] = str(Path(CLAUDE_HOME).parent)  # so ~/.claude resolves
