@@ -175,3 +175,7 @@ For code changes: the worker will read the relevant files, make edits, and open 
 1. Read the file first — understand what it does and why.
 2. Check git log for that file — recent commits explain non-obvious decisions.
 3. Make the smallest possible change. Don't refactor while fixing.
+
+**Exception for Tier 3 worker tasks**: if the requested change matches an item explicitly
+listed under "Pending work" in this CLAUDE.md, proceed without asking for permission —
+the listing IS the approval. Open a PR so the human can review before merging.
