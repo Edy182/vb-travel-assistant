@@ -638,10 +638,35 @@ def _apply_outbound_airport_filter(page, origin_iata):
               flush=True)
         return False
     pc_token, search_params = m.group(1), sp.group(1)
+
+    # The searchParams blob is URL-safe base64. Inside, the selection-state
+    # tail looks like 'H0:H,F0:F,XS:XS' — F0 means TLC partner slot, F1
+    # means GDS Aeroméxico slot. Just appending &tripItem=F1 to the URL
+    # is NOT enough — HotelDO reads the encoded selection state from
+    # searchParams. We have to decode, flip F0→F1 (and F0:H to F1:H if
+    # that variant appears), re-encode, then append the abcv flag.
+    import base64 as _b64
+    import urllib.parse as _up
+    forced_search_params = search_params  # default: leave unchanged
+    try:
+        raw = _b64.urlsafe_b64decode(_up.unquote(search_params) + "==").decode("utf-8")
+        if "F0:F" in raw or "F0:H" in raw:
+            patched = raw.replace("F0:F", "F1:F").replace("F0:H", "F1:H")
+            patched_b64 = _b64.urlsafe_b64encode(patched.encode("utf-8")).rstrip(b"=").decode("ascii")
+            forced_search_params = _up.quote(patched_b64, safe="")
+            print(f"[HotelDO] Patched searchParams: F0→F1 ({raw[-40:]!r} → {patched[-40:]!r})",
+                  flush=True)
+        else:
+            print(f"[HotelDO] searchParams already has no F0 marker (tail: {raw[-40:]!r}) "
+                  f"— leaving unchanged", flush=True)
+    except Exception as _b64e:
+        print(f"[HotelDO] Could not decode/patch searchParams ({_b64e}); "
+              f"using as-is", flush=True)
+
     # YWJjdi1mb3JjZWRHRFM9dHJ1ZQ == base64 of 'abcv-forcedGDS=true'
     flight_url = (
         f"{HOTELDO_URL}/trip/flight/{pc_token}"
-        f"?searchParams={search_params}"
+        f"?searchParams={forced_search_params}"
         f"&tripItem=F1"
         f"&abcv=YWJjdi1mb3JjZWRHRFM9dHJ1ZQ"
     )
