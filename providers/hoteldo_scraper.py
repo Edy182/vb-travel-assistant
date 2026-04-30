@@ -744,7 +744,39 @@ def _apply_outbound_airport_filter(page, origin_iata):
                 const codes = readLegAirports(choices[choices.length - 1]);
                 return codes.length > 0 && codes[codes.length - 1] === iata;
             };
+            // HotelDO's flight cluster has 6 radio inputs (3 outbound time
+            // options × 3 return time options, name attribute groups them
+            // by leg). Plain cluster.click() does NOT select any specific
+            // pairing — HotelDO falls back to its default (cheapest), which
+            // for AICM↔Cancún routes turns out to be a TLC partner with
+            // CUN→NLU return. To commit the MEX↔CUN↔MEX option that's
+            // visible in the route-choice headers, we have to actively
+            // tick a radio in each leg group. We click the FIRST radio of
+            // each group — same as a user picking the visible-by-default
+            // top option of each leg.
             const click = (c) => {
+                const radios = Array.from(c.querySelectorAll('input[type="radio"], input.radio-tag'));
+                if (radios.length) {
+                    const byGroup = {};
+                    for (const r of radios) {
+                        const k = r.name || r.id || '';
+                        if (!byGroup[k]) byGroup[k] = [];
+                        byGroup[k].push(r);
+                    }
+                    let clicked = 0;
+                    for (const k of Object.keys(byGroup)) {
+                        const r = byGroup[k][0];
+                        // Prefer clicking the label so any associated change
+                        // handlers fire; fall back to the input itself.
+                        const lbl = r.closest('label') || (r.id ? document.querySelector(`label[for="${r.id}"]`) : null);
+                        const target = lbl || r;
+                        target.scrollIntoView({block: 'center'});
+                        target.click();
+                        clicked++;
+                    }
+                    return 'radios:' + clicked;
+                }
+                // Fallback for clusters that have an explicit CTA button.
                 const cta = Array.from(c.querySelectorAll('a, button')).find(el =>
                     /elegir|seleccionar|elige|selecciona/i.test((el.innerText || '').trim())
                 );
