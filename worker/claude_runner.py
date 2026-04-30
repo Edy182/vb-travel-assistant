@@ -95,19 +95,52 @@ def _find_pr_url(text: str) -> Optional[str]:
     return m.group(0) if m else None
 
 
+_SUMMARY_MAX_CHARS = int(os.getenv("WORKER_SUMMARY_MAX_CHARS", "3000"))
+_TOOL_TRACE_RX = re.compile(r"^\[(?:Bash|Read|Edit|Write|Grep|Glob|Tool|Agent)\]")
+
+
 def _extract_summary(text: str) -> str:
-    """Pick the last assistant-style block as the summary. Claude Code's
-    `--print` mode usually ends with a final natural-language summary."""
-    # Strip ANSI and tool-call noise; grab last paragraph
+    """Return the agent's final natural-language reply, up to ~3000 chars.
+
+    Walks paragraphs from the end backwards and accumulates everything that
+    isn't a tool-use trace, stopping at the first trace or when we've
+    collected ~SUMMARY_MAX_CHARS chars. Keeps lists / multi-paragraph
+    audits / structured reports intact instead of returning only the last
+    closing line (the previous behavior dropped the body of long-form
+    responses like the mobile UX audit we just ran).
+    """
+    # Strip ANSI control sequences first.
     stripped = re.sub(r"\x1b\[[0-9;]*m", "", text)
     paragraphs = [p.strip() for p in stripped.split("\n\n") if p.strip()]
     if not paragraphs:
         return ""
-    # Last paragraph that's not a tool-use trace
+    kept: list[str] = []
+    total = 0
     for p in reversed(paragraphs):
-        if not re.match(r"^\[(?:Bash|Read|Edit|Write|Grep|Glob|Tool)\]", p):
-            return p[:1800]
-    return paragraphs[-1][:1800]
+        if _TOOL_TRACE_RX.match(p):
+            # Hit the tool-trace tail of the agent's run — stop walking
+            # backward so we don't pollute the summary with raw tool calls.
+            if kept:
+                break
+            else:
+                # Edge case: no natural-language paragraphs at all (rare;
+                # the agent only emitted tool traces). Skip and keep
+                # looking; we'd rather return SOMETHING than empty.
+                continue
+        kept.append(p)
+        total += len(p) + 2  # +2 for the joiner
+        if total >= _SUMMARY_MAX_CHARS:
+            break
+    if not kept:
+        return paragraphs[-1][:_SUMMARY_MAX_CHARS]
+    summary = "\n\n".join(reversed(kept))
+    if len(summary) > _SUMMARY_MAX_CHARS:
+        summary = summary[-_SUMMARY_MAX_CHARS:]  # prefer keeping the tail
+        # Trim to a clean newline boundary if possible
+        nl = summary.find("\n")
+        if 0 < nl < 200:
+            summary = summary[nl + 1:].lstrip()
+    return summary
 
 
 _PLAN_PROMPT_HEADER = (
