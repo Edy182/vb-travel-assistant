@@ -669,8 +669,12 @@ def search_travelinn(quote_request, max_results=10):
                 except Exception as e:
                     print(f"[TravelInn] Meal plan filter error: {e}")
 
-            # Save results page screenshot and HTML for debugging
+            # Save results page screenshot and HTML for debugging.
+            # Also save a provider-tagged copy so the nightly-judge cron can
+            # find it via SCREENSHOT_PATTERNS — same naming convention as
+            # debug_hoteldo_results.png / debug_xiinbal_results.png.
             page.screenshot(path="static/debug_results.png", full_page=False)
+            page.screenshot(path="static/debug_travelinn_results.png", full_page=True)
             results_html = page.evaluate("""() => {
                 // Get the first two hotel result blocks
                 const els = document.querySelectorAll('.hotel-block, .hotel-item, .ptw-hotel, [class*="hotelItem"], [class*="hotel-result"], [class*="htl-"]');
