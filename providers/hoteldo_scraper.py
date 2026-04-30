@@ -619,6 +619,30 @@ def _apply_outbound_airport_filter(page, origin_iata):
     # link isn't found.
     print(f"[HotelDO] Navigating to flight picker via 'Cambiar vuelo' link "
           f"(force {origin_iata})", flush=True)
+    # Pre-click debug capture: we don't have a known-good HTML snapshot of
+    # the page our scraper is on at force-airport time (the existing
+    # debug_hoteldo_packages.html is from earlier in the flow). Save a
+    # screenshot + HTML right before the Cambiar-vuelo click so the next
+    # run produces an artifact we can inspect — verifies whether the link
+    # is actually present.
+    try:
+        from pathlib import Path as _P
+        import time as _t
+        _ts = int(_t.time())
+        _P("static").mkdir(exist_ok=True)
+        page.screenshot(
+            path=f"static/debug_hoteldo_pre_cambiar_{_ts}.png",
+            full_page=True,
+        )
+        _P(f"static/debug_hoteldo_pre_cambiar_{_ts}.html").write_text(
+            page.content(), encoding="utf-8"
+        )
+        print(f"[HotelDO] Pre-Cambiar-vuelo debug saved: "
+              f"static/debug_hoteldo_pre_cambiar_{_ts}.{{png,html}} "
+              f"url={page.url[:120]}", flush=True)
+    except Exception as _e:
+        print(f"[HotelDO] Pre-Cambiar-vuelo debug capture failed: {_e}",
+              flush=True)
     nav_via = "cambiar_vuelo_click"
     try:
         # Looking for the "Cambiar vuelo" CTA. HotelDO renders it next to
@@ -627,18 +651,26 @@ def _apply_outbound_airport_filter(page, origin_iata):
         # phrase, scoped to the wizard / package summary area when present.
         with page.expect_navigation(wait_until="domcontentloaded", timeout=60000):
             clicked = page.evaluate(r"""() => {
-                const candidates = Array.from(document.querySelectorAll('a, button'));
-                const target = candidates.find(el => {
-                    const t = (el.innerText || '').trim().toLowerCase();
-                    return /^cambiar\s*vuelo$/.test(t) || t === 'cambiar vuelo';
+                // Tested against captured /trips/xs/ HTML: 'Cambiar vuelo' is
+                // rendered as <span class="action ..."> — not an <a> or
+                // <button>. So we must search ALL elements (or specifically
+                // leaf nodes) for the text. Angular attaches the click
+                // handler to the span itself OR an ancestor; clicking the
+                // span propagates up correctly.
+                const norm = s => (s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+                const all = Array.from(document.querySelectorAll('*'));
+                const matches = all.filter(el => {
+                    if (el.children.length > 0) return false; // leaf only
+                    return norm(el.textContent) === 'cambiar vuelo';
                 });
-                if (!target) return false;
+                if (matches.length === 0) return false;
+                const target = matches[0];
                 target.scrollIntoView({block: 'center'});
                 target.click();
                 return true;
             }""")
             if not clicked:
-                raise RuntimeError("'Cambiar vuelo' link not found on page")
+                raise RuntimeError("'Cambiar vuelo' element not found on page")
         landed_url = page.url
         print(f"[HotelDO] After 'Cambiar vuelo' click, on: {landed_url[:160]}", flush=True)
         if "/trip/flight/" not in landed_url:
