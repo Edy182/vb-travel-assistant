@@ -9,6 +9,7 @@ psycopg2-binary
 pytz
 stripe
 flask-cors
+slack-sdk
 # Pinned to match the version in mcr.microsoft.com/playwright/python:v1.47.0-jammy
 # (the base image used in Dockerfile). Don't bump independently — the image
 # version and the python package version must agree or playwright will refuse

@@ -29,6 +29,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Optional
 
 try:
     from dotenv import load_dotenv
@@ -44,6 +45,15 @@ JUDGE_SYSTEM = """Eres un auditor experto de scrapers de portales B2B de viajes 
 Tu trabajo: comparar un SCREENSHOT del portal supplier (lo que el franquiciado
 debería ver) contra el JSON que nuestro scraper extrajo. Reportar discrepancias
 que importan a un agente de viajes.
+
+CONTEXTO IMPORTANTE — campos que NO debes auditar:
+  - El campo "rank" en el JSON es la posición en NUESTRO panel agregador,
+    NO el orden visible en el portal. NO reportes discrepancias de rank
+    aunque el hotel aparezca en un orden distinto en el screenshot.
+  - El campo "value_score" y "recommendation" son juicios subjetivos
+    generados por nuestra capa de IA. NO los compares contra el portal.
+  - El campo "alternatives" es una agregación cross-supplier; comparar sólo
+    el supplier principal del registro contra el screenshot.
 
 REGLAS DE COMPARACIÓN
 
@@ -100,6 +110,41 @@ NO devuelvas comentarios fuera del JSON. NO uses code fences.
 """
 
 
+def _extract_json_object(text: str) -> Optional[str]:
+    """Find the first balanced JSON object in `text` and return its substring.
+
+    Walks the string with a brace-depth counter, ignoring `{` and `}` inside
+    string literals (basic but sufficient — the judge's output never has
+    nested-object strings with escaped braces). Returns None if no balanced
+    object is found.
+    """
+    start = text.find("{")
+    if start < 0:
+        return None
+    depth = 0
+    in_str = False
+    esc = False
+    for i in range(start, len(text)):
+        ch = text[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:i + 1]
+    return None
+
+
 def _load_image_b64(path: str | Path) -> tuple[str, str]:
     p = Path(path)
     data = p.read_bytes()
@@ -146,15 +191,16 @@ def judge_extraction(
     )
     text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip()
 
-    # Strip optional code fences
-    if text.startswith("```"):
-        lines = text.split("\n")
-        text = "\n".join(lines[1:-1] if lines[-1].startswith("```") else lines[1:])
-
+    # Robust JSON extraction — Sonnet sometimes wraps the verdict in
+    # natural-language commentary or a markdown fence. Find the first `{`
+    # and its matching `}` (depth-tracked) and parse only that.
+    json_text = _extract_json_object(text)
+    if json_text is None:
+        return {"error": "no JSON object found in judge output", "raw": text[:1500]}
     try:
-        verdict = json.loads(text)
+        verdict = json.loads(json_text)
     except json.JSONDecodeError as e:
-        return {"error": f"bad JSON from judge: {e}", "raw": text[:1500]}
+        return {"error": f"bad JSON from judge: {e}", "raw": json_text[:1500]}
 
     # Cost annotation (rough Sonnet 4.6 pricing — verify periodically)
     in_tok = getattr(resp.usage, "input_tokens", 0) or 0
