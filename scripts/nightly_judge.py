@@ -235,7 +235,8 @@ def _supplier_matches(supplier_field: str, provider: str) -> bool:
 
 def judge_one_quote(convo_data: dict, providers: list[str],
                     top_per_provider: int, static_dir: Path,
-                    web_url: str = "", web_secret: str = "") -> list[dict]:
+                    web_url: str = "", web_secret: str = "",
+                    dry_run: bool = False) -> list[dict]:
     """Judge top-K hotels per provider for ONE conversation. Returns one
     verdict-record per (provider, hotel) judged.
 
@@ -281,14 +282,17 @@ def judge_one_quote(convo_data: dict, providers: list[str],
             continue
 
         for h in provider_hotels:
-            try:
-                verdict = judge_extraction(
-                    str(screenshot),
-                    h,
-                    provider=provider,
-                )
-            except Exception as e:
-                verdict = {"error": f"{type(e).__name__}: {e}"}
+            if dry_run:
+                verdict = {"dry_run": True, "would_judge": True}
+            else:
+                try:
+                    verdict = judge_extraction(
+                        str(screenshot),
+                        h,
+                        provider=provider,
+                    )
+                except Exception as e:
+                    verdict = {"error": f"{type(e).__name__}: {e}"}
             out.append({
                 "provider": provider,
                 "hotel_name": h.get("hotel_name"),
@@ -404,6 +408,10 @@ def main() -> int:
     ap.add_argument("--slack-channel", default=os.getenv("CRON_RESULT_CHANNEL", ""),
                     help="If set, post the summary to this Slack channel via SLACK_BOT_TOKEN. "
                          "Posts only when there are findings (silent on clean runs).")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="Don't call the Anthropic API or post to Slack. Just resolve "
+                         "screenshots + which hotels would be judged, and print the plan. "
+                         "Useful for cheap iteration on prompt / patterns.")
     args = ap.parse_args()
 
     if hasattr(sys.stdout, "reconfigure"):
@@ -423,6 +431,7 @@ def main() -> int:
         per = judge_one_quote(
             data, providers, args.top_per_provider, static_dir,
             web_url=args.web_url, web_secret=args.web_secret,
+            dry_run=args.dry_run,
         )
         for r in per:
             r["session_id"] = c["session_id"]
@@ -436,7 +445,7 @@ def main() -> int:
         "records": records,
     }, ensure_ascii=False, indent=2))
 
-    if args.slack_channel:
+    if args.slack_channel and not args.dry_run:
         post_to_slack(args.slack_channel, summary)
 
     return 2 if summary["p0_count"] > 0 else 0

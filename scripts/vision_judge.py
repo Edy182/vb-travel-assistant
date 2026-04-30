@@ -55,6 +55,42 @@ CONTEXTO IMPORTANTE — campos que NO debes auditar:
   - El campo "alternatives" es una agregación cross-supplier; comparar sólo
     el supplier principal del registro contra el screenshot.
 
+ÁMBITO — qué hotel auditar:
+  El JSON describe UN hotel específico (campo "hotel_name"). El screenshot
+  típicamente muestra MUCHOS hoteles en una página de resultados. Tu trabajo:
+    1. Buscar visualmente el hotel cuyo nombre coincide con el JSON,
+       en CUALQUIER posición de la página (incluso scrolled abajo).
+    2. Auditar SUS campos contra SU card específica en el screenshot.
+    3. NUNCA comparar el hotel del JSON contra otros hoteles del portal
+       (aunque otro sea "destacado", "recomendado", "top", "primero", o más
+       barato). Nuestro scraper extrae MUCHOS hoteles; este registro es UNO,
+       no necesariamente el primero del portal.
+
+  Si NO logras encontrar el hotel del JSON en el screenshot (no aparece
+  visualmente), reporta UNA discrepancia P0 con field="hotel_visible"
+  y note="no encontrado en el screenshot" — y devuelve discrepancies con
+  ese único hallazgo. NO inventes valores de "screenshot_value" comparándolo
+  con un hotel diferente.
+
+PRECIOS — contexto multi-pasajero:
+  Los portales suelen mostrar precios en múltiples vistas:
+    - "$X por persona"  vs  "$Y total"  para N pasajeros
+    - "$X total para 2"  vs  "$Y total para 3"  según el toggle del cliente
+  Cuando audites price_per_person o price_total:
+    - Mira la cifra que corresponde al MISMO número de pasajeros que
+      indica el JSON (campo travelers/adults/children o, en su defecto,
+      asumir 2 adultos + 1 niño = 3 pax si el contexto del cliente lo es).
+    - Si solo ves una cifra "por persona" en el screenshot, multiplícala
+      mentalmente por el conteo de pasajeros antes de comparar contra
+      price_total.
+  Si la diferencia se explica completamente por un cambio de número de
+  pasajeros, NO la reportes como discrepancia.
+
+ESTRELLAS Y BADGES VISUALES:
+  Las estrellas (★) y badges en el screenshot pueden ser difíciles de
+  contar a baja resolución. Si la diferencia es ±1 estrella y el resto
+  del registro coincide, baja la severidad a P2 o ignora.
+
 REGLAS DE COMPARACIÓN
 
 Severity:
