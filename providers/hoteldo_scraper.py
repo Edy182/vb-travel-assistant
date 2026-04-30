@@ -655,14 +655,30 @@ def _apply_outbound_airport_filter(page, origin_iata):
     # the cluster search. The previous implementation only checked outbound,
     # which is why MEX-out / NLU-in pairings slipped through and showed up
     # as return_mismatch=true on every result.
+    # HotelDO's flight picker is Angular-rendered. Each cluster holds N
+    # <route-choice> components (first = Ida / outbound, last = Regreso /
+    # vuelta), and the airport codes live in <airport-item><span
+    # class="eva-3-body-2">XXX</span></airport-item> pairs (first span =
+    # departure airport, last span = arrival airport for that leg). The
+    # legacy ".route, [class*=flight-data]" selectors don't exist in this
+    # DOM — verified against the captured picker artifact at
+    # static/debug_hoteldo_picker_no*.html. That mismatch is why the
+    # filter previously reported "no MEX-origin flights" even when MEX
+    # round-trips were clearly present in the picker.
     sel_legs = page.evaluate(r"""() => {
+        const readLegAirports = (choice) => {
+            const codes = Array.from(
+                choice.querySelectorAll('airport-item span.eva-3-body-2')
+            ).map(el => (el.textContent || '').trim());
+            return codes.filter(c => /^[A-Z]{3}$/.test(c));
+        };
         const sel = document.querySelector('.flightHotelSelectedCluster');
         if (!sel) return null;
-        const routes = sel.querySelectorAll('.route, [class*=flight-data]');
-        if (!routes.length) return null;
-        const out_codes = ((routes[0].innerText || '').match(/\b[A-Z]{3}\b/g) || []);
-        const ret_codes = routes.length > 1
-            ? ((routes[1].innerText || '').match(/\b[A-Z]{3}\b/g) || [])
+        const choices = sel.querySelectorAll('route-choice');
+        if (!choices.length) return null;
+        const out_codes = readLegAirports(choices[0]);
+        const ret_codes = choices.length > 1
+            ? readLegAirports(choices[choices.length - 1])
             : [];
         return {
             out_first: out_codes[0] || null,
@@ -687,51 +703,76 @@ def _apply_outbound_airport_filter(page, origin_iata):
         # them without an extra click. Pre-filter for ineligible clusters
         # (already-selected wrappers) before the tier check.
         result = page.evaluate(r"""(iata) => {
-            const clusters = Array.from(document.querySelectorAll(
-                '.eva-3-cluster-basic, [class*=cluster-container]'
-            )).filter(c => {
-                if (c.classList.contains('flightHotelSelectedCluster')) return false;
-                if (c.querySelector('.flightHotelSelectedCluster')) return false;
+            // Angular-component-aware cluster walk. See sel_legs comment
+            // above for DOM structure. We use cluster-content directly
+            // because each .eva-3-cluster-basic wraps exactly one
+            // cluster-content but we want the unselected ones whose
+            // route-choice elements carry the leg data.
+            const all = Array.from(document.querySelectorAll(
+                '.cluster-content.cluster, .eva-3-cluster-basic [class*=cluster-content]'
+            ));
+            const clusters = all.filter(c => {
+                // Skip the highlighted "Vuelo seleccionado" wrapper and
+                // anything inside it.
+                let n = c;
+                while (n && n.tagName) {
+                    if (n.classList && n.classList.contains('flightHotelSelectedCluster')) return false;
+                    n = n.parentElement;
+                }
                 return true;
             });
+            const readLegAirports = (choice) => {
+                const codes = Array.from(
+                    choice.querySelectorAll('airport-item span.eva-3-body-2')
+                ).map(el => (el.textContent || '').trim());
+                return codes.filter(c => /^[A-Z]{3}$/.test(c));
+            };
             const matchesOut = (c) => {
-                const routes = c.querySelectorAll('.route, [class*=flight-data]');
-                if (!routes.length) return false;
-                const txt = (routes[0].innerText || '').trim();
-                if (!/\d{2}:\d{2}/.test(txt)) return false;
-                const codes = txt.match(/\b[A-Z]{3}\b/g) || [];
+                const choices = c.querySelectorAll('route-choice');
+                if (!choices.length) return false;
+                const codes = readLegAirports(choices[0]);
                 return codes.length > 0 && codes[0] === iata;
             };
             const matchesReturn = (c) => {
-                const routes = c.querySelectorAll('.route, [class*=flight-data]');
-                if (routes.length < 2) return false;
-                const codes = ((routes[1].innerText || '').match(/\b[A-Z]{3}\b/g) || []);
+                const choices = c.querySelectorAll('route-choice');
+                if (choices.length < 2) return false;
+                const codes = readLegAirports(choices[choices.length - 1]);
                 return codes.length > 0 && codes[codes.length - 1] === iata;
             };
             const click = (c) => {
                 const cta = Array.from(c.querySelectorAll('a, button')).find(el =>
                     /elegir|seleccionar|elige|selecciona/i.test((el.innerText || '').trim())
                 );
-                if (cta) { cta.scrollIntoView(); cta.click(); }
-                else { c.scrollIntoView(); c.click(); }
+                if (cta) { cta.scrollIntoView(); cta.click(); return 'cta'; }
+                c.scrollIntoView();
+                c.click();
+                return 'self';
             };
             const eligible = clusters.filter(matchesOut);
             const round_trip = eligible.filter(matchesReturn);
             const target = round_trip[0] || eligible[0] || null;
             if (!target) {
-                return { picked: false, n_eligible: 0, n_round_trip: 0 };
+                return {
+                    picked: false,
+                    n_clusters: clusters.length,
+                    n_eligible: 0,
+                    n_round_trip: 0,
+                };
             }
-            click(target);
+            const click_via = click(target);
             return {
                 picked: true,
                 mode: round_trip.length > 0 ? "round_trip" : "outbound_only",
+                n_clusters: clusters.length,
                 n_eligible: eligible.length,
                 n_round_trip: round_trip.length,
+                click_via,
             };
         }""", origin_iata)
         if not (result or {}).get("picked"):
             print(f"[HotelDO] No {origin_iata}-origin flight available "
-                  f"(default was out={sel_out!r}/in={sel_in!r}, 0 alternatives match) — "
+                  f"(default was out={sel_out!r}/in={sel_in!r}, "
+                  f"clusters_seen={result.get('n_clusters', 0)}, 0 alternatives match) — "
                   f"HotelDO can't serve this route from that airport", flush=True)
             # Diagnostic dump: when the picker reports no eligible flights,
             # capture the page so we can verify offline whether (a) the DOM
@@ -761,7 +802,8 @@ def _apply_outbound_airport_filter(page, origin_iata):
                 print(f"[HotelDO] Picker debug-capture failed: {_dbg_e}", flush=True)
             return False
         print(f"[HotelDO] Picked {result.get('mode')} flight "
-              f"({result.get('n_round_trip')} round-trip / {result.get('n_eligible')} outbound-match) "
+              f"({result.get('n_round_trip')} round-trip / {result.get('n_eligible')} outbound-match "
+              f"of {result.get('n_clusters')} clusters, click_via={result.get('click_via')!r}) "
               f"— was out={sel_out!r}/in={sel_in!r}; waiting for picker to update",
               flush=True)
         time.sleep(5)
