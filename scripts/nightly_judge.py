@@ -1,0 +1,289 @@
+"""Nightly scraper-vs-portal vision judge.
+
+Loops the most recent N conversations with supplier_results, finds the matching
+debug screenshot per provider in static/, and feeds (screenshot, scraper JSON)
+to scripts/vision_judge.judge_extraction() for the top-K hotels of each provider.
+
+Outputs a JSON report to stdout. Exit code 2 if any P0 found — lets cron callers
+gate alerts on real signal.
+
+Designed to run either:
+  - On the web service in production (has DB + static/ access locally)
+  - Locally during development against DATABASE_PUBLIC_URL with a synced static/
+
+Slack posting is intentionally delegated to the cron caller. The Tier 3 worker
+already has SLACK_BOT_TOKEN; the cron prompt formats stdout into a Slack post.
+Keeps this script focused.
+
+Usage:
+    python scripts/nightly_judge.py
+    python scripts/nightly_judge.py --limit 3 --providers hoteldo,xiinbal --top-per-provider 2
+    python scripts/nightly_judge.py --static-dir /app/static
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Optional
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
+except ImportError:
+    pass
+
+import psycopg2
+import psycopg2.extras
+
+from scripts.vision_judge import judge_extraction
+
+
+PROVIDER_NAMES = {
+    "hoteldo": ["HotelDO", "hoteldo"],
+    "xiinbal": ["Xiinbal", "xiinbal"],
+    "travelinn": ["Travel Inn", "TravelInn", "travelinn"],
+}
+# Filename glob patterns the scrapers use, by provider. Verified against
+# providers/hoteldo_agent.py + providers/xiinbal_scraper.py logging.
+SCREENSHOT_PATTERNS = {
+    "hoteldo": [
+        re.compile(r"debug_hoteldo_post_fix_(\d+)\.png$"),
+        re.compile(r"debug_hoteldo_pre_agent_(\d+)\.png$"),
+        re.compile(r"vps_debug_hoteldo_results\.png$"),
+    ],
+    "xiinbal": [
+        re.compile(r"qa_xiinbal_(?:fh3_03_results|p1_03_results|03_results)\.png$"),
+        re.compile(r"debug_xiinbal_(\d+)\.png$"),
+    ],
+    "travelinn": [
+        re.compile(r"debug_travelinn_(\d+)\.png$"),
+    ],
+}
+
+
+def _db_url() -> str:
+    return (
+        os.getenv("DATABASE_URL")
+        or os.getenv("DATABASE_PUBLIC_URL")
+        or ""
+    )
+
+
+def fetch_recent_conversations(limit: int) -> list[dict]:
+    """Most recent conversations that have supplier_results populated."""
+    url = _db_url()
+    if not url:
+        raise RuntimeError(
+            "DATABASE_URL / DATABASE_PUBLIC_URL not set in env."
+        )
+    sql = """
+        SELECT session_id, tenant_id, data
+        FROM conversations
+        WHERE data ? 'supplier_results'
+          AND data->'supplier_searched_at' IS NOT NULL
+        ORDER BY (data->>'supplier_searched_at') DESC
+        LIMIT %s
+    """
+    with psycopg2.connect(url) as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(sql, (limit,))
+            return [dict(r) for r in cur.fetchall()]
+
+
+def find_screenshot(static_dir: Path, provider: str,
+                    target_ts: Optional[float] = None,
+                    max_age_s: int = 7200) -> Optional[Path]:
+    """Find the most likely portal screenshot for `provider`.
+
+    Strategy:
+      1. Walk static_dir for files matching the provider's known filename patterns.
+      2. If `target_ts` is set, prefer the file whose embedded timestamp (or
+         filesystem mtime) is closest to target_ts AND within `max_age_s`.
+      3. Otherwise return the most recent match by mtime.
+    """
+    if not static_dir.exists():
+        return None
+    patterns = SCREENSHOT_PATTERNS.get(provider, [])
+    candidates: list[tuple[float, Path]] = []
+    for f in static_dir.iterdir():
+        if not f.is_file():
+            continue
+        for pat in patterns:
+            m = pat.search(f.name)
+            if not m:
+                continue
+            # Embedded ts (epoch seconds) if the pattern captured one
+            embedded_ts: Optional[float] = None
+            if m.groups():
+                try:
+                    embedded_ts = float(m.group(1))
+                except (ValueError, IndexError):
+                    embedded_ts = None
+            ts = embedded_ts if embedded_ts is not None else f.stat().st_mtime
+            candidates.append((ts, f))
+            break
+    if not candidates:
+        return None
+    if target_ts is not None:
+        # Closest to target, within max_age_s
+        candidates.sort(key=lambda x: abs(x[0] - target_ts))
+        ts, path = candidates[0]
+        if abs(ts - target_ts) <= max_age_s:
+            return path
+        return None
+    # No target — newest wins
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    return candidates[0][1]
+
+
+def _supplier_matches(supplier_field: str, provider: str) -> bool:
+    if not supplier_field:
+        return False
+    return any(
+        n.lower() == supplier_field.lower()
+        for n in PROVIDER_NAMES.get(provider, [provider])
+    )
+
+
+def judge_one_quote(convo_data: dict, providers: list[str],
+                    top_per_provider: int, static_dir: Path) -> list[dict]:
+    """Judge top-K hotels per provider for ONE conversation. Returns one
+    verdict-record per (provider, hotel) judged."""
+    sr = convo_data.get("supplier_results") or []
+    searched_at_raw = convo_data.get("supplier_searched_at") or ""
+    target_ts: Optional[float] = None
+    # supplier_searched_at is ISO8601; convert to epoch
+    try:
+        from datetime import datetime
+        target_ts = datetime.fromisoformat(searched_at_raw.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        pass
+
+    out: list[dict] = []
+    for provider in providers:
+        screenshot = find_screenshot(static_dir, provider, target_ts=target_ts)
+        if not screenshot:
+            out.append({
+                "provider": provider,
+                "skipped": "no matching screenshot in static/ (within 2h of search)",
+                "session_id": convo_data.get("__session_id"),
+            })
+            continue
+
+        provider_hotels = [
+            h for h in sr if _supplier_matches(h.get("supplier", ""), provider)
+        ][:top_per_provider]
+        if not provider_hotels:
+            out.append({
+                "provider": provider,
+                "skipped": "no top-N hotels from this provider in supplier_results",
+            })
+            continue
+
+        for h in provider_hotels:
+            try:
+                verdict = judge_extraction(
+                    str(screenshot),
+                    h,
+                    provider=provider,
+                )
+            except Exception as e:
+                verdict = {"error": f"{type(e).__name__}: {e}"}
+            out.append({
+                "provider": provider,
+                "hotel_name": h.get("hotel_name"),
+                "rank": h.get("rank"),
+                "screenshot": str(screenshot),
+                "verdict": verdict,
+            })
+    return out
+
+
+def aggregate(records: list[dict]) -> dict:
+    """Roll up the per-record verdicts into a Slack-friendly summary."""
+    p0 = []
+    p1 = []
+    skipped = 0
+    judged = 0
+    errors = 0
+    cost = 0.0
+    for r in records:
+        if r.get("skipped"):
+            skipped += 1
+            continue
+        v = r.get("verdict") or {}
+        if v.get("error"):
+            errors += 1
+            continue
+        judged += 1
+        meta = v.get("_meta") or {}
+        cost += float(meta.get("cost_usd") or 0)
+        for d in v.get("discrepancies", []):
+            label = (
+                f"{r.get('provider')} #{r.get('rank') or '?'} "
+                f"{(r.get('hotel_name') or '')[:40]} | "
+                f"{d.get('field')}: scraper={d.get('scraper_value')} "
+                f"vs portal={d.get('screenshot_value')} — {d.get('note', '')[:160]}"
+            )
+            sev = (d.get("severity") or "").upper()
+            if sev == "P0":
+                p0.append(label)
+            elif sev == "P1":
+                p1.append(label)
+    return {
+        "judged": judged, "skipped": skipped, "errors": errors,
+        "p0_count": len(p0), "p1_count": len(p1),
+        "p0": p0, "p1": p1,
+        "cost_usd": round(cost, 4),
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--limit", type=int, default=3,
+                    help="How many recent conversations to judge (default: 3)")
+    ap.add_argument("--providers", default="hoteldo,xiinbal,travelinn",
+                    help="Comma-sep providers to judge (default: all 3)")
+    ap.add_argument("--top-per-provider", type=int, default=1,
+                    help="How many top-ranked hotels per provider to judge (default: 1)")
+    ap.add_argument("--static-dir", default=os.getenv("STATIC_DIR", "static"),
+                    help="Where to look for portal screenshots (default: ./static)")
+    args = ap.parse_args()
+
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+    providers = [p.strip().lower() for p in args.providers.split(",") if p.strip()]
+    static_dir = Path(args.static_dir)
+
+    convos = fetch_recent_conversations(args.limit)
+    print(f"[nightly_judge] fetched {len(convos)} recent conversations", file=sys.stderr)
+
+    records: list[dict] = []
+    t0 = time.time()
+    for c in convos:
+        data = c["data"] or {}
+        data["__session_id"] = c["session_id"]
+        per = judge_one_quote(data, providers, args.top_per_provider, static_dir)
+        for r in per:
+            r["session_id"] = c["session_id"]
+            r["tenant_id"] = c["tenant_id"]
+        records.extend(per)
+    summary = aggregate(records)
+    summary["elapsed_s"] = round(time.time() - t0, 1)
+
+    print(json.dumps({
+        "summary": summary,
+        "records": records,
+    }, ensure_ascii=False, indent=2))
+
+    return 2 if summary["p0_count"] > 0 else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
