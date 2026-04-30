@@ -605,6 +605,58 @@ followup_thread.start()
 
 
 # ═══════════════════════════════════
+# INTERNAL — shared-secret routes for sibling services (e.g. nightly-judge)
+# ═══════════════════════════════════
+
+@app.route("/api/internal/list-static", methods=["GET"])
+def internal_list_static():
+    """List files under /static/ matching a glob pattern.
+
+    Used by the nightly-judge sibling service (running in a separate Railway
+    container) to discover the debug screenshots saved here at scrape time.
+    Gated by WORKER_INTERNAL_SECRET — mirrors the worker's /internal/run-task
+    auth pattern. Refuses ALL calls if the env var isn't set.
+
+    Query: ?pattern=debug_hoteldo_*.png&limit=50
+    """
+    expected = os.environ.get("WORKER_INTERNAL_SECRET", "")
+    if not expected:
+        return jsonify({"error": "internal endpoint disabled"}), 503
+    if request.headers.get("X-Internal-Secret", "") != expected:
+        return jsonify({"error": "bad secret"}), 401
+
+    from pathlib import Path as _P
+    pattern = request.args.get("pattern", "debug_*.png")
+    # Hard cap for safety: only files inside ./static, no traversal
+    if "/" in pattern or ".." in pattern:
+        return jsonify({"error": "bad pattern"}), 400
+    try:
+        limit = max(1, min(200, int(request.args.get("limit", "50"))))
+    except ValueError:
+        limit = 50
+
+    static_dir = _P("static")
+    if not static_dir.exists():
+        return jsonify([])
+    files = []
+    for p in static_dir.glob(pattern):
+        if not p.is_file():
+            continue
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        files.append({
+            "name": p.name,
+            "url": f"/static/{p.name}",
+            "mtime": st.st_mtime,
+            "size_bytes": st.st_size,
+        })
+    files.sort(key=lambda x: x["mtime"], reverse=True)
+    return jsonify(files[:limit])
+
+
+# ═══════════════════════════════════
 # STATIC / PUBLIC ROUTES
 # ═══════════════════════════════════
 

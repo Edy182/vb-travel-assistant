@@ -39,6 +39,8 @@ except ImportError:
 
 import psycopg2
 import psycopg2.extras
+import urllib.request
+import tempfile
 
 from scripts.vision_judge import judge_extraction
 
@@ -98,14 +100,8 @@ def fetch_recent_conversations(limit: int) -> list[dict]:
 def find_screenshot(static_dir: Path, provider: str,
                     target_ts: Optional[float] = None,
                     max_age_s: int = 7200) -> Optional[Path]:
-    """Find the most likely portal screenshot for `provider`.
-
-    Strategy:
-      1. Walk static_dir for files matching the provider's known filename patterns.
-      2. If `target_ts` is set, prefer the file whose embedded timestamp (or
-         filesystem mtime) is closest to target_ts AND within `max_age_s`.
-      3. Otherwise return the most recent match by mtime.
-    """
+    """Find the most likely portal screenshot for `provider` on the LOCAL
+    filesystem. See find_screenshot_remote for the HTTP-fetch path."""
     if not static_dir.exists():
         return None
     patterns = SCREENSHOT_PATTERNS.get(provider, [])
@@ -141,6 +137,84 @@ def find_screenshot(static_dir: Path, provider: str,
     return candidates[0][1]
 
 
+def find_screenshot_remote(web_url: str, secret: str, provider: str,
+                           target_ts: Optional[float] = None,
+                           max_age_s: int = 7200,
+                           tmp_dir: Optional[Path] = None) -> Optional[Path]:
+    """Fetch the best-matching portal screenshot from the web service.
+
+    Hits /api/internal/list-static (gated by WORKER_INTERNAL_SECRET) once
+    per provider to enumerate matching files, picks the closest by ts (same
+    rule as the local-fs path), then downloads it to a tmp file. Returns
+    that tmp path, or None if nothing usable was found.
+    """
+    patterns = SCREENSHOT_PATTERNS.get(provider, [])
+    if not patterns or not web_url:
+        return None
+    base = web_url.rstrip("/")
+    headers = {"X-Internal-Secret": secret}
+
+    candidates: list[tuple[float, str]] = []
+    # Use a coarse glob from each pattern: turn the regex into a wildcard
+    # by stripping anchors and replacing capture groups with '*'.
+    seen_names: set[str] = set()
+    for pat in patterns:
+        # Pull the literal stem (before the first regex metacharacter)
+        regex_str = pat.pattern
+        # We send a generous glob to the server then re-filter client-side.
+        m = re.match(r"^([\w]+)", regex_str)
+        if not m:
+            continue
+        glob = f"{m.group(1)}*"
+        try:
+            req = urllib.request.Request(
+                f"{base}/api/internal/list-static?pattern={glob}&limit=200",
+                headers=headers,
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                listing = json.loads(resp.read().decode("utf-8"))
+        except Exception as e:
+            sys.stderr.write(f"[nightly_judge] list-static err for {glob}: {e}\n")
+            continue
+        for entry in listing:
+            name = entry.get("name", "")
+            if name in seen_names:
+                continue
+            m2 = pat.search(name)
+            if not m2:
+                continue
+            seen_names.add(name)
+            embedded_ts: Optional[float] = None
+            if m2.groups():
+                try:
+                    embedded_ts = float(m2.group(1))
+                except (ValueError, IndexError):
+                    embedded_ts = None
+            ts = embedded_ts if embedded_ts is not None else float(entry.get("mtime") or 0)
+            candidates.append((ts, name))
+
+    if not candidates:
+        return None
+    if target_ts is not None:
+        candidates.sort(key=lambda x: abs(x[0] - target_ts))
+        ts, name = candidates[0]
+        if abs(ts - target_ts) > max_age_s:
+            return None
+    else:
+        candidates.sort(key=lambda x: x[0], reverse=True)
+        ts, name = candidates[0]
+
+    # Download the chosen file to a tmp path.
+    tmp_dir = tmp_dir or Path(tempfile.gettempdir())
+    tmp_path = tmp_dir / f"voyage_judge_{provider}_{int(ts)}_{name}"
+    try:
+        urllib.request.urlretrieve(f"{base}/static/{name}", str(tmp_path))
+    except Exception as e:
+        sys.stderr.write(f"[nightly_judge] download err for {name}: {e}\n")
+        return None
+    return tmp_path
+
+
 def _supplier_matches(supplier_field: str, provider: str) -> bool:
     if not supplier_field:
         return False
@@ -151,9 +225,16 @@ def _supplier_matches(supplier_field: str, provider: str) -> bool:
 
 
 def judge_one_quote(convo_data: dict, providers: list[str],
-                    top_per_provider: int, static_dir: Path) -> list[dict]:
+                    top_per_provider: int, static_dir: Path,
+                    web_url: str = "", web_secret: str = "") -> list[dict]:
     """Judge top-K hotels per provider for ONE conversation. Returns one
-    verdict-record per (provider, hotel) judged."""
+    verdict-record per (provider, hotel) judged.
+
+    If web_url + web_secret are set, screenshots are fetched over HTTP
+    from the web service's /api/internal/list-static endpoint instead of
+    looked up on the local filesystem. Used by the nightly-judge sibling
+    service which doesn't have access to web's local static/ dir.
+    """
     sr = convo_data.get("supplier_results") or []
     searched_at_raw = convo_data.get("supplier_searched_at") or ""
     target_ts: Optional[float] = None
@@ -166,7 +247,12 @@ def judge_one_quote(convo_data: dict, providers: list[str],
 
     out: list[dict] = []
     for provider in providers:
-        screenshot = find_screenshot(static_dir, provider, target_ts=target_ts)
+        if web_url and web_secret:
+            screenshot = find_screenshot_remote(
+                web_url, web_secret, provider, target_ts=target_ts,
+            )
+        else:
+            screenshot = find_screenshot(static_dir, provider, target_ts=target_ts)
         if not screenshot:
             out.append({
                 "provider": provider,
@@ -295,7 +381,17 @@ def main() -> int:
     ap.add_argument("--top-per-provider", type=int, default=1,
                     help="How many top-ranked hotels per provider to judge (default: 1)")
     ap.add_argument("--static-dir", default=os.getenv("STATIC_DIR", "static"),
-                    help="Where to look for portal screenshots (default: ./static)")
+                    help="Where to look for portal screenshots locally "
+                         "(default: ./static). Ignored when --web-url is set.")
+    ap.add_argument("--web-url", default=os.getenv("WEB_URL", ""),
+                    help="Base URL of the web service (e.g. "
+                         "https://web-production-XXXX.up.railway.app). When set, "
+                         "screenshots are fetched over HTTP via "
+                         "/api/internal/list-static instead of local fs. "
+                         "Required env on the cron sibling service.")
+    ap.add_argument("--web-secret", default=os.getenv("WORKER_INTERNAL_SECRET", ""),
+                    help="Shared secret for /api/internal/list-static; "
+                         "must match WORKER_INTERNAL_SECRET on the web service.")
     ap.add_argument("--slack-channel", default=os.getenv("CRON_RESULT_CHANNEL", ""),
                     help="If set, post the summary to this Slack channel via SLACK_BOT_TOKEN. "
                          "Posts only when there are findings (silent on clean runs).")
@@ -315,7 +411,10 @@ def main() -> int:
     for c in convos:
         data = c["data"] or {}
         data["__session_id"] = c["session_id"]
-        per = judge_one_quote(data, providers, args.top_per_provider, static_dir)
+        per = judge_one_quote(
+            data, providers, args.top_per_provider, static_dir,
+            web_url=args.web_url, web_secret=args.web_secret,
+        )
         for r in per:
             r["session_id"] = c["session_id"]
             r["tenant_id"] = c["tenant_id"]
