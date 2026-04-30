@@ -733,6 +733,32 @@ def _apply_outbound_airport_filter(page, origin_iata):
             print(f"[HotelDO] No {origin_iata}-origin flight available "
                   f"(default was out={sel_out!r}/in={sel_in!r}, 0 alternatives match) — "
                   f"HotelDO can't serve this route from that airport", flush=True)
+            # Diagnostic dump: when the picker reports no eligible flights,
+            # capture the page so we can verify offline whether (a) the DOM
+            # genuinely has no MEX clusters or (b) our selector is missing
+            # them (different cluster class, lazy-loaded content, popup
+            # blocker, etc). User reports MEX↔CUN↔MEX is always available
+            # for Cancún routes — if the artifact shows MEX flights present,
+            # the regex/selector needs work.
+            try:
+                from pathlib import Path as _P
+                import time as _t
+                _ts = int(_t.time())
+                _P("static").mkdir(exist_ok=True)
+                page.screenshot(
+                    path=f"static/debug_hoteldo_picker_no{origin_iata}_{_ts}.png",
+                    full_page=True,
+                )
+                _P(f"static/debug_hoteldo_picker_no{origin_iata}_{_ts}.html").write_text(
+                    page.content(), encoding="utf-8"
+                )
+                print(
+                    f"[HotelDO] Saved picker debug artifacts: "
+                    f"static/debug_hoteldo_picker_no{origin_iata}_{_ts}.{{png,html}}",
+                    flush=True,
+                )
+            except Exception as _dbg_e:
+                print(f"[HotelDO] Picker debug-capture failed: {_dbg_e}", flush=True)
             return False
         print(f"[HotelDO] Picked {result.get('mode')} flight "
               f"({result.get('n_round_trip')} round-trip / {result.get('n_eligible')} outbound-match) "
