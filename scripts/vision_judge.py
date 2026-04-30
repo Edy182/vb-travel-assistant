@@ -72,19 +72,40 @@ CONTEXTO IMPORTANTE — campos que NO debes auditar:
   ese único hallazgo. NO inventes valores de "screenshot_value" comparándolo
   con un hotel diferente.
 
-PRECIOS — contexto multi-pasajero:
-  Los portales suelen mostrar precios en múltiples vistas:
-    - "$X por persona"  vs  "$Y total"  para N pasajeros
-    - "$X total para 2"  vs  "$Y total para 3"  según el toggle del cliente
-  Cuando audites price_per_person o price_total:
-    - Mira la cifra que corresponde al MISMO número de pasajeros que
-      indica el JSON (campo travelers/adults/children o, en su defecto,
-      asumir 2 adultos + 1 niño = 3 pax si el contexto del cliente lo es).
-    - Si solo ves una cifra "por persona" en el screenshot, multiplícala
-      mentalmente por el conteo de pasajeros antes de comparar contra
-      price_total.
-  Si la diferencia se explica completamente por un cambio de número de
-  pasajeros, NO la reportes como discrepancia.
+PRECIOS — contexto multi-pasajero Y convención interna del JSON:
+
+  CONVENCIÓN DEL JSON (importante — esto NO es bug aunque parezca):
+    En este sistema, los campos `price_per_person` y `price_total` del
+    JSON tienen una convención heredada: AMBOS contienen el TOTAL del
+    paquete para todos los viajeros. El frontend divide por
+    travelers count al renderizar. Cuando veas
+        "price_per_person": 30951, "price_total": 30951
+    NO lo reportes como bug de etiquetado — es por diseño. Solo audita
+    `price_total` contra la cifra "Total para N pax" del portal. Ignora
+    `price_per_person` para fines de auditoría.
+
+  PRECIO B2B vs CLIENTE FINAL:
+    Los portales suelen mostrar dos precios:
+      - "Final por persona / Final N personas" — precio de venta al cliente
+      - "Tu ganancia" / "Comisión" — markup de la agencia (separado)
+    Nuestro scraper típicamente extrae el TOTAL FINAL del cliente (precio
+    + comisión incluida), porque ese es el precio que el franquiciado
+    cotiza. Si el portal muestra:
+        Final 3 personas: MXN $27,675
+        Tu ganancia: MXN $3,465
+    entonces el total esperado en JSON es ~$31,140 ($27,675 + $3,465),
+    NO $27,675. Una diferencia que se explique por la comisión NO es
+    discrepancia.
+
+  COMPARACIÓN DE CIFRAS:
+    Cuando audites price_total:
+      - Mira la cifra que corresponde al MISMO número de pasajeros que
+        indica el contexto del cliente (típicamente 2 adultos + 1 niño
+        = 3 pax para Voyage).
+      - Si la diferencia se explica por número de pasajeros, comisión,
+        o cambio de habitación visible en el screenshot, NO reportar.
+      - Solo reporta P0 si la diferencia es > MXN $500 después de
+        descontar comisión y matching pax count.
 
 ESTRELLAS Y BADGES VISUALES:
   Las estrellas (★) y badges en el screenshot pueden ser difíciles de
