@@ -287,9 +287,37 @@ def run_via_cli(
     text = "".join(output_chunks)
     if proc.returncode != 0:
         # Heuristic: rate-limit / auth error → fallback. Otherwise just fail.
+        # Detect failure modes that justify falling through to the API path.
+        # The CLI's exact phrasing varies between subscription-cap and account
+        # auth errors. Broad matching here is fine — false positives just
+        # waste a small advisory call; false negatives strand the user.
+        text_l = text.lower()
         rate_hit = any(
-            tok in text.lower()
-            for tok in ("rate limit", "rate_limit_exceeded", "429", "unauthorized", "authentication")
+            tok in text_l
+            for tok in (
+                "rate limit",
+                "rate_limit",
+                "rate_limit_exceeded",
+                "429",
+                "unauthorized",
+                "authentication",
+                # Pro/Max subscription 5-hour usage cap phrasings
+                "usage limit",
+                "usage_limit",
+                "5-hour",
+                "5 hour",
+                "limit reached",
+                "quota",
+                # Anthropic console balance / billing
+                "credit balance",
+                "credit_balance",
+                "insufficient credit",
+                "billing",
+                # Generic "try again later" / "service overloaded" surfaces
+                "try again later",
+                "overloaded",
+                "service unavailable",
+            )
         )
         return RunResult(
             ok=False,
