@@ -607,19 +607,62 @@ def _apply_outbound_airport_filter(page, origin_iata):
     the default unfiltered combo.
     """
     import re as _re
-    m = _re.search(r"/trip/accommodations/results/([A-Za-z0-9]+)", page.url)
-    sp = _re.search(r"searchParams=([^&]+)", page.url)
-    if not (m and sp):
-        print(f"[HotelDO] Cannot extract PC token from URL: {page.url[:120]}", flush=True)
-        return False
-    pc_token, search_params = m.group(1), sp.group(1)
-    flight_url = f"{HOTELDO_URL}/trip/flight/{pc_token}?searchParams={search_params}"
-    print(f"[HotelDO] Navigating to flight picker to force {origin_iata}", flush=True)
+    # Prior implementation built the flight-picker URL by hand from the
+    # current PC token. That landed us on the TLC-partner picker which
+    # has only NLU-return inventory for AICM↔Cancún, regardless of which
+    # cluster we ticked. The user-correct path is the "Cambiar vuelo"
+    # link on the package-summary page — clicking it lets HotelDO
+    # regenerate a fresh PC token AND append `tripItem=F1` plus
+    # `abcv=YWJjdi1mb3JjZWRHRFM9dHJ1ZQ` (base64 of `forcedGDS=true`)
+    # which routes to the GDS Aeroméxico picker that DOES have bookable
+    # MEX↔CUN↔MEX flights. Fall back to the URL-build path only if the
+    # link isn't found.
+    print(f"[HotelDO] Navigating to flight picker via 'Cambiar vuelo' link "
+          f"(force {origin_iata})", flush=True)
+    nav_via = "cambiar_vuelo_click"
     try:
-        page.goto(flight_url, wait_until="domcontentloaded", timeout=60000)
+        # Looking for the "Cambiar vuelo" CTA. HotelDO renders it next to
+        # the "Vuelo" section header on /trip/accommodations/results/. We
+        # look for an <a> or <button> whose text matches that literal
+        # phrase, scoped to the wizard / package summary area when present.
+        with page.expect_navigation(wait_until="domcontentloaded", timeout=60000):
+            clicked = page.evaluate(r"""() => {
+                const candidates = Array.from(document.querySelectorAll('a, button'));
+                const target = candidates.find(el => {
+                    const t = (el.innerText || '').trim().toLowerCase();
+                    return /^cambiar\s*vuelo$/.test(t) || t === 'cambiar vuelo';
+                });
+                if (!target) return false;
+                target.scrollIntoView({block: 'center'});
+                target.click();
+                return true;
+            }""")
+            if not clicked:
+                raise RuntimeError("'Cambiar vuelo' link not found on page")
+        landed_url = page.url
+        print(f"[HotelDO] After 'Cambiar vuelo' click, on: {landed_url[:160]}", flush=True)
+        if "/trip/flight/" not in landed_url:
+            raise RuntimeError(f"Click did not land on flight picker (url={landed_url[:120]})")
     except Exception as e:
-        print(f"[HotelDO] Flight picker nav failed: {e}", flush=True)
-        return False
+        print(f"[HotelDO] 'Cambiar vuelo' nav failed ({e}); falling back to URL-build path",
+              flush=True)
+        nav_via = "url_build"
+        m = _re.search(r"/trip/accommodations/results/([A-Za-z0-9]+)", page.url)
+        sp = _re.search(r"searchParams=([^&]+)", page.url)
+        if not (m and sp):
+            print(f"[HotelDO] Cannot extract PC token from URL: {page.url[:120]}",
+                  flush=True)
+            return False
+        pc_token, search_params = m.group(1), sp.group(1)
+        flight_url = f"{HOTELDO_URL}/trip/flight/{pc_token}?searchParams={search_params}"
+        try:
+            page.goto(flight_url, wait_until="domcontentloaded", timeout=60000)
+        except Exception as ee:
+            print(f"[HotelDO] Flight picker nav failed (fallback also failed): {ee}",
+                  flush=True)
+            return False
+    print(f"[HotelDO] Picker landed (nav_via={nav_via}); url={page.url[:160]}",
+          flush=True)
     try:
         page.wait_for_selector("li.outboundAirports", timeout=40000)
     except Exception:
