@@ -617,84 +617,57 @@ def _apply_outbound_airport_filter(page, origin_iata):
     # which routes to the GDS Aeroméxico picker that DOES have bookable
     # MEX↔CUN↔MEX flights. Fall back to the URL-build path only if the
     # link isn't found.
-    print(f"[HotelDO] Navigating to flight picker via 'Cambiar vuelo' link "
+    # The 'Cambiar vuelo' link approach was abandoned after testing showed
+    # it doesn't render on the default /trip/accommodations/results/ page
+    # (verified against debug_hoteldo_pre_cambiar_*.html — 0 occurrences,
+    # text only appears inside i18n JSON blobs, not in DOM elements).
+    #
+    # Instead we append the GDS-forcing query params to the picker URL
+    # ourselves. The user's working URL had:
+    #   &tripItem=F1
+    #   &abcv=YWJjdi1mb3JjZWRHRFM9dHJ1ZQ   (base64 of 'abcv-forcedGDS=true')
+    # These route to the Aeroméxico-direct picker that HAS bookable
+    # MEX↔CUN↔MEX flights, instead of the default TLC-partner picker
+    # (NLU-only inventory).
+    print(f"[HotelDO] Building flight-picker URL with forcedGDS=true "
           f"(force {origin_iata})", flush=True)
-    # Pre-click debug capture: we don't have a known-good HTML snapshot of
-    # the page our scraper is on at force-airport time (the existing
-    # debug_hoteldo_packages.html is from earlier in the flow). Save a
-    # screenshot + HTML right before the Cambiar-vuelo click so the next
-    # run produces an artifact we can inspect — verifies whether the link
-    # is actually present.
+    m = _re.search(r"/trip/accommodations/results/([A-Za-z0-9]+)", page.url)
+    sp = _re.search(r"searchParams=([^&]+)", page.url)
+    if not (m and sp):
+        print(f"[HotelDO] Cannot extract PC token from URL: {page.url[:120]}",
+              flush=True)
+        return False
+    pc_token, search_params = m.group(1), sp.group(1)
+    # YWJjdi1mb3JjZWRHRFM9dHJ1ZQ == base64 of 'abcv-forcedGDS=true'
+    flight_url = (
+        f"{HOTELDO_URL}/trip/flight/{pc_token}"
+        f"?searchParams={search_params}"
+        f"&tripItem=F1"
+        f"&abcv=YWJjdi1mb3JjZWRHRFM9dHJ1ZQ"
+    )
+    try:
+        page.goto(flight_url, wait_until="domcontentloaded", timeout=60000)
+    except Exception as e:
+        print(f"[HotelDO] Flight picker nav failed: {e}", flush=True)
+        return False
+    print(f"[HotelDO] Picker landed (nav_via=gds_forced_url); url={page.url[:160]}",
+          flush=True)
+    # Snapshot the picker page so we can verify the GDS variant rendered
+    # (shows different inventory than the TLC default).
     try:
         from pathlib import Path as _P
         import time as _t
         _ts = int(_t.time())
         _P("static").mkdir(exist_ok=True)
         page.screenshot(
-            path=f"static/debug_hoteldo_pre_cambiar_{_ts}.png",
+            path=f"static/debug_hoteldo_picker_gds_{_ts}.png",
             full_page=True,
         )
-        _P(f"static/debug_hoteldo_pre_cambiar_{_ts}.html").write_text(
+        _P(f"static/debug_hoteldo_picker_gds_{_ts}.html").write_text(
             page.content(), encoding="utf-8"
         )
-        print(f"[HotelDO] Pre-Cambiar-vuelo debug saved: "
-              f"static/debug_hoteldo_pre_cambiar_{_ts}.{{png,html}} "
-              f"url={page.url[:120]}", flush=True)
-    except Exception as _e:
-        print(f"[HotelDO] Pre-Cambiar-vuelo debug capture failed: {_e}",
-              flush=True)
-    nav_via = "cambiar_vuelo_click"
-    try:
-        # Looking for the "Cambiar vuelo" CTA. HotelDO renders it next to
-        # the "Vuelo" section header on /trip/accommodations/results/. We
-        # look for an <a> or <button> whose text matches that literal
-        # phrase, scoped to the wizard / package summary area when present.
-        with page.expect_navigation(wait_until="domcontentloaded", timeout=60000):
-            clicked = page.evaluate(r"""() => {
-                // Tested against captured /trips/xs/ HTML: 'Cambiar vuelo' is
-                // rendered as <span class="action ..."> — not an <a> or
-                // <button>. So we must search ALL elements (or specifically
-                // leaf nodes) for the text. Angular attaches the click
-                // handler to the span itself OR an ancestor; clicking the
-                // span propagates up correctly.
-                const norm = s => (s || '').trim().replace(/\s+/g, ' ').toLowerCase();
-                const all = Array.from(document.querySelectorAll('*'));
-                const matches = all.filter(el => {
-                    if (el.children.length > 0) return false; // leaf only
-                    return norm(el.textContent) === 'cambiar vuelo';
-                });
-                if (matches.length === 0) return false;
-                const target = matches[0];
-                target.scrollIntoView({block: 'center'});
-                target.click();
-                return true;
-            }""")
-            if not clicked:
-                raise RuntimeError("'Cambiar vuelo' element not found on page")
-        landed_url = page.url
-        print(f"[HotelDO] After 'Cambiar vuelo' click, on: {landed_url[:160]}", flush=True)
-        if "/trip/flight/" not in landed_url:
-            raise RuntimeError(f"Click did not land on flight picker (url={landed_url[:120]})")
-    except Exception as e:
-        print(f"[HotelDO] 'Cambiar vuelo' nav failed ({e}); falling back to URL-build path",
-              flush=True)
-        nav_via = "url_build"
-        m = _re.search(r"/trip/accommodations/results/([A-Za-z0-9]+)", page.url)
-        sp = _re.search(r"searchParams=([^&]+)", page.url)
-        if not (m and sp):
-            print(f"[HotelDO] Cannot extract PC token from URL: {page.url[:120]}",
-                  flush=True)
-            return False
-        pc_token, search_params = m.group(1), sp.group(1)
-        flight_url = f"{HOTELDO_URL}/trip/flight/{pc_token}?searchParams={search_params}"
-        try:
-            page.goto(flight_url, wait_until="domcontentloaded", timeout=60000)
-        except Exception as ee:
-            print(f"[HotelDO] Flight picker nav failed (fallback also failed): {ee}",
-                  flush=True)
-            return False
-    print(f"[HotelDO] Picker landed (nav_via={nav_via}); url={page.url[:160]}",
-          flush=True)
+    except Exception:
+        pass
     try:
         page.wait_for_selector("li.outboundAirports", timeout=40000)
     except Exception:
