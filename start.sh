@@ -93,6 +93,17 @@ print(f'[start.sh] Wrote /app/$FILE_NAME ({len(data)} bytes)')
     fi
 done
 
+# ─── Sibling-service mode (cron) ─────────────────────────────────────────
+# When this image is reused by another Railway service for a one-shot job
+# (e.g. the `nightly-judge` cron service), set CRON_CMD to the command to
+# run. start.sh execs it and exits instead of starting gunicorn. The
+# cookie-restore steps above still run; they're idempotent and harmless
+# when the env vars aren't set.
+if [ -n "$CRON_CMD" ]; then
+    echo "[start.sh] CRON_CMD set, executing: $CRON_CMD"
+    exec sh -c "$CRON_CMD"
+fi
+
 # Default to 8080 if Railway didn't inject a PORT.
 PORT="${PORT:-8080}"
 echo "[start.sh] Starting gunicorn on 0.0.0.0:${PORT}"

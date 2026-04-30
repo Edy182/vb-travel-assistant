@@ -204,6 +204,49 @@ def judge_one_quote(convo_data: dict, providers: list[str],
     return out
 
 
+def post_to_slack(channel: str, summary: dict) -> bool:
+    """Post a formatted summary to Slack via SLACK_BOT_TOKEN.
+
+    Silent (no message) on clean runs (p0 == 0 AND p1 == 0). Posts a
+    digest on any finding. Returns True on success.
+    """
+    token = os.environ.get("SLACK_BOT_TOKEN", "")
+    if not token:
+        sys.stderr.write("[nightly_judge] SLACK_BOT_TOKEN not set; skipping post\n")
+        return False
+    if summary["p0_count"] == 0 and summary["p1_count"] == 0 and summary["errors"] == 0:
+        # Quiet success. Uncomment if you want a heartbeat post instead.
+        return True
+    try:
+        from slack_sdk import WebClient
+        client = WebClient(token=token)
+    except ImportError:
+        sys.stderr.write("[nightly_judge] slack_sdk not installed; skipping post\n")
+        return False
+
+    icon = "✅" if summary["p0_count"] == 0 else "🚨"
+    lines = [
+        f"{icon} *Nightly judge* — {summary['judged']} judged, "
+        f"{summary['skipped']} skipped, {summary['errors']} errors "
+        f"({summary['elapsed_s']}s, ${summary['cost_usd']})",
+    ]
+    if summary["p0_count"]:
+        lines.append(f"\n*P0 findings ({summary['p0_count']}):*")
+        for line in summary["p0"][:15]:
+            lines.append(f"• {line}")
+        if summary["p0_count"] > 15:
+            lines.append(f"_…and {summary['p0_count'] - 15} more_")
+    if summary["p1_count"]:
+        lines.append(f"\n_P1 findings ({summary['p1_count']}, suppressed)_")
+    text = "\n".join(lines)[:35000]  # Slack limit
+    try:
+        client.chat_postMessage(channel=channel, text=text)
+        return True
+    except Exception as e:
+        sys.stderr.write(f"[nightly_judge] slack post err: {e}\n")
+        return False
+
+
 def aggregate(records: list[dict]) -> dict:
     """Roll up the per-record verdicts into a Slack-friendly summary."""
     p0 = []
@@ -253,6 +296,9 @@ def main() -> int:
                     help="How many top-ranked hotels per provider to judge (default: 1)")
     ap.add_argument("--static-dir", default=os.getenv("STATIC_DIR", "static"),
                     help="Where to look for portal screenshots (default: ./static)")
+    ap.add_argument("--slack-channel", default=os.getenv("CRON_RESULT_CHANNEL", ""),
+                    help="If set, post the summary to this Slack channel via SLACK_BOT_TOKEN. "
+                         "Posts only when there are findings (silent on clean runs).")
     args = ap.parse_args()
 
     if hasattr(sys.stdout, "reconfigure"):
@@ -281,6 +327,9 @@ def main() -> int:
         "summary": summary,
         "records": records,
     }, ensure_ascii=False, indent=2))
+
+    if args.slack_channel:
+        post_to_slack(args.slack_channel, summary)
 
     return 2 if summary["p0_count"] > 0 else 0
 
