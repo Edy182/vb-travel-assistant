@@ -431,6 +431,11 @@ def _search(page, quote_request, force_airport: bool = True):
         # so downstream code can tell MEX from an AIFA fallback.
         page._hd_forced_airport_ok = False  # type: ignore[attr-defined]
         page._hd_forced_airport = None  # type: ignore[attr-defined]
+        # Always remember the original results URL — the extraction step
+        # uses it to navigate back after force-airport so we can extract
+        # the full N-hotel list while still applying the MEX-locked flight
+        # info captured on /trips/xs/.
+        page._hd_original_results_url = page.url  # type: ignore[attr-defined]
         if prefer_origin and force_airport:
             original_results_url = page.url
             # MEX requested → try MEX, then NLU. Any other explicit
@@ -876,7 +881,14 @@ def _extract_featured_combo(page):
             if (hotelStep) {
                 const text = hotelStep.innerText || '';
                 const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-                const skip = new Set(['Alojamiento','Cambiar alojamiento','Ver detalle']);
+                // 'Cambiar' (no suffix) is the new HotelDO change-selection
+                // button text — was leaking into hotel_name as a 1-row result
+                // when the force-airport flow lands on /trips/xs/. Both forms
+                // skipped now to handle UI variants.
+                const skip = new Set([
+                    'Alojamiento','Cambiar','Cambiar alojamiento','Ver detalle',
+                    'Cambiar vuelo','Vuelo','Total','Final','Precio',
+                ]);
                 const mealSet = new Set(['all inclusive','desayuno','media pension','pension completa',
                                          'solo hospedaje','breakfast','half board','full board']);
                 for (const l of lines) {
@@ -1681,16 +1693,47 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                     except Exception as e:
                         print(f"[HotelDO] Featured combo extraction error: {e}", flush=True)
 
-                # If the force-airport step succeeded we're on /trips/xs/
-                # (single-combo checkout). That page has the same wizard
-                # (hotel + flight legs + price) as the results page, so
-                # _extract_featured_combo above captured the MEX-forced
-                # combo. We short-circuit here and emit that combo as a
-                # single synthetic hotel row — the 20-hotel accommodation
-                # list doesn't exist on /trips/xs/.
+                # If the force-airport step succeeded we're currently on
+                # /trips/xs/ (single-combo checkout). That page has only ONE
+                # combo — but featured_combo above already captured the
+                # MEX-forced flight legs from there. We now navigate BACK
+                # to the original /trip/accommodations/results/ URL so we
+                # can extract the full N-hotel list, and trust the existing
+                # downstream logic at the result-shaping step (line ~1710)
+                # to apply featured_combo.flight_legs to ALL extracted
+                # hotels. This is the right shape per HotelDO's package
+                # model: one flight applies to every hotel in the combo.
+                #
+                # Earlier behavior emitted a single synthetic row from the
+                # /trips/xs/ wizard, which gave us correct MEX flight info
+                # but only one hotel. Plus the wizard's "Cambiar" button
+                # leaked into hotel_name (separately fixed in the wizard
+                # skip set in _extract_featured_combo).
                 forced_airport_ok = getattr(page, "_hd_forced_airport_ok", False)
-                if forced_airport_ok and featured_combo:
-                    print("[HotelDO] Force-airport succeeded — emitting single-hotel result", flush=True)
+                original_url = getattr(page, "_hd_original_results_url", None)
+                navigated_back = False
+                if forced_airport_ok and featured_combo and original_url:
+                    print(f"[HotelDO] Force-airport ok — navigating back to "
+                          f"results list to extract full hotel list with "
+                          f"captured MEX flight legs", flush=True)
+                    try:
+                        page.goto(original_url, wait_until="domcontentloaded", timeout=60000)
+                        page.wait_for_selector(
+                            ".accommodation-cluster, .results-cluster-container, [class*=cluster]",
+                            timeout=30000,
+                        )
+                        navigated_back = True
+                    except Exception as e:
+                        print(f"[HotelDO] Could not navigate back to results list "
+                              f"after force-airport: {e} — falling back to "
+                              f"single-hotel emit", flush=True)
+
+                if forced_airport_ok and featured_combo and not navigated_back:
+                    # Fallback: nav back failed, emit the captured single combo
+                    # as one synthetic row so we don't lose the search entirely.
+                    print("[HotelDO] Force-airport succeeded but list re-extract "
+                          "unavailable — emitting single-hotel result as fallback",
+                          flush=True)
                     raw = [{
                         "hotel_name": featured_combo.get("hotel_name", ""),
                         "stars": featured_combo.get("stars", 0),
@@ -1716,7 +1759,12 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                         pass
 
                     raw = _extract_results(page, max_results=max(max_results * 3, 30))
-                    print(f"[HotelDO] Extracted {len(raw)} hotels", flush=True)
+                    if forced_airport_ok and featured_combo:
+                        print(f"[HotelDO] Extracted {len(raw)} hotels from results "
+                              f"list; MEX flight legs from featured_combo will be "
+                              f"applied to all", flush=True)
+                    else:
+                        print(f"[HotelDO] Extracted {len(raw)} hotels", flush=True)
 
                 # AI vision fallback if DOM extraction returned nothing
                 if len(raw) == 0:
