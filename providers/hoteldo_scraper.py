@@ -647,54 +647,97 @@ def _apply_outbound_airport_filter(page, origin_iata):
     print(f"[HotelDO] Filter {origin_iata} applied; waiting for flight list to refresh", flush=True)
     time.sleep(5)
 
-    # First: is the already-selected cluster ALREADY our target IATA?
-    # HotelDO's default pick may already be MEX-outbound (happens for
-    # routes where MEX is the cheapest/best option). In that case
-    # there's no need to click a different flight — just commit the
-    # selection via Siguiente.
-    sel_first_iata = page.evaluate(r"""() => {
+    # First: is the already-selected cluster ALREADY a round-trip
+    # iata↔CUN↔iata? HotelDO has no inbound-airport filter; it auto-pairs
+    # a return leg, and the default pairing often lands on a different
+    # airport (NLU/TLC) even when the outbound is MEX. We must check BOTH
+    # the outbound departure AND the return arrival before short-circuiting
+    # the cluster search. The previous implementation only checked outbound,
+    # which is why MEX-out / NLU-in pairings slipped through and showed up
+    # as return_mismatch=true on every result.
+    sel_legs = page.evaluate(r"""() => {
         const sel = document.querySelector('.flightHotelSelectedCluster');
         if (!sel) return null;
         const routes = sel.querySelectorAll('.route, [class*=flight-data]');
         if (!routes.length) return null;
-        const codes = ((routes[0].innerText || '').match(/\b[A-Z]{3}\b/g) || []);
-        return codes[0] || null;
+        const out_codes = ((routes[0].innerText || '').match(/\b[A-Z]{3}\b/g) || []);
+        const ret_codes = routes.length > 1
+            ? ((routes[1].innerText || '').match(/\b[A-Z]{3}\b/g) || [])
+            : [];
+        return {
+            out_first: out_codes[0] || null,
+            ret_last:  ret_codes.length ? ret_codes[ret_codes.length - 1] : null,
+        };
     }""")
-    if sel_first_iata == origin_iata:
-        print(f"[HotelDO] Default-selected flight is already {origin_iata}-origin — committing directly", flush=True)
+    sel_out = (sel_legs or {}).get("out_first")
+    sel_in  = (sel_legs or {}).get("ret_last")
+    default_is_round_trip = (sel_out == origin_iata) and (sel_in == origin_iata)
+
+    if default_is_round_trip:
+        print(f"[HotelDO] Default-selected flight is already round-trip "
+              f"{origin_iata}↔CUN↔{origin_iata} — committing directly", flush=True)
     else:
-        # The filter narrows the list but does NOT auto-swap the selected
-        # flight. Each cluster text has both legs; naive substring match
-        # for `iata` would accept flights where MEX only appears in the
-        # RETURN arrival, so we inspect the first `.route` div and require
-        # its first IATA code to equal origin_iata.
-        picked = page.evaluate(r"""(iata) => {
+        # Walk clusters and pick the best one. Two-tier preference:
+        #   tier A — round-trip iata↔CUN↔iata (outbound first IATA AND return
+        #            last IATA both equal `iata`). User-correct when available.
+        #   tier B — outbound-only match (legacy behavior). Used only when no
+        #            round-trip option exists in the filtered list. Caller
+        #            still annotates return_mismatch=true downstream.
+        # The portal renders both legs inside each cluster so we can read
+        # them without an extra click. Pre-filter for ineligible clusters
+        # (already-selected wrappers) before the tier check.
+        result = page.evaluate(r"""(iata) => {
             const clusters = Array.from(document.querySelectorAll(
                 '.eva-3-cluster-basic, [class*=cluster-container]'
-            ));
-            for (const c of clusters) {
-                if (c.classList.contains('flightHotelSelectedCluster')) continue;
-                if (c.querySelector('.flightHotelSelectedCluster')) continue;
+            )).filter(c => {
+                if (c.classList.contains('flightHotelSelectedCluster')) return false;
+                if (c.querySelector('.flightHotelSelectedCluster')) return false;
+                return true;
+            });
+            const matchesOut = (c) => {
                 const routes = c.querySelectorAll('.route, [class*=flight-data]');
-                if (!routes.length) continue;
-                const outboundText = (routes[0].innerText || '').trim();
-                const outboundCodes = outboundText.match(/\b[A-Z]{3}\b/g) || [];
-                if (!outboundCodes.length || outboundCodes[0] !== iata) continue;
-                if (!/\d{2}:\d{2}/.test(outboundText)) continue;
+                if (!routes.length) return false;
+                const txt = (routes[0].innerText || '').trim();
+                if (!/\d{2}:\d{2}/.test(txt)) return false;
+                const codes = txt.match(/\b[A-Z]{3}\b/g) || [];
+                return codes.length > 0 && codes[0] === iata;
+            };
+            const matchesReturn = (c) => {
+                const routes = c.querySelectorAll('.route, [class*=flight-data]');
+                if (routes.length < 2) return false;
+                const codes = ((routes[1].innerText || '').match(/\b[A-Z]{3}\b/g) || []);
+                return codes.length > 0 && codes[codes.length - 1] === iata;
+            };
+            const click = (c) => {
                 const cta = Array.from(c.querySelectorAll('a, button')).find(el =>
                     /elegir|seleccionar|elige|selecciona/i.test((el.innerText || '').trim())
                 );
-                if (cta) { cta.scrollIntoView(); cta.click(); return true; }
-                c.scrollIntoView();
-                c.click();
-                return true;
+                if (cta) { cta.scrollIntoView(); cta.click(); }
+                else { c.scrollIntoView(); c.click(); }
+            };
+            const eligible = clusters.filter(matchesOut);
+            const round_trip = eligible.filter(matchesReturn);
+            const target = round_trip[0] || eligible[0] || null;
+            if (!target) {
+                return { picked: false, n_eligible: 0, n_round_trip: 0 };
             }
-            return false;
+            click(target);
+            return {
+                picked: true,
+                mode: round_trip.length > 0 ? "round_trip" : "outbound_only",
+                n_eligible: eligible.length,
+                n_round_trip: round_trip.length,
+            };
         }""", origin_iata)
-        if not picked:
-            print(f"[HotelDO] No {origin_iata}-origin flight available (default was {sel_first_iata!r}, no alternatives match) — HotelDO can't serve this route from that airport", flush=True)
+        if not (result or {}).get("picked"):
+            print(f"[HotelDO] No {origin_iata}-origin flight available "
+                  f"(default was out={sel_out!r}/in={sel_in!r}, 0 alternatives match) — "
+                  f"HotelDO can't serve this route from that airport", flush=True)
             return False
-        print(f"[HotelDO] Selected a {origin_iata}-origin flight (was {sel_first_iata!r}); waiting for picker to update", flush=True)
+        print(f"[HotelDO] Picked {result.get('mode')} flight "
+              f"({result.get('n_round_trip')} round-trip / {result.get('n_eligible')} outbound-match) "
+              f"— was out={sel_out!r}/in={sel_in!r}; waiting for picker to update",
+              flush=True)
         time.sleep(5)
 
     # Now the .flightHotelSelectedCluster shows our MEX flight. Click
