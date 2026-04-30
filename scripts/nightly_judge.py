@@ -58,15 +58,20 @@ PROVIDER_NAMES = {
 # providers/hoteldo_agent.py + providers/xiinbal_scraper.py logging.
 SCREENSHOT_PATTERNS = {
     "hoteldo": [
+        # Tier 1 (legacy DOM scraper, HOTELDO_USE_AGENT=0) — single overwriting file:
+        re.compile(r"debug_hoteldo_results\.png$"),
+        # Tier 2 (Computer Use agent path) — timestamped variants:
         re.compile(r"debug_hoteldo_post_fix_(\d+)\.png$"),
         re.compile(r"debug_hoteldo_pre_agent_(\d+)\.png$"),
         re.compile(r"vps_debug_hoteldo_results\.png$"),
     ],
     "xiinbal": [
+        re.compile(r"debug_xiinbal_results\.png$"),
         re.compile(r"qa_xiinbal_(?:fh3_03_results|p1_03_results|03_results)\.png$"),
         re.compile(r"debug_xiinbal_(\d+)\.png$"),
     ],
     "travelinn": [
+        re.compile(r"debug_travelinn_results\.png$"),
         re.compile(r"debug_travelinn_(\d+)\.png$"),
     ],
 }
