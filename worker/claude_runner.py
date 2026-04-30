@@ -217,6 +217,55 @@ def _write_mcp_config(slack_channel: str, slack_thread_ts: str) -> Optional[str]
     return f.name
 
 
+def _refresh_master_checkout() -> tuple[bool, str]:
+    """Force /app/voyage to match latest origin/master before each task.
+
+    Without this, the worker reuses whatever state the previous task left
+    in /app/voyage — possibly an unrelated feature branch, possibly stale
+    master. Both lead to PRs whose diff includes silent reverts of work
+    that landed on master while this container has been running.
+
+    Steps (in order):
+      1. git fetch origin master --prune
+      2. git checkout master  (works even if currently on a different branch)
+      3. git reset --hard origin/master  (drops any leftover commits / staged
+         changes from prior tasks; the bot always pushes before exiting so
+         there shouldn't be unsynced work to lose)
+      4. git clean -fd  (removes untracked files / dirs)
+
+    Returns (ok, summary). Logs failures but does NOT abort the task —
+    callers who get ok=False can still proceed; they just lose the freshness
+    guarantee.
+    """
+    cmds = [
+        ["git", "fetch", "origin", "master", "--prune"],
+        ["git", "checkout", "master"],
+        ["git", "reset", "--hard", "origin/master"],
+        ["git", "clean", "-fd"],
+    ]
+    for cmd in cmds:
+        try:
+            r = subprocess.run(cmd, cwd=CWD, capture_output=True,
+                               text=True, timeout=30)
+        except Exception as e:
+            print(f"[worker] git prep crashed: {' '.join(cmd)} → {type(e).__name__}: {e}",
+                  flush=True)
+            return False, f"crash: {e}"
+        if r.returncode != 0:
+            err = (r.stderr or r.stdout or "").strip()[:300]
+            print(f"[worker] git prep failed: {' '.join(cmd)} → {err}", flush=True)
+            return False, f"{cmd[1]}: {err[:80]}"
+    # Get current HEAD for the kickoff log
+    try:
+        head = subprocess.run(["git", "rev-parse", "--short", "HEAD"],
+                              cwd=CWD, capture_output=True, text=True, timeout=10)
+        sha = head.stdout.strip() or "?"
+    except Exception:
+        sha = "?"
+    print(f"[worker] /app/voyage refreshed to origin/master @ {sha}", flush=True)
+    return True, sha
+
+
 def run_via_cli(
     task: str,
     on_line: Optional[Callable[[str], None]] = None,
@@ -233,6 +282,12 @@ def run_via_cli(
     (planner shouldn't ask interactively — questions belong in the plan
     body). Empty channel disables it.
     """
+    # Pattern B: force /app/voyage to latest origin/master before every
+    # task. Without this, repeated mentions reuse whatever branch the
+    # previous task left checked out, producing PRs that silently revert
+    # work landed on master since the container last booted.
+    _refresh_master_checkout()
+
     prompt = _build_prompt(task, mode, context)
     turn_cap = PLAN_MAX_TURNS if mode == "plan" else MAX_TURNS
     cmd = [
