@@ -619,6 +619,30 @@ def _apply_outbound_airport_filter(page, origin_iata):
     # link isn't found.
     print(f"[HotelDO] Navigating to flight picker via 'Cambiar vuelo' link "
           f"(force {origin_iata})", flush=True)
+    # Pre-click debug capture: we don't have a known-good HTML snapshot of
+    # the page our scraper is on at force-airport time (the existing
+    # debug_hoteldo_packages.html is from earlier in the flow). Save a
+    # screenshot + HTML right before the Cambiar-vuelo click so the next
+    # run produces an artifact we can inspect — verifies whether the link
+    # is actually present.
+    try:
+        from pathlib import Path as _P
+        import time as _t
+        _ts = int(_t.time())
+        _P("static").mkdir(exist_ok=True)
+        page.screenshot(
+            path=f"static/debug_hoteldo_pre_cambiar_{_ts}.png",
+            full_page=True,
+        )
+        _P(f"static/debug_hoteldo_pre_cambiar_{_ts}.html").write_text(
+            page.content(), encoding="utf-8"
+        )
+        print(f"[HotelDO] Pre-Cambiar-vuelo debug saved: "
+              f"static/debug_hoteldo_pre_cambiar_{_ts}.{{png,html}} "
+              f"url={page.url[:120]}", flush=True)
+    except Exception as _e:
+        print(f"[HotelDO] Pre-Cambiar-vuelo debug capture failed: {_e}",
+              flush=True)
     nav_via = "cambiar_vuelo_click"
     try:
         # Looking for the "Cambiar vuelo" CTA. HotelDO renders it next to
