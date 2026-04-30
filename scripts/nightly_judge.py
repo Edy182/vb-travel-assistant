@@ -42,7 +42,11 @@ import psycopg2.extras
 import urllib.request
 import tempfile
 
-from scripts.vision_judge import judge_extraction
+# Ensure sibling-script imports work whether run as `python scripts/nightly_judge.py`
+# (where Python adds scripts/ to sys.path) OR as `python -m scripts.nightly_judge`
+# from the repo root. Both paths now resolve `vision_judge`.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from vision_judge import judge_extraction  # noqa: E402
 
 
 PROVIDER_NAMES = {
