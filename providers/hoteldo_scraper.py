@@ -753,8 +753,22 @@ def _apply_outbound_airport_filter(page, origin_iata):
                 c.click();
                 return 'self';
             };
+            // Diagnostic: dump every eligible cluster's full leg breakdown
+            // so we can tell whether matchesReturn over-counts ('round-trip'
+            // detected but committed return is actually NLU — case A in our
+            // post-mortem) vs HotelDO backend silently overriding the
+            // return airport regardless of what was picked (case B).
             const eligible = clusters.filter(matchesOut);
             const round_trip = eligible.filter(matchesReturn);
+            const cluster_legs_dump = eligible.slice(0, 10).map((c, i) => {
+                const choices = c.querySelectorAll('route-choice');
+                return {
+                    idx: i,
+                    n_choices: choices.length,
+                    legs: Array.from(choices).map(rc => readLegAirports(rc)),
+                    is_round_trip: matchesReturn(c),
+                };
+            });
             const target = round_trip[0] || eligible[0] || null;
             if (!target) {
                 return {
@@ -762,8 +776,12 @@ def _apply_outbound_airport_filter(page, origin_iata):
                     n_clusters: clusters.length,
                     n_eligible: 0,
                     n_round_trip: 0,
+                    cluster_legs_dump,
                 };
             }
+            const target_idx = eligible.indexOf(target);
+            const target_legs = Array.from(target.querySelectorAll('route-choice'))
+                .map(rc => readLegAirports(rc));
             const click_via = click(target);
             return {
                 picked: true,
@@ -772,6 +790,9 @@ def _apply_outbound_airport_filter(page, origin_iata):
                 n_eligible: eligible.length,
                 n_round_trip: round_trip.length,
                 click_via,
+                target_idx,
+                target_legs,
+                cluster_legs_dump,
             };
         }""", origin_iata)
         if not (result or {}).get("picked"):
@@ -811,6 +832,24 @@ def _apply_outbound_airport_filter(page, origin_iata):
               f"of {result.get('n_clusters')} clusters, click_via={result.get('click_via')!r}) "
               f"— was out={sel_out!r}/in={sel_in!r}; waiting for picker to update",
               flush=True)
+        # Diagnostic: dump per-cluster legs and the chosen target so we can
+        # confirm whether matchesReturn lied about round-trip clusters (case
+        # A) or HotelDO backend overrode the return airport post-commit
+        # (case B). Look for these lines in Railway logs the next time a
+        # search reports CUN→NLU on a hotel that came from a 'round_trip'
+        # picker outcome.
+        target_legs = result.get("target_legs") or []
+        target_idx = result.get("target_idx")
+        if target_legs:
+            print(f"[HotelDO] PICKER DIAG: target cluster idx={target_idx} legs={target_legs}",
+                  flush=True)
+        for entry in (result.get("cluster_legs_dump") or [])[:6]:
+            print(
+                f"[HotelDO] PICKER DIAG: cluster[{entry['idx']}] "
+                f"choices={entry['n_choices']} legs={entry['legs']} "
+                f"is_round_trip={entry['is_round_trip']}",
+                flush=True,
+            )
         time.sleep(5)
 
     # Now the .flightHotelSelectedCluster shows our MEX flight. Click
@@ -1692,6 +1731,23 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                         featured_combo = _extract_featured_combo(page)
                     except Exception as e:
                         print(f"[HotelDO] Featured combo extraction error: {e}", flush=True)
+
+                # Diagnostic: dump featured_combo.flight_legs as actually
+                # read from /trips/xs/, before we navigate away. If picker
+                # logged "round_trip" but these legs show CUN→NLU return,
+                # we know HotelDO's backend overrode the picker's choice
+                # (case B). If these match what picker said it picked,
+                # then matchesReturn was the liar (case A).
+                _fc_legs = (featured_combo or {}).get("flight_legs") or []
+                if _fc_legs:
+                    _legs_summary = [
+                        (lg.get("direction"),
+                         lg.get("departure_airport"),
+                         lg.get("arrival_airport"))
+                        for lg in _fc_legs
+                    ]
+                    print(f"[HotelDO] XS DIAG: featured_combo.flight_legs = {_legs_summary}",
+                          flush=True)
 
                 # If the force-airport step succeeded we're currently on
                 # /trips/xs/ (single-combo checkout). That page has only ONE
