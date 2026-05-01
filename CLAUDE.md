@@ -246,6 +246,40 @@ The MCP server inherits Slack credentials from the worker's environment
   a `dom_query` call programmatically before `_extract` runs so the model never extracts from
   pixels. This has NOT been implemented yet — it's the next planned change to `computer_use_agent.py`.
 
+### Pending: cross-provider flight-time preference (Gisela's rule)
+
+Gisela (operations) wants flight selection biased toward "civilized" times:
+  - **IDA**: prefer flights whose arrival at destination is ≤ 14:00.
+  - **VUELTA**: prefer flights whose departure from destination is between
+    13:00 and 16:00 inclusive.
+  - "When exists, across all platforms" — this is a *preference*, not a
+    hard filter. If no result matches, still surface what's available.
+
+**Where to implement**: ranking layer, NOT individual scrapers. Add a
+`flight_time_match: bool` (or 0..1 score) to each result in
+`providers/intelligence.py::rank_results` and demote non-matching options
+in the sort key, exactly the same shape as the existing
+`origin_mismatch || return_mismatch` demotion in PR #6/#7/#8.
+
+Suggested sort key after this lands:
+```python
+return (
+    bool(r.get("origin_mismatch") or r.get("return_mismatch")),  # mismatch bottom
+    not bool(r.get("flight_time_match")),                        # off-hours bottom-of-good
+    r.get("price_total") or 999999,                              # then price asc
+)
+```
+
+**Don't**: hard-filter or modify the cluster-pick logic in any scraper.
+HotelDO's flight picker is fragile and the time options live behind
+radios that are partner-constrained — chasing this in the picker layer
+will undo today's MEX↔MEX work.
+
+**Format note**: HotelDO `flight_details[].arrival_time` and
+`departure_time` are 24-hour HH:MM strings. Parse with a small helper
+in `intelligence.py`; treat malformed/missing as `flight_time_match=False`
+(don't crash the rank).
+
 ### Scraper fragility reminder
 `providers/*.py` files have each taken hours of debugging. Before editing any scraper:
 1. Read the file first — understand what it does and why.
