@@ -629,18 +629,18 @@ def _apply_outbound_airport_filter(page, origin_iata):
     # These route to the Aeroméxico-direct picker that HAS bookable
     # MEX↔CUN↔MEX flights, instead of the default TLC-partner picker
     # (NLU-only inventory).
-    # NEW-TAB PATH: User confirmed Cambiar vuelo opens a NEW WINDOW. Our prior
-    # approaches navigated the same tab to /trip/flight/, hitting a different
-    # picker than the user's manual click flow lands on. Catching the new tab
-    # via context.expect_page lets HotelDO open whatever URL it wants
-    # (including server-generated searchId/pageviewId) and we drive that.
-    original_page = page  # keep a reference for setting attributes after Siguiente
-    new_tab = None
+    # CAMBIAR-VUELO PATH: First-iteration verified live: the click is found
+    # (span.action with text 'Cambiar vuelo'), and HotelDO navigates the
+    # SAME tab to /trip/flight/PC<NEW>?searchParams=... — not a new tab as
+    # initially assumed. (Real browsers open a new tab; Steel headless
+    # treats target=_blank as same-tab nav.) Either way we end up on the
+    # picker with a fresh server-generated PC token, which is what we need.
+    # Drop the ctx.expect_page() approach; just wait for same-tab nav.
+    original_page = page
+    new_tab = None  # kept for downstream new_tab path even though unused now
     try:
-        # Give Angular ~6s to finish rendering the wizard (Cambiar vuelo
-        # element is likely late-rendered; pre-snapshot inspection found 0
-        # leaf matches even though it's clearly visible to humans).
-        for _wait in range(6):
+        # Give Angular up to 12s to render the Cambiar vuelo span.
+        for _wait in range(12):
             cand_count = page.evaluate(r"""() => {
                 const norm = s => (s || '').trim().replace(/\s+/g, ' ').toLowerCase();
                 return Array.from(document.querySelectorAll('*'))
@@ -650,63 +650,61 @@ def _apply_outbound_airport_filter(page, origin_iata):
             if cand_count > 0:
                 break
             time.sleep(1)
-        ctx = page.context
-        with ctx.expect_page(timeout=30000) as new_page_info:
-            clicked = page.evaluate(r"""() => {
-                const norm = s => (s || '').trim().replace(/\s+/g, ' ').toLowerCase();
-                const all = Array.from(document.querySelectorAll('*'));
-                // Strategy 1: exact-text leaf match
-                let target = all.find(el =>
-                    el.children.length === 0 && norm(el.textContent) === 'cambiar vuelo');
-                // Strategy 2: span.action with that text (the xs.html rendering)
-                if (!target) {
-                    target = all.find(el =>
-                        el.tagName === 'SPAN' &&
-                        /^action(\s|$)/.test(el.className || '') &&
-                        norm(el.textContent) === 'cambiar vuelo');
-                }
-                // Strategy 3: anchor or button with cambiar vuelo
-                if (!target) {
-                    target = all.find(el =>
-                        ['A', 'BUTTON'].includes(el.tagName) &&
-                        norm(el.textContent || el.innerText || '') === 'cambiar vuelo');
-                }
-                if (!target) return { ok: false, total_leaves: all.filter(e => e.children.length === 0).length };
-                target.scrollIntoView({block: 'center'});
-                target.click();
-                return { ok: true, tag: target.tagName, cls: (target.className || '').slice(0, 80) };
-            }""")
-            if not (clicked or {}).get("ok"):
-                raise RuntimeError(f"'Cambiar vuelo' element not found "
-                                   f"(leaves searched: {clicked.get('total_leaves', '?')})")
-            print(f"[HotelDO] Clicked Cambiar vuelo target "
-                  f"(tag={clicked.get('tag')!r}, cls={clicked.get('cls')!r}) "
-                  f"— waiting for new tab", flush=True)
-        new_tab = new_page_info.value
-        new_tab.wait_for_load_state("domcontentloaded", timeout=30000)
-        print(f"[HotelDO] New tab opened: {new_tab.url[:160]}", flush=True)
-        # Save artifact of the new tab right after it loads
+        if cand_count == 0:
+            raise RuntimeError("'Cambiar vuelo' element never appeared in DOM "
+                               "(waited 12s)")
+        clicked = page.evaluate(r"""() => {
+            const norm = s => (s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+            const all = Array.from(document.querySelectorAll('*'));
+            let target = all.find(el =>
+                el.children.length === 0 && norm(el.textContent) === 'cambiar vuelo');
+            if (!target) {
+                target = all.find(el =>
+                    el.tagName === 'SPAN' &&
+                    /^action(\s|$)/.test(el.className || '') &&
+                    norm(el.textContent) === 'cambiar vuelo');
+            }
+            if (!target) {
+                target = all.find(el =>
+                    ['A', 'BUTTON'].includes(el.tagName) &&
+                    norm(el.textContent || el.innerText || '') === 'cambiar vuelo');
+            }
+            if (!target) return { ok: false };
+            target.scrollIntoView({block: 'center'});
+            target.click();
+            return { ok: true, tag: target.tagName, cls: (target.className || '').slice(0, 80) };
+        }""")
+        if not (clicked or {}).get("ok"):
+            raise RuntimeError("'Cambiar vuelo' click target not found")
+        print(f"[HotelDO] Clicked Cambiar vuelo target "
+              f"(tag={clicked.get('tag')!r}, cls={clicked.get('cls')!r}) "
+              f"— waiting for same-tab nav to /trip/flight/", flush=True)
+        try:
+            page.wait_for_url("**/trip/flight/**", timeout=30000)
+        except Exception:
+            raise RuntimeError(f"Click didn't navigate to /trip/flight/ in 30s "
+                               f"(current url: {page.url[:140]})")
+        page.wait_for_load_state("domcontentloaded", timeout=15000)
+        print(f"[HotelDO] On picker via Cambiar-vuelo click: {page.url[:160]}",
+              flush=True)
+        # Save artifact of the picker page right after it loads
         try:
             from pathlib import Path as _P
             _ts = int(time.time())
             _P("static").mkdir(exist_ok=True)
-            new_tab.screenshot(path=f"static/debug_hoteldo_newtab_{_ts}.png", full_page=True)
-            _P(f"static/debug_hoteldo_newtab_{_ts}.html").write_text(
-                new_tab.content(), encoding="utf-8")
-            print(f"[HotelDO] New-tab artifact: debug_hoteldo_newtab_{_ts}.{{png,html}}",
-                  flush=True)
-        except Exception as _e:
-            print(f"[HotelDO] New-tab artifact save failed: {_e}", flush=True)
-        page_to_use = new_tab  # rest of the function operates on the new tab
+            page.screenshot(path=f"static/debug_hoteldo_picker_post_click_{_ts}.png",
+                            full_page=True)
+            _P(f"static/debug_hoteldo_picker_post_click_{_ts}.html").write_text(
+                page.content(), encoding="utf-8")
+            print(f"[HotelDO] Post-click artifact: "
+                  f"debug_hoteldo_picker_post_click_{_ts}.{{png,html}}", flush=True)
+        except Exception:
+            pass
+        new_tab = page  # signal "we're now on the picker via the click path"
     except Exception as e:
-        print(f"[HotelDO] Cambiar-vuelo new-tab capture failed ({e}); "
+        print(f"[HotelDO] Cambiar-vuelo click path failed ({e}); "
               f"falling back to URL-build path", flush=True)
-
-    # If we have a new_tab, the rest of the function should operate on it.
-    # Reassign `page` so the existing code below (filter clicks, cluster
-    # picking, Siguiente, etc) runs against the right page.
-    if new_tab is not None:
-        page = new_tab
+        new_tab = None
 
     print(f"[HotelDO] Building flight-picker URL with forcedGDS=true "
           f"(force {origin_iata})", flush=True)
@@ -782,32 +780,55 @@ def _apply_outbound_airport_filter(page, origin_iata):
         )
     except Exception:
         pass
+    # Wait for either the airport filter (TLC picker) OR cluster content
+    # (GDS picker via Cambiar-vuelo) — whichever appears first. The Cambiar-
+    # vuelo path lands on a picker variant where the outboundAirports filter
+    # may not render at all (the picker is already MEX-filtered server-side
+    # via the searchParams F1:F flag); in that case we can skip the filter
+    # step and go straight to cluster picking.
+    has_filter = False
     try:
-        page.wait_for_selector("li.outboundAirports", timeout=40000)
+        page.wait_for_selector("li.outboundAirports, .cluster-content.cluster",
+                               timeout=40000)
+        has_filter = page.evaluate(r"""() =>
+            !!document.querySelector('li.outboundAirports')
+        """)
     except Exception:
-        print("[HotelDO] outboundAirports filter did not render", flush=True)
+        print("[HotelDO] Neither airport filter nor clusters rendered "
+              "after 40s — picker page failed to load", flush=True)
         return False
+    print(f"[HotelDO] Picker rendered; outboundAirports_filter_present={has_filter}",
+          flush=True)
     time.sleep(2)
 
-    # Expand the filter section (it's usually collapsed by default).
-    page.evaluate(r"""() => {
-        const title = document.querySelector('li.outboundAirports .dropdown-item-container');
-        if (title) title.click();
-    }""")
-    time.sleep(1)
+    if has_filter:
+        # Expand the filter section (it's usually collapsed by default).
+        page.evaluate(r"""() => {
+            const title = document.querySelector('li.outboundAirports .dropdown-item-container');
+            if (title) title.click();
+        }""")
+        time.sleep(1)
 
-    # Uncheck "Todos los aeropuertos" (NA) and check the target IATA.
-    ok = page.evaluate(
-        "(iata) => {"
-        "  const na = document.querySelector('input[name=\"inline-filters-outboundAirports\"][value=\"NA\"]');"
-        "  const tgt = document.querySelector('input[name=\"inline-filters-outboundAirports\"][value=\"' + iata + '\"]');"
-        "  if (!tgt) return false;"
-        "  if (na && na.checked) { const lbl = na.closest('label'); (lbl || na).click(); }"
-        "  if (!tgt.checked) { const lbl = tgt.closest('label'); (lbl || tgt).click(); }"
-        "  return true;"
-        "}",
-        origin_iata,
-    )
+        # Uncheck "Todos los aeropuertos" (NA) and check the target IATA.
+        ok = page.evaluate(
+            "(iata) => {"
+            "  const na = document.querySelector('input[name=\"inline-filters-outboundAirports\"][value=\"NA\"]');"
+            "  const tgt = document.querySelector('input[name=\"inline-filters-outboundAirports\"][value=\"' + iata + '\"]');"
+            "  if (!tgt) return false;"
+            "  if (na && na.checked) { const lbl = na.closest('label'); (lbl || na).click(); }"
+            "  if (!tgt.checked) { const lbl = tgt.closest('label'); (lbl || tgt).click(); }"
+            "  return true;"
+            "}",
+            origin_iata,
+        )
+    else:
+        # GDS picker: no airport filter, list is already pre-filtered.
+        # Skip directly to cluster pick.
+        print(f"[HotelDO] Skipping airport filter (GDS picker has no "
+              f"outboundAirports control); proceeding to cluster pick "
+              f"with {origin_iata} preference", flush=True)
+        ok = True
+
     if not ok:
         print(f"[HotelDO] IATA {origin_iata} not offered for this route — falling back", flush=True)
         return False
