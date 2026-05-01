@@ -206,6 +206,100 @@ def json_lib_dumps(obj):
     return _json.dumps(obj)
 
 
+def reuse_or_mint_cdp_url(
+    use_proxy: Optional[bool] = None,
+    solve_captcha: Optional[bool] = None,
+    session_context: Optional[dict] = None,
+    context_env_var: Optional[str] = None,
+    proxy_url: Optional[str] = None,
+    session_id_env: str = "HOTELDO_STEEL_SESSION_ID",
+    session_expires_env: str = "HOTELDO_STEEL_SESSION_EXPIRES_AT",
+) -> tuple[str, str]:
+    """Connect to an existing Steel session if one is set + still alive,
+    else mint a fresh one (delegates to mint_cdp_url with its full args).
+
+    Why session reuse: DataDome (HotelDO's bot-protection vendor) fingerprints
+    the *browser* — TLS, canvas, WebGL — not just IP+cookies. When bootstrap
+    runs in Steel session A and runtime mints fresh sessions B, C, D each
+    with different fingerprints, DataDome sees 'same cookies but different
+    browser' and challenges /trip/* paths even though the homepage loads fine.
+
+    Reusing the same session for both bootstrap-time and runtime
+    (same fingerprint A1 throughout) keeps DataDome consistent.
+
+    Tradeoffs:
+      - Higher per-bootstrap cost (paying for the long-lived session up
+        front: ~$2-4 for a 2-4 hour session) but $0 per scrape afterward.
+      - Effectively serializes scrapes — concurrent connects to the same
+        Steel browser cause contention. Acceptable at Voyage's current
+        traffic; revisit at 50+ franchisees.
+      - Session expires (timeout reached or Steel kills it). Caller is
+        expected to detect the auth bounce and fall back to a fresh
+        bootstrap (manual). Not autonomous yet.
+
+    Args mirror mint_cdp_url; the two extra ones name the env vars used
+    to look up the live session ID and its absolute epoch expiry.
+    """
+    api_key = (os.getenv("STEEL_API_KEY") or "").strip()
+    if not api_key:
+        raise SteelUnavailable("STEEL_API_KEY not set")
+
+    sid = (os.getenv(session_id_env) or "").strip()
+    try:
+        expires_at = float(os.getenv(session_expires_env) or 0)
+    except ValueError:
+        expires_at = 0.0
+    now = time.time()
+    # 60s safety margin so we don't reuse a session that's about to die mid-scrape.
+    if sid and expires_at > now + 60:
+        try:
+            r = requests.get(
+                f"{_SESSIONS_URL}/{sid}",
+                headers={"Steel-API-Key": api_key},
+                timeout=10,
+            )
+            if r.status_code == 200:
+                status = (r.json() or {}).get("status", "")
+                if status == "live":
+                    ws_url = f"{_CONNECT_URL}?apiKey={api_key}&sessionId={sid}"
+                    secs_left = int(expires_at - now)
+                    print(
+                        f"[Steel] Reusing existing session {sid[:8]} "
+                        f"(expires in {secs_left}s)",
+                        flush=True,
+                    )
+                    return ws_url, sid
+                print(
+                    f"[Steel] Existing session {sid[:8]} status={status!r} "
+                    f"— minting fresh",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"[Steel] Existing session {sid[:8]} lookup HTTP "
+                    f"{r.status_code} — minting fresh",
+                    flush=True,
+                )
+        except Exception as e:
+            print(f"[Steel] session-reuse check failed ({e}); minting fresh",
+                  flush=True)
+    elif sid:
+        print(
+            f"[Steel] Existing session {sid[:8]} expired or no expiry "
+            f"recorded (now={int(now)}, expires={int(expires_at)}) "
+            f"— minting fresh",
+            flush=True,
+        )
+
+    return mint_cdp_url(
+        use_proxy=use_proxy,
+        solve_captcha=solve_captcha,
+        session_context=session_context,
+        context_env_var=context_env_var,
+        proxy_url=proxy_url,
+    )
+
+
 def mint_cdp_url(use_proxy: Optional[bool] = None,
                  solve_captcha: Optional[bool] = None,
                  session_context: Optional[dict] = None,

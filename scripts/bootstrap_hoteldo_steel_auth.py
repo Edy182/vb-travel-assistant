@@ -54,12 +54,15 @@ def main():
         print("ERROR: STEEL_API_KEY not set in .env")
         sys.exit(1)
 
-    # Create a session long enough for a human to log in. Use the same
-    # BYOP proxy the runtime scraper uses so the cookies we capture are
-    # bound to the same egress IP — otherwise HotelDO's DataDome
-    # invalidates them the moment the runtime scraper comes from a
-    # different IP. Auto-CAPTCHA saves us from solving challenges by hand.
-    body: dict = {"timeout": 900000}
+    # Session-reuse mode: create a 2-hour session and KEEP IT ALIVE after
+    # capture. Runtime scrapes connect to THIS session id (consistent
+    # browser fingerprint), instead of minting fresh sessions whose
+    # different fingerprints DataDome rejects. Tradeoff: pre-pay for the
+    # full 2 hours up front (~$2-4) but per-scrape cost drops to $0 and
+    # auth bounces stop. After 2h the session naturally expires and the
+    # human re-runs this script.
+    SESSION_TTL_MS = int(os.getenv("STEEL_SESSION_TTL_MS", str(2 * 60 * 60 * 1000)))
+    body: dict = {"timeout": SESSION_TTL_MS}
     proxy_url = (os.getenv("STEEL_PROXY_URL") or "").strip()
     if proxy_url:
         body["useProxy"] = {"server": proxy_url}
@@ -68,7 +71,9 @@ def main():
         body["solveCaptcha"] = True
         print("Auto-CAPTCHA enabled")
 
-    print("Creating Steel session (15-min timeout)...")
+    print(f"Creating Steel session ({SESSION_TTL_MS // 60000}-min timeout)...")
+    import time as _time
+    session_created_at = _time.time()
     resp = requests.post(
         "https://api.steel.dev/v1/sessions",
         headers={"Content-Type": "application/json", "steel-api-key": api_key},
@@ -81,6 +86,8 @@ def main():
     session = resp.json()
     sid = session["id"]
     viewer_url = session.get("sessionViewerUrl") or session.get("debugUrl")
+    # Compute absolute epoch when the session expires (Steel kills it then).
+    session_expires_at = session_created_at + (SESSION_TTL_MS / 1000.0)
 
     print(f"\n  Session ID: {sid}")
     print(f"  Viewer URL: {viewer_url}\n")
@@ -199,26 +206,41 @@ def main():
     rail_env = os.getenv("RAILWAY_ENVIRONMENT_ID")
     rail_service = os.getenv("RAILWAY_SERVICE_ID")
     if all([rail_token, rail_project, rail_env, rail_service]):
-        print("\nPushing HOTELDO_STEEL_CONTEXT_B64 to Railway...")
+        print("\nPushing HOTELDO_STEEL_CONTEXT_B64 + session-reuse vars to Railway...")
         mutation = "mutation variableUpsert($input: VariableUpsertInput!) { variableUpsert(input: $input) }"
-        r = requests.post(
-            "https://backboard.railway.app/graphql/v2",
-            headers={"Authorization": f"Bearer {rail_token}", "Content-Type": "application/json"},
-            json={
-                "query": mutation,
-                "variables": {
-                    "input": {
-                        "projectId": rail_project,
-                        "environmentId": rail_env,
-                        "serviceId": rail_service,
-                        "name": "HOTELDO_STEEL_CONTEXT_B64",
-                        "value": blob,
-                    }
+        # Three vars to upsert: the auth context, the session id (so
+        # runtime can reuse it), and the absolute epoch expiry (so runtime
+        # knows when to fall back to a fresh mint).
+        env_pushes = [
+            ("HOTELDO_STEEL_CONTEXT_B64", blob),
+            ("HOTELDO_STEEL_SESSION_ID", sid),
+            ("HOTELDO_STEEL_SESSION_EXPIRES_AT", f"{session_expires_at:.0f}"),
+        ]
+        push_ok = True
+        for name, value in env_pushes:
+            r = requests.post(
+                "https://backboard.railway.app/graphql/v2",
+                headers={"Authorization": f"Bearer {rail_token}", "Content-Type": "application/json"},
+                json={
+                    "query": mutation,
+                    "variables": {
+                        "input": {
+                            "projectId": rail_project,
+                            "environmentId": rail_env,
+                            "serviceId": rail_service,
+                            "name": name,
+                            "value": value,
+                        }
+                    },
                 },
-            },
-            timeout=30,
-        )
-        if r.status_code == 200 and "errors" not in r.json():
+                timeout=30,
+            )
+            if r.status_code != 200 or "errors" in r.json():
+                push_ok = False
+                print(f"  Railway push of {name} failed: {r.status_code} {r.text[:200]}")
+                break
+            print(f"  Pushed {name} ({len(value)} chars)")
+        if push_ok:
             print("  Railway env updated. Triggering redeploy...")
             rd = "mutation serviceInstanceRedeploy($serviceId: String!, $environmentId: String!) { serviceInstanceRedeploy(serviceId: $serviceId, environmentId: $environmentId) }"
             requests.post(
@@ -227,18 +249,30 @@ def main():
                 json={"query": rd, "variables": {"serviceId": rail_service, "environmentId": rail_env}},
                 timeout=30,
             )
-            print("  Redeploy triggered. In ~2 min HotelDO scrapes will use the new auth context.")
+            ttl_min = int((session_expires_at - _time.time()) / 60)
+            print(
+                f"  Redeploy triggered. Runtime scrapes will REUSE Steel session\n"
+                f"    {sid}\n"
+                f"  for the next ~{ttl_min} minutes. After that, re-run this\n"
+                f"  bootstrap to refresh."
+            )
         else:
-            print(f"  Railway push failed: {r.status_code} {r.text[:200]}")
-            print("\n  Fallback — copy this value manually into Railway's HOTELDO_STEEL_CONTEXT_B64 env var:\n")
-            print(blob)
+            print("\n  Manual fallback — copy these values into Railway:")
+            print(f"    HOTELDO_STEEL_CONTEXT_B64 = {blob[:40]}...")
+            print(f"    HOTELDO_STEEL_SESSION_ID = {sid}")
+            print(f"    HOTELDO_STEEL_SESSION_EXPIRES_AT = {session_expires_at:.0f}")
     else:
         print("\nRailway creds missing in .env — manual step:")
-        print("  Add this value to Railway's HOTELDO_STEEL_CONTEXT_B64 env var, then redeploy:\n")
-        print(blob)
+        print("  Add these values to Railway, then redeploy:")
+        print(f"    HOTELDO_STEEL_CONTEXT_B64 = {blob[:40]}... ({len(blob)} chars)")
+        print(f"    HOTELDO_STEEL_SESSION_ID = {sid}")
+        print(f"    HOTELDO_STEEL_SESSION_EXPIRES_AT = {session_expires_at:.0f}")
 
-    _release(api_key, sid)
-    print("\nDone.")
+    # Session-reuse mode: do NOT call _release here. The session must stay
+    # alive for runtime scrapes to attach to it. It will expire naturally
+    # after the configured timeout. If you want to abort early, call
+    # _release(api_key, sid) manually or use the Steel dashboard.
+    print("\nDone. Session left ALIVE for reuse.")
 
 
 def _release(api_key: str, sid: str) -> None:
