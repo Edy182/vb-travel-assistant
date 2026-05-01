@@ -929,27 +929,16 @@ def _apply_outbound_airport_filter(page, origin_iata):
             };
             // HotelDO's flight cluster has 6 radio inputs (3 outbound time
             // options × 3 return time options, name attribute groups them
-            // by leg) AND a separate "Elegir vuelo" / "Seleccionar" CTA
-            // that promotes the cluster to .flightHotelSelectedCluster.
-            // Ticking radios alone doesn't change the selected cluster —
-            // Siguiente then commits whatever was pre-selected (the cheap
-            // CUN→NLU default). To make our target cluster the selected
-            // one, click its CTA FIRST, then tick the radios for time-
-            // option picks within that now-selected cluster. Verified via
-            // manual repro: clicking the cluster CTA promotes it, and the
-            // /trips/xs/ wizard then shows MEX↔CUN↔MEX legs as expected.
+            // by leg). Plain cluster.click() does NOT select any specific
+            // pairing — HotelDO falls back to its default (cheapest), which
+            // for AICM↔Cancún routes turns out to be a TLC partner with
+            // CUN→NLU return. To commit the MEX↔CUN↔MEX option that's
+            // visible in the route-choice headers, we have to actively
+            // tick a radio in each leg group. We click the FIRST radio of
+            // each group — same as a user picking the visible-by-default
+            // top option of each leg.
             const click = (c) => {
-                const cta = Array.from(c.querySelectorAll('a, button')).find(el =>
-                    /elegir|seleccionar|elige|selecciona/i.test((el.innerText || '').trim())
-                );
-                let cta_clicked = false;
-                if (cta) {
-                    cta.scrollIntoView({block: 'center'});
-                    cta.click();
-                    cta_clicked = true;
-                }
                 const radios = Array.from(c.querySelectorAll('input[type="radio"], input.radio-tag'));
-                let radios_clicked = 0;
                 if (radios.length) {
                     const byGroup = {};
                     for (const r of radios) {
@@ -957,6 +946,7 @@ def _apply_outbound_airport_filter(page, origin_iata):
                         if (!byGroup[k]) byGroup[k] = [];
                         byGroup[k].push(r);
                     }
+                    let clicked = 0;
                     for (const k of Object.keys(byGroup)) {
                         const r = byGroup[k][0];
                         // Prefer clicking the label so any associated change
@@ -965,15 +955,16 @@ def _apply_outbound_airport_filter(page, origin_iata):
                         const target = lbl || r;
                         target.scrollIntoView({block: 'center'});
                         target.click();
-                        radios_clicked++;
+                        clicked++;
                     }
+                    return 'radios:' + clicked;
                 }
-                if (cta_clicked && radios_clicked > 0) return 'cta+radios:' + radios_clicked;
-                if (cta_clicked) return 'cta';
-                if (radios_clicked > 0) return 'radios:' + radios_clicked;
-                // Last-resort: click the cluster element itself so something
-                // happens. Bare cluster.click() is the historical "self" path.
-                c.scrollIntoView({block: 'center'});
+                // Fallback for clusters that have an explicit CTA button.
+                const cta = Array.from(c.querySelectorAll('a, button')).find(el =>
+                    /elegir|seleccionar|elige|selecciona/i.test((el.innerText || '').trim())
+                );
+                if (cta) { cta.scrollIntoView(); cta.click(); return 'cta'; }
+                c.scrollIntoView();
                 c.click();
                 return 'self';
             };
@@ -1075,38 +1066,6 @@ def _apply_outbound_airport_filter(page, origin_iata):
                 flush=True,
             )
         time.sleep(5)
-
-        # Post-condition: verify the click actually promoted our target
-        # cluster to .flightHotelSelectedCluster. If the selected cluster's
-        # legs don't match target_legs, Siguiente will commit the wrong
-        # flight (CUN→NLU) and the agent will see return_mismatch warnings
-        # downstream. Log clearly so the failure is debuggable.
-        try:
-            selected_legs = page.evaluate(r"""() => {
-                const readLegAirports = (choice) => {
-                    const codes = Array.from(
-                        choice.querySelectorAll('airport-item span.eva-3-body-2')
-                    ).map(el => (el.textContent || '').trim());
-                    return codes.filter(c => /^[A-Z]{3}$/.test(c));
-                };
-                const sel = document.querySelector('.flightHotelSelectedCluster');
-                if (!sel) return null;
-                const choices = sel.querySelectorAll('route-choice');
-                return Array.from(choices).map(rc => readLegAirports(rc));
-            }""")
-            if selected_legs is None:
-                print("[HotelDO] POST-CLICK: no .flightHotelSelectedCluster found "
-                      "— Siguiente will commit nothing or default", flush=True)
-            elif selected_legs != target_legs:
-                print(f"[HotelDO] POST-CLICK MISMATCH: selected={selected_legs} "
-                      f"target={target_legs} — cluster CTA click did not promote "
-                      f"the round-trip cluster; Siguiente will commit the default",
-                      flush=True)
-            else:
-                print(f"[HotelDO] POST-CLICK OK: selected cluster legs={selected_legs}",
-                      flush=True)
-        except Exception as _pce:
-            print(f"[HotelDO] POST-CLICK verify failed: {_pce}", flush=True)
 
     # Now the .flightHotelSelectedCluster shows our MEX flight. Click
     # its Siguiente to commit. HotelDO navigates to /trips/xs/PC<NEW>
