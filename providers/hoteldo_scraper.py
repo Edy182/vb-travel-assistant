@@ -1757,16 +1757,24 @@ def search_hoteldo_scraper(quote_request, max_results=10):
     steel_auth_preloaded = False  # True when Steel session already carries a captured auth context — skip the cookie injection + login check below
     if not cdp_url and os.getenv("HOTELDO_USE_STEEL", "").strip().lower() in ("1", "true", "yes"):
         try:
-            from providers.steel_browser import mint_cdp_url as _steel_mint, _load_context_from_env, SteelUnavailable
+            from providers.steel_browser import (
+                reuse_or_mint_cdp_url as _steel_reuse_or_mint,
+                _load_context_from_env,
+                SteelUnavailable,
+            )
             # Try to load a previously-captured Steel auth context. When
             # present, the session boots already logged-in against
             # HotelDO and we skip the cookie replay entirely.
             _steel_ctx = _load_context_from_env("HOTELDO_STEEL_CONTEXT_B64")
-            cdp_url, _steel_session_id = _steel_mint(session_context=_steel_ctx)
+            # reuse_or_mint will attach to the existing live session
+            # (HOTELDO_STEEL_SESSION_ID env var) when one is set + not
+            # expired, falling back to a fresh mint otherwise. Same
+            # fingerprint across bootstrap + runtime keeps DataDome happy.
+            cdp_url, _steel_session_id = _steel_reuse_or_mint(session_context=_steel_ctx)
             is_cloud_browser = True
             steel_auth_preloaded = bool(_steel_ctx)
             _auth_tag = " (auth-preloaded)" if steel_auth_preloaded else ""
-            print(f"[HotelDO] Steel.dev session minted ({_steel_session_id[:8]}...){_auth_tag}", flush=True)
+            print(f"[HotelDO] Steel.dev session ready ({_steel_session_id[:8]}...){_auth_tag}", flush=True)
         except Exception as _st_err:
             print(f"[HotelDO] Steel.dev unavailable ({_st_err}) — trying Surfsky next", flush=True)
     if not cdp_url and os.getenv("HOTELDO_USE_SURFSKY", "").strip().lower() in ("1", "true", "yes"):
