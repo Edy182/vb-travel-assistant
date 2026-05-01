@@ -629,15 +629,100 @@ def _apply_outbound_airport_filter(page, origin_iata):
     # These route to the Aeroméxico-direct picker that HAS bookable
     # MEX↔CUN↔MEX flights, instead of the default TLC-partner picker
     # (NLU-only inventory).
+    # NEW-TAB PATH: User confirmed Cambiar vuelo opens a NEW WINDOW. Our prior
+    # approaches navigated the same tab to /trip/flight/, hitting a different
+    # picker than the user's manual click flow lands on. Catching the new tab
+    # via context.expect_page lets HotelDO open whatever URL it wants
+    # (including server-generated searchId/pageviewId) and we drive that.
+    original_page = page  # keep a reference for setting attributes after Siguiente
+    new_tab = None
+    try:
+        # Give Angular ~6s to finish rendering the wizard (Cambiar vuelo
+        # element is likely late-rendered; pre-snapshot inspection found 0
+        # leaf matches even though it's clearly visible to humans).
+        for _wait in range(6):
+            cand_count = page.evaluate(r"""() => {
+                const norm = s => (s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+                return Array.from(document.querySelectorAll('*'))
+                    .filter(el => el.children.length === 0 && norm(el.textContent) === 'cambiar vuelo')
+                    .length;
+            }""")
+            if cand_count > 0:
+                break
+            time.sleep(1)
+        ctx = page.context
+        with ctx.expect_page(timeout=30000) as new_page_info:
+            clicked = page.evaluate(r"""() => {
+                const norm = s => (s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+                const all = Array.from(document.querySelectorAll('*'));
+                // Strategy 1: exact-text leaf match
+                let target = all.find(el =>
+                    el.children.length === 0 && norm(el.textContent) === 'cambiar vuelo');
+                // Strategy 2: span.action with that text (the xs.html rendering)
+                if (!target) {
+                    target = all.find(el =>
+                        el.tagName === 'SPAN' &&
+                        /^action(\s|$)/.test(el.className || '') &&
+                        norm(el.textContent) === 'cambiar vuelo');
+                }
+                // Strategy 3: anchor or button with cambiar vuelo
+                if (!target) {
+                    target = all.find(el =>
+                        ['A', 'BUTTON'].includes(el.tagName) &&
+                        norm(el.textContent || el.innerText || '') === 'cambiar vuelo');
+                }
+                if (!target) return { ok: false, total_leaves: all.filter(e => e.children.length === 0).length };
+                target.scrollIntoView({block: 'center'});
+                target.click();
+                return { ok: true, tag: target.tagName, cls: (target.className || '').slice(0, 80) };
+            }""")
+            if not (clicked or {}).get("ok"):
+                raise RuntimeError(f"'Cambiar vuelo' element not found "
+                                   f"(leaves searched: {clicked.get('total_leaves', '?')})")
+            print(f"[HotelDO] Clicked Cambiar vuelo target "
+                  f"(tag={clicked.get('tag')!r}, cls={clicked.get('cls')!r}) "
+                  f"— waiting for new tab", flush=True)
+        new_tab = new_page_info.value
+        new_tab.wait_for_load_state("domcontentloaded", timeout=30000)
+        print(f"[HotelDO] New tab opened: {new_tab.url[:160]}", flush=True)
+        # Save artifact of the new tab right after it loads
+        try:
+            from pathlib import Path as _P
+            _ts = int(time.time())
+            _P("static").mkdir(exist_ok=True)
+            new_tab.screenshot(path=f"static/debug_hoteldo_newtab_{_ts}.png", full_page=True)
+            _P(f"static/debug_hoteldo_newtab_{_ts}.html").write_text(
+                new_tab.content(), encoding="utf-8")
+            print(f"[HotelDO] New-tab artifact: debug_hoteldo_newtab_{_ts}.{{png,html}}",
+                  flush=True)
+        except Exception as _e:
+            print(f"[HotelDO] New-tab artifact save failed: {_e}", flush=True)
+        page_to_use = new_tab  # rest of the function operates on the new tab
+    except Exception as e:
+        print(f"[HotelDO] Cambiar-vuelo new-tab capture failed ({e}); "
+              f"falling back to URL-build path", flush=True)
+
+    # If we have a new_tab, the rest of the function should operate on it.
+    # Reassign `page` so the existing code below (filter clicks, cluster
+    # picking, Siguiente, etc) runs against the right page.
+    if new_tab is not None:
+        page = new_tab
+
     print(f"[HotelDO] Building flight-picker URL with forcedGDS=true "
           f"(force {origin_iata})", flush=True)
     m = _re.search(r"/trip/accommodations/results/([A-Za-z0-9]+)", page.url)
     sp = _re.search(r"searchParams=([^&]+)", page.url)
-    if not (m and sp):
+    # If we ALREADY landed on /trip/flight/ via the new tab, no need to
+    # navigate again — skip the URL-build + page.goto.
+    already_on_picker = "/trip/flight/" in page.url
+    if not already_on_picker and not (m and sp):
         print(f"[HotelDO] Cannot extract PC token from URL: {page.url[:120]}",
               flush=True)
         return False
-    pc_token, search_params = m.group(1), sp.group(1)
+    if not already_on_picker:
+        pc_token, search_params = m.group(1), sp.group(1)
+    else:
+        pc_token = search_params = None  # unused
 
     # The searchParams blob is URL-safe base64. Inside, the selection-state
     # tail looks like 'H0:H,F0:F,XS:XS' — F0 means TLC partner slot, F1
@@ -647,36 +732,40 @@ def _apply_outbound_airport_filter(page, origin_iata):
     # that variant appears), re-encode, then append the abcv flag.
     import base64 as _b64
     import urllib.parse as _up
-    forced_search_params = search_params  # default: leave unchanged
-    try:
-        raw = _b64.urlsafe_b64decode(_up.unquote(search_params) + "==").decode("utf-8")
-        if "F0:F" in raw or "F0:H" in raw:
-            patched = raw.replace("F0:F", "F1:F").replace("F0:H", "F1:H")
-            patched_b64 = _b64.urlsafe_b64encode(patched.encode("utf-8")).rstrip(b"=").decode("ascii")
-            forced_search_params = _up.quote(patched_b64, safe="")
-            print(f"[HotelDO] Patched searchParams: F0→F1 ({raw[-40:]!r} → {patched[-40:]!r})",
-                  flush=True)
-        else:
-            print(f"[HotelDO] searchParams already has no F0 marker (tail: {raw[-40:]!r}) "
-                  f"— leaving unchanged", flush=True)
-    except Exception as _b64e:
-        print(f"[HotelDO] Could not decode/patch searchParams ({_b64e}); "
-              f"using as-is", flush=True)
+    if not already_on_picker:
+        forced_search_params = search_params  # default: leave unchanged
+        try:
+            raw = _b64.urlsafe_b64decode(_up.unquote(search_params) + "==").decode("utf-8")
+            if "F0:F" in raw or "F0:H" in raw:
+                patched = raw.replace("F0:F", "F1:F").replace("F0:H", "F1:H")
+                patched_b64 = _b64.urlsafe_b64encode(patched.encode("utf-8")).rstrip(b"=").decode("ascii")
+                forced_search_params = _up.quote(patched_b64, safe="")
+                print(f"[HotelDO] Patched searchParams: F0→F1 ({raw[-40:]!r} → {patched[-40:]!r})",
+                      flush=True)
+            else:
+                print(f"[HotelDO] searchParams already has no F0 marker (tail: {raw[-40:]!r}) "
+                      f"— leaving unchanged", flush=True)
+        except Exception as _b64e:
+            print(f"[HotelDO] Could not decode/patch searchParams ({_b64e}); "
+                  f"using as-is", flush=True)
 
-    # YWJjdi1mb3JjZWRHRFM9dHJ1ZQ == base64 of 'abcv-forcedGDS=true'
-    flight_url = (
-        f"{HOTELDO_URL}/trip/flight/{pc_token}"
-        f"?searchParams={forced_search_params}"
-        f"&tripItem=F1"
-        f"&abcv=YWJjdi1mb3JjZWRHRFM9dHJ1ZQ"
-    )
-    try:
-        page.goto(flight_url, wait_until="domcontentloaded", timeout=60000)
-    except Exception as e:
-        print(f"[HotelDO] Flight picker nav failed: {e}", flush=True)
-        return False
-    print(f"[HotelDO] Picker landed (nav_via=gds_forced_url); url={page.url[:160]}",
-          flush=True)
+        # YWJjdi1mb3JjZWRHRFM9dHJ1ZQ == base64 of 'abcv-forcedGDS=true'
+        flight_url = (
+            f"{HOTELDO_URL}/trip/flight/{pc_token}"
+            f"?searchParams={forced_search_params}"
+            f"&tripItem=F1"
+            f"&abcv=YWJjdi1mb3JjZWRHRFM9dHJ1ZQ"
+        )
+        try:
+            page.goto(flight_url, wait_until="domcontentloaded", timeout=60000)
+        except Exception as e:
+            print(f"[HotelDO] Flight picker nav failed: {e}", flush=True)
+            return False
+        print(f"[HotelDO] Picker landed (nav_via=gds_forced_url); url={page.url[:160]}",
+              flush=True)
+    else:
+        print(f"[HotelDO] Already on picker via new-tab path; url={page.url[:160]}",
+              flush=True)
     # Snapshot the picker page so we can verify the GDS variant rendered
     # (shows different inventory than the TLC default).
     try:
@@ -989,6 +1078,30 @@ def _apply_outbound_airport_filter(page, origin_iata):
         Path("static/debug_hoteldo_xs.html").write_text(page.content(), encoding="utf-8")
     except Exception:
         pass
+
+    # If we drove the picker via a new tab, the /trips/xs/ data lives there
+    # — not on the original page. Extract featured_combo NOW from this tab
+    # and stash it on original_page so the caller's extraction step can
+    # use it without needing a reference to the new tab.
+    if new_tab is not None:
+        try:
+            fc = _extract_featured_combo(page)  # `page` is the new_tab here
+            original_page._hd_featured_combo_override = fc  # type: ignore[attr-defined]
+            legs_summary = [
+                (lg.get("direction"), lg.get("departure_airport"), lg.get("arrival_airport"))
+                for lg in (fc.get("flight_legs") or [])
+            ]
+            print(f"[HotelDO] new-tab featured_combo captured; "
+                  f"flight_legs={legs_summary}", flush=True)
+        except Exception as _fce:
+            print(f"[HotelDO] Could not capture featured_combo from new tab: {_fce}",
+                  flush=True)
+        try:
+            new_tab.close()
+            print("[HotelDO] New tab closed", flush=True)
+        except Exception:
+            pass
+
     return True
 
 
@@ -1829,9 +1942,18 @@ def search_hoteldo_scraper(quote_request, max_results=10):
 
             else:
                 # Hotels or packages
-                # Extract featured combo FIRST (before filters/scrolling collapse the wizard)
+                # Extract featured combo FIRST (before filters/scrolling collapse the wizard).
+                # If _apply_outbound_airport_filter drove the picker via a new
+                # tab, it already captured the featured_combo from /trips/xs/
+                # there and stashed it on the page object — prefer that
+                # instead of re-extracting from the (different) page state.
                 featured_combo = {}
-                if mode == "packages":
+                override = getattr(page, "_hd_featured_combo_override", None)
+                if override:
+                    featured_combo = override
+                    print("[HotelDO] Using new-tab featured_combo override",
+                          flush=True)
+                elif mode == "packages":
                     try:
                         featured_combo = _extract_featured_combo(page)
                     except Exception as e:
