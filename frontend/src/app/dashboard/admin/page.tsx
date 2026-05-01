@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { TenantRowSkeleton } from "@/components/shimmer-skeleton";
+import { HotelDoRefreshButton } from "@/components/hoteldo-refresh-button";
 
 interface Tenant {
   id: number;
@@ -140,6 +141,10 @@ export default function AdminPage() {
       </div>
 
       <div className="p-4 space-y-6 md:p-8">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-end">
+          <HotelDoRefreshButton />
+        </div>
+
         {/* Add form */}
         <AnimatePresence>
           {showForm && (

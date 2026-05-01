@@ -2040,5 +2040,52 @@ def get_subscription():
     })
 
 
+# ═══════════════════════════════════
+# HotelDO Steel auth — one-click refresh
+# ═══════════════════════════════════
+
+@app.route("/api/internal/hoteldo-refresh/start", methods=["POST"])
+@require_auth
+@require_admin
+def hoteldo_refresh_start():
+    """Mint a Steel session and return its viewer URL.
+
+    Caller opens viewer URL in a new tab, logs into HotelDO inside
+    Steel's cloud Chrome, then POSTs to /finish with the session id.
+    """
+    try:
+        from providers.hoteldo_auth_refresh import start_session, AuthRefreshError
+    except ImportError as e:
+        return jsonify({"error": f"refresh module unavailable: {e}"}), 500
+    try:
+        result = start_session()
+    except AuthRefreshError as e:
+        return jsonify({"error": str(e)}), 502
+    return jsonify(result)
+
+
+@app.route("/api/internal/hoteldo-refresh/finish", methods=["POST"])
+@require_auth
+@require_admin
+def hoteldo_refresh_finish():
+    """Capture cookies from the logged-in Steel session + push to Railway."""
+    try:
+        from providers.hoteldo_auth_refresh import finish_session, AuthRefreshError
+    except ImportError as e:
+        return jsonify({"error": f"refresh module unavailable: {e}"}), 500
+    data = request.get_json(silent=True) or {}
+    sid = (data.get("session_id") or "").strip()
+    expires_at = data.get("expires_at")
+    if not sid or not expires_at:
+        return jsonify({"error": "session_id and expires_at required"}), 400
+    try:
+        result = finish_session(sid, int(expires_at))
+    except AuthRefreshError as e:
+        return jsonify({"error": str(e)}), 502
+    except Exception as e:
+        return jsonify({"error": f"capture failed: {e}"}), 500
+    return jsonify(result)
+
+
 if __name__ == "__main__":
     app.run(debug=True, port=5007)
