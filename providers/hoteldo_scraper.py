@@ -631,6 +631,16 @@ def _commit_via_popup(page, origin_iata):
     iata = origin_iata.upper()
     ctx = page.context
 
+    # Snapshot the parent's results URL up front. The JS Cambiar-vuelo
+    # click will also navigate the parent same-tab (HotelDO's handler
+    # does both window.open and a tab nav). If we let the parent stay
+    # on /trip/flight/ when we open the popup, two windows fight for
+    # picker render and the popup's clusters never finish (verified
+    # empirically: clusters stuck in skeleton state). So we restore the
+    # parent to its original results URL BEFORE clicking the injected
+    # button.
+    original_results_url = page.url
+
     # Hijack window.open so the Cambiar-vuelo JS click captures the URL
     # without actually opening a popup (we want to control the trigger
     # ourselves).
@@ -692,8 +702,10 @@ def _commit_via_popup(page, origin_iata):
           flush=True)
 
     # Restore window.open + inject a near-invisible button (off-screen
-    # opacity would fail Playwright's actionability checks, so we use
-    # opacity:0.001 in the visible area).
+    # opacity would fail Playwright's actionability checks, so opacity
+    # 0.001 in the visible area). Stay on whatever URL the parent ended
+    # up at after the Cambiar-vuelo synthetic click — restoring to
+    # results introduces its own flakiness (popup refuses to open).
     try:
         page.evaluate(r"""(url) => {
             if (window.__hd_orig_open) window.open = window.__hd_orig_open;
@@ -727,8 +739,12 @@ def _commit_via_popup(page, origin_iata):
         popup.wait_for_load_state("domcontentloaded", timeout=30000)
     except Exception:
         pass
+    # 120s ceiling. The MEX picker variant occasionally takes 90s+ to
+    # finish rendering in headless (a lot of inventory + 11 clusters).
+    # NLU variant resolves in ~5s. Use the generous bound so we do not
+    # bail on a slow render that would otherwise succeed.
     cluster_count = 0
-    for _ in range(60):
+    for _ in range(120):
         try:
             cluster_count = popup.evaluate(r"""() => {
                 const all = Array.from(document.querySelectorAll('.cluster-content.cluster'));
@@ -740,7 +756,30 @@ def _commit_via_popup(page, origin_iata):
             pass
         time.sleep(1)
     if cluster_count == 0:
-        print("[HotelDO] popup-path: clusters never rendered in popup", flush=True)
+        # Diagnostic dump so we can tell apart "popup landed on login",
+        # "skeleton stuck forever", "DataDome challenge", etc. This
+        # failure mode keeps reappearing — log enough to identify it
+        # next time without re-running the experiment harness.
+        try:
+            diag = popup.evaluate(r"""() => ({
+                url: location.href.slice(0, 250),
+                title: document.title,
+                body_first_300: (document.body.innerText || '').slice(0, 300),
+                skeleton_count: document.querySelectorAll('[class*=skeleton]').length,
+                cluster_wrapper_count: document.querySelectorAll('.cluster-content.cluster').length,
+                any_cluster_class: document.querySelectorAll('[class*=cluster]').length,
+                has_opener: !!window.opener,
+            })""")
+            print(f"[HotelDO] popup-path: clusters never rendered. Popup state: "
+                  f"url={diag.get('url')!r} title={diag.get('title')!r} "
+                  f"opener={diag.get('has_opener')} skel={diag.get('skeleton_count')} "
+                  f"cluster_wrappers={diag.get('cluster_wrapper_count')} "
+                  f"any_cluster_class={diag.get('any_cluster_class')}", flush=True)
+            print(f"[HotelDO] popup-path: body excerpt: {diag.get('body_first_300')!r}",
+                  flush=True)
+        except Exception as e:
+            print(f"[HotelDO] popup-path: clusters never rendered (diag failed: {e})",
+                  flush=True)
         try: popup.close()
         except Exception: pass
         return False
@@ -849,12 +888,37 @@ def _commit_via_popup(page, origin_iata):
         except Exception: pass
         return False
 
+    # Critical: extract featured_combo from the POPUP (at /trips/xs/PC_Y)
+    # BEFORE closing it. The popup committed at PC_Y, but the parent
+    # is still at /trip/accommodations/results/PC_X — a different PC
+    # token. Reloading parent's PC_X gives the OLD flight binding back.
+    # The /trips/xs/ page in the popup is the only place where the new
+    # MEX-MEX flight legs live. We stash them as
+    # `_hd_featured_combo_override` so the downstream extraction at line
+    # ~2310 uses these instead of re-extracting from the (stale) parent.
+    try:
+        fc = _extract_featured_combo(popup)
+        page._hd_featured_combo_override = fc  # type: ignore[attr-defined]
+        legs = fc.get("flight_legs") or []
+        legs_summary = [(l.get("direction"), l.get("departure_airport"),
+                         l.get("arrival_airport")) for l in legs]
+        print(f"[HotelDO] popup-path: captured featured_combo from /trips/xs/ — "
+              f"legs={legs_summary}", flush=True)
+    except Exception as e:
+        print(f"[HotelDO] popup-path: featured_combo extract from popup failed: {e}",
+              flush=True)
+        # Soft failure: still return True; downstream will fall back to
+        # extracting from the parent (which will show NLU, but at least
+        # we did not break the search outright).
+
     try: popup.close()
     except Exception: pass
 
-    # Reload parent so accommodation cards re-render with the new flight
-    # binding (verified empirically: NLU mentions drop from 5+ to 1, MEX
-    # mentions rise to 20+ after the reload).
+    # Reload parent so the hotel LIST re-renders. The flight legs we
+    # need are already stashed in _hd_featured_combo_override above.
+    # Without this reload, the parent's hotel cards may still reflect
+    # whatever state they had before the popup opened, and the result-
+    # shaping code expects a settled DOM.
     try:
         page.reload(wait_until="domcontentloaded", timeout=60000)
         page.wait_for_selector(
@@ -896,14 +960,38 @@ def _apply_outbound_airport_filter(page, origin_iata):
     # popup path can fail for many small reasons (Cambiar vuelo doesn't
     # render, popup doesn't open, /trips/xs/ never arrives, etc.) and in
     # those cases we are no worse off than before the fix.
-    try:
-        if _commit_via_popup(page, origin_iata):
-            return True
-    except Exception as e:
-        print(f"[HotelDO] popup-path raised unexpectedly: {e} — falling back",
-              flush=True)
-    print(f"[HotelDO] popup-path did not commit — using legacy URL-build flow",
-          flush=True)
+    # Empirically the picker render is flaky in headless: skeletons can
+    # stick forever on first try but resolve on retry, so we attempt up
+    # to 2 popup commits before falling through. Each retry re-navigates
+    # the parent to the original search URL so we start from a clean state.
+    original_search_url = page.url
+    popup_attempts = 2
+    for attempt in range(1, popup_attempts + 1):
+        try:
+            if _commit_via_popup(page, origin_iata):
+                if attempt > 1:
+                    print(f"[HotelDO] popup-path: committed on attempt {attempt}/{popup_attempts}",
+                          flush=True)
+                return True
+        except Exception as e:
+            print(f"[HotelDO] popup-path attempt {attempt} raised: {e}", flush=True)
+        if attempt < popup_attempts:
+            try:
+                print(f"[HotelDO] popup-path attempt {attempt}/{popup_attempts} failed, "
+                      f"retrying after navigating back to results", flush=True)
+                page.goto(original_search_url, wait_until="domcontentloaded",
+                          timeout=60000)
+                page.wait_for_selector(
+                    ".accommodation-cluster, .results-cluster-container, [class*=cluster]",
+                    timeout=30000,
+                )
+                time.sleep(3)
+            except Exception as re:
+                print(f"[HotelDO] popup-path: pre-retry restore failed: {re}",
+                      flush=True)
+                break
+    print(f"[HotelDO] popup-path did not commit after {popup_attempts} attempts — "
+          f"using legacy URL-build flow", flush=True)
 
     # Prior implementation built the flight-picker URL by hand from the
     # current PC token. That landed us on the TLC-partner picker which
