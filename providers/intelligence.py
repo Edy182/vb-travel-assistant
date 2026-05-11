@@ -44,6 +44,40 @@ def _normalize_hotel_name(name):
     return s.strip()
 
 
+def _hhmm_to_minutes(value):
+    """Parse 'HH:MM' to minutes since midnight. None on failure."""
+    if not value:
+        return None
+    try:
+        parts = str(value).split(":")
+        return int(parts[0]) * 60 + int(parts[1])
+    except Exception:
+        return None
+
+
+def _flight_time_match(flight_details):
+    """Gisela's preference: IDA arrival ≤14:00 AND VUELTA departure 13:00-16:00.
+
+    False on missing or malformed times — never crash the rank.
+    """
+    if not flight_details:
+        return False
+
+    ida_arrival = None
+    vuelta_departure = None
+    for leg in flight_details:
+        direction = (leg.get("direction") or "").lower()
+        if "ida" in direction and ida_arrival is None:
+            ida_arrival = _hhmm_to_minutes(leg.get("arrival_time"))
+        elif ("vuelta" in direction or "regreso" in direction) and vuelta_departure is None:
+            vuelta_departure = _hhmm_to_minutes(leg.get("departure_time"))
+
+    if ida_arrival is None or vuelta_departure is None:
+        return False
+
+    return ida_arrival <= 14 * 60 and 13 * 60 <= vuelta_departure <= 16 * 60
+
+
 def _similarity(a, b):
     """Simple word-overlap similarity between two normalized names."""
     wa = set(a.split())
@@ -127,6 +161,11 @@ def rank_results(results, quote_request, max_results=10):
     if not results:
         return []
 
+    # Stamp Gisela's flight-time preference on each result so it survives
+    # to the UI and feeds the re-sort below.
+    for r in results:
+        r["flight_time_match"] = _flight_time_match(r.get("flight_details"))
+
     destino = quote_request.get("destino", "")
     tipo = quote_request.get("tipo", "")
     adultos = quote_request.get("adultos", 2)
@@ -164,6 +203,8 @@ def rank_results(results, quote_request, max_results=10):
                 parts.append(f"baggage: {r['badge']}")
         if r.get("origin_mismatch") or r.get("return_mismatch"):
             parts.append("⚠️ regresa a aeropuerto distinto")
+        if r.get("flight_time_match"):
+            parts.append("🕐 horario cómodo")
         options_text.append(" | ".join(parts))
 
     options_block = "\n".join(options_text)
@@ -196,6 +237,7 @@ INSTRUCCIONES:
 - Para cada opción seleccionada incluye una nota breve (1 línea) explicando por qué la recomiendas.
 - Asigna un puntaje de valor 1-5 (5=excelente relación calidad-precio).
 - IMPORTANTE: Las opciones marcadas con "⚠️ regresa a aeropuerto distinto" NO regresan al aeropuerto de salida del cliente. Deben quedar SIEMPRE al final del ranking, por debajo de todas las opciones sin esa marca, sin importar el precio.
+- PREFERENCIA: Las opciones marcadas con "🕐 horario cómodo" tienen vuelo de ida que llega antes de las 14:00 y vuelo de regreso que sale entre 13:00 y 16:00 — son las preferidas para familias. Sin ser regla absoluta, súbelas si el precio y calidad son similares.
 
 Responde SOLO con un JSON array. Cada elemento:
 {{"index": <número original #N>, "value_score": <1-5>, "recommendation": "<nota breve en español>"}}
@@ -225,11 +267,14 @@ Ejemplo: [{{"index": 3, "value_score": 5, "recommendation": "Mejor precio para 5
                 r["recommendation"] = entry.get("recommendation", "")
                 ranked.append(r)
 
-        # Stable re-sort: origin_mismatch OR return_mismatch always sinks to
-        # the bottom regardless of what Haiku decided. Preserves relative order
-        # within each group.
+        # Stable re-sort. Tiers:
+        #   1. origin_mismatch OR return_mismatch → bottom (hard rule).
+        #   2. NOT flight_time_match → middle (Gisela's preference, soft).
+        #   3. everything else → top, in Haiku's order.
+        # Within each tier the relative order from Haiku is preserved.
         ranked.sort(key=lambda x: (
-            1 if (x.get("origin_mismatch") or x.get("return_mismatch")) else 0
+            1 if (x.get("origin_mismatch") or x.get("return_mismatch")) else 0,
+            0 if x.get("flight_time_match") else 1,
         ))
         for i, r in enumerate(ranked, 1):
             r["rank"] = i
