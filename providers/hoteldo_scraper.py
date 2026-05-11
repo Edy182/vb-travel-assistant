@@ -591,6 +591,287 @@ def _apply_filters(page, quote_request):
             time.sleep(3)
 
 
+def _commit_via_popup(page, origin_iata):
+    """Real-browser-popup commit path. Drives HotelDO's flight picker the
+    way a human does and commits the round-trip iata↔CUN↔iata cluster.
+
+    Why this exists: the legacy URL-build path (below) lands on a picker
+    where Angular Zone.js does not register our cluster-promotion clicks.
+    Investigation (2026-05-11) traced this to two stacked problems:
+      1. We were navigating to a hand-built /trip/flight/ URL missing the
+         params the real flow includes — real_traffic=true, pageviewId,
+         searchId, currency=MXN, flow=FH, stepNum=1 — so the backend
+         rendered the picker in a degraded view-only mode where clicks
+         did not commit.
+      2. Even with all those params spliced in, Chrome severed the
+         popup's window.opener because our trigger click was JS-dispatched
+         (no user-gesture flag). HotelDO's picker checks window.opener
+         and silently ignores selection events when it is null.
+    Both have to be fixed together. This function:
+      a. Hijacks window.open on the parent so we can CAPTURE the exact
+         URL HotelDO's Cambiar-vuelo handler would call window.open with
+         (real_traffic, pageviewId, searchId, all included).
+      b. Restores window.open + injects a real <button> on the parent
+         with onclick=window.open(captured_url).
+      c. Triggers that button via Playwright's native click — that is a
+         real user gesture, so the resulting popup has window.opener set.
+      d. In the popup, finds the iata↔CUN↔iata cluster, then finds THAT
+         cluster's own Siguiente button by DOM containment (each cluster
+         card has its own ghost-style Siguiente — clicking it IS the
+         commit, no separate route-choice tick required).
+      e. Waits for the popup to navigate to /trips/xs/ — that is the
+         commit confirmation; without that nav the parent's reload would
+         show stale state.
+      f. Closes popup, reloads parent so accommodation cards reflect the
+         new flight binding.
+
+    Returns True on confirmed commit; False on any failure so the caller
+    can fall back to the legacy URL-build flow.
+    """
+    iata = origin_iata.upper()
+    ctx = page.context
+
+    # Hijack window.open so the Cambiar-vuelo JS click captures the URL
+    # without actually opening a popup (we want to control the trigger
+    # ourselves).
+    try:
+        page.evaluate(r"""() => {
+            if (!window.__hd_hijacked) {
+                window.__hd_hijacked = true;
+                window.__hd_captured_url = null;
+                window.__hd_orig_open = window.open;
+                window.open = function(url) {
+                    window.__hd_captured_url = url;
+                    return null;
+                };
+            }
+        }""")
+    except Exception as e:
+        print(f"[HotelDO] popup-path: hijack failed: {e}", flush=True)
+        return False
+
+    # Wait for Cambiar vuelo to render, then JS-click it. The hijacked
+    # window.open captures the URL; we discard whatever same-tab nav also
+    # happens because we will reload the parent at the end anyway.
+    try:
+        present = False
+        for _ in range(12):
+            if page.evaluate(r"""() => {
+                const norm = s => (s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+                return Array.from(document.querySelectorAll('*'))
+                    .some(el => el.children.length === 0 && norm(el.textContent) === 'cambiar vuelo');
+            }"""):
+                present = True
+                break
+            time.sleep(1)
+        if not present:
+            print("[HotelDO] popup-path: Cambiar vuelo never rendered", flush=True)
+            return False
+        page.evaluate(r"""() => {
+            const norm = s => (s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+            const t = Array.from(document.querySelectorAll('*'))
+                .find(el => el.children.length === 0 && norm(el.textContent) === 'cambiar vuelo');
+            if (t) t.click();
+        }""")
+        time.sleep(3)
+    except Exception as e:
+        print(f"[HotelDO] popup-path: Cambiar vuelo click failed: {e}", flush=True)
+        return False
+
+    intercepted = None
+    try:
+        intercepted = page.evaluate("() => window.__hd_captured_url || null")
+    except Exception:
+        pass
+    if not intercepted:
+        print("[HotelDO] popup-path: no URL captured", flush=True)
+        return False
+    if intercepted.startswith("/"):
+        intercepted = f"{HOTELDO_URL}{intercepted}"
+    print(f"[HotelDO] popup-path: captured picker URL ({len(intercepted)} chars)",
+          flush=True)
+
+    # Restore window.open + inject a near-invisible button (off-screen
+    # opacity would fail Playwright's actionability checks, so we use
+    # opacity:0.001 in the visible area).
+    try:
+        page.evaluate(r"""(url) => {
+            if (window.__hd_orig_open) window.open = window.__hd_orig_open;
+            let b = document.getElementById('__hd_popup_btn');
+            if (b) b.remove();
+            b = document.createElement('button');
+            b.id = '__hd_popup_btn';
+            b.style.cssText = (
+                'position:fixed;top:10px;right:10px;width:160px;height:40px;' +
+                'z-index:2147483647;opacity:0.001;pointer-events:auto;'
+            );
+            b.addEventListener('click', () => window.open(url, '_blank'));
+            document.body.appendChild(b);
+        }""", intercepted)
+    except Exception as e:
+        print(f"[HotelDO] popup-path: button inject failed: {e}", flush=True)
+        return False
+
+    popup = None
+    try:
+        with ctx.expect_page(timeout=20000) as popup_info:
+            page.locator("#__hd_popup_btn").click(timeout=10000, force=True)
+        popup = popup_info.value
+    except Exception as e:
+        print(f"[HotelDO] popup-path: no popup ({type(e).__name__})", flush=True)
+        return False
+    print(f"[HotelDO] popup-path: popup opened with valid opener", flush=True)
+
+    # Wait for real clusters (with route-choice children) to render.
+    try:
+        popup.wait_for_load_state("domcontentloaded", timeout=30000)
+    except Exception:
+        pass
+    cluster_count = 0
+    for _ in range(60):
+        try:
+            cluster_count = popup.evaluate(r"""() => {
+                const all = Array.from(document.querySelectorAll('.cluster-content.cluster'));
+                return all.filter(c => c.querySelectorAll('route-choice').length > 0).length;
+            }""")
+            if cluster_count > 0:
+                break
+        except Exception:
+            pass
+        time.sleep(1)
+    if cluster_count == 0:
+        print("[HotelDO] popup-path: clusters never rendered in popup", flush=True)
+        try: popup.close()
+        except Exception: pass
+        return False
+
+    # Find the round-trip iata↔CUN↔iata cluster; fall back to outbound-
+    # only match if no round-trip exists. Then locate its Siguiente by
+    # DOM containment — the cluster's own ghost-style Siguiente is the
+    # one that commits THAT cluster (each cluster card has its own).
+    analysis = popup.evaluate(r"""(iata) => {
+        const readLegAirports = (choice) => {
+            const codes = Array.from(choice.querySelectorAll('airport-item span.eva-3-body-2'))
+                .map(el => (el.textContent || '').trim());
+            return codes.filter(c => /^[A-Z]{3}$/.test(c));
+        };
+        const all = Array.from(document.querySelectorAll(
+            '.cluster-content.cluster, .eva-3-cluster-basic [class*=cluster-content]'
+        ));
+        const ns = all.filter(c => !c.closest('.flightHotelSelectedCluster'));
+        let target = ns.find(c => {
+            const ch = c.querySelectorAll('route-choice');
+            if (ch.length < 2) return false;
+            const out = readLegAirports(ch[0]);
+            const ret = readLegAirports(ch[ch.length - 1]);
+            return out[0] === iata && ret[ret.length - 1] === iata;
+        });
+        let mode = 'round_trip';
+        if (!target) {
+            target = ns.find(c => {
+                const ch = c.querySelectorAll('route-choice');
+                if (!ch.length) return false;
+                const out = readLegAirports(ch[0]);
+                return out[0] === iata;
+            });
+            mode = 'outbound_only';
+        }
+        if (!target) return {found: false};
+        target.setAttribute('data-hd-target', '1');
+        const allGhosts = Array.from(document.querySelectorAll('a.eva-3-btn-ghost'))
+            .filter(a => /siguiente/i.test((a.innerText || '').trim()));
+        let ghost = null;
+        let n = target;
+        for (let i = 0; i < 20 && n; i++) {
+            const hits = allGhosts.filter(g => n.contains(g));
+            if (hits.length === 1) { ghost = hits[0]; break; }
+            n = n.parentElement;
+        }
+        if (ghost) ghost.setAttribute('data-hd-commit', '1');
+        return {
+            found: true,
+            mode,
+            ghost_found: !!ghost,
+            target_legs: Array.from(target.querySelectorAll('route-choice')).map(rc => readLegAirports(rc)),
+        };
+    }""", iata)
+
+    if not analysis.get("found"):
+        print(f"[HotelDO] popup-path: no {iata}-eligible cluster in popup",
+              flush=True)
+        try: popup.close()
+        except Exception: pass
+        return False
+    if not analysis.get("ghost_found"):
+        print(f"[HotelDO] popup-path: target cluster found but no Siguiente "
+              f"matched by containment", flush=True)
+        try: popup.close()
+        except Exception: pass
+        return False
+    print(f"[HotelDO] popup-path: target legs={analysis['target_legs']} "
+          f"mode={analysis['mode']}", flush=True)
+
+    # Click the target cluster's Siguiente. Scroll into view first;
+    # fall back to mouse-coord click if the normal click times out.
+    try:
+        sig = popup.locator("[data-hd-commit='1']")
+        sig.scroll_into_view_if_needed(timeout=5000)
+        time.sleep(1)
+        sig.click(timeout=15000, force=True)
+    except Exception:
+        try:
+            box = popup.locator("[data-hd-commit='1']").bounding_box()
+            if not box:
+                print("[HotelDO] popup-path: no bounding box on Siguiente",
+                      flush=True)
+                try: popup.close()
+                except Exception: pass
+                return False
+            popup.mouse.click(box["x"] + box["width"]/2,
+                              box["y"] + box["height"]/2)
+        except Exception as e:
+            print(f"[HotelDO] popup-path: Siguiente click failed: {e}",
+                  flush=True)
+            try: popup.close()
+            except Exception: pass
+            return False
+
+    # The /trips/xs/ nav is the commit ack. Without it we cannot trust
+    # that the parent's reload will reflect the new binding.
+    try:
+        popup.wait_for_url("**/trips/xs/**", timeout=20000)
+        print(f"[HotelDO] popup-path: commit confirmed via /trips/xs/ nav",
+              flush=True)
+    except Exception:
+        print(f"[HotelDO] popup-path: popup did NOT navigate to /trips/xs/ "
+              f"(stayed at {popup.url[:140]}) — aborting", flush=True)
+        try: popup.close()
+        except Exception: pass
+        return False
+
+    try: popup.close()
+    except Exception: pass
+
+    # Reload parent so accommodation cards re-render with the new flight
+    # binding (verified empirically: NLU mentions drop from 5+ to 1, MEX
+    # mentions rise to 20+ after the reload).
+    try:
+        page.reload(wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_selector(
+            ".accommodation-cluster, .results-cluster-container, [class*=cluster]",
+            timeout=45000,
+        )
+        time.sleep(5)
+    except Exception as e:
+        print(f"[HotelDO] popup-path: parent reload failed: {e}", flush=True)
+        return False
+
+    print(f"[HotelDO] popup-path: parent reloaded; {analysis['mode']} commit "
+          f"complete (origin={iata})", flush=True)
+    page._hd_popup_commit_mode = analysis["mode"]  # type: ignore[attr-defined]
+    return True
+
+
 def _apply_outbound_airport_filter(page, origin_iata):
     """On the packages results page, navigate to the flight picker
     (/trip/flight/{PC_TOKEN}?searchParams=...), apply the outboundAirports
@@ -607,6 +888,23 @@ def _apply_outbound_airport_filter(page, origin_iata):
     the default unfiltered combo.
     """
     import re as _re
+
+    # Primary path: real-popup commit. See _commit_via_popup docstring
+    # for the full rationale — short version: this is the only path that
+    # actually commits round-trip iata↔CUN↔iata when HotelDO has it. The
+    # legacy URL-build path below remains as a fallback because the
+    # popup path can fail for many small reasons (Cambiar vuelo doesn't
+    # render, popup doesn't open, /trips/xs/ never arrives, etc.) and in
+    # those cases we are no worse off than before the fix.
+    try:
+        if _commit_via_popup(page, origin_iata):
+            return True
+    except Exception as e:
+        print(f"[HotelDO] popup-path raised unexpectedly: {e} — falling back",
+              flush=True)
+    print(f"[HotelDO] popup-path did not commit — using legacy URL-build flow",
+          flush=True)
+
     # Prior implementation built the flight-picker URL by hand from the
     # current PC token. That landed us on the TLC-partner picker which
     # has only NLU-return inventory for AICM↔Cancún, regardless of which
