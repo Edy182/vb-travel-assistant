@@ -784,6 +784,77 @@ def _commit_via_popup(page, origin_iata):
         except Exception: pass
         return False
 
+    # Extract every flight option from every cluster BEFORE clicking
+    # Siguiente. The popup at /trip/flight/ is the only place that
+    # exposes the full alternative-flights list; the post-commit
+    # /trips/xs/ page only shows the one we picked. We stash the list
+    # so the result builder can attach it to every hotel row (each
+    # hotel in a HotelDO package binds to the same flight, so the
+    # alternatives list is identical for every hotel in this search).
+    # Validated offline against audit/cluster_dom_1778524915.html: 41
+    # legs extracted across 11 clusters with correct times, airlines,
+    # IATAs, and durations.
+    all_flight_options = []
+    try:
+        all_flight_options = popup.evaluate(r"""() => {
+            const readLegAirports = (choice) => {
+                const codes = Array.from(choice.querySelectorAll('airport-item span.eva-3-body-2'))
+                    .map(el => (el.textContent || '').trim());
+                return codes.filter(c => /^[A-Z]{3}$/.test(c));
+            };
+            const grabHHMM = (el) => {
+                if (!el) return '';
+                const m = (el.innerText || '').match(/(\d{2}:\d{2})/);
+                return m ? m[1] : '';
+            };
+            const out = [];
+            const allClusters = Array.from(document.querySelectorAll(
+                '.cluster-content.cluster, .eva-3-cluster-basic [class*=cluster-content]'
+            ));
+            allClusters.forEach((cluster, cluster_idx) => {
+                const isSelectedCluster = !!cluster.closest('.flightHotelSelectedCluster');
+                const choices = cluster.querySelectorAll('route-choice');
+                choices.forEach((choice, choice_idx) => {
+                    const direction = choice_idx === 0 ? 'ida' : 'vuelta';
+                    const airports = readLegAirports(choice);
+                    const dep_airport = airports[0] || '';
+                    const arr_airport = airports[airports.length - 1] || '';
+                    const itins = choice.querySelectorAll('itinerary');
+                    itins.forEach((itin) => {
+                        const leaveEl = itin.querySelector('itinerary-element.leave');
+                        const arriveEl = itin.querySelector('itinerary-element.arrive');
+                        const timeEl = itin.querySelector('itinerary-element.time');
+                        const durSrc = timeEl ? (timeEl.innerText || '') : (itin.innerText || '');
+                        const durMatch = durSrc.match(/(\d+\s*h(?:\s*\d+\s*m)?)/i);
+                        const airlineEl = itin.querySelector('itinerary-element.airlines');
+                        let airline = '';
+                        if (airlineEl) {
+                            airline = (airlineEl.innerText || '').trim().split('\n')[0].trim();
+                        }
+                        const radio = itin.querySelector('input[type="radio"]');
+                        out.push({
+                            cluster_idx,
+                            direction,
+                            departure_airport: dep_airport,
+                            arrival_airport: arr_airport,
+                            departure_time: grabHHMM(leaveEl),
+                            arrival_time: grabHHMM(arriveEl),
+                            duration: durMatch ? durMatch[1].replace(/\s+/g, ' ') : '',
+                            airline: airline,
+                            selected: isSelectedCluster && (radio ? radio.checked : false),
+                        });
+                    });
+                });
+            });
+            return out;
+        }""")
+        print(f"[HotelDO] popup-path: extracted {len(all_flight_options)} flight "
+              f"options across {cluster_count} clusters", flush=True)
+    except Exception as e:
+        print(f"[HotelDO] popup-path: all_flight_options extract failed: {e}",
+              flush=True)
+        # soft failure — still attempt the commit; just no alternatives surfaced
+
     # Find the round-trip iata↔CUN↔iata cluster; fall back to outbound-
     # only match if no round-trip exists. Then locate its Siguiente by
     # DOM containment — the cluster's own ghost-style Siguiente is the
@@ -827,11 +898,17 @@ def _commit_via_popup(page, origin_iata):
             n = n.parentElement;
         }
         if (ghost) ghost.setAttribute('data-hd-commit', '1');
+        // target_cluster_idx is the position of `target` in the FULL
+        // cluster list (not the non-selected subset). It matches the
+        // cluster_idx stamped on each leg in all_flight_options, so the
+        // caller can scope the `selected` re-stamp to just this cluster.
+        const target_cluster_idx = all.indexOf(target);
         return {
             found: true,
             mode,
             ghost_found: !!ghost,
             target_legs: Array.from(target.querySelectorAll('route-choice')).map(rc => readLegAirports(rc)),
+            target_cluster_idx,
         };
     }""", iata)
 
@@ -849,6 +926,19 @@ def _commit_via_popup(page, origin_iata):
         return False
     print(f"[HotelDO] popup-path: target legs={analysis['target_legs']} "
           f"mode={analysis['mode']}", flush=True)
+
+    # Re-stamp `selected` on all_flight_options so only legs in the
+    # target cluster (the one we're about to commit) are marked. Match
+    # by cluster_idx, not by IATA — matching by IATA marks every leg
+    # with departure=MEX as selected, which over-counts across all
+    # MEX-out clusters.
+    target_cluster_idx = analysis.get("target_cluster_idx")
+    if all_flight_options:
+        for leg in all_flight_options:
+            leg["selected"] = (
+                target_cluster_idx is not None
+                and leg.get("cluster_idx") == target_cluster_idx
+            )
 
     # Click the target cluster's Siguiente. Scroll into view first;
     # fall back to mouse-coord click if the normal click times out.
@@ -933,6 +1023,7 @@ def _commit_via_popup(page, origin_iata):
     print(f"[HotelDO] popup-path: parent reloaded; {analysis['mode']} commit "
           f"complete (origin={iata})", flush=True)
     page._hd_popup_commit_mode = analysis["mode"]  # type: ignore[attr-defined]
+    page._hd_all_flight_options = all_flight_options  # type: ignore[attr-defined]
     return True
 
 
@@ -2654,7 +2745,17 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                         "rooms": [],
                         "recommended_room": {},
                         "flight_details": [] if no_package_this_search else flight_details,
-                        "all_flight_options": [],
+                        # All flight alternatives captured from the picker
+                        # popup before commit (set by _commit_via_popup).
+                        # Same list applies to every hotel in this search
+                        # because HotelDO packages bind one flight to all
+                        # hotels in the combo. Downstream `flight_filter.py`
+                        # narrows this to civilized-hours alternatives for
+                        # the agent UI.
+                        "all_flight_options": (
+                            [] if no_package_this_search
+                            else (getattr(page, "_hd_all_flight_options", None) or [])
+                        ),
                         "cheapest_combo": combo_data,
                         "flight_included": (mode == "packages") and not no_package_this_search,
                         "no_package_available": no_package_this_search,
