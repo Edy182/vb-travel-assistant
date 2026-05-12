@@ -1080,49 +1080,170 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
 
                 return (
                   <div className="space-y-5">
-                    {banners.map((b) => (
-                      <div
-                        key={`${b.supplier}|${b.sig}`}
-                        className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-amber-200/70 bg-gradient-to-br from-amber-50/60 via-white to-fuchsia-50/40 px-4 py-2.5"
-                      >
-                        <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-amber-700">
-                          Vuelo · {b.supplier}
-                        </span>
-                        {b.ida && (
-                          <div className="flex items-center gap-1.5 text-[12px]">
-                            <Plane
-                              className="h-3.5 w-3.5 text-amber-600"
-                              strokeWidth={2.25}
-                            />
-                            <span className="font-semibold text-[#0a0a0a]">
-                              {b.ida.departure_time} - {b.ida.arrival_time}
+                    {banners.map((b) => {
+                      // Pull all_flight_options from any suggestion that
+                      // matches this banner. All of them share the same
+                      // list (HotelDO packages bind one flight to every
+                      // hotel) so the first match is enough.
+                      const bannerKey = `banner|${b.supplier}|${b.sig}`;
+                      const sourceOpt = suggestions.find(
+                        (o) =>
+                          o.supplier === b.supplier &&
+                          (o.all_flight_options || []).length > 0,
+                      );
+                      const allLegs = sourceOpt?.all_flight_options || [];
+                      // Dedupe — each cluster repeats common time-options
+                      // as separate package bundles, but for the agent's
+                      // mental model "MEX-CUN at 14:55" is one flight.
+                      const dedupe = (legs: SupplierFlightLeg[]) => {
+                        const seen = new Set<string>();
+                        const out: SupplierFlightLeg[] = [];
+                        for (const leg of legs) {
+                          const k = [
+                            leg.direction,
+                            leg.departure_airport,
+                            leg.arrival_airport,
+                            leg.departure_time,
+                            leg.arrival_time,
+                            leg.airline,
+                          ].join("|");
+                          if (seen.has(k)) continue;
+                          seen.add(k);
+                          out.push(leg);
+                        }
+                        return out;
+                      };
+                      const idaAlts = dedupe(
+                        allLegs.filter((l) => (l.direction || "ida").includes("ida")),
+                      );
+                      const vuAlts = dedupe(
+                        allLegs.filter((l) => {
+                          const d = l.direction || "";
+                          return d.includes("vuelta") || d.includes("regreso");
+                        }),
+                      );
+                      const hasAlts = idaAlts.length + vuAlts.length > 2;
+                      const bannerOpen = openFlights.has(bannerKey);
+                      return (
+                        <div
+                          key={`${b.supplier}|${b.sig}`}
+                          className="rounded-lg border border-amber-200/70 bg-gradient-to-br from-amber-50/60 via-white to-fuchsia-50/40 px-4 py-2.5"
+                        >
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                            <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-amber-700">
+                              Vuelo · {b.supplier}
                             </span>
-                            <span className="text-[#888]">
-                              {b.ida.departure_airport}-{b.ida.arrival_airport}
+                            {b.ida && (
+                              <div className="flex items-center gap-1.5 text-[12px]">
+                                <Plane
+                                  className="h-3.5 w-3.5 text-amber-600"
+                                  strokeWidth={2.25}
+                                />
+                                <span className="font-semibold text-[#0a0a0a]">
+                                  {b.ida.departure_time} - {b.ida.arrival_time}
+                                </span>
+                                <span className="text-[#888]">
+                                  {b.ida.departure_airport}-{b.ida.arrival_airport}
+                                </span>
+                              </div>
+                            )}
+                            {b.vu && (
+                              <div className="flex items-center gap-1.5 text-[12px]">
+                                <Plane
+                                  className="h-3.5 w-3.5 -scale-x-100 text-fuchsia-600"
+                                  strokeWidth={2.25}
+                                />
+                                <span className="font-semibold text-[#0a0a0a]">
+                                  {b.vu.departure_time} - {b.vu.arrival_time}
+                                </span>
+                                <span className="text-[#888]">
+                                  {b.vu.departure_airport}-{b.vu.arrival_airport}
+                                </span>
+                              </div>
+                            )}
+                            <span className="ml-auto text-[10px] text-[#888]">
+                              {b.count === b.total
+                                ? `aplica a las ${b.total} opciones`
+                                : `aplica a ${b.count} de ${b.total} — los demás difieren`}
                             </span>
+                            {hasAlts && (
+                              <button
+                                type="button"
+                                onClick={() => toggleFlights(bannerKey)}
+                                className="rounded-full border border-amber-400/40 bg-white/70 px-2.5 py-1 text-[11px] font-semibold text-amber-700 hover:bg-amber-50"
+                                title="El portal devolvió varias opciones de vuelo. La pre-seleccionada está en la fila de arriba; estas son las demás disponibles."
+                              >
+                                {bannerOpen ? "▴ Ocultar" : "▾"} {idaAlts.length}{" "}
+                                ida · {vuAlts.length} regreso
+                              </button>
+                            )}
                           </div>
-                        )}
-                        {b.vu && (
-                          <div className="flex items-center gap-1.5 text-[12px]">
-                            <Plane
-                              className="h-3.5 w-3.5 -scale-x-100 text-fuchsia-600"
-                              strokeWidth={2.25}
-                            />
-                            <span className="font-semibold text-[#0a0a0a]">
-                              {b.vu.departure_time} - {b.vu.arrival_time}
-                            </span>
-                            <span className="text-[#888]">
-                              {b.vu.departure_airport}-{b.vu.arrival_airport}
-                            </span>
-                          </div>
-                        )}
-                        <span className="ml-auto text-[10px] text-[#888]">
-                          {b.count === b.total
-                            ? `aplica a las ${b.total} opciones`
-                            : `aplica a ${b.count} de ${b.total} — los demás difieren`}
-                        </span>
-                      </div>
-                    ))}
+                          {bannerOpen && hasAlts && (
+                            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                              {(["ida", "vuelta"] as const).map((dir) => {
+                                const legs = dir === "ida" ? idaAlts : vuAlts;
+                                if (legs.length === 0) return null;
+                                const label = dir === "ida" ? "Ida" : "Regreso";
+                                return (
+                                  <div key={dir} className="space-y-1.5">
+                                    <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#666]">
+                                      {label} · {legs.length} opciones
+                                    </p>
+                                    {legs.map((leg, li) => {
+                                      const isSelected = !!leg.selected;
+                                      const times =
+                                        leg.departure_time && leg.arrival_time
+                                          ? `${leg.departure_time}→${leg.arrival_time}`
+                                          : "";
+                                      const route =
+                                        leg.departure_airport && leg.arrival_airport
+                                          ? `${leg.departure_airport}-${leg.arrival_airport}`
+                                          : leg.route || "";
+                                      return (
+                                        <div
+                                          key={li}
+                                          className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 ${
+                                            isSelected
+                                              ? "bg-emerald-50/80 ring-1 ring-emerald-300/40"
+                                              : "bg-white/80"
+                                          }`}
+                                        >
+                                          <div className="min-w-0 flex-1">
+                                            <p className="truncate text-[12px] font-semibold text-[#0a0a0a]">
+                                              {leg.airline || "Aerolínea"}
+                                            </p>
+                                            <p className="flex flex-wrap items-baseline gap-x-2 text-[#333]">
+                                              <span className="font-mono text-[12px] font-bold tabular-nums">
+                                                {times}
+                                              </span>
+                                              {route && (
+                                                <span className="text-[11px] text-[#555]">
+                                                  {route}
+                                                </span>
+                                              )}
+                                              {leg.duration && (
+                                                <span className="text-[10px] text-[#888]">
+                                                  {leg.duration}
+                                                </span>
+                                              )}
+                                            </p>
+                                          </div>
+                                          {isSelected && (
+                                            <span className="shrink-0 rounded-full border border-emerald-500/40 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700">
+                                              seleccionado
+                                            </span>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
 
                     {suggestions.slice(0, 10).map((opt, idx) => {
                       const sigEntry = flightSigs[idx];
