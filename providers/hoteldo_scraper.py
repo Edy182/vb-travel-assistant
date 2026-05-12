@@ -784,6 +784,82 @@ def _commit_via_popup(page, origin_iata):
         except Exception: pass
         return False
 
+    # Diagnostic: count every itinerary DOM element + how many are
+    # visible vs hidden. Lets us tell apart "extraction logic missed
+    # items" from "agency genuinely has limited inventory".
+    try:
+        itin_diag = popup.evaluate(r"""() => {
+            const all = Array.from(document.querySelectorAll('itinerary'));
+            const visible = all.filter(el => {
+                const r = el.getBoundingClientRect();
+                const style = window.getComputedStyle(el);
+                return r.width > 0 && r.height > 0
+                    && style.display !== 'none'
+                    && style.visibility !== 'hidden';
+            });
+            // Also count by hidden-state ancestors
+            const inHiddenAncestor = all.filter(el => {
+                let n = el;
+                while (n) {
+                    if (n.classList && (n.classList.contains('-hidden') || n.classList.contains('hidden') || n.classList.contains('-collapsed'))) return true;
+                    n = n.parentElement;
+                }
+                return false;
+            });
+            return {
+                total_itinerary_elements: all.length,
+                visible: visible.length,
+                in_hidden_ancestor: inHiddenAncestor.length,
+                popup_url: location.href.slice(0, 250),
+            };
+        }""")
+        print(f"[HotelDO] popup-path: itinerary DOM diag = {itin_diag}",
+              flush=True)
+    except Exception as e:
+        print(f"[HotelDO] popup-path: itinerary diag failed: {e}", flush=True)
+
+    # Expand every "Ver más vuelos" button so hidden time options become
+    # part of the DOM before we extract. By default HotelDO collapses
+    # all but the first few itineraries per cluster. The button class
+    # varies — try several known variants, plus a text-match fallback.
+    try:
+        expanded = popup.evaluate(r"""() => {
+            // Try class-based selectors first (any of these have been
+            // observed at different times).
+            let btns = Array.from(document.querySelectorAll(
+                'button.button-show-itineraries, .button-show-itineraries, ' +
+                'button[class*=show-itineraries], button[class*=show-flights]'
+            ));
+            // Text-match fallback: any button whose text starts with
+            // "Ver más vuelos".
+            if (btns.length === 0) {
+                btns = Array.from(document.querySelectorAll('button, a'))
+                    .filter(b => /ver m[aá]s vuelos/i.test((b.innerText || '').trim()));
+            }
+            // Diagnostic: also count buttons whose text matches a few
+            // patterns so we can see if the button name shifted.
+            const counts = {
+                'button.button-show-itineraries': document.querySelectorAll('button.button-show-itineraries').length,
+                'class*=show-itineraries': document.querySelectorAll('[class*=show-itineraries]').length,
+                'text Ver más vuelos': Array.from(document.querySelectorAll('button, a')).filter(b => /ver m[aá]s vuelos/i.test((b.innerText || '').trim())).length,
+                'text Ver más': Array.from(document.querySelectorAll('button, a')).filter(b => /ver m[aá]s/i.test((b.innerText || '').trim())).length,
+                'text más opciones': Array.from(document.querySelectorAll('button, a')).filter(b => /m[aá]s opciones/i.test((b.innerText || '').trim())).length,
+                'all buttons': document.querySelectorAll('button').length,
+            };
+            let n = 0;
+            for (const b of btns) {
+                try { b.scrollIntoView({block: 'center'}); b.click(); n++; } catch (e) {}
+            }
+            return {clicked: n, counts};
+        }""")
+        print(f"[HotelDO] popup-path: 'Ver más' button scan = {expanded}",
+              flush=True)
+        if expanded.get("clicked", 0) > 0:
+            time.sleep(2)
+    except Exception as e:
+        print(f"[HotelDO] popup-path: 'Ver más vuelos' expand failed: {e}",
+              flush=True)
+
     # Extract every flight option from every cluster BEFORE clicking
     # Siguiente. The popup at /trip/flight/ is the only place that
     # exposes the full alternative-flights list; the post-commit
