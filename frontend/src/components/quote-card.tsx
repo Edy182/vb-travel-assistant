@@ -1096,8 +1096,17 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       // as separate package bundles, but for the agent's
                       // mental model "MEX-CUN at 14:55" is one flight.
                       const dedupe = (legs: SupplierFlightLeg[]) => {
-                        const seen = new Set<string>();
-                        const out: SupplierFlightLeg[] = [];
+                        // The same time-option (e.g. Aeroméxico 16:55→20:26)
+                        // appears in multiple clusters because each cluster
+                        // is a different package bundle. Collapse them by
+                        // (direction, IATAs, times, airline). When duplicates
+                        // exist, PREFER the one with selected=true — otherwise
+                        // the agent sees the banner header time but no ring
+                        // on the same time in the expansion (the flag lives
+                        // on the duplicate from the committed cluster, which
+                        // dedupe used to discard arbitrarily).
+                        const byKey = new Map<string, SupplierFlightLeg>();
+                        const order: string[] = [];
                         for (const leg of legs) {
                           const k = [
                             leg.direction,
@@ -1107,11 +1116,15 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             leg.arrival_time,
                             leg.airline,
                           ].join("|");
-                          if (seen.has(k)) continue;
-                          seen.add(k);
-                          out.push(leg);
+                          const prev = byKey.get(k);
+                          if (!prev) {
+                            byKey.set(k, leg);
+                            order.push(k);
+                          } else if (!prev.selected && leg.selected) {
+                            byKey.set(k, leg);
+                          }
                         }
-                        return out;
+                        return order.map((k) => byKey.get(k)!);
                       };
                       const idaAlts = dedupe(
                         allLegs.filter((l) => (l.direction || "ida").includes("ida")),
