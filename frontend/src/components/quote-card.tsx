@@ -595,7 +595,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     return totalTravelers > 1 ? Math.round(raw / totalTravelers) : raw;
   }
 
-  function handleUse(option: SupplierResult) {
+  function handleUse(option: SupplierResult, previewLeg?: SupplierFlightLeg) {
     // Pick the AI-recommended room if present, else the first room.
     const rec = option.recommended_room;
     const room: SupplierRoom = rec && rec.room_type
@@ -613,18 +613,45 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     const firstLeg = option.flight_details?.[0];
     const airline = firstLeg?.airline || option.airline || "";
 
-    const { ida, vuelta } = splitFlightLegs(option.flight_details);
+    let { ida: idaStr, vuelta: vueltaStr } = splitFlightLegs(option.flight_details);
+    let airlineIda = airline;
+    let airlineVuelta = airline;
+
+    // Preview override: when the agent has clicked an alternative on
+    // the banner expansion, the form should quote THAT leg's
+    // airline + schedule for its direction (not the banner default).
+    // Without this, the agent could send the client a price that
+    // includes a +$1,260 delta but with flight times that don't
+    // actually correspond to that price.
+    if (previewLeg) {
+      const dir = (previewLeg.direction || "").toLowerCase();
+      const isVueltaLeg = dir.includes("vuelta") || dir.includes("regreso");
+      if (isVueltaLeg) {
+        vueltaStr = fmtLegForField(previewLeg);
+        airlineVuelta = previewLeg.airline || airlineVuelta;
+      } else {
+        idaStr = fmtLegForField(previewLeg);
+        airlineIda = previewLeg.airline || airlineIda;
+      }
+    }
 
     // Reset selections for this card to recommended-room baseline +
-    // zero ida/vuelta deltas. Subsequent room/flight picks will mutate
+    // preview adjustment. Subsequent room/flight picks will mutate
     // these and the form's price will be recomputed from them.
+    // cluster_price_delta is a PARTY total, so divide by totalTravelers
+    // to get the per-person adjustment that lands in the form field.
     const optionId = option.option_id || "";
     const baselineRoom = optToPerPerson(option, room) || 0;
+    const previewDeltaPerPerson =
+      typeof previewLeg?.cluster_price_delta === "number"
+        ? Math.round(previewLeg.cluster_price_delta / totalTravelers)
+        : 0;
+    const previewedRoom = baselineRoom + previewDeltaPerPerson;
     if (optionId) {
       setSelections((prev) => ({
         ...prev,
         [optionId]: {
-          roomPerPerson: baselineRoom,
+          roomPerPerson: previewedRoom,
           idaFlightDelta: 0,
           vueltaFlightDelta: 0,
           roomChanged: false,
@@ -637,19 +664,19 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     formRef.current?.addOption({
       provider: matchProvider(option.supplier),
       hotel: hotelLabel,
-      price_per_person: fmtMoneyStr(baselineRoom),
-      // Mirror the airline to both ida + vuelta by default; agent
-      // can override the vuelta carrier if different.
-      flight_airline: airline,
-      flight_airline_vuelta: airline,
-      flight_schedule_ida: ida,
-      flight_schedule_vuelta: vuelta,
+      price_per_person: fmtMoneyStr(previewedRoom),
+      flight_airline: airlineIda,
+      flight_airline_vuelta: airlineVuelta,
+      flight_schedule_ida: idaStr,
+      flight_schedule_vuelta: vueltaStr,
       notes: composeNotes(option, room),
       // Verified only when the hotel header price truly came from the
       // portal for the shown combo. If the scraper had to force-swap
       // the flight combo (price_approximate=true), the total on the
       // card is still against the portal's default combo — flip to
-      // Aprox so the agent reconfirms.
+      // Aprox so the agent reconfirms. A preview override leaves
+      // verified as-is because cluster_price_delta itself comes from
+      // the portal's per-cluster Final-N-personas amount.
       verified: !option.price_approximate,
     });
   }
@@ -1499,7 +1526,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                           </div>
                           <button
                             type="button"
-                            onClick={() => handleUse(opt)}
+                            onClick={() => handleUse(opt, previewLegForOpt)}
                             className="shrink-0 rounded-lg bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm transition-shadow hover:shadow-md"
                           >
                             Usar
