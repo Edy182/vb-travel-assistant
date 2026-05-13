@@ -76,6 +76,16 @@ export interface SupplierFlightLeg {
   // but hasn't exposed the itinerary yet ("Vuelo incluido en precio…").
   // Rendered as a single info line in place of the leg pill.
   note?: string;
+  // HotelDO-only (so far): every cluster in the picker is a different
+  // package bundle with its own total. Populated by the popup-path
+  // scraper. `cluster_price` is the total for this leg's cluster,
+  // `cluster_price_delta` is the diff vs the committed cluster's
+  // total — lets the banner expansion preview "if I switch to this
+  // flight the quote moves by X" without re-running the search.
+  cluster_idx?: number;
+  cluster_price?: number;
+  cluster_currency?: string;
+  cluster_price_delta?: number;
 }
 
 export interface SupplierResult {
@@ -409,6 +419,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   // habitaciones / vuelos panel is expanded.
   const [openRooms, setOpenRooms] = useState<Set<string>>(new Set());
   const [openFlights, setOpenFlights] = useState<Set<string>>(new Set());
+  // Per-banner "what-if I switched flight" preview state. Key is the
+  // banner key (`${supplier}|${sig}`). When set, hotel rows whose
+  // banner matches add `cluster_price_delta` to their displayed total,
+  // and the banner ring moves to the previewed leg. Clear by clicking
+  // the same leg again.
+  const [bannerPreview, setBannerPreview] = useState<
+    Map<string, SupplierFlightLeg>
+  >(new Map());
 
   // Per-option selection state for combined room + ida + vuelta pricing.
   //
@@ -1086,6 +1104,16 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       // list (HotelDO packages bind one flight to every
                       // hotel) so the first match is enough.
                       const bannerKey = `banner|${b.supplier}|${b.sig}`;
+                      const previewKey = `${b.supplier}|${b.sig}`;
+                      const previewLeg = bannerPreview.get(previewKey);
+                      const setPreview = (leg: SupplierFlightLeg | null) => {
+                        setBannerPreview((prev) => {
+                          const next = new Map(prev);
+                          if (leg) next.set(previewKey, leg);
+                          else next.delete(previewKey);
+                          return next;
+                        });
+                      };
                       const sourceOpt = suggestions.find(
                         (o) =>
                           o.supplier === b.supplier &&
@@ -1204,24 +1232,44 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                     </p>
                                     {legs.map((leg, li) => {
                                       // Source of truth for "this is the
-                                      // committed flight" is the banner
-                                      // header — match by (times, IATAs).
-                                      // The scraper's leg.selected flag
-                                      // marks the entire committed cluster
-                                      // (multiple time options inside the
-                                      // same package), so trusting it would
-                                      // light up 3-4 rings per direction.
-                                      // The agent needs ONE ring per
-                                      // direction that matches what the
-                                      // banner header says.
+                                      // currently picked flight" is the
+                                      // banner header (b.ida/b.vu) unless
+                                      // the agent has clicked an
+                                      // alternative — in which case the
+                                      // preview leg wins. Match by
+                                      // (direction, times, IATAs).
                                       const banner = dir === "ida" ? b.ida : b.vu;
-                                      const isSelected = !!(
+                                      const previewMatch = !!(
+                                        previewLeg &&
+                                        ((previewLeg.direction || "").includes(dir) ||
+                                          (dir === "vuelta" &&
+                                            (previewLeg.direction || "").includes("regreso"))) &&
+                                        previewLeg.departure_time === leg.departure_time &&
+                                        previewLeg.arrival_time === leg.arrival_time &&
+                                        previewLeg.departure_airport === leg.departure_airport &&
+                                        previewLeg.arrival_airport === leg.arrival_airport
+                                      );
+                                      const bannerMatch = !!(
                                         banner &&
                                         leg.departure_time === banner.departure_time &&
                                         leg.arrival_time === banner.arrival_time &&
                                         leg.departure_airport === banner.departure_airport &&
                                         leg.arrival_airport === banner.arrival_airport
                                       );
+                                      const isSelected = previewLeg
+                                        ? previewMatch
+                                        : bannerMatch;
+                                      const isClickable =
+                                        typeof leg.cluster_price_delta === "number";
+                                      const deltaLabel =
+                                        typeof leg.cluster_price_delta === "number" &&
+                                        leg.cluster_price_delta !== 0
+                                          ? (leg.cluster_price_delta > 0 ? "+" : "−") +
+                                            "$" +
+                                            Math.abs(
+                                              Math.round(leg.cluster_price_delta),
+                                            ).toLocaleString("es-MX")
+                                          : null;
                                       const times =
                                         leg.departure_time && leg.arrival_time
                                           ? `${leg.departure_time}→${leg.arrival_time}`
@@ -1230,13 +1278,39 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                         leg.departure_airport && leg.arrival_airport
                                           ? `${leg.departure_airport}-${leg.arrival_airport}`
                                           : leg.route || "";
+                                      const onClick = isClickable
+                                        ? () => {
+                                            // Toggle: clicking the
+                                            // currently previewed leg
+                                            // clears the preview. Clicking
+                                            // the banner-default also
+                                            // clears (so the agent has an
+                                            // easy "back to original").
+                                            if (previewLeg && previewMatch) {
+                                              setPreview(null);
+                                            } else if (bannerMatch && !previewLeg) {
+                                              // already showing original
+                                            } else if (bannerMatch && previewLeg) {
+                                              setPreview(null);
+                                            } else {
+                                              setPreview(leg);
+                                            }
+                                          }
+                                        : undefined;
                                       return (
-                                        <div
+                                        <button
                                           key={li}
-                                          className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 ${
+                                          type="button"
+                                          onClick={onClick}
+                                          disabled={!isClickable}
+                                          className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left ${
                                             isSelected
                                               ? "bg-emerald-50/80 ring-1 ring-emerald-300/40"
                                               : "bg-white/80"
+                                          } ${
+                                            isClickable
+                                              ? "cursor-pointer hover:bg-amber-50/60"
+                                              : "cursor-default"
                                           }`}
                                         >
                                           <div className="min-w-0 flex-1">
@@ -1259,12 +1333,24 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                               )}
                                             </p>
                                           </div>
-                                          {isSelected && (
-                                            <span className="shrink-0 rounded-full border border-emerald-500/40 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700">
-                                              seleccionado
+                                          {deltaLabel && (
+                                            <span
+                                              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                                leg.cluster_price_delta! > 0
+                                                  ? "bg-rose-50 text-rose-700"
+                                                  : "bg-emerald-50 text-emerald-700"
+                                              }`}
+                                              title="Diferencia en el total del paquete si el cliente elige este vuelo."
+                                            >
+                                              {deltaLabel}
                                             </span>
                                           )}
-                                        </div>
+                                          {isSelected && (
+                                            <span className="shrink-0 rounded-full border border-emerald-500/40 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700">
+                                              {previewLeg ? "previsualizando" : "seleccionado"}
+                                            </span>
+                                          )}
+                                        </button>
                                       );
                                     })}
                                   </div>
@@ -1281,6 +1367,18 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       const matchesDominantFlight = sigEntry
                         ? bannerByKey.has(`${sigEntry.supplier}|${sigEntry.sig}`)
                         : false;
+                    // If the agent is previewing a different flight on
+                    // this hotel's banner, add the delta to the displayed
+                    // total. The hotel cards remain otherwise untouched
+                    // — the underlying opt.price_per_person isn't mutated.
+                    const previewLegForOpt = sigEntry
+                      ? bannerPreview.get(`${sigEntry.supplier}|${sigEntry.sig}`)
+                      : undefined;
+                    const previewDelta =
+                      typeof previewLegForOpt?.cluster_price_delta === "number"
+                        ? previewLegForOpt.cluster_price_delta
+                        : 0;
+                    const previewedTotal = (opt.price_per_person || 0) + previewDelta;
                     const roomTopLabel = pickRoomLabel(opt);
                     const flightSummary = fmtFlightSummary(opt.flight_details);
                     const roomList = (opt.rooms || []).filter(
@@ -1368,11 +1466,22 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                           </div>
                           <div className="shrink-0 text-right">
                             <p className="text-[15px] font-bold leading-tight text-[#0a0a0a]">
-                              {fmtPrice(packageToPerPerson(opt.price_per_person, totalTravelers))}
+                              {fmtPrice(packageToPerPerson(previewedTotal, totalTravelers))}
                               <span className="text-[9px] font-medium text-[#888]"> p/p</span>
                             </p>
                             <p className="text-[11px] font-semibold text-[#635bff]">
-                              total {fmtPrice(opt.price_per_person)}
+                              total {fmtPrice(previewedTotal)}
+                              {previewDelta !== 0 && (
+                                <span
+                                  className={`ml-1 text-[10px] font-bold ${
+                                    previewDelta > 0 ? "text-rose-700" : "text-emerald-700"
+                                  }`}
+                                  title="Diferencia vs precio original — viene de la previsualización de vuelo activa."
+                                >
+                                  ({previewDelta > 0 ? "+" : "−"}$
+                                  {Math.abs(Math.round(previewDelta)).toLocaleString("es-MX")})
+                                </span>
+                              )}
                             </p>
                           </div>
                           <button
