@@ -8,3 +8,9 @@ pydantic==2.10.0
 python-dotenv==1.0.1
 psycopg[binary]==3.2.3
 PyGithub==2.5.0
+# Used ONLY by the HotelDO session heartbeat (workers/app.py → scripts/
+# hoteldo_session_heartbeat.py). Connects to Steel's remote browser via
+# CDP WebSocket — no local Chromium install needed, so we skip
+# `playwright install` in the Dockerfile.
+playwright==1.55.0
+requests==2.32.3
