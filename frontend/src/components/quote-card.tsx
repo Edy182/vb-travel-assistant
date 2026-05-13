@@ -1256,7 +1256,20 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                         leg.departure_airport === banner.departure_airport &&
                                         leg.arrival_airport === banner.arrival_airport
                                       );
-                                      const isSelected = previewLeg
+                                      // Per-direction ring scoping: if a
+                                      // preview is active in THIS column's
+                                      // direction, it wins; the other
+                                      // column keeps showing the banner
+                                      // default. Without this, previewing
+                                      // only the vuelta blanks out the ida
+                                      // ring (and vice versa).
+                                      const previewIsForThisDir = !!(
+                                        previewLeg &&
+                                        ((previewLeg.direction || "").includes(dir) ||
+                                          (dir === "vuelta" &&
+                                            (previewLeg.direction || "").includes("regreso")))
+                                      );
+                                      const isSelected = previewIsForThisDir
                                         ? previewMatch
                                         : bannerMatch;
                                       const isClickable =
