@@ -883,12 +883,48 @@ def _commit_via_popup(page, origin_iata):
                 const m = (el.innerText || '').match(/(\d{2}:\d{2})/);
                 return m ? m[1] : '';
             };
+            // Price markup is in <fare>/<main-fare>/<item-fare> blocks
+            // siblings to cluster-content but inside the same
+            // .cluster-container wrapper. Each cluster shows multiple
+            // amounts (per-person / total / "Vuelo + Alojamiento" /
+            // discount). The agent's mental model is "total package
+            // price" — what they quote the client — which lives in
+            // the .item-fare block whose .item-detail label reads
+            // "Final N personas". Anchor on THAT label to avoid
+            // grabbing whichever amount happens to be first in DOM
+            // order (it varies between selected vs non-selected
+            // cluster cards).
+            const grabClusterPrice = (cluster) => {
+                const wrapper = cluster.closest('.cluster-container') || cluster.parentElement;
+                if (!wrapper) return null;
+                const itemFares = Array.from(wrapper.querySelectorAll('.item-fare, .item-fare-trips'));
+                for (const fare of itemFares) {
+                    const detail = fare.querySelector('.item-detail');
+                    if (!detail || !/Final\s+\d+\s+personas?/i.test(detail.textContent || '')) continue;
+                    const amt = fare.querySelector('.amount.price-amount');
+                    if (!amt) continue;
+                    const raw = (amt.textContent || '').trim().replace(/[^\d.,]/g, '').replace(/,/g, '');
+                    const n = parseFloat(raw);
+                    if (isFinite(n)) return n;
+                }
+                return null;
+            };
+            const grabClusterCurrency = (cluster) => {
+                const wrapper = cluster.closest('.cluster-container') || cluster.parentElement;
+                if (!wrapper) return 'MXN';
+                const cur = wrapper.querySelector('.currency.price-mask, .price-currency .currency');
+                if (!cur) return 'MXN';
+                const t = (cur.textContent || '').trim();
+                return t.replace(/[^A-Z]/g, '').slice(0, 3) || 'MXN';
+            };
             const out = [];
             const allClusters = Array.from(document.querySelectorAll(
                 '.cluster-content.cluster, .eva-3-cluster-basic [class*=cluster-content]'
             ));
             allClusters.forEach((cluster, cluster_idx) => {
                 const isSelectedCluster = !!cluster.closest('.flightHotelSelectedCluster');
+                const cluster_price = grabClusterPrice(cluster);
+                const cluster_currency = grabClusterCurrency(cluster);
                 const choices = cluster.querySelectorAll('route-choice');
                 choices.forEach((choice, choice_idx) => {
                     const direction = choice_idx === 0 ? 'ida' : 'vuelta';
@@ -918,14 +954,20 @@ def _commit_via_popup(page, origin_iata):
                             duration: durMatch ? durMatch[1].replace(/\s+/g, ' ') : '',
                             airline: airline,
                             selected: isSelectedCluster && (radio ? radio.checked : false),
+                            cluster_price,
+                            cluster_currency,
                         });
                     });
                 });
             });
             return out;
         }""")
+        n_with_price = sum(
+            1 for leg in all_flight_options if leg.get("cluster_price") is not None
+        )
         print(f"[HotelDO] popup-path: extracted {len(all_flight_options)} flight "
-              f"options across {cluster_count} clusters", flush=True)
+              f"options across {cluster_count} clusters "
+              f"({n_with_price} with cluster_price)", flush=True)
     except Exception as e:
         print(f"[HotelDO] popup-path: all_flight_options extract failed: {e}",
               flush=True)
@@ -1009,12 +1051,32 @@ def _commit_via_popup(page, origin_iata):
     # with departure=MEX as selected, which over-counts across all
     # MEX-out clusters.
     target_cluster_idx = analysis.get("target_cluster_idx")
+    # Baseline price = the committed cluster's price. cluster_price_delta
+    # on each leg is the per-person price change vs baseline if the agent
+    # were to pick that flight instead. Lets the frontend preview "this
+    # alternative would cost +$500/p.p." without re-running the picker.
+    baseline_price = None
+    if target_cluster_idx is not None and all_flight_options:
+        for leg in all_flight_options:
+            if (leg.get("cluster_idx") == target_cluster_idx
+                    and leg.get("cluster_price") is not None):
+                baseline_price = leg["cluster_price"]
+                break
     if all_flight_options:
         for leg in all_flight_options:
             leg["selected"] = (
                 target_cluster_idx is not None
                 and leg.get("cluster_idx") == target_cluster_idx
             )
+            cp = leg.get("cluster_price")
+            leg["cluster_price_delta"] = (
+                (cp - baseline_price)
+                if (cp is not None and baseline_price is not None)
+                else None
+            )
+    if baseline_price is not None:
+        print(f"[HotelDO] popup-path: baseline cluster price={baseline_price} "
+              f"(cluster #{target_cluster_idx})", flush=True)
 
     # Click the target cluster's Siguiente. Scroll into view first;
     # fall back to mouse-coord click if the normal click times out.
