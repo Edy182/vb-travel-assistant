@@ -441,3 +441,71 @@ def root():
     return PlainTextResponse(
         "voyage-claude-worker — POST /slack/events | POST /internal/run-task"
     )
+
+
+# ──────────────────────────────────────────────────────────────────────
+#  HOTELDO SESSION HEARTBEAT
+#
+#  Background thread that keeps the Steel session for HotelDO warm by
+#  re-touching the portal home every ~10 min. Captures the refreshed
+#  session context and pushes it to Railway's HOTELDO_STEEL_CONTEXT_B64
+#  env var so the next scraper run inherits live __cf_bm cookies. See
+#  scripts/hoteldo_session_heartbeat.py for the standalone version and
+#  the rationale (DataDome's 30-min cookie TTL → captcha re-prompt
+#  cycle is the root cause this targets).
+#
+#  Disabled when HOTELDO_HEARTBEAT_INTERVAL_SEC=0 or unset. Default
+#  interval 600 s. Lives in the same process as the FastAPI worker so
+#  no extra Railway service to provision.
+# ──────────────────────────────────────────────────────────────────────
+
+
+def _heartbeat_loop() -> None:
+    interval = int(os.environ.get("HOTELDO_HEARTBEAT_INTERVAL_SEC", "0") or "0")
+    if interval <= 0:
+        return
+    # The heartbeat module lives outside the worker package; pull it in
+    # via project-root sys.path. CWD is set by entrypoint.sh to the
+    # voyage repo checkout, so a sys.path bump is enough.
+    import sys
+    from pathlib import Path
+    project_root = Path(os.environ.get("WORKER_CWD") or os.getcwd()).resolve()
+    if str(project_root) not in sys.path:
+        sys.path.insert(0, str(project_root))
+    try:
+        from scripts.hoteldo_session_heartbeat import tick  # type: ignore
+    except Exception as e:
+        print(f"[heartbeat] cannot import tick: {type(e).__name__}: {e}",
+              flush=True)
+        return
+    print(f"[heartbeat] starting; interval={interval}s", flush=True)
+    consecutive_failures = 0
+    while True:
+        try:
+            ok = tick()
+        except Exception as e:
+            print(f"[heartbeat] tick crashed: {type(e).__name__}: {e}",
+                  flush=True)
+            ok = False
+        if ok:
+            consecutive_failures = 0
+        else:
+            consecutive_failures += 1
+            if consecutive_failures >= 3:
+                print(
+                    f"[heartbeat] {consecutive_failures} consecutive failures — "
+                    "Steel session may need a manual refresh in the dashboard",
+                    flush=True,
+                )
+        time.sleep(interval)
+
+
+@api.on_event("startup")
+def _start_heartbeat() -> None:
+    """Launch the heartbeat in a daemon thread when the worker boots.
+    Opt-in via HOTELDO_HEARTBEAT_INTERVAL_SEC (set to 600 to enable)."""
+    interval = (os.environ.get("HOTELDO_HEARTBEAT_INTERVAL_SEC") or "").strip()
+    if not interval or interval == "0":
+        return
+    t = threading.Thread(target=_heartbeat_loop, daemon=True, name="hd-heartbeat")
+    t.start()
