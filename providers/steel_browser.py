@@ -43,9 +43,18 @@ def _create_session(
     session_context: Optional[dict] = None,
     proxy_url: Optional[str] = None,
     timeout: int = 30,
-    session_timeout_ms: int = 900000,  # Steel-side session lifetime; 15 min default.
-                                        # Agent runs through residential proxies routinely
-                                        # take 4-8 min, so the old 5-min default tripped.
+    session_timeout_ms: int = 900_000,  # 15 min — the Steel Hobby plan
+                                         # ceiling. Longer sessions require
+                                         # Developer/Pro. The heartbeat daemon
+                                         # (scripts/hoteldo_session_heartbeat.py)
+                                         # works AROUND the 15-min cap by
+                                         # capturing a fresh session context
+                                         # every ~10 min and pushing it to
+                                         # Railway, so the next mint replays
+                                         # cookies that still have valid
+                                         # __cf_bm and chktkn — no captcha
+                                         # re-prompt as long as the daemon is
+                                         # running.
 ) -> dict:
     """Mint a one-time Steel session. Returns the full session dict so
     callers can extract whichever fields they need.
