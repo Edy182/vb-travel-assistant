@@ -83,7 +83,13 @@ def _push_context_to_railway(blob_b64: str) -> bool:
     tok = os.getenv("RAILWAY_API_TOKEN")
     pid = os.getenv("RAILWAY_PROJECT_ID")
     eid = os.getenv("RAILWAY_ENVIRONMENT_ID")
-    sid = os.getenv("RAILWAY_SERVICE_ID")
+    # Heartbeat may run on a different service (the worker) than the
+    # service that consumes the context (the web service running the
+    # scraper). Override with HOTELDO_CONTEXT_TARGET_SERVICE_ID when
+    # cross-service write is needed; fall back to RAILWAY_SERVICE_ID
+    # for the standalone / web-side case.
+    sid = (os.getenv("HOTELDO_CONTEXT_TARGET_SERVICE_ID")
+           or os.getenv("RAILWAY_SERVICE_ID"))
     if not all([tok, pid, eid, sid]):
         log("Railway env vars incomplete — skipping context push.")
         return False
