@@ -1203,7 +1203,25 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                       {label} · {legs.length} opciones
                                     </p>
                                     {legs.map((leg, li) => {
-                                      const isSelected = !!leg.selected;
+                                      // Source of truth for "this is the
+                                      // committed flight" is the banner
+                                      // header — match by (times, IATAs).
+                                      // The scraper's leg.selected flag
+                                      // marks the entire committed cluster
+                                      // (multiple time options inside the
+                                      // same package), so trusting it would
+                                      // light up 3-4 rings per direction.
+                                      // The agent needs ONE ring per
+                                      // direction that matches what the
+                                      // banner header says.
+                                      const banner = dir === "ida" ? b.ida : b.vu;
+                                      const isSelected = !!(
+                                        banner &&
+                                        leg.departure_time === banner.departure_time &&
+                                        leg.arrival_time === banner.arrival_time &&
+                                        leg.departure_airport === banner.departure_airport &&
+                                        leg.arrival_airport === banner.arrival_airport
+                                      );
                                       const times =
                                         leg.departure_time && leg.arrival_time
                                           ? `${leg.departure_time}→${leg.arrival_time}`
