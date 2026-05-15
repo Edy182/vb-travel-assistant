@@ -419,13 +419,20 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
   // habitaciones / vuelos panel is expanded.
   const [openRooms, setOpenRooms] = useState<Set<string>>(new Set());
   const [openFlights, setOpenFlights] = useState<Set<string>>(new Set());
-  // Per-banner "what-if I switched flight" preview state. Key is the
-  // banner key (`${supplier}|${sig}`). When set, hotel rows whose
-  // banner matches add `cluster_price_delta` to their displayed total,
-  // and the banner ring moves to the previewed leg. Clear by clicking
-  // the same leg again.
+  // Per-banner "what-if I switched flight" preview state. Two
+  // independent slots per banner — ida and vuelta — so clicking one
+  // direction doesn't clobber the other. Was previously a single
+  // SupplierFlightLeg slot which caused the user-reported "se regresa"
+  // bug: click ida → vuelta ring snapped back to banner default; click
+  // vuelta → ida ring snapped back. With two slots each direction's
+  // ring + delta is held independently and only changes when the agent
+  // clicks something in that column.
+  type BannerPreviewSlots = {
+    ida?: SupplierFlightLeg;
+    vuelta?: SupplierFlightLeg;
+  };
   const [bannerPreview, setBannerPreview] = useState<
-    Map<string, SupplierFlightLeg>
+    Map<string, BannerPreviewSlots>
   >(new Map());
 
   // Per-option selection state for combined room + ida + vuelta pricing.
@@ -595,7 +602,15 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     return totalTravelers > 1 ? Math.round(raw / totalTravelers) : raw;
   }
 
-  function handleUse(option: SupplierResult, previewLeg?: SupplierFlightLeg) {
+  function handleUse(
+    option: SupplierResult,
+    preview?: {
+      ida?: SupplierFlightLeg;
+      vuelta?: SupplierFlightLeg;
+      delta?: number;
+      approximate?: boolean;
+    },
+  ) {
     // Pick the AI-recommended room if present, else the first room.
     const rec = option.recommended_room;
     const room: SupplierRoom = rec && rec.room_type
@@ -617,34 +632,30 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     let airlineIda = airline;
     let airlineVuelta = airline;
 
-    // Preview override: when the agent has clicked an alternative on
-    // the banner expansion, the form should quote THAT leg's
-    // airline + schedule for its direction (not the banner default).
-    // Without this, the agent could send the client a price that
-    // includes a +$1,260 delta but with flight times that don't
-    // actually correspond to that price.
-    if (previewLeg) {
-      const dir = (previewLeg.direction || "").toLowerCase();
-      const isVueltaLeg = dir.includes("vuelta") || dir.includes("regreso");
-      if (isVueltaLeg) {
-        vueltaStr = fmtLegForField(previewLeg);
-        airlineVuelta = previewLeg.airline || airlineVuelta;
-      } else {
-        idaStr = fmtLegForField(previewLeg);
-        airlineIda = previewLeg.airline || airlineIda;
-      }
+    // Two-slot preview: each direction overrides its own form field
+    // independently. The OTHER direction keeps the banner default.
+    // Without this, the form would quote the previewed total against
+    // banner-default flight times — and the agent would send the
+    // client a price + schedule that don't correspond.
+    if (preview?.ida) {
+      idaStr = fmtLegForField(preview.ida);
+      airlineIda = preview.ida.airline || airlineIda;
+    }
+    if (preview?.vuelta) {
+      vueltaStr = fmtLegForField(preview.vuelta);
+      airlineVuelta = preview.vuelta.airline || airlineVuelta;
     }
 
     // Reset selections for this card to recommended-room baseline +
-    // preview adjustment. Subsequent room/flight picks will mutate
-    // these and the form's price will be recomputed from them.
-    // cluster_price_delta is a PARTY total, so divide by totalTravelers
-    // to get the per-person adjustment that lands in the form field.
+    // combined preview delta. The delta was already resolved by the
+    // caller (single-cluster exact when both legs share a cluster, or
+    // sum-of-deltas approximate when they don't) so we just divide
+    // by totalTravelers to get the per-person form-field number.
     const optionId = option.option_id || "";
     const baselineRoom = optToPerPerson(option, room) || 0;
     const previewDeltaPerPerson =
-      typeof previewLeg?.cluster_price_delta === "number"
-        ? Math.round(previewLeg.cluster_price_delta / totalTravelers)
+      typeof preview?.delta === "number" && preview.delta !== 0
+        ? Math.round(preview.delta / totalTravelers)
         : 0;
     const previewedRoom = baselineRoom + previewDeltaPerPerson;
     if (optionId) {
@@ -670,14 +681,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       flight_schedule_ida: idaStr,
       flight_schedule_vuelta: vueltaStr,
       notes: composeNotes(option, room),
-      // Verified only when the hotel header price truly came from the
-      // portal for the shown combo. If the scraper had to force-swap
-      // the flight combo (price_approximate=true), the total on the
-      // card is still against the portal's default combo — flip to
-      // Aprox so the agent reconfirms. A preview override leaves
-      // verified as-is because cluster_price_delta itself comes from
-      // the portal's per-cluster Final-N-personas amount.
-      verified: !option.price_approximate,
+      // Verified only when the hotel header price truly came from
+      // the portal for the shown combo. Scraper-side approximation
+      // (price_approximate=true) AND preview-side approximation
+      // (preview.approximate=true, meaning the agent combined an ida
+      // + vuelta from different clusters) both flip this to false so
+      // the agent reconfirms the price in the portal before sending.
+      // An exact single-cluster preview leaves verified as-is.
+      verified: !option.price_approximate && !preview?.approximate,
     });
   }
 
@@ -1132,12 +1143,26 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       // hotel) so the first match is enough.
                       const bannerKey = `banner|${b.supplier}|${b.sig}`;
                       const previewKey = `${b.supplier}|${b.sig}`;
-                      const previewLeg = bannerPreview.get(previewKey);
-                      const setPreview = (leg: SupplierFlightLeg | null) => {
+                      const previewSlots = bannerPreview.get(previewKey) || {};
+                      const previewIda = previewSlots.ida;
+                      const previewVuelta = previewSlots.vuelta;
+                      // Set or clear one direction's preview slot without
+                      // touching the other. Pass null to clear that slot.
+                      const setPreviewSlot = (
+                        which: "ida" | "vuelta",
+                        leg: SupplierFlightLeg | null,
+                      ) => {
                         setBannerPreview((prev) => {
                           const next = new Map(prev);
-                          if (leg) next.set(previewKey, leg);
-                          else next.delete(previewKey);
+                          const cur = next.get(previewKey) || {};
+                          const updated: BannerPreviewSlots = { ...cur };
+                          if (leg) updated[which] = leg;
+                          else delete updated[which];
+                          if (!updated.ida && !updated.vuelta) {
+                            next.delete(previewKey);
+                          } else {
+                            next.set(previewKey, updated);
+                          }
                           return next;
                         });
                       };
@@ -1261,20 +1286,20 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                       // Source of truth for "this is the
                                       // currently picked flight" is the
                                       // banner header (b.ida/b.vu) unless
-                                      // the agent has clicked an
-                                      // alternative — in which case the
-                                      // preview leg wins. Match by
-                                      // (direction, times, IATAs).
+                                      // the agent has previewed an
+                                      // alternative on this direction's
+                                      // slot — in which case the preview
+                                      // leg wins. The other direction is
+                                      // independent (different slot).
                                       const banner = dir === "ida" ? b.ida : b.vu;
+                                      const slotLeg =
+                                        dir === "ida" ? previewIda : previewVuelta;
                                       const previewMatch = !!(
-                                        previewLeg &&
-                                        ((previewLeg.direction || "").includes(dir) ||
-                                          (dir === "vuelta" &&
-                                            (previewLeg.direction || "").includes("regreso"))) &&
-                                        previewLeg.departure_time === leg.departure_time &&
-                                        previewLeg.arrival_time === leg.arrival_time &&
-                                        previewLeg.departure_airport === leg.departure_airport &&
-                                        previewLeg.arrival_airport === leg.arrival_airport
+                                        slotLeg &&
+                                        slotLeg.departure_time === leg.departure_time &&
+                                        slotLeg.arrival_time === leg.arrival_time &&
+                                        slotLeg.departure_airport === leg.departure_airport &&
+                                        slotLeg.arrival_airport === leg.arrival_airport
                                       );
                                       const bannerMatch = !!(
                                         banner &&
@@ -1283,20 +1308,12 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                         leg.departure_airport === banner.departure_airport &&
                                         leg.arrival_airport === banner.arrival_airport
                                       );
-                                      // Per-direction ring scoping: if a
-                                      // preview is active in THIS column's
-                                      // direction, it wins; the other
-                                      // column keeps showing the banner
-                                      // default. Without this, previewing
-                                      // only the vuelta blanks out the ida
-                                      // ring (and vice versa).
-                                      const previewIsForThisDir = !!(
-                                        previewLeg &&
-                                        ((previewLeg.direction || "").includes(dir) ||
-                                          (dir === "vuelta" &&
-                                            (previewLeg.direction || "").includes("regreso")))
-                                      );
-                                      const isSelected = previewIsForThisDir
+                                      // Ring goes on the previewed leg if
+                                      // this direction's slot is set;
+                                      // otherwise it falls back to the
+                                      // banner default. Other direction's
+                                      // preview state has zero effect here.
+                                      const isSelected = slotLeg
                                         ? previewMatch
                                         : bannerMatch;
                                       const isClickable =
@@ -1320,20 +1337,22 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                           : leg.route || "";
                                       const onClick = isClickable
                                         ? () => {
-                                            // Toggle: clicking the
-                                            // currently previewed leg
-                                            // clears the preview. Clicking
-                                            // the banner-default also
-                                            // clears (so the agent has an
-                                            // easy "back to original").
-                                            if (previewLeg && previewMatch) {
-                                              setPreview(null);
-                                            } else if (bannerMatch && !previewLeg) {
-                                              // already showing original
-                                            } else if (bannerMatch && previewLeg) {
-                                              setPreview(null);
+                                            // Toggle within THIS direction
+                                            // only. Re-click the active
+                                            // preview → clear that slot.
+                                            // Click banner default with no
+                                            // preview → no-op. Click banner
+                                            // default while a preview is
+                                            // active in this slot → clear.
+                                            // Anything else → set new slot.
+                                            if (slotLeg && previewMatch) {
+                                              setPreviewSlot(dir, null);
+                                            } else if (bannerMatch && !slotLeg) {
+                                              // already on default
+                                            } else if (bannerMatch && slotLeg) {
+                                              setPreviewSlot(dir, null);
                                             } else {
-                                              setPreview(leg);
+                                              setPreviewSlot(dir, leg);
                                             }
                                           }
                                         : undefined;
@@ -1387,7 +1406,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                           )}
                                           {isSelected && (
                                             <span className="shrink-0 rounded-full border border-emerald-500/40 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700">
-                                              {previewLeg ? "previsualizando" : "seleccionado"}
+                                              {slotLeg ? "previsualizando" : "seleccionado"}
                                             </span>
                                           )}
                                         </button>
@@ -1407,17 +1426,74 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       const matchesDominantFlight = sigEntry
                         ? bannerByKey.has(`${sigEntry.supplier}|${sigEntry.sig}`)
                         : false;
-                    // If the agent is previewing a different flight on
-                    // this hotel's banner, add the delta to the displayed
-                    // total. The hotel cards remain otherwise untouched
-                    // — the underlying opt.price_per_person isn't mutated.
-                    const previewLegForOpt = sigEntry
-                      ? bannerPreview.get(`${sigEntry.supplier}|${sigEntry.sig}`)
-                      : undefined;
-                    const previewDelta =
-                      typeof previewLegForOpt?.cluster_price_delta === "number"
-                        ? previewLegForOpt.cluster_price_delta
-                        : 0;
+                    // Two-slot preview: each direction is independent.
+                    // When BOTH slots are set, try to find a single
+                    // cluster in opt.all_flight_options that contains
+                    // both legs together; if it exists, use that
+                    // cluster's delta (exact, because that combo is a
+                    // real package HotelDO sells). If no cluster has
+                    // both, sum the per-direction deltas and flag as
+                    // approximate so the agent knows the combo isn't
+                    // guaranteed to be quotable as one package.
+                    const slotsForOpt: BannerPreviewSlots = sigEntry
+                      ? bannerPreview.get(`${sigEntry.supplier}|${sigEntry.sig}`) || {}
+                      : {};
+                    const slotIda = slotsForOpt.ida;
+                    const slotVuelta = slotsForOpt.vuelta;
+                    const optLegs = opt.all_flight_options || [];
+                    const matchesLeg = (
+                      a?: SupplierFlightLeg,
+                      b?: SupplierFlightLeg,
+                    ): boolean =>
+                      !!a &&
+                      !!b &&
+                      a.departure_time === b.departure_time &&
+                      a.arrival_time === b.arrival_time &&
+                      a.departure_airport === b.departure_airport &&
+                      a.arrival_airport === b.arrival_airport;
+                    let previewDelta = 0;
+                    let previewApproximate = false;
+                    if (slotIda && slotVuelta) {
+                      // Look for a cluster that contains BOTH legs.
+                      const idaClusters = new Set(
+                        optLegs
+                          .filter((l) => matchesLeg(l, slotIda))
+                          .map((l) => l.cluster_idx)
+                          .filter((c): c is number => typeof c === "number"),
+                      );
+                      const matchCluster = optLegs.find(
+                        (l) =>
+                          matchesLeg(l, slotVuelta) &&
+                          typeof l.cluster_idx === "number" &&
+                          idaClusters.has(l.cluster_idx),
+                      );
+                      if (matchCluster && typeof matchCluster.cluster_price_delta === "number") {
+                        previewDelta = matchCluster.cluster_price_delta;
+                      } else {
+                        // No single cluster sells both. Sum the
+                        // independent deltas and flag for the agent.
+                        const idaDelta =
+                          typeof slotIda.cluster_price_delta === "number"
+                            ? slotIda.cluster_price_delta
+                            : 0;
+                        const vuDelta =
+                          typeof slotVuelta.cluster_price_delta === "number"
+                            ? slotVuelta.cluster_price_delta
+                            : 0;
+                        previewDelta = idaDelta + vuDelta;
+                        previewApproximate = true;
+                      }
+                    } else if (slotIda) {
+                      previewDelta =
+                        typeof slotIda.cluster_price_delta === "number"
+                          ? slotIda.cluster_price_delta
+                          : 0;
+                    } else if (slotVuelta) {
+                      previewDelta =
+                        typeof slotVuelta.cluster_price_delta === "number"
+                          ? slotVuelta.cluster_price_delta
+                          : 0;
+                    }
                     const previewedTotal = (opt.price_per_person || 0) + previewDelta;
                     const roomTopLabel = pickRoomLabel(opt);
                     const flightSummary = fmtFlightSummary(opt.flight_details);
@@ -1516,17 +1592,29 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                   className={`ml-1 text-[10px] font-bold ${
                                     previewDelta > 0 ? "text-rose-700" : "text-emerald-700"
                                   }`}
-                                  title="Diferencia vs precio original — viene de la previsualización de vuelo activa."
+                                  title={
+                                    previewApproximate
+                                      ? "Esta combinación de ida + vuelta no existe como un solo paquete en HotelDO. El precio es la SUMA de los deltas individuales — verifica en el portal antes de cotizar."
+                                      : "Diferencia vs precio original — viene de la previsualización de vuelo activa."
+                                  }
                                 >
                                   ({previewDelta > 0 ? "+" : "−"}$
-                                  {Math.abs(Math.round(previewDelta)).toLocaleString("es-MX")})
+                                  {Math.abs(Math.round(previewDelta)).toLocaleString("es-MX")}
+                                  {previewApproximate ? " aprox" : ""})
                                 </span>
                               )}
                             </p>
                           </div>
                           <button
                             type="button"
-                            onClick={() => handleUse(opt, previewLegForOpt)}
+                            onClick={() =>
+                              handleUse(opt, {
+                                ida: slotIda,
+                                vuelta: slotVuelta,
+                                delta: previewDelta,
+                                approximate: previewApproximate,
+                              })
+                            }
                             className="shrink-0 rounded-lg bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm transition-shadow hover:shadow-md"
                           >
                             Usar
