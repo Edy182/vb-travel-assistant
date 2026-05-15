@@ -2821,6 +2821,57 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                 # Read the 'No hay paquetes' flag set earlier in the
                 # search loop so every result row inherits it.
                 no_package_this_search = bool(getattr(page, "_hd_no_package_available", False))
+
+                # Promote the featured combo to its own result row when
+                # it represents a hotel that isn't already in the raw
+                # list. HotelDO uses the sticky "Alojamiento seleccionado"
+                # bar at the top of the results page to show a hand-
+                # picked featured package — frequently the cheapest combo
+                # of the entire result set, with its own hotel + flight
+                # binding. Without promotion the featured hotel never
+                # gets a card on the dashboard: the previous logic glued
+                # it as `cheapest_combo` onto raw[0] (a different,
+                # unrelated hotel), so all of its specific flight options
+                # — including the 8AM / late-departure idas the agent
+                # cares about — were unreachable, and the frontend's
+                # "Mejor combo" pill on raw[0] rendered with mismatched
+                # price + empty schedule fields.
+                if mode == "packages" and featured_combo and not no_package_this_search:
+                    fname = (featured_combo.get("hotel_name") or "").strip()
+                    if fname:
+                        already = any(
+                            (h.get("hotel_name") or "").strip().lower() == fname.lower()
+                            for h in raw
+                        )
+                        if not already:
+                            raw.append({
+                                "hotel_name": fname,
+                                "stars": featured_combo.get("stars", 0),
+                                "zone": featured_combo.get("zone", ""),
+                                "board": featured_combo.get("board", ""),
+                                "price_total": featured_combo.get("price_total", 0),
+                                # Convention (see comment at line ~2918):
+                                # this field carries the PARTY total, not
+                                # the per-person amount.
+                                "price_per_person": featured_combo.get("price_total", 0),
+                                "price_currency": featured_combo.get("price_currency", "MXN"),
+                                "nights": featured_combo.get("nights", 0),
+                                "rating": featured_combo.get("rating", ""),
+                                "commission": featured_combo.get("commission", ""),
+                                # Banner legs from the featured combo go
+                                # in via the deep-dive slot so the result-
+                                # shaping loop renders this row's flight
+                                # banner with its own ida/vuelta (instead
+                                # of inheriting another hotel's default).
+                                "_deep_flight_legs": featured_combo.get("flight_legs", []),
+                            })
+                            print(
+                                f"[HotelDO] Promoted featured combo to "
+                                f"standalone result: {fname} "
+                                f"(${featured_combo.get('price_total', 0):,.0f} total)",
+                                flush=True,
+                            )
+
                 for i, h in enumerate(raw):
                     n = h.get("nights") or nights
                     price_total = h.get("price_total", 0)
@@ -2859,10 +2910,15 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                         # the card without fake times.
                         flight_details = [{"note": "Vuelo incluido en precio, itinerario se elige al reservar"}]
 
-                    # Attach featured combo as cheapest_combo on the first result
+                    # cheapest_combo is a TravelInn-shaped field ("this
+                    # hotel's cheapest variant"). HotelDO's featured combo
+                    # is a different *hotel* entirely, not a variant of
+                    # raw[0] — gluing it here used to make the frontend
+                    # render a "Mejor combo" pill on the wrong card with
+                    # mismatched price + empty schedules. The featured
+                    # combo is now promoted to its own result row above,
+                    # so this field stays empty for HotelDO.
                     combo_data = {}
-                    if i == 0 and featured_combo:
-                        combo_data = featured_combo
 
                     # Flag the result when the client asked for AICM
                     # explicitly but the portal fell back to NLU/TLC on
