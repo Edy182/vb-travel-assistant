@@ -784,6 +784,47 @@ def _commit_via_popup(page, origin_iata):
         except Exception: pass
         return False
 
+    # The picker lazy-loads additional clusters as the user scrolls
+    # toward the bottom. Without this, our extraction only sees the
+    # first ~11 clusters and misses ~10 more containing flight times
+    # we don't surface anywhere else (verified live 2026-05-15: scroll
+    # took the cluster count from 11 → 21, adding 12 new ida times the
+    # agent had been losing). Scroll repeatedly until the count is
+    # stable across two checks, then bail. Cap at 12 iterations so a
+    # truly endless infinite-scroll page can't hang us forever.
+    try:
+        scroll_diag = popup.evaluate(r"""async () => {
+            const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+            const count = () => document.querySelectorAll('.cluster-content.cluster').length;
+            const before = count();
+            let prev = before;
+            let stable = 0;
+            for (let i = 0; i < 12; i++) {
+                window.scrollTo(0, document.body.scrollHeight);
+                await sleep(1500);
+                const now = count();
+                if (now === prev) {
+                    stable += 1;
+                    if (stable >= 2) break;
+                } else {
+                    stable = 0;
+                    prev = now;
+                }
+            }
+            // Scroll back to top so subsequent click logic finds
+            // elements in the viewport coordinate space it expects.
+            window.scrollTo(0, 0);
+            await sleep(300);
+            return { before, after: count() };
+        }""")
+        if isinstance(scroll_diag, dict):
+            print(f"[HotelDO] popup-path: scroll loaded {scroll_diag.get('before')}→"
+                  f"{scroll_diag.get('after')} clusters", flush=True)
+            cluster_count = scroll_diag.get("after") or cluster_count
+    except Exception as e:
+        print(f"[HotelDO] popup-path: scroll-to-load failed (continuing): {e}",
+              flush=True)
+
     # Diagnostic: count every itinerary DOM element + how many are
     # visible vs hidden. Lets us tell apart "extraction logic missed
     # items" from "agency genuinely has limited inventory".
