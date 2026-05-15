@@ -224,7 +224,29 @@ def rank_results(results, quote_request, max_results=10):
     if ninos:
         customer_context += f", {ninos} niños"
 
-    prompt = f"""Eres un experto agente de viajes. Analiza estas opciones de hotel/vuelo y selecciona las {max_results} mejores para el cliente.
+    # When there are at most as many options as we can show, the model's
+    # job is to ORDER + ANNOTATE — not to filter. If we let it filter
+    # here it sometimes drops valid options as "redundant" (e.g. a
+    # mid-priced Riu when a cheaper and a pricier Riu are both present),
+    # which hides real inventory from the agent. The recovery in the
+    # post-loop catches dropped entries but assigns them value_score=0
+    # and demotes them to the bottom tier — keeping the model honest by
+    # asking it to score everything when it has the headroom.
+    if len(results) <= max_results:
+        first_instruction = (
+            f"- Ordena las {len(results)} opciones de mejor a peor para el cliente. "
+            f"NO descartes ninguna — devuelve EXACTAMENTE {len(results)} elementos en el JSON. "
+            f"Considera: relación calidad-precio, que coincida con lo que pide el cliente "
+            f"(estrellas, régimen alimenticio, presupuesto), y variedad."
+        )
+    else:
+        first_instruction = (
+            f"- Selecciona las {max_results} mejores opciones considerando: relación calidad-precio, "
+            f"que coincida con lo que pide el cliente (estrellas, régimen alimenticio, presupuesto), "
+            f"y variedad (no todo lo más barato ni todo lo más caro)."
+        )
+
+    prompt = f"""Eres un experto agente de viajes. Analiza estas opciones de hotel/vuelo para el cliente.
 
 CLIENTE: {customer_context}
 
@@ -232,7 +254,7 @@ OPCIONES DISPONIBLES:
 {options_block}
 
 INSTRUCCIONES:
-- Selecciona las {max_results} mejores opciones considerando: relación calidad-precio, que coincida con lo que pide el cliente (estrellas, régimen alimenticio, presupuesto), y variedad (no todo lo más barato ni todo lo más caro).
+{first_instruction}
 - Si hay opciones del mismo hotel en múltiples proveedores, destaca cuál es más barato.
 - Para cada opción seleccionada incluye una nota breve (1 línea) explicando por qué la recomiendas.
 - Asigna un puntaje de valor 1-5 (5=excelente relación calidad-precio).
