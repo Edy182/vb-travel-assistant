@@ -109,10 +109,17 @@ def deduplicate_results(results):
         if not norm:
             continue
 
-        # Try to match with existing groups
+        # Try to match with existing groups. Threshold 0.75 — empirically
+        # tuned so true cross-supplier matches of the same hotel (Riu
+        # Palace Costa Mujeres on HotelDO vs TravelInn, ≥0.9 typically)
+        # still collapse, but distinct properties in the same chain
+        # don't: "Grand Oasis Palm" vs "The Grand Oasis Cancún" share
+        # the {GRAND, OASIS} tokens and used to dedup at the old 0.60
+        # threshold (similarity 0.67), silently dropping a real hotel
+        # from the agent's options.
         matched = False
         for key, group in groups.items():
-            if isinstance(key, str) and _similarity(norm, key) >= 0.6:
+            if isinstance(key, str) and _similarity(norm, key) >= 0.75:
                 group["results"].append(r)
                 matched = True
                 break
