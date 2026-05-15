@@ -258,14 +258,44 @@ Ejemplo: [{{"index": 3, "value_score": 5, "recommendation": "Mejor precio para 5
 
         # Apply rankings to results
         ranked = []
+        ranked_idx = set()
         for rank_pos, entry in enumerate(rankings[:max_results], 1):
             idx = entry.get("index", 1) - 1
-            if 0 <= idx < len(results):
+            if 0 <= idx < len(results) and idx not in ranked_idx:
                 r = results[idx].copy()
                 r["rank"] = rank_pos
                 r["value_score"] = entry.get("value_score", 3)
                 r["recommendation"] = entry.get("recommendation", "")
                 ranked.append(r)
+                ranked_idx.add(idx)
+
+        # Recover any option Haiku silently dropped. The prompt says
+        # "selecciona las N mejores", which lets the model emit fewer
+        # entries than the input when it considers some redundant
+        # (e.g., it dropped Riu Ventura in a Cancún search because
+        # Dunamar + Palace already covered "Riu options"). We never
+        # want to lose a hotel that survived dedup; tack the missing
+        # ones onto the end at value_score=0 so the agent can still
+        # see and price them. The final ranked.sort() below keeps
+        # mismatches at the bottom and flight-time-match in the
+        # middle, so recovered entries still land in the right tier.
+        if len(ranked) < min(len(results), max_results):
+            for i, r in enumerate(results):
+                if i in ranked_idx:
+                    continue
+                extra = r.copy()
+                extra["rank"] = len(ranked) + 1
+                extra["value_score"] = 0
+                extra["recommendation"] = ""
+                ranked.append(extra)
+                ranked_idx.add(i)
+                if len(ranked) >= max_results:
+                    break
+            print(
+                f"[Intelligence] Recovered {len(ranked_idx) - len(rankings[:max_results])} "
+                f"option(s) Haiku skipped (ranked={len(ranked)}, input={len(results)})",
+                flush=True,
+            )
 
         # Stable re-sort. Tiers:
         #   1. origin_mismatch OR return_mismatch → bottom (hard rule).
