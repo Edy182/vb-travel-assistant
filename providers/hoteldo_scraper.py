@@ -1898,7 +1898,37 @@ def _extract_featured_combo(page):
 
             const starEls = chosen.querySelectorAll('i.eva-3-icon-star-filled, [class*=icon-star-filled]');
             out.stars = starEls.length;
+        }
 
+        // Stars fallback. When HotelDO renders only the wizard (no
+        // .chosen-cluster), the block above sets out.stars to nothing,
+        // which left the promoted-featured-combo row at stars=0. Haiku
+        // then dings the row in ranking ("no cumple 5 estrellas") even
+        // when the hotel is visibly 5-star. Sweep up by:
+        //   (a) reading star icons from the wizard's HOTEL step if any
+        //   (b) failing that, finding any visible cluster card whose
+        //       name matches the captured hotel name and copying its
+        //       star count
+        if (!out.stars) {
+            let stars = 0;
+            const wizardHotelStep = document.querySelector('.wizard-step-container.HOTEL');
+            if (wizardHotelStep) {
+                stars = wizardHotelStep.querySelectorAll('i.eva-3-icon-star-filled, [class*=icon-star-filled]').length;
+            }
+            if (!stars && out.hotel_name) {
+                const cards = document.querySelectorAll('.accommodation-cluster, .results-cluster-container');
+                for (const c of cards) {
+                    const nm = c.querySelector('h2.accommodation-name, [class*=accommodation-name]');
+                    if (nm && nm.textContent.trim() === out.hotel_name) {
+                        stars = c.querySelectorAll('i.eva-3-icon-star-filled, [class*=icon-star-filled]').length;
+                        break;
+                    }
+                }
+            }
+            if (stars) out.stars = stars;
+        }
+
+        if (chosen) {
             const ratingEl = chosen.querySelector('.rating-text, [class*=rating-text]');
             if (ratingEl) out.rating = ratingEl.textContent.trim();
 
