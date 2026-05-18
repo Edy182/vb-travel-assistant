@@ -2781,11 +2781,35 @@ def search_xiinbal(quote_request, max_results=5):
             for i, h in enumerate(raw):
                 price_total = h.get("price_total", 0)
 
-                # Convert delta prices to absolute for flight+hotel mode
-                if h.get("price_delta") and base_pkg > 0:
-                    price_total = base_pkg + price_total
-                    if price_total < 0:
-                        price_total = 0
+                # Convert delta prices to absolute for flight+hotel mode.
+                # data-hotel-totalprice on each accommodation card is a
+                # DELTA against the base flight package when the card
+                # carries data-hotel-showdifferenceinprices=true.
+                if h.get("price_delta"):
+                    if base_pkg > 0:
+                        price_total = base_pkg + price_total
+                        if price_total < 0:
+                            price_total = 0
+                    else:
+                        # Delta mode without a known base would emit a
+                        # price ~30x too low (the delta passes through
+                        # as if it were the total). Drop the result —
+                        # better to show fewer hotels than to quote
+                        # $1,066 for a 5★ AI Cancún package that's
+                        # actually ~$31,000. If you hit this log a lot,
+                        # the regexes in _read_vmash_total
+                        # (providers/xiinbal_scraper.py:1554) and the
+                        # post-picker fallback near line 2673 stopped
+                        # matching — Xiinbal probably changed the
+                        # sidebar DOM and they need widening.
+                        print(
+                            f"[Xiinbal] DROP {h.get('hotel_name', '?')}: "
+                            f"delta price ${price_total:,.0f} but base_pkg=0 "
+                            f"— would emit absurdly low total. Fix base_pkg "
+                            f"extraction.",
+                            flush=True,
+                        )
+                        continue
 
                 # Prefer the cheapest-rate committed total when
                 # available (portal-exact per rate). `price_total`
