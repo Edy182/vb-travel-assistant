@@ -1552,12 +1552,38 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
         }""") or 0
 
     def _read_vmash_total():
-        return page.evaluate(r"""() => {
+        result = page.evaluate(r"""() => {
             const text = document.body.innerText || '';
             const m = text.match(/([\d,.]+)\s*MXN\s*Precio total/i)
                   || text.match(/Precio total[^\d]*([\d,.]+)\s*MXN/i);
-            return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
-        }""") or 0
+            // Diagnostic snippet when both regexes miss — first hit of
+            // any price-context keyword + 200 chars after. Without this
+            // we can't see what Xiinbal's sidebar text actually looks
+            // like in prod when extraction silently returns 0 (and the
+            // delta-mode prices end up emitted ~30x too low).
+            let diag = '';
+            if (!m) {
+                const tags = ['Precio', 'Total', 'MXN', 'Resumen'];
+                for (const t of tags) {
+                    const i = text.indexOf(t);
+                    if (i >= 0) {
+                        diag = `(near "${t}"): ` + text.slice(Math.max(0, i-20), i+220).replace(/\s+/g, ' ');
+                        break;
+                    }
+                }
+                if (!diag) diag = '(no Precio/Total/MXN/Resumen in body)';
+            }
+            return {
+                value: m ? parseFloat(m[1].replace(/,/g, '')) : 0,
+                diag: diag,
+            };
+        }""") or {"value": 0, "diag": "(page.evaluate returned null)"}
+        if isinstance(result, dict):
+            val = result.get("value") or 0
+            if not val:
+                print(f"[Xiinbal] _read_vmash_total miss: {result.get('diag', '?')[:400]}", flush=True)
+            return val
+        return result or 0
 
     base_per_person = _read_vmash_per_person()
     base_price = _read_vmash_total()
@@ -2670,15 +2696,30 @@ def search_xiinbal(quote_request, max_results=5):
             base_pkg = flight_data.get('base_package_price', 0) if used_flights else 0
             fd_picker_landed = bool(flight_data.get('picker_landed_on_hotels'))
             if used_flights and fd_picker_landed:
-                fresh = page.evaluate(r"""() => {
+                fresh_result = page.evaluate(r"""() => {
                     const text = document.body.innerText || '';
                     const m = text.match(/([\d,.]+)\s*MXN\s*Precio total/i)
                           || text.match(/Precio total[^\d]*([\d,.]+)\s*MXN/i);
-                    return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
-                }""") or 0
+                    let diag = '';
+                    if (!m) {
+                        const tags = ['Precio', 'Total', 'MXN', 'Resumen'];
+                        for (const t of tags) {
+                            const i = text.indexOf(t);
+                            if (i >= 0) {
+                                diag = `(near "${t}"): ` + text.slice(Math.max(0, i-20), i+220).replace(/\s+/g, ' ');
+                                break;
+                            }
+                        }
+                        if (!diag) diag = '(no Precio/Total/MXN/Resumen in body)';
+                    }
+                    return {value: m ? parseFloat(m[1].replace(/,/g, '')) : 0, diag: diag};
+                }""") or {"value": 0, "diag": "(eval returned null)"}
+                fresh = fresh_result.get("value", 0) if isinstance(fresh_result, dict) else (fresh_result or 0)
                 if fresh > 0:
                     print(f"[Xiinbal] Committed-combo base package price (post-picker): ${fresh:,.0f} (was ${base_pkg:,.0f})", flush=True)
                     base_pkg = fresh
+                elif isinstance(fresh_result, dict):
+                    print(f"[Xiinbal] post-picker base price miss: {fresh_result.get('diag', '?')[:400]}", flush=True)
             if used_flights and base_pkg > 0 and not fd_picker_landed:
                 print(f"[Xiinbal] Using base package price from summary: ${base_pkg:,.0f}", flush=True)
             elif used_flights and base_pkg == 0:
