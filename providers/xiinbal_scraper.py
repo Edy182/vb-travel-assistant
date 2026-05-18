@@ -145,6 +145,47 @@ def _login(page, context):
         document.body.style.overflow = 'auto';
     }""")
 
+    # Force MXN currency. Xiinbal does GeoIP currency detection on first
+    # visit and Railway's egress IP resolves to US → defaults to USD.
+    # Same login from a Mexican IP gets MXN. The whole downstream
+    # scraper (regexes, `data-hotel-totalprice` interpretation, price
+    # caps) assumes MXN, so a USD session silently emitted hotel
+    # totals ~30x too low (delta-mode cards) until the safety net
+    # PR started dropping them. Click the currency switcher when the
+    # current label isn't already Peso Mexicano; #btnChangeCurrency
+    # is the "swap to the other currency" link Xiinbal hides under
+    # the dropdown.
+    try:
+        current_currency = page.evaluate(
+            "() => document.querySelector('a.change-currency-list')?.textContent.trim() || ''"
+        ) or ""
+        if "Peso" not in current_currency:
+            switch = page.query_selector('a#btnChangeCurrency')
+            if switch:
+                switch.click()
+                # Currency switch triggers an AJAX update on the page;
+                # wait briefly for the label to flip before continuing
+                # so subsequent navigations get the new server-side
+                # session currency.
+                try:
+                    page.wait_for_function(
+                        "() => (document.querySelector('a.change-currency-list')?.textContent || '').includes('Peso')",
+                        timeout=8000,
+                    )
+                except Exception:
+                    time.sleep(2)
+                new_currency = page.evaluate(
+                    "() => document.querySelector('a.change-currency-list')?.textContent.trim() || ''"
+                ) or ""
+                print(f"[Xiinbal] Switched currency: '{current_currency}' → '{new_currency}'",
+                      flush=True)
+            else:
+                print(f"[Xiinbal] Currency is '{current_currency}' (not Peso) but no #btnChangeCurrency switch found", flush=True)
+        else:
+            print(f"[Xiinbal] Currency already MXN ({current_currency})", flush=True)
+    except Exception as e:
+        print(f"[Xiinbal] Currency switch failed: {e}", flush=True)
+
     return True
 
 
