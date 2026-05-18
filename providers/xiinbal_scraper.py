@@ -160,9 +160,17 @@ def _login(page, context):
             "() => document.querySelector('a.change-currency-list')?.textContent.trim() || ''"
         ) or ""
         if "Peso" not in current_currency:
-            switch = page.query_selector('a#btnChangeCurrency')
-            if switch:
-                switch.click()
+            # a#btnChangeCurrency lives inside a hidden dropdown menu
+            # (display:none until the toggle opens it). Playwright's
+            # element.click() waits up to 30s for visibility and times
+            # out — which is what the previous run logged. Trigger the
+            # click in-page via JS so the handler fires regardless of
+            # the CSS visibility state.
+            clicked = page.evaluate(
+                "() => { const el = document.querySelector('a#btnChangeCurrency');"
+                " if (el) { el.click(); return true; } return false; }"
+            )
+            if clicked:
                 # Currency switch triggers an AJAX update on the page;
                 # wait briefly for the label to flip before continuing
                 # so subsequent navigations get the new server-side
@@ -170,7 +178,7 @@ def _login(page, context):
                 try:
                     page.wait_for_function(
                         "() => (document.querySelector('a.change-currency-list')?.textContent || '').includes('Peso')",
-                        timeout=8000,
+                        timeout=10000,
                     )
                 except Exception:
                     time.sleep(2)
