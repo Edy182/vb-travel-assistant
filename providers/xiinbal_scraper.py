@@ -1552,36 +1552,59 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
         }""") or 0
 
     def _read_vmash_total():
+        # Xiinbal's sidebar shows "Precio total" with EITHER MXN or US$
+        # depending on the agency's currency setting. The original regex
+        # only matched MXN; in prod (May 2026) the wizard rendered
+        # "US$903 Precio total" instead, so both regexes silently
+        # returned 0 and delta-mode hotel cards emitted ~30x-too-low
+        # totals. Match both currencies; downstream code can apply FX
+        # if needed (or trust the absolute MXN delta cards directly).
         result = page.evaluate(r"""() => {
             const text = document.body.innerText || '';
-            const m = text.match(/([\d,.]+)\s*MXN\s*Precio total/i)
-                  || text.match(/Precio total[^\d]*([\d,.]+)\s*MXN/i);
-            // Diagnostic snippet when both regexes miss — first hit of
-            // any price-context keyword + 200 chars after. Without this
-            // we can't see what Xiinbal's sidebar text actually looks
-            // like in prod when extraction silently returns 0 (and the
-            // delta-mode prices end up emitted ~30x too low).
+            // Try MXN first (preferred when present), then USD with
+            // both US$ and USD$ prefixes seen in agency portals.
+            let m = text.match(/([\d,.]+)\s*MXN\s*Precio total/i)
+                 || text.match(/Precio total[^\d]*([\d,.]+)\s*MXN/i);
+            let currency = 'MXN';
+            if (!m) {
+                m = text.match(/USD?\$\s*([\d,.]+)\s*Precio total/i)
+                 || text.match(/Precio total[^\d]*USD?\$\s*([\d,.]+)/i);
+                if (m) currency = 'USD';
+            }
+            // Wider diagnostic window (500 chars on each side around
+            // the first price-context keyword) so when this still
+            // misses we can see what per-person amount lives nearby
+            // and whether an MXN value is present somewhere.
             let diag = '';
             if (!m) {
-                const tags = ['Precio', 'Total', 'MXN', 'Resumen'];
+                const tags = ['Precio total', 'Precio', 'Total', 'MXN', 'US$', 'USD', 'Resumen'];
                 for (const t of tags) {
                     const i = text.indexOf(t);
                     if (i >= 0) {
-                        diag = `(near "${t}"): ` + text.slice(Math.max(0, i-20), i+220).replace(/\s+/g, ' ');
+                        diag = `(near "${t}"): ` + text.slice(Math.max(0, i-500), i+500).replace(/\s+/g, ' ');
                         break;
                     }
                 }
-                if (!diag) diag = '(no Precio/Total/MXN/Resumen in body)';
+                if (!diag) diag = '(no price keywords in body)';
             }
             return {
                 value: m ? parseFloat(m[1].replace(/,/g, '')) : 0,
+                currency: currency,
                 diag: diag,
             };
-        }""") or {"value": 0, "diag": "(page.evaluate returned null)"}
+        }""") or {"value": 0, "currency": "", "diag": "(page.evaluate returned null)"}
         if isinstance(result, dict):
             val = result.get("value") or 0
+            cur = result.get("currency") or ""
             if not val:
-                print(f"[Xiinbal] _read_vmash_total miss: {result.get('diag', '?')[:400]}", flush=True)
+                print(f"[Xiinbal] _read_vmash_total miss: {result.get('diag', '?')[:1100]}", flush=True)
+            else:
+                print(f"[Xiinbal] _read_vmash_total: matched {val:,.0f} {cur}", flush=True)
+            # Returning the bare value preserves the existing contract:
+            # the caller (Python) interprets MXN as party-total. If
+            # currency=USD we still need to figure out whether $X is
+            # per-person or party-total before converting — wait one
+            # more log to nail down position relative to "por persona".
             return val
         return result or 0
 
@@ -2698,28 +2721,36 @@ def search_xiinbal(quote_request, max_results=5):
             if used_flights and fd_picker_landed:
                 fresh_result = page.evaluate(r"""() => {
                     const text = document.body.innerText || '';
-                    const m = text.match(/([\d,.]+)\s*MXN\s*Precio total/i)
-                          || text.match(/Precio total[^\d]*([\d,.]+)\s*MXN/i);
+                    let m = text.match(/([\d,.]+)\s*MXN\s*Precio total/i)
+                         || text.match(/Precio total[^\d]*([\d,.]+)\s*MXN/i);
+                    let currency = 'MXN';
+                    if (!m) {
+                        m = text.match(/USD?\$\s*([\d,.]+)\s*Precio total/i)
+                         || text.match(/Precio total[^\d]*USD?\$\s*([\d,.]+)/i);
+                        if (m) currency = 'USD';
+                    }
                     let diag = '';
                     if (!m) {
-                        const tags = ['Precio', 'Total', 'MXN', 'Resumen'];
+                        const tags = ['Precio total', 'Precio', 'Total', 'MXN', 'US$', 'USD', 'Resumen'];
                         for (const t of tags) {
                             const i = text.indexOf(t);
                             if (i >= 0) {
-                                diag = `(near "${t}"): ` + text.slice(Math.max(0, i-20), i+220).replace(/\s+/g, ' ');
+                                diag = `(near "${t}"): ` + text.slice(Math.max(0, i-500), i+500).replace(/\s+/g, ' ');
                                 break;
                             }
                         }
-                        if (!diag) diag = '(no Precio/Total/MXN/Resumen in body)';
+                        if (!diag) diag = '(no price keywords in body)';
                     }
-                    return {value: m ? parseFloat(m[1].replace(/,/g, '')) : 0, diag: diag};
-                }""") or {"value": 0, "diag": "(eval returned null)"}
+                    return {value: m ? parseFloat(m[1].replace(/,/g, '')) : 0, currency: currency, diag: diag};
+                }""") or {"value": 0, "currency": "", "diag": "(eval returned null)"}
                 fresh = fresh_result.get("value", 0) if isinstance(fresh_result, dict) else (fresh_result or 0)
+                fresh_cur = fresh_result.get("currency", "") if isinstance(fresh_result, dict) else ""
                 if fresh > 0:
-                    print(f"[Xiinbal] Committed-combo base package price (post-picker): ${fresh:,.0f} (was ${base_pkg:,.0f})", flush=True)
+                    print(f"[Xiinbal] Committed-combo base package price (post-picker): "
+                          f"{fresh:,.0f} {fresh_cur} (was ${base_pkg:,.0f})", flush=True)
                     base_pkg = fresh
                 elif isinstance(fresh_result, dict):
-                    print(f"[Xiinbal] post-picker base price miss: {fresh_result.get('diag', '?')[:400]}", flush=True)
+                    print(f"[Xiinbal] post-picker base price miss: {fresh_result.get('diag', '?')[:1100]}", flush=True)
             if used_flights and base_pkg > 0 and not fd_picker_landed:
                 print(f"[Xiinbal] Using base package price from summary: ${base_pkg:,.0f}", flush=True)
             elif used_flights and base_pkg == 0:
