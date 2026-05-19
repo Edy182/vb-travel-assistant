@@ -1530,15 +1530,29 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                 <span className="shrink-0 text-[9px] text-amber-500">{"★".repeat(opt.stars)}</span>
                               ) : null}
                             </div>
-                            <p className="text-[11px] text-[#555]">
-                              <span className="font-semibold text-[#635bff]">{opt.supplier}</span>
-                              {opt.board && (
-                                <span className="text-[#0a0a0a]"> · <span className="font-semibold">{opt.board}</span></span>
-                              )}
-                              {opt.nights ? (
-                                <span className="text-[#555]"> · {opt.nights} noches</span>
-                              ) : ""}
-                            </p>
+                            {(() => {
+                              // Fall back to recommended_room.board when the
+                              // root board is empty (TravelInn frequently
+                              // leaves it blank but populates the room). Strip
+                              // the trailing marketing copy ("Mejor Oferta
+                              // Disponible", "Best Available Rate", etc.) so
+                              // the agent sees a clean meal-plan label.
+                              const rawBoard = opt.board || opt.recommended_room?.board || "";
+                              const cleanBoard = rawBoard
+                                .replace(/\s*(Mejor Oferta Disponible|Best Available Rate|Tarifa más conveniente)\s*$/i, "")
+                                .trim();
+                              return (
+                                <p className="text-[11px] text-[#555]">
+                                  <span className="font-semibold text-[#635bff]">{opt.supplier}</span>
+                                  {cleanBoard && (
+                                    <span className="text-[#0a0a0a]"> · <span className="font-semibold">{cleanBoard}</span></span>
+                                  )}
+                                  {opt.nights ? (
+                                    <span className="text-[#555]"> · {opt.nights} noches</span>
+                                  ) : ""}
+                                </p>
+                              );
+                            })()}
                             {opt.origin_mismatch ? (
                               <p
                                 className="mt-0.5 text-[10px] font-medium text-amber-700"
@@ -1801,6 +1815,23 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             const colors = tone === "ida"
                               ? { ring: "ring-amber-200", bg: "bg-amber-50/70", labelFg: "text-amber-700", dotFg: "text-amber-600" }
                               : { ring: "ring-fuchsia-200", bg: "bg-fuchsia-50/60", labelFg: "text-fuchsia-700", dotFg: "text-fuchsia-600" };
+                            // Surface redeye warnings inline so the agent sees
+                            // "this is a 6am departure" before pasting the
+                            // quote to the client. Hour windows:
+                            //   < 07:00 → "Madrugador" (early morning)
+                            //   > 22:00 → "Nocturno" (late night)
+                            // We only badge the actual non-civilized hour
+                            // and never suppress the option — the agent
+                            // decides what to ship.
+                            const depHour = parseInt((dt || "").split(":")[0] || "-1", 10);
+                            const redeyeBadge =
+                              !Number.isNaN(depHour) && depHour >= 0
+                                ? depHour < 7
+                                  ? "Madrugador"
+                                  : depHour >= 22
+                                    ? "Nocturno"
+                                    : null
+                                : null;
                             return (
                               <div className={`group flex min-w-0 items-center gap-3 rounded-lg ${colors.bg} px-3 py-2 ring-1 ${colors.ring}`}>
                                 <Plane
@@ -1812,6 +1843,14 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                     <span className={`text-[9px] font-bold uppercase tracking-[0.12em] ${colors.labelFg}`}>{label}</span>
                                     {leg.stops === 0 && (
                                       <span className="rounded-full bg-emerald-100/80 px-1.5 text-[9px] font-semibold text-emerald-700">directo</span>
+                                    )}
+                                    {redeyeBadge && (
+                                      <span
+                                        className="rounded-full bg-orange-100 px-1.5 text-[9px] font-semibold text-orange-700"
+                                        title={`Salida a las ${dt} hrs — confirmá con el cliente antes de enviar la cotización.`}
+                                      >
+                                        ⚠ {redeyeBadge}
+                                      </span>
                                     )}
                                   </div>
                                   <div className="mt-0.5 flex items-baseline gap-1.5">
