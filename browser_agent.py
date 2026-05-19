@@ -164,6 +164,49 @@ def _navigate_datepicker(page, target_year, target_month):
             break
 
 
+def _parse_combo_leg_text(text, direction):
+    """Convert a cheapest_combo leg text like
+    'MEX - CUN Sin escalas 16:55 - 20:26' into a flight dict that
+    matches the shape of cards extracted by _dom_extract_flights_from_cards.
+
+    In TravelInn's v2 picker the 'all flights' page is a list of
+    ida-side combo options; there's no separate vuelta picker — the SPA
+    binds a default vuelta to the selected ida. We can still expose at
+    least one vuelta per hotel by parsing the mainPackageCard's vuelta
+    summary text. Returns None if the text doesn't match the expected
+    'ORIG - DEST [escalas] HH:MM - HH:MM' shape."""
+    import re as _re
+    if not text:
+        return None
+    raw = (text or "").replace(" ", " ").strip()
+    m = _re.match(
+        r"^([A-Z]{3})\s*-\s*([A-Z]{3}).*?(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})",
+        raw,
+    )
+    if not m:
+        return None
+    dep, arr, dep_t, arr_t = m.groups()
+    low = raw.lower()
+    if "sin escalas" in low or "sin escala" in low or "directo" in low:
+        stops = 0
+    elif "1 escala" in low or "una escala" in low:
+        stops = 1
+    elif "2 escalas" in low:
+        stops = 2
+    else:
+        stops = 0
+    return {
+        "direction": direction,
+        "departure_airport": dep,
+        "arrival_airport": arr,
+        "departure_time": dep_t,
+        "arrival_time": arr_t,
+        "stops": stops,
+        "route": f"{dep} - {arr}",
+        "_source": "cheapest_combo",
+    }
+
+
 def search_travelinn(quote_request, max_results=10):
     """
     Search Travel Inn portal for hotel availability.
@@ -1050,60 +1093,276 @@ def search_travelinn(quote_request, max_results=10):
                                 # tab silently — the page stays on ida cards
                                 # and we ship duplicate MEX→CUN legs.
                                 regreso_flights = []
-                                try:
-                                    advanced = page.evaluate("""() => {
-                                        const els = Array.from(document.querySelectorAll('a, button, span, div, li'));
-                                        const tab = els.find(el => /elige\\s+vuelo\\s+de\\s+regreso|^\\s*regreso\\s*$|vuelo de regreso/i.test((el.textContent || '').trim()) && el.children.length <= 3);
-                                        if (tab) { tab.scrollIntoView({block:'center'}); tab.click(); return 'tab'; }
-                                        return null;
+                                dest_iata_for_check = (
+                                    _resolve_iata_code(destino).upper() if destino else ""
+                                )
+
+                                def _wait_for_cards_then_extract():
+                                    """Wait until at least one card on the page
+                                    actually represents a vuelta (dest→origin),
+                                    then extract. The v2 SPA keeps the old ida
+                                    cards in the DOM for a moment after the
+                                    'Continuar paquete' click, so just waiting
+                                    for `article.flightCard` to exist gives us
+                                    stale ida cards. We watch the card
+                                    aria-label / route to flip instead. If
+                                    nothing flips within 8s, the click didn't
+                                    actually advance — return ([], reason)."""
+                                    origin_iata = (
+                                        _resolve_iata_code(ciudad_salida).upper()
+                                        if ciudad_salida else ""
+                                    )
+                                    try:
+                                        page.wait_for_function(
+                                            """(args) => {
+                                                const dest = args.dest;
+                                                const origin = args.origin;
+                                                const v2cards = document.querySelectorAll('.ffflightGroup.schedule').length;
+                                                if (v2cards > 0) return true;
+                                                const cards = Array.from(document.querySelectorAll('article.flightCard'));
+                                                if (cards.length === 0) return false;
+                                                // Look for any card whose aria-label says
+                                                // 'Vuelo de <dest> a <origin>' — that means
+                                                // the wizard has moved to the regreso step.
+                                                return cards.some(c => {
+                                                    const lbl = (c.getAttribute('aria-label') || '').toLowerCase();
+                                                    return dest && lbl.includes('de ' + dest.toLowerCase() + ' a');
+                                                });
+                                            }""",
+                                            arg={"dest": dest_iata_for_check, "origin": origin_iata},
+                                            timeout=8000,
+                                        )
+                                        time.sleep(1)
+                                    except Exception:
+                                        # Didn't flip in 8s — page didn't advance.
+                                        return [], "card aria-label never flipped to dest->origin within 8s"
+
+                                    candidate = _dom_extract_flights_from_cards(page, direction="vuelta")
+                                    if dest_iata_for_check and candidate:
+                                        still_ida = sum(
+                                            1 for f in candidate
+                                            if (f.get("arrival_airport") or "").upper() == dest_iata_for_check
+                                        )
+                                        if still_ida >= len(candidate) * 0.8:
+                                            return [], f"{still_ida}/{len(candidate)} cards still {dest_iata_for_check} arrivals"
+                                    return candidate, None
+
+                                def _dismiss_benefits_modal():
+                                    """The /paquetes/vuelos picker auto-opens an 'Añade
+                                    beneficios' upsell modal. If we leave it open the
+                                    'Continuar paquete' click below hits the modal's
+                                    own footer button instead of the main CTA, and the
+                                    wizard goes sideways. Confirm with the cheapest
+                                    benefit option (default 'Light') by clicking the
+                                    modal footer Continuar, OR close it via X / aria-
+                                    label dismiss buttons. Returns True if we did
+                                    something, False if there was no modal to handle."""
+                                    return page.evaluate("""() => {
+                                        const modalRoot = document.querySelector('[class*="modalUS"], .modal.show, .modal[style*="display: block"]');
+                                        if (!modalRoot) return false;
+                                        // Prefer explicit close X / dismiss buttons so we
+                                        // don't accidentally enroll in a paid benefit.
+                                        const closeBtn = modalRoot.querySelector('[aria-label*="cerrar" i], [aria-label*="close" i], .modalUS__close, .modal__close, button.close, [class*="close-btn"]');
+                                        if (closeBtn && closeBtn.offsetParent !== null) {
+                                            closeBtn.click();
+                                            return 'closed';
+                                        }
+                                        // Fallback: click the Light/cheapest tier card
+                                        // first if present, then the footer Continuar.
+                                        const lightCard = Array.from(modalRoot.querySelectorAll('[class*="article"], [class*="card"], [class*="tier"]'))
+                                            .find(el => /^\\s*light\\s*$/i.test((el.querySelector('h3, h4, [class*="title"]')?.textContent || '').trim()));
+                                        if (lightCard) lightCard.click();
+                                        const footerBtn = modalRoot.querySelector('button.modalUS__footer--button, .modal-footer button.btn-primary, button.button__primary');
+                                        if (footerBtn && footerBtn.offsetParent !== null) {
+                                            footerBtn.click();
+                                            return 'continuar-modal';
+                                        }
+                                        return 'noop';
                                     }""")
-                                    if not advanced:
-                                        # Fallback to card-click strategy.
-                                        first_flight_btn = (
-                                            page.query_selector('article.flightCard')
-                                            or page.query_selector('.itemRate.flight-list')
-                                            or page.query_selector('[class*="itemRate"]')
-                                            or page.query_selector('.ffflightGroup.schedule')
-                                        )
-                                        if first_flight_btn and first_flight_btn.is_visible():
-                                            first_flight_btn.click()
-                                            advanced = "card"
-                                    if advanced:
-                                        time.sleep(3)
+
+                                def _click_continuar_paquete():
+                                    """v2 layout: the button that actually advances the
+                                    wizard from ida -> regreso is the primary CTA
+                                    'Continuar paquete' (class mainPackageCard__button).
+                                    The 'Elige vuelo de regreso' text exists but is a
+                                    step label, not clickable. We pin to the specific
+                                    class so we don't accidentally click the upsell
+                                    modal's 'Continuar' button."""
+                                    return page.evaluate("""() => {
+                                        const candidates = Array.from(document.querySelectorAll(
+                                            'button.mainPackageCard__button'
+                                        ));
+                                        const btn = candidates.find(b =>
+                                            b.offsetParent !== null &&
+                                            /continuar/i.test((b.textContent || '').trim())
+                                        );
+                                        if (btn) { btn.scrollIntoView({block:'center'}); btn.click(); return true; }
+                                        return false;
+                                    }""")
+
+                                def _click_card_to_advance():
+                                    """Legacy fallback: click the first flight card.
+                                    On the old layout this committed the ida and
+                                    auto-advanced. On v2 it usually opens a details
+                                    modal but is kept as a last-resort attempt."""
+                                    btn = (
+                                        page.query_selector('article.flightCard')
+                                        or page.query_selector('.itemRate.flight-list')
+                                        or page.query_selector('[class*="itemRate"]')
+                                        or page.query_selector('.ffflightGroup.schedule')
+                                    )
+                                    if btn and btn.is_visible():
+                                        btn.click()
+                                        return True
+                                    return False
+
+                                try:
+                                    via_used = None
+                                    sanity_msg = None
+
+                                    # The picker auto-opens an "Añade beneficios" upsell
+                                    # modal that, if left open, occludes the wizard step
+                                    # transition. Dismiss it first.
+                                    dismissed = _dismiss_benefits_modal()
+                                    if dismissed:
+                                        print(f"[TravelInn]   benefits modal: {dismissed}", flush=True)
+                                        time.sleep(1)
+
+                                    # Strategy 1 (v2): click "Continuar paquete" — the
+                                    # primary CTA that actually advances to the regreso
+                                    # picker. Default ida is already selected by the
+                                    # portal so we don't need to pick a card first.
+                                    if _click_continuar_paquete():
+                                        regreso_flights, sanity_msg = _wait_for_cards_then_extract()
+                                        if regreso_flights:
+                                            via_used = "continuar"
+
+                                    # Strategy 2 (legacy): the "Elige vuelo de regreso"
+                                    # tab/breadcrumb. Worked on the old layout and is
+                                    # cheap to attempt as a fallback.
+                                    if not regreso_flights:
+                                        if sanity_msg:
+                                            print(f"[TravelInn]   Continuar didn't advance ({sanity_msg}); trying tab fallback", flush=True)
+                                        advanced = page.evaluate("""() => {
+                                            const els = Array.from(document.querySelectorAll('a, button, [role="tab"], [role="button"], span, div, li'));
+                                            const tab = els.find(el => /elige\\s+vuelo\\s+de\\s+regreso|^\\s*regreso\\s*$|vuelo de regreso/i.test((el.textContent || '').trim()) && el.children.length <= 3);
+                                            if (tab) { tab.scrollIntoView({block:'center'}); tab.click(); return 'tab'; }
+                                            return null;
+                                        }""")
+                                        if advanced == "tab":
+                                            regreso_flights, sanity_msg = _wait_for_cards_then_extract()
+                                            if regreso_flights:
+                                                via_used = "tab"
+
+                                    # Strategy 3 (legacy v1): click the first flight card.
+                                    if not regreso_flights:
+                                        if sanity_msg:
+                                            print(f"[TravelInn]   Tab didn't advance ({sanity_msg}); trying card-click fallback", flush=True)
+                                        if _click_card_to_advance():
+                                            regreso_flights, sanity_msg = _wait_for_cards_then_extract()
+                                            if regreso_flights:
+                                                via_used = "card"
+                                        elif not sanity_msg:
+                                            sanity_msg = "no Continuar/tab/card advance affordance found"
+
+                                    # Strategy 4 (v2 final fallback): synthesize a single
+                                    # vuelta from the mainPackageCard summary. In v2 the
+                                    # 'Cambiar vuelo' page is an ida-only combo picker —
+                                    # the vuelta is auto-bound by the SPA and only shown
+                                    # textually in the mainPackageCard. We already
+                                    # captured that as `cheapest_combo` above. Convert
+                                    # its vuelta_text into a single flight entry so the
+                                    # quote ships with at least one vuelta option per
+                                    # hotel. The agent can still drill into TravelInn
+                                    # via `travelinn_url` for alts.
+                                    if not regreso_flights:
+                                        combo_synth = results[i].get("cheapest_combo") or {}
+                                        vuelta_text = combo_synth.get("vuelta_text") or ""
+                                        synth = _parse_combo_leg_text(vuelta_text, "vuelta")
+                                        if synth:
+                                            synth["airline"] = combo_synth.get("airline") or ""
+                                            synth["selected"] = True
+                                            regreso_flights = [synth]
+                                            via_used = "combo-synth"
+                                            print(f"[TravelInn]   Synthesized 1 vuelta from cheapest_combo: {synth['departure_airport']}-{synth['arrival_airport']} {synth['departure_time']}-{synth['arrival_time']}", flush=True)
+
+                                    if not regreso_flights:
+                                        # Both strategies failed. Capture a richer
+                                        # diagnostic so the next iteration has real
+                                        # selectors to work with — beats guessing.
+                                        # We dump visible buttons, headings, section
+                                        # markers AND a tiny outerHTML peek of the
+                                        # main content container.
                                         try:
-                                            page.wait_for_function(
-                                                """() => {
-                                                    const legacy = document.querySelectorAll('article.flightCard').length;
-                                                    const v2 = document.querySelectorAll('.ffflightGroup.schedule').length;
-                                                    return legacy > 0 || v2 > 0;
-                                                }""",
-                                                timeout=15000,
-                                            )
-                                            time.sleep(1)
-                                        except Exception:
-                                            time.sleep(3)
-                                        regreso_flights = _dom_extract_flights_from_cards(page, direction="vuelta")
-                                        # Sanity check: if the route on extracted
-                                        # cards still says MEX→CUN (i.e. dest is
-                                        # arrival), the tab click didn't actually
-                                        # advance — drop them so route-correction
-                                        # below doesn't end up with zero vuelta.
-                                        dest_iata_for_check = (
-                                            _resolve_iata_code(destino).upper() if destino else ""
-                                        )
-                                        if dest_iata_for_check and regreso_flights:
-                                            still_ida = sum(
-                                                1 for f in regreso_flights
-                                                if (f.get("arrival_airport") or "").upper() == dest_iata_for_check
-                                            )
-                                            if still_ida >= len(regreso_flights) * 0.8:
-                                                print(f"[TravelInn]   Regreso advance failed — {still_ida}/{len(regreso_flights)} cards are still {dest_iata_for_check} arrivals; discarding", flush=True)
-                                                regreso_flights = []
-                                        print(f"[TravelInn]   Regreso: {len(regreso_flights)} (DOM, via {advanced})", flush=True)
+                                            diag = page.evaluate("""() => {
+                                                const trim = (s, n) => ((s || '').toString()).trim().slice(0, n);
+                                                const isVisible = el => el.offsetParent !== null;
+                                                const buttons = Array.from(document.querySelectorAll('button, a[role="button"], input[type="submit"], input[type="button"], [class*="btn"]'))
+                                                    .filter(isVisible)
+                                                    .filter(el => trim(el.textContent, 200).length > 0 && trim(el.textContent, 200).length < 60)
+                                                    .slice(0, 20)
+                                                    .map(el => ({
+                                                        t: el.tagName.toLowerCase(),
+                                                        c: trim(el.className?.toString?.(), 80),
+                                                        x: trim(el.textContent, 60),
+                                                    }));
+                                                const headings = Array.from(document.querySelectorAll('h1, h2, h3, h4, [class*="title"], [class*="heading"]'))
+                                                    .filter(isVisible)
+                                                    .slice(0, 10)
+                                                    .map(el => ({
+                                                        t: el.tagName.toLowerCase(),
+                                                        c: trim(el.className?.toString?.(), 60),
+                                                        x: trim(el.textContent, 80),
+                                                    }));
+                                                // Section markers — anything that looks like a step indicator,
+                                                // wizard nav, tab strip, or accordion header.
+                                                const sections = Array.from(document.querySelectorAll('[role="tab"], [role="tablist"], .nav-item, .nav-tabs, [class*="wizard"], [class*="step"], [class*="breadcrumb"], [class*="stepper"], nav'))
+                                                    .filter(isVisible)
+                                                    .slice(0, 10)
+                                                    .map(el => ({
+                                                        t: el.tagName.toLowerCase(),
+                                                        c: trim(el.className?.toString?.(), 80),
+                                                        x: trim(el.textContent, 80),
+                                                    }));
+                                                // First-card structure: what does an article.flightCard look like?
+                                                const firstCard = document.querySelector('article.flightCard, .ffflightGroup.schedule');
+                                                const firstCardHtml = firstCard ? trim(firstCard.outerHTML, 800) : null;
+                                                const cardClickables = firstCard
+                                                    ? Array.from(firstCard.querySelectorAll('button, a, [role="button"], [class*="btn"]'))
+                                                        .filter(isVisible)
+                                                        .slice(0, 8)
+                                                        .map(el => ({
+                                                            t: el.tagName.toLowerCase(),
+                                                            c: trim(el.className?.toString?.(), 80),
+                                                            x: trim(el.textContent, 40),
+                                                        }))
+                                                    : [];
+                                                return {
+                                                    url: location.href,
+                                                    title: document.title,
+                                                    h: headings,
+                                                    btns: buttons,
+                                                    secs: sections,
+                                                    cardClickables,
+                                                    cardHtml: firstCardHtml,
+                                                };
+                                            }""")
+                                            # Print as separate lines so Railway log
+                                            # readers can grep without re-wrapping.
+                                            print(f"[TravelInn]   regreso-advance failed: {sanity_msg}", flush=True)
+                                            print(f"[TravelInn]   diag.url={diag.get('url')}", flush=True)
+                                            print(f"[TravelInn]   diag.h={diag.get('h')}", flush=True)
+                                            print(f"[TravelInn]   diag.btns={diag.get('btns')}", flush=True)
+                                            print(f"[TravelInn]   diag.secs={diag.get('secs')}", flush=True)
+                                            print(f"[TravelInn]   diag.cardClickables={diag.get('cardClickables')}", flush=True)
+                                            print(f"[TravelInn]   diag.cardHtml={diag.get('cardHtml')}", flush=True)
+                                        except Exception as diag_err:
+                                            print(f"[TravelInn]   regreso-advance failed ({sanity_msg}); diag-capture errored: {diag_err}", flush=True)
+                                        print(f"[TravelInn]   No tab or flight card to advance to regreso", flush=True)
+                                    else:
+                                        print(f"[TravelInn]   Regreso: {len(regreso_flights)} (DOM, via {via_used})", flush=True)
                                         page.go_back()
                                         time.sleep(1)
-                                    else:
-                                        print(f"[TravelInn]   No tab or flight card to advance to regreso", flush=True)
                                 except Exception as e:
                                     print(f"[TravelInn]   Regreso error: {e}", flush=True)
 
@@ -1181,7 +1440,13 @@ def search_travelinn(quote_request, max_results=10):
                                         None,
                                     )
                                     new_flight_details = [x for x in (ida_pick, vu_pick) if x]
-                                    if new_flight_details:
+                                    # Only overwrite the headline pair when we have BOTH
+                                    # ida AND vuelta from the second pass. Otherwise we'd
+                                    # downgrade the per-hotel panel's already-good 2-leg
+                                    # banner into a 1-leg ida-only — and the dashboard
+                                    # would lose the vuelta entirely even though the panel
+                                    # had it.
+                                    if ida_pick and vu_pick:
                                         results[i]["flight_details"] = new_flight_details
                                     ida_count = len([f for f in all_flights if f.get("direction") == "ida"])
                                     reg_count = len([f for f in all_flights if f.get("direction") == "vuelta"])
