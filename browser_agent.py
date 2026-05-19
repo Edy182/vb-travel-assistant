@@ -1050,60 +1050,108 @@ def search_travelinn(quote_request, max_results=10):
                                 # tab silently — the page stays on ida cards
                                 # and we ship duplicate MEX→CUN legs.
                                 regreso_flights = []
+                                dest_iata_for_check = (
+                                    _resolve_iata_code(destino).upper() if destino else ""
+                                )
+
+                                def _wait_for_cards_then_extract():
+                                    """Sleep, wait for any flight card markup,
+                                    extract as vuelta, and return the list
+                                    minus sanity-failing entries. A 'sanity
+                                    fail' means 80%+ of cards still have
+                                    arrival=destIATA (i.e. they're ida cards
+                                    re-stamped, the wizard didn't advance)."""
+                                    time.sleep(3)
+                                    try:
+                                        page.wait_for_function(
+                                            """() => {
+                                                const legacy = document.querySelectorAll('article.flightCard').length;
+                                                const v2 = document.querySelectorAll('.ffflightGroup.schedule').length;
+                                                return legacy > 0 || v2 > 0;
+                                            }""",
+                                            timeout=15000,
+                                        )
+                                        time.sleep(1)
+                                    except Exception:
+                                        time.sleep(3)
+                                    candidate = _dom_extract_flights_from_cards(page, direction="vuelta")
+                                    if dest_iata_for_check and candidate:
+                                        still_ida = sum(
+                                            1 for f in candidate
+                                            if (f.get("arrival_airport") or "").upper() == dest_iata_for_check
+                                        )
+                                        if still_ida >= len(candidate) * 0.8:
+                                            return [], f"{still_ida}/{len(candidate)} cards still {dest_iata_for_check} arrivals"
+                                    return candidate, None
+
+                                def _click_card_to_advance():
+                                    btn = (
+                                        page.query_selector('article.flightCard')
+                                        or page.query_selector('.itemRate.flight-list')
+                                        or page.query_selector('[class*="itemRate"]')
+                                        or page.query_selector('.ffflightGroup.schedule')
+                                    )
+                                    if btn and btn.is_visible():
+                                        btn.click()
+                                        return True
+                                    return False
+
                                 try:
+                                    # Strategy 1: explicit "Elige vuelo de regreso" tab.
                                     advanced = page.evaluate("""() => {
-                                        const els = Array.from(document.querySelectorAll('a, button, span, div, li'));
+                                        const els = Array.from(document.querySelectorAll('a, button, [role="tab"], [role="button"], span, div, li'));
                                         const tab = els.find(el => /elige\\s+vuelo\\s+de\\s+regreso|^\\s*regreso\\s*$|vuelo de regreso/i.test((el.textContent || '').trim()) && el.children.length <= 3);
                                         if (tab) { tab.scrollIntoView({block:'center'}); tab.click(); return 'tab'; }
                                         return null;
                                     }""")
-                                    if not advanced:
-                                        # Fallback to card-click strategy.
-                                        first_flight_btn = (
-                                            page.query_selector('article.flightCard')
-                                            or page.query_selector('.itemRate.flight-list')
-                                            or page.query_selector('[class*="itemRate"]')
-                                            or page.query_selector('.ffflightGroup.schedule')
-                                        )
-                                        if first_flight_btn and first_flight_btn.is_visible():
-                                            first_flight_btn.click()
-                                            advanced = "card"
-                                    if advanced:
-                                        time.sleep(3)
+                                    via_used = None
+                                    if advanced == "tab":
+                                        regreso_flights, sanity_msg = _wait_for_cards_then_extract()
+                                        if regreso_flights:
+                                            via_used = "tab"
+                                        else:
+                                            # Tab click was found+clicked but the wizard
+                                            # didn't actually advance. Try strategy 2 in
+                                            # the same iteration before we give up.
+                                            print(f"[TravelInn]   Tab click didn't advance ({sanity_msg or 'no cards'}); trying card-click fallback", flush=True)
+                                            if _click_card_to_advance():
+                                                regreso_flights, sanity_msg = _wait_for_cards_then_extract()
+                                                if regreso_flights:
+                                                    via_used = "card"
+                                    else:
+                                        # Strategy 2: click a flight card to commit the
+                                        # ida — wizard normally auto-advances to vuelta.
+                                        if _click_card_to_advance():
+                                            regreso_flights, sanity_msg = _wait_for_cards_then_extract()
+                                            if regreso_flights:
+                                                via_used = "card"
+                                        else:
+                                            sanity_msg = "no tab and no clickable flight card found"
+
+                                    if not regreso_flights:
+                                        # Both strategies failed. Capture a small
+                                        # diagnostic so the next iteration has real
+                                        # selectors to work with — beats guessing.
                                         try:
-                                            page.wait_for_function(
-                                                """() => {
-                                                    const legacy = document.querySelectorAll('article.flightCard').length;
-                                                    const v2 = document.querySelectorAll('.ffflightGroup.schedule').length;
-                                                    return legacy > 0 || v2 > 0;
-                                                }""",
-                                                timeout=15000,
-                                            )
-                                            time.sleep(1)
+                                            diag = page.evaluate("""() => {
+                                                const visibleTabs = Array.from(document.querySelectorAll('[role="tab"], .nav-item, [class*="tab"], [class*="step"], [class*="breadcrumb"] *'))
+                                                    .filter(el => el.offsetParent !== null && (el.textContent || '').trim().length < 100)
+                                                    .slice(0, 12)
+                                                    .map(el => ({
+                                                        t: el.tagName.toLowerCase(),
+                                                        c: (el.className?.toString?.() || '').slice(0, 80),
+                                                        x: (el.textContent || '').trim().slice(0, 60),
+                                                    }));
+                                                return { url: location.href, title: document.title, tabs: visibleTabs };
+                                            }""")
+                                            print(f"[TravelInn]   regreso-advance failed ({sanity_msg}); diag={diag}", flush=True)
                                         except Exception:
-                                            time.sleep(3)
-                                        regreso_flights = _dom_extract_flights_from_cards(page, direction="vuelta")
-                                        # Sanity check: if the route on extracted
-                                        # cards still says MEX→CUN (i.e. dest is
-                                        # arrival), the tab click didn't actually
-                                        # advance — drop them so route-correction
-                                        # below doesn't end up with zero vuelta.
-                                        dest_iata_for_check = (
-                                            _resolve_iata_code(destino).upper() if destino else ""
-                                        )
-                                        if dest_iata_for_check and regreso_flights:
-                                            still_ida = sum(
-                                                1 for f in regreso_flights
-                                                if (f.get("arrival_airport") or "").upper() == dest_iata_for_check
-                                            )
-                                            if still_ida >= len(regreso_flights) * 0.8:
-                                                print(f"[TravelInn]   Regreso advance failed — {still_ida}/{len(regreso_flights)} cards are still {dest_iata_for_check} arrivals; discarding", flush=True)
-                                                regreso_flights = []
-                                        print(f"[TravelInn]   Regreso: {len(regreso_flights)} (DOM, via {advanced})", flush=True)
+                                            print(f"[TravelInn]   regreso-advance failed ({sanity_msg}); diag-capture errored", flush=True)
+                                        print(f"[TravelInn]   No tab or flight card to advance to regreso", flush=True)
+                                    else:
+                                        print(f"[TravelInn]   Regreso: {len(regreso_flights)} (DOM, via {via_used})", flush=True)
                                         page.go_back()
                                         time.sleep(1)
-                                    else:
-                                        print(f"[TravelInn]   No tab or flight card to advance to regreso", flush=True)
                                 except Exception as e:
                                     print(f"[TravelInn]   Regreso error: {e}", flush=True)
 
