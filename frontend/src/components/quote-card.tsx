@@ -13,10 +13,20 @@ import {
   RefreshCw,
   Bot,
   Loader2,
+  Copy,
+  Check,
+  X,
+  GitCompare,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { QuoteForm, type QuoteFormHandle, matchProvider } from "@/components/quote-form";
 import { triggerSupplierSearch, stopSupplierSearch } from "@/lib/api";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Per-quote card. Holds:
@@ -476,6 +486,21 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
       }
     >
   >({});
+
+  // Compare mode — set of option keys the agent has ticked to compare
+  // side-by-side. Cap at 3 (matches "3 cotizaciones para el cliente").
+  // When >= 2 we render a sticky bottom bar; when the agent clicks it
+  // a 3-column dialog renders the picked options for copy-paste.
+  const [comparedKeys, setComparedKeys] = useState<Set<string>>(new Set());
+  const [compareOpen, setCompareOpen] = useState(false);
+  function toggleCompared(key: string) {
+    setComparedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else if (next.size < 3) next.add(key);
+      return next;
+    });
+  }
 
   // Verified iff the displayed price is a single direct TravelInn
   // data point (cheapest combo, hotel header default, or exactly one
@@ -1505,17 +1530,37 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                     const roomsOpen = openRooms.has(key);
                     const flightsOpen = openFlights.has(key);
 
+                    const isCompared = comparedKeys.has(key);
                     return (
                       <div
                         key={key}
-                        className={`rounded-xl px-4 py-3 shadow-[var(--elev-0)] transition-shadow hover:shadow-[var(--elev-1)] ${
-                          opt.rank === 1
-                            ? "bg-gradient-to-br from-amber-50/60 via-white to-fuchsia-50/40 ring-2 ring-amber-300/60"
-                            : "bg-white"
+                        className={`relative rounded-xl px-4 py-3 shadow-[var(--elev-0)] transition-shadow hover:shadow-[var(--elev-1)] ${
+                          isCompared
+                            ? "bg-gradient-to-br from-fuchsia-50/70 via-white to-amber-50/40 ring-2 ring-fuchsia-400/70"
+                            : opt.rank === 1
+                              ? "bg-gradient-to-br from-amber-50/60 via-white to-fuchsia-50/40 ring-2 ring-amber-300/60"
+                              : "bg-white"
                         }`}
                       >
+                        {/* Compare-mode checkbox (top-right corner). Pick up to
+                            3 cards; sticky bar at the bottom of the page opens
+                            a side-by-side dialog for copy-to-WhatsApp. */}
+                        <button
+                          type="button"
+                          onClick={() => toggleCompared(key)}
+                          aria-label={isCompared ? "Quitar de comparar" : "Agregar a comparar (máx 3)"}
+                          disabled={!isCompared && comparedKeys.size >= 3}
+                          className={`absolute right-2 top-2 z-10 inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[10px] font-semibold transition-colors ${
+                            isCompared
+                              ? "border-fuchsia-400 bg-fuchsia-500 text-white shadow-sm"
+                              : "border-[#ddd] bg-white text-[#666] hover:border-fuchsia-300 hover:text-fuchsia-700 disabled:cursor-not-allowed disabled:opacity-40"
+                          }`}
+                        >
+                          {isCompared ? <Check className="h-3 w-3" strokeWidth={3} /> : <GitCompare className="h-3 w-3" strokeWidth={2.5} />}
+                          <span>{isCompared ? "Comparando" : "Comparar"}</span>
+                        </button>
                         {/* Clean top row: rank + name + stars + price + Usar */}
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex items-center gap-2.5 pr-24">
                           {opt.rank ? (
                             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 via-rose-500 to-fuchsia-600 text-[11px] font-bold text-white shadow-sm">
                               {opt.rank}
@@ -2295,7 +2340,256 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
           {/* end two-column workspace */}
         </div>
       </div>
+
+      {/* Compare-mode UI: sticky bar at the bottom of this card's section
+          when 2 or 3 cards are ticked, and a side-by-side dialog the
+          agent opens to copy a WhatsApp-ready 3-quote message. */}
+      {comparedKeys.size >= 1 && (
+        <div className="sticky bottom-3 z-30 mx-auto mt-3 flex w-full max-w-3xl items-center justify-between gap-3 rounded-full border border-fuchsia-300 bg-white/95 px-4 py-2 shadow-lg backdrop-blur">
+          <span className="text-[12px] font-semibold text-[#0a0a0a]">
+            <GitCompare className="mr-1 inline h-3.5 w-3.5 text-fuchsia-600" strokeWidth={2.5} />
+            {comparedKeys.size}/3 opciones marcadas para comparar
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setComparedKeys(new Set())}
+              className="rounded-full px-3 py-1 text-[11px] font-semibold text-[#666] hover:bg-[#f4f4f4]"
+            >
+              Limpiar
+            </button>
+            <button
+              type="button"
+              onClick={() => setCompareOpen(true)}
+              disabled={comparedKeys.size < 2}
+              className="rounded-full bg-fuchsia-600 px-3 py-1 text-[11px] font-semibold text-white shadow-sm hover:bg-fuchsia-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {comparedKeys.size < 2 ? "Marca al menos 2" : "Ver comparativa →"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <CompareDialog
+        open={compareOpen}
+        onOpenChange={setCompareOpen}
+        selected={(q.supplier_results || [])
+          .map((opt, idx) => ({ opt, key: opt.option_id || `idx-${idx}` }))
+          .filter((x) => comparedKeys.has(x.key))
+          .map((x) => x.opt)}
+        destino={q.quote_request?.destino || ""}
+        fecha_inicio={q.quote_request?.fecha_ida || ""}
+        fecha_fin={q.quote_request?.fecha_vuelta || ""}
+        totalTravelers={totalTravelers}
+      />
     </motion.div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Compare-3 dialog. Renders the selected supplier options side-by-side and
+// exposes a "Copiar para WhatsApp" button that builds an agent-friendly
+// plain-text message ready to paste into the customer chat. The format
+// preserves the same structure the agent already sees on the card so
+// nothing surprising shows up in the customer's message:
+//   - Hotel name + stars + meal plan
+//   - Total + per-person price in MXN
+//   - Ida and vuelta flight lines (airline + route + time)
+// Designed for paste-friendly text — uses bullets and emojis sparingly so
+// it renders well in WhatsApp's plain-text view.
+// ────────────────────────────────────────────────────────────────────────────
+function CompareDialog({
+  open,
+  onOpenChange,
+  selected,
+  destino,
+  fecha_inicio,
+  fecha_fin,
+  totalTravelers,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  selected: SupplierResult[];
+  destino: string;
+  fecha_inicio: string;
+  fecha_fin: string;
+  totalTravelers: number;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  function fmtMoney(n?: number) {
+    if (typeof n !== "number" || !isFinite(n) || n <= 0) return "";
+    return "$" + n.toLocaleString("es-MX", { maximumFractionDigits: 0 }) + " MXN";
+  }
+
+  function legLine(leg: SupplierFlightLeg | undefined, label: string): string {
+    if (!leg) return `  ${label}: (sin datos — verificar en portal)`;
+    const airline = leg.airline || "";
+    const route = (leg.departure_airport || "") + "-" + (leg.arrival_airport || "");
+    const time = (leg.departure_time || "") + "-" + (leg.arrival_time || "");
+    const stops = leg.stops === 0 ? "directo" : leg.stops ? `${leg.stops} escala${leg.stops > 1 ? "s" : ""}` : "";
+    return `  ${label}: ${airline} ${route} ${time}${stops ? " " + stops : ""}`.trim();
+  }
+
+  function buildWhatsAppText(): string {
+    const lines: string[] = [];
+    const where = destino || "tu destino";
+    const dates = fecha_inicio && fecha_fin ? `(${fecha_inicio} a ${fecha_fin})` : "";
+    lines.push(`🌴 *${selected.length} opciones para ${where}* ${dates}`.trim());
+    if (totalTravelers > 0) lines.push(`👥 ${totalTravelers} viajero${totalTravelers !== 1 ? "s" : ""}`);
+    lines.push("");
+    selected.forEach((opt, i) => {
+      const ida = (opt.flight_details || []).find((l) => (l.direction || "ida").includes("ida")) || opt.flight_details?.[0];
+      const vuelta = (opt.flight_details || []).find((l) => {
+        const d = l.direction || "";
+        return d.includes("vuelta") || d.includes("regreso");
+      });
+      const rawBoard = opt.board || opt.recommended_room?.board || "";
+      const board = rawBoard
+        .replace(/\s*(Mejor Oferta Disponible|Best Available Rate|Tarifa más conveniente)\s*$/i, "")
+        .trim();
+      const stars = opt.stars ? " " + "⭐".repeat(opt.stars) : "";
+      const room = opt.recommended_room?.room_type || "";
+      lines.push(`*${i + 1}. ${opt.hotel_name || "Hotel"}*${stars}`);
+      if (board || room) lines.push(`  ${[room, board].filter(Boolean).join(" · ")}`);
+      const total = opt.price_total;
+      const pp = opt.price_per_person;
+      if (total) lines.push(`  💰 ${fmtMoney(total)} total${pp && pp !== total ? ` / ${fmtMoney(pp)} p/p` : ""}`);
+      if (ida) lines.push(legLine(ida, "✈ Ida"));
+      if (vuelta) lines.push(legLine(vuelta, "↩ Vuelta"));
+      lines.push("");
+    });
+    lines.push("¿Cuál prefieres?");
+    return lines.join("\n");
+  }
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(buildWhatsAppText());
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <GitCompare className="h-4 w-4 text-fuchsia-600" />
+            Comparar {selected.length} opciones
+          </DialogTitle>
+        </DialogHeader>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+          {selected.map((opt, idx) => {
+            const ida = (opt.flight_details || []).find((l) => (l.direction || "ida").includes("ida")) || opt.flight_details?.[0];
+            const vuelta = (opt.flight_details || []).find((l) => {
+              const d = l.direction || "";
+              return d.includes("vuelta") || d.includes("regreso");
+            });
+            const rawBoard = opt.board || opt.recommended_room?.board || "";
+            const board = rawBoard
+              .replace(/\s*(Mejor Oferta Disponible|Best Available Rate|Tarifa más conveniente)\s*$/i, "")
+              .trim();
+            return (
+              <div
+                key={`cmp-${idx}`}
+                className="flex flex-col gap-2 rounded-xl border border-[#eee] bg-white p-4 shadow-sm"
+              >
+                <div className="flex items-start gap-2">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-500 to-amber-500 text-[12px] font-bold text-white">
+                    {idx + 1}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[14px] font-bold text-[#0a0a0a]" title={opt.hotel_name || ""}>
+                      {opt.hotel_name || "Hotel"}
+                    </p>
+                    <p className="text-[11px] text-[#666]">
+                      <span className="font-semibold text-[#635bff]">{opt.supplier}</span>
+                      {opt.stars ? <span className="ml-1 text-amber-500">{"★".repeat(opt.stars)}</span> : null}
+                    </p>
+                  </div>
+                </div>
+
+                {board && (
+                  <p className="text-[12px]">
+                    <span className="text-[#666]">Régimen:</span>{" "}
+                    <span className="font-semibold text-[#0a0a0a]">{board}</span>
+                  </p>
+                )}
+                {opt.recommended_room?.room_type && (
+                  <p className="text-[12px]">
+                    <span className="text-[#666]">Habitación:</span>{" "}
+                    <span className="font-semibold text-[#0a0a0a]">{opt.recommended_room.room_type}</span>
+                  </p>
+                )}
+
+                <div className="mt-1 rounded-lg bg-fuchsia-50/60 p-2">
+                  <p className="text-[10px] uppercase tracking-wider text-fuchsia-700">Precio</p>
+                  <p className="text-[16px] font-bold tabular-nums text-[#0a0a0a]">
+                    {fmtMoney(opt.price_total) || "—"}
+                  </p>
+                  {opt.price_per_person && opt.price_per_person !== opt.price_total && (
+                    <p className="text-[11px] text-[#666]">{fmtMoney(opt.price_per_person)} p/p</p>
+                  )}
+                </div>
+
+                <div className="rounded-lg bg-amber-50/40 p-2">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700">Ida</p>
+                  {ida ? (
+                    <p className="text-[11px] text-[#0a0a0a]">
+                      <span className="font-semibold">{ida.departure_time}→{ida.arrival_time}</span>
+                      <span className="text-[#666]"> · {ida.departure_airport}-{ida.arrival_airport}</span>
+                      {ida.airline && <span className="text-[#666]"> · {ida.airline}</span>}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] italic text-[#999]">sin datos</p>
+                  )}
+                </div>
+
+                <div className="rounded-lg bg-fuchsia-50/40 p-2">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-fuchsia-700">Vuelta</p>
+                  {vuelta ? (
+                    <p className="text-[11px] text-[#0a0a0a]">
+                      <span className="font-semibold">{vuelta.departure_time}→{vuelta.arrival_time}</span>
+                      <span className="text-[#666]"> · {vuelta.departure_airport}-{vuelta.arrival_airport}</span>
+                      {vuelta.airline && <span className="text-[#666]"> · {vuelta.airline}</span>}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] italic text-[#999]">sin datos — verificar en portal</p>
+                  )}
+                </div>
+
+                {(opt.origin_mismatch || opt.return_mismatch) && (
+                  <p className="rounded-md bg-amber-100 px-2 py-1 text-[10px] font-semibold text-amber-800">
+                    ⚠ Aeropuerto alternativo — confirmar con cliente
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-[11px] text-[#666]">
+            Copia el mensaje y pégalo directo en WhatsApp Web — incluye precio, vuelos, régimen y habitación.
+          </p>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-[12px] font-bold text-white shadow-sm transition-colors ${
+              copied ? "bg-emerald-600" : "bg-fuchsia-600 hover:bg-fuchsia-700"
+            }`}
+          >
+            {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+            {copied ? "Copiado" : "Copiar para WhatsApp"}
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
