@@ -156,39 +156,44 @@ def _login(page, context):
     # is the "swap to the other currency" link Xiinbal hides under
     # the dropdown.
     try:
-        current_currency = page.evaluate(
-            "() => document.querySelector('a.change-currency-list')?.textContent.trim() || ''"
-        ) or ""
+        def _read_currency():
+            return (page.evaluate(
+                "() => document.querySelector('a.change-currency-list')?.textContent.trim() || ''"
+            ) or "")
+        current_currency = _read_currency()
         if "Peso" not in current_currency:
-            # a#btnChangeCurrency lives inside a hidden dropdown menu
-            # (display:none until the toggle opens it). Playwright's
-            # element.click() waits up to 30s for visibility and times
-            # out — which is what the previous run logged. Trigger the
-            # click in-page via JS so the handler fires regardless of
-            # the CSS visibility state.
-            clicked = page.evaluate(
-                "() => { const el = document.querySelector('a#btnChangeCurrency');"
-                " if (el) { el.click(); return true; } return false; }"
-            )
-            if clicked:
-                # Currency switch triggers an AJAX update on the page;
-                # wait briefly for the label to flip before continuing
-                # so subsequent navigations get the new server-side
-                # session currency.
+            # `a#btnChangeCurrency` turned out to be a CYCLE toggle that
+            # advances one currency per click (USD -> EUR -> MXN -> USD
+            # on the agencies-MX storefront), not a "switch to MXN"
+            # action. A single click from USD landed us on EUR, not MXN,
+            # which broke every downstream regex that assumes MXN.
+            # Loop up to 4 clicks until the label contains "Peso" or we
+            # cycle back to where we started; bail out either way.
+            initial = current_currency
+            new_currency = current_currency
+            for attempt in range(4):
+                clicked = page.evaluate(
+                    "() => { const el = document.querySelector('a#btnChangeCurrency');"
+                    " if (el) { el.click(); return true; } return false; }"
+                )
+                if not clicked:
+                    break
                 try:
                     page.wait_for_function(
-                        "() => (document.querySelector('a.change-currency-list')?.textContent || '').includes('Peso')",
-                        timeout=10000,
+                        "(prev) => (document.querySelector('a.change-currency-list')?.textContent || '') !== prev",
+                        arg=new_currency,
+                        timeout=6000,
                     )
                 except Exception:
-                    time.sleep(2)
-                new_currency = page.evaluate(
-                    "() => document.querySelector('a.change-currency-list')?.textContent.trim() || ''"
-                ) or ""
-                print(f"[Xiinbal] Switched currency: '{current_currency}' → '{new_currency}'",
-                      flush=True)
-            else:
-                print(f"[Xiinbal] Currency is '{current_currency}' (not Peso) but no #btnChangeCurrency switch found", flush=True)
+                    time.sleep(1.5)
+                new_currency = _read_currency()
+                print(f"[Xiinbal] Currency cycle {attempt+1}: '{current_currency}' -> '{new_currency}'", flush=True)
+                if "Peso" in new_currency:
+                    break
+                if attempt > 0 and new_currency == initial:
+                    print("[Xiinbal] Currency cycle returned to start; no Peso option available", flush=True)
+                    break
+            print(f"[Xiinbal] Final currency: '{new_currency}'", flush=True)
         else:
             print(f"[Xiinbal] Currency already MXN ({current_currency})", flush=True)
     except Exception as e:
