@@ -1415,7 +1415,14 @@ def search_travelinn(quote_request, max_results=10):
                                     # agent still sees the portal's
                                     # default combo.
                                     from providers.flight_filter import filter_flight_options
-                                    all_flights = filter_flight_options(all_flights, keep_per_direction=3)
+                                    # 5 instead of 3 — agents on Bumeran asked
+                                    # for more ida alternatives because the
+                                    # 3-civilest defaults often clustered around
+                                    # the same airline; expanding to 5 surfaces
+                                    # cross-airline alts (Volaris/Aeromexico/Viva)
+                                    # without meaningfully slowing the scrape
+                                    # (the filter runs on already-extracted data).
+                                    all_flights = filter_flight_options(all_flights, keep_per_direction=5)
                                     results[i]["all_flight_options"] = all_flights
                                     # Override flight_details (the headline pair the
                                     # dashboard renders) with the filter-promoted
