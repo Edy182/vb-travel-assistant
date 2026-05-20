@@ -2949,6 +2949,26 @@ def search_xiinbal(quote_request, max_results=5):
                 if price_total <= 0:
                     continue
 
+                # Sanity floor: any package quote under $500 MXN total is
+                # mathematically impossible (the cheapest hostel + a one-way
+                # bus exceeds that). When we see one it means the absolute-
+                # mode path mis-read the data-hotel-totalprice attribute —
+                # either the portal switched to a per-night/per-person/
+                # score field, or the regex on line 2526 grabbed a leading
+                # digit fragment. Drop these instead of shipping $69 MXN
+                # cotizaciones to the agent. Log the raw price string so
+                # we can fix the parse later.
+                if not h.get("price_delta") and price_total < 500:
+                    print(
+                        f"[Xiinbal] DROP {h.get('hotel_name', '?')}: "
+                        f"absolute price ${price_total} below sanity floor "
+                        f"($500 MXN). Raw priceStr likely a non-price field "
+                        f"on data-hotel-totalprice. Consider re-inspecting "
+                        f"the card markup with MCP.",
+                        flush=True,
+                    )
+                    continue
+
                 price_per_night = round(price_total / nights, 2) if nights > 0 and price_total > 0 else 0
 
                 # If the picker path ran AND we didn't successfully
