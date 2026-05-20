@@ -162,38 +162,45 @@ def _login(page, context):
             ) or "")
         current_currency = _read_currency()
         if "Peso" not in current_currency:
-            # `a#btnChangeCurrency` turned out to be a CYCLE toggle that
-            # advances one currency per click (USD -> EUR -> MXN -> USD
-            # on the agencies-MX storefront), not a "switch to MXN"
-            # action. A single click from USD landed us on EUR, not MXN,
-            # which broke every downstream regex that assumes MXN.
-            # Loop up to 4 clicks until the label contains "Peso" or we
-            # cycle back to where we started; bail out either way.
-            initial = current_currency
-            new_currency = current_currency
-            for attempt in range(4):
-                clicked = page.evaluate(
-                    "() => { const el = document.querySelector('a#btnChangeCurrency');"
-                    " if (el) { el.click(); return true; } return false; }"
+            # MCP probe of the live currency widget showed what looked
+            # like one `a#btnChangeCurrency` is actually MULTIPLE anchors
+            # with the same (illegal) id — one per available currency.
+            # Each carries `data-target-currency="USD"` / "EUR" / "MXN"
+            # / etc. and an inline `onclick="changeCurrency([{name:
+            # 'currency', value:'XXX'}])"`. Clicking the first match
+            # always landed on USD or EUR; cycling didn't help on the
+            # agencies-MX storefront. We now invoke window.changeCurrency
+            # directly with MXN, and fall back to clicking the specific
+            # anchor with data-target-currency="MXN" if the JS hook
+            # isn't exposed.
+            result = page.evaluate("""() => {
+                try {
+                    if (typeof window.changeCurrency === 'function') {
+                        window.changeCurrency([{name: 'currency', value: 'MXN'}]);
+                        return 'changeCurrency()';
+                    }
+                } catch (e) {}
+                const anchors = document.querySelectorAll('a#btnChangeCurrency, a[id="btnChangeCurrency"]');
+                for (const a of anchors) {
+                    if ((a.getAttribute('data-target-currency') || '') === 'MXN'
+                        || /Peso\\s*Mexicano|\\bMXN\\b/i.test(a.textContent || '')) {
+                        a.click();
+                        return 'click-data-target';
+                    }
+                }
+                return 'not-found';
+            }""")
+            try:
+                page.wait_for_function(
+                    "() => (document.querySelector('a.change-currency-list')?.textContent || '').includes('Peso')",
+                    timeout=8000,
                 )
-                if not clicked:
-                    break
-                try:
-                    page.wait_for_function(
-                        "(prev) => (document.querySelector('a.change-currency-list')?.textContent || '') !== prev",
-                        arg=new_currency,
-                        timeout=6000,
-                    )
-                except Exception:
-                    time.sleep(1.5)
-                new_currency = _read_currency()
-                print(f"[Xiinbal] Currency cycle {attempt+1}: '{current_currency}' -> '{new_currency}'", flush=True)
-                if "Peso" in new_currency:
-                    break
-                if attempt > 0 and new_currency == initial:
-                    print("[Xiinbal] Currency cycle returned to start; no Peso option available", flush=True)
-                    break
-            print(f"[Xiinbal] Final currency: '{new_currency}'", flush=True)
+            except Exception:
+                time.sleep(2)
+            new_currency = _read_currency()
+            print(f"[Xiinbal] Currency switch via {result}: '{current_currency}' -> '{new_currency}'", flush=True)
+            if "Peso" not in new_currency:
+                print("[Xiinbal] WARNING: currency did not flip to Peso — agency may not have MXN enabled on this account/region.", flush=True)
         else:
             print(f"[Xiinbal] Currency already MXN ({current_currency})", flush=True)
     except Exception as e:
