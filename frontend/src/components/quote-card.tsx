@@ -1493,8 +1493,25 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       a.arrival_airport === b.arrival_airport;
                     let previewDelta = 0;
                     let previewApproximate = false;
+                    // Helper: delta against the currently-selected leg in
+                    // the same direction, using package_price. Used as
+                    // the fallback when cluster_price_delta isn't present
+                    // (HotelDO-only field). Both legs must have a
+                    // package_price for this to mean anything; if either
+                    // is missing we leave delta=0 and mark approximate.
+                    const packageDelta = (clicked: SupplierFlightLeg, isVuelta: boolean): { delta: number; aprox: boolean } => {
+                      const baselineFn = isVuelta ? baselineVueltaPrice : baselineIdaPrice;
+                      const baseline = baselineFn(opt);
+                      const cp = typeof clicked.package_price === "number" ? clicked.package_price : undefined;
+                      if (typeof cp === "number" && cp >= 0 && baseline > 0) {
+                        return { delta: Math.round(cp - baseline), aprox: false };
+                      }
+                      return { delta: 0, aprox: true };
+                    };
                     if (slotIda && slotVuelta) {
-                      // Look for a cluster that contains BOTH legs.
+                      // HotelDO cluster path first: a single cluster_idx
+                      // that contains both legs is the exact package
+                      // price the portal sells.
                       const idaClusters = new Set(
                         optLegs
                           .filter((l) => matchesLeg(l, slotIda))
@@ -1510,29 +1527,38 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       if (matchCluster && typeof matchCluster.cluster_price_delta === "number") {
                         previewDelta = matchCluster.cluster_price_delta;
                       } else {
-                        // No single cluster sells both. Sum the
-                        // independent deltas and flag for the agent.
-                        const idaDelta =
+                        // No single cluster sells both (TravelInn/Xiinbal
+                        // never set cluster_idx). Sum per-direction deltas
+                        // — prefer cluster_price_delta when present,
+                        // otherwise fall back to package_price against
+                        // the selected baseline.
+                        const idaDeltaInfo =
                           typeof slotIda.cluster_price_delta === "number"
-                            ? slotIda.cluster_price_delta
-                            : 0;
-                        const vuDelta =
+                            ? { delta: slotIda.cluster_price_delta, aprox: false }
+                            : packageDelta(slotIda, false);
+                        const vuDeltaInfo =
                           typeof slotVuelta.cluster_price_delta === "number"
-                            ? slotVuelta.cluster_price_delta
-                            : 0;
-                        previewDelta = idaDelta + vuDelta;
+                            ? { delta: slotVuelta.cluster_price_delta, aprox: false }
+                            : packageDelta(slotVuelta, true);
+                        previewDelta = idaDeltaInfo.delta + vuDeltaInfo.delta;
                         previewApproximate = true;
                       }
                     } else if (slotIda) {
-                      previewDelta =
-                        typeof slotIda.cluster_price_delta === "number"
-                          ? slotIda.cluster_price_delta
-                          : 0;
+                      if (typeof slotIda.cluster_price_delta === "number") {
+                        previewDelta = slotIda.cluster_price_delta;
+                      } else {
+                        const info = packageDelta(slotIda, false);
+                        previewDelta = info.delta;
+                        previewApproximate = info.aprox;
+                      }
                     } else if (slotVuelta) {
-                      previewDelta =
-                        typeof slotVuelta.cluster_price_delta === "number"
-                          ? slotVuelta.cluster_price_delta
-                          : 0;
+                      if (typeof slotVuelta.cluster_price_delta === "number") {
+                        previewDelta = slotVuelta.cluster_price_delta;
+                      } else {
+                        const info = packageDelta(slotVuelta, true);
+                        previewDelta = info.delta;
+                        previewApproximate = info.aprox;
+                      }
                     }
                     const previewedTotal = (opt.price_per_person || 0) + previewDelta;
                     const roomTopLabel = pickRoomLabel(opt);
