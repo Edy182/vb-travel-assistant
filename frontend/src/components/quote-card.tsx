@@ -2487,7 +2487,7 @@ function CompareDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+      <DialogContent className="max-h-[90vh] w-[95vw] max-w-[1100px] overflow-y-auto sm:max-w-[1100px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <GitCompare className="h-4 w-4 text-fuchsia-600" />
@@ -2518,16 +2518,20 @@ function CompareDialog({
                   <div className="min-w-0 flex-1">
                     {/* Wrap to two lines instead of truncating — narrow
                         comparison columns made one-char names like "G..."
-                        useless. line-clamp-2 keeps the layout bounded. */}
+                        useless. Stars are stacked BELOW so they don't
+                        compete with the name for horizontal space. */}
                     <p
-                      className="line-clamp-2 break-words text-[14px] font-bold leading-tight text-[#0a0a0a]"
+                      className="line-clamp-2 text-[14px] font-bold leading-tight text-[#0a0a0a]"
+                      style={{ wordBreak: "break-word" }}
                       title={opt.hotel_name || ""}
                     >
                       {opt.hotel_name || "Hotel"}
                     </p>
+                    {opt.stars ? (
+                      <p className="mt-0.5 text-[11px] leading-none text-amber-500">{"★".repeat(opt.stars)}</p>
+                    ) : null}
                     <p className="mt-0.5 text-[11px] text-[#666]">
                       <span className="font-semibold text-[#635bff]">{opt.supplier}</span>
-                      {opt.stars ? <span className="ml-1 text-amber-500">{"★".repeat(opt.stars)}</span> : null}
                     </p>
                   </div>
                 </div>
