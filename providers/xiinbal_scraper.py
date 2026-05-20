@@ -2514,10 +2514,25 @@ def _extract_results(page, max_results=5):
         const seen = new Set();
         const basePkg = args.basePkg || 0;
 
-        // 2026-05 portal change: data-view-type="horizontal" no longer exists;
-        // all cards are "miniFicha". The old fallback "any data-hotelname" was
-        // already covering us, but data-hotel-totalprice="0 MXN" became
-        // constant so we have to read prices from visible markup instead.
+        // 2026-05 portal change: two coexisting card layouts on the same
+        // page — data-view-type="horizontal" (full card) and
+        // data-view-type="miniFicha" (compact duplicate, often the
+        // selected hotel). Both carry data-hotelname so we dedupe by
+        // name to avoid double-counting.
+        //
+        // Price source priority:
+        //   1. data-hotel-totalprice attribute — populated with a signed
+        //      delta like "-2,670 MXN" or "+10,916 MXN" on
+        //      /accommodation/accommodationCityAvail.xhtml (where the
+        //      production scraper actually lands).
+        //   2. .c-price__primary visible text — used by the /vmash flow
+        //      where the attribute is "0 MXN" for every card (different
+        //      page layout). Falling back here keeps both code paths
+        //      working from one place.
+        //
+        // Selected-hotel detection: data-selected="selected" attribute
+        // is the canonical signal on the /accommodation page. Class-
+        // based fallbacks cover other layouts.
         const cardList = document.querySelectorAll('[data-hotelname]');
 
         cardList.forEach(card => {
@@ -2525,23 +2540,21 @@ def _extract_results(page, max_results=5):
             if (!name || seen.has(name)) return;
             seen.add(name);
 
-            // The "selected" / current-default hotel is the one the package
-            // summary is pinned to. It has class c-card--selected and shows
-            // no delta — its absolute price IS the base from the sidebar.
-            const isSelectedHotel = card.classList.contains('c-card--selected')
+            const isSelectedHotel = card.getAttribute('data-selected') === 'selected'
+                                 || card.classList.contains('c-card--selected')
                                  || card.classList.contains('selected-hotel');
 
-            // Visible price text: ".c-price__primary" carries the signed
-            // delta like "+10,916 MXN" or "-2,500 MXN" (Xiinbal renders it
-            // on the card itself now, post-2026-05 portal update). The
-            // data-hotel-totalprice attribute is "0 MXN" for every card so
-            // we ignore it.
-            let visiblePrice = 0;
-            let priceText = '';
-            if (!isSelectedHotel) {
-                const pEl = card.querySelector('.c-price__primary, .c-card__price .c-price__primary');
-                priceText = pEl ? (pEl.textContent || '').replace(/\s+/g, ' ').trim() : '';
-                // Strip MXN/USD, keep sign + digits.
+            // Source 1: the data attribute (works on /accommodation).
+            const priceAttr = card.getAttribute('data-hotel-totalprice') || '';
+            const attrMatch = priceAttr.match(/(-?\s*[\d,]+)/);
+            let visiblePrice = attrMatch ? parseInt(attrMatch[1].replace(/[,\s]/g, ''), 10) : 0;
+            let priceText = priceAttr;
+            // Source 2: visible markup (works on /vmash where the
+            // attribute is "0 MXN" for everyone). Selected hotel doesn't
+            // need this — its price is the base by definition.
+            if (visiblePrice === 0 && !isSelectedHotel) {
+                const pEl = card.querySelector('.c-price__primary, .c-card__price .c-price__primary, .c-extended__button__price');
+                priceText = pEl ? (pEl.textContent || '').replace(/\s+/g, ' ').trim() : priceAttr;
                 const m = priceText.match(/([+-]?\s*[\d,]+)/);
                 if (m) {
                     visiblePrice = parseInt(m[1].replace(/[,\s]/g, ''), 10) || 0;

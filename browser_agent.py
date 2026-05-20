@@ -1228,21 +1228,100 @@ def search_travelinn(quote_request, max_results=10):
                                         print(f"[TravelInn]   benefits modal: {dismissed}", flush=True)
                                         time.sleep(1)
 
-                                    # Strategy 1 (v2): click "Continuar paquete" — the
-                                    # primary CTA that actually advances to the regreso
-                                    # picker. Default ida is already selected by the
-                                    # portal so we don't need to pick a card first.
-                                    if _click_continuar_paquete():
-                                        regreso_flights, sanity_msg = _wait_for_cards_then_extract()
-                                        if regreso_flights:
-                                            via_used = "continuar"
+                                    # NOTE on strategy ordering: the legacy Continuar/tab/
+                                    # card-click strategies actually DESTROY the v2 page
+                                    # state — clicking "Continuar paquete" navigates the
+                                    # SPA away from the combo list and the article cards
+                                    # disappear. That breaks the combo-iterate path below
+                                    # because by then there's nothing to click. So we run
+                                    # combo-iterate FIRST (works on v2 which is the only
+                                    # layout in the wild as of 2026-05) and only fall
+                                    # through to the legacy strategies if iterate
+                                    # produced nothing.
 
-                                    # Strategy 2 (legacy): the "Elige vuelo de regreso"
-                                    # tab/breadcrumb. Worked on the old layout and is
-                                    # cheap to attempt as a fallback.
+                                    # Strategy 1 (v2 multi-vuelta enumeration) — primary.
+                                    # See full comment block on the original definition
+                                    # below; behavior unchanged from earlier PR, just
+                                    # promoted to first.
+                                    MAX_CLICKS = 12
+                                    TARGET_UNIQUE_VUELTAS = 8
+                                    try:
+                                        collected_vueltas = []
+                                        seen_vuelta_keys = set()
+                                        seed = results[i].get("cheapest_combo") or {}
+                                        seed_text = seed.get("vuelta_text") or ""
+                                        seed_synth = _parse_combo_leg_text(seed_text, "vuelta")
+                                        if seed_synth:
+                                            seed_synth["airline"] = seed.get("airline") or ""
+                                            seed_synth["selected"] = True
+                                            # Carry the per-person combo price so the
+                                            # frontend's handleUseFlight can compute a
+                                            # delta when the agent swaps to a different
+                                            # vuelta. Without this the vuelta options
+                                            # render but selecting them doesn't move the
+                                            # headline price.
+                                            seed_pp = seed.get("price_per_person")
+                                            if isinstance(seed_pp, (int, float)) and seed_pp > 0:
+                                                seed_synth["package_price"] = float(seed_pp)
+                                            key = (seed_synth.get("departure_time"), seed_synth.get("arrival_time"), seed_synth["airline"])
+                                            seen_vuelta_keys.add(key)
+                                            collected_vueltas.append(seed_synth)
+                                        n_cards = page.evaluate(
+                                            "() => document.querySelectorAll('article.flightCard').length"
+                                        ) or 0
+                                        click_budget = min(int(n_cards), MAX_CLICKS)
+                                        print(f"[TravelInn]   Enumerating up to {click_budget} ida combos for unique vueltas (target {TARGET_UNIQUE_VUELTAS})...", flush=True)
+                                        for idx in range(click_budget):
+                                            if len(collected_vueltas) >= TARGET_UNIQUE_VUELTAS:
+                                                break
+                                            clicked = page.evaluate(
+                                                """(i) => {
+                                                    const cards = document.querySelectorAll('article.flightCard');
+                                                    const c = cards[i];
+                                                    if (!c) return false;
+                                                    c.scrollIntoView({block: 'center'});
+                                                    c.click();
+                                                    const inner = c.querySelector('.flightCard__container');
+                                                    if (inner) inner.click();
+                                                    return true;
+                                                }""",
+                                                idx,
+                                            )
+                                            if not clicked:
+                                                break
+                                            time.sleep(1.5)
+                                            combo = _dom_extract_cheapest_combo(page)
+                                            if not combo:
+                                                continue
+                                            vu_text = combo.get("vuelta_text") or ""
+                                            vu = _parse_combo_leg_text(vu_text, "vuelta")
+                                            if not vu:
+                                                continue
+                                            airline = combo.get("airline") or ""
+                                            key = (vu.get("departure_time"), vu.get("arrival_time"), airline)
+                                            if key in seen_vuelta_keys:
+                                                continue
+                                            seen_vuelta_keys.add(key)
+                                            vu["airline"] = airline
+                                            vu["_source"] = "combo-iterate"
+                                            # See above re: package_price — set per
+                                            # vuelta so swap-delta computes.
+                                            combo_pp = combo.get("price_per_person")
+                                            if isinstance(combo_pp, (int, float)) and combo_pp > 0:
+                                                vu["package_price"] = float(combo_pp)
+                                            collected_vueltas.append(vu)
+                                        if collected_vueltas:
+                                            collected_vueltas[0]["selected"] = True
+                                            regreso_flights = collected_vueltas
+                                            via_used = "combo-iterate"
+                                            print(f"[TravelInn]   Enumerated {len(collected_vueltas)} unique vueltas via combo iteration", flush=True)
+                                    except Exception as iter_err:
+                                        print(f"[TravelInn]   combo-iterate failed: {iter_err}", flush=True)
+
+                                    # Strategy 2 (legacy v1): the "Elige vuelo de regreso"
+                                    # tab/breadcrumb. Worked on the old layout, harmless
+                                    # to try if combo-iterate produced nothing.
                                     if not regreso_flights:
-                                        if sanity_msg:
-                                            print(f"[TravelInn]   Continuar didn't advance ({sanity_msg}); trying tab fallback", flush=True)
                                         advanced = page.evaluate("""() => {
                                             const els = Array.from(document.querySelectorAll('a, button, [role="tab"], [role="button"], span, div, li'));
                                             const tab = els.find(el => /elige\\s+vuelo\\s+de\\s+regreso|^\\s*regreso\\s*$|vuelo de regreso/i.test((el.textContent || '').trim()) && el.children.length <= 3);
@@ -1256,8 +1335,6 @@ def search_travelinn(quote_request, max_results=10):
 
                                     # Strategy 3 (legacy v1): click the first flight card.
                                     if not regreso_flights:
-                                        if sanity_msg:
-                                            print(f"[TravelInn]   Tab didn't advance ({sanity_msg}); trying card-click fallback", flush=True)
                                         if _click_card_to_advance():
                                             regreso_flights, sanity_msg = _wait_for_cards_then_extract()
                                             if regreso_flights:
@@ -1265,90 +1342,7 @@ def search_travelinn(quote_request, max_results=10):
                                         elif not sanity_msg:
                                             sanity_msg = "no Continuar/tab/card advance affordance found"
 
-                                    # Strategy 4 (v2 multi-vuelta enumeration): TravelInn v2
-                                    # no longer exposes a separate regreso picker — the
-                                    # /paquetes/vuelos page is an ida combo list and the
-                                    # SPA auto-pairs each ida with a best-fit vuelta
-                                    # rendered in the mainPackageCard summary. To surface
-                                    # MULTIPLE vuelta options per hotel (the agent wants
-                                    # alternatives to compare, not the single redeye
-                                    # default), we click each ida card and read the
-                                    # updated mainPackageCard.vuelta_text. Deduped by
-                                    # (dep_time, arr_time, airline) so identical vueltas
-                                    # paired with different idas collapse to one entry.
-                                    # Bounded by MAX_CLICKS so a hotel with 46 cards
-                                    # doesn't blow the search budget.
-                                    MAX_CLICKS = 12
-                                    TARGET_UNIQUE_VUELTAS = 8
-                                    if not regreso_flights:
-                                        try:
-                                            collected_vueltas = []
-                                            seen_vuelta_keys = set()
-                                            # Always seed with the initial cheapest_combo
-                                            # we captured before the picker drove anything,
-                                            # so the default that ships with the hotel is
-                                            # always present even if every click below
-                                            # fails silently.
-                                            seed = results[i].get("cheapest_combo") or {}
-                                            seed_text = seed.get("vuelta_text") or ""
-                                            seed_synth = _parse_combo_leg_text(seed_text, "vuelta")
-                                            if seed_synth:
-                                                seed_synth["airline"] = seed.get("airline") or ""
-                                                seed_synth["selected"] = True
-                                                key = (seed_synth.get("departure_time"), seed_synth.get("arrival_time"), seed_synth["airline"])
-                                                seen_vuelta_keys.add(key)
-                                                collected_vueltas.append(seed_synth)
-                                            n_cards = page.evaluate(
-                                                "() => document.querySelectorAll('article.flightCard').length"
-                                            ) or 0
-                                            click_budget = min(int(n_cards), MAX_CLICKS)
-                                            print(f"[TravelInn]   Enumerating up to {click_budget} ida combos for unique vueltas (target {TARGET_UNIQUE_VUELTAS})...", flush=True)
-                                            for idx in range(click_budget):
-                                                if len(collected_vueltas) >= TARGET_UNIQUE_VUELTAS:
-                                                    break
-                                                clicked = page.evaluate(
-                                                    """(i) => {
-                                                        const cards = document.querySelectorAll('article.flightCard');
-                                                        const c = cards[i];
-                                                        if (!c) return false;
-                                                        c.scrollIntoView({block: 'center'});
-                                                        c.click();
-                                                        // Also try clicking the inner container
-                                                        // — Vue may have bound @click one level in.
-                                                        const inner = c.querySelector('.flightCard__container');
-                                                        if (inner) inner.click();
-                                                        return true;
-                                                    }""",
-                                                    idx,
-                                                )
-                                                if not clicked:
-                                                    break
-                                                time.sleep(1.5)
-                                                combo = _dom_extract_cheapest_combo(page)
-                                                if not combo:
-                                                    continue
-                                                vu_text = combo.get("vuelta_text") or ""
-                                                vu = _parse_combo_leg_text(vu_text, "vuelta")
-                                                if not vu:
-                                                    continue
-                                                airline = combo.get("airline") or ""
-                                                key = (vu.get("departure_time"), vu.get("arrival_time"), airline)
-                                                if key in seen_vuelta_keys:
-                                                    continue
-                                                seen_vuelta_keys.add(key)
-                                                vu["airline"] = airline
-                                                vu["_source"] = "combo-iterate"
-                                                collected_vueltas.append(vu)
-                                            if collected_vueltas:
-                                                # First one (seed or first new) is the headline.
-                                                collected_vueltas[0]["selected"] = True
-                                                regreso_flights = collected_vueltas
-                                                via_used = "combo-iterate"
-                                                print(f"[TravelInn]   Enumerated {len(collected_vueltas)} unique vueltas via combo iteration", flush=True)
-                                        except Exception as iter_err:
-                                            print(f"[TravelInn]   combo-iterate failed: {iter_err}", flush=True)
-
-                                    # Strategy 5 (last resort): just the seed cheapest_combo
+                                    # Strategy 4 (last resort): just the seed cheapest_combo
                                     # vuelta. Only kicks in if the click iteration above
                                     # produced literally zero results AND the seed parser
                                     # rejected the text format (very rare). Keeps the
