@@ -1415,14 +1415,18 @@ def search_travelinn(quote_request, max_results=10):
                                     # agent still sees the portal's
                                     # default combo.
                                     from providers.flight_filter import filter_flight_options
-                                    # 5 instead of 3 — agents on Bumeran asked
-                                    # for more ida alternatives because the
-                                    # 3-civilest defaults often clustered around
-                                    # the same airline; expanding to 5 surfaces
-                                    # cross-airline alts (Volaris/Aeromexico/Viva)
-                                    # without meaningfully slowing the scrape
-                                    # (the filter runs on already-extracted data).
-                                    all_flights = filter_flight_options(all_flights, keep_per_direction=5)
+                                    # 10 instead of 5 — agents wanted TravelInn
+                                    # to show flight alternatives in the same
+                                    # depth HotelDO does (HotelDO returns the
+                                    # whole cluster, often 50+ legs). We can't
+                                    # match that without scraping the full 46-
+                                    # combo picker per hotel, but we can stop
+                                    # the civil-hours filter from being the
+                                    # bottleneck. 10 keeps Volaris/Aeromexico/
+                                    # Viva alts visible across the morning and
+                                    # afternoon windows without flooding the
+                                    # banner.
+                                    all_flights = filter_flight_options(all_flights, keep_per_direction=10)
                                     results[i]["all_flight_options"] = all_flights
                                     # Override flight_details (the headline pair the
                                     # dashboard renders) with the filter-promoted

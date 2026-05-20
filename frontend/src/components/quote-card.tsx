@@ -1341,8 +1341,23 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                                       const isSelected = slotLeg
                                         ? previewMatch
                                         : bannerMatch;
-                                      const isClickable =
-                                        typeof leg.cluster_price_delta === "number";
+                                      // Banner alts should always be
+                                      // clickable so the agent can swap the
+                                      // headline pair regardless of provider.
+                                      // HotelDO legs carry cluster_price_delta
+                                      // (used for the +/-$X label below); other
+                                      // providers like TravelInn don't, but the
+                                      // click still works because the preview
+                                      // path uses package_price OR keeps the
+                                      // previous total when no price field is
+                                      // present. Previously this gate disabled
+                                      // every TravelInn alt — agents could see
+                                      // 5 idas but none of them responded to
+                                      // click. We keep the previous
+                                      // "click does nothing if it would be a
+                                      // no-op" branch below; the gate just
+                                      // unlocks the cursor/disabled state.
+                                      const isClickable = true;
                                       const deltaLabel =
                                         typeof leg.cluster_price_delta === "number" &&
                                         leg.cluster_price_delta !== 0
