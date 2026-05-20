@@ -2490,43 +2490,82 @@ def _extract_results(page, max_results=5):
        showing name, stars, price delta, board, and a "Seleccionar" button.
        "Ver más alojamientos" loads more hotels.
     """
-    # Read base package price from sidebar for flight+hotel delta calculations
+    # Read base package price from sidebar for flight+hotel delta calculations.
+    # 2026-05 portal change: the sidebar element itself no longer exposes the
+    # price text — it lives on the body in the format "10,614 MXN Precio total"
+    # (digits BEFORE the label). The old regex looked for "Precio total" then
+    # digits, which stopped matching. We try both orderings and fall back to
+    # "precio del paquete por persona" × 2 if neither hits.
     base_package_price = page.evaluate(r"""() => {
-        // Look for "Precio total" in the sidebar (vmash/accommodation pages)
-        const sidebar = document.querySelector('[class*=sidebar], [class*=summary], [class*=price-summary]');
-        if (sidebar) {
-            const text = sidebar.innerText || '';
-            const m = text.match(/Precio total[^0-9]*([\d,.]+)\s*MXN/i);
-            if (m) return parseFloat(m[1].replace(/,/g, ''));
-        }
+        const text = document.body.innerText || '';
+        // New format: "10,614 MXN Precio total"
+        let m = text.match(/([\d,]+)\s*MXN\s*Precio total/i);
+        if (m) return parseFloat(m[1].replace(/,/g, ''));
+        // Legacy: "Precio total ... 10,614 MXN"
+        m = text.match(/Precio total[^\d]*([\d,]+)\s*MXN/i);
+        if (m) return parseFloat(m[1].replace(/,/g, ''));
         return 0;
     }""") or 0
     if base_package_price > 0:
         print(f"[Xiinbal] Base package price: ${base_package_price:,.0f} MXN", flush=True)
 
-    results = page.evaluate(r"""() => {
+    results = page.evaluate(r"""(args) => {
         const results = [];
         const seen = new Set();
+        const basePkg = args.basePkg || 0;
 
-        // Only select horizontal view cards to avoid duplicates (miniFicha = compact duplicate)
-        const cards = document.querySelectorAll('[data-hotelname][data-view-type="horizontal"]');
-        // Fallback: if no horizontal cards, try all data-hotelname cards
-        const cardList = cards.length > 0 ? cards : document.querySelectorAll('[data-hotelname]');
+        // 2026-05 portal change: data-view-type="horizontal" no longer exists;
+        // all cards are "miniFicha". The old fallback "any data-hotelname" was
+        // already covering us, but data-hotel-totalprice="0 MXN" became
+        // constant so we have to read prices from visible markup instead.
+        const cardList = document.querySelectorAll('[data-hotelname]');
 
         cardList.forEach(card => {
             const name = card.getAttribute('data-hotelname') || '';
             if (!name || seen.has(name)) return;
             seen.add(name);
 
-            // Check if prices are deltas or absolute
-            const isDelta = card.getAttribute('data-hotel-showdifferenceinprices') === 'true';
+            // The "selected" / current-default hotel is the one the package
+            // summary is pinned to. It has class c-card--selected and shows
+            // no delta — its absolute price IS the base from the sidebar.
+            const isSelectedHotel = card.classList.contains('c-card--selected')
+                                 || card.classList.contains('selected-hotel');
 
-            const priceStr = card.getAttribute('data-hotel-totalprice') || '';
-            // Parse price — can be negative for delta mode (e.g., "-4,459 MXN")
-            const priceMatch = priceStr.match(/(-?[\d,]+)/);
-            let price = priceMatch ? parseInt(priceMatch[1].replace(/,/g, ''), 10) : 0;
+            // Visible price text: ".c-price__primary" carries the signed
+            // delta like "+10,916 MXN" or "-2,500 MXN" (Xiinbal renders it
+            // on the card itself now, post-2026-05 portal update). The
+            // data-hotel-totalprice attribute is "0 MXN" for every card so
+            // we ignore it.
+            let visiblePrice = 0;
+            let priceText = '';
+            if (!isSelectedHotel) {
+                const pEl = card.querySelector('.c-price__primary, .c-card__price .c-price__primary');
+                priceText = pEl ? (pEl.textContent || '').replace(/\s+/g, ' ').trim() : '';
+                // Strip MXN/USD, keep sign + digits.
+                const m = priceText.match(/([+-]?\s*[\d,]+)/);
+                if (m) {
+                    visiblePrice = parseInt(m[1].replace(/[,\s]/g, ''), 10) || 0;
+                }
+            }
 
-            const currency = priceStr.includes('USD') ? 'USD' : 'MXN';
+            // Selected hotel: price = base. Non-selected: price = base + delta.
+            // If base unknown (basePkg=0), price_delta=true and the Python
+            // safety net drops the row. If base known, the delta path produces
+            // an absolute total directly.
+            let price;
+            let isDelta;
+            if (isSelectedHotel) {
+                price = basePkg;          // already absolute
+                isDelta = false;
+            } else if (basePkg > 0) {
+                price = basePkg + visiblePrice;  // absolute = base + delta
+                isDelta = false;
+            } else {
+                price = visiblePrice;     // delta-mode, safety net handles
+                isDelta = true;
+            }
+
+            const currency = priceText.includes('USD') ? 'USD' : 'MXN';
             const stars = parseInt(card.getAttribute('data-hotel-category') || '0', 10);
             const destination = card.getAttribute('data-destinationname') || '';
 
@@ -2575,7 +2614,7 @@ def _extract_results(page, max_results=5):
         }
 
         return results;
-    }""")
+    }""", {"basePkg": base_package_price})
 
     return results
 
