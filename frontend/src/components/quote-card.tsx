@@ -2422,6 +2422,18 @@ function CompareDialog({
     return "$" + n.toLocaleString("es-MX", { maximumFractionDigits: 0 }) + " MXN";
   }
 
+  // Same redeye rule used on the leg pill in the main card: <07h or >=22h
+  // is off-civilized hours and the agent should explicitly confirm with
+  // the client before pasting. Returns null when no badge applies.
+  function redeyeBadge(timeStr?: string): "Madrugador" | "Nocturno" | null {
+    if (!timeStr) return null;
+    const h = parseInt(timeStr.split(":")[0] || "-1", 10);
+    if (Number.isNaN(h) || h < 0) return null;
+    if (h < 7) return "Madrugador";
+    if (h >= 22) return "Nocturno";
+    return null;
+  }
+
   function legLine(leg: SupplierFlightLeg | undefined, label: string): string {
     if (!leg) return `  ${label}: (sin datos — verificar en portal)`;
     const airline = leg.airline || "";
@@ -2475,7 +2487,7 @@ function CompareDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+      <DialogContent className="max-h-[90vh] w-[95vw] max-w-[1100px] overflow-y-auto sm:max-w-[1100px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <GitCompare className="h-4 w-4 text-fuchsia-600" />
@@ -2504,12 +2516,22 @@ function CompareDialog({
                     {idx + 1}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[14px] font-bold text-[#0a0a0a]" title={opt.hotel_name || ""}>
+                    {/* Wrap to two lines instead of truncating — narrow
+                        comparison columns made one-char names like "G..."
+                        useless. Stars are stacked BELOW so they don't
+                        compete with the name for horizontal space. */}
+                    <p
+                      className="line-clamp-2 text-[14px] font-bold leading-tight text-[#0a0a0a]"
+                      style={{ wordBreak: "break-word" }}
+                      title={opt.hotel_name || ""}
+                    >
                       {opt.hotel_name || "Hotel"}
                     </p>
-                    <p className="text-[11px] text-[#666]">
+                    {opt.stars ? (
+                      <p className="mt-0.5 text-[11px] leading-none text-amber-500">{"★".repeat(opt.stars)}</p>
+                    ) : null}
+                    <p className="mt-0.5 text-[11px] text-[#666]">
                       <span className="font-semibold text-[#635bff]">{opt.supplier}</span>
-                      {opt.stars ? <span className="ml-1 text-amber-500">{"★".repeat(opt.stars)}</span> : null}
                     </p>
                   </div>
                 </div>
@@ -2538,7 +2560,17 @@ function CompareDialog({
                 </div>
 
                 <div className="rounded-lg bg-amber-50/40 p-2">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700">Ida</p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700">Ida</p>
+                    {ida && redeyeBadge(ida.departure_time) && (
+                      <span
+                        className="rounded-full bg-orange-100 px-1.5 text-[9px] font-semibold text-orange-700"
+                        title={`Salida ${ida.departure_time} — confirmar con cliente`}
+                      >
+                        ⚠ {redeyeBadge(ida.departure_time)}
+                      </span>
+                    )}
+                  </div>
                   {ida ? (
                     <p className="text-[11px] text-[#0a0a0a]">
                       <span className="font-semibold">{ida.departure_time}→{ida.arrival_time}</span>
@@ -2551,7 +2583,17 @@ function CompareDialog({
                 </div>
 
                 <div className="rounded-lg bg-fuchsia-50/40 p-2">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-fuchsia-700">Vuelta</p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-fuchsia-700">Vuelta</p>
+                    {vuelta && redeyeBadge(vuelta.departure_time) && (
+                      <span
+                        className="rounded-full bg-orange-100 px-1.5 text-[9px] font-semibold text-orange-700"
+                        title={`Salida ${vuelta.departure_time} — confirmar con cliente`}
+                      >
+                        ⚠ {redeyeBadge(vuelta.departure_time)}
+                      </span>
+                    )}
+                  </div>
                   {vuelta ? (
                     <p className="text-[11px] text-[#0a0a0a]">
                       <span className="font-semibold">{vuelta.departure_time}→{vuelta.arrival_time}</span>
