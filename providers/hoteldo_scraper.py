@@ -2099,14 +2099,62 @@ def _extract_results(page, max_results=10):
             const commEl = card.querySelector('[class*=agency-revenue], [class*=commission]');
             const commission = commEl ? commEl.textContent.trim() : '';
 
+            // Recommended room: HotelDO's cluster card inlines the
+            // chosen room type when the user already drilled into the
+            // hotel (default pick for "AI + 1 cuarto"). It lives under
+            // a handful of selectors depending on the layout variant.
+            // We try the structural ones first, then fall back to a
+            // text-pattern search across card.innerText.
+            let roomType = '';
+            const roomCandidates = card.querySelectorAll(
+                '.room-type, [class*=room-type], [class*=roomType],'
+                + ' .accommodation-room, [class*=room-name],'
+                + ' [class*=category-name], [class*=tipologia],'
+                + ' [class*=habitacion]'
+            );
+            for (const el of roomCandidates) {
+                if (el.offsetParent === null) continue;
+                const t = (el.textContent || '').trim();
+                if (t.length >= 3 && t.length < 80 && !/\\d\\s*noche/i.test(t)) {
+                    roomType = t;
+                    break;
+                }
+            }
+            // Text-pattern fallback when structural selectors miss.
+            // Looks for common room-type lead-ins in the card text.
+            if (!roomType) {
+                const cardText = (card.innerText || '').replace(/\\s+/g, ' ');
+                const m = cardText.match(
+                    /\\b(Habitaci[óo]n|Suite|Junior Suite|Standard Room|Deluxe|Estudio|Estancia|Studio|Master Suite|Premium Room|Estandar|Est[áa]ndar|Vista al mar|Ocean View)\\b[^.,;|]{0,60}/i
+                );
+                if (m) roomType = m[0].trim().slice(0, 80);
+            }
+            // Diagnostic when we still couldn't extract a room — dump
+            // a 200-char card-text snippet on the first 3 misses so a
+            // later iteration can find a new selector without re-
+            // probing the portal.
+            const roomDiag = !roomType ? ((card.innerText || '').replace(/\\s+/g, ' ').slice(0, 200)) : null;
+
             results.push({
                 hotel_name: name, stars, rating, board,
                 price_total: priceTotal, price_per_person: pricePerPerson,
                 price_currency: currency, nights, zone, commission,
+                room_type: roomType,
+                room_diag: roomDiag,
             });
         });
         return results;
     }""")
+    # Log any cards where room extraction failed so the next iteration
+    # has real markup to design a better selector against. Only the
+    # first 3 misses are logged to avoid flooding the deploy log.
+    misses = [r for r in (results or []) if not r.get("room_type") and r.get("room_diag")][:3]
+    for r in misses:
+        print(f"[HotelDO]   no room_type extracted for {r.get('hotel_name','?')[:40]}: snippet={r['room_diag']!r}", flush=True)
+    # Strip the diagnostic field from the shipped result regardless of
+    # whether we logged it.
+    for r in (results or []):
+        r.pop("room_diag", None)
     return results[:max_results]
 
 
@@ -3008,7 +3056,20 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                         "badge": "Vuelo incluido" if mode == "packages" else h.get("commission", ""),
                         "highlights": h.get("rating", ""),
                         "rooms": [],
-                        "recommended_room": {},
+                        # recommended_room comes from the cluster card's
+                        # inline room marker (added in this PR). When the
+                        # extractor finds nothing the field stays empty,
+                        # and the frontend keeps its existing "show no
+                        # room" behavior — strictly additive change.
+                        "recommended_room": (
+                            {
+                                "room_type": h.get("room_type", ""),
+                                "board": h.get("board", ""),
+                                "price_total": price_total,
+                                "cancellation": "",
+                            }
+                            if h.get("room_type") else {}
+                        ),
                         "flight_details": [] if no_package_this_search else flight_details,
                         # All flight alternatives captured from the picker
                         # popup before commit (set by _commit_via_popup).
