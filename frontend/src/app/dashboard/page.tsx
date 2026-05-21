@@ -76,9 +76,10 @@ export default function PendingQuotesPage() {
   return (
     <PageTransition>
     <div className="min-h-screen">
-      <AnimatedGradient variant="default" intensity="soft" />
-      {/* Header — Trivago-style: clean white, hairline divider, generous spacing */}
-      <div className="sticky top-14 z-30 border-b border-[#eee] bg-white px-4 py-5 md:top-0 md:px-8 md:py-6">
+      <AnimatedGradient variant="seismic" intensity="strong" />
+      {/* Header — aurora-glass: backdrop-blur over the gradient so the
+          blue mesh shows through instead of a solid white slab. */}
+      <div className="sticky top-14 z-30 border-b border-white/30 bg-white/55 px-4 py-5 backdrop-blur-xl md:top-0 md:px-8 md:py-6">
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#0a0a0a]">
