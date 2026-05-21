@@ -487,6 +487,18 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
     >
   >({});
 
+  // Phase 2: top-3 collapse + filter/sort. Default view shows top-3
+  // AI-ranked options; rest hide behind a "Ver N opciones más" toggle.
+  // Filter chips above the list narrow by supplier, board, AICM-only,
+  // refundable.
+  const [showAllOptions, setShowAllOptions] = useState(false);
+  type SortMode = "rank" | "price-asc" | "civil-first";
+  const [sortMode, setSortMode] = useState<SortMode>("rank");
+  const [filterSuppliers, setFilterSuppliers] = useState<Set<string>>(new Set());
+  const [filterBoards, setFilterBoards] = useState<Set<string>>(new Set());
+  const [filterAicmOnly, setFilterAicmOnly] = useState(false);
+  const [filterRefundableOnly, setFilterRefundableOnly] = useState(false);
+
   // Compare mode — set of option keys the agent has ticked to compare
   // side-by-side. Cap at 3 (matches "3 cotizaciones para el cliente").
   // When >= 2 we render a sticky bottom bar; when the agent clicks it
@@ -1461,8 +1473,164 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       );
                     })}
 
-                    {suggestions.slice(0, 10).map((opt, idx) => {
-                      const sigEntry = flightSigs[idx];
+                    {/* Phase 2: filter chip row — discovers unique
+                        supplier/board values from current suggestions,
+                        renders toggleable chips, plus a sort dropdown. */}
+                    {(() => {
+                      const all = suggestions.slice(0, 10);
+                      const supplierSet = new Set<string>();
+                      const boardSet = new Set<string>();
+                      all.forEach((o) => {
+                        if (o.supplier) supplierSet.add(o.supplier);
+                        const b = (o.board || o.recommended_room?.board || "")
+                          .replace(/\s*(Mejor Oferta Disponible|Best Available Rate|Tarifa más conveniente)\s*$/i, "")
+                          .trim();
+                        if (b) boardSet.add(b);
+                      });
+                      const supplierList = Array.from(supplierSet).sort();
+                      const boardList = Array.from(boardSet).sort();
+                      const toggleSet = (s: Set<string>, v: string, setter: (next: Set<string>) => void) => {
+                        const next = new Set(s);
+                        if (next.has(v)) next.delete(v);
+                        else next.add(v);
+                        setter(next);
+                      };
+                      const chipCls = (active: boolean) =>
+                        `inline-flex h-7 items-center rounded-full px-3 text-[11px] font-semibold transition-colors ${
+                          active
+                            ? "bg-[#0a0a0a] text-white"
+                            : "bg-white text-[#555] ring-1 ring-[#ddd] hover:ring-[#bbb]"
+                        }`;
+                      const anyActive =
+                        filterSuppliers.size > 0 ||
+                        filterBoards.size > 0 ||
+                        filterAicmOnly ||
+                        filterRefundableOnly ||
+                        sortMode !== "rank";
+                      return (
+                        <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-[#eee] bg-[#fafafa] px-2.5 py-2">
+                          <label className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#888]">
+                            Orden
+                            <select
+                              value={sortMode}
+                              onChange={(e) => setSortMode(e.target.value as SortMode)}
+                              className="rounded-md border border-[#ddd] bg-white px-2 py-0.5 text-[11px] font-medium text-[#0a0a0a]"
+                            >
+                              <option value="rank">Top valor (AI)</option>
+                              <option value="price-asc">Precio ↑</option>
+                              <option value="civil-first">Vuelos civilizados</option>
+                            </select>
+                          </label>
+                          {supplierList.length > 1 && (
+                            <>
+                              <span className="ml-1 text-[10px] font-semibold uppercase tracking-wider text-[#888]">Proveedor</span>
+                              {supplierList.map((s) => (
+                                <button
+                                  key={`sup-${s}`}
+                                  type="button"
+                                  onClick={() => toggleSet(filterSuppliers, s, setFilterSuppliers)}
+                                  className={chipCls(filterSuppliers.has(s))}
+                                >
+                                  {s}
+                                </button>
+                              ))}
+                            </>
+                          )}
+                          {boardList.length > 1 && (
+                            <>
+                              <span className="ml-1 text-[10px] font-semibold uppercase tracking-wider text-[#888]">Régimen</span>
+                              {boardList.map((b) => (
+                                <button
+                                  key={`brd-${b}`}
+                                  type="button"
+                                  onClick={() => toggleSet(filterBoards, b, setFilterBoards)}
+                                  className={chipCls(filterBoards.has(b))}
+                                >
+                                  {b.length > 22 ? b.slice(0, 20) + "…" : b}
+                                </button>
+                              ))}
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setFilterAicmOnly((v) => !v)}
+                            className={chipCls(filterAicmOnly)}
+                            title="Solo opciones donde el vuelo sale/regresa por AICM"
+                          >
+                            Solo AICM
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFilterRefundableOnly((v) => !v)}
+                            className={chipCls(filterRefundableOnly)}
+                            title="Solo opciones reembolsables"
+                          >
+                            Reembolsable
+                          </button>
+                          {anyActive && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFilterSuppliers(new Set());
+                                setFilterBoards(new Set());
+                                setFilterAicmOnly(false);
+                                setFilterRefundableOnly(false);
+                                setSortMode("rank");
+                              }}
+                              className="ml-auto rounded-full px-3 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
+                            >
+                              Limpiar
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
+                    {(() => {
+                      // Compute filtered + sorted + sliced list ONCE.
+                      // The existing per-card render block below iterates
+                      // over `phaseTwoVisible`; the variable is closed over
+                      // via the IIFE wrapper so we don't pollute the
+                      // outer scope.
+                      let filtered = suggestions.slice(0, 10).filter((o) => {
+                        if (filterSuppliers.size > 0 && !filterSuppliers.has(o.supplier || "")) return false;
+                        const b = (o.board || o.recommended_room?.board || "")
+                          .replace(/\s*(Mejor Oferta Disponible|Best Available Rate|Tarifa más conveniente)\s*$/i, "")
+                          .trim();
+                        if (filterBoards.size > 0 && !filterBoards.has(b)) return false;
+                        if (filterAicmOnly && (o.origin_mismatch || o.return_mismatch)) return false;
+                        if (filterRefundableOnly && !(o.recommended_room?.refundable)) return false;
+                        return true;
+                      });
+                      if (sortMode === "price-asc") {
+                        filtered = [...filtered].sort((a, b) =>
+                          (a.price_total || 9e9) - (b.price_total || 9e9)
+                        );
+                      } else if (sortMode === "civil-first") {
+                        const isCivilLeg = (leg?: SupplierFlightLeg) => {
+                          if (!leg) return false;
+                          const h = parseInt((leg.departure_time || "").split(":")[0] || "-1", 10);
+                          return !Number.isNaN(h) && h >= 7 && h < 22;
+                        };
+                        filtered = [...filtered].sort((a, b) => {
+                          const aCivil = (a.flight_details || []).every(isCivilLeg) ? 1 : 0;
+                          const bCivil = (b.flight_details || []).every(isCivilLeg) ? 1 : 0;
+                          if (aCivil !== bCivil) return bCivil - aCivil;
+                          return (a.price_total || 9e9) - (b.price_total || 9e9);
+                        });
+                      }
+                      const visible = showAllOptions ? filtered : filtered.slice(0, 3);
+                      const hiddenCount = filtered.length - visible.length;
+                      if (filtered.length === 0) {
+                        return (
+                          <p className="rounded-xl bg-amber-50/60 px-3 py-2 text-[12px] text-amber-800">
+                            Ningún hotel cumple los filtros. Limpia alguno arriba.
+                          </p>
+                        );
+                      }
+                      return (
+                        <>
+                          {visible.map((opt, idx) => {
+                      const sigEntry = flightSigs[suggestions.indexOf(opt)] ?? flightSigs[idx];
                       const matchesDominantFlight = sigEntry
                         ? bannerByKey.has(`${sigEntry.supplier}|${sigEntry.sig}`)
                         : false;
@@ -2122,6 +2290,27 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       </div>
                     );
                   })}
+                          {hiddenCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setShowAllOptions(true)}
+                              className="mt-1 self-start rounded-full border border-[#ddd] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#555] hover:border-[#bbb] hover:text-[#0a0a0a]"
+                            >
+                              Ver {hiddenCount} opcion{hiddenCount === 1 ? "" : "es"} más ▾
+                            </button>
+                          )}
+                          {showAllOptions && filtered.length > 3 && (
+                            <button
+                              type="button"
+                              onClick={() => setShowAllOptions(false)}
+                              className="mt-1 self-start rounded-full border border-[#ddd] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#555] hover:border-[#bbb] hover:text-[#0a0a0a]"
+                            >
+                              ▴ Mostrar solo top 3
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
                 </div>
                 );
               })()}
