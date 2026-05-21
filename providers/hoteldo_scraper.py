@@ -2596,19 +2596,26 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                     try:
                         page.goto(HOTELDO_URL, wait_until="commit", timeout=60000)
                         time.sleep(5)  # let JS settle
+                        print(f"[HotelDO] Post-goto URL: {page.url}", flush=True)
                         if "login" in page.url.lower():
-                            errors.append("Steel auth context expired — rerun scripts/bootstrap_hoteldo_steel_auth.py")
+                            msg = "Steel auth context expired — rerun scripts/bootstrap_hoteldo_steel_auth.py"
+                            print(f"[HotelDO] FAIL: {msg}", flush=True)
+                            errors.append(msg)
                             try: page.close()
                             except Exception: pass
                             return {"source": "hoteldo", "results": [], "errors": errors}
                         print(f"[HotelDO] Steel auth context valid: {page.url}", flush=True)
                     except Exception as e:
-                        errors.append(f"Steel dashboard check failed: {e}")
+                        msg = f"Steel dashboard check failed: {e}"
+                        print(f"[HotelDO] FAIL: {msg}", flush=True)
+                        errors.append(msg)
                         try: page.close()
                         except Exception: pass
                         return {"source": "hoteldo", "results": [], "errors": errors}
                 elif not _login(page, context):
-                    errors.append("Cloud CDP login failed — cookies fingerprint-bound to laptop. Run scripts/bootstrap_hoteldo_steel_auth.py to capture a Steel-native auth context.")
+                    msg = "Cloud CDP login failed — cookies fingerprint-bound to laptop. Run scripts/bootstrap_hoteldo_steel_auth.py to capture a Steel-native auth context."
+                    print(f"[HotelDO] FAIL: {msg}", flush=True)
+                    errors.append(msg)
                     try: page.close()
                     except Exception: pass
                     return {"source": "hoteldo", "results": [], "errors": errors}

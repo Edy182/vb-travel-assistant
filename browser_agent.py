@@ -1271,28 +1271,73 @@ def search_travelinn(quote_request, max_results=10):
                                         ) or 0
                                         click_budget = min(int(n_cards), MAX_CLICKS)
                                         print(f"[TravelInn]   Enumerating up to {click_budget} ida combos for unique vueltas (target {TARGET_UNIQUE_VUELTAS})...", flush=True)
+                                        # Previously we clicked via page.evaluate
+                                        # which invokes el.click() JS-side. Vue's
+                                        # @click handler on these cards appears to
+                                        # check event.isTrusted and ignore
+                                        # programmatic clicks — the SPA never
+                                        # re-binds the combo, so every iteration
+                                        # read the same vuelta. We now use
+                                        # Playwright's locator.click() which
+                                        # synthesizes OS-level mouse events
+                                        # (isTrusted=true). Skip the currently-
+                                        # selected card (clicking it is a no-op
+                                        # and wastes budget).
+                                        card_locator = page.locator("article.flightCard")
+                                        prev_combo_text = None
+                                        if collected_vueltas:
+                                            prev_combo_text = collected_vueltas[0].get("departure_time", "") + collected_vueltas[0].get("arrival_time", "")
                                         for idx in range(click_budget):
                                             if len(collected_vueltas) >= TARGET_UNIQUE_VUELTAS:
                                                 break
-                                            clicked = page.evaluate(
-                                                """(i) => {
-                                                    const cards = document.querySelectorAll('article.flightCard');
-                                                    const c = cards[i];
-                                                    if (!c) return false;
-                                                    c.scrollIntoView({block: 'center'});
-                                                    c.click();
-                                                    const inner = c.querySelector('.flightCard__container');
-                                                    if (inner) inner.click();
-                                                    return true;
-                                                }""",
-                                                idx,
-                                            )
-                                            if not clicked:
-                                                break
-                                            time.sleep(1.5)
+                                            try:
+                                                card = card_locator.nth(idx)
+                                                # Skip the already-selected card —
+                                                # `is-hidden` span carries "...- true"
+                                                # on the SPA-selected leg. Cheap
+                                                # signal to avoid a wasted click.
+                                                marker = card.locator(".is-hidden").first
+                                                marker_text = ""
+                                                try:
+                                                    marker_text = marker.text_content(timeout=500) or ""
+                                                except Exception:
+                                                    pass
+                                                if marker_text.strip().endswith("- true"):
+                                                    continue
+                                                card.scroll_into_view_if_needed(timeout=2000)
+                                                card.click(timeout=3000, force=True, no_wait_after=True)
+                                            except Exception as click_err:
+                                                print(f"[TravelInn]   combo-iterate click idx={idx} failed: {click_err}", flush=True)
+                                                continue
+                                            # Wait for the mainPackageCard combo
+                                            # to actually swap before reading.
+                                            # Watching the price-amount text flip
+                                            # is a stronger signal than a fixed
+                                            # sleep — if it doesn't flip in 3s,
+                                            # this click didn't take.
+                                            try:
+                                                page.wait_for_function(
+                                                    """(prev) => {
+                                                        const el = document.querySelector('.mainPackageCard__price-amount');
+                                                        const t = el ? (el.textContent || '').trim() : '';
+                                                        return t && t !== prev;
+                                                    }""",
+                                                    arg=prev_combo_text or "",
+                                                    timeout=3000,
+                                                )
+                                            except Exception:
+                                                # No flip — the click likely
+                                                # didn't take. Skip to the next.
+                                                continue
+                                            time.sleep(0.5)
                                             combo = _dom_extract_cheapest_combo(page)
                                             if not combo:
                                                 continue
+                                            prev_combo_text = (
+                                                page.evaluate(
+                                                    "() => (document.querySelector('.mainPackageCard__price-amount')?.textContent || '').trim()"
+                                                ) or ""
+                                            )
                                             vu_text = combo.get("vuelta_text") or ""
                                             vu = _parse_combo_leg_text(vu_text, "vuelta")
                                             if not vu:
@@ -1304,8 +1349,6 @@ def search_travelinn(quote_request, max_results=10):
                                             seen_vuelta_keys.add(key)
                                             vu["airline"] = airline
                                             vu["_source"] = "combo-iterate"
-                                            # See above re: package_price — set per
-                                            # vuelta so swap-delta computes.
                                             combo_pp = combo.get("price_per_person")
                                             if isinstance(combo_pp, (int, float)) and combo_pp > 0:
                                                 vu["package_price"] = float(combo_pp)
