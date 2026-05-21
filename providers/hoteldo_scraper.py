@@ -1840,6 +1840,29 @@ def _extract_featured_combo(page):
                     // First remaining line with length > 5 is the hotel name
                     if (!out.hotel_name && l.length > 5) {
                         out.hotel_name = l;
+                    } else if (out.hotel_name && !out.room_type
+                               && /Habitaci[óo]n|Suite|Standard|Deluxe|Junior|Master|Premium|King|Queen|Double|Twin|Estudio|Ocean|Vista|Estandar|Est[áa]ndar/i.test(l)
+                               && l.length >= 3 && l.length < 100) {
+                        // The XS wizard renders the chosen room name AFTER
+                        // the hotel name. Common patterns include
+                        // "Habitacion Estandar", "Junior Suite Ocean View",
+                        // "Standard Room - King Bed". Capture the first
+                        // matching line as recommended_room.
+                        out.room_type = l;
+                    }
+                }
+            }
+            // Also try a dedicated room selector inside the wizard, in
+            // case HotelDO surfaces it in a structured element instead
+            // of as a plain text line.
+            if (!out.room_type && wizard.querySelector !== undefined) {
+                const roomEl = wizard.querySelector(
+                    '[class*="room"], [class*="habitacion"], [class*="tipologia"]'
+                );
+                if (roomEl) {
+                    const rt = (roomEl.textContent || '').trim();
+                    if (rt && rt.length >= 3 && rt.length < 100) {
+                        out.room_type = rt;
                     }
                 }
             }
@@ -2924,6 +2947,15 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                 if mode == "packages" and featured_combo and not no_package_this_search:
                     fname = (featured_combo.get("hotel_name") or "").strip()
                     if fname:
+                        # If the featured hotel is ALREADY in the raw list,
+                        # backfill any fields the wizard extracted (esp.
+                        # room_type) onto that existing row. The result-list
+                        # extractor doesn't see room data; the wizard does.
+                        for h in raw:
+                            if (h.get("hotel_name") or "").strip().lower() == fname.lower():
+                                if not h.get("room_type") and featured_combo.get("room_type"):
+                                    h["room_type"] = featured_combo["room_type"]
+                                break
                         already = any(
                             (h.get("hotel_name") or "").strip().lower() == fname.lower()
                             for h in raw
@@ -2934,6 +2966,12 @@ def search_hoteldo_scraper(quote_request, max_results=10):
                                 "stars": featured_combo.get("stars", 0),
                                 "zone": featured_combo.get("zone", ""),
                                 "board": featured_combo.get("board", ""),
+                                # Featured combo extractor now also captures
+                                # room_type from the wizard, so the promoted
+                                # row ships its own recommended_room (other
+                                # HotelDO hotels still get empty until the
+                                # per-hotel drill-down lands).
+                                "room_type": featured_combo.get("room_type", ""),
                                 "price_total": featured_combo.get("price_total", 0),
                                 # Convention (see comment at line ~2918):
                                 # this field carries the PARTY total, not

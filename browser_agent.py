@@ -1259,12 +1259,42 @@ def search_travelinn(quote_request, max_results=10):
                                     try:
                                         collected_vueltas = []
                                         seen_vuelta_keys = set()
+                                        # SOURCE 1: the per-hotel detail panel's
+                                        # vuelta (already extracted as
+                                        # flight_details[1]). TravelInn picks this
+                                        # as the recommended itinerary for the
+                                        # hotel — often DIFFERENT from the
+                                        # cheapest_combo's vuelta which optimizes
+                                        # for price. Adding both gives the agent
+                                        # 2 distinct vueltas without clicks.
+                                        panel_legs = results[i].get("flight_details") or []
+                                        panel_vuelta = next(
+                                            (l for l in panel_legs
+                                             if (l.get("direction") or "").startswith("vuelta")
+                                             or (l.get("direction") or "").startswith("regreso")),
+                                            None,
+                                        )
+                                        if panel_vuelta and panel_vuelta.get("departure_time"):
+                                            pv = dict(panel_vuelta)
+                                            pv["direction"] = "vuelta"
+                                            pv["_source"] = "panel"
+                                            # Mark this one as selected since it's
+                                            # the panel's headline choice.
+                                            pv["selected"] = True
+                                            key = (pv.get("departure_time"), pv.get("arrival_time"), pv.get("airline") or "")
+                                            seen_vuelta_keys.add(key)
+                                            collected_vueltas.append(pv)
+                                        # SOURCE 2: the cheapest_combo vuelta from
+                                        # the mainPackageCard on /paquetes/vuelos.
+                                        # Deduped against the panel vuelta — if
+                                        # TravelInn picked the same vuelta for
+                                        # both, only one entry ships.
                                         seed = results[i].get("cheapest_combo") or {}
                                         seed_text = seed.get("vuelta_text") or ""
                                         seed_synth = _parse_combo_leg_text(seed_text, "vuelta")
                                         if seed_synth:
                                             seed_synth["airline"] = seed.get("airline") or ""
-                                            seed_synth["selected"] = True
+                                            seed_synth["selected"] = not collected_vueltas
                                             # Carry the per-person combo price so the
                                             # frontend's handleUseFlight can compute a
                                             # delta when the agent swaps to a different
@@ -1275,8 +1305,9 @@ def search_travelinn(quote_request, max_results=10):
                                             if isinstance(seed_pp, (int, float)) and seed_pp > 0:
                                                 seed_synth["package_price"] = float(seed_pp)
                                             key = (seed_synth.get("departure_time"), seed_synth.get("arrival_time"), seed_synth["airline"])
-                                            seen_vuelta_keys.add(key)
-                                            collected_vueltas.append(seed_synth)
+                                            if key not in seen_vuelta_keys:
+                                                seen_vuelta_keys.add(key)
+                                                collected_vueltas.append(seed_synth)
                                         n_cards = page.evaluate(
                                             "() => document.querySelectorAll('article.flightCard').length"
                                         ) or 0
