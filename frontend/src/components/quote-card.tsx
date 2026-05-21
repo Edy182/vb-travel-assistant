@@ -1496,10 +1496,10 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         setter(next);
                       };
                       const chipCls = (active: boolean) =>
-                        `inline-flex h-7 items-center rounded-full px-3 text-[11px] font-semibold transition-colors ${
+                        `inline-flex h-7 items-center rounded-full px-3 text-[11px] font-semibold transition-all ${
                           active
-                            ? "bg-[#0a0a0a] text-white"
-                            : "bg-white text-[#555] ring-1 ring-[#ddd] hover:ring-[#bbb]"
+                            ? "bg-[#0a0a0a]/90 text-white shadow-sm backdrop-blur-md"
+                            : "bg-white/55 text-[#444] ring-1 ring-white/60 backdrop-blur-md hover:bg-white/80 hover:text-[#0a0a0a]"
                         }`;
                       const anyActive =
                         filterSuppliers.size > 0 ||
@@ -1508,7 +1508,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                         filterRefundableOnly ||
                         sortMode !== "rank";
                       return (
-                        <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-[#eee] bg-[#fafafa] px-2.5 py-2">
+                        <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-2xl bg-white/40 px-2.5 py-2 ring-1 ring-white/50 backdrop-blur-xl shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
                           <label className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#888]">
                             Orden
                             <select
@@ -1743,12 +1743,12 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                     return (
                       <div
                         key={key}
-                        className={`relative rounded-xl px-4 py-3 shadow-[var(--elev-0)] transition-shadow hover:shadow-[var(--elev-1)] ${
+                        className={`relative rounded-2xl px-4 py-3 backdrop-blur-xl transition-shadow ${
                           isCompared
-                            ? "bg-gradient-to-br from-fuchsia-50/70 via-white to-amber-50/40 ring-2 ring-fuchsia-400/70"
+                            ? "bg-fuchsia-50/60 ring-2 ring-fuchsia-400/60 shadow-[0_8px_32px_rgba(217,70,239,0.18)]"
                             : opt.rank === 1
-                              ? "bg-gradient-to-br from-amber-50/60 via-white to-fuchsia-50/40 ring-2 ring-amber-300/60"
-                              : "bg-white"
+                              ? "bg-white/60 ring-1 ring-amber-300/50 shadow-[0_8px_32px_rgba(245,158,11,0.18)]"
+                              : "bg-white/55 ring-1 ring-white/60 shadow-[0_4px_24px_rgba(15,23,42,0.06)] hover:bg-white/65"
                         }`}
                       >
                         {/* Compare-mode checkbox (top-right corner). Pick up to
@@ -1889,11 +1889,24 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                           </button>
                         </div>
 
-                        {/* AI recommendation — compact single line */}
+                        {/* AI recommendation — collapsed by default. The
+                            agent gets the recommendation as a hover tooltip
+                            on the rank badge, OR expands it inline by
+                            clicking "Por qué" pill. Reduces visual density
+                            in the default top-3 view. */}
                         {opt.recommendation ? (
-                          <p className="mt-1.5 text-[10px] italic text-[#888]">
-                            {opt.recommendation}
-                          </p>
+                          <details className="mt-1 group">
+                            <summary
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white/40 px-2 py-0.5 text-[10px] font-medium text-[#666] ring-1 ring-white/60 backdrop-blur-sm transition-colors hover:bg-white/70 hover:text-[#0a0a0a] [&::-webkit-details-marker]:hidden"
+                              title={opt.recommendation}
+                            >
+                              <Sparkles className="h-2.5 w-2.5 text-fuchsia-500" strokeWidth={2.5} />
+                              Por qué
+                            </summary>
+                            <p className="mt-1 text-[10px] italic text-[#666]">
+                              {opt.recommendation}
+                            </p>
+                          </details>
                         ) : null}
 
                         {/* Alternatives + cheapest combo — compact row */}

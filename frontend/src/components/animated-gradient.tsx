@@ -14,55 +14,61 @@ const colors = {
   purple: ["#a855f7", "#6366f1", "#635bff"],
 };
 
-export function AnimatedGradient({ variant = "default" }: AnimatedGradientProps) {
-  // The `intensity` prop is part of the public API but not actually
-  // wired to anything yet — opacity tuning lives inline below. Kept
-  // in the type so callers don't break.
+export function AnimatedGradient({ variant = "default", intensity = "soft" }: AnimatedGradientProps) {
   const c = colors[variant];
+  // Aurora-glass tuning: the gradient needs to be bright enough that
+  // semi-transparent surfaces (bg-white/60 backdrop-blur) on top of it
+  // pick up a real color tint, not just a hint. "soft" was previously
+  // ~10% opacity which made the blobs nearly invisible and the
+  // backdrop-blur surfaces looked identical to opaque white. Bumped
+  // ~3x so the glass layer has actual color to refract.
+  const mult = intensity === "strong" ? 1.6 : intensity === "medium" ? 1.2 : 1.0;
 
   return (
     <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-      <div className="absolute inset-0 bg-[#fafafa]" />
+      {/* Base color: a near-white with a faint warm tint reads better
+          under glass than #fafafa neutral. */}
+      <div className="absolute inset-0 bg-[#f7f6fb]" />
 
       <div
-        className="absolute h-[600px] w-[600px] rounded-full animate-blob1"
+        className="absolute h-[700px] w-[700px] rounded-full animate-blob1"
         style={{
           background: c[0],
-          opacity: 0.15,
-          filter: "blur(120px)",
-          top: "-10%",
-          right: "-5%",
+          opacity: 0.45 * mult,
+          filter: "blur(140px)",
+          top: "-15%",
+          right: "-8%",
         }}
       />
       <div
-        className="absolute h-[500px] w-[500px] rounded-full animate-blob2"
+        className="absolute h-[600px] w-[600px] rounded-full animate-blob2"
         style={{
           background: c[1],
-          opacity: 0.12,
-          filter: "blur(120px)",
-          bottom: "-10%",
-          left: "-5%",
+          opacity: 0.38 * mult,
+          filter: "blur(140px)",
+          bottom: "-12%",
+          left: "-8%",
         }}
       />
       <div
-        className="absolute h-[450px] w-[450px] rounded-full animate-blob3"
+        className="absolute h-[550px] w-[550px] rounded-full animate-blob3"
         style={{
           background: c[2] || c[0],
-          opacity: 0.1,
-          filter: "blur(120px)",
-          bottom: "20%",
-          right: "15%",
+          opacity: 0.32 * mult,
+          filter: "blur(140px)",
+          bottom: "15%",
+          right: "12%",
         }}
       />
       {c[3] && (
         <div
-          className="absolute h-[400px] w-[400px] rounded-full animate-blob4"
+          className="absolute h-[500px] w-[500px] rounded-full animate-blob4"
           style={{
             background: c[3],
-            opacity: 0.08,
-            filter: "blur(120px)",
-            top: "30%",
-            left: "30%",
+            opacity: 0.28 * mult,
+            filter: "blur(140px)",
+            top: "28%",
+            left: "28%",
           }}
         />
       )}
