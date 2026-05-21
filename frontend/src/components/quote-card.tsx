@@ -1257,16 +1257,16 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                       return (
                         <div
                           key={`${b.supplier}|${b.sig}`}
-                          className="rounded-lg border border-amber-200/70 bg-gradient-to-br from-amber-50/60 via-white to-fuchsia-50/40 px-4 py-2.5"
+                          className="rounded-xl border border-orange-200/60 bg-gradient-to-br from-orange-50/55 via-white/60 to-rose-50/40 px-4 py-2.5 backdrop-blur-md"
                         >
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                            <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-amber-700">
+                            <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-orange-700">
                               Vuelo · {b.supplier}
                             </span>
                             {b.ida && (
                               <div className="flex items-center gap-1.5 text-[12px]">
                                 <Plane
-                                  className="h-3.5 w-3.5 text-amber-600"
+                                  className="h-3.5 w-3.5 text-orange-500"
                                   strokeWidth={2.25}
                                 />
                                 <span className="font-semibold text-[#0a0a0a]">
@@ -1300,7 +1300,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                               <button
                                 type="button"
                                 onClick={() => toggleFlights(bannerKey)}
-                                className="rounded-full border border-amber-400/40 bg-white/70 px-2.5 py-1 text-[11px] font-semibold text-amber-700 hover:bg-amber-50"
+                                className="rounded-full border border-orange-400/40 bg-white/60 px-2.5 py-1 text-[11px] font-semibold text-orange-700 backdrop-blur-md hover:bg-orange-50/70"
                                 title="El portal devolvió varias opciones de vuelo. La pre-seleccionada está en la fila de arriba; estas son las demás disponibles."
                               >
                                 {bannerOpen ? "▴ Ocultar" : "▾"} {idaAlts.length}{" "}
@@ -1747,7 +1747,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                           isCompared
                             ? "bg-fuchsia-50/45 ring-2 ring-fuchsia-400/60 shadow-[0_8px_32px_rgba(217,70,239,0.22)]"
                             : opt.rank === 1
-                              ? "bg-white/40 ring-1 ring-amber-300/55 shadow-[0_12px_36px_rgba(250,165,80,0.25)]"
+                              ? "bg-white/40 ring-1 ring-orange-300/55 shadow-[0_12px_36px_rgba(253,160,133,0.28)]"
                               : "bg-white/30 ring-1 ring-white/50 shadow-[0_4px_20px_rgba(15,23,42,0.08)] hover:bg-white/45"
                         }`}
                       >
