@@ -76,7 +76,7 @@ export default function PendingQuotesPage() {
   return (
     <PageTransition>
     <div className="min-h-screen">
-      <AnimatedGradient variant="seismic" intensity="strong" />
+      <AnimatedGradient variant="warm" intensity="strong" />
       {/* Header — aurora-glass: backdrop-blur over the gradient so the
           blue mesh shows through instead of a solid white slab. */}
       <div className="sticky top-14 z-30 border-b border-white/30 bg-white/55 px-4 py-5 backdrop-blur-xl md:top-0 md:px-8 md:py-6">

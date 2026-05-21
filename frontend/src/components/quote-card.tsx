@@ -1747,7 +1747,7 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                           isCompared
                             ? "bg-fuchsia-50/45 ring-2 ring-fuchsia-400/60 shadow-[0_8px_32px_rgba(217,70,239,0.22)]"
                             : opt.rank === 1
-                              ? "bg-white/40 ring-1 ring-blue-300/50 shadow-[0_12px_36px_rgba(59,130,246,0.22)]"
+                              ? "bg-white/40 ring-1 ring-amber-300/55 shadow-[0_12px_36px_rgba(250,165,80,0.25)]"
                               : "bg-white/30 ring-1 ring-white/50 shadow-[0_4px_20px_rgba(15,23,42,0.08)] hover:bg-white/45"
                         }`}
                       >
