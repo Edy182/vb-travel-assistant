@@ -1743,12 +1743,12 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                     return (
                       <div
                         key={key}
-                        className={`relative rounded-2xl px-4 py-3 backdrop-blur-xl transition-shadow ${
+                        className={`relative rounded-2xl px-4 py-3 backdrop-blur-2xl transition-all ${
                           isCompared
-                            ? "bg-fuchsia-50/60 ring-2 ring-fuchsia-400/60 shadow-[0_8px_32px_rgba(217,70,239,0.18)]"
+                            ? "bg-fuchsia-50/45 ring-2 ring-fuchsia-400/60 shadow-[0_8px_32px_rgba(217,70,239,0.22)]"
                             : opt.rank === 1
-                              ? "bg-white/60 ring-1 ring-amber-300/50 shadow-[0_8px_32px_rgba(245,158,11,0.18)]"
-                              : "bg-white/55 ring-1 ring-white/60 shadow-[0_4px_24px_rgba(15,23,42,0.06)] hover:bg-white/65"
+                              ? "bg-white/40 ring-1 ring-blue-300/50 shadow-[0_12px_36px_rgba(59,130,246,0.22)]"
+                              : "bg-white/30 ring-1 ring-white/50 shadow-[0_4px_20px_rgba(15,23,42,0.08)] hover:bg-white/45"
                         }`}
                       >
                         {/* Compare-mode checkbox (top-right corner). Pick up to
@@ -1795,15 +1795,23 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                               const cleanBoard = rawBoard
                                 .replace(/\s*(Mejor Oferta Disponible|Best Available Rate|Tarifa más conveniente)\s*$/i, "")
                                 .trim();
+                              // Density reduction: nights are already in
+                              // the request header (e.g. "15-20 jul"), so
+                              // repeating "X noches" per card is noise.
+                              // Supplier becomes a small dot+name chip;
+                              // board (if present) joins as a soft tag.
+                              const supplierDot: Record<string, string> = {
+                                "HotelDO": "bg-blue-500",
+                                "Travel Inn": "bg-fuchsia-500",
+                                "Xiinbal": "bg-emerald-500",
+                              };
                               return (
-                                <p className="text-[11px] text-[#555]">
-                                  <span className="font-semibold text-[#635bff]">{opt.supplier}</span>
+                                <p className="flex items-center gap-1.5 text-[11px] text-[#555]">
+                                  <span className={`inline-block h-1.5 w-1.5 rounded-full ${supplierDot[opt.supplier || ""] || "bg-[#888]"}`} />
+                                  <span className="text-[#666]">{opt.supplier}</span>
                                   {cleanBoard && (
-                                    <span className="text-[#0a0a0a]"> · <span className="font-semibold">{cleanBoard}</span></span>
+                                    <span className="rounded-full bg-white/40 px-1.5 py-0.5 text-[10px] text-[#555] ring-1 ring-white/60 backdrop-blur-sm">{cleanBoard}</span>
                                   )}
-                                  {opt.nights ? (
-                                    <span className="text-[#555]"> · {opt.nights} noches</span>
-                                  ) : ""}
                                 </p>
                               );
                             })()}
@@ -1849,12 +1857,12 @@ export function QuoteCard({ quote: q, index: i, onSubmitted }: Props) {
                             ) : null}
                           </div>
                           <div className="shrink-0 text-right">
-                            <p className="text-[15px] font-bold leading-tight text-[#0a0a0a]">
+                            <p className="text-[17px] font-bold leading-tight tracking-tight text-[#0a0a0a]">
                               {fmtPrice(packageToPerPerson(previewedTotal, totalTravelers))}
-                              <span className="text-[9px] font-medium text-[#888]"> p/p</span>
+                              <span className="ml-0.5 text-[9px] font-medium text-[#888]">p/p</span>
                             </p>
-                            <p className="text-[11px] font-semibold text-[#635bff]">
-                              total {fmtPrice(previewedTotal)}
+                            <p className="text-[10px] text-[#888]">
+                              {fmtPrice(previewedTotal)} total
                               {previewDelta !== 0 && (
                                 <span
                                   className={`ml-1 text-[10px] font-bold ${

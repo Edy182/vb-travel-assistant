@@ -1,7 +1,7 @@
 "use client";
 
 interface AnimatedGradientProps {
-  variant?: "default" | "warm" | "cool" | "emerald" | "error" | "purple";
+  variant?: "default" | "warm" | "cool" | "emerald" | "error" | "purple" | "seismic";
   intensity?: "soft" | "medium" | "strong";
 }
 
@@ -12,6 +12,10 @@ const colors = {
   emerald: ["#43e97b", "#38f9d7", "#0cebeb"],
   error: ["#ff6b6b", "#ee5a24", "#f6d365"],
   purple: ["#a855f7", "#6366f1", "#635bff"],
+  // Seismic — blue-dominant aurora. Three blue notes (deep, electric,
+  // sky) plus a single warm cyan accent for depth. Stripe's signature
+  // purple (#635bff) at low weight keeps brand continuity.
+  seismic: ["#0066ff", "#3b82f6", "#06b6d4", "#635bff"],
 };
 
 export function AnimatedGradient({ variant = "default", intensity = "soft" }: AnimatedGradientProps) {
