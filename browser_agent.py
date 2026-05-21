@@ -1239,10 +1239,21 @@ def search_travelinn(quote_request, max_results=10):
                                     # through to the legacy strategies if iterate
                                     # produced nothing.
 
-                                    # Strategy 1 (v2 multi-vuelta enumeration) — primary.
-                                    # See full comment block on the original definition
-                                    # below; behavior unchanged from earlier PR, just
-                                    # promoted to first.
+                                    # Strategy 1 (v2 multi-vuelta enumeration) — primary
+                                    # by intent, but currently DISABLED by default
+                                    # because production runs proved the
+                                    # SPA's @click handler ignores both
+                                    # programmatic el.click() (untrusted)
+                                    # and Playwright's locator.click() (trusted via
+                                    # CDP). Every iteration read the same combo,
+                                    # producing 1 unique vuelta after 12 clicks,
+                                    # while adding ~40s per hotel of dead wait time
+                                    # (~9 min per search). Until we find a click
+                                    # path the SPA accepts (maybe an internal
+                                    # input element or a JSON API), keep the loop
+                                    # behind an env flag so we can experiment
+                                    # without slowing the whole pipeline.
+                                    enable_iterate = os.getenv("TRAVELINN_COMBO_ITERATE", "").strip().lower() in ("1", "true", "yes")
                                     MAX_CLICKS = 12
                                     TARGET_UNIQUE_VUELTAS = 8
                                     try:
@@ -1269,8 +1280,11 @@ def search_travelinn(quote_request, max_results=10):
                                         n_cards = page.evaluate(
                                             "() => document.querySelectorAll('article.flightCard').length"
                                         ) or 0
-                                        click_budget = min(int(n_cards), MAX_CLICKS)
-                                        print(f"[TravelInn]   Enumerating up to {click_budget} ida combos for unique vueltas (target {TARGET_UNIQUE_VUELTAS})...", flush=True)
+                                        click_budget = min(int(n_cards), MAX_CLICKS) if enable_iterate else 0
+                                        if enable_iterate:
+                                            print(f"[TravelInn]   Enumerating up to {click_budget} ida combos for unique vueltas (target {TARGET_UNIQUE_VUELTAS})...", flush=True)
+                                        else:
+                                            print(f"[TravelInn]   Combo iterate disabled (TRAVELINN_COMBO_ITERATE=0). Shipping seed vuelta only.", flush=True)
                                         # Previously we clicked via page.evaluate
                                         # which invokes el.click() JS-side. Vue's
                                         # @click handler on these cards appears to
