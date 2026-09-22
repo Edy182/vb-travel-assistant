@@ -544,11 +544,30 @@ def _auto_search_suppliers(session_id, quote_request, tenant_id=None):
             pass
 
 
+def scrapers_enabled():
+    """Interruptor global del área de scrapers.
+
+    Los scrapers quedaron en backlog el 2026-09-22: sus cookies llevan meses
+    muertas y los portales cambiaron. Mientras tanto, cualquier disparo
+    AUTOMÁTICO —el cron externo de health-check y la búsqueda que arranca
+    sola cuando un cliente pide cotización— solo gasta sesiones de navegador
+    y falla. Este interruptor los apaga a los dos desde un único lugar.
+
+    No bloquea la búsqueda que un agente dispara a mano desde el panel: ahí
+    hay una persona decidiendo, y es como se probará el día que se retomen.
+
+    Para reactivarlos: SCRAPERS_ENABLED=1 en Railway.
+    """
+    return os.getenv("SCRAPERS_ENABLED", "0").strip().lower() in ("1", "true", "yes")
+
+
 def _maybe_kick_supplier_search(tenant, session_id, quote_request):
     """Fire the background supplier search ONLY if the tenant has
     auto_scrape_enabled. Centralized so both the web chat and the
     WhatsApp webhook can call this without duplicating the gate.
     """
+    if not scrapers_enabled():
+        return
     if not tenant or not tenant.get("auto_scrape_enabled"):
         return
     import threading
@@ -1626,6 +1645,16 @@ def health_check():
     expected = os.getenv("HEALTH_CHECK_SECRET", "voyage-health-2026")
     if secret != expected:
         return jsonify({"error": "unauthorized"}), 403
+
+    # El cron de cron-job.org lleva semanas llamando esto a diario: los
+    # scrapers fallan con cookies de mayo y la alerta de WhatsApp muere con
+    # error 63016 (mensaje libre fuera de la ventana de 24h). Se responde sin
+    # correr nada hasta que los scrapers se retomen.
+    if not scrapers_enabled():
+        return jsonify({
+            "status": "disabled",
+            "detail": "Scrapers en backlog. SCRAPERS_ENABLED=1 para reactivar.",
+        }), 503
 
     provider = (request.args.get("provider") or "all").lower()
     if provider not in ("travelinn", "hoteldo", "xiinbal", "all"):
