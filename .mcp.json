@@ -2,11 +2,31 @@
   "mcpServers": {
     "postgres": {
       "command": "cmd",
-      "args": ["/c", "npx", "-y", "@henkey/postgres-mcp-server@latest", "--connection-string", "${DATABASE_PUBLIC_URL}"]
+      "args": [
+        "/c",
+        "npx",
+        "-y",
+        "@henkey/postgres-mcp-server@latest",
+        "--connection-string",
+        "${DATABASE_PUBLIC_URL}"
+      ]
     },
     "playwright": {
       "command": "cmd",
-      "args": ["/c", "npx", "-y", "@playwright/mcp@latest"]
+      "args": [
+        "/c",
+        "npx",
+        "-y",
+        "@playwright/mcp@latest"
+      ]
+    },
+    "railway": {
+      "command": "cmd",
+      "args": [
+        "/c",
+        "railway",
+        "mcp"
+      ]
     }
   }
 }

@@ -1,5 +1,8 @@
 flask
-anthropic
+# Pinned: 1.x removed the `temperature` kwarg from Messages.create(). An
+# unpinned bump on a Railway rebuild (2026-09-07) silently broke /api/chat
+# for two weeks. Bump deliberately, never implicitly.
+anthropic==1.8.0
 requests
 python-dotenv
 fpdf2
