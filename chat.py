@@ -517,7 +517,6 @@ class TravelAgent:
                 model=self.model_name,
                 system=system_prompt,
                 messages=messages,
-                temperature=0.7,
                 max_tokens=1024,
             )
             assistant_message = response.content[0].text

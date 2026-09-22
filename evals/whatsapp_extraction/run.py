@@ -913,7 +913,6 @@ Respond with ONLY a JSON object, no other text:
             model="claude-sonnet-4-6",
             messages=[{"role": "user", "content": grading_prompt}],
             max_tokens=200,
-            temperature=0,
         )
         text = response.content[0].text.strip()
         # Extract JSON from response (handle markdown code blocks)
