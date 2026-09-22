@@ -25,7 +25,7 @@ from db import (init_db, load_conversation, save_conversation, load_all_conversa
                 get_tenant_by_slug, list_tenants, create_tenant, update_tenant,
                 crear_extraccion, get_extraccion, listar_extracciones,
                 confirmar_extraccion, descartar_extraccion, listar_ventas,
-                metricas_extraccion, guardar_borrador,
+                metricas_extraccion, guardar_borrador, calidad_extraccion,
                 get_vendedor_por_whatsapp, crear_vendedor, listar_vendedores,
                 get_vendedor)
 # Supplier integration. search_hotels routes between TravelgateX (API),
@@ -2319,18 +2319,12 @@ def crm_ventas():
 @app.route("/api/crm/metricas-extraccion", methods=["GET"])
 @require_auth
 def crm_metricas_extraccion():
-    """Porcentaje de extracciones que el vendedor aceptó sin corregir. Es la
-    medida de si esto sirve, y sale gratis del propio uso."""
+    """Qué tan bien extrae la IA, campo por campo, según las correcciones
+    reales de los vendedores. Sale gratis del propio uso: nadie etiqueta nada
+    aparte. Ver db.calidad_extraccion para por qué se separan los campos de
+    fondo de los de forma."""
     tenant = get_current_tenant() or {}
-    filas = metricas_extraccion(tenant.get("id"))
-    total = sum(f["confirmadas"] for f in filas)
-    limpias = sum(f["sin_correccion"] for f in filas)
-    return jsonify({
-        "por_origen": filas,
-        "confirmadas": total,
-        "sin_correccion": limpias,
-        "precision": round(limpias / total, 3) if total else None,
-    })
+    return jsonify(calidad_extraccion(tenant.get("id")))
 
 
 # ═══════════════════════════════════
