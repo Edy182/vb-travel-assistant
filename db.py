@@ -241,6 +241,7 @@ def init_db():
                     tenant_id       INTEGER NOT NULL REFERENCES tenants(id),
                     vendedor_id     INTEGER REFERENCES vendedores(id),
                     texto_original  TEXT NOT NULL,
+                    origen          TEXT NOT NULL DEFAULT 'export',
                     propuesta       JSONB NOT NULL,
                     modelo          TEXT NOT NULL DEFAULT '',
                     confirmado      JSONB,
@@ -721,3 +722,347 @@ def _price_row(row, seasonal=False):
         "last_updated": row[4].isoformat() if row[4] else None,
         "seasonal": seasonal,
     }
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# CRM — extracciones, clientes y ventas
+# ═══════════════════════════════════════════════════════════════════════
+#
+# El diseño y el porqué están en docs/crm/schema_v0.sql. Lo único que hay
+# que tener presente al leer esto: nada llega a `ventas` sin pasar por
+# `extracciones`, y al confirmar se guardan las dos versiones —lo que
+# propuso la IA y lo que dejó el vendedor— porque esa diferencia es el
+# único dato que después permite medir si la IA extrae bien.
+
+_CAMPOS_VENTA = (
+    "destino", "fecha_ida", "fecha_vuelta", "adultos", "ninos", "edades_ninos",
+    "categoria_hotel", "hotel", "tipo", "ciudad_salida", "precio_venta",
+    "costo", "comision", "moneda", "proveedor", "estatus", "notas",
+)
+
+
+def _filas_a_dicts(cur):
+    cols = [d[0] for d in cur.description]
+    return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+
+def _igual(a, b):
+    """Compara dos valores tolerando diferencias que no son correcciones:
+    None contra cadena vacía, 0 contra vacío, número guardado como texto."""
+    vacios = (None, "", 0, 0.0)
+    a_vacio = a in vacios or a == []
+    b_vacio = b in vacios or b == []
+    if a_vacio and b_vacio:
+        return True
+    if isinstance(a, (list, tuple)) or isinstance(b, (list, tuple)):
+        return list(a or []) == list(b or [])
+    if isinstance(a, (int, float)) or isinstance(b, (int, float)):
+        try:
+            return float(a or 0) == float(b or 0)
+        except (TypeError, ValueError):
+            return str(a) == str(b)
+    return str(a or "").strip() == str(b or "").strip()
+
+
+def crear_extraccion(tenant_id, texto, origen, propuesta, modelo, vendedor_id=None):
+    """Guarda lo que la IA propuso, en espera de que un humano lo confirme."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO extracciones
+                    (tenant_id, vendedor_id, texto_original, origen, propuesta, modelo)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id
+            """, (tenant_id, vendedor_id, texto, origen,
+                  json.dumps(propuesta, default=str), modelo))
+            nuevo = cur.fetchone()[0]
+        conn.commit()
+        return nuevo
+    finally:
+        _pool.putconn(conn)
+
+
+def get_extraccion(extraccion_id, tenant_id):
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM extracciones WHERE id = %s AND tenant_id = %s",
+                (extraccion_id, tenant_id))
+            filas = _filas_a_dicts(cur)
+            return filas[0] if filas else None
+    finally:
+        _pool.putconn(conn)
+
+
+def listar_extracciones(tenant_id, estatus="pendiente", limite=50):
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT id, origen, modelo, propuesta, confirmado, estatus,
+                       sin_cambios, venta_id, created_at
+                FROM extracciones
+                WHERE tenant_id = %s AND (%s = '' OR estatus = %s)
+                ORDER BY created_at DESC
+                LIMIT %s
+            """, (tenant_id, estatus, estatus, limite))
+            return _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
+
+
+def _upsert_cliente(cur, tenant_id, nombre, telefono, email=""):
+    """Encuentra o crea el cliente. Se identifica por teléfono, que es lo
+    único que siempre existe en una conversación de WhatsApp. Sin teléfono
+    se crea uno nuevo: preferimos un duplicado visible a mezclar dos
+    personas distintas bajo el mismo registro."""
+    telefono = (telefono or "").strip()
+    nombre = (nombre or "").strip() or "Sin nombre"
+    if telefono:
+        cur.execute(
+            "SELECT id FROM clientes WHERE tenant_id = %s AND telefono = %s",
+            (tenant_id, telefono))
+        fila = cur.fetchone()
+        if fila:
+            cur.execute(
+                "UPDATE clientes SET nombre = %s, updated_at = NOW() WHERE id = %s",
+                (nombre, fila[0]))
+            return fila[0]
+    cur.execute("""
+        INSERT INTO clientes (tenant_id, nombre, telefono, email)
+        VALUES (%s, %s, %s, %s) RETURNING id
+    """, (tenant_id, nombre, telefono or None, (email or "").strip() or None))
+    return cur.fetchone()[0]
+
+
+def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
+    """El vendedor revisó la propuesta y la dio por buena, con o sin
+    correcciones. Crea el cliente y la venta, y deja registrado si hubo que
+    corregir algo — esa bandera es la métrica de calidad de la extracción.
+
+    Devuelve el id de la venta creada.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT propuesta, estatus FROM extracciones
+                WHERE id = %s AND tenant_id = %s
+            """, (extraccion_id, tenant_id))
+            fila = cur.fetchone()
+            if not fila:
+                raise ValueError("extraccion no encontrada")
+            if fila[1] != "pendiente":
+                raise ValueError("la extraccion ya esta " + str(fila[1]))
+            propuesta = fila[0] or {}
+
+            comparables = _CAMPOS_VENTA + ("nombre_cliente", "telefono_cliente")
+            sin_cambios = all(
+                _igual(propuesta.get(c), confirmado.get(c)) for c in comparables
+            )
+
+            cliente_id = _upsert_cliente(
+                cur, tenant_id,
+                confirmado.get("nombre_cliente"),
+                confirmado.get("telefono_cliente"),
+            )
+
+            cur.execute("""
+                INSERT INTO ventas (
+                    tenant_id, cliente_id, destino, fecha_ida, fecha_vuelta,
+                    adultos, ninos, edades_ninos, categoria_hotel, hotel, tipo,
+                    ciudad_salida, precio_venta, costo, comision, moneda,
+                    proveedor, estatus, notas
+                ) VALUES (
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s
+                ) RETURNING id
+            """, (
+                tenant_id, cliente_id,
+                (confirmado.get("destino") or "").strip() or "Sin destino",
+                confirmado.get("fecha_ida") or None,
+                confirmado.get("fecha_vuelta") or None,
+                int(confirmado.get("adultos") or 0),
+                int(confirmado.get("ninos") or 0),
+                confirmado.get("edades_ninos") or [],
+                confirmado.get("categoria_hotel") or "",
+                confirmado.get("hotel") or "",
+                confirmado.get("tipo") or "",
+                confirmado.get("ciudad_salida") or "",
+                confirmado.get("precio_venta") or None,
+                confirmado.get("costo") or None,
+                confirmado.get("comision") or None,
+                confirmado.get("moneda") or "MXN",
+                confirmado.get("proveedor") or "",
+                confirmado.get("estatus") or "cotizada",
+                confirmado.get("notas") or "",
+            ))
+            venta_id = cur.fetchone()[0]
+
+            cur.execute("""
+                UPDATE extracciones
+                SET confirmado = %s, sin_cambios = %s, estatus = 'confirmada',
+                    venta_id = %s, confirmada_at = NOW()
+                WHERE id = %s
+            """, (json.dumps(confirmado, default=str), sin_cambios,
+                  venta_id, extraccion_id))
+        conn.commit()
+        return venta_id
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        _pool.putconn(conn)
+
+
+def descartar_extraccion(extraccion_id, tenant_id):
+    """El vendedor decidio que de ahi no sale una venta."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE extracciones SET estatus = 'descartada'
+                WHERE id = %s AND tenant_id = %s AND estatus = 'pendiente'
+            """, (extraccion_id, tenant_id))
+            cambiadas = cur.rowcount
+        conn.commit()
+        return cambiadas > 0
+    finally:
+        _pool.putconn(conn)
+
+
+def listar_ventas(tenant_id, limite=100):
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT v.*, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
+                FROM ventas v
+                JOIN clientes c ON c.id = v.cliente_id
+                WHERE v.tenant_id = %s
+                ORDER BY v.created_at DESC
+                LIMIT %s
+            """, (tenant_id, limite))
+            return _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
+
+
+def metricas_extraccion(tenant_id):
+    """Qué tan bien extrae la IA, según las correcciones de los vendedores.
+
+    Es la única medida honesta que vamos a tener hasta que exista un eval
+    formal, y no cuesta trabajo humano extra: sale de confirmar ventas.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT origen,
+                       count(*) AS confirmadas,
+                       count(*) FILTER (WHERE sin_cambios) AS sin_correccion
+                FROM extracciones
+                WHERE tenant_id = %s AND estatus = 'confirmada'
+                GROUP BY origen
+            """, (tenant_id,))
+            return _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
+
+
+def guardar_borrador(extraccion_id, tenant_id, borrador):
+    """Guarda el estado de la venta tras una corrección del vendedor.
+
+    Escribe en `confirmado`, NUNCA en `propuesta`. La distinción es la razón
+    de ser de esta tabla: `propuesta` es lo que la IA dijo la primera vez y
+    tiene que quedar intacto, porque comparar esas dos columnas es lo único
+    que después dice si la IA extrae bien. Sobrescribir la propuesta con la
+    versión corregida hace que toda extracción parezca perfecta.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE extracciones SET confirmado = %s
+                WHERE id = %s AND tenant_id = %s AND estatus = 'pendiente'
+            """, (json.dumps(borrador, default=str), extraccion_id, tenant_id))
+            cambiadas = cur.rowcount
+        conn.commit()
+        return cambiadas > 0
+    finally:
+        _pool.putconn(conn)
+
+
+def _normaliza_whatsapp(numero):
+    """Se queda con los últimos 10 dígitos del número.
+
+    En México el mismo teléfono llega escrito de tres formas según quién lo
+    mande: 5518542255, +525518542255 y +5215518542255 — el famoso "1" que se
+    cuela entre la clave de país y el número. Los registros de Twilio de hoy
+    traen las dos últimas para la misma persona.
+
+    Comparar el número completo hace que el vendedor no se reconozca a sí
+    mismo según por dónde entró el mensaje. Los últimos 10 dígitos son el
+    número nacional y son estables.
+
+    El riesgo es un choque con un número de otro país que termine igual. Es
+    aceptable para un producto que vende a franquicias mexicanas, y de todos
+    modos la búsqueda está acotada a una sola franquicia.
+    """
+    digitos = "".join(c for c in (numero or "") if c.isdigit())
+    return digitos[-10:] if len(digitos) >= 10 else digitos
+
+
+def get_vendedor_por_whatsapp(tenant_id, numero):
+    """Identifica al vendedor por el número desde el que escribe. Es lo que
+    separa 'un cliente pidiendo cotización' de 'el franquiciatario
+    registrando una venta' — el mismo número de la agencia recibe a los dos."""
+    digitos = _normaliza_whatsapp(numero)
+    if not digitos:
+        return None
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT * FROM vendedores
+                WHERE tenant_id = %s AND activo
+                  AND right(regexp_replace(coalesce(whatsapp, ''), '[^0-9]', '', 'g'), 10) = %s
+            """, (tenant_id, digitos))
+            filas = _filas_a_dicts(cur)
+            return filas[0] if filas else None
+    finally:
+        _pool.putconn(conn)
+
+
+def crear_vendedor(tenant_id, nombre, whatsapp="", email=""):
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO vendedores (tenant_id, nombre, whatsapp, email)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (tenant_id, whatsapp) DO UPDATE
+                    SET nombre = EXCLUDED.nombre, activo = TRUE
+                RETURNING id
+            """, (tenant_id, nombre, _normaliza_whatsapp(whatsapp) or None,
+                  (email or "").strip() or None))
+            nuevo = cur.fetchone()[0]
+        conn.commit()
+        return nuevo
+    finally:
+        _pool.putconn(conn)
+
+
+def listar_vendedores(tenant_id):
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT id, nombre, whatsapp, email, activo, created_at
+                FROM vendedores WHERE tenant_id = %s ORDER BY id
+            """, (tenant_id,))
+            return _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
