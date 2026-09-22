@@ -242,6 +242,13 @@ def init_db():
                     vendedor_id     INTEGER REFERENCES vendedores(id),
                     texto_original  TEXT NOT NULL,
                     origen          TEXT NOT NULL DEFAULT 'export',
+                    -- Cuando la extracción vino de un archivo, se conserva
+                    -- dónde quedó guardado. Todavía no puede colgarse de
+                    -- `documentos` porque esa tabla apunta a una venta y la
+                    -- venta no existe hasta que alguien confirme. Al
+                    -- confirmar se crea la fila y se le cuelga.
+                    archivo_path    TEXT,
+                    archivo_nombre  TEXT,
                     propuesta       JSONB NOT NULL,
                     modelo          TEXT NOT NULL DEFAULT '',
                     confirmado      JSONB,
@@ -764,18 +771,21 @@ def _igual(a, b):
     return str(a or "").strip() == str(b or "").strip()
 
 
-def crear_extraccion(tenant_id, texto, origen, propuesta, modelo, vendedor_id=None):
+def crear_extraccion(tenant_id, texto, origen, propuesta, modelo, vendedor_id=None,
+                     archivo_path=None, archivo_nombre=None):
     """Guarda lo que la IA propuso, en espera de que un humano lo confirme."""
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
             cur.execute("""
                 INSERT INTO extracciones
-                    (tenant_id, vendedor_id, texto_original, origen, propuesta, modelo)
-                VALUES (%s, %s, %s, %s, %s, %s)
+                    (tenant_id, vendedor_id, texto_original, origen, propuesta,
+                     modelo, archivo_path, archivo_nombre)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
             """, (tenant_id, vendedor_id, texto, origen,
-                  json.dumps(propuesta, default=str), modelo))
+                  json.dumps(propuesta, default=str), modelo,
+                  archivo_path, archivo_nombre))
             nuevo = cur.fetchone()[0]
         conn.commit()
         return nuevo
@@ -848,7 +858,9 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
     try:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT propuesta, estatus FROM extracciones
+                SELECT propuesta, estatus, archivo_path, archivo_nombre,
+                       vendedor_id, origen
+                FROM extracciones
                 WHERE id = %s AND tenant_id = %s
             """, (extraccion_id, tenant_id))
             fila = cur.fetchone()
@@ -857,6 +869,7 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
             if fila[1] != "pendiente":
                 raise ValueError("la extraccion ya esta " + str(fila[1]))
             propuesta = fila[0] or {}
+            archivo_path, archivo_nombre, vendedor_id, origen = fila[2:6]
 
             comparables = _CAMPOS_VENTA + ("nombre_cliente", "telefono_cliente")
             sin_cambios = all(
@@ -900,6 +913,15 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
                 confirmado.get("notas") or "",
             ))
             venta_id = cur.fetchone()[0]
+
+            # El archivo que originó la extracción ya tiene dónde colgarse.
+            if archivo_path:
+                cur.execute("""
+                    INSERT INTO documentos
+                        (venta_id, tipo, nombre_archivo, url, subido_por)
+                    VALUES (%s, %s, %s, %s, %s)
+                """, (venta_id, "cotizacion" if origen == "pdf" else "otro",
+                      archivo_nombre or "documento", archivo_path, vendedor_id))
 
             cur.execute("""
                 UPDATE extracciones
@@ -1186,3 +1208,35 @@ def calidad_extraccion(tenant_id):
         "por_origen": por_origen,
         "por_campo": detalle,
     }
+
+
+def listar_documentos(venta_id, tenant_id):
+    """Los archivos de una venta. Se filtra por tenant en el join para que
+    nadie pueda pedir los documentos de otra franquicia con un id adivinado."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT d.* FROM documentos d
+                JOIN ventas v ON v.id = d.venta_id
+                WHERE d.venta_id = %s AND v.tenant_id = %s
+                ORDER BY d.created_at DESC
+            """, (venta_id, tenant_id))
+            return _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
+
+
+def get_documento(documento_id, tenant_id):
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT d.* FROM documentos d
+                JOIN ventas v ON v.id = d.venta_id
+                WHERE d.id = %s AND v.tenant_id = %s
+            """, (documento_id, tenant_id))
+            filas = _filas_a_dicts(cur)
+            return filas[0] if filas else None
+    finally:
+        _pool.putconn(conn)

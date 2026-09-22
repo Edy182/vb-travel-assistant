@@ -322,3 +322,53 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
     db.crear_extraccion(tenant_id, texto, origen, propuesta, modelo,
                         vendedor_id=vendedor_id)
     return f"Esto entendí:\n\n{resumen(propuesta)}\n\n¿Lo registro así?"
+
+
+def manejar_archivo(tenant, vendedor, datos, nombre, content_type="", db=None,
+                    client=None):
+    """Procesa un archivo que mandó el vendedor y devuelve qué contestarle.
+
+    Lo llaman los dos caminos por los que puede entrar un archivo: el adjunto
+    de WhatsApp (hoy solo PDF, que es el único tipo que la plataforma
+    entrega) y la subida por navegador (cualquier cosa, incluido el .zip del
+    export).
+
+    Un PDF se guarda y se le manda al modelo tal cual. Un export se lee para
+    sacar el texto y no se guarda: es la conversación de un cliente, dato
+    personal sin valor documental. Un PDF sí se conserva, porque un voucher o
+    una cotización son justo lo que después se le reenvía al cliente.
+    """
+    if db is None:
+        import db as db_
+        db = db_
+    from crm import almacen
+    from crm.media import es_pdf, texto_desde_bytes
+
+    tenant_id = tenant["id"]
+    vendedor_id = vendedor["id"]
+
+    if es_pdf(content_type, datos):
+        ruta = almacen.guardar(tenant_id, nombre or "documento.pdf", datos)
+        venta, modelo = extraer_venta(origen="pdf", pdf=datos, client=client)
+        propuesta = venta.model_dump(mode="json")
+        if _falta_lo_minimo(propuesta):
+            almacen.borrar(ruta)
+            return ("Leí el PDF pero no encontré de qué venta se trata. "
+                    "Cuéntame los datos y lo registro.")
+        db.crear_extraccion(
+            tenant_id, f"[PDF] {nombre}", "pdf", propuesta, modelo,
+            vendedor_id=vendedor_id, archivo_path=ruta, archivo_nombre=nombre,
+        )
+        return (f"Leí el PDF. Esto entendí:\n\n{resumen(propuesta)}\n\n"
+                "¿Lo registro así? El archivo se guarda junto con la venta.")
+
+    texto = texto_desde_bytes(datos, content_type)
+    venta, modelo = extraer_venta(texto, origen="export", client=client)
+    propuesta = venta.model_dump(mode="json")
+    if _falta_lo_minimo(propuesta):
+        return ("Leí la conversación pero no encontré de qué venta se trata. "
+                "Cuéntame los datos y lo registro.")
+    db.crear_extraccion(tenant_id, texto, "export", propuesta, modelo,
+                        vendedor_id=vendedor_id)
+    return (f"Ya leí la conversación. Esto entendí:\n\n{resumen(propuesta)}\n\n"
+            "¿Lo registro así?")

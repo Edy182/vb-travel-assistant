@@ -26,6 +26,7 @@ from db import (init_db, load_conversation, save_conversation, load_all_conversa
                 crear_extraccion, get_extraccion, listar_extracciones,
                 confirmar_extraccion, descartar_extraccion, listar_ventas,
                 metricas_extraccion, guardar_borrador, calidad_extraccion,
+                listar_documentos, get_documento,
                 get_vendedor_por_whatsapp, crear_vendedor, listar_vendedores,
                 get_vendedor)
 # Supplier integration. search_hotels routes between TravelgateX (API),
@@ -1549,34 +1550,38 @@ def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None):
     entre mensajes lo lleva la propia extracción pendiente, no una sesión
     aparte."""
     import db as _db
-    from crm.whatsapp_flow import manejar_mensaje
-    from crm.media import texto_desde_media, MediaNoSoportado
+    from crm.whatsapp_flow import manejar_mensaje, manejar_archivo
+    from crm.media import MediaNoSoportado, _descargar
 
-    origen = "export"
-    viene_de_adjunto = bool(media and media.get("url"))
-    if viene_de_adjunto:
-        # El adjunto reemplaza al texto: cuando alguien comparte un export,
-        # el cuerpo del mensaje viene vacío o trae un "mira esto" que no
-        # aporta nada a la extracción.
+    # ── Llegó un archivo ──
+    #
+    # De todos los tipos de documento, WhatsApp solo entrega PDF: ni el .zip
+    # ni el .txt del export pasan, y para esos existe la liga de subida. Pero
+    # el PDF es justo el que más vale — es la cotización del mayorista o el
+    # voucher, así que se lee y además se guarda junto a la venta.
+    if media and media.get("url"):
         try:
-            body = texto_desde_media(media["url"], media.get("content_type"), tenant)
+            datos = _descargar(media["url"], tenant)
+            respuesta = manejar_archivo(
+                tenant, vendedor, datos,
+                media.get("filename") or "documento",
+                media.get("content_type", ""), db=_db,
+            )
         except MediaNoSoportado as e:
-            send_whatsapp_message(from_number, str(e), tenant)
-            return
+            respuesta = str(e)
         except Exception as e:
             print(f"CRM media error: {e}", flush=True)
             log_error(None, "crm_media", str(e), tenant_id=tenant["id"])
-            send_whatsapp_message(
-                from_number,
-                "No pude abrir ese archivo. Intenta exportando la conversación "
-                "sin multimedia, o escríbeme los datos.",
-                tenant,
-            )
-            return
+            respuesta = ("No pude abrir ese archivo. Si es una conversación "
+                         "exportada, pídeme la liga para subirla.")
+        try:
+            send_whatsapp_message(from_number, respuesta, tenant)
+        except Exception as e:
+            print(f"CRM WhatsApp send error: {e}", flush=True)
+        return
 
     try:
-        respuesta = manejar_mensaje(tenant, vendedor, body, origen=origen,
-                                    db=_db, viene_de_adjunto=viene_de_adjunto)
+        respuesta = manejar_mensaje(tenant, vendedor, body, db=_db)
     except Exception as e:
         print(f"CRM WhatsApp error: {e}", flush=True)
         log_error(None, "crm_whatsapp", str(e), tenant_id=tenant["id"])
@@ -1696,9 +1701,19 @@ def whatsapp_webhook():
     media = None
     try:
         if int(request.form.get("NumMedia", "0") or 0) > 0:
+            tipo = request.form.get("MediaContentType0", "")
+            # Twilio no manda el nombre original del archivo. Cuando alguien
+            # comparte un documento, WhatsApp suele poner el nombre en el
+            # cuerpo del mensaje; si no, se arma uno con la extensión del
+            # tipo para que el vendedor lo reconozca en la lista de la venta.
+            nombre = (body or "").strip()
+            if not nombre or len(nombre) > 120 or "\n" in nombre:
+                ext = (tipo.split("/")[-1] or "bin").split(";")[0]
+                nombre = f"documento.{ext}"
             media = {
                 "url": request.form.get("MediaUrl0", ""),
-                "content_type": request.form.get("MediaContentType0", ""),
+                "content_type": tipo,
+                "filename": nombre,
             }
     except ValueError:
         media = None
@@ -2354,9 +2369,8 @@ def crm_subir_form(token):
 @app.route("/subir/<token>", methods=["POST"])
 def crm_subir(token):
     from crm.subida import leer_token, pagina
-    from crm.media import texto_desde_bytes, MediaNoSoportado
-    from crm.extraction import extraer_venta
-    from crm.whatsapp_flow import resumen
+    from crm.media import MediaNoSoportado
+    from crm.whatsapp_flow import manejar_archivo
 
     try:
         tenant_id, vendedor_id = leer_token(token)
@@ -2371,45 +2385,73 @@ def crm_subir(token):
     if len(datos) > MAX_SUBIDA:
         return pagina("El archivo excede el tamaño permitido. Exporta la conversación sin multimedia e inténtalo de nuevo.", "error"), 413
 
-    try:
-        texto = texto_desde_bytes(datos, archivo.mimetype or "")
-    except MediaNoSoportado as e:
-        return pagina(str(e), "error"), 400
-    except Exception as e:
-        print(f"CRM subida error: {e}", flush=True)
-        log_error(None, "crm_subida", str(e), tenant_id=tenant_id)
-        return pagina("No fue posible leer el archivo. Verifica que sea el export de una conversación de WhatsApp.", "error"), 400
-
     tenant = get_tenant(tenant_id)
     vendedor = get_vendedor(vendedor_id, tenant_id)
     if not tenant or not vendedor:
         return pagina("Este enlace ya no es válido.", "error"), 404
 
+    # Mismo camino que un adjunto de WhatsApp: un PDF se guarda y se le manda
+    # al modelo tal cual; un export se lee para sacar el texto.
     try:
-        venta, modelo = extraer_venta(texto, origen="export")
+        respuesta = manejar_archivo(tenant, vendedor, datos, archivo.filename,
+                                    archivo.mimetype or "")
+    except MediaNoSoportado as e:
+        return pagina(str(e), "error"), 400
     except Exception as e:
-        print(f"CRM subida extraccion error: {e}", flush=True)
+        print(f"CRM subida error: {e}", flush=True)
         log_error(None, "crm_subida", str(e), tenant_id=tenant_id)
-        return pagina("Se leyó el archivo, pero no fue posible procesar la conversación. Inténtalo de nuevo en un momento.", "error"), 502
-
-    propuesta = venta.model_dump(mode="json")
-    crear_extraccion(tenant_id, texto, "export", propuesta, modelo,
-                     vendedor_id=vendedor_id)
+        return pagina("No fue posible procesar el archivo. Inténtalo de nuevo "
+                      "en un momento.", "error"), 502
 
     numero = vendedor.get("whatsapp") or ""
     if numero and not numero.startswith("whatsapp:"):
         numero = "whatsapp:" + numero
     try:
-        send_whatsapp_message(
-            numero,
-            f"Ya leí la conversación. Esto entendí:\n\n{resumen(propuesta)}\n\n"
-            "¿Lo registro así?",
-            tenant,
-        )
+        send_whatsapp_message(numero, respuesta, tenant)
     except Exception as e:
         print(f"CRM subida aviso error: {e}", flush=True)
 
-    return pagina("Conversación recibida. Te enviamos el resumen por WhatsApp para que lo confirmes.", "ok")
+    return pagina("Archivo recibido. Te enviamos el resumen por WhatsApp "
+                  "para que lo confirmes.", "ok")
+
+
+@app.route("/api/crm/ventas/<int:venta_id>/documentos", methods=["GET"])
+@require_auth
+def crm_documentos(venta_id):
+    tenant = get_current_tenant() or {}
+    filas = listar_documentos(venta_id, tenant.get("id"))
+    for f in filas:
+        if f.get("created_at"):
+            f["created_at"] = f["created_at"].isoformat()
+        # La ruta en disco no sale del servidor: se expone el endpoint que lo
+        # sirve, no dónde está guardado.
+        f.pop("url", None)
+        f["descarga"] = f"/api/crm/documentos/{f['id']}"
+    return jsonify({"documentos": filas})
+
+
+@app.route("/api/crm/documentos/<int:documento_id>", methods=["GET"])
+@require_auth
+def crm_descargar_documento(documento_id):
+    """Sirve un archivo de la franquicia.
+
+    Va por aquí y no por una liga pública a propósito: un voucher trae
+    nombre, teléfono y a veces datos de pasaporte de un cliente que no es
+    nuestro. Con almacenamiento público, cualquiera con la liga entra; así,
+    solo quien tiene sesión de esa franquicia. La consulta filtra por tenant
+    en el join, de modo que un id adivinado de otra agencia no devuelve nada.
+    """
+    from crm import almacen
+    tenant = get_current_tenant() or {}
+    doc = get_documento(documento_id, tenant.get("id"))
+    if not doc:
+        return jsonify({"error": "no encontrado"}), 404
+    try:
+        ruta = almacen.ruta_absoluta(doc["url"])
+    except almacen.ArchivoNoEncontrado:
+        return jsonify({"error": "el archivo ya no esta disponible"}), 410
+    return send_file(ruta, as_attachment=True,
+                     download_name=doc.get("nombre_archivo") or "documento")
 
 if __name__ == "__main__":
     app.run(debug=True, port=5007)
