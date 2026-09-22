@@ -1543,14 +1543,37 @@ def chat():
 # WHATSAPP WEBHOOK (resolves tenant from To number)
 # ═══════════════════════════════════
 
-def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body):
+def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None):
     """Registro de ventas conversado. Ver crm/whatsapp_flow.py: el estado
     entre mensajes lo lleva la propia extracción pendiente, no una sesión
     aparte."""
     import db as _db
     from crm.whatsapp_flow import manejar_mensaje
+    from crm.media import texto_desde_media, MediaNoSoportado
+
+    origen = "export"
+    if media and media.get("url"):
+        # El adjunto reemplaza al texto: cuando alguien comparte un export,
+        # el cuerpo del mensaje viene vacío o trae un "mira esto" que no
+        # aporta nada a la extracción.
+        try:
+            body = texto_desde_media(media["url"], media.get("content_type"), tenant)
+        except MediaNoSoportado as e:
+            send_whatsapp_message(from_number, str(e), tenant)
+            return
+        except Exception as e:
+            print(f"CRM media error: {e}", flush=True)
+            log_error(None, "crm_media", str(e), tenant_id=tenant["id"])
+            send_whatsapp_message(
+                from_number,
+                "No pude abrir ese archivo. Intenta exportando la conversación "
+                "sin multimedia, o escríbeme los datos.",
+                tenant,
+            )
+            return
+
     try:
-        respuesta = manejar_mensaje(tenant, vendedor, body, db=_db)
+        respuesta = manejar_mensaje(tenant, vendedor, body, origen=origen, db=_db)
     except Exception as e:
         print(f"CRM WhatsApp error: {e}", flush=True)
         log_error(None, "crm_whatsapp", str(e), tenant_id=tenant["id"])
@@ -1562,7 +1585,7 @@ def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body):
         print(f"CRM WhatsApp send error: {e}", flush=True)
 
 
-def _process_whatsapp_message(from_number, to_number, body):
+def _process_whatsapp_message(from_number, to_number, body, media=None):
     """Background processing for WhatsApp messages so the webhook returns
     immediately and Twilio doesn't retry on slow AI calls."""
     # Resolve tenant from the Twilio number that received the message
@@ -1592,7 +1615,7 @@ def _process_whatsapp_message(from_number, to_number, body):
     # número de origen: si está dado de alta como vendedor, va al CRM.
     vendedor = get_vendedor_por_whatsapp(tenant_id, from_number)
     if vendedor:
-        _procesar_mensaje_vendedor(tenant, vendedor, from_number, body)
+        _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media)
         return
 
     session_id = f"wa_{tenant_id}_{from_number.replace('whatsapp:', '').replace('+', '')}"
@@ -1664,12 +1687,25 @@ def whatsapp_webhook():
     to_number = request.form.get("To", "").strip()
     body = request.form.get("Body", "").strip()
 
+    # Twilio no manda el archivo: manda una liga para descargarlo. Al exportar
+    # una conversación WhatsApp produce un .txt (sin multimedia) o un .zip
+    # (con), y la gente usa las dos sin fijarse. Ver crm/media.py.
+    media = None
+    try:
+        if int(request.form.get("NumMedia", "0") or 0) > 0:
+            media = {
+                "url": request.form.get("MediaUrl0", ""),
+                "content_type": request.form.get("MediaContentType0", ""),
+            }
+    except ValueError:
+        media = None
+
     # Normalize phone number formats
     if from_number and not from_number.startswith("whatsapp:+"):
         from_number = "whatsapp:+" + from_number.replace("whatsapp:", "").replace(" ", "").lstrip("+")
     print(f"WhatsApp: From={from_number} To={to_number} Body={body[:30]}", flush=True)
 
-    if not body:
+    if not body and not media:
         return str(MessagingResponse())
 
     # Hand off to a background thread so we ACK Twilio immediately (15s webhook
@@ -1677,7 +1713,7 @@ def whatsapp_webhook():
     import threading
     threading.Thread(
         target=_process_whatsapp_message,
-        args=(from_number, to_number, body),
+        args=(from_number, to_number, body, media),
         daemon=True,
     ).start()
 

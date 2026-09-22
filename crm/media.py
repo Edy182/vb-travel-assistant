@@ -1,0 +1,109 @@
+"""Sacar el texto de un archivo que el vendedor reenvía por WhatsApp.
+
+Cuando alguien exporta una conversación de WhatsApp le salen dos opciones:
+sin multimedia, que produce un `.txt`, y con multimedia, que produce un
+`.zip` con ese mismo `.txt` adentro más las fotos. La gente usa las dos sin
+fijarse, así que hay que aceptar ambas.
+
+Twilio no manda el archivo en el webhook: manda una URL que hay que
+descargar autenticándose con las credenciales de la cuenta. Por eso estas
+funciones reciben el tenant — cada franquicia tiene las suyas.
+"""
+
+import io
+import zipfile
+
+import requests
+
+# Un export de un chat largo puede pesar bastante. Más allá de esto no vale
+# la pena ni descargarlo: son megas de fotos, no de conversación.
+MAX_DESCARGA = 20 * 1024 * 1024
+
+# Y del texto en sí, lo que se manda al modelo tiene tope. Un export de dos
+# años de conversación no cabe ni aporta: la venta está en lo reciente.
+MAX_CARACTERES = 150_000
+
+TIPOS_TEXTO = ("text/plain", "text/csv", "application/octet-stream")
+TIPOS_ZIP = ("application/zip", "application/x-zip-compressed", "multipart/x-zip")
+TIPOS_AUDIO = ("audio/ogg", "audio/mpeg", "audio/mp4", "audio/amr", "audio/aac", "audio/wav")
+
+
+class MediaNoSoportado(Exception):
+    """El archivo llegó bien pero no es algo de lo que se pueda sacar texto."""
+
+
+def es_audio(content_type):
+    return (content_type or "").split(";")[0].strip().lower() in TIPOS_AUDIO
+
+
+def _descargar(url, tenant):
+    auth = (tenant.get("twilio_account_sid", ""), tenant.get("twilio_auth_token", ""))
+    resp = requests.get(url, auth=auth, timeout=60, stream=True)
+    resp.raise_for_status()
+    datos = b""
+    for trozo in resp.iter_content(chunk_size=64 * 1024):
+        datos += trozo
+        if len(datos) > MAX_DESCARGA:
+            raise MediaNoSoportado("el archivo pesa demasiado")
+    return datos
+
+
+def _texto_de_zip(datos):
+    """Busca el .txt de la conversación dentro del zip.
+
+    Un export con multimedia trae decenas de imágenes y un solo archivo de
+    texto, así que se toma el .txt más grande: en un export real es el de la
+    conversación."""
+    with zipfile.ZipFile(io.BytesIO(datos)) as z:
+        txts = [i for i in z.infolist()
+                if i.filename.lower().endswith(".txt") and not i.is_dir()]
+        if not txts:
+            raise MediaNoSoportado("el zip no trae ningún .txt adentro")
+        elegido = max(txts, key=lambda i: i.file_size)
+        with z.open(elegido) as f:
+            return f.read()
+
+
+def _decodificar(crudo):
+    """WhatsApp exporta en UTF-8, a veces con BOM. Si algo raro llega, se
+    prefiere perder un acento antes que rechazar la conversación entera."""
+    for codec in ("utf-8-sig", "utf-8", "latin-1"):
+        try:
+            return crudo.decode(codec)
+        except UnicodeDecodeError:
+            continue
+    return crudo.decode("utf-8", errors="replace")
+
+
+def texto_desde_media(url, content_type, tenant):
+    """Devuelve el texto de un adjunto de WhatsApp, o levanta MediaNoSoportado.
+
+    Acepta el .txt de un export sin multimedia y el .zip de uno con
+    multimedia. Los audios se rechazan con un mensaje propio porque son un
+    caso que sí vamos a soportar, solo que todavía no: falta transcripción.
+    """
+    tipo = (content_type or "").split(";")[0].strip().lower()
+
+    if es_audio(tipo):
+        raise MediaNoSoportado(
+            "Todavía no proceso audios. Por ahora mándame el export de la "
+            "conversación o escríbeme los datos."
+        )
+
+    datos = _descargar(url, tenant)
+
+    if tipo in TIPOS_ZIP or datos[:2] == b"PK":
+        crudo = _texto_de_zip(datos)
+    elif tipo in TIPOS_TEXTO:
+        crudo = datos
+    else:
+        raise MediaNoSoportado(
+            "No sé leer ese tipo de archivo. Mándame el export de la "
+            "conversación (.txt o .zip) o escríbeme los datos."
+        )
+
+    texto = _decodificar(crudo).strip()
+    if not texto:
+        raise MediaNoSoportado("el archivo venía vacío")
+    # Se recorta por el final: en un export la venta está en lo más reciente.
+    return texto[-MAX_CARACTERES:]
