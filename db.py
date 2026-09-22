@@ -801,8 +801,8 @@ def listar_extracciones(tenant_id, estatus="pendiente", limite=50):
     try:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT id, origen, modelo, propuesta, estatus, sin_cambios,
-                       venta_id, created_at
+                SELECT id, origen, modelo, propuesta, confirmado, estatus,
+                       sin_cambios, venta_id, created_at
                 FROM extracciones
                 WHERE tenant_id = %s AND (%s = '' OR estatus = %s)
                 ORDER BY created_at DESC
@@ -966,6 +966,88 @@ def metricas_extraccion(tenant_id):
                 FROM extracciones
                 WHERE tenant_id = %s AND estatus = 'confirmada'
                 GROUP BY origen
+            """, (tenant_id,))
+            return _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
+
+
+def guardar_borrador(extraccion_id, tenant_id, borrador):
+    """Guarda el estado de la venta tras una corrección del vendedor.
+
+    Escribe en `confirmado`, NUNCA en `propuesta`. La distinción es la razón
+    de ser de esta tabla: `propuesta` es lo que la IA dijo la primera vez y
+    tiene que quedar intacto, porque comparar esas dos columnas es lo único
+    que después dice si la IA extrae bien. Sobrescribir la propuesta con la
+    versión corregida hace que toda extracción parezca perfecta.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE extracciones SET confirmado = %s
+                WHERE id = %s AND tenant_id = %s AND estatus = 'pendiente'
+            """, (json.dumps(borrador, default=str), extraccion_id, tenant_id))
+            cambiadas = cur.rowcount
+        conn.commit()
+        return cambiadas > 0
+    finally:
+        _pool.putconn(conn)
+
+
+def _normaliza_whatsapp(numero):
+    """Twilio manda 'whatsapp:+5215543640403'; la gente escribe el número de
+    mil formas. Se guarda y se compara solo con dígitos."""
+    return "".join(c for c in (numero or "") if c.isdigit())
+
+
+def get_vendedor_por_whatsapp(tenant_id, numero):
+    """Identifica al vendedor por el número desde el que escribe. Es lo que
+    separa 'un cliente pidiendo cotización' de 'el franquiciatario
+    registrando una venta' — el mismo número de la agencia recibe a los dos."""
+    digitos = _normaliza_whatsapp(numero)
+    if not digitos:
+        return None
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT * FROM vendedores
+                WHERE tenant_id = %s AND activo
+                  AND regexp_replace(coalesce(whatsapp, ''), '[^0-9]', '', 'g') = %s
+            """, (tenant_id, digitos))
+            filas = _filas_a_dicts(cur)
+            return filas[0] if filas else None
+    finally:
+        _pool.putconn(conn)
+
+
+def crear_vendedor(tenant_id, nombre, whatsapp="", email=""):
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO vendedores (tenant_id, nombre, whatsapp, email)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (tenant_id, whatsapp) DO UPDATE
+                    SET nombre = EXCLUDED.nombre, activo = TRUE
+                RETURNING id
+            """, (tenant_id, nombre, _normaliza_whatsapp(whatsapp) or None,
+                  (email or "").strip() or None))
+            nuevo = cur.fetchone()[0]
+        conn.commit()
+        return nuevo
+    finally:
+        _pool.putconn(conn)
+
+
+def listar_vendedores(tenant_id):
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT id, nombre, whatsapp, email, activo, created_at
+                FROM vendedores WHERE tenant_id = %s ORDER BY id
             """, (tenant_id,))
             return _filas_a_dicts(cur)
     finally:

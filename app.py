@@ -25,7 +25,8 @@ from db import (init_db, load_conversation, save_conversation, load_all_conversa
                 get_tenant_by_slug, list_tenants, create_tenant, update_tenant,
                 crear_extraccion, get_extraccion, listar_extracciones,
                 confirmar_extraccion, descartar_extraccion, listar_ventas,
-                metricas_extraccion)
+                metricas_extraccion, guardar_borrador,
+                get_vendedor_por_whatsapp, crear_vendedor, listar_vendedores)
 # Supplier integration. search_hotels routes between TravelgateX (API),
 # TravelInn browser scraper, and mock data depending on what credentials
 # are configured. The browser scraper itself is imported lazily inside
@@ -1542,6 +1543,25 @@ def chat():
 # WHATSAPP WEBHOOK (resolves tenant from To number)
 # ═══════════════════════════════════
 
+def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body):
+    """Registro de ventas conversado. Ver crm/whatsapp_flow.py: el estado
+    entre mensajes lo lleva la propia extracción pendiente, no una sesión
+    aparte."""
+    import db as _db
+    from crm.whatsapp_flow import manejar_mensaje
+    try:
+        respuesta = manejar_mensaje(tenant, vendedor, body, db=_db)
+    except Exception as e:
+        print(f"CRM WhatsApp error: {e}", flush=True)
+        log_error(None, "crm_whatsapp", str(e), tenant_id=tenant["id"])
+        respuesta = ("Algo falló de mi lado al procesar eso. Intenta de nuevo "
+                     "en un momento.")
+    try:
+        send_whatsapp_message(from_number, respuesta, tenant)
+    except Exception as e:
+        print(f"CRM WhatsApp send error: {e}", flush=True)
+
+
 def _process_whatsapp_message(from_number, to_number, body):
     """Background processing for WhatsApp messages so the webhook returns
     immediately and Twilio doesn't retry on slow AI calls."""
@@ -1565,6 +1585,16 @@ def _process_whatsapp_message(from_number, to_number, body):
         return
 
     tenant_id = tenant["id"]
+
+    # El mismo número de la agencia recibe a dos personas muy distintas: sus
+    # clientes, que piden cotización, y el propio franquiciatario, que le
+    # reenvía conversaciones para registrar ventas. Se distinguen por el
+    # número de origen: si está dado de alta como vendedor, va al CRM.
+    vendedor = get_vendedor_por_whatsapp(tenant_id, from_number)
+    if vendedor:
+        _procesar_mensaje_vendedor(tenant, vendedor, from_number, body)
+        return
+
     session_id = f"wa_{tenant_id}_{from_number.replace('whatsapp:', '').replace('+', '')}"
 
     convo = load_conversation(session_id)
