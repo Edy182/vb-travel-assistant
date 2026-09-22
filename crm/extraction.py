@@ -152,9 +152,12 @@ class VentaExtraida(BaseModel):
 INSTRUCCIONES = """Eres el asistente de una agencia de viajes mexicana. Extraes los \
 datos de una venta a partir de una conversación o de un dictado del vendedor.
 
-Fecha de hoy: {hoy}. Úsala para resolver fechas relativas. Si alguien dice "10 al 15 \
-de diciembre" sin año, usa el próximo diciembre que no haya pasado. Nunca devuelvas \
-fechas anteriores a hoy.
+Fecha de hoy: {hoy}. Úsala para resolver fechas relativas: si alguien dice "10 al 15 de \
+diciembre" sin año y nada indica lo contrario, usa el próximo diciembre.
+
+Las fechas pasadas son legítimas y se respetan tal cual. Esto es un registro de ventas, \
+no una cotización: un viaje pudo haber salido la semana pasada o haber terminado el año \
+pasado. Nunca muevas una fecha al futuro para "arreglarla".
 
 Reglas que importan:
 

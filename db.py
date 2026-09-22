@@ -1083,3 +1083,106 @@ def get_vendedor(vendedor_id, tenant_id):
             return filas[0] if filas else None
     finally:
         _pool.putconn(conn)
+
+
+# ── Calidad de la extracción, campo por campo ───────────────────────────
+#
+# La bandera `sin_cambios` sola no alcanza, y la primera venta real lo dejó
+# claro: el vendedor corrigió cuatro campos, pero tres eran ortografía
+# ("Mega Travel" → "MegaTravel", "Ciudad de México" → "CDMX") y solo uno era
+# un error de verdad, el precio. Con un booleano esa extracción cuenta igual
+# de mal que una donde la IA se hubiera inventado al cliente.
+#
+# Por eso se separan dos clases de campo:
+#
+#   FONDO  — cambiarlos cambia lo que dice la venta. Si aquí hay corrección,
+#            la IA se equivocó y eso es lo que hay que medir y mejorar.
+#   FORMA  — el mismo dato escrito distinto. Son convenciones de la agencia,
+#            no fallas. Se cuentan aparte porque una tasa alta aquí dice algo
+#            útil (vale la pena enseñarle la convención) pero no es calidad.
+#
+# Esto se puede calcular hacia atrás sobre todo lo ya guardado, porque desde
+# el día uno se guardan las dos versiones.
+
+CAMPOS_FONDO = (
+    "nombre_cliente", "telefono_cliente", "destino", "fecha_ida", "fecha_vuelta",
+    "adultos", "ninos", "edades_ninos", "precio_venta", "costo", "comision",
+    "moneda", "estatus", "hotel",
+)
+
+CAMPOS_FORMA = (
+    "categoria_hotel", "tipo", "ciudad_salida", "proveedor", "notas",
+)
+
+
+def calidad_extraccion(tenant_id):
+    """Qué tan bien extrae la IA, campo por campo, según las correcciones
+    reales de los vendedores.
+
+    No cuesta trabajo humano extra: sale de confirmar ventas. Devuelve un
+    diccionario con el total de extracciones confirmadas, cuántas llegaron
+    limpias en los campos de fondo, y el detalle por campo ordenado por el
+    que más se corrige.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT origen, propuesta, confirmado
+                FROM extracciones
+                WHERE tenant_id = %s AND estatus = 'confirmada'
+                  AND confirmado IS NOT NULL
+            """, (tenant_id,))
+            filas = cur.fetchall()
+    finally:
+        _pool.putconn(conn)
+
+    total = len(filas)
+    por_campo = {}
+    limpias_fondo = 0
+    por_origen = {}
+
+    for origen, propuesta, confirmado in filas:
+        propuesta = propuesta or {}
+        confirmado = confirmado or {}
+        o = por_origen.setdefault(origen or "?", {"total": 0, "limpias_fondo": 0})
+        o["total"] += 1
+        hubo_error = False
+        for campo in CAMPOS_FONDO + CAMPOS_FORMA:
+            # Solo cuenta si el campo venía en la propuesta: un campo que la
+            # IA nunca vio y el vendedor capturó de cero no es un error suyo.
+            if campo not in propuesta:
+                continue
+            reg = por_campo.setdefault(campo, {"revisado": 0, "corregido": 0})
+            reg["revisado"] += 1
+            if not _igual(propuesta.get(campo), confirmado.get(campo)):
+                reg["corregido"] += 1
+                if campo in CAMPOS_FONDO:
+                    hubo_error = True
+        if not hubo_error:
+            limpias_fondo += 1
+            o["limpias_fondo"] += 1
+
+    detalle = sorted(
+        (
+            {
+                "campo": c,
+                "clase": "fondo" if c in CAMPOS_FONDO else "forma",
+                "revisado": d["revisado"],
+                "corregido": d["corregido"],
+                "tasa_error": round(d["corregido"] / d["revisado"], 3) if d["revisado"] else None,
+            }
+            for c, d in por_campo.items()
+        ),
+        key=lambda x: (-(x["tasa_error"] or 0), x["campo"]),
+    )
+
+    return {
+        "confirmadas": total,
+        "limpias_en_fondo": limpias_fondo,
+        # La medida que importa: en qué porcentaje de ventas la IA no se
+        # equivocó en nada que cambie el significado del registro.
+        "precision_fondo": round(limpias_fondo / total, 3) if total else None,
+        "por_origen": por_origen,
+        "por_campo": detalle,
+    }
