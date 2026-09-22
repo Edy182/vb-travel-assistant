@@ -996,9 +996,23 @@ def guardar_borrador(extraccion_id, tenant_id, borrador):
 
 
 def _normaliza_whatsapp(numero):
-    """Twilio manda 'whatsapp:+5215543640403'; la gente escribe el número de
-    mil formas. Se guarda y se compara solo con dígitos."""
-    return "".join(c for c in (numero or "") if c.isdigit())
+    """Se queda con los últimos 10 dígitos del número.
+
+    En México el mismo teléfono llega escrito de tres formas según quién lo
+    mande: 5518542255, +525518542255 y +5215518542255 — el famoso "1" que se
+    cuela entre la clave de país y el número. Los registros de Twilio de hoy
+    traen las dos últimas para la misma persona.
+
+    Comparar el número completo hace que el vendedor no se reconozca a sí
+    mismo según por dónde entró el mensaje. Los últimos 10 dígitos son el
+    número nacional y son estables.
+
+    El riesgo es un choque con un número de otro país que termine igual. Es
+    aceptable para un producto que vende a franquicias mexicanas, y de todos
+    modos la búsqueda está acotada a una sola franquicia.
+    """
+    digitos = "".join(c for c in (numero or "") if c.isdigit())
+    return digitos[-10:] if len(digitos) >= 10 else digitos
 
 
 def get_vendedor_por_whatsapp(tenant_id, numero):
@@ -1014,7 +1028,7 @@ def get_vendedor_por_whatsapp(tenant_id, numero):
             cur.execute("""
                 SELECT * FROM vendedores
                 WHERE tenant_id = %s AND activo
-                  AND regexp_replace(coalesce(whatsapp, ''), '[^0-9]', '', 'g') = %s
+                  AND right(regexp_replace(coalesce(whatsapp, ''), '[^0-9]', '', 'g'), 10) = %s
             """, (tenant_id, digitos))
             filas = _filas_a_dicts(cur)
             return filas[0] if filas else None
