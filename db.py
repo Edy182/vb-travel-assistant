@@ -191,6 +191,7 @@ def init_db():
                     ciudad_salida   TEXT DEFAULT '',
                     precio_venta    NUMERIC(12,2),
                     costo           NUMERIC(12,2),
+                    comision        NUMERIC(12,2),
                     moneda          TEXT NOT NULL DEFAULT 'MXN',
                     proveedor       TEXT DEFAULT '',
                     estatus         TEXT NOT NULL DEFAULT 'cotizada',

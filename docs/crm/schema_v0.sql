@@ -93,19 +93,25 @@ CREATE TABLE ventas (
     ciudad_salida       TEXT DEFAULT '',
 
     -- ── El dinero ──
-    -- INVENTADO: separo precio de venta y costo porque sin los dos no hay
-    -- margen, y el margen es el número que un dueño de franquicia quiere ver.
-    -- Si ustedes no registran el costo, dímelo y lo quito.
+    -- CONFIRMADO 2026-09-22: sí se registran los tres números.
+    --   precio_venta → lo que pagó el cliente
+    --   costo        → lo que costó el viaje con el proveedor
+    --   comision     → lo que se queda la agencia
+    -- `comision` es columna propia y no `precio_venta - costo` a propósito:
+    -- los mayoristas la reportan como número aparte (el agente de HotelDO ya
+    -- extrae `agency_commission_mxn`), así que no siempre coincide con la
+    -- resta. Calcularla borraría ese dato.
+    -- No cuelga de ningún vendedor: es el desglose del dinero de la venta.
     precio_venta        NUMERIC(12,2),
     costo               NUMERIC(12,2),
+    comision            NUMERIC(12,2),
     moneda              TEXT NOT NULL DEFAULT 'MXN',
     -- INVENTADO: el proveedor con el que se compró (TravelInn, HotelDO,
     -- Xiinbal, Barceló, directo con el hotel...). Texto libre por ahora.
     proveedor           TEXT DEFAULT '',
 
     -- ── Estado ──
-    -- INVENTADO: este catálogo es mi suposición del ciclo de una venta.
-    -- Es lo más probable que esté mal y lo más barato de corregir ahora.
+    -- CONFIRMADO 2026-09-22 por Edgar: este catálogo queda como está.
     estatus             TEXT NOT NULL DEFAULT 'cotizada',
         -- cotizada  → se le pasó precio al cliente, no ha pagado
         -- vendida   → el cliente ya apartó o pagó
@@ -210,8 +216,9 @@ CREATE INDEX idx_extracciones_estatus ON extracciones(estatus);
 --    eso, `ventas` se queda corta y hace falta una tabla `pagos`. No la
 --    metí porque no sé si lo registran.
 --
--- 2. COMISIONES. Si al vendedor se le paga un porcentaje, eso se calcula del
---    margen y probablemente quieras guardarlo por venta y no recalcularlo.
+-- 2. REPARTO DE LA COMISIÓN ENTRE PERSONAS. La comisión de la venta ya se
+--    guarda, pero no cómo se reparte si algún día hay varios vendedores
+--    cobrando porcentaje. Eso se decide cuando exista el caso.
 --
 -- 3. PERMISOS ENTRE VENDEDORES. Asumí que cualquiera de la agencia ve todas
 --    las ventas de la agencia. Si un vendedor no debe ver las de otro, eso
