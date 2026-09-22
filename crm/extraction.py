@@ -22,6 +22,7 @@ Nada de lo que sale de aquí se guarda como venta sin que un humano lo
 confirme. Ver docs/crm/schema_v0.sql, tabla `extracciones`.
 """
 
+import base64
 import os
 from datetime import date
 from typing import List
@@ -35,7 +36,7 @@ from pydantic import BaseModel, Field
 # un modelo más barato aguanta.
 MODELO = os.getenv("CRM_EXTRACTION_MODEL", "claude-opus-5")
 
-ORIGENES = ("export", "audio", "manual")
+ORIGENES = ("export", "audio", "manual", "pdf")
 
 
 class VentaExtraida(BaseModel):
@@ -182,17 +183,25 @@ _ORIGEN_DESC = {
     "export": "un export de conversación de WhatsApp entre el vendedor y su cliente",
     "audio": "la transcripción de una nota de voz donde el vendedor dicta la venta",
     "manual": "notas capturadas por el vendedor",
+    "pdf": "un PDF que el vendedor reenvió: la cotización de un mayorista, un "
+           "voucher o un itinerario",
 }
 
 
-def extraer_venta(texto, origen="export", client=None):
-    """Devuelve (VentaExtraida, modelo_usado) a partir de texto libre.
+def extraer_venta(texto="", origen="export", client=None, pdf=None):
+    """Devuelve (VentaExtraida, modelo_usado) a partir de texto libre o de un
+    PDF.
+
+    El PDF no se convierte a texto de nuestro lado: se le manda al modelo tal
+    cual y él lo lee. Eso conserva la maquetación —una cotización de mayorista
+    es una tabla con precios, no un párrafo— y ahí es donde se pierde la
+    información al extraer el texto plano.
 
     No escribe en la base ni decide nada: solo propone. Guardar la propuesta
     y confirmarla es trabajo de quien llama.
     """
-    if not texto or not texto.strip():
-        raise ValueError("texto vacío")
+    if not (texto or "").strip() and not pdf:
+        raise ValueError("hace falta texto o un PDF")
     if origen not in ORIGENES:
         raise ValueError(f"origen debe ser uno de {ORIGENES}, no {origen!r}")
 
@@ -202,11 +211,28 @@ def extraer_venta(texto, origen="export", client=None):
         origen=_ORIGEN_DESC[origen],
     )
 
+    contenido = []
+    if pdf:
+        # El bloque del documento va ANTES del texto: el modelo rinde mejor
+        # cuando lee primero el material y después la instrucción.
+        contenido.append({
+            "type": "document",
+            "source": {
+                "type": "base64",
+                "media_type": "application/pdf",
+                "data": base64.standard_b64encode(pdf).decode("ascii"),
+            },
+        })
+    contenido.append({
+        "type": "text",
+        "text": (texto or "").strip() or "Extrae los datos de la venta de este documento.",
+    })
+
     resp = client.messages.parse(
         model=MODELO,
         max_tokens=4000,
         system=sistema,
-        messages=[{"role": "user", "content": texto}],
+        messages=[{"role": "user", "content": contenido}],
         output_format=VentaExtraida,
     )
     return resp.parsed_output, MODELO

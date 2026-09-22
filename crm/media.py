@@ -27,6 +27,12 @@ TIPOS_TEXTO = ("text/plain", "text/csv", "application/octet-stream")
 TIPOS_ZIP = ("application/zip", "application/x-zip-compressed", "multipart/x-zip")
 TIPOS_AUDIO = ("audio/ogg", "audio/mpeg", "audio/mp4", "audio/amr", "audio/aac", "audio/wav")
 
+# El PDF es el único tipo de documento que sobrevive el viaje por WhatsApp:
+# Twilio y Meta lo aceptan, a diferencia del .zip y del .txt. Y no hace falta
+# convertirlo — el modelo lo lee tal cual, conservando la maquetación, que en
+# una cotización de mayorista es justo donde está la información.
+TIPOS_PDF = ("application/pdf",)
+
 
 class MediaNoSoportado(Exception):
     """El archivo llegó bien pero no es algo de lo que se pueda sacar texto."""
@@ -34,6 +40,13 @@ class MediaNoSoportado(Exception):
 
 def es_audio(content_type):
     return (content_type or "").split(";")[0].strip().lower() in TIPOS_AUDIO
+
+
+def es_pdf(content_type="", datos=b""):
+    """Por tipo declarado o por los bytes: Twilio a veces manda
+    application/octet-stream y hay que mirar el archivo."""
+    tipo = (content_type or "").split(";")[0].strip().lower()
+    return tipo in TIPOS_PDF or datos[:5] == b"%PDF-"
 
 
 def _descargar(url, tenant):
