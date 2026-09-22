@@ -1,0 +1,209 @@
+"""Extracción de una venta a partir de texto libre.
+
+El contrato de este módulo es `VentaExtraida`: la forma exacta que la IA
+está obligada a devolver. No es una sugerencia dentro del prompt — se
+manda como esquema a la API y el modelo no puede responder otra cosa.
+Ese es el punto: el resultado nunca es texto libre que alguien tenga que
+interpretar, sino un objeto que o valida o truena.
+
+La entrada es texto venga de donde venga:
+
+  - un export de conversación de WhatsApp (el vendedor reenvía el .txt),
+  - la transcripción de una nota de voz (vendió por teléfono y dicta los
+    datos al bot),
+  - algo capturado a mano en el panel.
+
+Por eso la función no sabe nada de WhatsApp ni de audio: recibe texto. El
+origen se guarda aparte, en `extracciones.origen`, porque a la hora de
+medir calidad importa distinguir si falla con audios o con exports — son
+problemas distintos y se arreglan distinto.
+
+Nada de lo que sale de aquí se guarda como venta sin que un humano lo
+confirme. Ver docs/crm/schema_v0.sql, tabla `extracciones`.
+"""
+
+import os
+from datetime import date
+from typing import List
+
+import anthropic
+from pydantic import BaseModel, Field
+
+# Opus 5 mientras no exista el eval. La tentación es arrancar con un modelo
+# barato, pero sin forma de medir no sabrías qué estás perdiendo. Primero se
+# acumulan correcciones reales de vendedores, y con esos datos se prueba si
+# un modelo más barato aguanta.
+MODELO = os.getenv("CRM_EXTRACTION_MODEL", "claude-opus-5")
+
+ORIGENES = ("export", "audio", "manual")
+
+
+class VentaExtraida(BaseModel):
+    """Lo que la IA saca de una conversación. Espejo de la tabla `ventas`.
+
+    Casi todo puede venir vacío a propósito: una conversación real rara vez
+    trae todos los datos, y es mejor devolver ocho campos ciertos y cuatro
+    vacíos que doce donde cuatro son inventados. El vendedor completa lo que
+    falte en la pantalla de confirmación.
+
+    Todos los campos son obligatorios y ninguno es `Optional`. No es
+    descuido, son dos límites de la API que se descubrieron probando: rechaza
+    esquemas con más de 16 campos de tipo unión —un `Optional` es una unión—
+    y también rechaza por "demasiado complejo" cuando los campos traen valor
+    por omisión, porque eso los vuelve opcionales en el esquema.
+
+    Así que el modelo siempre devuelve los veinte campos, y el "no se
+    mencionó" se codifica con el valor vacío de cada tipo: cadena vacía en
+    texto y fechas, cero en números, lista vacía en edades.
+
+    Se puede porque en este dominio el cero no es un valor legítimo: no hay
+    ventas de cero adultos ni de cero pesos. El día que exista un campo donde
+    cero signifique algo, ese campo necesita otra representación.
+    """
+
+    # ── Cliente ──
+    nombre_cliente: str = Field(
+        ..., description="Nombre de la persona que compra el viaje."
+    )
+    telefono_cliente: str = Field(
+        ..., description="Teléfono del cliente si aparece en la conversación."
+    )
+
+    # ── Viaje ──
+    destino: str = Field(
+        ...,
+        description=(
+            "Ciudad o región: 'Cancún', 'Riviera Maya', 'Los Cabos'. NUNCA un "
+            "nombre de hotel ni de cadena hotelera — eso va en `hotel`."
+        ),
+    )
+    fecha_ida: str = Field(
+        ..., description="Fecha de salida, formato YYYY-MM-DD.")
+    fecha_vuelta: str = Field(
+        ..., description="Fecha de regreso, formato YYYY-MM-DD.")
+    adultos: int = Field(
+        ..., description="Número de adultos. 0 si no se menciona.")
+    ninos: int = Field(
+        ..., description="Número de menores. 0 si no se menciona.")
+    edades_ninos: List[int] = Field(
+        ..., description="Edades de los menores. Lista vacía si no se mencionan."
+    )
+    categoria_hotel: str = Field(
+        ..., description="Categoría: '3 estrellas', '4 estrellas', '5 estrellas', 'lujo'."
+    )
+    hotel: str = Field(
+        ..., description="Nombre del hotel, si se menciona uno concreto."
+    )
+    tipo: str = Field(
+        ...,
+        description=(
+            "Qué incluye: 'todo incluido + vuelo', 'hotel + vuelo', 'solo hotel'. "
+            "En esta industria 'paquete' siempre incluye vuelo."
+        ),
+    )
+    ciudad_salida: str = Field(
+        ..., description="Ciudad o aeropuerto de salida del vuelo."
+    )
+
+    # ── Dinero ──
+    precio_venta: float = Field(
+        ..., description="Lo que pagó o va a pagar el cliente, en total. 0 si no se menciona."
+    )
+    costo: float = Field(
+        ..., description="Lo que costó el viaje con el proveedor. 0 si no se menciona."
+    )
+    comision: float = Field(
+        ...,
+        description=(
+            "Lo que se queda la agencia. Solo si se menciona explícitamente: "
+            "NO la calcules restando el costo al precio."
+        ),
+    )
+    moneda: str = Field(
+        ..., description="MXN o USD.")
+    proveedor: str = Field(
+        ..., description="Mayorista o portal con el que se compró, si se menciona."
+    )
+
+    # ── Estado ──
+    estatus: str = Field(
+        ...,
+        description=(
+            "'cotizada' si solo se pasó precio; 'vendida' si ya apartó o pagó; "
+            "'cancelada' si se cayó. Si no queda claro, déjalo vacío."
+        ),
+    )
+
+    notas: str = Field(
+        ..., description="Algo relevante que no cabe en los demás campos."
+    )
+
+    # ── Autoevaluación ──
+    campos_inciertos: List[str] = Field(
+        ...,
+        description=(
+            "Nombres de los campos que dedujiste sin estar seguro, para que la "
+            "pantalla de confirmación los resalte. Es preferible admitir la duda "
+            "a acertar de suerte."
+        ),
+    )
+
+
+INSTRUCCIONES = """Eres el asistente de una agencia de viajes mexicana. Extraes los \
+datos de una venta a partir de una conversación o de un dictado del vendedor.
+
+Fecha de hoy: {hoy}. Úsala para resolver fechas relativas. Si alguien dice "10 al 15 \
+de diciembre" sin año, usa el próximo diciembre que no haya pasado. Nunca devuelvas \
+fechas anteriores a hoy.
+
+Reglas que importan:
+
+1. No inventes. Si un dato no está en el texto, déjalo vacío. Un campo vacío le cuesta \
+al vendedor diez segundos de captura; un campo inventado le cuesta una venta mal \
+registrada que nadie va a notar.
+
+2. `destino` es ciudad o región, nunca un hotel. "Queremos el Xcaret en Riviera Maya" \
+significa destino "Riviera Maya" y hotel "Hotel Xcaret".
+
+3. Los montos van sin símbolos ni separadores: "45 mil pesos" son 45000. Si dicen \
+"cuarenta y cinco mil", son 45000 también.
+
+4. `comision` solo si la mencionan. No la deduzcas restando.
+
+5. En `campos_inciertos` pon los campos que dedujiste sin estar seguro. Es información \
+útil, no una falla.
+
+El texto viene de {origen}."""
+
+_ORIGEN_DESC = {
+    "export": "un export de conversación de WhatsApp entre el vendedor y su cliente",
+    "audio": "la transcripción de una nota de voz donde el vendedor dicta la venta",
+    "manual": "notas capturadas por el vendedor",
+}
+
+
+def extraer_venta(texto, origen="export", client=None):
+    """Devuelve (VentaExtraida, modelo_usado) a partir de texto libre.
+
+    No escribe en la base ni decide nada: solo propone. Guardar la propuesta
+    y confirmarla es trabajo de quien llama.
+    """
+    if not texto or not texto.strip():
+        raise ValueError("texto vacío")
+    if origen not in ORIGENES:
+        raise ValueError(f"origen debe ser uno de {ORIGENES}, no {origen!r}")
+
+    client = client or anthropic.Anthropic()
+    sistema = INSTRUCCIONES.format(
+        hoy=date.today().isoformat(),
+        origen=_ORIGEN_DESC[origen],
+    )
+
+    resp = client.messages.parse(
+        model=MODELO,
+        max_tokens=4000,
+        system=sistema,
+        messages=[{"role": "user", "content": texto}],
+        output_format=VentaExtraida,
+    )
+    return resp.parsed_output, MODELO

@@ -181,9 +181,15 @@ CREATE TABLE extracciones (
     tenant_id       INTEGER NOT NULL REFERENCES tenants(id),
     vendedor_id     INTEGER REFERENCES vendedores(id),
 
-    -- El export tal como llegó. Es dato personal del cliente: ver la nota de
+    -- El texto tal como llegó. Es dato personal del cliente: ver la nota de
     -- retención al final del archivo.
     texto_original  TEXT NOT NULL,
+    -- De dónde salió ese texto: 'export' (el vendedor reenvió el .txt de la
+    -- conversación), 'audio' (mandó una nota de voz dictando la venta, útil
+    -- cuando vendió por teléfono) o 'manual'. Se guarda porque a la hora de
+    -- medir calidad importa distinguir si la IA falla con audios o con
+    -- exports: son problemas distintos y se arreglan distinto.
+    origen          TEXT NOT NULL DEFAULT 'export',
 
     -- Lo que el modelo propuso, sin tocar.
     propuesta       JSONB NOT NULL,

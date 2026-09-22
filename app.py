@@ -22,7 +22,10 @@ from chat import TravelAgent
 from db import (init_db, load_conversation, save_conversation, load_all_conversations,
                 log_error, load_errors, clear_errors, delete_conversation, get_conversation_tenant_id,
                 get_tenant, get_tenant_by_email, get_tenant_by_twilio_phone,
-                get_tenant_by_slug, list_tenants, create_tenant, update_tenant)
+                get_tenant_by_slug, list_tenants, create_tenant, update_tenant,
+                crear_extraccion, get_extraccion, listar_extracciones,
+                confirmar_extraccion, descartar_extraccion, listar_ventas,
+                metricas_extraccion)
 # Supplier integration. search_hotels routes between TravelgateX (API),
 # TravelInn browser scraper, and mock data depending on what credentials
 # are configured. The browser scraper itself is imported lazily inside
@@ -2134,6 +2137,131 @@ def hoteldo_refresh_finish():
         return jsonify({"error": f"capture failed: {e}"}), 500
     return jsonify(result)
 
+
+
+# ═══════════════════════════════════
+# CRM — registro de ventas
+# ═══════════════════════════════════
+#
+# El flujo tiene tres pasos y el de en medio no se puede saltar:
+#
+#   1. /api/crm/extraer     el vendedor pega un export (o dicta un audio) y
+#                           la IA propone una venta. NO se guarda como venta.
+#   2. el vendedor revisa    corrige lo que esté mal en la pantalla.
+#   3. /api/crm/.../confirmar   ahí sí nace la venta, y se guarda además lo
+#                           que la IA había propuesto para poder comparar.
+#
+# Ese paso 2 es la red de seguridad mientras no sabemos qué tan bien extrae,
+# y al mismo tiempo es lo que va construyendo el conjunto de casos con
+# respuesta correcta para medirlo. Ver docs/crm/schema_v0.sql.
+
+
+@app.route("/api/crm/extraer", methods=["POST"])
+@require_auth
+def crm_extraer():
+    data = request.json or {}
+    texto = (data.get("texto") or "").strip()
+    origen = (data.get("origen") or "export").strip()
+    if not texto:
+        return jsonify({"error": "texto requerido"}), 400
+    if len(texto) > 200_000:
+        return jsonify({"error": "el texto excede el limite"}), 413
+
+    tenant = get_current_tenant() or {}
+    tenant_id = tenant.get("id")
+    if not tenant_id:
+        return jsonify({"error": "sin franquicia"}), 403
+
+    from crm.extraction import extraer_venta, ORIGENES
+    if origen not in ORIGENES:
+        return jsonify({"error": f"origen invalido, usa uno de {list(ORIGENES)}"}), 400
+
+    try:
+        venta, modelo = extraer_venta(texto, origen=origen)
+    except Exception as e:
+        print(f"CRM extraccion error: {e}", flush=True)
+        log_error(None, "crm_extraccion", str(e), tenant_id=tenant_id)
+        return jsonify({"error": "no se pudo extraer"}), 502
+
+    propuesta = venta.model_dump(mode="json")
+    extraccion_id = crear_extraccion(tenant_id, texto, origen, propuesta, modelo)
+    return jsonify({
+        "extraccion_id": extraccion_id,
+        "propuesta": propuesta,
+        "modelo": modelo,
+    })
+
+
+@app.route("/api/crm/extracciones", methods=["GET"])
+@require_auth
+def crm_listar_extracciones():
+    tenant = get_current_tenant() or {}
+    estatus = request.args.get("estatus", "pendiente")
+    filas = listar_extracciones(tenant.get("id"), estatus)
+    for f in filas:
+        if f.get("created_at"):
+            f["created_at"] = f["created_at"].isoformat()
+    return jsonify({"extracciones": filas})
+
+
+@app.route("/api/crm/extracciones/<int:extraccion_id>/confirmar", methods=["POST"])
+@require_auth
+def crm_confirmar(extraccion_id):
+    """Aquí nace la venta. El cuerpo trae los campos tal como quedaron tras
+    la revisión del vendedor — iguales a la propuesta si no corrigió nada."""
+    tenant = get_current_tenant() or {}
+    confirmado = (request.json or {}).get("confirmado")
+    if not isinstance(confirmado, dict):
+        return jsonify({"error": "confirmado requerido"}), 400
+    try:
+        venta_id = confirmar_extraccion(extraccion_id, tenant.get("id"), confirmado)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 404
+    except Exception as e:
+        print(f"CRM confirmar error: {e}", flush=True)
+        log_error(None, "crm_confirmar", str(e), tenant_id=tenant.get("id"))
+        return jsonify({"error": "no se pudo guardar la venta"}), 500
+    return jsonify({"venta_id": venta_id})
+
+
+@app.route("/api/crm/extracciones/<int:extraccion_id>/descartar", methods=["POST"])
+@require_auth
+def crm_descartar(extraccion_id):
+    tenant = get_current_tenant() or {}
+    ok = descartar_extraccion(extraccion_id, tenant.get("id"))
+    return jsonify({"descartada": ok})
+
+
+@app.route("/api/crm/ventas", methods=["GET"])
+@require_auth
+def crm_ventas():
+    tenant = get_current_tenant() or {}
+    filas = listar_ventas(tenant.get("id"))
+    for f in filas:
+        for campo in ("fecha_ida", "fecha_vuelta", "fecha_cierre", "created_at", "updated_at"):
+            if f.get(campo):
+                f[campo] = f[campo].isoformat()
+        for campo in ("precio_venta", "costo", "comision"):
+            if f.get(campo) is not None:
+                f[campo] = float(f[campo])
+    return jsonify({"ventas": filas})
+
+
+@app.route("/api/crm/metricas-extraccion", methods=["GET"])
+@require_auth
+def crm_metricas_extraccion():
+    """Porcentaje de extracciones que el vendedor aceptó sin corregir. Es la
+    medida de si esto sirve, y sale gratis del propio uso."""
+    tenant = get_current_tenant() or {}
+    filas = metricas_extraccion(tenant.get("id"))
+    total = sum(f["confirmadas"] for f in filas)
+    limpias = sum(f["sin_correccion"] for f in filas)
+    return jsonify({
+        "por_origen": filas,
+        "confirmadas": total,
+        "sin_correccion": limpias,
+        "precision": round(limpias / total, 3) if total else None,
+    })
 
 if __name__ == "__main__":
     app.run(debug=True, port=5007)
