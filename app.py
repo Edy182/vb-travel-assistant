@@ -2371,11 +2371,11 @@ def crm_subir(token):
 
     archivo = request.files.get("archivo")
     if not archivo or not archivo.filename:
-        return pagina("Elige un archivo.", "error"), 400
+        return pagina("Selecciona un archivo para continuar.", "error"), 400
 
     datos = archivo.read(MAX_SUBIDA + 1)
     if len(datos) > MAX_SUBIDA:
-        return pagina("El archivo pesa demasiado. Exporta sin multimedia.", "error"), 413
+        return pagina("El archivo excede el tamaño permitido. Exporta la conversación sin multimedia e inténtalo de nuevo.", "error"), 413
 
     try:
         texto = texto_desde_bytes(datos, archivo.mimetype or "")
@@ -2384,19 +2384,19 @@ def crm_subir(token):
     except Exception as e:
         print(f"CRM subida error: {e}", flush=True)
         log_error(None, "crm_subida", str(e), tenant_id=tenant_id)
-        return pagina("No pude abrir ese archivo.", "error"), 400
+        return pagina("No fue posible leer el archivo. Verifica que sea el export de una conversación de WhatsApp.", "error"), 400
 
     tenant = get_tenant(tenant_id)
     vendedor = get_vendedor(vendedor_id, tenant_id)
     if not tenant or not vendedor:
-        return pagina("Esa liga ya no corresponde a nadie.", "error"), 404
+        return pagina("Este enlace ya no es válido.", "error"), 404
 
     try:
         venta, modelo = extraer_venta(texto, origen="export")
     except Exception as e:
         print(f"CRM subida extraccion error: {e}", flush=True)
         log_error(None, "crm_subida", str(e), tenant_id=tenant_id)
-        return pagina("Pude leer el archivo pero falló la extracción.", "error"), 502
+        return pagina("Se leyó el archivo, pero no fue posible procesar la conversación. Inténtalo de nuevo en un momento.", "error"), 502
 
     propuesta = venta.model_dump(mode="json")
     crear_extraccion(tenant_id, texto, "export", propuesta, modelo,
@@ -2415,7 +2415,7 @@ def crm_subir(token):
     except Exception as e:
         print(f"CRM subida aviso error: {e}", flush=True)
 
-    return pagina("Listo. Te mandé por WhatsApp lo que entendí.", "ok")
+    return pagina("Conversación recibida. Te enviamos el resumen por WhatsApp para que lo confirmes.", "ok")
 
 if __name__ == "__main__":
     app.run(debug=True, port=5007)

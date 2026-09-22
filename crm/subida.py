@@ -50,9 +50,9 @@ def leer_token(token):
     try:
         datos = _serializador().loads(token, max_age=VIGENCIA_SEGUNDOS)
     except SignatureExpired:
-        raise ValueError("La liga ya venció. Pídele otra al bot.")
+        raise ValueError("Este enlace expiró. Solicita uno nuevo por WhatsApp.")
     except BadSignature:
-        raise ValueError("Esa liga no es válida.")
+        raise ValueError("Este enlace no es válido.")
     return datos["t"], datos["v"]
 
 
@@ -102,12 +102,12 @@ PAGINA = """<!doctype html>
 </style>
 </head>
 <body>
-  <form class="tarjeta" method="post" enctype="multipart/form-data" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Subiendo…'">
+  <form class="tarjeta" method="post" enctype="multipart/form-data" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Procesando la conversación…'">
     <h1>Subir conversación</h1>
-    <p>Elige el archivo que te dio WhatsApp al exportar el chat. Puede ser
-       el .zip tal cual, no hace falta abrirlo.</p>
+    <p>Selecciona el archivo del chat exportado desde WhatsApp. Puede ser el
+       .zip tal cual, no es necesario abrirlo.</p>
     <input type="file" name="archivo" required>
-    <button type="submit">Subir</button>
+    <button type="submit">Subir archivo</button>
     <div class="aviso">{mensaje}</div>
   </form>
 </body>
