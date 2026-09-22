@@ -125,6 +125,138 @@ def init_db():
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_price_history_key_v2
                 ON price_history (destination, stars, board, nights, adults, children, travel_month)
             """)
+
+            # ═══════════════════════════════════════════════════════════
+            # CRM — ver docs/crm/schema_v0.sql para el diseño y el porqué
+            # de cada decisión. Lo de aquí abajo es ese documento hecho
+            # código; si cambia uno, cambia el otro.
+            # ═══════════════════════════════════════════════════════════
+
+            # Vendedores. Hoy casi todas las franquicias las atiende la
+            # dueña, así que esta tabla vive apagada: sin pantalla para
+            # administrarla. Existe desde el principio porque
+            # `ventas.vendedor_id` no se puede rellenar hacia atrás el día
+            # que una franquicia tenga dos vendedores.
+            # PENDIENTE: al dar de alta un tenant hay que crearle su fila de
+            # vendedor con los datos de la dueña. Va junto con el flujo de
+            # WhatsApp, que es lo primero que necesita saber de quién es un
+            # export. Hoy la tabla se crea vacía y nadie la llena.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS vendedores (
+                    id          SERIAL PRIMARY KEY,
+                    tenant_id   INTEGER NOT NULL REFERENCES tenants(id),
+                    nombre      TEXT NOT NULL,
+                    email       TEXT,
+                    whatsapp    TEXT,
+                    activo      BOOLEAN NOT NULL DEFAULT TRUE,
+                    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    UNIQUE (tenant_id, whatsapp)
+                )
+            """)
+
+            # Clientes. Se identifican por teléfono porque es lo único que
+            # siempre existe en una conversación de WhatsApp.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS clientes (
+                    id          SERIAL PRIMARY KEY,
+                    tenant_id   INTEGER NOT NULL REFERENCES tenants(id),
+                    nombre      TEXT NOT NULL,
+                    telefono    TEXT,
+                    email       TEXT,
+                    notas       TEXT DEFAULT '',
+                    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    UNIQUE (tenant_id, telefono)
+                )
+            """)
+
+            # Ventas. Los campos del viaje son el espejo del JSON que el bot
+            # ya genera en chat.py (###QUOTE_REQUEST###), para que lo que se
+            # extraiga de un export caiga aquí sin traducción.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS ventas (
+                    id              SERIAL PRIMARY KEY,
+                    tenant_id       INTEGER NOT NULL REFERENCES tenants(id),
+                    vendedor_id     INTEGER REFERENCES vendedores(id),
+                    cliente_id      INTEGER NOT NULL REFERENCES clientes(id),
+                    destino         TEXT NOT NULL,
+                    fecha_ida       DATE,
+                    fecha_vuelta    DATE,
+                    adultos         INTEGER NOT NULL DEFAULT 0,
+                    ninos           INTEGER NOT NULL DEFAULT 0,
+                    edades_ninos    INTEGER[] DEFAULT '{}',
+                    categoria_hotel TEXT DEFAULT '',
+                    hotel           TEXT DEFAULT '',
+                    tipo            TEXT DEFAULT '',
+                    ciudad_salida   TEXT DEFAULT '',
+                    precio_venta    NUMERIC(12,2),
+                    costo           NUMERIC(12,2),
+                    moneda          TEXT NOT NULL DEFAULT 'MXN',
+                    proveedor       TEXT DEFAULT '',
+                    estatus         TEXT NOT NULL DEFAULT 'cotizada',
+                    fecha_cierre    DATE,
+                    notas           TEXT DEFAULT '',
+                    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            for idx, cols in [
+                ("idx_ventas_tenant", "tenant_id"),
+                ("idx_ventas_vendedor", "vendedor_id"),
+                ("idx_ventas_cliente", "cliente_id"),
+                ("idx_ventas_fecha_ida", "fecha_ida"),
+            ]:
+                cur.execute(
+                    f"CREATE INDEX IF NOT EXISTS {idx} ON ventas ({cols})"
+                )
+
+            # Documentos: itinerarios, vouchers, comprobantes. Se guarda la
+            # URL, no el archivo. No se extrae su contenido — el caso de uso
+            # es encontrarlos y reenviarlos, no responder sobre ellos.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS documentos (
+                    id              SERIAL PRIMARY KEY,
+                    venta_id        INTEGER NOT NULL REFERENCES ventas(id) ON DELETE CASCADE,
+                    tipo            TEXT NOT NULL DEFAULT 'otro',
+                    nombre_archivo  TEXT NOT NULL,
+                    url             TEXT NOT NULL,
+                    subido_por      INTEGER REFERENCES vendedores(id),
+                    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            cur.execute("""
+                CREATE INDEX IF NOT EXISTS idx_documentos_venta
+                ON documentos (venta_id)
+            """)
+
+            # Extracciones. Guarda lo que la IA sacó de un export junto con
+            # lo que el vendedor dejó tras corregirlo. Operativamente es la
+            # bandeja de confirmación; a mediano plazo es el dataset de
+            # evaluación, porque cada corrección es una respuesta correcta
+            # anotada por un humano. Ese dato no se reconstruye después.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS extracciones (
+                    id              SERIAL PRIMARY KEY,
+                    tenant_id       INTEGER NOT NULL REFERENCES tenants(id),
+                    vendedor_id     INTEGER REFERENCES vendedores(id),
+                    texto_original  TEXT NOT NULL,
+                    propuesta       JSONB NOT NULL,
+                    modelo          TEXT NOT NULL DEFAULT '',
+                    confirmado      JSONB,
+                    sin_cambios     BOOLEAN,
+                    estatus         TEXT NOT NULL DEFAULT 'pendiente',
+                    venta_id        INTEGER REFERENCES ventas(id),
+                    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    confirmada_at   TIMESTAMPTZ
+                )
+            """)
+            for idx, cols in [
+                ("idx_extracciones_tenant", "tenant_id"),
+                ("idx_extracciones_estatus", "estatus"),
+            ]:
+                cur.execute(
+                    f"CREATE INDEX IF NOT EXISTS {idx} ON extracciones ({cols})"
+                )
             # Seed admin tenant from env vars if no tenants exist
             cur.execute("SELECT COUNT(*) FROM tenants")
             if cur.fetchone()[0] == 0:
