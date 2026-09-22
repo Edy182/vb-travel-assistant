@@ -321,7 +321,7 @@ class TravelAgent:
         api_key = os.getenv("ANTHROPIC_API_KEY")
         if api_key:
             self.client = Anthropic(api_key=api_key, timeout=30.0, max_retries=1)
-            self.model_name = "claude-sonnet-4-6"
+            self.model_name = "claude-sonnet-5"
         else:
             self.client = None
 
@@ -517,9 +517,19 @@ class TravelAgent:
                 model=self.model_name,
                 system=system_prompt,
                 messages=messages,
+                # Sonnet 5 runs adaptive thinking by default. For a WhatsApp
+                # intake turn it buys nothing and costs plenty: it added ~10s of
+                # latency per reply and, worse, ate the whole max_tokens budget
+                # on some turns so the bot answered with an empty string.
+                thinking={"type": "disabled"},
                 max_tokens=1024,
             )
-            assistant_message = response.content[0].text
+            # Sonnet 5 runs adaptive thinking by default, so content[0] is a
+            # ThinkingBlock, not the reply. Pick the first text block instead of
+            # indexing blindly — this holds for any model, thinking or not.
+            assistant_message = next(
+                (b.text for b in response.content if b.type == "text"), ""
+            )
         except Exception as e:
             print(f"Anthropic API error: {e}")
             # Remove the user message we just added since we failed to respond
