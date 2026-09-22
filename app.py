@@ -1552,7 +1552,8 @@ def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None):
     from crm.media import texto_desde_media, MediaNoSoportado
 
     origen = "export"
-    if media and media.get("url"):
+    viene_de_adjunto = bool(media and media.get("url"))
+    if viene_de_adjunto:
         # El adjunto reemplaza al texto: cuando alguien comparte un export,
         # el cuerpo del mensaje viene vacío o trae un "mira esto" que no
         # aporta nada a la extracción.
@@ -1573,7 +1574,8 @@ def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None):
             return
 
     try:
-        respuesta = manejar_mensaje(tenant, vendedor, body, origen=origen, db=_db)
+        respuesta = manejar_mensaje(tenant, vendedor, body, origen=origen,
+                                    db=_db, viene_de_adjunto=viene_de_adjunto)
     except Exception as e:
         print(f"CRM WhatsApp error: {e}", flush=True)
         log_error(None, "crm_whatsapp", str(e), tenant_id=tenant["id"])
