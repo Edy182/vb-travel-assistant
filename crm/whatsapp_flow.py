@@ -21,7 +21,6 @@ aplique cambios campo por campo.
 """
 
 import os
-from datetime import date
 
 import anthropic
 from pydantic import BaseModel, Field
@@ -33,11 +32,6 @@ from crm.extraction import extraer_venta
 # Es justo el caso donde el modelo barato gana — a diferencia de la
 # extracción, donde un error queda guardado como una venta mal registrada.
 MODELO_CLASIFICADOR = os.getenv("CRM_CLASSIFIER_MODEL", "claude-haiku-4-5")
-
-# Debajo de esto no vale la pena gastar una extracción: son saludos, gracias
-# y demás. Un dictado de venta más corto que esto no alcanza a traer ni
-# cliente ni destino.
-MINIMO_UTIL = 25
 
 
 class RespuestaVendedor(BaseModel):
@@ -133,14 +127,78 @@ def _falta_lo_minimo(propuesta):
     return not (propuesta.get("nombre_cliente") or propuesta.get("destino"))
 
 
-AYUDA = (
-    "Para registrar una venta, mándame el export de tu conversación con el "
-    "cliente, o un audio contándome los datos: quién es, a dónde va, fechas, "
-    "cuántos viajan y en cuánto quedó."
-)
+# ── El enrutador ────────────────────────────────────────────────────────
+#
+# El vendedor no tiene comandos que aprender: escribe lo que sea y el modelo
+# decide qué hacer. Hoy hay una sola herramienta, registrar una venta, pero
+# la forma es la que importa — agregar "consúltame mis ventas" o "mándale el
+# itinerario al cliente" será agregar una herramienta, no rehacer la entrada.
+#
+# Dos reglas que valen más que el código:
+#
+#   1. Nunca preguntar lo obvio. Si llega una conversación completa, se
+#      registra. Contestar "¿qué deseas hacer?" ante un export de doscientos
+#      mensajes es lo que hace sentir tonto a un bot.
+#   2. Cuando no puede hacer algo, lo dice como persona y en una línea. Nada
+#      de un párrafo fijo idéntico para todo.
+
+HERRAMIENTAS = [
+    {
+        "name": "registrar_venta",
+        "description": (
+            "Registra una venta a partir del texto que mandó el vendedor: una "
+            "conversación con su cliente, o el dictado de los datos. Úsala "
+            "siempre que el mensaje traiga información de un viaje vendido o "
+            "cotizado — nombre del cliente, destino, fechas, precio. No "
+            "preguntes antes de usarla: si los datos vienen en el mensaje, se "
+            "registran."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    }
+]
+
+INSTRUCCIONES_ENRUTADOR = """Eres el asistente de {agencia} en WhatsApp, hablando con \
+{vendedor}, que vende viajes.
+
+Tu trabajo es entender qué necesita y actuar, no preguntarle qué quiere. Si su mensaje \
+trae datos de una venta o una conversación con un cliente, registras la venta sin \
+preguntar nada.
+
+Hoy solo sabes registrar ventas. Todavía no puedes consultar las ventas ya registradas, \
+ni buscar itinerarios o documentos, ni mandarle nada a un cliente — eso viene después. \
+Si te pide algo de eso, dilo con naturalidad en una línea, sin disculparte de más y sin \
+recitar una lista de funciones.
+
+Escribes como se escribe por WhatsApp en México: breve y directo, sin formalidades ni \
+despedidas. Nada de emojis salvo que él los use."""
 
 
-def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None, client=None):
+def _enrutar(tenant, vendedor, texto, client=None):
+    """Devuelve ("registrar", None) o ("responder", texto_de_respuesta)."""
+    client = client or anthropic.Anthropic()
+    resp = client.messages.create(
+        model=MODELO_CLASIFICADOR,
+        max_tokens=500,
+        system=INSTRUCCIONES_ENRUTADOR.format(
+            agencia=tenant.get("name", "la agencia"),
+            vendedor=vendedor.get("nombre", "el vendedor"),
+        ),
+        messages=[{"role": "user", "content": texto}],
+        tools=HERRAMIENTAS,
+    )
+    for bloque in resp.content:
+        if bloque.type == "tool_use" and bloque.name == "registrar_venta":
+            return "registrar", None
+    respuesta = next((b.text for b in resp.content if b.type == "text"), "")
+    return "responder", respuesta.strip()
+
+
+def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
+                    client=None, viene_de_adjunto=False):
     """Procesa un mensaje del vendedor y devuelve lo que hay que contestarle.
 
     `db` se recibe por parámetro en vez de importarse para que esto se pueda
@@ -199,13 +257,24 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None, client=No
         )
 
     # ── No hay nada pendiente: el mensaje es material nuevo ──
-    if len(texto) < MINIMO_UTIL:
-        return AYUDA
+    #
+    # Un adjunto no pasa por el enrutador: compartirle un archivo al bot solo
+    # puede significar una cosa. Se ahorra la llamada y la espera.
+    if not viene_de_adjunto:
+        accion, respuesta = _enrutar(tenant, vendedor, texto, client=client)
+        if accion == "responder":
+            return respuesta or (
+                "No le entendí. Mándame la conversación con tu cliente y la "
+                "registro."
+            )
 
     venta, modelo = extraer_venta(texto, origen=origen, client=client)
     propuesta = venta.model_dump(mode="json")
     if _falta_lo_minimo(propuesta):
-        return AYUDA
+        return (
+            "Leí el mensaje pero no encontré de qué venta se trata. Me falta "
+            "al menos quién es el cliente o a dónde viaja."
+        )
 
     db.crear_extraccion(tenant_id, texto, origen, propuesta, modelo,
                         vendedor_id=vendedor_id)
