@@ -142,7 +142,26 @@ def send_whatsapp_message(to_number, message, tenant):
 
 
 def notify_agents(message, tenant):
-    """Send WhatsApp notification to tenant's agent numbers."""
+    """Send WhatsApp notification to tenant's agent numbers.
+
+    APAGADO desde el 2026-09-22 (AGENT_WHATSAPP_ALERTS=1 para revivirlo).
+
+    No funciona y no puede funcionar así: WhatsApp abre su ventana de 24h
+    por conversación. Cuando un cliente escribe al número de la agencia se
+    abre la ventana DE ESE CLIENTE; el aviso al agente es otra conversación
+    y solo se podría entregar si el agente le hubiera escrito al número de
+    su propia agencia en las últimas 24 horas, cosa que nadie hace. De ahí
+    los `undelivered` con error 63016 en el log de Twilio, todos los días.
+
+    Parecía funcionar en pruebas porque quien probaba escribía desde los dos
+    lados, y eso mantenía la ventana abierta.
+
+    La salida de verdad es una plantilla aprobada por Meta, que sí puede
+    iniciar conversación. Mientras tanto el panel ya avisa en vivo, así que
+    esto solo generaba ruido y gasto.
+    """
+    if os.getenv("AGENT_WHATSAPP_ALERTS", "0").strip().lower() not in ("1", "true", "yes"):
+        return
     numbers = [n.strip() for n in (tenant.get("notify_numbers", "") or "").split(",") if n.strip()]
     for number in numbers:
         try:
