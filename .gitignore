@@ -1,23 +1,63 @@
+# ─── Entorno y dependencias ───────────────────────────────────────────
 venv/
-.env
 __pycache__/
 *.pyc
 .claude/
-docs/*.pdf
-uploads/
-prompt_export.txt
-# Debug/temp files
-static/debug_*
-static/travelinn_*
-test_output.txt
+
+# ─── Secretos ─────────────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
 travelinn_cookies.json
 azabache_cookies.json
 hoteldo_cookies.json
 xiinbal_cookies.json
-probe_*.png
-*_probe.png
+
+# ─── Datos locales ────────────────────────────────────────────────────
 vb_poc.db
+uploads/
+
+# ─── Documentos pesados (viven en docs/, no en git) ───────────────────
+docs/*.pdf
 voyage_teaching_guide.pdf
 
+# ─── Artefactos de depuración ─────────────────────────────────────────
+# La raíz se llenó de 213 capturas y volcados entre abril y mayo de 2026.
+# Estos patrones existen para que no vuelva a pasar: las capturas son
+# evidencia de una sesión de debugging, no del proyecto.
+/*.png
+/*.jpeg
+/*.jpg
+/*.html
+/*.tar.gz
+/*.exe
+audit/*.png
+audit/*.jpeg
+audit/*.html
+audit/*.json
+.playwright-mcp/
 chrome_cdp/
 chrome_profile/
+tmp_*.json
+qa_results.json
+test_output.txt
+prompt_export.txt
+probe_*.png
+*_probe.png
+
+# static/ se sirve en producción: solo van ahí los assets reales
+# (iconos, manifest, sw.js, style.css). Todo lo demás es basura.
+static/debug_*
+static/travelinn_*
+static/qa_*
+static/hoteldo_*
+static/vps_*
+static/ref_*
+
+# scripts/ guarda herramientas, no sus salidas
+scripts/_audit/*.png
+audit/*.jpeg
+audit/*.html
+audit/*.json
+scripts/_*.html
+scripts/_*.json

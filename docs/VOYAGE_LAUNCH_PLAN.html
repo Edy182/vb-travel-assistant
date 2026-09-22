@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Voyage — Plan de Lanzamiento</title>
+<style>
+  @page { margin: 1.5cm; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; max-width: 700px; margin: 0 auto; padding: 20px; color: #1a1a1a; font-size: 13px; line-height: 1.5; }
+  h1 { font-size: 22px; border-bottom: 3px solid #635bff; padding-bottom: 8px; margin-bottom: 5px; }
+  h2 { font-size: 16px; color: #635bff; margin-top: 25px; margin-bottom: 8px; border-bottom: 1px solid #ddd; padding-bottom: 4px; }
+  h3 { font-size: 13px; margin-top: 15px; margin-bottom: 5px; }
+  .subtitle { color: #888; font-size: 12px; margin-bottom: 20px; }
+  .box { background: #f8f7ff; border: 1px solid #e0deff; border-radius: 8px; padding: 12px 16px; margin: 10px 0; }
+  .box-green { background: #f0fdf4; border-color: #bbf7d0; }
+  .box-amber { background: #fffbeb; border-color: #fde68a; }
+  .box-red { background: #fef2f2; border-color: #fecaca; }
+  .big-number { font-size: 28px; font-weight: 800; color: #635bff; }
+  .label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.5px; }
+  .row { display: flex; gap: 15px; margin: 10px 0; }
+  .col { flex: 1; }
+  .checklist { list-style: none; padding: 0; }
+  .checklist li { padding: 4px 0; padding-left: 22px; position: relative; }
+  .checklist li::before { content: "☐"; position: absolute; left: 0; font-size: 14px; }
+  .checklist li.done::before { content: "☑"; color: #22c55e; }
+  .priority { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 3px; margin-left: 5px; }
+  .p-block { background: #fecaca; color: #991b1b; }
+  .p-high { background: #fde68a; color: #92400e; }
+  .p-med { background: #e0deff; color: #4338ca; }
+  hr { border: none; border-top: 1px dashed #ccc; margin: 20px 0; }
+  .footer { font-size: 10px; color: #aaa; text-align: center; margin-top: 30px; }
+</style>
+</head>
+<body>
+
+<h1>🧭 Voyage — Plan de Lanzamiento V1</h1>
+<p class="subtitle">Actualizado: 10 abril 2026 · Pegar en el escritorio · Revisar semanalmente</p>
+
+<h2>💰 PRECIO</h2>
+<div class="row">
+  <div class="col box">
+    <div class="label">Precio de lanzamiento</div>
+    <div class="big-number">$999 MXN/mes</div>
+    <div>Tier único. Todo incluido: WhatsApp AI + dashboard + auto-cotización TravelInn + 100+ idiomas</div>
+  </div>
+  <div class="col box box-green">
+    <div class="label">Promo early adopter (5 cupos)</div>
+    <div class="big-number">$499 MXN/mes</div>
+    <div>Primeros 5 franquiciados. 6 meses a este precio, luego sube a $999 automáticamente.</div>
+  </div>
+</div>
+
+<h2>📊 NÚMEROS CLAVE</h2>
+
+<h3>Costos fijos mensuales</h3>
+<div class="box">
+  Railway Hobby: $85 · Vercel Pro: $340 · Dominio: $170<br>
+  <strong>Total fijo: ~$595 MXN/mes</strong>
+</div>
+
+<h3>Costo variable por franquicia (depende del volumen real)</h3>
+<div class="box">
+  El costo de API depende de cuántas conversaciones reales tenga cada franquicia.<br>
+  WhatsApp (Meta Cloud API): <strong>$0</strong> (gratis bajo 1,000 convos/mes)<br><br>
+  <strong>Primeros meses (10-20 convos/mes):</strong> ~$15-30 MXN/franquicia<br>
+  <strong>Uso moderado (40-60 convos/mes):</strong> ~$60-85 MXN/franquicia<br>
+  <strong>Uso alto (80+ convos/mes):</strong> ~$115+ MXN/franquicia
+</div>
+
+<h3>Margen por franquicia (escenario conservador: 20 convos/mes)</h3>
+<div class="box box-green">
+  A $999 MXN → costo ~$30 → margen <strong>$969 MXN (97%)</strong><br>
+  A $499 MXN promo → costo ~$30 → margen <strong>$469 MXN (94%)</strong>
+</div>
+
+<h3>Proyecciones de ganancia mensual (conservadoras, 20 convos/franquicia)</h3>
+<div class="box">
+  5 franquicias (promo): ingresos $2,495 - costos $745 = <strong>$1,750 MXN/mes</strong><br>
+  5 franquicias (post-promo): ingresos $4,995 - costos $745 = <strong>$4,250 MXN/mes</strong><br>
+  40 franquicias (10%): <strong>$37,560 MXN/mes</strong><br>
+  100 franquicias (25%): <strong>$95,400 MXN/mes</strong><br>
+  200 franquicias (50%): <strong>$192,800 MXN/mes</strong>
+</div>
+
+<h3>Saldo API Anthropic (esto es tu SALDO, no un costo mensual)</h3>
+<div class="box">
+  Piénsalo como saldo de celular prepago: recargas una vez y se consume con el uso.<br><br>
+  <strong>Ahora (solo dev + pruebas):</strong> $170 MXN ($10 USD) — alcanza meses con 0 convos reales<br>
+  <strong>Con primeros 5 franquiciados:</strong> $425 MXN ($25 USD) — ~6 meses a 20 convos/mes<br>
+  <strong>Con 20+ franquicias:</strong> configurar auto-recarga en console.anthropic.com
+</div>
+
+<hr>
+
+<h2>🚀 AGENDA PARA EL LANZAMIENTO</h2>
+<p>En orden de prioridad. No avanzar al siguiente hasta completar el anterior.</p>
+
+<h3>FASE 1 — Seguridad (antes de vender a NADIE)</h3>
+<ul class="checklist">
+  <li class="done">Agregar verificación de tenant_id a TODOS los endpoints de API <span class="priority p-block">BLOCKER</span> ✅ hecho</li>
+  <li>Subir Vercel de Hobby a Pro <span class="priority p-block">BLOCKER</span> ~5 min</li>
+  <li class="done">Aplicar restricción de teléfono único por tenant <span class="priority p-block">BLOCKER</span> ✅ hecho</li>
+  <li>Implementar prompt caching de Anthropic <span class="priority p-high">ALTO</span> ~1 hr</li>
+</ul>
+
+<h3>FASE 2 — Robustez del scraper TravelInn</h3>
+<ul class="checklist">
+  <li>Health check diario automático (cron + alerta WhatsApp si falla) <span class="priority p-high">ALTO</span> ~1 hr</li>
+  <li>Activar fallback de visión AI cuando selectores CSS fallan <span class="priority p-high">ALTO</span> ~2 hrs</li>
+</ul>
+
+<h3>FASE 3 — Página de ventas</h3>
+<ul class="checklist">
+  <li>Landing page con precio, features, y CTA "Solicitar demo" <span class="priority p-high">ALTO</span> ~1 sesión</li>
+  <li>Screen recording o GIF de 30 seg mostrando el producto en acción <span class="priority p-high">ALTO</span> ~1 hr</li>
+  <li>Demo sandbox (tenant pre-configurado que los prospectos pueden probar) <span class="priority p-med">MEDIO</span> ~2 hrs</li>
+</ul>
+
+<h3>FASE 4 — Integración Meta WhatsApp</h3>
+<ul class="checklist">
+  <li>Migrar de Twilio a Meta WhatsApp Business Platform (Cloud API) <span class="priority p-high">ALTO</span> ~2-3 sesiones</li>
+  <li>Documentar flujo para que franquiciados conecten su propio número <span class="priority p-high">ALTO</span> ~1 hr</li>
+</ul>
+
+<h3>FASE 5 — Onboarding del primer franquiciado</h3>
+<ul class="checklist">
+  <li>Flujo de creación de tenant después de pago Stripe <span class="priority p-med">MEDIO</span> ~1 sesión</li>
+  <li>Email/WhatsApp de bienvenida con instrucciones de setup <span class="priority p-med">MEDIO</span> ~2 hrs</li>
+  <li>Guía de configuración: nombre de agencia, tono de marca <span class="priority p-med">MEDIO</span> ~1 hr</li>
+</ul>
+
+<h3>FASE 6 — Post-lanzamiento (después de los primeros 5)</h3>
+<ul class="checklist">
+  <li>Archivar conversaciones (no hard delete) en Monitor <span class="priority p-med">MEDIO</span></li>
+  <li>Sistema de notificaciones en dashboard con sonido <span class="priority p-med">MEDIO</span></li>
+  <li>Replay eval con conversaciones reales del DB <span class="priority p-med">MEDIO</span></li>
+  <li>Evaluar Skyvern para segundo proveedor <span class="priority p-med">MEDIO</span></li>
+  <li>Negociar API con HotelDO (con datos de volumen real) <span class="priority p-med">MEDIO</span></li>
+  <li>Negociar API con TravelInn (cuando >20 franquicias) <span class="priority p-med">MEDIO</span></li>
+</ul>
+
+<hr>
+
+<h2>⚠️ LÍMITES DEL SCRAPER</h2>
+<div class="box box-amber">
+  <strong>1-20 franquicias:</strong> Seguro. Volumen indistinguible de uso humano normal.<br>
+  <strong>20-50 franquicias:</strong> Implementar rate limiting (max 5 búsquedas concurrentes).<br>
+  <strong>50+ franquicias:</strong> Negociar acceso API con TravelInn o HotelDO. No escalar scraper más allá sin hablar con el proveedor.
+</div>
+
+<h2>🛡️ EVAL WORKFLOW</h2>
+<div class="box">
+  <strong>Comando:</strong> venv/Scripts/python.exe evals/whatsapp_extraction/run.py<br>
+  <strong>Casos:</strong> 40 (extracción + guard rails + tono + inyección + fechas pasadas)<br>
+  <strong>Costo:</strong> ~$10 MXN por corrida · ~5 min<br>
+  <strong>Regla:</strong> Correrlo DESPUÉS de cada cambio al prompt. Si algo se pone rojo, no subir.
+</div>
+
+<hr>
+
+<h2>🏁 COMPETENCIA</h2>
+<div class="box">
+  <strong>Aurora Inbox (México):</strong> $1,980 MXN/mes — genérico, no es para viajes<br>
+  <strong>Maya Travel AI (Bélgica):</strong> $10,800 MXN/mes — para viajes pero enterprise europeo<br>
+  <strong>Drimer AI:</strong> precio oculto (contactar ventas) — plataforma completa de operación<br>
+  <strong>Voyage (tú):</strong> $999 MXN/mes — específico para viajes + WhatsApp + auto-cotización + 100+ idiomas. 50% más barato que el competidor más barato.
+</div>
+
+<div class="footer">
+  Voyage · Viajes Bumerán Polaris · Generado 10 abril 2026<br>
+  TAM: ~400 franquicias · Margen objetivo: 88% · Break-even: 2 franquicias
+</div>
+
+</body>
+</html>
