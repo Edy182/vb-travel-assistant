@@ -158,7 +158,22 @@ HERRAMIENTAS = [
             "properties": {},
             "additionalProperties": False,
         },
-    }
+    },
+    {
+        "name": "dar_liga_de_subida",
+        "description": (
+            "Devuelve una liga para que el vendedor suba el archivo del export "
+            "de una conversación de WhatsApp. Úsala cuando quiera mandar un "
+            "archivo, cuando su mensaje sea el nombre de un archivo que intentó "
+            "compartir (termina en .zip o .txt), o cuando diga que le quiere "
+            "pasar una conversación completa en vez de dictarte los datos."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    },
 ]
 
 INSTRUCCIONES_ENRUTADOR = """Eres el asistente de {agencia} en WhatsApp, hablando con \
@@ -178,16 +193,19 @@ sabes si algo es posible, dilo así en vez de inventar una explicación técnica
 ejemplo real de lo que NO se debe hacer: ante el nombre de un archivo, contestar "no \
 puedo abrir archivos ZIP" — eso nadie te lo dijo.
 
-Si el mensaje parece ser solo el nombre de un archivo que el vendedor intentó \
-compartir, dile que el archivo no llegó y pídele que te cuente los datos de la venta \
-por escrito. No le ofrezcas mandar un audio: todavía no se procesan.
+Si el mensaje parece ser solo el nombre de un archivo que el vendedor intentó compartir \
+—termina en .zip, .txt o similar— es que WhatsApp no entregó el archivo. Ahí usa \
+`dar_liga_de_subida`: es exactamente para eso. No le pidas que escriba los datos a mano \
+cuando lo que quería era mandarte un archivo.
+
+No le ofrezcas mandar un audio: todavía no se procesan.
 
 Escribes como se escribe por WhatsApp en México: breve y directo, sin formalidades ni \
 despedidas. Nada de emojis salvo que él los use."""
 
 
 def _enrutar(tenant, vendedor, texto, client=None):
-    """Devuelve ("registrar", None) o ("responder", texto_de_respuesta)."""
+    """Devuelve ("registrar", None), ("liga", None) o ("responder", texto)."""
     client = client or anthropic.Anthropic()
     resp = client.messages.create(
         model=MODELO_CLASIFICADOR,
@@ -200,8 +218,11 @@ def _enrutar(tenant, vendedor, texto, client=None):
         tools=HERRAMIENTAS,
     )
     for bloque in resp.content:
-        if bloque.type == "tool_use" and bloque.name == "registrar_venta":
-            return "registrar", None
+        if bloque.type == "tool_use":
+            if bloque.name == "registrar_venta":
+                return "registrar", None
+            if bloque.name == "dar_liga_de_subida":
+                return "liga", None
     respuesta = next((b.text for b in resp.content if b.type == "text"), "")
     return "responder", respuesta.strip()
 
@@ -271,6 +292,19 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
     # puede significar una cosa. Se ahorra la llamada y la espera.
     if not viene_de_adjunto:
         accion, respuesta = _enrutar(tenant, vendedor, texto, client=client)
+
+        if accion == "liga":
+            # WhatsApp no entrega archivos .zip ni .txt, así que el export
+            # reenviado nunca llega. El navegador sí los acepta: se le manda
+            # una liga firmada y el archivo viaja por ahí. Ver crm/subida.py.
+            from crm.subida import liga_de_subida
+            return (
+                "Mándamelo por aquí y lo leo:\n"
+                f"{liga_de_subida(tenant_id, vendedor_id)}\n\n"
+                "Sirve el .zip tal cual, no hace falta abrirlo. Te contesto "
+                "por acá con lo que entienda."
+            )
+
         if accion == "responder":
             return respuesta or (
                 "No le entendí. Mándame la conversación con tu cliente y la "
