@@ -1040,13 +1040,17 @@ def crear_vendedor(tenant_id, nombre, whatsapp="", email=""):
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
+            # Se guarda el número tal como venga, no normalizado: para
+            # comparar bastan los últimos diez dígitos (lo hace la consulta),
+            # pero para MANDARLE un mensaje hace falta el número completo con
+            # su clave de país. Normalizar al guardar tiraba justo eso.
             cur.execute("""
                 INSERT INTO vendedores (tenant_id, nombre, whatsapp, email)
                 VALUES (%s, %s, %s, %s)
                 ON CONFLICT (tenant_id, whatsapp) DO UPDATE
                     SET nombre = EXCLUDED.nombre, activo = TRUE
                 RETURNING id
-            """, (tenant_id, nombre, _normaliza_whatsapp(whatsapp) or None,
+            """, (tenant_id, nombre, (whatsapp or "").strip() or None,
                   (email or "").strip() or None))
             nuevo = cur.fetchone()[0]
         conn.commit()
@@ -1064,5 +1068,18 @@ def listar_vendedores(tenant_id):
                 FROM vendedores WHERE tenant_id = %s ORDER BY id
             """, (tenant_id,))
             return _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
+
+
+def get_vendedor(vendedor_id, tenant_id):
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM vendedores WHERE id = %s AND tenant_id = %s",
+                (vendedor_id, tenant_id))
+            filas = _filas_a_dicts(cur)
+            return filas[0] if filas else None
     finally:
         _pool.putconn(conn)

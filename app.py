@@ -26,7 +26,8 @@ from db import (init_db, load_conversation, save_conversation, load_all_conversa
                 crear_extraccion, get_extraccion, listar_extracciones,
                 confirmar_extraccion, descartar_extraccion, listar_ventas,
                 metricas_extraccion, guardar_borrador,
-                get_vendedor_por_whatsapp, crear_vendedor, listar_vendedores)
+                get_vendedor_por_whatsapp, crear_vendedor, listar_vendedores,
+                get_vendedor)
 # Supplier integration. search_hotels routes between TravelgateX (API),
 # TravelInn browser scraper, and mock data depending on what credentials
 # are configured. The browser scraper itself is imported lazily inside
@@ -2330,6 +2331,91 @@ def crm_metricas_extraccion():
         "sin_correccion": limpias,
         "precision": round(limpias / total, 3) if total else None,
     })
+
+
+# ═══════════════════════════════════
+# CRM — subir una conversación desde el teléfono
+# ═══════════════════════════════════
+#
+# WhatsApp exporta las conversaciones en .zip y ni Twilio ni Meta aceptan ese
+# tipo de archivo, así que un export reenviado al bot llega sin adjunto. El
+# navegador no tiene esa restricción: el bot manda una liga firmada, el
+# vendedor la abre desde la misma conversación, elige el archivo y se sube.
+# El resumen y la confirmación siguen ocurriendo por WhatsApp.
+# Ver crm/subida.py para el porqué de que la liga no pida contraseña.
+
+MAX_SUBIDA = 25 * 1024 * 1024
+
+
+@app.route("/subir/<token>", methods=["GET"])
+def crm_subir_form(token):
+    from crm.subida import leer_token, pagina
+    try:
+        leer_token(token)
+    except ValueError as e:
+        return pagina(str(e), "error"), 400
+    return pagina()
+
+
+@app.route("/subir/<token>", methods=["POST"])
+def crm_subir(token):
+    from crm.subida import leer_token, pagina
+    from crm.media import texto_desde_bytes, MediaNoSoportado
+    from crm.extraction import extraer_venta
+    from crm.whatsapp_flow import resumen
+
+    try:
+        tenant_id, vendedor_id = leer_token(token)
+    except ValueError as e:
+        return pagina(str(e), "error"), 400
+
+    archivo = request.files.get("archivo")
+    if not archivo or not archivo.filename:
+        return pagina("Elige un archivo.", "error"), 400
+
+    datos = archivo.read(MAX_SUBIDA + 1)
+    if len(datos) > MAX_SUBIDA:
+        return pagina("El archivo pesa demasiado. Exporta sin multimedia.", "error"), 413
+
+    try:
+        texto = texto_desde_bytes(datos, archivo.mimetype or "")
+    except MediaNoSoportado as e:
+        return pagina(str(e), "error"), 400
+    except Exception as e:
+        print(f"CRM subida error: {e}", flush=True)
+        log_error(None, "crm_subida", str(e), tenant_id=tenant_id)
+        return pagina("No pude abrir ese archivo.", "error"), 400
+
+    tenant = get_tenant(tenant_id)
+    vendedor = get_vendedor(vendedor_id, tenant_id)
+    if not tenant or not vendedor:
+        return pagina("Esa liga ya no corresponde a nadie.", "error"), 404
+
+    try:
+        venta, modelo = extraer_venta(texto, origen="export")
+    except Exception as e:
+        print(f"CRM subida extraccion error: {e}", flush=True)
+        log_error(None, "crm_subida", str(e), tenant_id=tenant_id)
+        return pagina("Pude leer el archivo pero falló la extracción.", "error"), 502
+
+    propuesta = venta.model_dump(mode="json")
+    crear_extraccion(tenant_id, texto, "export", propuesta, modelo,
+                     vendedor_id=vendedor_id)
+
+    numero = vendedor.get("whatsapp") or ""
+    if numero and not numero.startswith("whatsapp:"):
+        numero = "whatsapp:" + numero
+    try:
+        send_whatsapp_message(
+            numero,
+            f"Ya leí la conversación. Esto entendí:\n\n{resumen(propuesta)}\n\n"
+            "¿Lo registro así?",
+            tenant,
+        )
+    except Exception as e:
+        print(f"CRM subida aviso error: {e}", flush=True)
+
+    return pagina("Listo. Te mandé por WhatsApp lo que entendí.", "ok")
 
 if __name__ == "__main__":
     app.run(debug=True, port=5007)

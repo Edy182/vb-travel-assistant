@@ -75,12 +75,13 @@ def _decodificar(crudo):
     return crudo.decode("utf-8", errors="replace")
 
 
-def texto_desde_media(url, content_type, tenant):
-    """Devuelve el texto de un adjunto de WhatsApp, o levanta MediaNoSoportado.
+def texto_desde_bytes(datos, content_type=""):
+    """Saca el texto de un archivo ya descargado.
 
-    Acepta el .txt de un export sin multimedia y el .zip de uno con
-    multimedia. Los audios se rechazan con un mensaje propio porque son un
-    caso que sí vamos a soportar, solo que todavía no: falta transcripción.
+    Vive aparte de `texto_desde_media` porque el archivo puede llegar por dos
+    caminos muy distintos: un adjunto de WhatsApp (que hay que bajar de
+    Twilio) o una subida desde el navegador. La lectura es la misma; lo que
+    cambia es cómo llegaron los bytes.
     """
     tipo = (content_type or "").split(";")[0].strip().lower()
 
@@ -89,8 +90,6 @@ def texto_desde_media(url, content_type, tenant):
             "Todavía no proceso audios. Por ahora mándame el export de la "
             "conversación o escríbeme los datos."
         )
-
-    datos = _descargar(url, tenant)
 
     if tipo in TIPOS_ZIP or datos[:2] == b"PK":
         crudo = _texto_de_zip(datos)
@@ -107,3 +106,22 @@ def texto_desde_media(url, content_type, tenant):
         raise MediaNoSoportado("el archivo venía vacío")
     # Se recorta por el final: en un export la venta está en lo más reciente.
     return texto[-MAX_CARACTERES:]
+
+
+def texto_desde_media(url, content_type, tenant):
+    """El mismo trabajo, pero para un adjunto que Twilio guarda tras una liga.
+
+    Nota de realidad: hoy esto casi nunca se usa. WhatsApp exporta las
+    conversaciones en .zip y la lista de tipos que Twilio acepta para
+    WhatsApp no incluye ni .zip ni .txt, así que el archivo se queda en el
+    camino y el webhook recibe el puro nombre. Se deja porque el día que se
+    migre a Meta directo, .txt sí pasa. Para hoy, la vía que funciona es la
+    subida por navegador.
+    """
+    tipo = (content_type or "").split(";")[0].strip().lower()
+    if es_audio(tipo):
+        raise MediaNoSoportado(
+            "Todavía no proceso audios. Por ahora mándame el export de la "
+            "conversación o escríbeme los datos."
+        )
+    return texto_desde_bytes(_descargar(url, tenant), content_type)
