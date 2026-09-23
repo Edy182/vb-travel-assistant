@@ -1545,7 +1545,32 @@ def chat():
 # WHATSAPP WEBHOOK (resolves tenant from To number)
 # ═══════════════════════════════════
 
-def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None):
+def _responder_vendedor(tenant, numero, respuesta):
+    """Manda la respuesta al vendedor, con botones cuando se puede.
+
+    El texto plano no es un plan B triste: es lo que se manda siempre que la
+    respuesta no traiga botones, y también cuando el resumen no cabe en el
+    límite de la plataforma o Twilio falla. La conversación funciona igual en
+    los dos casos; los botones solo le quitan ambigüedad.
+    """
+    from crm import botones
+    from crm.whatsapp_flow import Respuesta
+
+    if isinstance(respuesta, str):
+        respuesta = Respuesta(respuesta)
+    try:
+        if botones.enviar(tenant, numero, respuesta):
+            return
+    except Exception as e:
+        print(f"CRM botones error: {e}", flush=True)
+    try:
+        send_whatsapp_message(numero, respuesta.texto, tenant)
+    except Exception as e:
+        print(f"CRM WhatsApp send error: {e}", flush=True)
+
+
+def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None,
+                               boton=""):
     """Registro de ventas conversado. Ver crm/whatsapp_flow.py: el estado
     entre mensajes lo lleva la propia extracción pendiente, no una sesión
     aparte."""
@@ -1574,26 +1599,20 @@ def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None):
             log_error(None, "crm_media", str(e), tenant_id=tenant["id"])
             respuesta = ("No pude abrir ese archivo. Si es una conversación "
                          "exportada, pídeme la liga para subirla.")
-        try:
-            send_whatsapp_message(from_number, respuesta, tenant)
-        except Exception as e:
-            print(f"CRM WhatsApp send error: {e}", flush=True)
+        _responder_vendedor(tenant, from_number, respuesta)
         return
 
     try:
-        respuesta = manejar_mensaje(tenant, vendedor, body, db=_db)
+        respuesta = manejar_mensaje(tenant, vendedor, body, db=_db, boton=boton)
     except Exception as e:
         print(f"CRM WhatsApp error: {e}", flush=True)
         log_error(None, "crm_whatsapp", str(e), tenant_id=tenant["id"])
         respuesta = ("Algo falló de mi lado al procesar eso. Intenta de nuevo "
                      "en un momento.")
-    try:
-        send_whatsapp_message(from_number, respuesta, tenant)
-    except Exception as e:
-        print(f"CRM WhatsApp send error: {e}", flush=True)
+    _responder_vendedor(tenant, from_number, respuesta)
 
 
-def _process_whatsapp_message(from_number, to_number, body, media=None):
+def _process_whatsapp_message(from_number, to_number, body, media=None, boton=""):
     """Background processing for WhatsApp messages so the webhook returns
     immediately and Twilio doesn't retry on slow AI calls."""
     # Resolve tenant from the Twilio number that received the message
@@ -1623,7 +1642,7 @@ def _process_whatsapp_message(from_number, to_number, body, media=None):
     # número de origen: si está dado de alta como vendedor, va al CRM.
     vendedor = get_vendedor_por_whatsapp(tenant_id, from_number)
     if vendedor:
-        _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media)
+        _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media, boton)
         return
 
     session_id = f"wa_{tenant_id}_{from_number.replace('whatsapp:', '').replace('+', '')}"
@@ -1698,6 +1717,10 @@ def whatsapp_webhook():
     # Twilio no manda el archivo: manda una liga para descargarlo. Al exportar
     # una conversación WhatsApp produce un .txt (sin multimedia) o un .zip
     # (con), y la gente usa las dos sin fijarse. Ver crm/media.py.
+    # Cuando el vendedor toca un botón, Twilio manda su identificador. Es
+    # una respuesta sin ambigüedad: no hay que interpretar nada.
+    boton = (request.form.get("ButtonPayload") or "").strip()
+
     media = None
     try:
         if int(request.form.get("NumMedia", "0") or 0) > 0:
@@ -1723,7 +1746,7 @@ def whatsapp_webhook():
         from_number = "whatsapp:+" + from_number.replace("whatsapp:", "").replace(" ", "").lstrip("+")
     print(f"WhatsApp: From={from_number} To={to_number} Body={body[:30]}", flush=True)
 
-    if not body and not media:
+    if not body and not media and not boton:
         return str(MessagingResponse())
 
     # Hand off to a background thread so we ACK Twilio immediately (15s webhook
@@ -1731,7 +1754,7 @@ def whatsapp_webhook():
     import threading
     threading.Thread(
         target=_process_whatsapp_message,
-        args=(from_number, to_number, body, media),
+        args=(from_number, to_number, body, media, boton),
         daemon=True,
     ).start()
 
@@ -2406,10 +2429,7 @@ def crm_subir(token):
     numero = vendedor.get("whatsapp") or ""
     if numero and not numero.startswith("whatsapp:"):
         numero = "whatsapp:" + numero
-    try:
-        send_whatsapp_message(numero, respuesta, tenant)
-    except Exception as e:
-        print(f"CRM subida aviso error: {e}", flush=True)
+    _responder_vendedor(tenant, numero, respuesta)
 
     return pagina("Archivo recibido. Te enviamos el resumen por WhatsApp "
                   "para que lo confirmes.", "ok")

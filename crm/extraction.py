@@ -189,8 +189,8 @@ _ORIGEN_DESC = {
 
 
 def extraer_venta(texto="", origen="export", client=None, pdf=None):
-    """Devuelve (VentaExtraida, modelo_usado) a partir de texto libre o de un
-    PDF.
+    """Devuelve (VentaExtraida, modelo_usado) a partir de texto libre, de uno
+    o varios PDFs, o de una mezcla de ambos.
 
     El PDF no se convierte a texto de nuestro lado: se le manda al modelo tal
     cual y él lo lee. Eso conserva la maquetación —una cotización de mayorista
@@ -201,7 +201,7 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None):
     y confirmarla es trabajo de quien llama.
     """
     if not (texto or "").strip() and not pdf:
-        raise ValueError("hace falta texto o un PDF")
+        raise ValueError("hace falta texto o al menos un PDF")
     if origen not in ORIGENES:
         raise ValueError(f"origen debe ser uno de {ORIGENES}, no {origen!r}")
 
@@ -211,8 +211,14 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None):
         origen=_ORIGEN_DESC[origen],
     )
 
+    # `pdf` puede ser uno o varios: una venta puede venir de la conversación
+    # con el cliente MÁS la cotización del mayorista, y juntas dicen más que
+    # cualquiera por separado — la charla trae el acuerdo y las fechas, el
+    # documento trae los montos exactos.
+    pdfs = [pdf] if isinstance(pdf, (bytes, bytearray)) else list(pdf or [])
+
     contenido = []
-    if pdf:
+    for uno in pdfs:
         # El bloque del documento va ANTES del texto: el modelo rinde mejor
         # cuando lee primero el material y después la instrucción.
         contenido.append({
@@ -220,7 +226,7 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None):
             "source": {
                 "type": "base64",
                 "media_type": "application/pdf",
-                "data": base64.standard_b64encode(pdf).decode("ascii"),
+                "data": base64.standard_b64encode(uno).decode("ascii"),
             },
         })
     contenido.append({

@@ -21,6 +21,7 @@ aplique cambios campo por campo.
 """
 
 import os
+from typing import NamedTuple
 
 import anthropic
 from pydantic import BaseModel, Field
@@ -227,9 +228,88 @@ def _enrutar(tenant, vendedor, texto, client=None):
     return "responder", respuesta.strip()
 
 
+class Respuesta(NamedTuple):
+    """Lo que hay que contestarle al vendedor.
+
+    Trae dos formas porque WhatsApp permite botones dentro de la ventana de
+    24 horas, y el vendedor siempre escribe primero, así que la ventana
+    siempre está abierta. `texto` es lo que se manda cuando no hay botones, y
+    también el respaldo si el envío con botones falla o el resumen no cabe en
+    el límite de 1,024 caracteres del cuerpo.
+    """
+
+    texto: str
+    plantilla: str = ""     # friendly_name de la plantilla de Twilio
+    variable: str = ""      # lo que va en el {{1}} de esa plantilla
+
+
+# Plantillas de botones creadas en la cuenta de Twilio. No van a aprobación
+# de Meta a propósito: sin aprobar se pueden mandar igual dentro de la
+# ventana de 24 horas, que es siempre nuestro caso.
+PLANTILLA_CONFIRMAR = "voyage_confirmar_venta"   # Registrar / Corregir / Descartar
+PLANTILLA_MISMA = "voyage_misma_venta"           # Es la misma / Es otra venta
+
+# Un borrador no vive para siempre. Si el vendedor dejó una venta sin
+# confirmar y al día siguiente manda otra cosa, pegarle lo nuevo a lo viejo
+# sería peor que empezar de cero.
+VIGENCIA_PENDIENTE_HORAS = 12
+
+
+def _pendiente_vigente(db, tenant_id):
+    """La extracción que sigue esperando respuesta, si no ha caducado."""
+    from datetime import datetime, timedelta, timezone
+
+    filas = db.listar_extracciones(tenant_id, "pendiente", limite=1)
+    if not filas:
+        return None
+    p = filas[0]
+    creada = p.get("created_at")
+    if creada and datetime.now(timezone.utc) - creada > timedelta(
+        hours=VIGENCIA_PENDIENTE_HORAS
+    ):
+        db.descartar_extraccion(p["id"], tenant_id)
+        return None
+    return p
+
+
+def _pedir_confirmacion(propuesta, encabezado="Esto entendí"):
+    cuerpo = resumen(propuesta)
+    return Respuesta(
+        texto=f"{encabezado}:\n\n{cuerpo}\n\n¿Lo registro así?",
+        plantilla=PLANTILLA_CONFIRMAR,
+        variable=cuerpo,
+    )
+
+
+def _fuentes_de(db, extraccion, tenant_id):
+    """Junta todo lo que alimentó una extracción: su texto y sus PDFs.
+
+    Sirve para volver a extraer cuando llega material nuevo de la misma
+    venta. Se releen los archivos del disco en vez de guardar su contenido,
+    porque un PDF en la base de datos es peso muerto.
+    """
+    from crm import almacen
+
+    texto = extraccion.get("texto_original") or ""
+    pdfs = []
+    for arch in (extraccion.get("archivos") or []):
+        if arch.get("pendiente") or not arch.get("path"):
+            continue
+        try:
+            pdfs.append(almacen.leer(arch["path"]))
+        except almacen.ArchivoNoEncontrado:
+            continue
+    return texto, pdfs
+
+
 def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
-                    client=None, viene_de_adjunto=False):
-    """Procesa un mensaje del vendedor y devuelve lo que hay que contestarle.
+                    client=None, boton=""):
+    """Procesa un mensaje del vendedor y devuelve una `Respuesta`.
+
+    `boton` llega con el identificador del botón que tocó, si tocó alguno.
+    Cuando viene, no hace falta clasificar nada: el vendedor ya dijo qué
+    quiere sin ambigüedad, y eso es más barato y más confiable que
+    interpretar texto libre.
 
     `db` se recibe por parámetro en vez de importarse para que esto se pueda
     probar sin base de datos.
@@ -242,101 +322,169 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
     vendedor_id = vendedor["id"]
     texto = (texto or "").strip()
 
-    pendientes = db.listar_extracciones(tenant_id, "pendiente", limite=1)
-    pendiente = pendientes[0] if pendientes else None
+    pendiente = _pendiente_vigente(db, tenant_id)
 
     # ── Hay algo esperando confirmación: esto es una respuesta ──
     if pendiente:
-        intencion = _clasificar(texto, client=client)
+        por_decidir = next(
+            (a for a in (pendiente.get("archivos") or []) if a.get("pendiente")),
+            None,
+        )
+
+        # El vendedor está contestando si un archivo nuevo era de la misma
+        # venta o de otra.
+        if por_decidir:
+            if boton == "otra" or (not boton and _clasificar(texto, client=client) == "descartar"):
+                return _empezar_con_archivo(
+                    db, tenant, vendedor, por_decidir, descartar_pendiente=pendiente,
+                    client=client,
+                )
+            if boton == "misma" or not boton:
+                return _sumar_archivo(db, tenant, pendiente, por_decidir, client=client)
+
+        intencion = boton or _clasificar(texto, client=client)
 
         if intencion == "confirmar":
             # Se confirma el borrador si hubo correcciones, y la propuesta
             # original si el vendedor aceptó a la primera.
             vigente = pendiente.get("confirmado") or pendiente["propuesta"] or {}
             venta_id = db.confirmar_extraccion(pendiente["id"], tenant_id, vigente)
-            return f"Listo, quedó registrada como venta #{venta_id}."
+            return Respuesta(f"Listo, quedó registrada como venta #{venta_id}.")
 
         if intencion == "descartar":
             db.descartar_extraccion(pendiente["id"], tenant_id)
-            return "Va, no la registro."
+            return Respuesta("Va, no la registro.")
 
         if intencion == "corregir":
+            if boton and not texto:
+                # Tocó "Corregir algo" pero todavía no dice qué.
+                return Respuesta("Dime qué está mal y lo ajusto.")
             # Una corrección es contexto adicional, no un caso aparte: se
-            # vuelve a extraer con el texto original más lo que acaba de
-            # decir. Así la corrección puede ser tan libre como quiera
-            # ("no, son 3 adultos y el vuelo sale de Monterrey").
+            # vuelve a extraer con el material original más lo que acaba de
+            # decir. Así puede ser tan libre como quiera ("no, son 3 adultos
+            # y el vuelo sale de Monterrey").
             completo = db.get_extraccion(pendiente["id"], tenant_id)
-            texto_ampliado = (
-                f"{completo['texto_original']}\n\n"
+            base, pdfs = _fuentes_de(db, completo, tenant_id)
+            ampliado = (
+                f"{base}\n\n"
                 f"[Corrección del vendedor, tiene prioridad sobre lo anterior. "
                 f"Cambia SOLO lo que menciona y conserva el resto tal cual]: {texto}"
             )
-            venta, modelo = extraer_venta(
-                texto_ampliado, origen=completo.get("origen", "export"), client=client
+            venta, _ = extraer_venta(
+                ampliado, origen=completo.get("origen", "export"),
+                client=client, pdf=pdfs,
             )
             nueva = venta.model_dump(mode="json")
             # Va al borrador, no encima de la propuesta: lo que la IA dijo
             # primero es lo que después permite medirla.
             db.guardar_borrador(pendiente["id"], tenant_id, nueva)
-            return f"Corregido:\n\n{resumen(nueva)}\n\n¿Así sí lo registro?"
+            return _pedir_confirmacion(nueva, "Corregido")
 
-        return (
-            f"{resumen(pendiente.get('confirmado') or pendiente['propuesta'] or {})}\n\n"
-            "¿Lo registro así? Contéstame *sí*, dime qué está mal, o *olvídalo* "
-            "para descartarlo."
+        return _pedir_confirmacion(
+            pendiente.get("confirmado") or pendiente["propuesta"] or {},
+            "Te recuerdo lo que tengo",
         )
 
     # ── No hay nada pendiente: el mensaje es material nuevo ──
-    #
-    # Un adjunto no pasa por el enrutador: compartirle un archivo al bot solo
-    # puede significar una cosa. Se ahorra la llamada y la espera.
-    if not viene_de_adjunto:
-        accion, respuesta = _enrutar(tenant, vendedor, texto, client=client)
+    accion, respuesta = _enrutar(tenant, vendedor, texto, client=client)
 
-        if accion == "liga":
-            # WhatsApp no entrega archivos .zip ni .txt, así que el export
-            # reenviado nunca llega. El navegador sí los acepta: se le manda
-            # una liga firmada y el archivo viaja por ahí. Ver crm/subida.py.
-            from crm.subida import liga_de_subida
-            return (
-                "Mándamelo por aquí y lo leo:\n"
-                f"{liga_de_subida(tenant_id, vendedor_id)}\n\n"
-                "Sirve el .zip tal cual, no hace falta abrirlo. Te contesto "
-                "por acá con lo que entienda."
-            )
+    if accion == "liga":
+        # WhatsApp no entrega archivos .zip ni .txt, así que el export
+        # reenviado nunca llega. El navegador sí los acepta: se le manda una
+        # liga firmada y el archivo viaja por ahí. Ver crm/subida.py.
+        from crm.subida import liga_de_subida
+        return Respuesta(
+            "Mándamelo por aquí y lo leo:\n"
+            f"{liga_de_subida(tenant_id, vendedor_id)}\n\n"
+            "Sirve el .zip tal cual, no hace falta abrirlo. Te contesto por "
+            "acá con lo que entienda."
+        )
 
-        if accion == "responder":
-            return respuesta or (
-                "No le entendí. Mándame la conversación con tu cliente y la "
-                "registro."
-            )
+    if accion == "responder":
+        return Respuesta(respuesta or (
+            "No le entendí. Mándame la conversación con tu cliente y la registro."
+        ))
 
     venta, modelo = extraer_venta(texto, origen=origen, client=client)
     propuesta = venta.model_dump(mode="json")
     if _falta_lo_minimo(propuesta):
-        return (
+        return Respuesta(
             "Leí el mensaje pero no encontré de qué venta se trata. Me falta "
             "al menos quién es el cliente o a dónde viaja."
         )
 
     db.crear_extraccion(tenant_id, texto, origen, propuesta, modelo,
                         vendedor_id=vendedor_id)
-    return f"Esto entendí:\n\n{resumen(propuesta)}\n\n¿Lo registro así?"
+    return _pedir_confirmacion(propuesta)
+
+
+def _sumar_archivo(db, tenant, pendiente, archivo, client=None):
+    """El archivo nuevo era de la misma venta: se re-extrae con todo junto.
+
+    Esta es la combinación que más vale: la conversación trae el acuerdo, las
+    fechas y lo que se habló; la cotización en PDF trae los montos exactos
+    con costo y comisión. Ninguna de las dos por separado da el registro
+    completo.
+    """
+    from crm import almacen
+
+    tenant_id = tenant["id"]
+    completo = db.get_extraccion(pendiente["id"], tenant_id)
+    base, pdfs = _fuentes_de(db, completo, tenant_id)
+    try:
+        pdfs = pdfs + [almacen.leer(archivo["path"])]
+    except almacen.ArchivoNoEncontrado:
+        return Respuesta("Se me perdió ese archivo. Vuélvemelo a mandar.")
+
+    venta, _ = extraer_venta(
+        f"{base}\n\n[Se suma otro documento de la misma venta.]",
+        origen=completo.get("origen", "export"), client=client, pdf=pdfs,
+    )
+    nueva = venta.model_dump(mode="json")
+    db.guardar_borrador(pendiente["id"], tenant_id, nueva)
+    db.marcar_archivo_decidido(pendiente["id"], tenant_id, archivo["path"])
+    return _pedir_confirmacion(nueva, "Junté los dos. Esto entendí")
+
+
+def _empezar_con_archivo(db, tenant, vendedor, archivo, descartar_pendiente=None,
+                         client=None):
+    """El archivo nuevo era de otra venta: se cierra la anterior y se abre una."""
+    from crm import almacen
+
+    tenant_id = tenant["id"]
+    if descartar_pendiente:
+        db.descartar_extraccion(descartar_pendiente["id"], tenant_id)
+
+    try:
+        datos = almacen.leer(archivo["path"])
+    except almacen.ArchivoNoEncontrado:
+        return Respuesta("Se me perdió ese archivo. Vuélvemelo a mandar.")
+
+    venta, modelo = extraer_venta(origen="pdf", pdf=datos, client=client)
+    propuesta = venta.model_dump(mode="json")
+    db.crear_extraccion(
+        tenant_id, f"[PDF] {archivo.get('nombre')}", "pdf", propuesta, modelo,
+        vendedor_id=vendedor["id"],
+        archivos=[{"path": archivo["path"], "nombre": archivo.get("nombre"),
+                   "tipo": "cotizacion"}],
+    )
+    return _pedir_confirmacion(propuesta, "Va, entonces esta es nueva. Esto entendí")
 
 
 def manejar_archivo(tenant, vendedor, datos, nombre, content_type="", db=None,
                     client=None):
-    """Procesa un archivo que mandó el vendedor y devuelve qué contestarle.
+    """Procesa un archivo que mandó el vendedor y devuelve una `Respuesta`.
 
     Lo llaman los dos caminos por los que puede entrar un archivo: el adjunto
-    de WhatsApp (hoy solo PDF, que es el único tipo que la plataforma
-    entrega) y la subida por navegador (cualquier cosa, incluido el .zip del
-    export).
+    de WhatsApp —hoy solo PDF, que es el único tipo que la plataforma
+    entrega— y la subida por navegador, que acepta cualquier cosa incluido el
+    .zip del export.
 
-    Un PDF se guarda y se le manda al modelo tal cual. Un export se lee para
-    sacar el texto y no se guarda: es la conversación de un cliente, dato
-    personal sin valor documental. Un PDF sí se conserva, porque un voucher o
-    una cotización son justo lo que después se le reenvía al cliente.
+    Si ya había una venta esperando confirmación, no se asume nada: se
+    pregunta con botones si el archivo es de esa misma venta o de otra. El
+    estado ya da la pista —lo confirmado está cerrado, lo pendiente sigue
+    abierto— pero preguntar cuesta un mensaje y equivocarse cuesta una venta
+    mal registrada.
     """
     if db is None:
         import db as db_
@@ -346,29 +494,59 @@ def manejar_archivo(tenant, vendedor, datos, nombre, content_type="", db=None,
 
     tenant_id = tenant["id"]
     vendedor_id = vendedor["id"]
+    pdf = es_pdf(content_type, datos)
 
-    if es_pdf(content_type, datos):
+    if pdf:
         ruta = almacen.guardar(tenant_id, nombre or "documento.pdf", datos)
+    else:
+        # Un export no se guarda: es la conversación de un cliente, dato
+        # personal sin valor documental. Un PDF sí, porque un voucher o una
+        # cotización son justo lo que después se le reenvía al cliente.
+        ruta = None
+
+    pendiente = _pendiente_vigente(db, tenant_id)
+    if pendiente and pdf:
+        db.agregar_archivo_a_extraccion(
+            pendiente["id"], tenant_id,
+            {"path": ruta, "nombre": nombre, "tipo": "cotizacion", "pendiente": True},
+        )
+        return Respuesta(
+            texto=(f"Me llegó {nombre}. Traías una venta sin registrar: "
+                   "¿es de la misma o es otra? Contéstame *la misma* o *es otra*."),
+            plantilla=PLANTILLA_MISMA,
+            variable=nombre,
+        )
+
+    if pdf:
         venta, modelo = extraer_venta(origen="pdf", pdf=datos, client=client)
         propuesta = venta.model_dump(mode="json")
         if _falta_lo_minimo(propuesta):
             almacen.borrar(ruta)
-            return ("Leí el PDF pero no encontré de qué venta se trata. "
-                    "Cuéntame los datos y lo registro.")
+            return Respuesta("Leí el PDF pero no encontré de qué venta se trata. "
+                             "Cuéntame los datos y lo registro.")
         db.crear_extraccion(
             tenant_id, f"[PDF] {nombre}", "pdf", propuesta, modelo,
-            vendedor_id=vendedor_id, archivo_path=ruta, archivo_nombre=nombre,
+            vendedor_id=vendedor_id,
+            archivos=[{"path": ruta, "nombre": nombre, "tipo": "cotizacion"}],
         )
-        return (f"Leí el PDF. Esto entendí:\n\n{resumen(propuesta)}\n\n"
-                "¿Lo registro así? El archivo se guarda junto con la venta.")
+        return _pedir_confirmacion(propuesta, "Leí el PDF. Esto entendí")
 
     texto = texto_desde_bytes(datos, content_type)
+    if pendiente:
+        # Un export llegando sobre algo pendiente se trata como corrección:
+        # es material de la misma venta salvo que el vendedor diga otra cosa.
+        completo = db.get_extraccion(pendiente["id"], tenant_id)
+        _, pdfs = _fuentes_de(db, completo, tenant_id)
+        venta, _ = extraer_venta(texto, origen="export", client=client, pdf=pdfs)
+        nueva = venta.model_dump(mode="json")
+        db.guardar_borrador(pendiente["id"], tenant_id, nueva)
+        return _pedir_confirmacion(nueva, "Junté la conversación con lo anterior")
+
     venta, modelo = extraer_venta(texto, origen="export", client=client)
     propuesta = venta.model_dump(mode="json")
     if _falta_lo_minimo(propuesta):
-        return ("Leí la conversación pero no encontré de qué venta se trata. "
-                "Cuéntame los datos y lo registro.")
+        return Respuesta("Leí la conversación pero no encontré de qué venta se "
+                         "trata. Cuéntame los datos y lo registro.")
     db.crear_extraccion(tenant_id, texto, "export", propuesta, modelo,
                         vendedor_id=vendedor_id)
-    return (f"Ya leí la conversación. Esto entendí:\n\n{resumen(propuesta)}\n\n"
-            "¿Lo registro así?")
+    return _pedir_confirmacion(propuesta, "Ya leí la conversación. Esto entendí")
