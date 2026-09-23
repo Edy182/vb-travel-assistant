@@ -109,7 +109,12 @@ class VentaExtraida(BaseModel):
 
     # ── Dinero ──
     precio_venta: float = Field(
-        ..., description="Lo que pagó o va a pagar el cliente, en total. 0 si no se menciona."
+        ...,
+        description=(
+            "Lo que pagó o va a pagar el cliente, en total. Tiene que ser una "
+            "cifra que alguien escribió: NO la calcules sumando conceptos. "
+            "0 si no se menciona."
+        ),
     )
     costo: float = Field(
         ..., description="Lo que costó el viaje con el proveedor. 0 si no se menciona."
@@ -193,7 +198,9 @@ significa destino "Riviera Maya" y hotel "Hotel Xcaret".
 3. Los montos van sin símbolos ni separadores: "45 mil pesos" son 45000. Si dicen \
 "cuarenta y cinco mil", son 45000 también.
 
-4. `comision` solo si la mencionan. No la deduzcas restando.
+4. El dinero no se calcula, se copia. `precio_venta` es una cifra que alguien escribió en el material, no la suma de los conceptos que encuentres; si el viaje creció con extras y nadie escribió el total nuevo, toma la última cifra que sí esté escrita y marca `precio_venta` como incierto. Lo mismo con `comision`: solo si la mencionan, nunca restando el costo al precio.
+
+   Esto es una regla, no una preferencia. De una conversación de cuatro meses con un paquete de 13,188 más extras, sumar da 17,892 — un número que nadie tecleó nunca y que el vendedor no puede reconocer ni corregir porque no sabe de dónde salió.
 
 5. `campos_inciertos` es para la duda real, no para cubrirte. Un campo va ahí solo \
 cuando las fuentes se contradicen, cuando el dato es ambiguo de verdad, o cuando lo \
