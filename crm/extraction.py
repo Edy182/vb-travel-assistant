@@ -24,6 +24,7 @@ confirme. Ver docs/crm/schema_v0.sql, tabla `extracciones`.
 
 import base64
 import json
+import hashlib
 import os
 from datetime import date
 from typing import List
@@ -35,7 +36,16 @@ from pydantic import BaseModel, Field
 # barato, pero sin forma de medir no sabrías qué estás perdiendo. Primero se
 # acumulan correcciones reales de vendedores, y con esos datos se prueba si
 # un modelo más barato aguanta.
-MODELO = os.getenv("CRM_EXTRACTION_MODEL", "claude-opus-5")
+# Sonnet 5 en vez de Opus: $2/$10 por millón contra $5/$25. La entrada es el
+# 94% del recibo de una extracción —56 mil tokens de una conversación larga—
+# así que esto corta el 60% de la línea que de verdad pesa, algo que ninguna
+# configuración de esfuerzo podía tocar.
+#
+# En la regresión da 3/4 contra 4/4 de Opus, y su único fallo de fondo es
+# cosmético: escribe "Los Cabos, BCS" donde el caso dice "Los Cabos". No se
+# equivoca de destino, lo escribe con el estado. Decisión de Edgar con ese
+# dato sobre la mesa.
+MODELO = os.getenv("CRM_EXTRACTION_MODEL", "claude-sonnet-5")
 
 # Opus 5 trae el razonamiento adaptativo encendido por defecto y al esfuerzo
 # más alto. Esos tokens se cobran a precio de salida —cinco veces la entrada—
@@ -85,7 +95,8 @@ class VentaExtraida(BaseModel):
     destino: str = Field(
         ...,
         description=(
-            "Ciudad o región: 'Cancún', 'Riviera Maya', 'Los Cabos'. NUNCA un "
+            "Ciudad o región, como la nombraría una persona: 'Cancún', "
+            "'Riviera Maya', 'Los Cabos' — sin el estado ni el país. NUNCA un "
             "nombre de hotel ni de cadena hotelera — eso va en `hotel`."
         ),
     )
@@ -114,7 +125,13 @@ class VentaExtraida(BaseModel):
         ),
     )
     ciudad_salida: str = Field(
-        ..., description="Ciudad o aeropuerto de salida del vuelo."
+        ...,
+        description=(
+            "Ciudad de donde sale el vuelo, con su nombre completo: "
+            "'Ciudad de México', 'Guadalajara', 'Monterrey'. Si el material "
+            "trae el código o la sigla del aeropuerto —MEX, AICM, GDL, MTY—, "
+            "escribe la ciudad, no el código: quien lee esto es una persona."
+        ),
     )
 
     # ── Dinero ──
@@ -139,7 +156,13 @@ class VentaExtraida(BaseModel):
     moneda: str = Field(
         ..., description="MXN o USD.")
     proveedor: str = Field(
-        ..., description="Mayorista o portal con el que se compró, si se menciona."
+        ...,
+        description=(
+            "Mayorista o portal con el que se compró. Si el material es una "
+            "cotización de un portal, el proveedor es ese portal, aunque no "
+            "se nombre en el texto: dedúcelo del dominio de la liga o de la "
+            "marca de la página."
+        ),
     )
 
     tipo_documento: str = Field(
@@ -244,7 +267,7 @@ _ORIGEN_DESC = {
 
 
 def extraer_venta(texto="", origen="export", client=None, pdf=None,
-                  leer_urls=False, imagenes=None):
+                  leer_urls=False, imagenes=None, usar_cache=True):
     """Devuelve (VentaExtraida, modelo_usado) a partir de texto libre, de uno
     o varios PDFs, o de una mezcla de ambos.
 
@@ -253,8 +276,11 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None,
     es una tabla con precios, no un párrafo— y ahí es donde se pierde la
     información al extraer el texto plano.
 
-    No escribe en la base ni decide nada: solo propone. Guardar la propuesta
-    y confirmarla es trabajo de quien llama.
+    No decide nada: solo propone. Guardar la propuesta y confirmarla es
+    trabajo de quien llama. Lo único que toca de la base es el caché de
+    material ya extraído, y eso se apaga con `usar_cache=False` — que es lo
+    que hace la regresión, porque un eval que lee del caché mide el caché y
+    no el modelo.
     """
     if not (texto or "").strip() and not pdf and not imagenes:
         raise ValueError("hace falta texto, un PDF o una imagen")
@@ -324,6 +350,19 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None,
             {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 3}
         ]
 
+    # Con `leer_urls` el material no viaja en la petición: el modelo abre la
+    # página él mismo. Guardar eso sería cachear la web, y la página de
+    # mañana puede no ser la de hoy. Se cachea solo lo que va completo en la
+    # llamada — cuando el navegador ya trajo el contenido, ese sí.
+    if leer_urls:
+        usar_cache = False
+
+    clave = _clave_cache(sistema, texto, pdfs, imgs) if usar_cache else None
+    if clave:
+        guardado = _cache_leer(clave)
+        if guardado:
+            return guardado
+
     resp = client.messages.parse(
         model=MODELO,
         max_tokens=4000,
@@ -333,7 +372,52 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None,
         output_format=VentaExtraida,
         **extra,
     )
+    if clave:
+        _cache_guardar(clave, resp.parsed_output)
     return resp.parsed_output, MODELO
+
+
+def _clave_cache(sistema, texto, pdfs, imgs):
+    """Huella del material y de cómo se va a leer.
+
+    Entra todo lo que puede cambiar el resultado: el modelo, las
+    instrucciones completas —que llevan la fecha de hoy y de qué tipo de
+    material se trata— y los bytes exactos de cada pieza. Así, tocar el
+    contrato o cambiar de modelo vacía el caché solo, sin versiones que
+    alguien tenga que acordarse de subir.
+    """
+    h = hashlib.sha256()
+    h.update(MODELO.encode("utf-8"))
+    h.update(sistema.encode("utf-8"))
+    h.update((texto or "").encode("utf-8"))
+    for uno in pdfs:
+        h.update(b"pdf")
+        h.update(bytes(uno))
+    for datos, tipo in imgs:
+        h.update((tipo or "").encode("utf-8"))
+        h.update(bytes(datos))
+    return h.hexdigest()
+
+
+def _cache_leer(clave):
+    """La propuesta guardada, o None. Nunca rompe la extracción."""
+    try:
+        import db
+        guardado = db.cache_extraccion_get(clave)
+        if guardado:
+            propuesta, modelo = guardado
+            return VentaExtraida(**propuesta), modelo
+    except Exception as e:
+        print(f"CRM cache lectura: {e}", flush=True)
+    return None
+
+
+def _cache_guardar(clave, venta):
+    try:
+        import db
+        db.cache_extraccion_put(clave, venta.model_dump(mode="json"), MODELO)
+    except Exception as e:
+        print(f"CRM cache escritura: {e}", flush=True)
 
 
 INSTRUCCIONES_CORRECCION = """El vendedor está revisando una venta que ya extrajiste y \
