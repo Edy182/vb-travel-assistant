@@ -268,6 +268,28 @@ def init_db():
                 cur.execute(
                     f"CREATE INDEX IF NOT EXISTS {idx} ON extracciones ({cols})"
                 )
+
+            # Cola de mensajes que llegan en ráfaga. Ver encolar_mensaje más
+            # abajo para el porqué: dos PDFs de la misma venta mandados con
+            # segundos de diferencia acababan como dos ventas distintas.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS mensajes_entrantes (
+                    id              SERIAL PRIMARY KEY,
+                    tenant_id       INTEGER NOT NULL REFERENCES tenants(id),
+                    vendedor_id     INTEGER REFERENCES vendedores(id),
+                    texto           TEXT NOT NULL DEFAULT '',
+                    archivo_path    TEXT,
+                    archivo_nombre  TEXT,
+                    content_type    TEXT,
+                    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    procesado_at    TIMESTAMPTZ
+                )
+            """)
+            cur.execute("""
+                CREATE INDEX IF NOT EXISTS idx_mensajes_sin_procesar
+                ON mensajes_entrantes (tenant_id, vendedor_id, created_at)
+                WHERE procesado_at IS NULL
+            """)
             # Seed admin tenant from env vars if no tenants exist
             cur.execute("SELECT COUNT(*) FROM tenants")
             if cur.fetchone()[0] == 0:
@@ -1287,5 +1309,92 @@ def marcar_archivo_decidido(extraccion_id, tenant_id, path):
             cambiadas = cur.rowcount
         conn.commit()
         return cambiadas > 0
+    finally:
+        _pool.putconn(conn)
+
+
+# ── Juntar los mensajes que llegan en ráfaga ────────────────────────────
+#
+# Gisela mandó dos PDFs de la misma venta —el voucher del vuelo y el del
+# hotel— con dos segundos de diferencia. Cada mensaje entró por su lado, los
+# dos preguntaron "¿hay una venta pendiente?" antes de que ninguno alcanzara
+# a crear la suya, y el bot acabó pidiendo confirmación de dos ventas que
+# eran una. Ninguna de las dos llamadas al modelo vio jamás al otro PDF.
+#
+# Eso no lo arregla un modelo más listo: no se puede razonar sobre algo que
+# no está en el contexto. Lo que lo arregla es esperar un momento y procesar
+# todo junto.
+#
+# La cola vive en la base y no en memoria porque el backend corre con tres
+# procesos de gunicorn: dos mensajes seguidos pueden caer en procesos
+# distintos, y la base es lo único que los tres comparten. El reclamo del
+# lote es un UPDATE atómico, así que aunque tres procesos despierten a la
+# vez, solo uno se lleva los mensajes y los demás no hacen nada.
+
+
+def encolar_mensaje(tenant_id, vendedor_id, texto="", archivo_path=None,
+                    archivo_nombre=None, content_type=None):
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO mensajes_entrantes
+                    (tenant_id, vendedor_id, texto, archivo_path, archivo_nombre,
+                     content_type)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id
+            """, (tenant_id, vendedor_id, texto or "", archivo_path,
+                  archivo_nombre, content_type))
+            nuevo = cur.fetchone()[0]
+        conn.commit()
+        return nuevo
+    finally:
+        _pool.putconn(conn)
+
+
+def reclamar_lote(tenant_id, vendedor_id):
+    """Se lleva todos los mensajes sin procesar de ese vendedor.
+
+    Devuelve la lista, o vacío si otro proceso se los llevó primero. El
+    `RETURNING` sobre el `UPDATE` es lo que lo hace atómico: dos procesos no
+    pueden llevarse la misma fila.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE mensajes_entrantes
+                SET procesado_at = NOW()
+                WHERE id IN (
+                    SELECT id FROM mensajes_entrantes
+                    WHERE tenant_id = %s AND vendedor_id = %s
+                      AND procesado_at IS NULL
+                    ORDER BY created_at
+                    FOR UPDATE SKIP LOCKED
+                )
+                RETURNING id, texto, archivo_path, archivo_nombre, content_type,
+                          created_at
+            """, (tenant_id, vendedor_id))
+            filas = _filas_a_dicts(cur)
+        conn.commit()
+        return sorted(filas, key=lambda f: f["created_at"])
+    finally:
+        _pool.putconn(conn)
+
+
+def limpiar_mensajes_viejos(dias=7):
+    """La cola es de paso, no un archivo histórico. El texto de los mensajes
+    es dato personal del cliente y no tiene por qué quedarse."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                DELETE FROM mensajes_entrantes
+                WHERE procesado_at IS NOT NULL
+                  AND procesado_at < NOW() - (%s || ' days')::interval
+            """, (str(dias),))
+            borradas = cur.rowcount
+        conn.commit()
+        return borradas
     finally:
         _pool.putconn(conn)

@@ -36,7 +36,7 @@ from pydantic import BaseModel, Field
 # un modelo más barato aguanta.
 MODELO = os.getenv("CRM_EXTRACTION_MODEL", "claude-opus-5")
 
-ORIGENES = ("export", "audio", "manual", "pdf", "link")
+ORIGENES = ("export", "audio", "manual", "pdf", "link", "imagen")
 
 
 class VentaExtraida(BaseModel):
@@ -187,11 +187,13 @@ _ORIGEN_DESC = {
            "voucher o un itinerario",
     "link": "una liga que el vendedor reenvió, normalmente la cotización que el "
             "mayorista genera para compartir con el cliente",
+    "imagen": "una captura de pantalla que mandó el vendedor: la cotización del "
+              "portal, el comprobante de pago o la conversación con su cliente",
 }
 
 
 def extraer_venta(texto="", origen="export", client=None, pdf=None,
-                  leer_urls=False):
+                  leer_urls=False, imagenes=None):
     """Devuelve (VentaExtraida, modelo_usado) a partir de texto libre, de uno
     o varios PDFs, o de una mezcla de ambos.
 
@@ -203,8 +205,8 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None,
     No escribe en la base ni decide nada: solo propone. Guardar la propuesta
     y confirmarla es trabajo de quien llama.
     """
-    if not (texto or "").strip() and not pdf:
-        raise ValueError("hace falta texto o al menos un PDF")
+    if not (texto or "").strip() and not pdf and not imagenes:
+        raise ValueError("hace falta texto, un PDF o una imagen")
     if origen not in ORIGENES:
         raise ValueError(f"origen debe ser uno de {ORIGENES}, no {origen!r}")
 
@@ -220,6 +222,12 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None,
     # documento trae los montos exactos.
     pdfs = [pdf] if isinstance(pdf, (bytes, bytearray)) else list(pdf or [])
 
+    # Las imágenes llegan como (bytes, tipo). Una captura de pantalla de la
+    # cotización del portal es de lo más probable que mande una vendedora, y
+    # el modelo las lee igual de bien que un PDF: no hace falta OCR ni
+    # convertir nada.
+    imgs = list(imagenes or [])
+
     contenido = []
     for uno in pdfs:
         # El bloque del documento va ANTES del texto: el modelo rinde mejor
@@ -232,6 +240,16 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None,
                 "data": base64.standard_b64encode(uno).decode("ascii"),
             },
         })
+    for datos_img, tipo_img in imgs:
+        contenido.append({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": tipo_img or "image/jpeg",
+                "data": base64.standard_b64encode(datos_img).decode("ascii"),
+            },
+        })
+
     contenido.append({
         "type": "text",
         "text": (texto or "").strip() or "Extrae los datos de la venta de este documento.",
