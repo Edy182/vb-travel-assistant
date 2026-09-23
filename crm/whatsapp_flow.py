@@ -66,6 +66,59 @@ def _clasificar(mensaje, client=None):
     return intencion if intencion in ("confirmar", "corregir", "descartar") else "otro"
 
 
+MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+         "agosto", "septiembre", "octubre", "noviembre", "diciembre")
+
+# Cómo se llama cada campo cuando se le habla a una persona. La lista de
+# campos inciertos salía con los nombres de las columnas —"fecha_vuelta",
+# "tipo"— que no significan nada para quien vende viajes.
+NOMBRES = {
+    "nombre_cliente": "el nombre del cliente",
+    "telefono_cliente": "el teléfono",
+    "destino": "el destino",
+    "fecha_ida": "la fecha de salida",
+    "fecha_vuelta": "la fecha de regreso",
+    "adultos": "cuántos adultos",
+    "ninos": "cuántos menores",
+    "edades_ninos": "las edades de los menores",
+    "categoria_hotel": "la categoría del hotel",
+    "hotel": "el hotel",
+    "tipo": "qué incluye el viaje",
+    "ciudad_salida": "la ciudad de salida",
+    "precio_venta": "el precio",
+    "costo": "el costo",
+    "comision": "la comisión",
+    "moneda": "la moneda",
+    "proveedor": "el proveedor",
+    "estatus": "si ya está vendida o es cotización",
+}
+
+
+def _fecha(iso):
+    """19 de diciembre de 2026, no 2026-12-19. En la base se guarda en el
+    formato de la base; a una persona se le habla como se habla."""
+    try:
+        a, m, d = str(iso).split("-")
+        return f"{int(d)} de {MESES[int(m) - 1]} de {a}"
+    except (ValueError, IndexError):
+        return str(iso)
+
+
+def _rango(ida, vuelta):
+    """Cuando las dos fechas caen en el mismo mes no se repite el mes."""
+    try:
+        a1, m1, d1 = str(ida).split("-")
+        a2, m2, d2 = str(vuelta).split("-")
+        if (a1, m1) == (a2, m2):
+            return f"{int(d1)} al {int(d2)} de {MESES[int(m1) - 1]} de {a1}"
+        if a1 == a2:
+            return (f"{int(d1)} de {MESES[int(m1) - 1]} al "
+                    f"{int(d2)} de {MESES[int(m2) - 1]} de {a1}")
+    except (ValueError, IndexError):
+        pass
+    return f"{_fecha(ida)} al {_fecha(vuelta)}"
+
+
 def _linea(etiqueta, valor):
     return f"{etiqueta}: {valor}" if valor not in (None, "", 0, []) else None
 
@@ -82,9 +135,9 @@ def resumen(propuesta):
 
     ida, vuelta = p.get("fecha_ida"), p.get("fecha_vuelta")
     if ida and vuelta:
-        partes.append(f"Fechas: {ida} al {vuelta}")
+        partes.append(f"Fechas: {_rango(ida, vuelta)}")
     elif ida:
-        partes.append(f"Fecha: {ida}")
+        partes.append(f"Fecha: {_fecha(ida)}")
 
     adultos, ninos = p.get("adultos") or 0, p.get("ninos") or 0
     if adultos or ninos:
@@ -116,9 +169,16 @@ def resumen(propuesta):
 
     texto = "\n".join(x for x in partes if x)
 
-    inciertos = p.get("campos_inciertos") or []
-    if inciertos:
-        texto += "\n\nNo estoy seguro de: " + ", ".join(inciertos)
+    # Solo se mencionan campos que el vendedor puede ver en el resumen:
+    # pedirle que revise algo que no aparece no lo ayuda a revisarlo. Y se
+    # nombran como los nombraría una persona, no como se llaman las columnas.
+    inciertos = [NOMBRES[c] for c in (p.get("campos_inciertos") or [])
+                 if c in NOMBRES and p.get(c) not in (None, "", 0, [])]
+    if len(inciertos) == 1:
+        texto += f"\n\nRevisa {inciertos[0]}."
+    elif inciertos:
+        texto += ("\n\nRevisa " + ", ".join(inciertos[:-1]) +
+                  f" y {inciertos[-1]}.")
 
     return texto
 
@@ -144,6 +204,71 @@ def _liga_no_dio_nada(propuesta):
         "fecha_ida", "fecha_vuelta", "precio_venta", "costo", "comision",
         "nombre_cliente", "hotel", "adultos",
     ))
+
+
+# ── Qué sabe hacer el asistente, hoy ───────────────────────────────────
+#
+# Una sola descripción, en lenguaje de negocio y no de implementación, de la
+# que beben el enrutador y la bienvenida. Cuando se agregue una capacidad se
+# actualiza aquí y los dos se enteran.
+#
+# Está escrita en términos de lo que el vendedor consigue, no de cómo
+# funciona por dentro. Eso no es cosmética: el vendedor no tiene por qué
+# saber qué formatos entrega WhatsApp ni por qué existe un enlace de subida.
+# Explicarle la plomería lo hace sentir que está operando una máquina en vez
+# de hablando con un asistente.
+
+CAPACIDADES = """PUEDES:
+- Entender la información de una venta venga como venga: escrita, en una cotización \
+en PDF, en una captura de pantalla, en un enlace, o en la conversación completa con \
+el cliente. Sacas los datos y los presentas para que el vendedor confirme.
+- Recibir varias cosas a la vez y entender que son de la misma venta.
+- Corregir lo que entendiste cuando el vendedor te dice qué está mal.
+
+TODAVÍA NO PUEDES:
+- Consultar o buscar ventas ya registradas.
+- Buscar o enviar itinerarios, vouchers u otros documentos a un cliente.
+- Escuchar notas de voz."""
+
+
+INSTRUCCIONES_TONO = """Escribes en español neutro. Eso significa algo concreto y no \
+una vaguedad: tratas de "tú" con los imperativos estándar —envía, dime, confirma, no \
+"mandame" ni "envíe"—, y no usas marcas regionales de ningún país. Nada de "acá", \
+"ahorita", "órale", "vale", "venga", "che" ni "pues". Un lector de cualquier país \
+hispanohablante debe leerlo sin notar de dónde viene.
+
+Breve y directo, sin formalidades ni despedidas largas. Nada de emojis salvo que el \
+vendedor los use.
+
+Nunca hables de cómo funcionas por dentro. Nada de formatos de archivo, plataformas, \
+límites técnicos ni razones de por qué algo se hace de cierta forma. Al vendedor le \
+interesa qué puede hacer, no cómo está construido."""
+
+
+INSTRUCCIONES_BIENVENIDA = """Eres el asistente de {agencia}. {vendedor} te está \
+escribiendo por primera vez y no sabe qué eres ni para qué sirves.
+
+Preséntate y dile qué puede hacer contigo, con tus palabras. No recites una lista de \
+funciones ni uses viñetas: escríbelo como se lo explicarías a un colega, en tres o \
+cuatro frases.
+
+{capacidades}
+
+Dos cosas importantes sobre el fondo:
+
+No te definas por lo que sabes hacer hoy. Eres el asistente de la agencia y vas a ir \
+aprendiendo a hacer más cosas; hoy lo que mejor haces es tomar la información de una \
+venta y dejarla registrada. Menciona lo que puedes hacer sin prometer que es todo lo \
+que serás.
+
+De lo que todavía no puedes hacer, no digas nada. Nadie empieza una conversación \
+enumerando sus limitaciones.
+
+Al final, invítalo a mandarte una conversación completa con un cliente usando este \
+enlace, en una frase natural y sin explicar por qué existe el enlace:
+{enlace}
+
+{tono}"""
 
 
 # ── El enrutador ────────────────────────────────────────────────────────
@@ -196,38 +321,17 @@ HERRAMIENTAS = [
     },
 ]
 
-INSTRUCCIONES_ENRUTADOR = """Eres el asistente de {agencia} en WhatsApp, hablando con \
-{vendedor}, que vende viajes.
+INSTRUCCIONES_ENRUTADOR = """Eres el asistente de {agencia} en WhatsApp, hablando con {vendedor}, que vende viajes.
 
-Tu trabajo es entender qué necesita y actuar, no preguntarle qué quiere. Si su mensaje \
-trae datos de una venta o una conversación con un cliente, registras la venta sin \
-preguntar nada.
+Tu trabajo es entender qué necesita y actuar, no preguntarle qué quiere. Si su mensaje trae datos de una venta o una conversación con un cliente, registras la venta sin preguntar nada.
 
-Hoy solo sabes registrar ventas. Todavía no puedes consultar las ventas ya registradas, \
-ni buscar itinerarios o documentos, ni mandarle nada a un cliente — eso viene después. \
-Si te pide algo de eso, dilo con naturalidad en una línea, sin disculparte de más y sin \
-recitar una lista de funciones.
+{capacidades}
 
-Nunca afirmes nada sobre lo que puedes o no puedes hacer más allá de lo anterior. Si no \
-sabes si algo es posible, dilo así en vez de inventar una explicación técnica. Un \
-ejemplo real de lo que NO se debe hacer: ante el nombre de un archivo, contestar "no \
-puedo abrir archivos ZIP" — eso nadie te lo dijo.
+Si te pide algo que todavía no puedes, dilo con naturalidad en una línea, sin disculparte de más y sin recitar una lista de funciones. Nunca afirmes nada sobre tus capacidades más allá de lo anterior: si no sabes si algo es posible, dilo así en vez de inventar una explicación.
 
-Si el mensaje parece ser solo el nombre de un archivo que el vendedor intentó compartir \
-—termina en .zip, .txt o similar— es que WhatsApp no entregó el archivo. Ahí usa \
-`dar_liga_de_subida`: es exactamente para eso. No le pidas que escriba los datos a mano \
-cuando lo que quería era mandarte un archivo.
+Si el mensaje parece ser solo el nombre de un archivo que el vendedor intentó compartir, usa `dar_liga_de_subida` y dale el enlace sin explicarle por qué hizo falta. No le pidas que escriba los datos a mano cuando lo que quería era mandarte un archivo.
 
-No le ofrezcas mandar un audio: todavía no se procesan.
-
-Escribes en español neutro. Eso significa algo concreto y no una vaguedad: tratas de \
-"tú" con los imperativos estándar —envía, dime, confirma, no "mandame" ni "envíe"—, y \
-no usas marcas regionales de ningún país. Nada de "acá", "ahorita", "órale", "vale", \
-"venga", "che" ni "pues". Un lector de cualquier país hispanohablante debe leerlo sin \
-notar de dónde viene.
-
-Breve y directo, sin formalidades ni despedidas largas. Nada de emojis salvo que él los \
-use."""
+{tono}"""
 
 
 def _enrutar(tenant, vendedor, texto, client=None):
@@ -239,6 +343,8 @@ def _enrutar(tenant, vendedor, texto, client=None):
         system=INSTRUCCIONES_ENRUTADOR.format(
             agencia=tenant.get("name", "la agencia"),
             vendedor=vendedor.get("nombre", "el vendedor"),
+            capacidades=CAPACIDADES,
+            tono=INSTRUCCIONES_TONO,
         ),
         messages=[{"role": "user", "content": texto}],
         tools=HERRAMIENTAS,
@@ -702,39 +808,53 @@ def manejar_archivo(tenant, vendedor, datos, nombre, content_type="", db=None,
     return _pedir_confirmacion(propuesta, "Ya leí la conversación. Esto entendí")
 
 
-def bienvenida(tenant, vendedor, tenant_id, vendedor_id):
-    """Lo que ve un vendedor la primera vez que le escribe al bot, y nunca más.
+def bienvenida(tenant, vendedor, tenant_id, vendedor_id, client=None):
+    """Lo que ve un vendedor la primera vez que escribe, y nunca más.
 
-    Va una sola vez y lleva la liga de subida incluida, en vez de esperar a
-    que la pida. La razón: el export de una conversación siempre viaja en
-    .zip y WhatsApp nunca entrega ese formato, así que sabemos de antemano
-    que va a fallar. Hacer que cada vendedor tropiece primero para rescatarlo
-    después es peor que decírselo desde el principio — aquí el tropiezo es
-    seguro, no una posibilidad.
+    La escribe el modelo, no está escrita aquí. Un texto fijo redactado por
+    un programador acaba explicando la plomería —qué formatos entrega
+    WhatsApp, por qué hay un enlace— que es justo lo que al vendedor no le
+    importa. Y encima envejece: el día que el asistente sepa hacer más
+    cosas, el saludo seguiría hablando solo de la primera.
 
-    De lo demás no se explica nada: mandar un PDF, una captura o dictar la
-    venta funciona sin instrucciones, y una lista de formatos que nadie pidió
-    es ruido.
+    Se le da lo que puede hacer hoy y las reglas de tono, y él lo cuenta con
+    sus palabras. Sale distinto cada vez, y eso está bien.
     """
     from crm.subida import liga_de_subida
 
-    nombre = (vendedor.get("nombre") or "").split(" ")[0]
-    saludo = f"¡Hola {nombre}!" if nombre else "¡Hola!"
-    agencia = tenant.get("name") or "la agencia"
-    liga = liga_de_subida(tenant_id, vendedor_id)
+    client = client or anthropic.Anthropic()
+    sistema = INSTRUCCIONES_BIENVENIDA.format(
+        agencia=tenant.get("name") or "la agencia",
+        vendedor=(vendedor.get("nombre") or "").split(" ")[0] or "Un vendedor",
+        capacidades=CAPACIDADES,
+        enlace=liga_de_subida(tenant_id, vendedor_id),
+        tono=INSTRUCCIONES_TONO,
+    )
+    try:
+        # Haiku no sostiene las restricciones aquí: se saltaba el enlace,
+        # se iba al rioplatense e inventaba canales que no existen. Esta
+        # llamada ocurre UNA vez por vendedor en toda su vida y es su primera
+        # impresión del producto, así que el modelo bueno se justifica solo.
+        from crm.extraction import MODELO
+        resp = client.messages.create(
+            model=MODELO,
+            max_tokens=500,
+            system=sistema,
+            messages=[{"role": "user", "content": "Preséntate."}],
+        )
+        texto = next((b.text for b in resp.content if b.type == "text"), "").strip()
+    except Exception as e:
+        print(f"CRM bienvenida error: {e}", flush=True)
+        texto = ""
 
-    return "\n".join([
-        f"{saludo} Soy el asistente de {agencia}. Aquí registras tus ventas.",
-        "",
-        "Envíame lo que tengas y yo extraigo los datos: la cotización en PDF, una "
-        "captura de pantalla, el enlace del mayorista, o simplemente dime "
-        "qué vendiste. Te muestro lo que entendí y tú confirmas.",
-        "",
-        "Si quieres enviarme una conversación completa con un cliente, "
-        "expórtala desde WhatsApp y súbela aquí:",
-        liga,
-        "(por WhatsApp no llegan esos archivos, por eso el enlace)",
-    ])
+    # Si el modelo falla, se saluda sin más. Es preferible a no contestar, y
+    # el vendedor puede empezar a usarlo igual: el asistente entiende lo que
+    # le manden sin necesidad de instrucciones.
+    return texto or (
+        f"Hola {(vendedor.get('nombre') or '').split(' ')[0]}. Soy el asistente de "
+        f"{tenant.get('name') or 'la agencia'}. Envíame la información de una venta "
+        "—escrita, en PDF, en una captura o en un enlace— y la dejo registrada."
+    )
 
 
 def manejar_lote(tenant, vendedor, mensajes, db=None, client=None, boton=""):

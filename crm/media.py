@@ -11,6 +11,7 @@ funciones reciben el tenant — cada franquicia tiene las suyas.
 """
 
 import io
+import time
 import zipfile
 
 import requests
@@ -73,9 +74,21 @@ def es_pdf(content_type="", datos=b""):
     return tipo in TIPOS_PDF or datos[:5] == b"%PDF-"
 
 
-def _descargar(url, tenant):
+def _descargar(url, tenant, intentos=4):
+    """Baja el archivo de Twilio, reintentando si todavía no está publicado.
+
+    Twilio avisa del mensaje antes de que el archivo esté disponible en su
+    liga, así que pedirlo de inmediato puede devolver 404 aunque exista. Le
+    pasó a un vendedor mandando dos vouchers: el primero se perdió con un
+    "no pude abrir ese archivo" que no era cierto.
+    """
     auth = (tenant.get("twilio_account_sid", ""), tenant.get("twilio_auth_token", ""))
-    resp = requests.get(url, auth=auth, timeout=60, stream=True)
+    for intento in range(intentos):
+        resp = requests.get(url, auth=auth, timeout=60, stream=True)
+        if resp.status_code == 404 and intento < intentos - 1:
+            time.sleep(1.5 * (intento + 1))
+            continue
+        break
     resp.raise_for_status()
     datos = b""
     for trozo in resp.iter_content(chunk_size=64 * 1024):
