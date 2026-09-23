@@ -16,6 +16,19 @@ def init_db():
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
+            # Un solo proceso hace el trabajo de esquema.
+            #
+            # Gunicorn levanta tres trabajadores a la vez y los tres corrían
+            # esto al mismo tiempo. Los CREATE TABLE IF NOT EXISTS se toleran,
+            # pero los ALTER TABLE se traban entre sí: en el despliegue de
+            # ayer los tres murieron con "deadlock detected" y gunicorn se
+            # apagó con "Worker failed to boot".
+            #
+            # El candado de Postgres es a nivel de base y se libera solo al
+            # cerrar la sesión: el primero que llega migra y los otros dos
+            # esperan a que termine, en vez de pelearse.
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", (911_001,))
+
             # Tenants table
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS tenants (

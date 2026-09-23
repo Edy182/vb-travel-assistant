@@ -174,8 +174,15 @@ significa destino "Riviera Maya" y hotel "Hotel Xcaret".
 
 4. `comision` solo si la mencionan. No la deduzcas restando.
 
-5. En `campos_inciertos` pon los campos que dedujiste sin estar seguro. Es información \
-útil, no una falla.
+5. `campos_inciertos` es para la duda real, no para cubrirte. Un campo va ahí solo \
+cuando las fuentes se contradicen, cuando el dato es ambiguo de verdad, o cuando lo \
+dedujiste a partir de algo débil. Si está escrito en el material, o se desprende de \
+algo evidente, NO es incierto — aunque hayas tenido que interpretarlo.
+
+Lo que NO se marca, como ejemplo: la fecha de regreso cuando viene escrita en la \
+cotización; el proveedor cuando el documento o el enlace son claramente de esa empresa; \
+qué incluye el viaje cuando el material lo dice. Marcar eso hace que el vendedor \
+desconfíe de datos correctos, y acabe ignorando la advertencia justo cuando sí importa.
 
 El texto viene de {origen}."""
 
