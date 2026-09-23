@@ -181,8 +181,14 @@ algo evidente, NO es incierto — aunque hayas tenido que interpretarlo.
 
 Lo que NO se marca, como ejemplo: la fecha de regreso cuando viene escrita en la \
 cotización; el proveedor cuando el documento o el enlace son claramente de esa empresa; \
-qué incluye el viaje cuando el material lo dice. Marcar eso hace que el vendedor \
+qué incluye el viaje cuando el material lo dice o se ve solo —una cotización que únicamente \
+muestra vuelos es "solo vuelo", eso no es una duda—. Marcar eso hace que el vendedor \
 desconfíe de datos correctos, y acabe ignorando la advertencia justo cuando sí importa.
+
+6. La fecha de vuelta es el día en que el vuelo SALE del destino, no el día en que \
+aterriza en la ciudad del cliente. Un vuelo que sale el 26 a las 23:55 y llega el 27 a \
+la 1:20 es un regreso del 26. Los vuelos de noche que aterrizan de madrugada son de lo \
+más común: no uses la fecha de llegada ni marques eso como incierto.
 
 El texto viene de {origen}."""
 

@@ -831,8 +831,13 @@ def bienvenida(tenant, vendedor, tenant_id, vendedor_id, client=None):
         tono=INSTRUCCIONES_TONO,
     )
     try:
+        # Haiku no sostiene las restricciones aquí: se saltaba el enlace,
+        # se iba al rioplatense e inventaba canales que no existen. Esta
+        # llamada ocurre UNA vez por vendedor en toda su vida y es su primera
+        # impresión del producto, así que el modelo bueno se justifica solo.
+        from crm.extraction import MODELO
         resp = client.messages.create(
-            model=MODELO_CLASIFICADOR,
+            model=MODELO,
             max_tokens=500,
             system=sistema,
             messages=[{"role": "user", "content": "Preséntate."}],
