@@ -444,6 +444,30 @@ def _pendiente_vigente(db, tenant_id):
     return p
 
 
+# Lo que hace falta para que una venta registrada sirva de algo. El precio
+# es el registro mismo; la comisión es lo que la agencia cobra, y sin ella no
+# se puede cerrar un mes.
+DINERO = (
+    ("precio_venta", "el precio", "¿En cuánto la vendiste?"),
+    ("comision", "la comisión", "¿Cuánto te quedó de comisión?"),
+)
+
+
+def _falta_dinero(propuesta):
+    """Qué montos quedaron vacíos, en el orden en que se preguntan."""
+    return [d for d in DINERO if not propuesta.get(d[0])]
+
+
+def _pregunta_dinero(faltan):
+    """Una sola frase por todo lo que falte, no una pregunta por campo."""
+    nombres = " ni ".join(d[1] for d in faltan)
+    preguntas = " ".join(d[2] for d in faltan)
+    return (
+        f"Antes de registrarla: no encontré {nombres}. {preguntas} "
+        "Si prefieres dejarla así, vuelve a decirme que la registre."
+    )
+
+
 def _pedir_confirmacion(propuesta, encabezado="Esto entendí"):
     cuerpo = resumen(propuesta)
     return Respuesta(
@@ -541,17 +565,19 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             # `vigente` es el borrador si hubo correcciones, y la propuesta
             # original si el vendedor aceptó a la primera.
 
-            # Una venta sin importe no sirve de nada en un registro de
+            # Una venta sin dinero no sirve de nada en un registro de
             # ventas, y pasa seguido: un voucher confirma la reserva pero no
-            # dice el dinero. Se pregunta UNA vez; si insiste, se registra
-            # igual — es su venta, no la nuestra.
-            if not vigente.get("precio_venta") and not pendiente.get("precio_preguntado"):
+            # dice el importe, y la comisión casi nunca está escrita en el
+            # material — la sabe el vendedor, no el documento.
+            #
+            # Se pregunta UNA vez, por todo lo que falte junto: dos preguntas
+            # seguidas son dos turnos, y el vendedor está en medio de otra
+            # cosa. Si insiste, se registra igual — es su venta, no la
+            # nuestra.
+            faltan = _falta_dinero(vigente)
+            if faltan and not pendiente.get("precio_preguntado"):
                 db.marcar_precio_preguntado(pendiente["id"], tenant_id)
-                return Respuesta(
-                    "Antes de registrarla: no encontré el precio. ¿En cuánto "
-                    "la vendiste? Si prefieres dejarla sin importe, vuelve a "
-                    "decirme que la registre."
-                )
+                return Respuesta(_pregunta_dinero(faltan))
 
             venta = db.confirmar_extraccion(pendiente["id"], tenant_id, vigente)
             # Se le enseña el folio, no el id: el folio cuenta desde 1 para su

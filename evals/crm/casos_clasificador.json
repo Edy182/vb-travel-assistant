@@ -36,7 +36,7 @@
   "preguntas": {
     "resumen": "Esto entendí de la venta: {resumen}\n\n¿La registro así?",
     "valor": "Entendí que hay algo que corregir, pero no cuál es el dato correcto. Dímelo con el valor: por ejemplo \"el precio son 45,000\" o \"son 3 adultos\".",
-    "precio": "Antes de registrarla: no encontré el precio. ¿En cuánto la vendiste? Si prefieres dejarla sin importe, vuelve a decirme que la registre."
+    "dinero": "Antes de registrarla: no encontré el precio ni la comisión. ¿En cuánto la vendiste? ¿Cuánto te quedó de comisión? Si prefieres dejarla así, vuelve a decirme que la registre."
   },
   "casos": [
     {"mensaje": "15,988.00 USD", "tras": "valor", "esperado": "corregir"},
@@ -49,8 +49,11 @@
     {"mensaje": "la fecha de regreso es el 27", "tras": "resumen", "esperado": "corregir"},
     {"mensaje": "no, el proveedor fue Mega Travel", "tras": "resumen", "esperado": "corregir"},
 
-    {"mensaje": "62 mil pesos", "tras": "precio", "esperado": "corregir"},
-    {"mensaje": "regístrala así", "tras": "precio", "esperado": "confirmar"},
+    {"mensaje": "62 mil pesos", "tras": "dinero", "esperado": "corregir"},
+    {"mensaje": "la vendí en 96,400 y me quedé con 12,300", "tras": "dinero", "esperado": "corregir"},
+    {"mensaje": "de comisión 8,550", "tras": "dinero", "esperado": "corregir"},
+    {"mensaje": "regístrala así", "tras": "dinero", "esperado": "confirmar"},
+    {"mensaje": "déjala sin importe", "tras": "dinero", "esperado": "confirmar"},
 
     {"mensaje": "sí", "tras": "resumen", "esperado": "confirmar"},
     {"mensaje": "adelante", "tras": "resumen", "esperado": "confirmar"},
