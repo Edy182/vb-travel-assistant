@@ -210,6 +210,10 @@ def init_db():
                     comision        NUMERIC(12,2),
                     moneda          TEXT NOT NULL DEFAULT 'MXN',
                     proveedor       TEXT DEFAULT '',
+                    -- El número con el que el proveedor identifica la
+                    -- reserva. Tiene campo propio porque es lo que el cliente
+                    -- pide por teléfono; en las notas no se puede buscar.
+                    numero_reserva  TEXT DEFAULT '',
                     estatus         TEXT NOT NULL DEFAULT 'cotizada',
                     fecha_cierre    DATE,
                     notas           TEXT DEFAULT '',
@@ -322,6 +326,8 @@ def init_db():
                 ("extracciones", "origen", "TEXT NOT NULL DEFAULT 'export'"),
                 ("ventas", "comision", "NUMERIC(12,2)"),
                 ("ventas", "folio", "INTEGER"),
+                ("ventas", "numero_reserva", "TEXT DEFAULT ''"),
+                ("extracciones", "precio_preguntado", "BOOLEAN NOT NULL DEFAULT FALSE"),
             ]:
                 cur.execute(
                     f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {columna} {tipo}"
@@ -812,7 +818,8 @@ def _price_row(row, seasonal=False):
 _CAMPOS_VENTA = (
     "destino", "fecha_ida", "fecha_vuelta", "adultos", "ninos", "edades_ninos",
     "categoria_hotel", "hotel", "tipo", "ciudad_salida", "precio_venta",
-    "costo", "comision", "moneda", "proveedor", "estatus", "notas",
+    "costo", "comision", "moneda", "proveedor", "numero_reserva", "estatus",
+    "notas", "tipo_documento",
 )
 
 
@@ -880,7 +887,8 @@ def listar_extracciones(tenant_id, estatus="pendiente", limite=50):
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT id, origen, modelo, propuesta, confirmado, estatus,
-                       sin_cambios, venta_id, created_at, archivos
+                       sin_cambios, venta_id, created_at, archivos,
+                       precio_preguntado
                 FROM extracciones
                 WHERE tenant_id = %s AND (%s = '' OR estatus = %s)
                 ORDER BY created_at DESC
@@ -967,10 +975,10 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
                     tenant_id, folio, cliente_id, destino, fecha_ida, fecha_vuelta,
                     adultos, ninos, edades_ninos, categoria_hotel, hotel, tipo,
                     ciudad_salida, precio_venta, costo, comision, moneda,
-                    proveedor, estatus, notas
+                    proveedor, numero_reserva, estatus, notas
                 ) VALUES (
                     %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s, %s
+                    %s, %s, %s, %s, %s, %s, %s
                 ) RETURNING id, folio
             """, (
                 tenant_id, folio, cliente_id,
@@ -989,6 +997,7 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
                 confirmado.get("comision") or None,
                 confirmado.get("moneda") or "MXN",
                 confirmado.get("proveedor") or "",
+                confirmado.get("numero_reserva") or "",
                 confirmado.get("estatus") or "cotizada",
                 confirmado.get("notas") or "",
             ))
@@ -999,6 +1008,12 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
             for arch in (archivos or []):
                 if not arch.get("path"):
                     continue
+                # Qué es cada archivo lo dice el modelo, que lo leyó entero,
+                # no el nombre del archivo. La primera versión miraba si el
+                # nombre traía la palabra "voucher" — absurdo teniendo a
+                # alguien que ya leyó el documento.
+                arch["tipo"] = (confirmado.get("tipo_documento")
+                                or arch.get("tipo") or "otro")
                 cur.execute("""
                     INSERT INTO documentos
                         (venta_id, tipo, nombre_archivo, url, subido_por)
@@ -1243,9 +1258,17 @@ def calidad_extraccion(tenant_id):
     finally:
         _pool.putconn(conn)
 
+    # Un registro puede no tener ni una corrección y aun así ser malo: si la
+    # venta quedó sin precio, el vendedor confirma sin tocar nada y la métrica
+    # la cuenta como perfecta. Pasó con una venta real. Por eso se cuentan
+    # aparte los campos críticos que quedaron vacíos.
+    CRITICOS = ("precio_venta", "destino", "fecha_ida", "nombre_cliente")
+
     total = len(filas)
     por_campo = {}
     limpias_fondo = 0
+    completas = 0
+    vacios_criticos = {}
     por_origen = {}
 
     for origen, propuesta, confirmado in filas:
@@ -1269,6 +1292,12 @@ def calidad_extraccion(tenant_id):
             limpias_fondo += 1
             o["limpias_fondo"] += 1
 
+        faltantes = [c for c in CRITICOS if not confirmado.get(c)]
+        for c in faltantes:
+            vacios_criticos[c] = vacios_criticos.get(c, 0) + 1
+        if not faltantes:
+            completas += 1
+
     detalle = sorted(
         (
             {
@@ -1289,6 +1318,12 @@ def calidad_extraccion(tenant_id):
         # La medida que importa: en qué porcentaje de ventas la IA no se
         # equivocó en nada que cambie el significado del registro.
         "precision_fondo": round(limpias_fondo / total, 3) if total else None,
+        # Cuántas ventas quedaron con todo lo crítico lleno. Es una medida
+        # distinta de la precisión: mide si el registro sirve, no si la IA
+        # acertó.
+        "completas": completas,
+        "completitud": round(completas / total, 3) if total else None,
+        "vacios_criticos": vacios_criticos,
         "por_origen": por_origen,
         "por_campo": detalle,
     }
@@ -1474,5 +1509,22 @@ def marcar_bienvenida(vendedor_id, tenant_id):
             primera = cur.rowcount > 0
         conn.commit()
         return primera
+    finally:
+        _pool.putconn(conn)
+
+
+def marcar_precio_preguntado(extraccion_id, tenant_id):
+    """Deja constancia de que ya se le preguntó el precio, para no insistir.
+
+    Preguntar una vez es cuidar el dato; preguntar dos es estorbar.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE extracciones SET precio_preguntado = TRUE
+                WHERE id = %s AND tenant_id = %s
+            """, (extraccion_id, tenant_id))
+        conn.commit()
     finally:
         _pool.putconn(conn)
