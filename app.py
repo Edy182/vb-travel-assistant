@@ -1613,6 +1613,12 @@ def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None,
                 tenant)
         except Exception as e:
             print(f"CRM bienvenida error: {e}", flush=True)
+        # Si el primer mensaje era un saludo, la bienvenida YA lo contestó.
+        # Seguir adelante le mandaba dos mensajes seguidos, el segundo
+        # preguntándole qué necesitaba justo después de habérselo explicado.
+        # Con material de verdad —un archivo, una venta dictada— sí se sigue.
+        if not media and len((body or "").strip()) < 25:
+            return
 
     # Un botón es una respuesta a algo que ya está en pantalla: no tiene nada
     # que esperar y hacerlo sentiría lentísimo.
