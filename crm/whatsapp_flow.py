@@ -488,7 +488,24 @@ AVISO_LIGA_VACIA = (
 )
 
 
-def _extraer_de_liga(texto, base="", pdfs=None, client=None):
+def _no_aporto_nada(anterior, nueva):
+    """La liga se leyó pero no agregó nada que no se supiera ya.
+
+    Hay que compararlo contra lo anterior y no mirar solo el resultado. Si la
+    conversación ya traía fechas y viajeros, el resultado combinado se ve
+    lleno aunque la liga haya devuelto plantillas vacías — y así el respaldo
+    del navegador nunca se disparaba, que es justo lo que pasó la primera vez
+    que se probó con una venta ya empezada.
+    """
+    if not anterior:
+        return _liga_no_dio_nada(nueva)
+    interesantes = ("precio_venta", "costo", "comision", "hotel", "fecha_ida",
+                    "fecha_vuelta", "nombre_cliente", "telefono_cliente",
+                    "adultos", "categoria_hotel")
+    return not any(nueva.get(c) and not anterior.get(c) for c in interesantes)
+
+
+def _extraer_de_liga(texto, base="", pdfs=None, client=None, anterior=None):
     """Lee la liga, y si no suelta nada, la abre con un navegador de verdad.
 
     La cascada importa: la lectura sin navegador es rápida y gratis y sirve
@@ -501,7 +518,7 @@ def _extraer_de_liga(texto, base="", pdfs=None, client=None):
     venta, modelo = extraer_venta(entrada, origen="link", client=client,
                                   pdf=pdfs, leer_urls=True)
     propuesta = venta.model_dump(mode="json")
-    if not _liga_no_dio_nada(propuesta):
+    if not _no_aporto_nada(anterior, propuesta):
         return propuesta, modelo, False
 
     from crm.navegador import leer_pagina, NoSePudoLeer
@@ -532,16 +549,15 @@ def _sumar_liga(db, tenant, pendiente, texto, client=None):
     tenant_id = tenant["id"]
     completo = db.get_extraccion(pendiente["id"], tenant_id)
     base, pdfs = _fuentes_de(db, completo, tenant_id)
-    venta, _ = extraer_venta(
-        f"{base}\n\n[El vendedor manda además esta liga de la misma venta. "
-        f"Ábrela y completa lo que falte]: {texto}",
-        origen="link", client=client, pdf=pdfs, leer_urls=True,
-    )
-    nueva = venta.model_dump(mode="json")
-    # Si la liga no aportó nada, no se toca el borrador: se avisa y ya. Pisar
-    # lo que ya se tenía con una lectura vacía sería perder información.
     anterior = pendiente.get("confirmado") or pendiente.get("propuesta") or {}
-    if _liga_no_dio_nada(nueva) and not _liga_no_dio_nada(anterior):
+    nueva, _, _ = _extraer_de_liga(
+        f"[El vendedor manda además esta liga de la misma venta. Ábrela y "
+        f"completa lo que falte]: {texto}",
+        base=base, pdfs=pdfs, client=client, anterior=anterior,
+    )
+    # Si ni con navegador aportó nada, no se toca el borrador: se avisa y ya.
+    # Pisar lo que ya se tenía con una lectura vacía sería perder información.
+    if _no_aporto_nada(anterior, nueva):
         return Respuesta(AVISO_LIGA_VACIA)
     db.guardar_borrador(pendiente["id"], tenant_id, nueva)
     return _pedir_confirmacion(nueva, "Abrí la liga y la junté con lo anterior")
