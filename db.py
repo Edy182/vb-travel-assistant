@@ -242,13 +242,15 @@ def init_db():
                     vendedor_id     INTEGER REFERENCES vendedores(id),
                     texto_original  TEXT NOT NULL,
                     origen          TEXT NOT NULL DEFAULT 'export',
-                    -- Cuando la extracción vino de un archivo, se conserva
-                    -- dónde quedó guardado. Todavía no puede colgarse de
-                    -- `documentos` porque esa tabla apunta a una venta y la
-                    -- venta no existe hasta que alguien confirme. Al
-                    -- confirmar se crea la fila y se le cuelga.
-                    archivo_path    TEXT,
-                    archivo_nombre  TEXT,
+                    -- Los archivos que alimentaron esta extracción, como
+                    -- [{"path": ..., "nombre": ...}]. Son varios y no uno
+                    -- porque una misma venta puede llegar en dos piezas: la
+                    -- conversación con el cliente y la cotización del
+                    -- mayorista en PDF. Todavía no pueden colgarse de
+                    -- `documentos` porque esa tabla apunta a una venta, y la
+                    -- venta no existe hasta que alguien confirme; al
+                    -- confirmar se crea una fila por archivo.
+                    archivos        JSONB NOT NULL DEFAULT '[]',
                     propuesta       JSONB NOT NULL,
                     modelo          TEXT NOT NULL DEFAULT '',
                     confirmado      JSONB,
@@ -772,7 +774,7 @@ def _igual(a, b):
 
 
 def crear_extraccion(tenant_id, texto, origen, propuesta, modelo, vendedor_id=None,
-                     archivo_path=None, archivo_nombre=None):
+                     archivos=None):
     """Guarda lo que la IA propuso, en espera de que un humano lo confirme."""
     conn = _pool.getconn()
     try:
@@ -780,12 +782,12 @@ def crear_extraccion(tenant_id, texto, origen, propuesta, modelo, vendedor_id=No
             cur.execute("""
                 INSERT INTO extracciones
                     (tenant_id, vendedor_id, texto_original, origen, propuesta,
-                     modelo, archivo_path, archivo_nombre)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                     modelo, archivos)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
             """, (tenant_id, vendedor_id, texto, origen,
                   json.dumps(propuesta, default=str), modelo,
-                  archivo_path, archivo_nombre))
+                  json.dumps(archivos or [])))
             nuevo = cur.fetchone()[0]
         conn.commit()
         return nuevo
@@ -812,7 +814,7 @@ def listar_extracciones(tenant_id, estatus="pendiente", limite=50):
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT id, origen, modelo, propuesta, confirmado, estatus,
-                       sin_cambios, venta_id, created_at
+                       sin_cambios, venta_id, created_at, archivos
                 FROM extracciones
                 WHERE tenant_id = %s AND (%s = '' OR estatus = %s)
                 ORDER BY created_at DESC
@@ -858,8 +860,7 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
     try:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT propuesta, estatus, archivo_path, archivo_nombre,
-                       vendedor_id, origen
+                SELECT propuesta, estatus, archivos, vendedor_id, origen
                 FROM extracciones
                 WHERE id = %s AND tenant_id = %s
             """, (extraccion_id, tenant_id))
@@ -869,7 +870,7 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
             if fila[1] != "pendiente":
                 raise ValueError("la extraccion ya esta " + str(fila[1]))
             propuesta = fila[0] or {}
-            archivo_path, archivo_nombre, vendedor_id, origen = fila[2:6]
+            archivos, vendedor_id, origen = fila[2], fila[3], fila[4]
 
             comparables = _CAMPOS_VENTA + ("nombre_cliente", "telefono_cliente")
             sin_cambios = all(
@@ -914,14 +915,18 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
             ))
             venta_id = cur.fetchone()[0]
 
-            # El archivo que originó la extracción ya tiene dónde colgarse.
-            if archivo_path:
+            # Los archivos que originaron la extracción ya tienen dónde
+            # colgarse.
+            for arch in (archivos or []):
+                if not arch.get("path"):
+                    continue
                 cur.execute("""
                     INSERT INTO documentos
                         (venta_id, tipo, nombre_archivo, url, subido_por)
                     VALUES (%s, %s, %s, %s, %s)
-                """, (venta_id, "cotizacion" if origen == "pdf" else "otro",
-                      archivo_nombre or "documento", archivo_path, vendedor_id))
+                """, (venta_id, arch.get("tipo") or "otro",
+                      arch.get("nombre") or "documento", arch["path"],
+                      vendedor_id))
 
             cur.execute("""
                 UPDATE extracciones
@@ -1238,5 +1243,49 @@ def get_documento(documento_id, tenant_id):
             """, (documento_id, tenant_id))
             filas = _filas_a_dicts(cur)
             return filas[0] if filas else None
+    finally:
+        _pool.putconn(conn)
+
+
+def agregar_archivo_a_extraccion(extraccion_id, tenant_id, archivo):
+    """Suma un archivo a una extracción que sigue pendiente.
+
+    Pasa cuando el vendedor manda la conversación y después la cotización en
+    PDF de la misma venta: no son dos ventas, son dos piezas de una.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE extracciones
+                SET archivos = coalesce(archivos, '[]'::jsonb) || %s::jsonb
+                WHERE id = %s AND tenant_id = %s AND estatus = 'pendiente'
+            """, (json.dumps([archivo]), extraccion_id, tenant_id))
+            cambiadas = cur.rowcount
+        conn.commit()
+        return cambiadas > 0
+    finally:
+        _pool.putconn(conn)
+
+
+def marcar_archivo_decidido(extraccion_id, tenant_id, path):
+    """Quita la marca de "pendiente de decidir" de un archivo, una vez que el
+    vendedor dijo si era de la misma venta o de otra."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE extracciones
+                SET archivos = (
+                    SELECT coalesce(jsonb_agg(
+                        CASE WHEN a->>'path' = %s THEN a - 'pendiente' ELSE a END
+                    ), '[]'::jsonb)
+                    FROM jsonb_array_elements(coalesce(archivos, '[]'::jsonb)) a
+                )
+                WHERE id = %s AND tenant_id = %s
+            """, (path, extraccion_id, tenant_id))
+            cambiadas = cur.rowcount
+        conn.commit()
+        return cambiadas > 0
     finally:
         _pool.putconn(conn)
