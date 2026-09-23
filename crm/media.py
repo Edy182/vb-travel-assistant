@@ -33,6 +33,13 @@ TIPOS_AUDIO = ("audio/ogg", "audio/mpeg", "audio/mp4", "audio/amr", "audio/aac",
 # una cotización de mayorista es justo donde está la información.
 TIPOS_PDF = ("application/pdf",)
 
+# El modelo también ve imágenes, y una captura de pantalla de la cotización
+# es de lo más probable que mande una vendedora. WhatsApp las entrega sin
+# problema, así que es la pieza multimodal más barata de habilitar.
+TIPOS_IMAGEN = ("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif")
+FIRMA_JPEG = bytes([0xFF, 0xD8, 0xFF])
+FIRMA_PNG = bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+
 
 class MediaNoSoportado(Exception):
     """El archivo llegó bien pero no es algo de lo que se pueda sacar texto."""
@@ -40,6 +47,23 @@ class MediaNoSoportado(Exception):
 
 def es_audio(content_type):
     return (content_type or "").split(";")[0].strip().lower() in TIPOS_AUDIO
+
+
+def es_imagen(content_type="", datos=b""):
+    """Una captura de pantalla de la cotización es de lo más probable que
+    mande una vendedora. Se detecta por el tipo declarado o, cuando Twilio
+    lo declara mal, por la firma de los primeros bytes."""
+    tipo = (content_type or "").split(";")[0].strip().lower()
+    if tipo in TIPOS_IMAGEN:
+        return True
+    return datos.startswith(FIRMA_JPEG) or datos.startswith(FIRMA_PNG)
+
+
+def tipo_de_imagen(content_type="", datos=b""):
+    tipo = (content_type or "").split(";")[0].strip().lower()
+    if tipo in TIPOS_IMAGEN:
+        return "image/jpeg" if tipo == "image/jpg" else tipo
+    return "image/png" if datos.startswith(FIRMA_PNG) else "image/jpeg"
 
 
 def es_pdf(content_type="", datos=b""):

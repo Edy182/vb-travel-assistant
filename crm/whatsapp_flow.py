@@ -695,3 +695,111 @@ def manejar_archivo(tenant, vendedor, datos, nombre, content_type="", db=None,
     db.crear_extraccion(tenant_id, texto, "export", propuesta, modelo,
                         vendedor_id=vendedor_id)
     return _pedir_confirmacion(propuesta, "Ya leí la conversación. Esto entendí")
+
+
+def manejar_lote(tenant, vendedor, mensajes, db=None, client=None, boton=""):
+    """Procesa de un tirón todo lo que el vendedor mandó en ráfaga.
+
+    Existe por un caso real: Gisela mandó el voucher del vuelo y el del hotel
+    con dos segundos de diferencia, y como cada mensaje se procesó por su
+    lado, acabaron siendo dos ventas distintas. Ninguna de las dos llamadas
+    al modelo vio jamás al otro PDF, así que no había inteligencia que lo
+    salvara — hay que ponerlos en el mismo contexto.
+
+    Un lote puede traer texto, PDFs e imágenes mezclados. Todo va junto a la
+    misma extracción.
+    """
+    if db is None:
+        import db as db_
+        db = db_
+    from crm import almacen
+    from crm.media import es_pdf, tipo_de_imagen, es_imagen, texto_desde_bytes
+
+    tenant_id = tenant["id"]
+    vendedor_id = vendedor["id"]
+
+    textos = [m["texto"].strip() for m in mensajes if (m.get("texto") or "").strip()]
+    con_archivo = [m for m in mensajes if m.get("archivo_path")]
+
+    # Sin archivos es el camino de siempre, con los textos pegados: alguien
+    # que escribe la venta en tres mensajes seguidos también se beneficia.
+    if not con_archivo:
+        return manejar_mensaje(tenant, vendedor, "\n".join(textos), db=db,
+                               client=client, boton=boton)
+
+    pdfs, imagenes, archivos_meta, textos_de_export = [], [], [], []
+    for m in con_archivo:
+        try:
+            datos = almacen.leer(m["archivo_path"])
+        except almacen.ArchivoNoEncontrado:
+            continue
+        tipo = m.get("content_type") or ""
+        nombre = m.get("archivo_nombre") or "documento"
+        if es_pdf(tipo, datos):
+            pdfs.append(datos)
+            archivos_meta.append({"path": m["archivo_path"], "nombre": nombre,
+                                  "tipo": "cotizacion"})
+        elif es_imagen(tipo, datos):
+            imagenes.append((datos, tipo_de_imagen(tipo, datos)))
+            archivos_meta.append({"path": m["archivo_path"], "nombre": nombre,
+                                  "tipo": "otro"})
+        else:
+            # Un export de conversación: se lee el texto y el archivo no se
+            # conserva. Es la charla de un cliente, dato personal sin valor
+            # documental — a diferencia de un voucher, que sí se le reenvía.
+            try:
+                textos_de_export.append(texto_desde_bytes(datos, tipo))
+            except Exception:
+                continue
+            almacen.borrar(m["archivo_path"])
+
+    if not (pdfs or imagenes or textos_de_export):
+        return Respuesta("No pude leer lo que me mandaste. ¿Me lo reenvías?")
+
+    entrada = "\n\n".join(textos_de_export + textos)
+    documentales = pdfs or imagenes
+
+    pendiente = _pendiente_vigente(db, tenant_id)
+    if pendiente and documentales:
+        # Con algo sin confirmar, no se asume: se pregunta si el material
+        # nuevo es de esa misma venta. El estado ya da la pista —lo
+        # confirmado está cerrado— pero equivocarse cuesta una venta mal
+        # registrada y preguntar cuesta un mensaje.
+        for meta in archivos_meta:
+            db.agregar_archivo_a_extraccion(
+                pendiente["id"], tenant_id, dict(meta, pendiente=True))
+        cuantos = len(archivos_meta)
+        que = "ese archivo" if cuantos == 1 else f"esos {cuantos} archivos"
+        return Respuesta(
+            texto=(f"Me llegaron {que}. Traías una venta sin registrar: ¿son de "
+                   "la misma o es otra? Contéstame *la misma* o *es otra*."),
+            plantilla=PLANTILLA_MISMA,
+            variable=", ".join(a["nombre"] for a in archivos_meta)[:200],
+        )
+
+    origen = "pdf" if pdfs else ("imagen" if imagenes else "export")
+    etiqueta = ("[Documentos de una misma venta]" if len(documentales) > 1
+                else "")
+    venta, modelo = extraer_venta(
+        f"{etiqueta}\n{entrada}".strip(), origen=origen, client=client,
+        pdf=pdfs, imagenes=imagenes,
+    )
+    propuesta = venta.model_dump(mode="json")
+    if _falta_lo_minimo(propuesta):
+        for meta in archivos_meta:
+            almacen.borrar(meta["path"])
+        return Respuesta("Lo leí pero no encontré de qué venta se trata. "
+                         "Cuéntame los datos y lo registro.")
+
+    db.crear_extraccion(
+        tenant_id, entrada or f"[{cantidad_texto(archivos_meta)}]", origen,
+        propuesta, modelo, vendedor_id=vendedor_id, archivos=archivos_meta,
+    )
+    encabezado = ("Leí los documentos. Esto entendí" if len(documentales) > 1
+                  else "Esto entendí")
+    return _pedir_confirmacion(propuesta, encabezado)
+
+
+def cantidad_texto(archivos):
+    nombres = ", ".join(a.get("nombre") or "documento" for a in archivos)
+    return nombres[:200]

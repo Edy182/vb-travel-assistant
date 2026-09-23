@@ -27,6 +27,7 @@ from db import (init_db, load_conversation, save_conversation, load_all_conversa
                 confirmar_extraccion, descartar_extraccion, listar_ventas,
                 metricas_extraccion, guardar_borrador, calidad_extraccion,
                 listar_documentos, get_documento,
+                encolar_mensaje, reclamar_lote,
                 get_vendedor_por_whatsapp, crear_vendedor, listar_vendedores,
                 get_vendedor)
 # Supplier integration. search_hotels routes between TravelgateX (API),
@@ -1569,44 +1570,90 @@ def _responder_vendedor(tenant, numero, respuesta):
         print(f"CRM WhatsApp send error: {e}", flush=True)
 
 
+# Cuánto se espera antes de procesar lo que mandó un vendedor, para que las
+# piezas de una misma venta lleguen juntas al modelo. Los archivos viajan en
+# tanda —dos vouchers seguidos— así que ahí se espera más; un texto suelto
+# casi siempre es una respuesta y no debe hacer esperar a nadie.
+VENTANA_ARCHIVOS = int(os.getenv("CRM_VENTANA_ARCHIVOS_SEG", "12"))
+VENTANA_TEXTO = int(os.getenv("CRM_VENTANA_TEXTO_SEG", "4"))
+
+
 def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None,
                                boton=""):
-    """Registro de ventas conversado. Ver crm/whatsapp_flow.py: el estado
-    entre mensajes lo lleva la propia extracción pendiente, no una sesión
-    aparte."""
-    import db as _db
-    from crm.whatsapp_flow import manejar_mensaje, manejar_archivo
-    from crm.media import MediaNoSoportado, _descargar
+    """Registro de ventas conversado, juntando lo que llega en ráfaga.
 
-    # ── Llegó un archivo ──
-    #
-    # De todos los tipos de documento, WhatsApp solo entrega PDF: ni el .zip
-    # ni el .txt del export pasan, y para esos existe la liga de subida. Pero
-    # el PDF es justo el que más vale — es la cotización del mayorista o el
-    # voucher, así que se lee y además se guarda junto a la venta.
-    if media and media.get("url"):
+    El vendedor rara vez manda una sola cosa: llegan el voucher del vuelo y
+    el del hotel con dos segundos de diferencia, o la conversación y luego la
+    liga. Si cada mensaje se procesa por su lado, el modelo nunca ve las
+    piezas juntas y acaban siendo ventas distintas — pasó de verdad.
+
+    Por eso el mensaje se encola, se espera un momento a que caiga el resto,
+    y se procesa todo junto. La cola vive en la base porque el backend corre
+    con varios procesos de gunicorn y dos mensajes seguidos pueden caer en
+    procesos distintos. El reclamo es atómico: si tres procesos despiertan a
+    la vez, solo uno se lleva el lote.
+    """
+    import time
+    import db as _db
+    from crm.whatsapp_flow import manejar_lote, manejar_mensaje, trae_liga
+    from crm.media import MediaNoSoportado, _descargar, es_pdf, es_imagen
+    from crm import almacen
+
+    tenant_id = tenant["id"]
+
+    # Un botón es una respuesta a algo que ya está en pantalla: no tiene nada
+    # que esperar y hacerlo sentiría lentísimo.
+    if boton:
         try:
-            datos = _descargar(media["url"], tenant)
-            respuesta = manejar_archivo(
-                tenant, vendedor, datos,
-                media.get("filename") or "documento",
-                media.get("content_type", ""), db=_db,
-            )
-        except MediaNoSoportado as e:
-            respuesta = str(e)
+            respuesta = manejar_mensaje(tenant, vendedor, body, db=_db, boton=boton)
         except Exception as e:
-            print(f"CRM media error: {e}", flush=True)
-            log_error(None, "crm_media", str(e), tenant_id=tenant["id"])
-            respuesta = ("No pude abrir ese archivo. Si es una conversación "
-                         "exportada, pídeme la liga para subirla.")
+            print(f"CRM WhatsApp error: {e}", flush=True)
+            log_error(None, "crm_whatsapp", str(e), tenant_id=tenant_id)
+            respuesta = ("Algo falló de mi lado al procesar eso. Intenta de "
+                         "nuevo en un momento.")
         _responder_vendedor(tenant, from_number, respuesta)
         return
 
-    # Abrir una liga puede tardar medio minuto: la lectura rápida, y si esa
-    # vuelve vacía, un navegador de verdad. Medio minuto de silencio en
-    # WhatsApp se siente como que el bot se murió, así que se avisa.
-    from crm.whatsapp_flow import trae_liga
-    if trae_liga(body):
+    ruta = nombre = tipo = None
+    if media and media.get("url"):
+        try:
+            datos = _descargar(media["url"], tenant)
+            nombre = media.get("filename") or "documento"
+            tipo = media.get("content_type", "")
+            if not (es_pdf(tipo, datos) or es_imagen(tipo, datos)
+                    or datos[:2] == b"PK" or b"\x00" not in datos[:1024]):
+                raise MediaNoSoportado(
+                    "No sé leer ese tipo de archivo. Mándame un PDF, una "
+                    "captura, o cuéntame los datos.")
+            ruta = almacen.guardar(tenant_id, nombre, datos)
+        except MediaNoSoportado as e:
+            _responder_vendedor(tenant, from_number, str(e))
+            return
+        except Exception as e:
+            print(f"CRM media error: {e}", flush=True)
+            log_error(None, "crm_media", str(e), tenant_id=tenant_id)
+            _responder_vendedor(
+                tenant, from_number,
+                "No pude abrir ese archivo. Si es una conversación exportada, "
+                "pídeme la liga para subirla.")
+            return
+
+    _db.encolar_mensaje(tenant_id, vendedor["id"], texto=body or "",
+                        archivo_path=ruta, archivo_nombre=nombre,
+                        content_type=tipo)
+
+    # Cuánto esperar. Los archivos llegan en tanda, así que ahí se espera
+    # más. Un texto suelto contestando a un resumen no debería esperar nada,
+    # pero sí un respiro por si viene acompañado.
+    espera = VENTANA_ARCHIVOS if ruta else VENTANA_TEXTO
+    time.sleep(espera)
+
+    lote = _db.reclamar_lote(tenant_id, vendedor["id"])
+    if not lote:
+        # Otro proceso se llevó el lote, incluido este mensaje. Él contesta.
+        return
+
+    if trae_liga(" ".join(m.get("texto") or "" for m in lote)):
         try:
             send_whatsapp_message(
                 from_number, "Voy abriendo la liga, dame unos segundos…", tenant)
@@ -1614,10 +1661,10 @@ def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None,
             print(f"CRM aviso error: {e}", flush=True)
 
     try:
-        respuesta = manejar_mensaje(tenant, vendedor, body, db=_db, boton=boton)
+        respuesta = manejar_lote(tenant, vendedor, lote, db=_db)
     except Exception as e:
         print(f"CRM WhatsApp error: {e}", flush=True)
-        log_error(None, "crm_whatsapp", str(e), tenant_id=tenant["id"])
+        log_error(None, "crm_whatsapp", str(e), tenant_id=tenant_id)
         respuesta = ("Algo falló de mi lado al procesar eso. Intenta de nuevo "
                      "en un momento.")
     _responder_vendedor(tenant, from_number, respuesta)
