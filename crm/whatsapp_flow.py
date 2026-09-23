@@ -579,10 +579,12 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
                 db.marcar_precio_preguntado(pendiente["id"], tenant_id)
                 return Respuesta(_pregunta_dinero(faltan))
 
-            venta = db.confirmar_extraccion(pendiente["id"], tenant_id, vigente)
-            # Se le enseña el folio, no el id: el folio cuenta desde 1 para su
-            # agencia, el id es global y no se recicla.
-            return Respuesta(f"Registrada como venta #{venta['folio']}.")
+            db.confirmar_extraccion(pendiente["id"], tenant_id, vigente)
+            # El folio se sigue asignando y se ve en el panel, pero aquí no
+            # se dice: el vendedor acaba de registrar una venta, no de sacar
+            # un turno. El número no le sirve para nada en ese momento y sólo
+            # agrega algo que leer.
+            return Respuesta("Registrada.")
 
         if intencion == "descartar":
             db.descartar_extraccion(pendiente["id"], tenant_id)
