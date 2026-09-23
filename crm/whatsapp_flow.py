@@ -42,8 +42,8 @@ class RespuestaVendedor(BaseModel):
     intencion: str = Field(
         ...,
         description=(
-            "'confirmar' si acepta el resumen tal cual (sí, correcto, dale, va, "
-            "órale, 👍). 'corregir' si señala algún dato mal o agrega uno que "
+            "'confirmar' si acepta el resumen tal cual (sí, correcto, adelante, "
+            "de acuerdo, 👍). 'corregir' si señala algún dato mal o agrega uno que "
             "faltaba. 'descartar' si dice que no lo registre o que lo olvide. "
             "'otro' si no es ninguna de las tres."
         ),
@@ -220,8 +220,14 @@ cuando lo que quería era mandarte un archivo.
 
 No le ofrezcas mandar un audio: todavía no se procesan.
 
-Escribes como se escribe por WhatsApp en México: breve y directo, sin formalidades ni \
-despedidas. Nada de emojis salvo que él los use."""
+Escribes en español neutro. Eso significa algo concreto y no una vaguedad: tratas de \
+"tú" con los imperativos estándar —envía, dime, confirma, no "mandame" ni "envíe"—, y \
+no usas marcas regionales de ningún país. Nada de "acá", "ahorita", "órale", "vale", \
+"venga", "che" ni "pues". Un lector de cualquier país hispanohablante debe leerlo sin \
+notar de dónde viene.
+
+Breve y directo, sin formalidades ni despedidas largas. Nada de emojis salvo que él los \
+use."""
 
 
 def _enrutar(tenant, vendedor, texto, client=None):
@@ -391,16 +397,16 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             # original si el vendedor aceptó a la primera.
             vigente = pendiente.get("confirmado") or pendiente["propuesta"] or {}
             venta_id = db.confirmar_extraccion(pendiente["id"], tenant_id, vigente)
-            return Respuesta(f"Listo, quedó registrada como venta #{venta_id}.")
+            return Respuesta(f"Registrada como venta #{venta_id}.")
 
         if intencion == "descartar":
             db.descartar_extraccion(pendiente["id"], tenant_id)
-            return Respuesta("Va, no la registro.")
+            return Respuesta("De acuerdo, no la registro.")
 
         if intencion == "corregir":
             if boton and not texto:
                 # Tocó "Corregir algo" pero todavía no dice qué.
-                return Respuesta("Dime qué está mal y lo ajusto.")
+                return Respuesta("Dime qué está mal y lo corrijo.")
             # Una corrección es contexto adicional, no un caso aparte: se
             # vuelve a extraer con el material original más lo que acaba de
             # decir. Así puede ser tan libre como quiera ("no, son 3 adultos
@@ -424,7 +430,7 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
 
         return _pedir_confirmacion(
             pendiente.get("confirmado") or pendiente["propuesta"] or {},
-            "Te recuerdo lo que tengo",
+            "Esto es lo que tengo",
         )
 
     # ── No hay nada pendiente: el mensaje es material nuevo ──
@@ -435,10 +441,10 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
     # llamada al modelo.
     if boton or not texto:
         return Respuesta(
-            "Esa venta ya se resolvió. Si quieres registrar otra, cuéntame "
-            "los datos o mándame el documento."
+            "Esa venta ya se resolvió. Si quieres registrar otra, dime los "
+            "datos o envíame el documento."
             if boton else
-            "Cuéntame qué vendiste y lo registro."
+            "Dime qué vendiste y lo registro."
         )
 
     accion, respuesta = _enrutar(tenant, vendedor, texto, client=client)
@@ -449,15 +455,15 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
         # liga firmada y el archivo viaja por ahí. Ver crm/subida.py.
         from crm.subida import liga_de_subida
         return Respuesta(
-            "Mándamelo por aquí y lo leo:\n"
+            "Puedes subirlo aquí:\n"
             f"{liga_de_subida(tenant_id, vendedor_id)}\n\n"
-            "Sirve el .zip tal cual, no hace falta abrirlo. Te contesto por "
-            "acá con lo que entienda."
+            "Sirve el .zip tal cual, no hace falta abrirlo. Te respondo por "
+            "aquí con lo que encuentre."
         )
 
     if accion == "responder":
         return Respuesta(respuesta or (
-            "No le entendí. Mándame la conversación con tu cliente y la registro."
+            "No entendí. Envíame la conversación con tu cliente y la registro."
         ))
 
     con_liga = trae_liga(texto)
@@ -477,14 +483,13 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
     db.crear_extraccion(tenant_id, texto, "link" if con_liga else origen,
                         propuesta, modelo, vendedor_id=vendedor_id)
     return _pedir_confirmacion(
-        propuesta, "Abrí la liga. Esto entendí" if con_liga else "Esto entendí")
+        propuesta, "Abrí el enlace. Esto entendí" if con_liga else "Esto entendí")
 
 
 AVISO_LIGA_VACIA = (
-    "Abrí la liga pero no traía los datos: esa página los arma al momento en "
-    "el navegador y desde acá solo llega la plantilla vacía. Si el portal te "
-    "deja descargar la cotización en PDF, mándamela y de ahí sí la leo "
-    "completa."
+    "Abrí el enlace pero no traía los datos: esa página los arma en el "
+    "navegador y desde aquí solo llega la plantilla vacía. Si el portal permite "
+    "descargar la cotización en PDF, envíamela y así la leo completa."
 )
 
 
@@ -560,7 +565,7 @@ def _sumar_liga(db, tenant, pendiente, texto, client=None):
     if _no_aporto_nada(anterior, nueva):
         return Respuesta(AVISO_LIGA_VACIA)
     db.guardar_borrador(pendiente["id"], tenant_id, nueva)
-    return _pedir_confirmacion(nueva, "Abrí la liga y la junté con lo anterior")
+    return _pedir_confirmacion(nueva, "Abrí el enlace y lo uní con lo anterior")
 
 
 def _sumar_archivo(db, tenant, pendiente, archivo, client=None):
@@ -579,7 +584,7 @@ def _sumar_archivo(db, tenant, pendiente, archivo, client=None):
     try:
         pdfs = pdfs + [almacen.leer(archivo["path"])]
     except almacen.ArchivoNoEncontrado:
-        return Respuesta("Se me perdió ese archivo. Vuélvemelo a mandar.")
+        return Respuesta("No encuentro ese archivo. ¿Puedes enviarlo de nuevo?")
 
     venta, _ = extraer_venta(
         f"{base}\n\n[Se suma otro documento de la misma venta.]",
@@ -588,7 +593,7 @@ def _sumar_archivo(db, tenant, pendiente, archivo, client=None):
     nueva = venta.model_dump(mode="json")
     db.guardar_borrador(pendiente["id"], tenant_id, nueva)
     db.marcar_archivo_decidido(pendiente["id"], tenant_id, archivo["path"])
-    return _pedir_confirmacion(nueva, "Junté los dos. Esto entendí")
+    return _pedir_confirmacion(nueva, "Uní los dos. Esto entendí")
 
 
 def _empezar_con_archivo(db, tenant, vendedor, archivo, descartar_pendiente=None,
@@ -603,7 +608,7 @@ def _empezar_con_archivo(db, tenant, vendedor, archivo, descartar_pendiente=None
     try:
         datos = almacen.leer(archivo["path"])
     except almacen.ArchivoNoEncontrado:
-        return Respuesta("Se me perdió ese archivo. Vuélvemelo a mandar.")
+        return Respuesta("No encuentro ese archivo. ¿Puedes enviarlo de nuevo?")
 
     venta, modelo = extraer_venta(origen="pdf", pdf=datos, client=client)
     propuesta = venta.model_dump(mode="json")
@@ -613,7 +618,7 @@ def _empezar_con_archivo(db, tenant, vendedor, archivo, descartar_pendiente=None
         archivos=[{"path": archivo["path"], "nombre": archivo.get("nombre"),
                    "tipo": "cotizacion"}],
     )
-    return _pedir_confirmacion(propuesta, "Va, entonces esta es nueva. Esto entendí")
+    return _pedir_confirmacion(propuesta, "De acuerdo, entonces es otra. Esto entendí")
 
 
 def manejar_archivo(tenant, vendedor, datos, nombre, content_type="", db=None,
@@ -656,8 +661,8 @@ def manejar_archivo(tenant, vendedor, datos, nombre, content_type="", db=None,
             {"path": ruta, "nombre": nombre, "tipo": "cotizacion", "pendiente": True},
         )
         return Respuesta(
-            texto=(f"Me llegó {nombre}. Traías una venta sin registrar: "
-                   "¿es de la misma o es otra? Contéstame *la misma* o *es otra*."),
+            texto=(f"Recibí {nombre}. Tienes una venta sin registrar: "
+                   "¿es de la misma o es otra? Responde *la misma* o *es otra*."),
             plantilla=PLANTILLA_MISMA,
             variable=nombre,
         )
@@ -668,7 +673,7 @@ def manejar_archivo(tenant, vendedor, datos, nombre, content_type="", db=None,
         if _falta_lo_minimo(propuesta):
             almacen.borrar(ruta)
             return Respuesta("Leí el PDF pero no encontré de qué venta se trata. "
-                             "Cuéntame los datos y lo registro.")
+                             "Dime los datos y la registro.")
         db.crear_extraccion(
             tenant_id, f"[PDF] {nombre}", "pdf", propuesta, modelo,
             vendedor_id=vendedor_id,
@@ -685,13 +690,13 @@ def manejar_archivo(tenant, vendedor, datos, nombre, content_type="", db=None,
         venta, _ = extraer_venta(texto, origen="export", client=client, pdf=pdfs)
         nueva = venta.model_dump(mode="json")
         db.guardar_borrador(pendiente["id"], tenant_id, nueva)
-        return _pedir_confirmacion(nueva, "Junté la conversación con lo anterior")
+        return _pedir_confirmacion(nueva, "Uní la conversación con lo anterior")
 
     venta, modelo = extraer_venta(texto, origen="export", client=client)
     propuesta = venta.model_dump(mode="json")
     if _falta_lo_minimo(propuesta):
         return Respuesta("Leí la conversación pero no encontré de qué venta se "
-                         "trata. Cuéntame los datos y lo registro.")
+                         "trata. Dime los datos y la registro.")
     db.crear_extraccion(tenant_id, texto, "export", propuesta, modelo,
                         vendedor_id=vendedor_id)
     return _pedir_confirmacion(propuesta, "Ya leí la conversación. Esto entendí")
@@ -721,14 +726,14 @@ def bienvenida(tenant, vendedor, tenant_id, vendedor_id):
     return "\n".join([
         f"{saludo} Soy el asistente de {agencia}. Aquí registras tus ventas.",
         "",
-        "Mándame lo que tengas y yo saco los datos: la cotización en PDF, una "
-        "captura de pantalla, la liga del mayorista, o simplemente cuéntame "
+        "Envíame lo que tengas y yo extraigo los datos: la cotización en PDF, una "
+        "captura de pantalla, el enlace del mayorista, o simplemente dime "
         "qué vendiste. Te muestro lo que entendí y tú confirmas.",
         "",
-        "Si quieres pasarme una conversación completa con un cliente, "
+        "Si quieres enviarme una conversación completa con un cliente, "
         "expórtala desde WhatsApp y súbela aquí:",
         liga,
-        "(por WhatsApp no me llegan esos archivos, por eso la liga)",
+        "(por WhatsApp no llegan esos archivos, por eso el enlace)",
     ])
 
 
@@ -789,7 +794,7 @@ def manejar_lote(tenant, vendedor, mensajes, db=None, client=None, boton=""):
             almacen.borrar(m["archivo_path"])
 
     if not (pdfs or imagenes or textos_de_export):
-        return Respuesta("No pude leer lo que me mandaste. ¿Me lo reenvías?")
+        return Respuesta("No pude leer lo que enviaste. ¿Puedes reenviarlo?")
 
     entrada = "\n\n".join(textos_de_export + textos)
     documentales = pdfs or imagenes
@@ -806,8 +811,8 @@ def manejar_lote(tenant, vendedor, mensajes, db=None, client=None, boton=""):
         cuantos = len(archivos_meta)
         que = "ese archivo" if cuantos == 1 else f"esos {cuantos} archivos"
         return Respuesta(
-            texto=(f"Me llegaron {que}. Traías una venta sin registrar: ¿son de "
-                   "la misma o es otra? Contéstame *la misma* o *es otra*."),
+            texto=(f"Recibí {que}. Tienes una venta sin registrar: ¿son de la "
+                   "misma o es otra? Responde *la misma* o *es otra*."),
             plantilla=PLANTILLA_MISMA,
             variable=", ".join(a["nombre"] for a in archivos_meta)[:200],
         )
@@ -824,7 +829,7 @@ def manejar_lote(tenant, vendedor, mensajes, db=None, client=None, boton=""):
         for meta in archivos_meta:
             almacen.borrar(meta["path"])
         return Respuesta("Lo leí pero no encontré de qué venta se trata. "
-                         "Cuéntame los datos y lo registro.")
+                         "Dime los datos y la registro.")
 
     db.crear_extraccion(
         tenant_id, entrada or f"[{cantidad_texto(archivos_meta)}]", origen,
