@@ -2398,14 +2398,14 @@ def crm_confirmar(extraccion_id):
     if not isinstance(confirmado, dict):
         return jsonify({"error": "confirmado requerido"}), 400
     try:
-        venta_id = confirmar_extraccion(extraccion_id, tenant.get("id"), confirmado)
+        venta = confirmar_extraccion(extraccion_id, tenant.get("id"), confirmado)
     except ValueError as e:
         return jsonify({"error": str(e)}), 404
     except Exception as e:
         print(f"CRM confirmar error: {e}", flush=True)
         log_error(None, "crm_confirmar", str(e), tenant_id=tenant.get("id"))
         return jsonify({"error": "no se pudo guardar la venta"}), 500
-    return jsonify({"venta_id": venta_id})
+    return jsonify({"venta_id": venta["id"], "folio": venta["folio"]})
 
 
 @app.route("/api/crm/extracciones/<int:extraccion_id>/descartar", methods=["POST"])

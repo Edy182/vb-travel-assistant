@@ -213,6 +213,13 @@ def init_db():
                     estatus         TEXT NOT NULL DEFAULT 'cotizada',
                     fecha_cierre    DATE,
                     notas           TEXT DEFAULT '',
+                    -- El número que ve el vendedor. Cuenta desde 1 para cada
+                    -- franquicia, a diferencia del `id`, que es global y no
+                    -- se recicla al borrar: con varias franquicias en la
+                    -- misma base, decirle a la segunda que su primera venta
+                    -- es la #347 confunde y además le revela cuántas llevan
+                    -- las demás.
+                    folio           INTEGER,
                     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )
@@ -314,10 +321,19 @@ def init_db():
                 ("extracciones", "archivos", "JSONB NOT NULL DEFAULT '[]'"),
                 ("extracciones", "origen", "TEXT NOT NULL DEFAULT 'export'"),
                 ("ventas", "comision", "NUMERIC(12,2)"),
+                ("ventas", "folio", "INTEGER"),
             ]:
                 cur.execute(
                     f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {columna} {tipo}"
                 )
+
+            # Va después de las migraciones porque el índice necesita que la
+            # columna exista: en una base que ya tenía la tabla, `folio` nace
+            # arriba con el ALTER, no con el CREATE TABLE.
+            cur.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_ventas_folio
+                ON ventas (tenant_id, folio) WHERE folio IS NOT NULL
+            """)
             # Seed admin tenant from env vars if no tenants exist
             cur.execute("SELECT COUNT(*) FROM tenants")
             if cur.fetchone()[0] == 0:
@@ -904,7 +920,9 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
     correcciones. Crea el cliente y la venta, y deja registrado si hubo que
     corregir algo — esa bandera es la métrica de calidad de la extracción.
 
-    Devuelve el id de la venta creada.
+    Devuelve {"id", "folio"}. El `id` es la llave de la base; el `folio` es
+    el número que cuenta desde 1 para esta franquicia y es el que se le
+    enseña al vendedor.
     """
     conn = _pool.getconn()
     try:
@@ -933,18 +951,29 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
                 confirmado.get("telefono_cliente"),
             )
 
+            # Candado por franquicia mientras se calcula el folio, para que
+            # dos ventas registradas en el mismo instante no se lleven el
+            # mismo número. Es un candado de transacción: se libera solo al
+            # confirmar, y solo bloquea a esa franquicia — dos agencias
+            # registrando a la vez no se estorban.
+            cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (42, tenant_id))
+            cur.execute(
+                "SELECT coalesce(max(folio), 0) + 1 FROM ventas WHERE tenant_id = %s",
+                (tenant_id,))
+            folio = cur.fetchone()[0]
+
             cur.execute("""
                 INSERT INTO ventas (
-                    tenant_id, cliente_id, destino, fecha_ida, fecha_vuelta,
+                    tenant_id, folio, cliente_id, destino, fecha_ida, fecha_vuelta,
                     adultos, ninos, edades_ninos, categoria_hotel, hotel, tipo,
                     ciudad_salida, precio_venta, costo, comision, moneda,
                     proveedor, estatus, notas
                 ) VALUES (
                     %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s
-                ) RETURNING id
+                    %s, %s, %s, %s, %s, %s
+                ) RETURNING id, folio
             """, (
-                tenant_id, cliente_id,
+                tenant_id, folio, cliente_id,
                 (confirmado.get("destino") or "").strip() or "Sin destino",
                 confirmado.get("fecha_ida") or None,
                 confirmado.get("fecha_vuelta") or None,
@@ -963,7 +992,7 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
                 confirmado.get("estatus") or "cotizada",
                 confirmado.get("notas") or "",
             ))
-            venta_id = cur.fetchone()[0]
+            venta_id, folio = cur.fetchone()
 
             # Los archivos que originaron la extracción ya tienen dónde
             # colgarse.
@@ -986,7 +1015,7 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
             """, (json.dumps(confirmado, default=str), sin_cambios,
                   venta_id, extraccion_id))
         conn.commit()
-        return venta_id
+        return {"id": venta_id, "folio": folio}
     except Exception:
         conn.rollback()
         raise
