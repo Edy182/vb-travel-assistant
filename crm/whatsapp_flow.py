@@ -370,9 +370,16 @@ Si el mensaje parece ser solo el nombre de un archivo que el vendedor intentó c
 def _enrutar(tenant, vendedor, texto, client=None):
     """Devuelve ("registrar", None), ("liga", None) o ("responder", texto)."""
     client = client or anthropic.Anthropic()
+    # Sonnet 5 también razona por defecto, y aquí eso cuesta dos veces: los
+    # tokens se cobran a precio de salida, y como el razonamiento cuenta
+    # contra `max_tokens`, con 500 podía comerse el presupuesto y dejar la
+    # respuesta vacía — que es exactamente lo que tumbó /api/chat en
+    # septiembre. Esfuerzo bajo para una decisión de tres caminos, y holgura
+    # suficiente para que nunca se quede sin espacio para contestar.
     resp = client.messages.create(
         model=MODELO_ENRUTADOR,
-        max_tokens=500,
+        max_tokens=2000,
+        output_config={"effort": "low"},
         system=INSTRUCCIONES_ENRUTADOR.format(
             agencia=tenant.get("name", "la agencia"),
             vendedor=vendedor.get("nombre", "el vendedor"),

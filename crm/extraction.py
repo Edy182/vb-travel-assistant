@@ -37,6 +37,16 @@ from pydantic import BaseModel, Field
 # un modelo más barato aguanta.
 MODELO = os.getenv("CRM_EXTRACTION_MODEL", "claude-opus-5")
 
+# Opus 5 trae el razonamiento adaptativo encendido por defecto y al esfuerzo
+# más alto. Esos tokens se cobran a precio de salida —cinco veces la entrada—
+# y aquí no compran nada: extraer una venta es copiar datos que ya están
+# escritos, no resolver un problema. La regla del contrato es literalmente
+# "el dinero no se calcula, se copia".
+#
+# Con `low` el modelo sigue leyendo igual de bien y deja de pagar por pensar.
+# Si alguna vez hace falta subirlo, se mide con evals/crm/run.py antes.
+ESFUERZO = {"effort": "low"}
+
 ORIGENES = ("export", "audio", "manual", "pdf", "link", "imagen")
 
 
@@ -317,6 +327,7 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None,
     resp = client.messages.parse(
         model=MODELO,
         max_tokens=4000,
+        output_config=ESFUERZO,
         system=sistema,
         messages=[{"role": "user", "content": contenido}],
         output_format=VentaExtraida,
@@ -373,6 +384,7 @@ def aplicar_correccion(propuesta, correccion, client=None):
     resp = client.messages.parse(
         model=MODELO,
         max_tokens=4000,
+        output_config=ESFUERZO,
         system=INSTRUCCIONES_CORRECCION.format(
             actual=actual, hoy=date.today().isoformat()),
         messages=[{"role": "user", "content": correccion}],
