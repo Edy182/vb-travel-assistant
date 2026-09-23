@@ -29,11 +29,19 @@ from pydantic import BaseModel, Field
 
 from crm.extraction import extraer_venta
 
-# Clasificar "sí" contra "no, fueron 3 adultos" es la tarea más simple del
-# sistema y la más frecuente: una llamada por cada respuesta del vendedor.
-# Es justo el caso donde el modelo barato gana — a diferencia de la
-# extracción, donde un error queda guardado como una venta mal registrada.
+# Dos trabajos distintos, dos modelos.
+#
+# El CLASIFICADOR devuelve una sola palabra de un catálogo de cuatro:
+# confirmar, corregir, descartar u otro. No hay prosa que cuidar, y desde que
+# hay botones se usa menos. Es el caso donde el modelo barato gana.
+#
+# El ENRUTADOR, en cambio, es la voz del producto: todo lo que el vendedor
+# lee cuando el bot no está extrayendo sale de ahí. Haiku ya resbaló en ese
+# papel —escribió "yo registró ventas", y en la bienvenida se saltaba
+# instrucciones explícitas— así que va en Sonnet. La diferencia de costo es
+# de dos milésimas de dólar por mensaje: no es una decisión económica.
 MODELO_CLASIFICADOR = os.getenv("CRM_CLASSIFIER_MODEL", "claude-haiku-4-5")
+MODELO_ENRUTADOR = os.getenv("CRM_ROUTER_MODEL", "claude-sonnet-5")
 
 
 class RespuestaVendedor(BaseModel):
@@ -338,7 +346,7 @@ def _enrutar(tenant, vendedor, texto, client=None):
     """Devuelve ("registrar", None), ("liga", None) o ("responder", texto)."""
     client = client or anthropic.Anthropic()
     resp = client.messages.create(
-        model=MODELO_CLASIFICADOR,
+        model=MODELO_ENRUTADOR,
         max_tokens=500,
         system=INSTRUCCIONES_ENRUTADOR.format(
             agencia=tenant.get("name", "la agencia"),
