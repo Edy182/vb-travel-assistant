@@ -510,8 +510,10 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             # Se confirma el borrador si hubo correcciones, y la propuesta
             # original si el vendedor aceptó a la primera.
             vigente = pendiente.get("confirmado") or pendiente["propuesta"] or {}
-            venta_id = db.confirmar_extraccion(pendiente["id"], tenant_id, vigente)
-            return Respuesta(f"Registrada como venta #{venta_id}.")
+            venta = db.confirmar_extraccion(pendiente["id"], tenant_id, vigente)
+            # Se le enseña el folio, no el id: el folio cuenta desde 1 para su
+            # agencia, el id es global y no se recicla.
+            return Respuesta(f"Registrada como venta #{venta['folio']}.")
 
         if intencion == "descartar":
             db.descartar_extraccion(pendiente["id"], tenant_id)
