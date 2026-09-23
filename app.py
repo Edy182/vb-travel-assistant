@@ -1555,10 +1555,23 @@ def _responder_vendedor(tenant, numero, respuesta):
     los dos casos; los botones solo le quitan ambigüedad.
     """
     from crm import botones
-    from crm.whatsapp_flow import Respuesta
+    from crm.whatsapp_flow import Respuesta, _pendiente_vigente
 
     if isinstance(respuesta, str):
         respuesta = Respuesta(respuesta)
+
+    # Lo que el bot acaba de decir es el contexto del siguiente mensaje del
+    # vendedor, así que se guarda junto a la venta que está esperando. Sin
+    # esto el clasificador lee "15,988 USD" a secas y no puede saber que es
+    # la respuesta a "dime cuál es el valor correcto".
+    try:
+        import db as _db
+        pendiente = _pendiente_vigente(_db, tenant["id"])
+        if pendiente:
+            _db.guardar_ultimo_bot(pendiente["id"], tenant["id"], respuesta.texto)
+    except Exception as e:
+        print(f"CRM ultimo_bot error: {e}", flush=True)
+
     try:
         if botones.enviar(tenant, numero, respuesta):
             return

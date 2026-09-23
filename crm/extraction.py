@@ -374,5 +374,18 @@ def aplicar_correccion(propuesta, correccion, client=None):
     nueva = resp.parsed_output.model_dump(mode="json")
 
     comparables = [k for k in nueva if k != "campos_inciertos"]
-    cambio = any(str(nueva.get(k)) != str(propuesta.get(k)) for k in comparables)
+    cambio = any(_distinto(nueva.get(k), propuesta.get(k)) for k in comparables)
     return nueva, cambio
+
+
+def _distinto(a, b):
+    """Si dos valores del mismo campo son de verdad distintos.
+
+    Comparar el texto de cada uno decía que 0 y 0.0 no son lo mismo, y con
+    eso una corrección sin valor —"precio", a secas— parecía haber cambiado
+    algo: el bot devolvía el resumen idéntico con "Corregido" encima en vez
+    de preguntar cuál era el precio bueno.
+    """
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return float(a) != float(b)
+    return str(a) != str(b)

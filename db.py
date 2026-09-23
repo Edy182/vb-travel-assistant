@@ -328,6 +328,7 @@ def init_db():
                 ("ventas", "folio", "INTEGER"),
                 ("ventas", "numero_reserva", "TEXT DEFAULT ''"),
                 ("extracciones", "precio_preguntado", "BOOLEAN NOT NULL DEFAULT FALSE"),
+                ("extracciones", "ultimo_bot", "TEXT DEFAULT ''"),
             ]:
                 cur.execute(
                     f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {columna} {tipo}"
@@ -888,7 +889,7 @@ def listar_extracciones(tenant_id, estatus="pendiente", limite=50):
             cur.execute("""
                 SELECT id, origen, modelo, propuesta, confirmado, estatus,
                        sin_cambios, venta_id, created_at, archivos,
-                       precio_preguntado
+                       precio_preguntado, ultimo_bot
                 FROM extracciones
                 WHERE tenant_id = %s AND (%s = '' OR estatus = %s)
                 ORDER BY created_at DESC
@@ -1509,6 +1510,25 @@ def marcar_bienvenida(vendedor_id, tenant_id):
             primera = cur.rowcount > 0
         conn.commit()
         return primera
+    finally:
+        _pool.putconn(conn)
+
+
+def guardar_ultimo_bot(extraccion_id, tenant_id, texto):
+    """Guarda lo último que el bot le dijo al vendedor sobre esta venta.
+
+    No es historial: es el contexto que necesita el clasificador para leer el
+    siguiente mensaje. "15,988 USD" a secas no significa nada; después de
+    "dime cuál es el valor correcto" significa exactamente una cosa.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE extracciones SET ultimo_bot = %s
+                WHERE id = %s AND tenant_id = %s
+            """, ((texto or "")[:2000], extraccion_id, tenant_id))
+        conn.commit()
     finally:
         _pool.putconn(conn)
 
