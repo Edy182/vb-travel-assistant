@@ -702,7 +702,8 @@ def _no_aporto_nada(anterior, nueva):
     return not any(nueva.get(c) and not anterior.get(c) for c in interesantes)
 
 
-def _extraer_de_liga(texto, base="", pdfs=None, client=None, anterior=None):
+def _extraer_de_liga(texto, base="", pdfs=None, client=None, anterior=None,
+                     usar_cache=True):
     """Lee la liga, y si no suelta nada, la abre con un navegador de verdad.
 
     La cascada importa: la lectura sin navegador es rápida y gratis y sirve
@@ -731,7 +732,7 @@ def _extraer_de_liga(texto, base="", pdfs=None, client=None, anterior=None):
     venta, modelo = extraer_venta(
         f"{entrada}\n\n[Contenido de la página, ya cargada en un navegador]:\n"
         f"{renderizado}",
-        origen="link", client=client, pdf=pdfs,
+        origen="link", client=client, pdf=pdfs, usar_cache=usar_cache,
     )
     return venta.model_dump(mode="json"), modelo, True
 

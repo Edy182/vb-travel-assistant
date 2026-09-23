@@ -92,17 +92,17 @@ def correr_caso(caso, carpeta):
         # corrida de este runner falló justo por saltarse este paso.
         from crm.whatsapp_flow import _extraer_de_liga
         propuesta, _modelo, _con_navegador = _extraer_de_liga(
-            f"Cotización: {caso['url']}")
+            f"Cotización: {caso['url']}", usar_cache=False)
         return propuesta, time.time() - t0
 
     datos = (carpeta / caso["archivo"]).read_bytes()
     if es_pdf("", datos):
-        venta, _ = extraer_venta(origen="pdf", pdf=datos)
+        venta, _ = extraer_venta(origen="pdf", pdf=datos, usar_cache=False)
     elif es_imagen("", datos):
-        venta, _ = extraer_venta(origen="imagen",
+        venta, _ = extraer_venta(origen="imagen", usar_cache=False,
                                  imagenes=[(datos, tipo_de_imagen("", datos))])
     else:
-        venta, _ = extraer_venta(datos.decode("utf-8", errors="replace"),
+        venta, _ = extraer_venta(datos.decode("utf-8", errors="replace"), usar_cache=False,
                                  origen=origen)
     return venta.model_dump(mode="json"), time.time() - t0
 
@@ -178,7 +178,8 @@ def main():
         print(f"\n[{i}/{len(casos)}] {caso['id']}", end=" ", flush=True)
         try:
             if caso.get("texto"):
-                venta, _ = extraer_venta(caso["texto"], origen=caso.get("origen", "export"))
+                venta, _ = extraer_venta(caso["texto"], origen=caso.get("origen", "export"),
+                                         usar_cache=False)
                 obtenido, segundos = venta.model_dump(mode="json"), 0
             else:
                 obtenido, segundos = correr_caso(caso, carpeta)

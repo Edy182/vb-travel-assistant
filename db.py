@@ -318,6 +318,30 @@ def init_db():
                 WHERE procesado_at IS NULL
             """)
 
+            # Lo que ya se le sacó a un material idéntico. No es caché de
+            # prompt —eso ahorra centavos— sino no volver a llamar al modelo:
+            # una conversación de 92 mil caracteres cuesta 30 centavos cada
+            # vez que se extrae, y en pruebas la misma se subió ocho veces.
+            #
+            # La llave es el hash del material MÁS el modelo y las
+            # instrucciones completas, así que cambiar el contrato o el modelo
+            # invalida todo solo, sin números de versión que mantener. Las
+            # instrucciones traen la fecha de hoy, de modo que un material con
+            # fechas relativas —"el viernes que viene"— se vuelve a resolver
+            # al día siguiente en vez de arrastrar la lectura de ayer.
+            #
+            # No lleva tenant: para pegarle hay que tener los bytes exactos,
+            # o sea que quien consulta ya posee el material. Igual caduca a
+            # los 30 días; esto es un atajo, no un archivo.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS cache_extraccion (
+                    clave       TEXT PRIMARY KEY,
+                    propuesta   JSONB NOT NULL,
+                    modelo      TEXT NOT NULL,
+                    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+                )
+            """)
+
             # Columnas que se agregaron después de que la tabla ya existía en
             # producción: `CREATE TABLE IF NOT EXISTS` no las añade solo.
             for tabla, columna, tipo in [
@@ -1510,6 +1534,42 @@ def marcar_bienvenida(vendedor_id, tenant_id):
             primera = cur.rowcount > 0
         conn.commit()
         return primera
+    finally:
+        _pool.putconn(conn)
+
+
+CACHE_DIAS = 30
+
+
+def cache_extraccion_get(clave):
+    """La propuesta que ya se sacó de este material, si sigue vigente."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT propuesta, modelo FROM cache_extraccion
+                WHERE clave = %s AND created_at > now() - make_interval(days => %s)
+            """, (clave, CACHE_DIAS))
+            fila = cur.fetchone()
+            return (fila[0], fila[1]) if fila else None
+    finally:
+        _pool.putconn(conn)
+
+
+def cache_extraccion_put(clave, propuesta, modelo):
+    """Guarda lo extraído. Si ya estaba, se refresca la fecha."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO cache_extraccion (clave, propuesta, modelo)
+                VALUES (%s, %s, %s)
+                ON CONFLICT (clave) DO UPDATE
+                    SET propuesta = EXCLUDED.propuesta,
+                        modelo = EXCLUDED.modelo,
+                        created_at = now()
+            """, (clave, json.dumps(propuesta, default=str), modelo))
+        conn.commit()
     finally:
         _pool.putconn(conn)
 
