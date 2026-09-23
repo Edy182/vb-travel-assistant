@@ -98,6 +98,7 @@ NOMBRES = {
     "comision": "la comisión",
     "moneda": "la moneda",
     "proveedor": "el proveedor",
+    "numero_reserva": "el número de reserva",
     "estatus": "si ya está vendida o es cotización",
 }
 
@@ -172,6 +173,7 @@ def resumen(propuesta):
 
     partes += [
         _linea("Proveedor", p.get("proveedor")),
+        _linea("Reserva", p.get("numero_reserva")),
         _linea("Estatus", p.get("estatus")),
     ]
 
@@ -510,6 +512,19 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             # Se confirma el borrador si hubo correcciones, y la propuesta
             # original si el vendedor aceptó a la primera.
             vigente = pendiente.get("confirmado") or pendiente["propuesta"] or {}
+
+            # Una venta sin importe no sirve de nada en un registro de
+            # ventas, y pasa seguido: un voucher confirma la reserva pero no
+            # dice el dinero. Se pregunta UNA vez; si insiste, se registra
+            # igual — es su venta, no la nuestra.
+            if not vigente.get("precio_venta") and not pendiente.get("precio_preguntado"):
+                db.marcar_precio_preguntado(pendiente["id"], tenant_id)
+                return Respuesta(
+                    "Antes de registrarla: no encontré el precio. ¿En cuánto "
+                    "la vendiste? Si prefieres dejarla sin importe, vuelve a "
+                    "decirme que la registre."
+                )
+
             venta = db.confirmar_extraccion(pendiente["id"], tenant_id, vigente)
             # Se le enseña el folio, no el id: el folio cuenta desde 1 para su
             # agencia, el id es global y no se recicla.
@@ -523,24 +538,26 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             if boton and not texto:
                 # Tocó "Corregir algo" pero todavía no dice qué.
                 return Respuesta("Dime qué está mal y lo corrijo.")
-            # Una corrección es contexto adicional, no un caso aparte: se
-            # vuelve a extraer con el material original más lo que acaba de
-            # decir. Así puede ser tan libre como quiera ("no, son 3 adultos
-            # y el vuelo sale de Monterrey").
-            completo = db.get_extraccion(pendiente["id"], tenant_id)
-            base, pdfs = _fuentes_de(db, completo, tenant_id)
-            ampliado = (
-                f"{base}\n\n"
-                f"[Corrección del vendedor, tiene prioridad sobre lo anterior. "
-                f"Cambia SOLO lo que menciona y conserva el resto tal cual]: {texto}"
-            )
-            venta, _ = extraer_venta(
-                ampliado, origen=completo.get("origen", "export"),
-                client=client, pdf=pdfs,
-            )
-            nueva = venta.model_dump(mode="json")
-            # Va al borrador, no encima de la propuesta: lo que la IA dijo
-            # primero es lo que después permite medirla.
+
+            # Se corrige SOBRE lo ya entendido, sin releer el material.
+            # La primera versión pegaba la corrección al final del texto
+            # original y volvía a extraer; con una conversación de 92 mil
+            # caracteres la frase del vendedor quedaba ahogada y el modelo la
+            # ignoraba. Ver crm/extraction.py::aplicar_correccion.
+            from crm.extraction import aplicar_correccion
+            vigente = pendiente.get("confirmado") or pendiente["propuesta"] or {}
+            nueva, cambio = aplicar_correccion(vigente, texto, client=client)
+
+            if not cambio:
+                # Dijo qué campo está mal pero no cuál es el valor correcto.
+                # Adivinarlo es peor que preguntar: la vez que lo adivinó se
+                # inventó un precio que nadie había dicho.
+                return Respuesta(
+                    "Entendí que hay algo que corregir, pero no cuál es el "
+                    "dato correcto. Dímelo con el valor: por ejemplo "
+                    "\"el precio son 45,000\" o \"son 3 adultos\"."
+                )
+
             db.guardar_borrador(pendiente["id"], tenant_id, nueva)
             return _pedir_confirmacion(nueva, "Corregido")
 

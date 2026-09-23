@@ -23,6 +23,7 @@ confirme. Ver docs/crm/schema_v0.sql, tabla `extracciones`.
 """
 
 import base64
+import json
 import os
 from datetime import date
 from typing import List
@@ -124,6 +125,26 @@ class VentaExtraida(BaseModel):
         ..., description="MXN o USD.")
     proveedor: str = Field(
         ..., description="Mayorista o portal con el que se compró, si se menciona."
+    )
+
+    tipo_documento: str = Field(
+        ...,
+        description=(
+            "Qué es el material que estás leyendo, en una palabra: 'voucher' "
+            "si es un comprobante de una reserva ya hecha, 'cotizacion' si es "
+            "una propuesta de precio, 'itinerario' si es el detalle del viaje, "
+            "'conversacion' si es un chat con el cliente, u 'otro'. Tú lo "
+            "estás leyendo: no hay que adivinarlo por el nombre del archivo."
+        ),
+    )
+
+    numero_reserva: str = Field(
+        ...,
+        description=(
+            "El número de reserva o confirmación del proveedor, si el material "
+            "lo trae. Es el dato que el cliente pide por teléfono, así que no "
+            "debe quedarse enterrado en las notas."
+        ),
     )
 
     # ── Estado ──
@@ -295,3 +316,63 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None,
         **extra,
     )
     return resp.parsed_output, MODELO
+
+
+INSTRUCCIONES_CORRECCION = """El vendedor está revisando una venta que ya extrajiste y \
+te dice qué está mal. Tu trabajo es devolver la MISMA venta con su corrección aplicada.
+
+Esto es lo que tienes registrado ahora:
+
+{actual}
+
+Reglas:
+
+1. Cambia SOLO lo que el vendedor menciona. Todo lo demás se devuelve idéntico, campo \
+por campo, aunque creas que podría mejorarse. Él está revisando, no pidiéndote otra \
+lectura.
+
+2. Si menciona un campo pero no dice cuál es el valor correcto —escribe "precio" o "las \
+fechas están mal" sin decir cuáles—, devuelve todo exactamente igual sin cambiar nada. \
+Quien pregunta es el sistema, no tú.
+
+3. Interpreta lo que dice en el contexto de la venta. "Son 45 mil" sobre una venta con \
+precio es el precio; "3 adultos" es el número de viajeros. Si de verdad no se puede \
+saber a qué campo se refiere, no cambies nada.
+
+4. `campos_inciertos` va vacío salvo que la corrección misma sea ambigua. Lo que el \
+vendedor acaba de corregir a mano es lo más confiable que tienes: no lo marques.
+
+Fecha de hoy: {hoy}."""
+
+
+def aplicar_correccion(propuesta, correccion, client=None):
+    """Devuelve la propuesta con lo que el vendedor corrigió, y si cambió algo.
+
+    No vuelve a leer el material original. Esa era la primera versión —pegar
+    la corrección al final del texto y extraer de nuevo— y funcionaba con un
+    dictado corto, pero con una conversación de 92 mil caracteres la frase
+    del vendedor quedaba ahogada entre cientos de números y el modelo la
+    ignoraba: devolvía el mismo precio, y al segundo intento se inventaba
+    otro. Aplicar el cambio sobre lo ya entendido es una operación chica y
+    explícita, sin nada que compita con ella.
+
+    Devuelve (nueva_propuesta, cambio_algo).
+    """
+    client = client or anthropic.Anthropic()
+    actual = json.dumps(
+        {k: v for k, v in propuesta.items() if k != "campos_inciertos"},
+        ensure_ascii=False, indent=2,
+    )
+    resp = client.messages.parse(
+        model=MODELO,
+        max_tokens=4000,
+        system=INSTRUCCIONES_CORRECCION.format(
+            actual=actual, hoy=date.today().isoformat()),
+        messages=[{"role": "user", "content": correccion}],
+        output_format=VentaExtraida,
+    )
+    nueva = resp.parsed_output.model_dump(mode="json")
+
+    comparables = [k for k in nueva if k != "campos_inciertos"]
+    cambio = any(str(nueva.get(k)) != str(propuesta.get(k)) for k in comparables)
+    return nueva, cambio
