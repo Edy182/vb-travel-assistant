@@ -23,9 +23,16 @@ import os
 
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
-# Una hora alcanza de sobra para abrir la liga y elegir un archivo, y es poco
-# para que ande circulando.
-VIGENCIA_SEGUNDOS = 3600
+# La liga se manda en el mensaje de bienvenida y se queda en el historial de
+# WhatsApp del vendedor, así que tiene que durar más que un rato: una hora
+# serviría para el momento pero no para la semana que viene, que es cuando
+# la va a necesitar.
+#
+# Treinta días es el balance. Lo que esa liga permite es acotado —dejar una
+# venta pendiente— y esa venta no se registra sin que alguien la confirme
+# desde el WhatsApp del vendedor. Si un día hace falta revocarla, basta
+# cambiar UPLOAD_LINK_SECRET y todas las que circulan dejan de valer.
+VIGENCIA_SEGUNDOS = int(os.getenv("UPLOAD_LINK_DIAS", "30")) * 24 * 3600
 
 SAL = "crm-subida-conversacion"
 
@@ -50,7 +57,7 @@ def leer_token(token):
     try:
         datos = _serializador().loads(token, max_age=VIGENCIA_SEGUNDOS)
     except SignatureExpired:
-        raise ValueError("Este enlace expiró. Solicita uno nuevo por WhatsApp.")
+        raise ValueError("Este enlace expiró. Pídele uno nuevo al bot por WhatsApp.")
     except BadSignature:
         raise ValueError("Este enlace no es válido.")
     return datos["t"], datos["v"]
