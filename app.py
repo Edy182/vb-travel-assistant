@@ -1602,6 +1602,17 @@ def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None,
         _responder_vendedor(tenant, from_number, respuesta)
         return
 
+    # Abrir una liga puede tardar medio minuto: la lectura rápida, y si esa
+    # vuelve vacía, un navegador de verdad. Medio minuto de silencio en
+    # WhatsApp se siente como que el bot se murió, así que se avisa.
+    from crm.whatsapp_flow import trae_liga
+    if trae_liga(body):
+        try:
+            send_whatsapp_message(
+                from_number, "Voy abriendo la liga, dame unos segundos…", tenant)
+        except Exception as e:
+            print(f"CRM aviso error: {e}", flush=True)
+
     try:
         respuesta = manejar_mensaje(tenant, vendedor, body, db=_db, boton=boton)
     except Exception as e:

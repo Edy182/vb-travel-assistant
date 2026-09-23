@@ -129,6 +129,23 @@ def _falta_lo_minimo(propuesta):
     return not (propuesta.get("nombre_cliente") or propuesta.get("destino"))
 
 
+def _liga_no_dio_nada(propuesta):
+    """Una liga que se abrió pero no soltó datos.
+
+    Pasa con los portales que arman la página con JavaScript: la cotización
+    de HotelDO, por ejemplo, es pública y se abre sin contraseña, pero lo que
+    llega son las plantillas vacías. De ahí solo se rescata el destino, que
+    viene en el título.
+
+    Devolver un resumen con un solo campo sería peor que admitirlo: el
+    vendedor confirmaría una venta hueca sin darse cuenta.
+    """
+    return not any(propuesta.get(c) for c in (
+        "fecha_ida", "fecha_vuelta", "precio_venta", "costo", "comision",
+        "nombre_cliente", "hotel", "adultos",
+    ))
+
+
 # ── El enrutador ────────────────────────────────────────────────────────
 #
 # El vendedor no tiene comandos que aprender: escribe lo que sea y el modelo
@@ -359,6 +376,14 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             if boton == "misma" or not boton:
                 return _sumar_archivo(db, tenant, pendiente, por_decidir, client=client)
 
+        # Una liga sobre algo pendiente es material nuevo de esa misma venta,
+        # no una respuesta al resumen. Es el mismo criterio que ya se usa con
+        # los archivos: lo pendiente sigue abierto y lo que llega se le suma.
+        # Sin esto, la liga caía en el clasificador y nunca se abría — se veía
+        # como que el bot repetía el mismo resumen sin hacer nada.
+        if not boton and trae_liga(texto):
+            return _sumar_liga(db, tenant, pendiente, texto, client=client)
+
         intencion = boton or _clasificar(texto, client=client)
 
         if intencion == "confirmar":
@@ -436,16 +461,15 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
         ))
 
     con_liga = trae_liga(texto)
-    venta, modelo = extraer_venta(
-        texto, origen="link" if con_liga else origen,
-        client=client, leer_urls=con_liga,
-    )
-    propuesta = venta.model_dump(mode="json")
+    if con_liga:
+        propuesta, modelo, _ = _extraer_de_liga(texto, client=client)
+    else:
+        venta, modelo = extraer_venta(texto, origen=origen, client=client)
+        propuesta = venta.model_dump(mode="json")
+    if con_liga and _liga_no_dio_nada(propuesta):
+        return Respuesta(AVISO_LIGA_VACIA)
     if _falta_lo_minimo(propuesta):
         return Respuesta(
-            "No pude abrir esa liga o no traía los datos de la venta. "
-            "¿Me mandas el PDF o me cuentas los datos?"
-            if con_liga else
             "Leí el mensaje pero no encontré de qué venta se trata. Me falta "
             "al menos quién es el cliente o a dónde viaja."
         )
@@ -454,6 +478,73 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
                         propuesta, modelo, vendedor_id=vendedor_id)
     return _pedir_confirmacion(
         propuesta, "Abrí la liga. Esto entendí" if con_liga else "Esto entendí")
+
+
+AVISO_LIGA_VACIA = (
+    "Abrí la liga pero no traía los datos: esa página los arma al momento en "
+    "el navegador y desde acá solo llega la plantilla vacía. Si el portal te "
+    "deja descargar la cotización en PDF, mándamela y de ahí sí la leo "
+    "completa."
+)
+
+
+def _extraer_de_liga(texto, base="", pdfs=None, client=None):
+    """Lee la liga, y si no suelta nada, la abre con un navegador de verdad.
+
+    La cascada importa: la lectura sin navegador es rápida y gratis y sirve
+    para la mayoría. Solo cuando vuelve vacía —porque el portal arma la
+    página con JavaScript— se levanta Chromium, que cuesta memoria y unos
+    segundos. Así el caso común no paga por el caso difícil.
+    """
+    pdfs = pdfs or []
+    entrada = f"{base}\n\n{texto}" if base else texto
+    venta, modelo = extraer_venta(entrada, origen="link", client=client,
+                                  pdf=pdfs, leer_urls=True)
+    propuesta = venta.model_dump(mode="json")
+    if not _liga_no_dio_nada(propuesta):
+        return propuesta, modelo, False
+
+    from crm.navegador import leer_pagina, NoSePudoLeer
+    liga = _URL.search(texto)
+    if not liga:
+        return propuesta, modelo, False
+    try:
+        renderizado = leer_pagina(liga.group(0))
+    except NoSePudoLeer as e:
+        print(f"CRM navegador: {e}", flush=True)
+        return propuesta, modelo, False
+
+    venta, modelo = extraer_venta(
+        f"{entrada}\n\n[Contenido de la página, ya cargada en un navegador]:\n"
+        f"{renderizado}",
+        origen="link", client=client, pdf=pdfs,
+    )
+    return venta.model_dump(mode="json"), modelo, True
+
+
+def _sumar_liga(db, tenant, pendiente, texto, client=None):
+    """La liga que acaba de llegar es de la venta que está pendiente.
+
+    Pasa seguido: el vendedor sube la conversación con su cliente y después
+    manda la cotización del mayorista, que es donde están los montos. Se
+    vuelve a extraer con todo junto y la liga abierta.
+    """
+    tenant_id = tenant["id"]
+    completo = db.get_extraccion(pendiente["id"], tenant_id)
+    base, pdfs = _fuentes_de(db, completo, tenant_id)
+    venta, _ = extraer_venta(
+        f"{base}\n\n[El vendedor manda además esta liga de la misma venta. "
+        f"Ábrela y completa lo que falte]: {texto}",
+        origen="link", client=client, pdf=pdfs, leer_urls=True,
+    )
+    nueva = venta.model_dump(mode="json")
+    # Si la liga no aportó nada, no se toca el borrador: se avisa y ya. Pisar
+    # lo que ya se tenía con una lectura vacía sería perder información.
+    anterior = pendiente.get("confirmado") or pendiente.get("propuesta") or {}
+    if _liga_no_dio_nada(nueva) and not _liga_no_dio_nada(anterior):
+        return Respuesta(AVISO_LIGA_VACIA)
+    db.guardar_borrador(pendiente["id"], tenant_id, nueva)
+    return _pedir_confirmacion(nueva, "Abrí la liga y la junté con lo anterior")
 
 
 def _sumar_archivo(db, tenant, pendiente, archivo, client=None):
