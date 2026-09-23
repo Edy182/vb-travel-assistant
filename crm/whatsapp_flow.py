@@ -21,6 +21,7 @@ aplique cambios campo por campo.
 """
 
 import os
+import re
 from typing import NamedTuple
 
 import anthropic
@@ -150,9 +151,10 @@ HERRAMIENTAS = [
             "Registra una venta a partir del texto que mandó el vendedor: una "
             "conversación con su cliente, o el dictado de los datos. Úsala "
             "siempre que el mensaje traiga información de un viaje vendido o "
-            "cotizado — nombre del cliente, destino, fechas, precio. No "
-            "preguntes antes de usarla: si los datos vienen en el mensaje, se "
-            "registran."
+            "cotizado — nombre del cliente, destino, fechas, precio. También "
+            "cuando el mensaje traiga una liga a una cotización: esa liga se "
+            "abre y se lee. No preguntes antes de usarla: si los datos vienen "
+            "en el mensaje, se registran."
         ),
         "input_schema": {
             "type": "object",
@@ -254,6 +256,14 @@ PLANTILLA_MISMA = "voyage_misma_venta"           # Es la misma / Es otra venta
 # sería peor que empezar de cero.
 VIGENCIA_PENDIENTE_HORAS = 12
 
+# Las cotizaciones también llegan como liga: el mayorista genera una página
+# para compartir con el cliente y el vendedor la reenvía tal cual.
+_URL = re.compile(r"https?://\S+")
+
+
+def trae_liga(texto):
+    return bool(_URL.search(texto or ""))
+
 
 def _pendiente_vigente(db, tenant_id):
     """La extracción que sigue esperando respuesta, si no ha caducado."""
@@ -322,6 +332,13 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
     vendedor_id = vendedor["id"]
     texto = (texto or "").strip()
 
+    # Al tocar un botón, WhatsApp manda también su etiqueta como cuerpo del
+    # mensaje. Si no se descarta, "Corregir algo" se toma como si fuera la
+    # corrección: el modelo no encuentra nada que cambiar y devuelve el mismo
+    # resumen, que es exactamente lo que pasaba.
+    if boton:
+        texto = ""
+
     pendiente = _pendiente_vigente(db, tenant_id)
 
     # ── Hay algo esperando confirmación: esto es una respuesta ──
@@ -386,6 +403,19 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
         )
 
     # ── No hay nada pendiente: el mensaje es material nuevo ──
+
+    # Un botón sin nada pendiente es un botón viejo: el vendedor tocó el de
+    # un mensaje de ayer, o la venta ya se resolvió desde otro lado. No hay
+    # a qué aplicarlo, y mandarlo al enrutador con el texto vacío rompe la
+    # llamada al modelo.
+    if boton or not texto:
+        return Respuesta(
+            "Esa venta ya se resolvió. Si quieres registrar otra, cuéntame "
+            "los datos o mándame el documento."
+            if boton else
+            "Cuéntame qué vendiste y lo registro."
+        )
+
     accion, respuesta = _enrutar(tenant, vendedor, texto, client=client)
 
     if accion == "liga":
@@ -405,17 +435,25 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             "No le entendí. Mándame la conversación con tu cliente y la registro."
         ))
 
-    venta, modelo = extraer_venta(texto, origen=origen, client=client)
+    con_liga = trae_liga(texto)
+    venta, modelo = extraer_venta(
+        texto, origen="link" if con_liga else origen,
+        client=client, leer_urls=con_liga,
+    )
     propuesta = venta.model_dump(mode="json")
     if _falta_lo_minimo(propuesta):
         return Respuesta(
+            "No pude abrir esa liga o no traía los datos de la venta. "
+            "¿Me mandas el PDF o me cuentas los datos?"
+            if con_liga else
             "Leí el mensaje pero no encontré de qué venta se trata. Me falta "
             "al menos quién es el cliente o a dónde viaja."
         )
 
-    db.crear_extraccion(tenant_id, texto, origen, propuesta, modelo,
-                        vendedor_id=vendedor_id)
-    return _pedir_confirmacion(propuesta)
+    db.crear_extraccion(tenant_id, texto, "link" if con_liga else origen,
+                        propuesta, modelo, vendedor_id=vendedor_id)
+    return _pedir_confirmacion(
+        propuesta, "Abrí la liga. Esto entendí" if con_liga else "Esto entendí")
 
 
 def _sumar_archivo(db, tenant, pendiente, archivo, client=None):

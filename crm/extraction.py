@@ -36,7 +36,7 @@ from pydantic import BaseModel, Field
 # un modelo más barato aguanta.
 MODELO = os.getenv("CRM_EXTRACTION_MODEL", "claude-opus-5")
 
-ORIGENES = ("export", "audio", "manual", "pdf")
+ORIGENES = ("export", "audio", "manual", "pdf", "link")
 
 
 class VentaExtraida(BaseModel):
@@ -185,10 +185,13 @@ _ORIGEN_DESC = {
     "manual": "notas capturadas por el vendedor",
     "pdf": "un PDF que el vendedor reenvió: la cotización de un mayorista, un "
            "voucher o un itinerario",
+    "link": "una liga que el vendedor reenvió, normalmente la cotización que el "
+            "mayorista genera para compartir con el cliente",
 }
 
 
-def extraer_venta(texto="", origen="export", client=None, pdf=None):
+def extraer_venta(texto="", origen="export", client=None, pdf=None,
+                  leer_urls=False):
     """Devuelve (VentaExtraida, modelo_usado) a partir de texto libre, de uno
     o varios PDFs, o de una mezcla de ambos.
 
@@ -234,11 +237,30 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None):
         "text": (texto or "").strip() or "Extrae los datos de la venta de este documento.",
     })
 
+    # Con `leer_urls`, el modelo abre él mismo las ligas que vengan en el
+    # mensaje. Se hace así, y no descargando la página desde nuestro
+    # servidor, por dos razones: nos ahorra el riesgo de que alguien mande
+    # una liga interna para husmear la red del servidor, y nos ahorra
+    # mantener el código de descarga. La herramienta solo abre ligas que ya
+    # estaban en la conversación, así que no puede irse a ningún lado que el
+    # vendedor no haya escrito.
+    #
+    # El límite conocido: si la cotización vive detrás del login del
+    # mayorista, lo que se lee es la pantalla de acceso. Por eso esto sirve
+    # para las ligas públicas que el mayorista genera para compartir con el
+    # cliente, que son las que el vendedor reenvía.
+    extra = {}
+    if leer_urls:
+        extra["tools"] = [
+            {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 3}
+        ]
+
     resp = client.messages.parse(
         model=MODELO,
         max_tokens=4000,
         system=sistema,
         messages=[{"role": "user", "content": contenido}],
         output_format=VentaExtraida,
+        **extra,
     )
     return resp.parsed_output, MODELO
