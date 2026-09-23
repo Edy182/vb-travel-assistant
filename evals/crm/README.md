@@ -1,4 +1,12 @@
-# Regresión de la extracción de ventas
+# Regresión del registro de ventas
+
+Son dos conjuntos, porque son dos cosas que se rompen por separado: lo que el
+modelo **entiende del material** (`run.py`) y lo que entiende de **lo que le
+contesta el vendedor** (`clasificador.py`). Una extracción impecable no sirve
+de nada si al responder "15,988 USD" el bot entiende "confirmar" y registra
+la venta con el precio viejo.
+
+# 1. Extracción — `run.py`
 
 ## Para qué
 
@@ -77,3 +85,34 @@ vacío. No era el modelo: el runner llamaba a la extracción directo y se
 saltaba la cascada del navegador que sí corre en producción. Estaba midiendo
 un camino que no era el del producto — que es exactamente la clase de error
 que un conjunto de regresión existe para destapar.
+
+# 2. Clasificador de intención — `clasificador.py`
+
+```
+venv/Scripts/python.exe evals/crm/clasificador.py
+venv/Scripts/python.exe evals/crm/clasificador.py --veces 3
+```
+
+Corre en Haiku con mensajes de una línea: son centésimas de dólar y medio
+minuto, así que cuesta menos correrlo que decidir si vale la pena. Córrelo
+antes de tocar el enrutado de `crm/whatsapp_flow.py`.
+
+Aquí sí es aprobado o reprobado, y el runner devuelve código 1 si algo falla.
+La diferencia con la extracción es que no hay grados: "confirmar" cuando el
+vendedor quiso corregir no es una imprecisión, es una venta mal registrada.
+
+`--veces` repite cada caso. El modelo no es determinista y un caso que
+acierta una vez de tres está roto igual; sirve para ver cuáles son frágiles
+antes de darlos por buenos.
+
+## De dónde salió
+
+De un fallo en producción el 23 de septiembre de 2026. El clasificador recibía
+el mensaje solo, sin el resumen ni la pregunta que lo provocó, y así no se
+puede acertar: `15,988.00 USD` a secas no significa nada. Salía "otro" —el bot
+repetía el mismo resumen sin corregir— y `15,988 usd` salía "confirmar", que
+habría registrado la venta con el precio viejo sin avisar.
+
+Lo que faltaba era contexto, no inteligencia: con el resumen y la última
+frase del bot delante, el mismo Haiku clasifica los dieciocho casos bien, tres
+veces seguidas.

@@ -58,15 +58,38 @@ class RespuestaVendedor(BaseModel):
     )
 
 
-def _clasificar(mensaje, client=None):
+INSTRUCCIONES_CLASIFICADOR = """Clasificas la respuesta de un vendedor de \
+viajes a un resumen de venta que le mostró el sistema.{contexto}
+
+Un mensaje suelto que trae un dato —"15,988 USD", "3 adultos", "el 26", \
+"Cancún"— es una CORRECCIÓN: el vendedor está dando el valor bueno para \
+reemplazar lo que ve en el resumen. Nunca es 'confirmar': confirmar es \
+aceptar lo que ya está, sin aportar nada nuevo.
+
+Responde solo con la intención."""
+
+
+def _clasificar(mensaje, resumen="", ultimo="", client=None):
+    """Qué quiso decir el vendedor, leído junto a lo que estaba contestando.
+
+    El clasificador veía el mensaje solo, sin el resumen ni la pregunta que
+    lo provocó, y con eso no se puede acertar: "15,988.00 USD" a secas no
+    significa nada. En producción lo mandó a 'otro' —el bot repitió el mismo
+    resumen sin corregir nada— y a "15,988 usd" lo mandó a 'confirmar', que
+    habría registrado la venta con el precio viejo. Con el resumen y la
+    última frase del bot delante, los mismos mensajes se clasifican bien en
+    el mismo modelo: es contexto lo que faltaba, no inteligencia.
+    """
     client = client or anthropic.Anthropic()
+    contexto = ""
+    if resumen:
+        contexto += f"\n\nEsto es lo que le mostró:\n\n{resumen}"
+    if ultimo:
+        contexto += f'\n\nY lo último que le dijo fue: "{ultimo}"'
     resp = client.messages.parse(
         model=MODELO_CLASIFICADOR,
         max_tokens=100,
-        system=(
-            "Clasificas la respuesta de un vendedor de viajes a un resumen de "
-            "venta que le mostró el sistema. Responde solo con la intención."
-        ),
+        system=INSTRUCCIONES_CLASIFICADOR.format(contexto=contexto),
         messages=[{"role": "user", "content": mensaje}],
         output_format=RespuestaVendedor,
     )
@@ -506,12 +529,17 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
         if not boton and trae_liga(texto):
             return _sumar_liga(db, tenant, pendiente, texto, client=client)
 
-        intencion = boton or _clasificar(texto, client=client)
+        vigente = pendiente.get("confirmado") or pendiente["propuesta"] or {}
+        intencion = boton or _clasificar(
+            texto,
+            resumen=resumen(vigente),
+            ultimo=pendiente.get("ultimo_bot") or "",
+            client=client,
+        )
 
         if intencion == "confirmar":
-            # Se confirma el borrador si hubo correcciones, y la propuesta
+            # `vigente` es el borrador si hubo correcciones, y la propuesta
             # original si el vendedor aceptó a la primera.
-            vigente = pendiente.get("confirmado") or pendiente["propuesta"] or {}
 
             # Una venta sin importe no sirve de nada en un registro de
             # ventas, y pasa seguido: un voucher confirma la reserva pero no
@@ -545,7 +573,6 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             # caracteres la frase del vendedor quedaba ahogada y el modelo la
             # ignoraba. Ver crm/extraction.py::aplicar_correccion.
             from crm.extraction import aplicar_correccion
-            vigente = pendiente.get("confirmado") or pendiente["propuesta"] or {}
             nueva, cambio = aplicar_correccion(vigente, texto, client=client)
 
             if not cambio:
@@ -561,10 +588,7 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             db.guardar_borrador(pendiente["id"], tenant_id, nueva)
             return _pedir_confirmacion(nueva, "Corregido")
 
-        return _pedir_confirmacion(
-            pendiente.get("confirmado") or pendiente["propuesta"] or {},
-            "Esto es lo que tengo",
-        )
+        return _pedir_confirmacion(vigente, "Esto es lo que tengo")
 
     # ── No hay nada pendiente: el mensaje es material nuevo ──
 

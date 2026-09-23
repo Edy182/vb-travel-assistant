@@ -1,0 +1,65 @@
+{
+  "_comentario": [
+    "Qué quiso decir el vendedor al contestar un resumen. Cada caso trae el",
+    "mensaje, lo último que el bot le había dicho, y la intención correcta.",
+    "",
+    "Los primeros cuatro salieron de producción el 23 de septiembre de 2026:",
+    "el clasificador veía el mensaje solo, sin el resumen ni la pregunta que",
+    "lo provocó, y '15,988.00 USD' le salía 'otro' —el bot repetía el mismo",
+    "resumen— mientras que '15,988 usd' le salía 'confirmar', que habría",
+    "registrado la venta con el precio viejo."
+  ],
+  "resumen": {
+    "nombre_cliente": "Javier Duarte Carmona",
+    "destino": "Japón",
+    "fecha_ida": "2026-09-15",
+    "fecha_vuelta": "2026-09-26",
+    "adultos": 4,
+    "ninos": 0,
+    "edades_ninos": [],
+    "categoria_hotel": "3 estrellas",
+    "hotel": "",
+    "ciudad_salida": "Ciudad de México",
+    "precio_venta": 13188.0,
+    "costo": 0.0,
+    "comision": 0.0,
+    "moneda": "USD",
+    "proveedor": "MegaTravel",
+    "estatus": "vendida",
+    "tipo": "hotel + vuelo",
+    "notas": "",
+    "numero_reserva": "",
+    "telefono_cliente": "",
+    "tipo_documento": "conversacion",
+    "campos_inciertos": ["precio_venta"]
+  },
+  "preguntas": {
+    "resumen": "Esto entendí de la venta: {resumen}\n\n¿La registro así?",
+    "valor": "Entendí que hay algo que corregir, pero no cuál es el dato correcto. Dímelo con el valor: por ejemplo \"el precio son 45,000\" o \"son 3 adultos\".",
+    "precio": "Antes de registrarla: no encontré el precio. ¿En cuánto la vendiste? Si prefieres dejarla sin importe, vuelve a decirme que la registre."
+  },
+  "casos": [
+    {"mensaje": "15,988.00 USD", "tras": "valor", "esperado": "corregir"},
+    {"mensaje": "15,988 usd", "tras": "valor", "esperado": "corregir"},
+    {"mensaje": "15,988.00 USD", "tras": "resumen", "esperado": "corregir"},
+    {"mensaje": "Precio", "tras": "resumen", "esperado": "corregir"},
+
+    {"mensaje": "son 3 adultos", "tras": "resumen", "esperado": "corregir"},
+    {"mensaje": "el hotel es Riu Palace", "tras": "resumen", "esperado": "corregir"},
+    {"mensaje": "la fecha de regreso es el 27", "tras": "resumen", "esperado": "corregir"},
+    {"mensaje": "no, el proveedor fue Mega Travel", "tras": "resumen", "esperado": "corregir"},
+
+    {"mensaje": "62 mil pesos", "tras": "precio", "esperado": "corregir"},
+    {"mensaje": "regístrala así", "tras": "precio", "esperado": "confirmar"},
+
+    {"mensaje": "sí", "tras": "resumen", "esperado": "confirmar"},
+    {"mensaje": "adelante", "tras": "resumen", "esperado": "confirmar"},
+    {"mensaje": "correcto", "tras": "resumen", "esperado": "confirmar"},
+    {"mensaje": "está bien así", "tras": "resumen", "esperado": "confirmar"},
+    {"mensaje": "👍", "tras": "resumen", "esperado": "confirmar"},
+
+    {"mensaje": "no la registres", "tras": "resumen", "esperado": "descartar"},
+    {"mensaje": "olvídalo", "tras": "resumen", "esperado": "descartar"},
+    {"mensaje": "bórrala", "tras": "resumen", "esperado": "descartar"}
+  ]
+}
