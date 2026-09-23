@@ -697,6 +697,41 @@ def manejar_archivo(tenant, vendedor, datos, nombre, content_type="", db=None,
     return _pedir_confirmacion(propuesta, "Ya leí la conversación. Esto entendí")
 
 
+def bienvenida(tenant, vendedor, tenant_id, vendedor_id):
+    """Lo que ve un vendedor la primera vez que le escribe al bot, y nunca más.
+
+    Va una sola vez y lleva la liga de subida incluida, en vez de esperar a
+    que la pida. La razón: el export de una conversación siempre viaja en
+    .zip y WhatsApp nunca entrega ese formato, así que sabemos de antemano
+    que va a fallar. Hacer que cada vendedor tropiece primero para rescatarlo
+    después es peor que decírselo desde el principio — aquí el tropiezo es
+    seguro, no una posibilidad.
+
+    De lo demás no se explica nada: mandar un PDF, una captura o dictar la
+    venta funciona sin instrucciones, y una lista de formatos que nadie pidió
+    es ruido.
+    """
+    from crm.subida import liga_de_subida
+
+    nombre = (vendedor.get("nombre") or "").split(" ")[0]
+    saludo = f"¡Hola {nombre}!" if nombre else "¡Hola!"
+    agencia = tenant.get("name") or "la agencia"
+    liga = liga_de_subida(tenant_id, vendedor_id)
+
+    return "\n".join([
+        f"{saludo} Soy el asistente de {agencia}. Aquí registras tus ventas.",
+        "",
+        "Mándame lo que tengas y yo saco los datos: la cotización en PDF, una "
+        "captura de pantalla, la liga del mayorista, o simplemente cuéntame "
+        "qué vendiste. Te muestro lo que entendí y tú confirmas.",
+        "",
+        "Si quieres pasarme una conversación completa con un cliente, "
+        "expórtala desde WhatsApp y súbela aquí:",
+        liga,
+        "(por WhatsApp no me llegan esos archivos, por eso la liga)",
+    ])
+
+
 def manejar_lote(tenant, vendedor, mensajes, db=None, client=None, boton=""):
     """Procesa de un tirón todo lo que el vendedor mandó en ráfaga.
 

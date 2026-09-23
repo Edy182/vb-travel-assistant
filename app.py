@@ -27,7 +27,7 @@ from db import (init_db, load_conversation, save_conversation, load_all_conversa
                 confirmar_extraccion, descartar_extraccion, listar_ventas,
                 metricas_extraccion, guardar_borrador, calidad_extraccion,
                 listar_documentos, get_documento,
-                encolar_mensaje, reclamar_lote,
+                encolar_mensaje, reclamar_lote, marcar_bienvenida,
                 get_vendedor_por_whatsapp, crear_vendedor, listar_vendedores,
                 get_vendedor)
 # Supplier integration. search_hotels routes between TravelgateX (API),
@@ -1600,6 +1600,19 @@ def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None,
     from crm import almacen
 
     tenant_id = tenant["id"]
+
+    # La primera vez que este vendedor escribe, se le explica cómo funciona
+    # —una sola vez— y se le da la liga de subida de una. Va antes de
+    # procesar su mensaje, no en lugar de él: lo que mandó se atiende igual.
+    if marcar_bienvenida(vendedor["id"], tenant_id):
+        from crm.whatsapp_flow import bienvenida
+        try:
+            send_whatsapp_message(
+                from_number,
+                bienvenida(tenant, vendedor, tenant_id, vendedor["id"]),
+                tenant)
+        except Exception as e:
+            print(f"CRM bienvenida error: {e}", flush=True)
 
     # Un botón es una respuesta a algo que ya está en pantalla: no tiene nada
     # que esperar y hacerlo sentiría lentísimo.

@@ -149,6 +149,9 @@ def init_db():
                     email       TEXT,
                     whatsapp    TEXT,
                     activo      BOOLEAN NOT NULL DEFAULT TRUE,
+                    -- Cuándo se le mandó la bienvenida. Se manda UNA vez: un
+                    -- bot que explica lo mismo cada semana cansa.
+                    bienvenida_at TIMESTAMPTZ,
                     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     UNIQUE (tenant_id, whatsapp)
                 )
@@ -290,6 +293,18 @@ def init_db():
                 ON mensajes_entrantes (tenant_id, vendedor_id, created_at)
                 WHERE procesado_at IS NULL
             """)
+
+            # Columnas que se agregaron después de que la tabla ya existía en
+            # producción: `CREATE TABLE IF NOT EXISTS` no las añade solo.
+            for tabla, columna, tipo in [
+                ("vendedores", "bienvenida_at", "TIMESTAMPTZ"),
+                ("extracciones", "archivos", "JSONB NOT NULL DEFAULT '[]'"),
+                ("extracciones", "origen", "TEXT NOT NULL DEFAULT 'export'"),
+                ("ventas", "comision", "NUMERIC(12,2)"),
+            ]:
+                cur.execute(
+                    f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {columna} {tipo}"
+                )
             # Seed admin tenant from env vars if no tenants exist
             cur.execute("SELECT COUNT(*) FROM tenants")
             if cur.fetchone()[0] == 0:
@@ -1396,5 +1411,26 @@ def limpiar_mensajes_viejos(dias=7):
             borradas = cur.rowcount
         conn.commit()
         return borradas
+    finally:
+        _pool.putconn(conn)
+
+
+def marcar_bienvenida(vendedor_id, tenant_id):
+    """Deja constancia de que ya se le explicó al vendedor cómo funciona.
+
+    Devuelve True solo la primera vez. El UPDATE con la condición adentro es
+    lo que hace que, si dos mensajes suyos entran a la vez por procesos
+    distintos, solo uno mande la bienvenida.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE vendedores SET bienvenida_at = NOW()
+                WHERE id = %s AND tenant_id = %s AND bienvenida_at IS NULL
+            """, (vendedor_id, tenant_id))
+            primera = cur.rowcount > 0
+        conn.commit()
+        return primera
     finally:
         _pool.putconn(conn)
