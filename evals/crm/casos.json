@@ -1,0 +1,107 @@
+{
+  "_comentario": [
+    "Cada caso es material real o realista más la respuesta correcta anotada por",
+    "una persona. Solo se escriben los campos que el material sí contiene: lo que",
+    "no está aquí no se evalúa, porque exigirle un dato que no existe castigaría",
+    "al modelo por no inventar — que es justo lo que queremos que haga.",
+    "",
+    "Para agregar un caso: pon el archivo en casos/, agrega la entrada aquí con",
+    "lo que debería salir, y corre el runner. Los casos reales de la base se",
+    "suman solos con --reales."
+  ],
+  "casos": [
+    {
+      "id": "pdf_cotizacion_mayorista",
+      "descripcion": "Cotización de mayorista en PDF. El caso más rico: trae los tres montos, que una conversación nunca da.",
+      "archivo": "cotizacion_megatravel.pdf",
+      "origen": "pdf",
+      "esperado": {
+        "nombre_cliente": "Lorena Gutierrez Mena",
+        "telefono_cliente": "5528417730",
+        "destino": "Riviera Maya",
+        "fecha_ida": "2027-02-12",
+        "fecha_vuelta": "2027-02-18",
+        "adultos": 2,
+        "ninos": 2,
+        "edades_ninos": [
+          7,
+          11
+        ],
+        "categoria_hotel": "5 estrellas",
+        "hotel": "Bahia Principe Grand Coba",
+        "ciudad_salida": "Ciudad de México",
+        "precio_venta": 74350,
+        "costo": 65800,
+        "comision": 8550,
+        "moneda": "MXN",
+        "proveedor": "Mega Travel",
+        "estatus": "cotizada"
+      }
+    },
+    {
+      "id": "captura_cotizacion",
+      "descripcion": "Captura de pantalla de una cotización. Prueba que el modelo lee imágenes tan bien como documentos.",
+      "archivo": "captura_travelinn.png",
+      "origen": "imagen",
+      "esperado": {
+        "nombre_cliente": "Norma Alicia Beltran Rios",
+        "telefono_cliente": "3311874420",
+        "destino": "Los Cabos",
+        "fecha_ida": "2027-04-08",
+        "fecha_vuelta": "2027-04-13",
+        "adultos": 2,
+        "ninos": 0,
+        "categoria_hotel": "lujo",
+        "hotel": "Grand Velas Los Cabos",
+        "ciudad_salida": "Guadalajara",
+        "precio_venta": 96400,
+        "costo": 84100,
+        "comision": 12300,
+        "moneda": "MXN",
+        "proveedor": "Travel Inn",
+        "estatus": "cotizada"
+      }
+    },
+    {
+      "id": "export_conversacion_whatsapp",
+      "descripcion": "Conversación completa con el cliente. Sin costo ni comisión a propósito: una charla nunca los menciona, y el modelo no debe inventarlos.",
+      "archivo": "export_conversacion.txt",
+      "origen": "export",
+      "esperado": {
+        "nombre_cliente": "Valeria Mendoza",
+        "destino": "Cancún",
+        "fecha_ida": "2027-01-05",
+        "fecha_vuelta": "2027-01-10",
+        "adultos": 2,
+        "ninos": 1,
+        "edades_ninos": [
+          9
+        ],
+        "hotel": "Riu Palace Las Americas",
+        "ciudad_salida": "Guadalajara",
+        "precio_venta": 58400,
+        "costo": 0,
+        "comision": 0,
+        "estatus": "vendida"
+      }
+    },
+    {
+      "id": "enlace_cotizacion_hoteldo",
+      "descripcion": "Enlace público que arma su contenido con JavaScript. Obliga a la cascada: lectura simple primero, navegador después. La fecha de vuelta es cuando el vuelo SALE del destino (26), aunque aterrice el 27 de madrugada.",
+      "url": "https://ag00098279-hoteldo.e-agencias.com/quotations/PR555b90a0da1b4cf2af901768aef4458529797889",
+      "origen": "link",
+      "esperado": {
+        "destino": "Cancún",
+        "fecha_ida": "2026-12-19",
+        "fecha_vuelta": "2026-12-26",
+        "adultos": 5,
+        "ninos": 0,
+        "precio_venta": 28502,
+        "moneda": "MXN",
+        "proveedor": "HotelDO",
+        "estatus": "cotizada"
+      },
+      "sin_advertencias": true
+    }
+  ]
+}
