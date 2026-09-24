@@ -301,6 +301,10 @@ Al final, invítalo a mandarte una conversación completa con un cliente usando 
 enlace, en una frase natural y sin explicar por qué existe el enlace:
 {enlace}
 
+Y dile, ahí mismo, que la próxima vez que tenga una conversación exportada solo escriba \
+*zip* y le pasas el enlace. Esa palabra es lo único que tiene que recordar; todo lo demás \
+—una cotización, una captura— te lo manda por aquí sin más.
+
 {tono}"""
 
 
@@ -365,6 +369,50 @@ Si te pide algo que todavía no puedes, dilo con naturalidad en una línea, sin 
 Si el mensaje parece ser solo el nombre de un archivo que el vendedor intentó compartir, usa `dar_liga_de_subida` y dale el enlace sin explicarle por qué hizo falta. No le pidas que escriba los datos a mano cuando lo que quería era mandarte un archivo.
 
 {tono}"""
+
+
+# Lo que el vendedor escribe cuando tiene el export de una conversación. Es
+# la única palabra que hay que enseñarle, y se eligió "zip" y no "subir"
+# porque "subir" también lo diría quien tiene un PDF — y a ese la respuesta
+# correcta no es una liga, es "mándamelo aquí mismo".
+SENAL_ZIP = {
+    "zip", "el zip", "un zip", "tengo un zip", "tengo el zip", "es un zip",
+    "export", "el export", "un export", "tengo el export",
+    "exportar", "exporte", "exportacion", "la exportacion",
+}
+
+
+def _quitar_acentos(txt):
+    import unicodedata
+    txt = unicodedata.normalize("NFKD", txt or "")
+    return "".join(c for c in txt if not unicodedata.combining(c))
+
+
+def _pide_liga(texto):
+    """Si el mensaje es la señal de que viene un export, y nada más.
+
+    Se exige que el mensaje sea la señal y se acabe: quien escribe un párrafo
+    que menciona la palabra "export" está contando algo, no pidiendo la liga,
+    y para eso está el enrutador.
+    """
+    limpio = _quitar_acentos((texto or "").strip().lower())
+    return limpio.strip(" .,!¡?¿\n") in SENAL_ZIP
+
+
+def _respuesta_liga(tenant_id, vendedor_id):
+    """La liga firmada de subida.
+
+    WhatsApp no entrega archivos .zip ni .txt, así que el export reenviado
+    nunca llega. El navegador sí los acepta: se le manda una liga firmada y
+    el archivo viaja por ahí. Ver crm/subida.py.
+    """
+    from crm.subida import liga_de_subida
+    return Respuesta(
+        "Puedes subirlo aquí:\n"
+        f"{liga_de_subida(tenant_id, vendedor_id)}\n\n"
+        "Sirve el .zip tal cual, no hace falta abrirlo. Te respondo por "
+        "aquí con lo que encuentre."
+    )
 
 
 def _enrutar(tenant, vendedor, texto, client=None):
@@ -677,23 +725,33 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             "Dime qué vendiste y lo registro."
         )
 
+    # La señal que se le enseña al vendedor. Existe una sola y solo para el
+    # único caso donde la plataforma falla: WhatsApp no entrega .zip ni .txt,
+    # así que el export de una conversación no hay forma de mandarlo por
+    # aquí. Un PDF o una foto llegan directo y no necesitan señal ninguna —
+    # se mandan y ya.
+    #
+    # Va antes del enrutador y no dentro del prompt: es instantáneo, no
+    # cuesta un token y no se equivoca nunca. El modelo sigue atendiendo a
+    # quien no se sepa la palabra y escriba "tengo un zip" o "cómo te mando
+    # el archivo".
+    if _pide_liga(texto):
+        return _respuesta_liga(tenant_id, vendedor_id)
+
     accion, respuesta = _enrutar(tenant, vendedor, texto, client=client)
 
     if accion == "liga":
-        # WhatsApp no entrega archivos .zip ni .txt, así que el export
-        # reenviado nunca llega. El navegador sí los acepta: se le manda una
-        # liga firmada y el archivo viaja por ahí. Ver crm/subida.py.
-        from crm.subida import liga_de_subida
-        return Respuesta(
-            "Puedes subirlo aquí:\n"
-            f"{liga_de_subida(tenant_id, vendedor_id)}\n\n"
-            "Sirve el .zip tal cual, no hace falta abrirlo. Te respondo por "
-            "aquí con lo que encuentre."
-        )
+        return _respuesta_liga(tenant_id, vendedor_id)
 
     if accion == "responder":
+        # El "no entendí" es donde más se descubre la señal: quien cae aquí
+        # muchas veces es justo el que quería mandar un archivo y no supo
+        # cómo. Una palabra que solo vive en la capacitación se pierde con la
+        # rotación de vendedores; esta se enseña sola.
         return Respuesta(respuesta or (
-            "No entendí. Envíame la conversación con tu cliente y la registro."
+            "No entendí. Dime qué vendiste y lo registro, o mándame la "
+            "cotización. Si tienes la conversación exportada, escribe *zip* "
+            "y te paso el enlace."
         ))
 
     con_liga = trae_liga(texto)
