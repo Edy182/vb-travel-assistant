@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { useSyncExternalStore, useEffect } from "react";
+import { useSyncExternalStore, useEffect, useState } from "react";
 import {
+  Receipt,
   Inbox,
   Clock,
   BarChart3,
@@ -18,6 +19,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
+import { checkAuth } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { VoyageWordmark } from "@/components/logo";
 import {
@@ -28,16 +30,33 @@ import {
   getMutedServerSnapshot,
 } from "@/components/notifications-host";
 
-const sections = [
+// El menú del dueño de la franquicia arriba, y una sola entrada: sus ventas.
+// Va creciendo conforme existan comisiones, conversión y clientes.
+//
+// Lo de "Chat web" es del bot que atiende a los clientes finales. Sigue
+// funcionando, pero no puede competir por el primer lugar con lo único que
+// se usa todos los días: un menú de seis entradas donde solo una sirve es
+// peor que un menú de una.
+//
+// "Sistema" es para nosotros, no para el franquiciatario. Monitor y Errores
+// son del scraper, y Franquicias lista a TODOS los inquilinos — el backend
+// ya lo protege con @require_auth/@require_admin, pero enseñarle la pestaña
+// a quien va a recibir un 403 solo le dice que hay algo que no es suyo.
+const SECCIONES = [
   {
+    items: [{ href: "/dashboard", icon: Receipt, label: "Ventas" }],
+  },
+  {
+    label: "Chat web",
     items: [
-      { href: "/dashboard", icon: Inbox, label: "Pendientes" },
+      { href: "/dashboard/pendientes", icon: Inbox, label: "Pendientes" },
       { href: "/dashboard/history", icon: Clock, label: "Historial" },
       { href: "/dashboard/metrics", icon: BarChart3, label: "Métricas" },
     ],
   },
   {
     label: "Sistema",
+    soloAdmin: true,
     items: [
       { href: "/dashboard/monitor", icon: Monitor, label: "Monitor" },
       { href: "/dashboard/errors", icon: AlertTriangle, label: "Errores" },
@@ -68,6 +87,16 @@ export function Sidebar({
 }: SidebarProps) {
   const pathname = usePathname();
   const muted = useSyncExternalStore(subscribeMuted, getMutedSnapshot, getMutedServerSnapshot);
+
+  // Arranca en false para que la sección de sistema no parpadee visible
+  // mientras se resuelve la sesión.
+  const [esAdmin, setEsAdmin] = useState(false);
+  useEffect(() => {
+    checkAuth()
+      .then((s) => setEsAdmin(Boolean(s?.is_admin)))
+      .catch(() => setEsAdmin(false));
+  }, []);
+  const secciones = SECCIONES.filter((s) => !s.soloAdmin || esAdmin);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -169,7 +198,7 @@ export function Sidebar({
         </div>
 
         <nav className={cn("flex-1 overflow-y-auto pt-10", narrow ? "md:px-2" : "px-3")}>
-          {sections.map((section, si) => (
+          {secciones.map((section, si) => (
             <div key={si} className={cn(si > 0 && "mt-12")}>
               {section.label && (
                 <p

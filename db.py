@@ -1204,9 +1204,15 @@ def listar_ventas(tenant_id, limite=100):
     try:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT v.*, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
+                SELECT v.*, c.nombre AS cliente_nombre,
+                       c.telefono AS cliente_telefono,
+                       -- LEFT: una venta registrada antes de que existieran
+                       -- los vendedores no tiene ninguno, y perderla de la
+                       -- lista por eso sería peor que mostrarla sin nombre.
+                       COALESCE(ve.nombre, '') AS vendedor_nombre
                 FROM ventas v
                 JOIN clientes c ON c.id = v.cliente_id
+                LEFT JOIN vendedores ve ON ve.id = v.vendedor_id
                 WHERE v.tenant_id = %s
                 ORDER BY v.created_at DESC
                 LIMIT %s
