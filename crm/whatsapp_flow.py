@@ -824,10 +824,11 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             texto, tenant, vendedor, db, tono=INSTRUCCIONES_TONO,
             ultimo=vendedor.get("ultima_conversacion") or "",
             hoy=_hoy().isoformat(), client=client)
-        # Se guarda el intercambio para que el siguiente mensaje sepa de qué
-        # venta se venía hablando. Sin esto, "déjala como vendida" después de
-        # hablar de Valerie preguntaba "¿cuál venta?".
-        db.recordar_conversacion(vendedor_id, tenant_id, texto, texto_resp)
+        # El intercambio no se guarda aquí. Lo guarda quien manda la
+        # respuesta —app.py::_responder_vendedor—, que es el único punto por
+        # el que sale todo lo que el vendedor lee. Escribirlo también aquí
+        # dejaba la mitad de la conversación con memoria y la otra mitad sin
+        # ella, según por qué rama hubiera pasado.
         return Respuesta(texto_resp or
                          "No encontré esa venta. Dime el nombre del cliente "
                          "o el destino y la busco otra vez.")

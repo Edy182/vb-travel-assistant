@@ -1546,7 +1546,7 @@ def chat():
 # WHATSAPP WEBHOOK (resolves tenant from To number)
 # ═══════════════════════════════════
 
-def _responder_vendedor(tenant, numero, respuesta):
+def _responder_vendedor(tenant, numero, respuesta, mensaje=""):
     """Manda la respuesta al vendedor, con botones cuando se puede.
 
     El texto plano no es un plan B triste: es lo que se manda siempre que la
@@ -1555,26 +1555,29 @@ def _responder_vendedor(tenant, numero, respuesta):
     los dos casos; los botones solo le quitan ambigüedad.
     """
     from crm import botones
-    from crm.whatsapp_flow import Respuesta, _pendiente_vigente
+    from crm.whatsapp_flow import Respuesta
 
     if isinstance(respuesta, str):
         respuesta = Respuesta(respuesta)
 
     # Lo que el bot acaba de decir es el contexto del siguiente mensaje del
-    # vendedor, así que se guarda junto a la venta que está esperando. Sin
-    # esto el clasificador lee "15,988 USD" a secas y no puede saber que es
-    # la respuesta a "dime cuál es el valor correcto".
-    # Se busca por vendedor, no por franquicia: si no, lo que el bot le dijo
-    # a un vendedor queda pegado a la venta de su compañero.
+    # vendedor. Sin esto el turno lee "15,988 USD" a secas y no puede saber
+    # que es la respuesta a "dime cuál es el valor correcto".
+    #
+    # Aquí, y en ningún otro lado. Es el único punto por el que sale TODO lo
+    # que el vendedor lee, así que es el único que puede guardar la
+    # conversación completa. Cuando esto escribía en la venta pendiente, un
+    # mensaje sin venta abierta no dejaba rastro; y cuando además la rama de
+    # consultas escribía por su cuenta, había dos memorias que podían
+    # contradecirse. Una sola memoria necesita un solo escritor.
     try:
         import db as _db
         quien = _db.get_vendedor_por_whatsapp(tenant["id"], numero)
-        pendiente = _pendiente_vigente(_db, tenant["id"],
-                                       quien["id"] if quien else None)
-        if pendiente:
-            _db.guardar_ultimo_bot(pendiente["id"], tenant["id"], respuesta.texto)
+        if quien:
+            _db.recordar_conversacion(quien["id"], tenant["id"],
+                                      mensaje, respuesta.texto)
     except Exception as e:
-        print(f"CRM ultimo_bot error: {e}", flush=True)
+        print(f"CRM memoria error: {e}", flush=True)
 
     try:
         if botones.enviar(tenant, numero, respuesta):
@@ -1666,7 +1669,7 @@ def _atender_mensaje_vendedor(tenant, vendedor, from_number, body, media,
             log_error(None, "crm_whatsapp", str(e), tenant_id=tenant_id)
             respuesta = ("Algo falló de mi lado al procesar eso. Intenta de "
                          "nuevo en un momento.")
-        _responder_vendedor(tenant, from_number, respuesta)
+        _responder_vendedor(tenant, from_number, respuesta, mensaje=boton)
         return
 
     ruta = nombre = tipo = None
@@ -1682,7 +1685,8 @@ def _atender_mensaje_vendedor(tenant, vendedor, from_number, body, media,
                     "captura, o cuéntame los datos.")
             ruta = almacen.guardar(tenant_id, nombre, datos)
         except MediaNoSoportado as e:
-            _responder_vendedor(tenant, from_number, str(e))
+            _responder_vendedor(tenant, from_number, str(e),
+                                mensaje=f"[archivo] {nombre or ''}")
             return
         except Exception as e:
             print(f"CRM media error: {e}", flush=True)
@@ -1690,7 +1694,8 @@ def _atender_mensaje_vendedor(tenant, vendedor, from_number, body, media,
             _responder_vendedor(
                 tenant, from_number,
                 "No pude abrir ese archivo. Si es una conversación exportada, "
-                "pídeme la liga para subirla.")
+                "pídeme la liga para subirla.",
+                mensaje=f"[archivo] {nombre or ''}")
             return
 
     _db.encolar_mensaje(tenant_id, vendedor["id"], texto=body or "",
@@ -1708,7 +1713,8 @@ def _atender_mensaje_vendedor(tenant, vendedor, from_number, body, media,
         # Otro proceso se llevó el lote, incluido este mensaje. Él contesta.
         return
 
-    if trae_liga(" ".join(m.get("texto") or "" for m in lote)):
+    dicho = " ".join(m.get("texto") or "" for m in lote).strip()
+    if trae_liga(dicho):
         try:
             send_whatsapp_message(
                 from_number, "Voy abriendo la liga, dame unos segundos…", tenant)
@@ -1722,7 +1728,7 @@ def _atender_mensaje_vendedor(tenant, vendedor, from_number, body, media,
         log_error(None, "crm_whatsapp", str(e), tenant_id=tenant_id)
         respuesta = ("Algo falló de mi lado al procesar eso. Intenta de nuevo "
                      "en un momento.")
-    _responder_vendedor(tenant, from_number, respuesta)
+    _responder_vendedor(tenant, from_number, respuesta, mensaje=dicho)
 
 
 def _process_whatsapp_message(from_number, to_number, body, media=None, boton=""):
@@ -2546,7 +2552,8 @@ def crm_subir(token):
     numero = vendedor.get("whatsapp") or ""
     if numero and not numero.startswith("whatsapp:"):
         numero = "whatsapp:" + numero
-    _responder_vendedor(tenant, numero, respuesta)
+    _responder_vendedor(tenant, numero, respuesta,
+                        mensaje=f"[archivo] {archivo.filename}")
 
     return pagina("Archivo recibido. Te enviamos el resumen por WhatsApp "
                   "para que lo confirmes.", "ok")
