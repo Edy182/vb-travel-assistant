@@ -371,6 +371,31 @@ def init_db():
                 )
             """)
 
+            # Quién tocó qué venta, cuándo y qué había antes. Una venta
+            # registrada es el papel donde vive una comisión: si alguien le
+            # cambia el precio en octubre, el dueño de la franquicia tiene
+            # que poder ver quién fue sin reconstruirlo de memoria.
+            #
+            # Es barato ahora y caro después: sin esta tabla desde el primer
+            # día, el historial de los meses anteriores no existe y no hay
+            # forma de inventarlo.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS cambios_venta (
+                    id           BIGSERIAL PRIMARY KEY,
+                    venta_id     INTEGER NOT NULL REFERENCES ventas(id) ON DELETE CASCADE,
+                    tenant_id    INTEGER NOT NULL REFERENCES tenants(id),
+                    vendedor_id  INTEGER REFERENCES vendedores(id),
+                    campo        TEXT NOT NULL,
+                    antes        TEXT,
+                    despues      TEXT,
+                    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+                )
+            """)
+            cur.execute("""
+                CREATE INDEX IF NOT EXISTS idx_cambios_venta
+                ON cambios_venta (venta_id, created_at DESC)
+            """)
+
             # Columnas que se agregaron después de que la tabla ya existía en
             # producción: `CREATE TABLE IF NOT EXISTS` no las añade solo.
             for tabla, columna, tipo in [
@@ -383,6 +408,12 @@ def init_db():
                 ("extracciones", "precio_preguntado", "BOOLEAN NOT NULL DEFAULT FALSE"),
                 ("extracciones", "ultimo_bot", "TEXT DEFAULT ''"),
                 ("extracciones", "duplicado_avisado", "BOOLEAN NOT NULL DEFAULT FALSE"),
+                # El dueño de la franquicia puede tocar las ventas de todos;
+                # un vendedor ve todas pero solo edita las suyas. Sin esta
+                # bandera no hay forma de distinguirlos, y en una agencia
+                # donde el dueño atiende y además revisa a su equipo esa
+                # distinción es el día a día.
+                ("vendedores", "es_dueno", "BOOLEAN NOT NULL DEFAULT FALSE"),
             ]:
                 cur.execute(
                     f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {columna} {tipo}"
@@ -1699,6 +1730,160 @@ def marcar_duplicado_avisado(extraccion_id, tenant_id):
                 WHERE id = %s AND tenant_id = %s
             """, (extraccion_id, tenant_id))
         conn.commit()
+    finally:
+        _pool.putconn(conn)
+
+
+# Lo que un vendedor puede cambiar por WhatsApp. Deliberadamente NO están
+# `tenant_id`, `vendedor_id`, `folio` ni `created_at`: son la identidad de la
+# venta, no sus datos, y moverlos desde un chat rompe la contabilidad sin que
+# nadie se entere.
+CAMPOS_EDITABLES = {
+    "destino", "fecha_ida", "fecha_vuelta", "adultos", "ninos",
+    "categoria_hotel", "hotel", "tipo", "ciudad_salida",
+    "precio_venta", "costo", "comision", "moneda", "proveedor",
+    "numero_reserva", "estatus", "notas",
+}
+
+
+def buscar_ventas(tenant_id, texto="", limite=5):
+    """Las ventas que empatan con lo que el vendedor dijo.
+
+    Se busca como habla una persona —"la de Javier", "Cancún", "866803"— y
+    no por folio, que nadie recuerda. Barre el nombre y el teléfono del
+    cliente, el destino, el hotel, el proveedor y el número de reserva.
+
+    Sin texto devuelve las últimas, que es lo que contesta "¿cuál fue mi
+    última venta?".
+
+    Las canceladas se incluyen: preguntar por una venta que se canceló es
+    justo cuando hace falta verla.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            # Sin acentos de los dos lados: nadie escribe "Cancún" con
+            # tilde desde el celular, y buscar su propia venta y que no
+            # aparezca es peor que no tener búsqueda. Se hace con `translate`
+            # y no con la extensión `unaccent` para no depender de que esté
+            # instalada en la base de cada despliegue.
+            sin_tildes = ("translate({c}, "
+                          "'áéíóúüñÁÉÍÓÚÜÑ', 'aeiouunAEIOUUN')")
+            limpio = (texto or "").strip()
+            patron = f"%{limpio}%"
+            cur.execute(f"""
+                SELECT v.*, c.nombre AS cliente_nombre,
+                       c.telefono AS cliente_telefono,
+                       vd.nombre AS vendedor_nombre
+                FROM ventas v
+                JOIN clientes c ON c.id = v.cliente_id
+                LEFT JOIN vendedores vd ON vd.id = v.vendedor_id
+                WHERE v.tenant_id = %s
+                  AND (%s = '' OR
+                       {sin_tildes.format(c='c.nombre')} ILIKE {sin_tildes.format(c='%s')} OR
+                       c.telefono ILIKE %s OR
+                       {sin_tildes.format(c='v.destino')} ILIKE {sin_tildes.format(c='%s')} OR
+                       {sin_tildes.format(c='v.hotel')} ILIKE {sin_tildes.format(c='%s')} OR
+                       {sin_tildes.format(c='v.proveedor')} ILIKE {sin_tildes.format(c='%s')} OR
+                       v.numero_reserva ILIKE %s OR
+                       v.folio::text = %s)
+                ORDER BY v.created_at DESC
+                LIMIT %s
+            """, (tenant_id, limpio, patron, patron, patron, patron, patron,
+                  patron, limpio, limite))
+            return _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
+
+
+def puede_editar(vendedor, venta):
+    """Si ese vendedor puede tocar esa venta.
+
+    El dueño puede con todas; un vendedor solo con las suyas. Ver todas y
+    editar solo las propias es lo que pidió Edgar, y se corresponde con cómo
+    trabaja una agencia: el equipo se consulta entre sí, pero la venta de
+    cada quien es suya hasta que el dueño diga otra cosa.
+    """
+    if not vendedor:
+        return False
+    if vendedor.get("es_dueno"):
+        return True
+    return venta.get("vendedor_id") == vendedor.get("id")
+
+
+def editar_venta(venta_id, tenant_id, cambios, vendedor_id=None):
+    """Cambia campos de una venta ya registrada y deja rastro de cada uno.
+
+    Devuelve la lista de cambios aplicados como (campo, antes, después), o
+    None si la venta no existe. Los campos que no están en CAMPOS_EDITABLES
+    se ignoran en silencio: son la identidad de la venta, no sus datos.
+    """
+    limpios = {k: v for k, v in (cambios or {}).items()
+               if k in CAMPOS_EDITABLES}
+    if not limpios:
+        return []
+
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM ventas WHERE id = %s AND tenant_id = %s",
+                        (venta_id, tenant_id))
+            filas = _filas_a_dicts(cur)
+            if not filas:
+                return None
+            antes = filas[0]
+
+            aplicados = []
+            for campo, nuevo in limpios.items():
+                viejo = antes.get(campo)
+                if str(viejo) == str(nuevo):
+                    continue
+                cur.execute(
+                    f"UPDATE ventas SET {campo} = %s, updated_at = now() "
+                    "WHERE id = %s AND tenant_id = %s",
+                    (nuevo, venta_id, tenant_id))
+                cur.execute("""
+                    INSERT INTO cambios_venta
+                        (venta_id, tenant_id, vendedor_id, campo, antes, despues)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                """, (venta_id, tenant_id, vendedor_id, campo,
+                      None if viejo is None else str(viejo), str(nuevo)))
+                aplicados.append((campo, viejo, nuevo))
+        conn.commit()
+        return aplicados
+    finally:
+        _pool.putconn(conn)
+
+
+def cancelar_venta(venta_id, tenant_id, vendedor_id=None, motivo=""):
+    """Marca la venta como cancelada. NO la borra, y es a propósito.
+
+    Una venta registrada es el papel donde vive una comisión. Borrarla desde
+    un chat no tiene papelera: se va el monto, el cliente y el mes, y nadie
+    se entera hasta que no cuadran los números. Cancelada sale de los totales,
+    deja rastro y se revierte con un mensaje.
+    """
+    return editar_venta(venta_id, tenant_id,
+                        {"estatus": "cancelada",
+                         **({"notas": motivo} if motivo else {})},
+                        vendedor_id=vendedor_id)
+
+
+def historial_venta(venta_id, tenant_id, limite=20):
+    """Quién cambió qué y cuándo, lo más reciente primero."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT c.campo, c.antes, c.despues, c.created_at,
+                       v.nombre AS vendedor_nombre
+                FROM cambios_venta c
+                LEFT JOIN vendedores v ON v.id = c.vendedor_id
+                WHERE c.venta_id = %s AND c.tenant_id = %s
+                ORDER BY c.created_at DESC
+                LIMIT %s
+            """, (venta_id, tenant_id, limite))
+            return _filas_a_dicts(cur)
     finally:
         _pool.putconn(conn)
 
