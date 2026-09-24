@@ -240,6 +240,19 @@ def main():
         print(f"  {origen:9s} {len(del_tipo) - fallados}/{len(del_tipo)} sin fallos")
     print(f"  {'TOTAL':9s} {len(casos) - len(malos)}/{len(casos)}")
 
+    # Lo que costó, en pantalla y en dólares. La disciplina de no correr la
+    # suite completa por cada cambio de redacción solo se sostiene si el
+    # precio se ve; una regla que nadie mide se incumple sola.
+    from crm.turno import GASTO, MODELO as M
+    precio = {"claude-opus-5-5": (4, 20), "claude-opus-5": (5, 25),
+              "claude-sonnet-5": (2, 10), "claude-haiku-4-5": (1, 5)}
+    ent, sal = precio.get(M, (4, 20))
+    costo = GASTO["entrada"] * ent / 1e6 + GASTO["salida"] * sal / 1e6
+    print(f"\n  costó ${costo:.2f} — {GASTO['entrada']:,d} tokens de entrada "
+          f"y {GASTO['salida']:,d} de salida en {M}")
+    if not args.caso and not args.origen:
+        print("  (con --caso <id> o --origen real corres solo una parte)")
+
     if malos:
         sys.exit(1)
 

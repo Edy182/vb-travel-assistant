@@ -33,6 +33,11 @@ import anthropic
 # y el modelo caro sí se nota.
 MODELO = os.getenv("CRM_TURNO_MODEL", "claude-opus-5-5")
 
+# Lo que llevamos gastado en este proceso. No es telemetría: es para que las
+# pruebas puedan decir en pantalla cuánto costó la corrida. Una regla de
+# disciplina que nadie mide se incumple sola.
+GASTO = {"entrada": 0, "salida": 0}
+
 # Los campos que el modelo puede tocar. Se enumeran uno por uno, en vez de
 # aceptar un JSON libre, para que no pueda inventar campos ni devolver la
 # venta entera: una corrección cambia lo que el vendedor mencionó y deja el
@@ -162,6 +167,9 @@ def resolver(venta, mensaje, ultimo="", agencia="la agencia", vendedor="el vende
         messages=[{"role": "user", "content": mensaje}],
         tools=HERRAMIENTAS,
     )
+
+    GASTO["entrada"] += resp.usage.input_tokens
+    GASTO["salida"] += resp.usage.output_tokens
 
     for bloque in resp.content:
         if bloque.type != "tool_use":
