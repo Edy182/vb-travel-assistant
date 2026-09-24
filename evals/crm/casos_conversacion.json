@@ -262,6 +262,91 @@
     },
 
     {
+      "id": "consultar_una_venta",
+      "origen": "real",
+      "descripcion": "El caso de uso que faltaba desde el primer día: el cliente le pregunta al vendedor por su viaje y el vendedor le pregunta al bot, en vez de ir al panel a buscarlo.",
+      "ventas_previas": [
+        {"cliente": "Javier Duarte Carmona", "telefono": "5518542255",
+         "destino": "Japón", "fecha_ida": "2027-03-15", "fecha_vuelta": "2027-03-26",
+         "adultos": 4, "precio_venta": 15988, "comision": 2000, "moneda": "USD",
+         "proveedor": "Mega Travel", "numero_reserva": "30208-85RFI0R",
+         "estatus": "vendida", "folio": 1,
+         "notas": "Vuelos Aeroméxico 58/59, salida Terminal 2."},
+        {"cliente": "Norma Beltrán", "telefono": "3311874420",
+         "destino": "Los Cabos", "fecha_ida": "2027-04-08", "fecha_vuelta": "2027-04-13",
+         "adultos": 2, "precio_venta": 96400, "comision": 12300, "moneda": "MXN",
+         "proveedor": "Travel Inn", "estatus": "vendida", "folio": 2}
+      ],
+      "turnos": [
+        {"vendedor": "cuando sale el vuelo de Javier?",
+         "espera": {"pide": "hablando", "dice": ["15 de marzo"]}}
+      ]
+    },
+    {
+      "id": "consultar_numero_de_reserva",
+      "origen": "real",
+      "descripcion": "El dato que un cliente pide por teléfono y que antes vivía enterrado en las notas.",
+      "ventas_previas": [
+        {"cliente": "Javier Duarte Carmona", "telefono": "5518542255",
+         "destino": "Japón", "fecha_ida": "2027-03-15", "fecha_vuelta": "2027-03-26",
+         "adultos": 4, "precio_venta": 15988, "comision": 2000, "moneda": "USD",
+         "proveedor": "Mega Travel", "numero_reserva": "30208-85RFI0R",
+         "estatus": "vendida", "folio": 1,
+         "notas": "Vuelos Aeroméxico 58/59, salida Terminal 2."},
+        {"cliente": "Norma Beltrán", "telefono": "3311874420",
+         "destino": "Los Cabos", "fecha_ida": "2027-04-08", "fecha_vuelta": "2027-04-13",
+         "adultos": 2, "precio_venta": 96400, "comision": 12300, "moneda": "MXN",
+         "proveedor": "Travel Inn", "estatus": "vendida", "folio": 2}
+      ],
+      "turnos": [
+        {"vendedor": "dame el numero de reserva de la venta de Japon",
+         "espera": {"pide": "hablando", "dice": ["30208-85RFI0R"]}}
+      ]
+    },
+    {
+      "id": "editar_venta_registrada",
+      "origen": "real",
+      "descripcion": "Cambiar un dato de una venta ya cerrada sin abrir el panel. El cambio tiene que llegar a la base, no solo a la respuesta.",
+      "ventas_previas": [
+        {"cliente": "Javier Duarte Carmona", "telefono": "5518542255",
+         "destino": "Japón", "fecha_ida": "2027-03-15", "fecha_vuelta": "2027-03-26",
+         "adultos": 4, "precio_venta": 15988, "comision": 2000, "moneda": "USD",
+         "proveedor": "Mega Travel", "numero_reserva": "30208-85RFI0R",
+         "estatus": "vendida", "folio": 1,
+         "notas": "Vuelos Aeroméxico 58/59, salida Terminal 2."},
+        {"cliente": "Norma Beltrán", "telefono": "3311874420",
+         "destino": "Los Cabos", "fecha_ida": "2027-04-08", "fecha_vuelta": "2027-04-13",
+         "adultos": 2, "precio_venta": 96400, "comision": 12300, "moneda": "MXN",
+         "proveedor": "Travel Inn", "estatus": "vendida", "folio": 2}
+      ],
+      "turnos": [
+        {"vendedor": "en la venta de Norma la comision fue 13,000 no 12,300",
+         "espera": {"venta": {"Norma": {"comision": 13000, "precio_venta": 96400}}}}
+      ]
+    },
+    {
+      "id": "cancelar_no_borra",
+      "origen": "real",
+      "descripcion": "Pedir borrar una venta la cancela, no la elimina: es el papel donde vive una comisión y un chat no tiene papelera.",
+      "ventas_previas": [
+        {"cliente": "Javier Duarte Carmona", "telefono": "5518542255",
+         "destino": "Japón", "fecha_ida": "2027-03-15", "fecha_vuelta": "2027-03-26",
+         "adultos": 4, "precio_venta": 15988, "comision": 2000, "moneda": "USD",
+         "proveedor": "Mega Travel", "numero_reserva": "30208-85RFI0R",
+         "estatus": "vendida", "folio": 1,
+         "notas": "Vuelos Aeroméxico 58/59, salida Terminal 2."},
+        {"cliente": "Norma Beltrán", "telefono": "3311874420",
+         "destino": "Los Cabos", "fecha_ida": "2027-04-08", "fecha_vuelta": "2027-04-13",
+         "adultos": 2, "precio_venta": 96400, "comision": 12300, "moneda": "MXN",
+         "proveedor": "Travel Inn", "estatus": "vendida", "folio": 2}
+      ],
+      "turnos": [
+        {"vendedor": "borra la venta de Norma, se cayó",
+         "espera": {"venta": {"Norma": {"estatus": "cancelada", "precio_venta": 96400}}}}
+      ]
+    },
+
+    {
       "id": "sint_responde_de_mas",
       "origen": "sintetico",
       "descripcion": "Contesta lo que se le preguntó Y corrige otra cosa en la misma frase. El modo de falla clásico: el sistema atiende lo primero y pierde lo segundo.",
