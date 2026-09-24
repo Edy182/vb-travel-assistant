@@ -511,7 +511,7 @@ def _pregunta_dinero(faltan):
     preguntas = " ".join(d[2] for d in faltan)
     return (
         f"Antes de registrarla: no encontré {nombres}. {preguntas} "
-        "Si prefieres dejarla así, vuelve a decirme que la registre."
+        "Si prefieres dejarla sin ese dato, dime \"regístrala así\"."
     )
 
 

@@ -26,7 +26,12 @@ import os
 
 import anthropic
 
-MODELO = os.getenv("CRM_TURNO_MODEL", "claude-sonnet-5")
+# Opus 5.5 para decidir el turno. Es la llamada donde el juicio vale y la
+# más barata del sistema —el mensaje del vendedor y la venta, unos mil
+# tokens— así que la diferencia de precio contra Sonnet son milésimas por
+# turno. La extracción se queda en Sonnet: ahí la entrada son 56 mil tokens
+# y el modelo caro sí se nota.
+MODELO = os.getenv("CRM_TURNO_MODEL", "claude-opus-5-5")
 
 # Los campos que el modelo puede tocar. Se enumeran uno por uno, en vez de
 # aceptar un JSON libre, para que no pueda inventar campos ni devolver la
@@ -111,6 +116,8 @@ la cifra grande y la que primero tiene en la cabeza. Tómalo y sigue, ya lo ver�
 resumen. Volver a preguntarle cuál de los dos es cansarlo por algo que él da por obvio.
 
 4. Si acepta, `registrar`. Si dice que no la registres, `descartar`.
+
+   `registrar` escribe en el sistema de la agencia y el vendedor no puede deshacerlo desde aquí, así que solo se llama cuando él lo pide claramente. Un "no", un "está mal", un "espera" o cualquier señal de desacuerdo NUNCA es registrar, aunque venga después de que le preguntaste algo: si contesta que no a una pregunta tuya, te está diciendo que no a la pregunta, no que guardes la venta. Ante cualquier duda, pregúntale.
 
 5. Si te pregunta otra cosa, o no se entiende qué quiere, contéstale y ya. No \
 llames a ninguna herramienta.
