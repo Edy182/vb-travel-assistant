@@ -1811,6 +1811,11 @@ def recordar_conversacion(vendedor_id, tenant_id, pregunta, respuesta):
     Dos frases, no un historial. Alcanzan para sostener el hilo de un turno
     al siguiente; guardar más sería pagar tokens por conversación vieja.
     """
+    # Lo que él dijo se recorta y lo que contestó el bot no. Un export de
+    # conversación son miles de caracteres: sin el recorte se comería el
+    # límite entero y la respuesta del bot —que es justo el contexto que hace
+    # falta para leer el mensaje siguiente— quedaría fuera.
+    pregunta = (pregunta or "")[:300]
     texto = f"Él preguntó: {pregunta}\nTú contestaste: {respuesta}"
     conn = _pool.getconn()
     try:
@@ -2176,30 +2181,6 @@ def resumen_gasto(tenant_id=None, dias=30):
                 ORDER BY 1 DESC, 8 DESC
             """, (dias, tenant_id, tenant_id))
             return _filas_a_dicts(cur)
-    finally:
-        _pool.putconn(conn)
-
-
-def guardar_ultimo_bot(extraccion_id, tenant_id, texto):
-    """Obsoleto: quedó reemplazado por `recordar_conversacion`.
-
-    Se deja porque la columna sigue en la base con datos, pero nadie debería
-    llamarlo. Ver el porqué en `recordar_conversacion`.
-    """
-    """Guarda lo último que el bot le dijo al vendedor sobre esta venta.
-
-    No es historial: es el contexto que necesita el clasificador para leer el
-    siguiente mensaje. "15,988 USD" a secas no significa nada; después de
-    "dime cuál es el valor correcto" significa exactamente una cosa.
-    """
-    conn = _pool.getconn()
-    try:
-        with conn.cursor() as cur:
-            cur.execute("""
-                UPDATE extracciones SET ultimo_bot = %s
-                WHERE id = %s AND tenant_id = %s
-            """, ((texto or "")[:2000], extraccion_id, tenant_id))
-        conn.commit()
     finally:
         _pool.putconn(conn)
 
