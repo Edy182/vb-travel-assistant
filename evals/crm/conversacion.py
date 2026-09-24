@@ -167,6 +167,27 @@ def correr_caso(caso, verboso=False):
     return fallos, time.time() - t0
 
 
+def _tomar_el_tenant():
+    """Una sola corrida a la vez sobre el tenant de pruebas.
+
+    Dos procesos a la vez se pisan de una forma que engaña: cada uno limpia
+    los datos del otro y `_pendiente_vigente` levanta la venta ajena, así que
+    salen fallos con valores de otro caso —un precio de Los Cabos dentro del
+    caso de Japón— y se ven como bugs del producto. Pasó, y costó un rato
+    entender que no lo era.
+
+    El candado es de sesión y se suelta solo al morir el proceso.
+    """
+    conn = db._pool.getconn()
+    with conn.cursor() as cur:
+        cur.execute("SELECT pg_try_advisory_lock(%s)", (770_000 + TENANT,))
+        if not cur.fetchone()[0]:
+            print("Ya hay otra corrida usando el tenant de pruebas. "
+                  "Espera a que termine.")
+            sys.exit(3)
+    # La conexión NO se devuelve al pool: el candado vive con ella.
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--caso", help="corre solo este id")
@@ -176,6 +197,7 @@ def main():
     args = ap.parse_args()
 
     db.init_db()
+    _tomar_el_tenant()
     with open(os.path.join(AQUI, "casos_conversacion.json"), encoding="utf-8") as f:
         cfg = json.load(f)
 

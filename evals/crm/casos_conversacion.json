@@ -146,6 +146,45 @@
     },
 
     {
+      "id": "valor_ambiguo_no_borra_el_precio",
+      "origen": "real",
+      "descripcion": "24 sept, 01:06. El bot preguntó la comisión, Edgar dijo '2 mil usd', el bot perdió de vista qué había preguntado y pasó a la pregunta genérica. Desde ahí, un monto suelto se iba al PRECIO y borraba los 15,988 buenos. La venta quedó registrada sin comisión.",
+      "propuesta": {
+        "nombre_cliente": "Javier Duarte Carmona", "telefono_cliente": "",
+        "destino": "Japón", "fecha_ida": "2026-09-15", "fecha_vuelta": "2026-09-26",
+        "adultos": 4, "ninos": 0, "edades_ninos": [], "categoria_hotel": "3 estrellas",
+        "hotel": "", "ciudad_salida": "Ciudad de México", "precio_venta": 15988.0,
+        "costo": 0.0, "comision": 0.0, "moneda": "USD", "proveedor": "Megatravel",
+        "estatus": "vendida", "tipo": "todo incluido + vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "conversacion", "campos_inciertos": []
+      },
+      "turnos": [
+        {"boton": "confirmar", "espera": {"pide": "dinero"}},
+        {"vendedor": "2 mil usd", "espera": {"campos": {"comision": 2000, "precio_venta": 15988}}},
+        {"boton": "confirmar", "espera": {"registrada": true}}
+      ]
+    },
+    {
+      "id": "comision_nombrada",
+      "origen": "real",
+      "descripcion": "24 sept, 01:07. '2mil de comisión' nombra el campo y aun así la venta quedó con comisión vacía, porque el clasificador mandó el mensaje por la rama equivocada.",
+      "propuesta": {
+        "nombre_cliente": "Javier Duarte Carmona", "telefono_cliente": "",
+        "destino": "Japón", "fecha_ida": "2026-09-15", "fecha_vuelta": "2026-09-26",
+        "adultos": 4, "ninos": 0, "edades_ninos": [], "categoria_hotel": "3 estrellas",
+        "hotel": "", "ciudad_salida": "Ciudad de México", "precio_venta": 15988.0,
+        "costo": 0.0, "comision": 0.0, "moneda": "USD", "proveedor": "Megatravel",
+        "estatus": "vendida", "tipo": "todo incluido + vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "conversacion", "campos_inciertos": []
+      },
+      "turnos": [
+        {"boton": "confirmar", "espera": {"pide": "dinero"}},
+        {"vendedor": "2mil de comisión", "espera": {"campos": {"comision": 2000, "precio_venta": 15988}}},
+        {"boton": "confirmar", "espera": {"registrada": true}}
+      ]
+    },
+
+    {
       "id": "sint_responde_de_mas",
       "origen": "sintetico",
       "descripcion": "Contesta lo que se le preguntó Y corrige otra cosa en la misma frase. El modo de falla clásico: el sistema atiende lo primero y pierde lo segundo.",
