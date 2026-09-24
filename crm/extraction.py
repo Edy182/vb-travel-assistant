@@ -259,6 +259,8 @@ significa destino "Riviera Maya" y hotel "Hotel Xcaret".
 
    Esto es una regla, no una preferencia. De una conversación de cuatro meses con un paquete de 13,188 más extras, sumar da 17,892 — un número que nadie tecleó nunca y que el vendedor no puede reconocer ni corregir porque no sabe de dónde salió.
 
+   La única cuenta permitida es el precio por persona: si dice "5,287 por persona" y son 9 pasajeros, `precio_venta` es 47583. Ahí los dos factores están escritos y la multiplicación es la que haría el vendedor en la calculadora; distinto es elegir qué conceptos sumar, que es una decisión suya. Deja en `notas` el precio unitario.
+
 5. `campos_inciertos` es para la duda real, no para cubrirte. Un campo va ahí solo \
 cuando las fuentes se contradicen, cuando el dato es ambiguo de verdad, o cuando lo \
 dedujiste a partir de algo débil. Si está escrito en el material, o se desprende de \

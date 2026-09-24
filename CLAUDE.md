@@ -96,6 +96,30 @@ refigure from scratch.
 - Don't touch `providers/*.py` scraper logic without explaining why to the user
   first — those files are fragile and have taken hours of debugging each.
 
+## Disciplina de gasto en evals
+
+El 24 de septiembre de 2026 se fueron ~$6 USD en un día, y no fueron del bot
+operando: fueron corridas de verificación. La suite de conversación son 20
+diálogos y con el turno en Opus 5.5 cuesta ~$0.70 cada vez; correrla entera
+después de cada cambio de redacción es lo que quemó el saldo. Una franquicia
+en producción cuesta ~$2 al mes: lo caro es el desarrollo, no el producto.
+
+**La regla:**
+
+- Mientras iteras, corre **solo lo que toca el cambio**:
+  `evals/crm/conversacion.py --caso <id>` para un caso,
+  `--origen real` para los doce que pasaron en producción.
+- La suite completa, **una sola vez antes de mergear**. No después de cada
+  ajuste de una frase.
+- `evals/crm/run.py` (extracción) solo cuando el cambio toca
+  `crm/extraction.py` o su contrato. Un cambio en `whatsapp_flow.py` no lo
+  necesita, y correrlo igual son $0.30 tirados.
+- Nunca dos corridas en paralelo: se pisan sobre el tenant de pruebas y
+  producen fallos falsos. El runner ya lo impide con un candado.
+
+`conversacion.py` imprime al final lo que costó la corrida en dólares. Si esa
+cifra sube sin que el trabajo lo justifique, la regla se está incumpliendo.
+
 ## Workflow rules
 
 - Every new topic branches from master: `git checkout -b feature/<name>`. Merge via

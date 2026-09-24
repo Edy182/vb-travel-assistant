@@ -130,6 +130,12 @@ venv/Scripts/python.exe evals/crm/conversacion.py --origen real
 venv/Scripts/python.exe evals/crm/conversacion.py --caso comision_sin_nombrar -v
 ```
 
+**Correrla entera cuesta ~$0.70 con el turno en Opus 5.5, y el runner te lo
+dice en pantalla al terminar.** Mientras iteras usa `--caso <id>` o
+`--origen real`; la suite completa, una vez antes de mergear. El día que se
+escribió esto se fueron seis dólares en corridas de verificación, casi todas
+innecesarias.
+
 Diálogos de varios turnos contra el flujo de verdad, los modelos de verdad y
 el tenant de pruebas. Nada de simulacros: los fallos vivían justo en la
 juntura entre entender y ejecutar, y un simulacro no la toca. Tarda dos
