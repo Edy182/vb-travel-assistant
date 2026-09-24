@@ -69,7 +69,12 @@ def _rama(texto):
             return nombre
     if texto.startswith("Registrada"):
         return "registrada"
-    return None
+    # El resumen siempre cierra con esa pregunta, la pone `_pedir_confirmacion`.
+    # Todo lo demás es el bot hablando con sus propias palabras, que desde la
+    # reescritura es una rama de verdad y no un hueco.
+    if "registro así" in texto:
+        return "resumen"
+    return "hablando"
 
 
 def _limpiar():
@@ -119,7 +124,7 @@ def correr_caso(caso, verboso=False):
         eid = db.crear_extraccion(
             TENANT, caso.get("material", "caso de regresión"),
             caso.get("origen_material", "export"),
-            dict(caso["propuesta"]), "eval")
+            dict(caso["propuesta"]), "eval", vendedor_id=VENDEDOR)
 
     tenant = {"id": TENANT, "name": "Agencia de Pruebas"}
     vendedor = {"id": VENDEDOR, "nombre": "Vendedor de pruebas"}
@@ -132,7 +137,8 @@ def correr_caso(caso, verboso=False):
 
         # Lo mismo que hace app.py::_responder_vendedor, y sin esto la
         # corrección y el clasificador se quedan ciegos — que era el bug.
-        pend = db.listar_extracciones(TENANT, "pendiente", limite=1)
+        pend = db.listar_extracciones(TENANT, "pendiente", limite=1,
+                                      vendedor_id=VENDEDOR)
         if pend:
             eid = pend[0]["id"]
             db.guardar_ultimo_bot(eid, TENANT, texto)

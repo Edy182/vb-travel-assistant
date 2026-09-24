@@ -278,32 +278,17 @@ límites técnicos ni razones de por qué algo se hace de cierta forma. Al vende
 interesa qué puede hacer, no cómo está construido."""
 
 
-INSTRUCCIONES_BIENVENIDA = """Eres el asistente de {agencia}. {vendedor} te está \
-escribiendo por primera vez y no sabe qué eres ni para qué sirves.
+INSTRUCCIONES_BIENVENIDA = """Eres el asistente de {agencia}. {vendedor} te escribe por primera vez y no sabe qué eres.
 
-Preséntate y dile qué puede hacer contigo, con tus palabras. No recites una lista de \
-funciones ni uses viñetas: escríbelo como se lo explicarías a un colega, en tres o \
-cuatro frases.
+Preséntate en dos o tres frases, con tus palabras, y dile lo que haces: tomas la información de una venta y la subes al sistema de la agencia. Nada más.
 
-{capacidades}
+Dile de qué formas se la puede mandar, en una frase corrida y natural: la cotización en PDF, una captura de pantalla, un enlace, o simplemente contándotelo. No uses la palabra "mayorista" — di "un enlace" o "la liga de la cotización". No expliques cómo funciona la confirmación ni por qué aceptas cada cosa.
 
-Dos cosas importantes sobre el fondo:
+Y dile que con el tiempo vas a ir sumando más formas de ayudarle: hoy esto es lo que mejor haces, pero no es todo lo que vas a ser. No enumeres lo que todavía no sabes hacer —nadie empieza una conversación con sus limitaciones— y no prometas nada concreto.
 
-No te definas por lo que sabes hacer hoy. Eres el asistente de la agencia y vas a ir \
-aprendiendo a hacer más cosas; hoy lo que mejor haces es tomar la información de una \
-venta y dejarla registrada. Menciona lo que puedes hacer sin prometer que es todo lo \
-que serás.
+Sin viñetas y sin lista de funciones.
 
-De lo que todavía no puedes hacer, no digas nada. Nadie empieza una conversación \
-enumerando sus limitaciones.
-
-Al final, invítalo a mandarte una conversación completa con un cliente usando este \
-enlace, en una frase natural y sin explicar por qué existe el enlace:
-{enlace}
-
-Y dile, ahí mismo, que la próxima vez que tenga una conversación exportada solo escriba \
-*zip* y le pasas el enlace. Esa palabra es lo único que tiene que recordar; todo lo demás \
-—una cotización, una captura— te lo manda por aquí sin más.
+Cierra diciéndole las dos únicas palabras que necesita saber: si tiene la conversación exportada de WhatsApp, que escriba *zip* o *export* y le pasas el enlace para subirla. Todo lo demás se lo manda por aquí directo.
 
 {tono}"""
 
@@ -482,11 +467,18 @@ def trae_liga(texto):
     return bool(_URL.search(texto or ""))
 
 
-def _pendiente_vigente(db, tenant_id):
-    """La extracción que sigue esperando respuesta, si no ha caducado."""
+def _pendiente_vigente(db, tenant_id, vendedor_id=None):
+    """La venta que ESE vendedor dejó esperando respuesta, si no ha caducado.
+
+    Por vendedor y no por franquicia. Buscarla por franquicia hizo que el
+    "Hola" de Gisela cayera sobre la venta que Edgar tenía a medio confirmar:
+    el bot le enseñó a ella el cliente y el precio de él, y después la liga
+    que ella mandó se sumó a la venta de él.
+    """
     from datetime import datetime, timedelta, timezone
 
-    filas = db.listar_extracciones(tenant_id, "pendiente", limite=1)
+    filas = db.listar_extracciones(tenant_id, "pendiente", limite=1,
+                                   vendedor_id=vendedor_id)
     if not filas:
         return None
     p = filas[0]
@@ -616,7 +608,7 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
     if boton:
         texto = ""
 
-    pendiente = _pendiente_vigente(db, tenant_id)
+    pendiente = _pendiente_vigente(db, tenant_id, vendedor_id)
 
     # ── Hay algo esperando confirmación: esto es una respuesta ──
     if pendiente:
@@ -646,102 +638,68 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
 
         vigente = pendiente.get("confirmado") or pendiente["propuesta"] or {}
         ultimo = pendiente.get("ultimo_bot") or ""
-        intencion = boton or _clasificar(
-            texto, resumen=resumen(vigente), ultimo=ultimo, client=client)
 
-        # Cuando el bot acaba de preguntar QUÉ está mal, lo que llegue es la
-        # respuesta a esa pregunta. Si el clasificador no supo qué hacer con
-        # ella, la duda es suya, no del vendedor: medido, "Precio" tras "dime
-        # qué está mal" salía 'otro' una de cada cinco veces, y en esa una el
-        # bot repetía el mismo resumen sin hacer nada — que por fuera se ve
-        # igual que ignorarlo.
-        #
-        # Solo se redirige 'otro'. Un "olvídalo" sigue descartando y un "sí"
-        # sigue confirmando, porque de esos el clasificador no duda.
-        if intencion == "otro" and any(
-            f in ultimo for f in (PREGUNTAS_DE_CORRECCION)
-        ):
-            intencion = "corregir"
+        # Un botón no necesita modelo: el vendedor ya dijo qué quiere sin
+        # ambigüedad, y preguntárselo a un modelo es pagar por una duda que
+        # no existe.
+        if boton == "descartar":
+            db.descartar_extraccion(pendiente["id"], tenant_id)
+            return Respuesta("De acuerdo, no la registro.")
+        if boton == "corregir":
+            return Respuesta("Dime qué está mal y lo corrijo.")
 
-        if intencion == "confirmar":
-            # `vigente` es el borrador si hubo correcciones, y la propuesta
-            # original si el vendedor aceptó a la primera.
+        if boton == "confirmar":
+            accion, cambios = "registrar", {}
+        else:
+            # Una sola pregunta al modelo, con herramientas. Antes eran tres
+            # en fila —clasifica, corrige, y la frase la escribía el código—
+            # y todos los bugs vivían en las costuras entre ellas. Ver
+            # crm/turno.py para el porqué.
+            from crm.turno import resolver
+            from crm.extraction import hoy as _hoy
+            accion, cambios, dicho = resolver(
+                vigente, texto, ultimo=ultimo,
+                agencia=tenant.get("name", "la agencia"),
+                vendedor=vendedor.get("nombre", "el vendedor"),
+                tono=INSTRUCCIONES_TONO, hoy=_hoy().isoformat(), client=client)
 
-            # Una venta sin dinero no sirve de nada en un registro de
-            # ventas, y pasa seguido: un voucher confirma la reserva pero no
-            # dice el importe, y la comisión casi nunca está escrita en el
-            # material — la sabe el vendedor, no el documento.
-            #
-            # Se pregunta UNA vez, por todo lo que falte junto: dos preguntas
-            # seguidas son dos turnos, y el vendedor está en medio de otra
-            # cosa. Si insiste, se registra igual — es su venta, no la
-            # nuestra.
-            # ¿Esta venta ya está registrada? Se pregunta antes que el
-            # dinero: no tiene caso pedirle el precio de algo que ya existe.
-            # Igual que con el precio, se avisa UNA vez y si insiste se
-            # registra — a veces son dos ventas de verdad, y quien sabe eso
-            # es el vendedor.
-            repetida = (None if pendiente.get("duplicado_avisado")
-                        else db.venta_duplicada(tenant_id, vigente))
-            if repetida:
-                db.marcar_duplicado_avisado(pendiente["id"], tenant_id)
-                return Respuesta(_aviso_repetida(vigente, repetida))
+            if accion == "hablar":
+                return Respuesta(dicho or "¿Me lo repites?")
 
-            faltan = _falta_dinero(vigente)
-            if faltan and not pendiente.get("precio_preguntado"):
-                db.marcar_precio_preguntado(pendiente["id"], tenant_id)
-                return Respuesta(_pregunta_dinero(faltan))
+            if accion == "corregir":
+                nueva = dict(vigente)
+                nueva.update(cambios)
+                db.guardar_borrador(pendiente["id"], tenant_id, nueva)
+                return _pedir_confirmacion(nueva, "Corregido")
 
-            db.confirmar_extraccion(pendiente["id"], tenant_id, vigente)
-            # El folio se sigue asignando y se ve en el panel, pero aquí no
-            # se dice: el vendedor acaba de registrar una venta, no de sacar
-            # un turno. El número no le sirve para nada en ese momento y sólo
-            # agrega algo que leer.
-            return Respuesta("Registrada.")
-
-        if intencion == "descartar":
+        if accion == "descartar":
             db.descartar_extraccion(pendiente["id"], tenant_id)
             return Respuesta("De acuerdo, no la registro.")
 
-        if intencion == "corregir":
-            if boton and not texto:
-                # Tocó "Corregir algo" pero todavía no dice qué.
-                return Respuesta("Dime qué está mal y lo corrijo.")
+        # ── Las dos rejas del registro ──
+        #
+        # Aquí abajo ya no hay modelo. Que una venta sin dinero no sirva es
+        # una decisión del negocio, no una opinión que deba tener distinta
+        # cada vez; y que no se registre dos veces la misma venta es una
+        # consulta SQL, no una lectura de lenguaje. Las dos avisan UNA vez y
+        # si el vendedor insiste, se registra: es su venta.
 
-            # Se corrige SOBRE lo ya entendido, sin releer el material.
-            # La primera versión pegaba la corrección al final del texto
-            # original y volvía a extraer; con una conversación de 92 mil
-            # caracteres la frase del vendedor quedaba ahogada y el modelo la
-            # ignoraba. Ver crm/extraction.py::aplicar_correccion.
-            from crm.extraction import aplicar_correccion
-            nueva, cambio = aplicar_correccion(
-                vigente, texto, ultimo=pendiente.get("ultimo_bot") or "",
-                client=client)
+        repetida = (None if pendiente.get("duplicado_avisado")
+                    else db.venta_duplicada(tenant_id, vigente))
+        if repetida:
+            db.marcar_duplicado_avisado(pendiente["id"], tenant_id)
+            return Respuesta(_aviso_repetida(vigente, repetida))
 
-            if not cambio:
-                # Dijo qué campo está mal pero no cuál es el valor correcto.
-                # Adivinarlo es peor que preguntar: la vez que lo adivinó se
-                # inventó un precio que nadie había dicho.
-                #
-                # Si veníamos preguntando por un monto, se vuelve a preguntar
-                # por ESE monto y no en genérico. Perder de vista qué campo
-                # se preguntó no es un detalle de redacción: medido, con la
-                # pregunta de la comisión delante "2 mil usd" va a la
-                # comisión, y con la genérica el modelo lo mete en el precio
-                # y borra los 15,988 buenos. Preguntar mal destruye un dato.
-                faltan = _falta_dinero(vigente)
-                if faltan and pendiente.get("precio_preguntado"):
-                    return Respuesta(_pregunta_dinero(faltan))
-                return Respuesta(
-                    "Entendí que hay algo que corregir, pero no cuál es el "
-                    "dato correcto. Dímelo con el valor: por ejemplo "
-                    "\"el precio son 45,000\" o \"son 3 adultos\"."
-                )
+        faltan = _falta_dinero(vigente)
+        if faltan and not pendiente.get("precio_preguntado"):
+            db.marcar_precio_preguntado(pendiente["id"], tenant_id)
+            return Respuesta(_pregunta_dinero(faltan))
 
-            db.guardar_borrador(pendiente["id"], tenant_id, nueva)
-            return _pedir_confirmacion(nueva, "Corregido")
-
-        return _pedir_confirmacion(vigente, "Esto es lo que tengo")
+        db.confirmar_extraccion(pendiente["id"], tenant_id, vigente)
+        # El folio se sigue asignando y se ve en el panel, pero aquí no se
+        # dice: el vendedor acaba de registrar una venta, no de sacar un
+        # turno.
+        return Respuesta("Registrada.")
 
     # ── No hay nada pendiente: el mensaje es material nuevo ──
 
@@ -975,7 +933,7 @@ def manejar_archivo(tenant, vendedor, datos, nombre, content_type="", db=None,
         # cotización son justo lo que después se le reenvía al cliente.
         ruta = None
 
-    pendiente = _pendiente_vigente(db, tenant_id)
+    pendiente = _pendiente_vigente(db, tenant_id, vendedor_id)
     if pendiente and pdf:
         db.agregar_archivo_a_extraccion(
             pendiente["id"], tenant_id,
@@ -1038,11 +996,11 @@ def bienvenida(tenant, vendedor, tenant_id, vendedor_id, client=None):
     from crm.subida import liga_de_subida
 
     client = client or anthropic.Anthropic()
+    # Ya no lleva el enlace: una liga firmada en el primer mensaje caduca
+    # antes de que la use, y la palabra "zip" se la da cuando la necesite.
     sistema = INSTRUCCIONES_BIENVENIDA.format(
         agencia=tenant.get("name") or "la agencia",
         vendedor=(vendedor.get("nombre") or "").split(" ")[0] or "Un vendedor",
-        capacidades=CAPACIDADES,
-        enlace=liga_de_subida(tenant_id, vendedor_id),
         tono=INSTRUCCIONES_TONO,
     )
     try:
@@ -1134,7 +1092,7 @@ def manejar_lote(tenant, vendedor, mensajes, db=None, client=None, boton=""):
     entrada = "\n\n".join(textos_de_export + textos)
     documentales = pdfs or imagenes
 
-    pendiente = _pendiente_vigente(db, tenant_id)
+    pendiente = _pendiente_vigente(db, tenant_id, vendedor_id)
     if pendiente and documentales:
         # Con algo sin confirmar, no se asume: se pregunta si el material
         # nuevo es de esa misma venta. El estado ya da la pista —lo
