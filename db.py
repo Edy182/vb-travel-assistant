@@ -1125,16 +1125,24 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
 
             cur.execute("""
                 INSERT INTO ventas (
-                    tenant_id, folio, cliente_id, destino, fecha_ida, fecha_vuelta,
+                    tenant_id, vendedor_id, folio, cliente_id, destino,
+                    fecha_ida, fecha_vuelta,
                     adultos, ninos, edades_ninos, categoria_hotel, hotel, tipo,
                     ciudad_salida, precio_venta, costo, comision, moneda,
                     proveedor, numero_reserva, estatus, notas
                 ) VALUES (
                     %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s, %s, %s
+                    %s, %s, %s, %s, %s, %s, %s, %s
                 ) RETURNING id, folio
             """, (
-                tenant_id, folio, cliente_id,
+                # De quién es la venta. Se venía leyendo de la extracción
+                # para marcar quién subió los documentos, y se perdía aquí:
+                # las ventas nacían sin dueño. Eso dejaba las comisiones
+                # todas en "Sin asignar", y `puede_editar` —que compara
+                # contra este campo— le habría negado a un empleado editar
+                # sus propias ventas en cuanto una franquicia tuviera a
+                # alguien que no sea dueño.
+                tenant_id, vendedor_id, folio, cliente_id,
                 (confirmado.get("destino") or "").strip() or "Sin destino",
                 confirmado.get("fecha_ida") or None,
                 confirmado.get("fecha_vuelta") or None,
