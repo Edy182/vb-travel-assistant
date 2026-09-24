@@ -3,13 +3,13 @@
 
 Antes esto era una fila de tres preguntas al modelo: primero "clasifica lo
 que dijo en una de cuatro palabras", después "aplica esta corrección a este
-JSON", y la frase que le llegaba al vendedor la escribía el código. Nadie le
+JSON", y la frase que le llegaba al usuario la escribía el código. Nadie le
 preguntaba nunca "aquí está la venta y aquí está lo que dijo, ¿qué haces?".
 
 Todos los bugs de los primeros días vivían en las costuras entre esas tres
 piezas: el clasificador no sabía qué se había preguntado, la corrección
 tampoco, y las frases enlatadas no podían nombrar el campo del que el
-vendedor acababa de hablar. Se arreglaba una y aparecía la de al lado.
+usuario acababa de hablar. Se arreglaba una y aparecía la de al lado.
 
 Ahora es una sola pregunta. El modelo ve la venta y el mensaje y decide:
 corregir, registrar, descartar, o —si no llama a ninguna herramienta— hablar.
@@ -27,7 +27,7 @@ import os
 import anthropic
 
 # Opus 5.5 para decidir el turno. Es la llamada donde el juicio vale y la
-# más barata del sistema —el mensaje del vendedor y la venta, unos mil
+# más barata del sistema —el mensaje del usuario y la venta, unos mil
 # tokens— así que la diferencia de precio contra Sonnet son milésimas por
 # turno. La extracción se queda en Sonnet: ahí la entrada son 56 mil tokens
 # y el modelo caro sí se nota.
@@ -45,7 +45,7 @@ GASTO = {"entrada": 0, "salida": 0}
 #
 # `notas` se incluye y `campos_inciertos` no: lo primero es un dato de la
 # venta, lo segundo es una señal de la extracción que no le toca corregir al
-# vendedor.
+# usuario.
 from crm.vocabulario import campos_de_venta
 
 CAMPOS = campos_de_venta(omitir={"tipo_documento"})
@@ -55,7 +55,7 @@ HERRAMIENTAS = [
         "name": "corregir",
         "description": (
             "Cambia uno o más datos de la venta. Manda SOLO los campos que "
-            "el vendedor está corrigiendo; lo que no mandes se queda como "
+            "el usuario está corrigiendo; lo que no mandes se queda como "
             "está. Si dijo qué campo está mal pero no dijo el valor bueno, "
             "NO llames a esto: pregúntale por ese campo."
         ),
@@ -68,7 +68,7 @@ HERRAMIENTAS = [
     {
         "name": "registrar",
         "description": (
-            "Guarda la venta tal como está. Úsalo cuando el vendedor la "
+            "Guarda la venta tal como está. Úsalo cuando el usuario la "
             "acepta, o cuando insiste en registrarla después de que le "
             "señalaste algo."
         ),
@@ -77,7 +77,7 @@ HERRAMIENTAS = [
     {
         "name": "descartar",
         "description": (
-            "Tira la venta sin guardarla. Solo cuando el vendedor dice que "
+            "Tira la venta sin guardarla. Solo cuando el usuario dice que "
             "no la registre, que la olvide o que se equivocó de venta."
         ),
         "input_schema": {"type": "object", "properties": {}},
@@ -97,7 +97,7 @@ Acaba de contestarte. Decide qué hacer.
 Reglas:
 
 1. Si te da un dato corregido, llama a `corregir` con ese campo y nada más. Lo \
-que no mencionó se queda como está, aunque creas que podría mejorarse: él está \
+que no mencionó se queda como está, aunque creas que podría mejorarse: está \
 revisando, no pidiéndote otra lectura.
 
 2. Si nombra un campo pero no dice el valor —"precio", "las fechas están mal"— \
@@ -110,13 +110,13 @@ contesta "2 mil usd", eso es la comisión, no el precio — aunque no lo nombre.
 
    Si le preguntaste el precio Y la comisión y te da un solo monto, es el precio: es \
 la cifra grande y la que primero tiene en la cabeza. Tómalo y sigue, ya lo verá en el \
-resumen. Volver a preguntarle cuál de los dos es cansarlo por algo que él da por obvio.
+resumen. Volver a preguntarle cuál de los dos es cansarlo por algo que da por obvio.
 
 4. Si acepta, `registrar`. Si dice que no la registres, `descartar`.
 
-   Antes de registrar, mira si falta el titular, el precio o la comisión. Sin nombre la venta no se puede encontrar después, y sin los montos la agencia no cierra el mes: queda registrada a medias y alguien la tiene que perseguir. Si falta alguno, pregúntalo — y si el vendedor te contestó uno y se le pasó el otro, pregunta por el que falta. Pero si ya se lo preguntaste y él te dice que lo registres igual, hazlo sin insistir: es su venta.
+   Antes de registrar, mira si falta el titular, el precio o la comisión. Sin nombre la venta no se puede encontrar después, y sin los montos la agencia no cierra el mes: queda registrada a medias y alguien la tiene que perseguir. Si falta alguno, pregúntalo — y si el usuario te contestó uno y se le pasó el otro, pregunta por el que falta. Pero si ya se lo preguntaste y te dice que lo registres igual, hazlo sin insistir: es su venta.
 
-   `registrar` escribe en el sistema de la agencia y el vendedor no puede deshacerlo desde aquí, así que solo se llama cuando él lo pide claramente. Un "no", un "está mal", un "espera" o cualquier señal de desacuerdo NUNCA es registrar, aunque venga después de que le preguntaste algo: si contesta que no a una pregunta tuya, te está diciendo que no a la pregunta, no que guardes la venta. Ante cualquier duda, pregúntale.
+   `registrar` escribe en el sistema de la agencia y el usuario no puede deshacerlo desde aquí, así que solo se llama cuando lo pide claramente. Un "no", un "está mal", un "espera" o cualquier señal de desacuerdo NUNCA es registrar, aunque venga después de que le preguntaste algo: si contesta que no a una pregunta tuya, te está diciendo que no a la pregunta, no que guardes la venta. Ante cualquier duda, pregúntale.
 
 5. Si te pregunta otra cosa, o no se entiende qué quiere, contéstale y ya. No \
 llames a ninguna herramienta.
@@ -130,9 +130,9 @@ se lo vuelve a mostrar solo cuando hace falta. {tono}
 Fecha de hoy: {hoy}."""
 
 
-def resolver(venta, mensaje, ultimo="", agencia="la agencia", vendedor="el vendedor",
+def resolver(venta, mensaje, ultimo="", agencia="la agencia", vendedor="el usuario",
              tono="", hoy="", client=None):
-    """Qué hacer con lo que dijo el vendedor.
+    """Qué hacer con lo que dijo el usuario.
 
     Devuelve `(accion, cambios, texto)`:
       - ("corregir", {campo: valor}, "")  — aplica esos cambios

@@ -254,7 +254,7 @@ def correr_caso(caso, verboso=False, modo="reproducir", desde_cero=False):
         db.recordar_conversacion(VENDEDOR, TENANT,
                                  turno.get("vendedor", ""), texto)
         vendedor["ultima_conversacion"] = (
-            f"Él preguntó: {turno.get('vendedor', '')}\nTú contestaste: {texto}")
+            f"Te dijo: {turno.get('vendedor', '')}\nTú contestaste: {texto}")
         pend = db.listar_extracciones(TENANT, "pendiente", limite=1,
                                       vendedor_id=VENDEDOR)
         if pend:

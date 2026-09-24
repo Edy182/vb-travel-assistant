@@ -4,7 +4,7 @@
  * Las ventas de la franquicia. Es la portada del panel a propósito: el dueño
  * entra a ver su mes, no a revisar una bandeja.
  *
- * Todo lo que se muestra aquí lo registró un vendedor desde su WhatsApp. El
+ * Todo lo que se muestra aquí lo registró alguien del staff desde su WhatsApp. El
  * panel no captura nada — si esta tabla está vacía, el problema está en la
  * conversación, no en esta pantalla.
  */
@@ -115,7 +115,7 @@ export default function VentasPage() {
             />
             <input
               type="text"
-              placeholder="Buscar por cliente, destino, hotel o vendedor..."
+              placeholder="Buscar por cliente, destino, hotel o staff..."
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
               className="h-10 w-full rounded-xl border border-white/60 bg-white/60 pl-10 pr-4 text-[14px] text-[#0a0a0a] placeholder-[#aaa] outline-none backdrop-blur-xl transition-all duration-200 focus:border-[#635bff]/30 focus:ring-2 focus:ring-[#635bff]/10"
@@ -154,7 +154,7 @@ export default function VentasPage() {
                     <Th oculta>Fechas</Th>
                     <Th>Precio</Th>
                     <Th oculta>Comisión</Th>
-                    <Th oculta>Vendedor</Th>
+                    <Th oculta>Staff</Th>
                     <Th>Estatus</Th>
                   </tr>
                 </thead>

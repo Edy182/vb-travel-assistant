@@ -6,7 +6,7 @@ sin adjunto — el webhook recibe el puro nombre. Comprobado con la
 documentación de los dos y con los registros reales de un intento.
 
 El navegador, en cambio, no tiene lista de tipos permitidos. Así que el bot
-le manda al vendedor una liga, él la abre desde la misma conversación de
+le manda al usuario una liga, él la abre desde la misma conversación de
 WhatsApp, elige el archivo con el selector de su teléfono y se sube directo.
 El resumen, la corrección y la confirmación siguen ocurriendo por WhatsApp:
 lo único que viaja por otro lado es el archivo.
@@ -15,7 +15,7 @@ La liga no pide contraseña a propósito. Pedirle al franquiciatario que
 inicie sesión para subir un archivo es exactamente la fricción que hace que
 la gente deje de usar una herramienta. A cambio, el enlace lleva firma, dura
 una hora y lo único que permite es crear una extracción pendiente para ese
-vendedor — que de todos modos no se convierte en venta sin que alguien la
+usuario — que de todos modos no se convierte en venta sin que alguien la
 confirme por WhatsApp.
 """
 
@@ -24,13 +24,13 @@ import os
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 # La liga se manda en el mensaje de bienvenida y se queda en el historial de
-# WhatsApp del vendedor, así que tiene que durar más que un rato: una hora
+# WhatsApp del usuario, así que tiene que durar más que un rato: una hora
 # serviría para el momento pero no para la semana que viene, que es cuando
 # la va a necesitar.
 #
 # Treinta días es el balance. Lo que esa liga permite es acotado —dejar una
 # venta pendiente— y esa venta no se registra sin que alguien la confirme
-# desde el WhatsApp del vendedor. Si un día hace falta revocarla, basta
+# desde el WhatsApp del usuario. Si un día hace falta revocarla, basta
 # cambiar UPLOAD_LINK_SECRET y todas las que circulan dejan de valer.
 VIGENCIA_SEGUNDOS = int(os.getenv("UPLOAD_LINK_DIAS", "30")) * 24 * 3600
 

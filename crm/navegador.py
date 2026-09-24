@@ -65,7 +65,7 @@ def leer_pagina(url, con_captura=True):
     La captura existe porque el texto no alcanza. La cotización de HotelDO
     llega como 1,242 caracteres donde la marca del proveedor no aparece por
     ningún lado: el logo está arriba a la izquierda, es una imagen sin texto
-    alternativo, y `inner_text` no ve imágenes. El vendedor lo lee de un
+    alternativo, y `inner_text` no ve imágenes. El usuario lo lee de un
     vistazo y el modelo recibía un volcado donde eso no existe.
 
     Mandarle la página como la ve una persona cuesta medio centavo —unos

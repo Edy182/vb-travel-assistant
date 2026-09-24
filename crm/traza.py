@@ -18,7 +18,7 @@ que sale— colgado de él. Se lee con:
 
     railway ssh python scripts/traza_crm.py --ultima
 
-**Es también el contexto de la petición.** Antes el tenant y el vendedor
+**Es también el contexto de la petición.** Antes el tenant y el usuario
 vivían en `crm/gasto.py` por su cuenta; ahora hay uno solo. Tener dos
 contextos paralelos para la misma petición es justo el error que acabamos de
 arreglar en la conversación, y no tiene sentido repetirlo aquí.
@@ -55,7 +55,7 @@ def abrir(tenant_id, vendedor_id=None, mensaje=""):
 def paso(tipo, **detalle):
     """Anota un paso. Nunca rompe lo que está haciendo.
 
-    Perder una línea de traza no puede costarle a un vendedor su venta, así
+    Perder una línea de traza no puede costarle a un usuario su venta, así
     que cualquier fallo aquí se imprime y se sigue.
     """
     if not ACTIVO:

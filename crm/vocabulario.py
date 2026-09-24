@@ -42,7 +42,7 @@ MOTIVOS_CANCELACION = (
 )
 
 # Cómo se escribe para WhatsApp. Va en todos los prompts que redactan para el
-# vendedor, porque el doble asterisco de Markdown sale literal y se ve mal.
+# usuario, porque el doble asterisco de Markdown sale literal y se ve mal.
 FORMATO_WHATSAPP = (
     "Esto se lee en WhatsApp, no en una página web. Para resaltar algo se usa "
     "UN asterisco: *866803340000*. Dos asteriscos salen literales. Nada de "

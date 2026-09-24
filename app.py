@@ -1547,7 +1547,7 @@ def chat():
 # ═══════════════════════════════════
 
 def _responder_vendedor(tenant, numero, respuesta, mensaje=""):
-    """Manda la respuesta al vendedor, con botones cuando se puede.
+    """Manda la respuesta al usuario, con botones cuando se puede.
 
     El texto plano no es un plan B triste: es lo que se manda siempre que la
     respuesta no traiga botones, y también cuando el resumen no cabe en el
@@ -1561,11 +1561,11 @@ def _responder_vendedor(tenant, numero, respuesta, mensaje=""):
         respuesta = Respuesta(respuesta)
 
     # Lo que el bot acaba de decir es el contexto del siguiente mensaje del
-    # vendedor. Sin esto el turno lee "15,988 USD" a secas y no puede saber
+    # usuario. Sin esto el turno lee "15,988 USD" a secas y no puede saber
     # que es la respuesta a "dime cuál es el valor correcto".
     #
     # Aquí, y en ningún otro lado. Es el único punto por el que sale TODO lo
-    # que el vendedor lee, así que es el único que puede guardar la
+    # que el usuario lee, así que es el único que puede guardar la
     # conversación completa. Cuando esto escribía en la venta pendiente, un
     # mensaje sin venta abierta no dejaba rastro; y cuando además la rama de
     # consultas escribía por su cuenta, había dos memorias que podían
@@ -1593,7 +1593,7 @@ def _responder_vendedor(tenant, numero, respuesta, mensaje=""):
         print(f"CRM WhatsApp send error: {e}", flush=True)
 
 
-# Cuánto se espera antes de procesar lo que mandó un vendedor, para que las
+# Cuánto se espera antes de procesar lo que mandó un usuario, para que las
 # piezas de una misma venta lleguen juntas al modelo. Los archivos viajan en
 # tanda —dos vouchers seguidos— así que ahí se espera más; un texto suelto
 # casi siempre es una respuesta y no debe hacer esperar a nadie.
@@ -1605,7 +1605,7 @@ def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None,
                                boton=""):
     """Registro de ventas conversado, juntando lo que llega en ráfaga.
 
-    El vendedor rara vez manda una sola cosa: llegan el voucher del vuelo y
+    El usuario rara vez manda una sola cosa: llegan el voucher del vuelo y
     el del hotel con dos segundos de diferencia, o la conversación y luego la
     liga. Si cada mensaje se procesa por su lado, el modelo nunca ve las
     piezas juntas y acaban siendo ventas distintas — pasó de verdad.
@@ -1640,7 +1640,7 @@ def _atender_mensaje_vendedor(tenant, vendedor, from_number, body, media,
 
     tenant_id = tenant["id"]
 
-    # La primera vez que este vendedor escribe, se le explica cómo funciona
+    # La primera vez que este usuario escribe, se le explica cómo funciona
     # —una sola vez— y se le da la liga de subida de una. Va antes de
     # procesar su mensaje, no en lugar de él: lo que mandó se atiende igual.
     if marcar_bienvenida(vendedor["id"], tenant_id):
@@ -1758,7 +1758,7 @@ def _process_whatsapp_message(from_number, to_number, body, media=None, boton=""
     # El mismo número de la agencia recibe a dos personas muy distintas: sus
     # clientes, que piden cotización, y el propio franquiciatario, que le
     # reenvía conversaciones para registrar ventas. Se distinguen por el
-    # número de origen: si está dado de alta como vendedor, va al CRM.
+    # número de origen: si está dado de alta como staff, va al CRM.
     vendedor = get_vendedor_por_whatsapp(tenant_id, from_number)
     if vendedor:
         _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media, boton)
@@ -1836,7 +1836,7 @@ def whatsapp_webhook():
     # Twilio no manda el archivo: manda una liga para descargarlo. Al exportar
     # una conversación WhatsApp produce un .txt (sin multimedia) o un .zip
     # (con), y la gente usa las dos sin fijarse. Ver crm/media.py.
-    # Cuando el vendedor toca un botón, Twilio manda su identificador. Es
+    # Cuando el usuario toca un botón, Twilio manda su identificador. Es
     # una respuesta sin ambigüedad: no hay que interpretar nada.
     boton = (request.form.get("ButtonPayload") or "").strip()
 
@@ -1847,7 +1847,7 @@ def whatsapp_webhook():
             # Twilio no manda el nombre original del archivo. Cuando alguien
             # comparte un documento, WhatsApp suele poner el nombre en el
             # cuerpo del mensaje; si no, se arma uno con la extensión del
-            # tipo para que el vendedor lo reconozca en la lista de la venta.
+            # tipo para que el usuario lo reconozca en la lista de la venta.
             nombre = (body or "").strip()
             if not nombre or len(nombre) > 120 or "\n" in nombre:
                 ext = (tipo.split("/")[-1] or "bin").split(";")[0]
@@ -2371,9 +2371,9 @@ def hoteldo_refresh_finish():
 #
 # El flujo tiene tres pasos y el de en medio no se puede saltar:
 #
-#   1. /api/crm/extraer     el vendedor pega un export (o dicta un audio) y
+#   1. /api/crm/extraer     el usuario pega un export (o dicta un audio) y
 #                           la IA propone una venta. NO se guarda como venta.
-#   2. el vendedor revisa    corrige lo que esté mal en la pantalla.
+#   2. el usuario revisa    corrige lo que esté mal en la pantalla.
 #   3. /api/crm/.../confirmar   ahí sí nace la venta, y se guarda además lo
 #                           que la IA había propuesto para poder comparar.
 #
@@ -2434,7 +2434,7 @@ def crm_listar_extracciones():
 @require_auth
 def crm_confirmar(extraccion_id):
     """Aquí nace la venta. El cuerpo trae los campos tal como quedaron tras
-    la revisión del vendedor — iguales a la propuesta si no corrigió nada."""
+    la revisión del usuario — iguales a la propuesta si no corrigió nada."""
     tenant = get_current_tenant() or {}
     confirmado = (request.json or {}).get("confirmado")
     if not isinstance(confirmado, dict):
@@ -2477,7 +2477,7 @@ def crm_ventas():
 @require_auth
 def crm_metricas_extraccion():
     """Qué tan bien extrae la IA, campo por campo, según las correcciones
-    reales de los vendedores. Sale gratis del propio uso: nadie etiqueta nada
+    reales de los usuarios. Sale gratis del propio uso: nadie etiqueta nada
     aparte. Ver db.calidad_extraccion para por qué se separan los campos de
     fondo de los de forma."""
     tenant = get_current_tenant() or {}
@@ -2491,7 +2491,7 @@ def crm_metricas_extraccion():
 # WhatsApp exporta las conversaciones en .zip y ni Twilio ni Meta aceptan ese
 # tipo de archivo, así que un export reenviado al bot llega sin adjunto. El
 # navegador no tiene esa restricción: el bot manda una liga firmada, el
-# vendedor la abre desde la misma conversación, elige el archivo y se sube.
+# usuario la abre desde la misma conversación, elige el archivo y se sube.
 # El resumen y la confirmación siguen ocurriendo por WhatsApp.
 # Ver crm/subida.py para el porqué de que la liga no pida contraseña.
 

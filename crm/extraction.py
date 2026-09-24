@@ -8,7 +8,7 @@ interpretar, sino un objeto que o valida o truena.
 
 La entrada es texto venga de donde venga:
 
-  - un export de conversación de WhatsApp (el vendedor reenvía el .txt),
+  - un export de conversación de WhatsApp (el usuario reenvía el .txt),
   - la transcripción de una nota de voz (vendió por teléfono y dicta los
     datos al bot),
   - algo capturado a mano en el panel.
@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field
 
 # Opus 5 mientras no exista el eval. La tentación es arrancar con un modelo
 # barato, pero sin forma de medir no sabrías qué estás perdiendo. Primero se
-# acumulan correcciones reales de vendedores, y con esos datos se prueba si
+# acumulan correcciones reales de usuarios, y con esos datos se prueba si
 # un modelo más barato aguanta.
 # Sonnet 5 en vez de Opus: $2/$10 por millón contra $5/$25. La entrada es el
 # 94% del recibo de una extracción —56 mil tokens de una conversación larga—
@@ -89,7 +89,7 @@ class VentaExtraida(BaseModel):
 
     Casi todo puede venir vacío a propósito: una conversación real rara vez
     trae todos los datos, y es mejor devolver ocho campos ciertos y cuatro
-    vacíos que doce donde cuatro son inventados. El vendedor completa lo que
+    vacíos que doce donde cuatro son inventados. El usuario completa lo que
     falte en la pantalla de confirmación.
 
     Todos los campos son obligatorios y ninguno es `Optional`. No es
@@ -167,7 +167,7 @@ class VentaExtraida(BaseModel):
             "conceptos sueltos. La única cuenta permitida es el precio por "
             "persona: si dice '5,287 por persona' y son 9 pasajeros, son "
             "47583 — ahí los dos factores están escritos y es la cuenta que "
-            "haría el vendedor en la calculadora. 0 si no se menciona."
+            "haría el usuario en la calculadora. 0 si no se menciona."
         ),
     )
     costo: float = Field(
@@ -233,7 +233,7 @@ class VentaExtraida(BaseModel):
             "multiplicar. "
             "NUNCA comentarios sobre tu propia lectura —'no se indica el "
             "número de pasajeros', 'no aparece el precio'— eso no es un dato "
-            "de la venta, es el sistema pensando en voz alta, y el vendedor "
+            "de la venta, es el sistema pensando en voz alta, y el usuario "
             "acaba leyéndolo como si fuera información. Si un dato falta, se "
             "deja vacío su campo y ya. Vacío también es una respuesta válida "
             "aquí."
@@ -252,9 +252,9 @@ class VentaExtraida(BaseModel):
 
 
 INSTRUCCIONES = """Eres el asistente de una agencia de viajes mexicana. Extraes los \
-datos de una venta a partir de una conversación o de un dictado del vendedor. El \
+datos de una venta a partir de una conversación o de un dictado del usuario. El \
 nombre de la agencia sale impreso en los documentos que ella emite —"gestiona tu \
-reservación con X", el correo del vendedor— y eso NO la convierte en el proveedor \
+reservación con X", el correo del usuario— y eso NO la convierte en el proveedor \
 del viaje.
 
 Fecha de hoy: {hoy}. Úsala para resolver fechas relativas: si alguien dice "10 al 15 de \
@@ -267,7 +267,7 @@ pasado. Nunca muevas una fecha al futuro para "arreglarla".
 Reglas que importan:
 
 1. No inventes. Si un dato no está en el texto, déjalo vacío. Un campo vacío le cuesta \
-al vendedor diez segundos de captura; un campo inventado le cuesta una venta mal \
+al usuario diez segundos de captura; un campo inventado le cuesta una venta mal \
 registrada que nadie va a notar.
 
 2. `destino` es ciudad o región, nunca un hotel. "Queremos el Xcaret en Riviera Maya" \
@@ -278,9 +278,9 @@ significa destino "Riviera Maya" y hotel "Hotel Xcaret".
 
 4. El dinero no se calcula, se copia. `precio_venta` es una cifra que alguien escribió en el material, no la suma de los conceptos que encuentres; si el viaje creció con extras y nadie escribió el total nuevo, toma la última cifra que sí esté escrita y marca `precio_venta` como incierto. Lo mismo con `comision`: solo si la mencionan, nunca restando el costo al precio.
 
-   Esto es una regla, no una preferencia. De una conversación de cuatro meses con un paquete de 13,188 más extras, sumar da 17,892 — un número que nadie tecleó nunca y que el vendedor no puede reconocer ni corregir porque no sabe de dónde salió.
+   Esto es una regla, no una preferencia. De una conversación de cuatro meses con un paquete de 13,188 más extras, sumar da 17,892 — un número que nadie tecleó nunca y que el usuario no puede reconocer ni corregir porque no sabe de dónde salió.
 
-   La única cuenta permitida es el precio por persona: si dice "5,287 por persona" y son 9 pasajeros, `precio_venta` es 47583. Ahí los dos factores están escritos y la multiplicación es la que haría el vendedor en la calculadora; distinto es elegir qué conceptos sumar, que es una decisión suya. Deja en `notas` el precio unitario.
+   La única cuenta permitida es el precio por persona: si dice "5,287 por persona" y son 9 pasajeros, `precio_venta` es 47583. Ahí los dos factores están escritos y la multiplicación es la que haría el usuario en la calculadora; distinto es elegir qué conceptos sumar, que es una decisión suya. Deja en `notas` el precio unitario.
 
 5. `campos_inciertos` es para la duda real, no para cubrirte. Un campo va ahí solo \
 cuando las fuentes se contradicen, cuando el dato es ambiguo de verdad, o cuando lo \
@@ -290,7 +290,7 @@ algo evidente, NO es incierto — aunque hayas tenido que interpretarlo.
 Lo que NO se marca, como ejemplo: la fecha de regreso cuando viene escrita en la \
 cotización; el proveedor cuando el documento o el enlace son claramente de esa empresa; \
 qué incluye el viaje cuando el material lo dice o se ve solo —una cotización que únicamente \
-muestra vuelos es "solo vuelo", eso no es una duda—. Marcar eso hace que el vendedor \
+muestra vuelos es "solo vuelo", eso no es una duda—. Marcar eso hace que el usuario \
 desconfíe de datos correctos, y acabe ignorando la advertencia justo cuando sí importa.
 
 6. La fecha de vuelta es el día en que el vuelo SALE del destino, no el día en que \
@@ -301,14 +301,14 @@ más común: no uses la fecha de llegada ni marques eso como incierto.
 El texto viene de {origen}."""
 
 _ORIGEN_DESC = {
-    "export": "un export de conversación de WhatsApp entre el vendedor y su cliente",
-    "audio": "la transcripción de una nota de voz donde el vendedor dicta la venta",
-    "manual": "notas capturadas por el vendedor",
-    "pdf": "un PDF que el vendedor reenvió: la cotización de un mayorista, un "
+    "export": "un export de conversación de WhatsApp entre el usuario y su cliente",
+    "audio": "la transcripción de una nota de voz donde el usuario dicta la venta",
+    "manual": "notas capturadas por el usuario",
+    "pdf": "un PDF que el usuario reenvió: la cotización de un mayorista, un "
            "voucher o un itinerario",
-    "link": "una liga que el vendedor reenvió, normalmente la cotización que el "
+    "link": "una liga que el usuario reenvió, normalmente la cotización que el "
             "mayorista genera para compartir con el cliente",
-    "imagen": "una captura de pantalla que mandó el vendedor: la cotización del "
+    "imagen": "una captura de pantalla que mandó el usuario: la cotización del "
               "portal, el comprobante de pago o la conversación con su cliente",
 }
 
@@ -347,7 +347,7 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None,
     pdfs = [pdf] if isinstance(pdf, (bytes, bytearray)) else list(pdf or [])
 
     # Las imágenes llegan como (bytes, tipo). Una captura de pantalla de la
-    # cotización del portal es de lo más probable que mande una vendedora, y
+    # cotización del portal es de lo más probable que mande una usuaria, y
     # el modelo las lee igual de bien que un PDF: no hace falta OCR ni
     # convertir nada.
     imgs = list(imagenes or [])
@@ -385,12 +385,12 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None,
     # una liga interna para husmear la red del servidor, y nos ahorra
     # mantener el código de descarga. La herramienta solo abre ligas que ya
     # estaban en la conversación, así que no puede irse a ningún lado que el
-    # vendedor no haya escrito.
+    # usuario no haya escrito.
     #
     # El límite conocido: si la cotización vive detrás del login del
     # mayorista, lo que se lee es la pantalla de acceso. Por eso esto sirve
     # para las ligas públicas que el mayorista genera para compartir con el
-    # cliente, que son las que el vendedor reenvía.
+    # cliente, que son las que el usuario reenvía.
     extra = {}
     if leer_urls:
         extra["tools"] = [
@@ -477,7 +477,7 @@ def _cache_guardar(clave, venta):
         print(f"CRM cache escritura: {e}", flush=True)
 
 
-INSTRUCCIONES_CORRECCION = """El vendedor está revisando una venta que ya extrajiste y \
+INSTRUCCIONES_CORRECCION = """El usuario está revisando una venta que ya extrajiste y \
 te dice qué está mal. Tu trabajo es devolver la MISMA venta con su corrección aplicada.
 
 Esto es lo que tienes registrado ahora:
@@ -486,7 +486,7 @@ Esto es lo que tienes registrado ahora:
 
 Reglas:
 
-1. Cambia SOLO lo que el vendedor menciona. Todo lo demás se devuelve idéntico, campo \
+1. Cambia SOLO lo que el usuario menciona. Todo lo demás se devuelve idéntico, campo \
 por campo, aunque creas que podría mejorarse. Él está revisando, no pidiéndote otra \
 lectura.
 
@@ -499,18 +499,18 @@ precio es el precio; "3 adultos" es el número de viajeros. Si de verdad no se p
 saber a qué campo se refiere, no cambies nada.{ultimo}
 
 4. `campos_inciertos` va vacío salvo que la corrección misma sea ambigua. Lo que el \
-vendedor acaba de corregir a mano es lo más confiable que tienes: no lo marques.
+usuario acaba de corregir a mano es lo más confiable que tienes: no lo marques.
 
 Fecha de hoy: {hoy}."""
 
 
 def aplicar_correccion(propuesta, correccion, ultimo="", client=None):
-    """Devuelve la propuesta con lo que el vendedor corrigió, y si cambió algo.
+    """Devuelve la propuesta con lo que el usuario corrigió, y si cambió algo.
 
     No vuelve a leer el material original. Esa era la primera versión —pegar
     la corrección al final del texto y extraer de nuevo— y funcionaba con un
     dictado corto, pero con una conversación de 92 mil caracteres la frase
-    del vendedor quedaba ahogada entre cientos de números y el modelo la
+    del usuario quedaba ahogada entre cientos de números y el modelo la
     ignoraba: devolvía el mismo precio, y al segundo intento se inventaba
     otro. Aplicar el cambio sobre lo ya entendido es una operación chica y
     explícita, sin nada que compita con ella.
@@ -519,7 +519,7 @@ def aplicar_correccion(propuesta, correccion, ultimo="", client=None):
     """
     client = client or anthropic.Anthropic()
     # Lo último que el bot dijo, porque sin eso la corrección es adivinanza.
-    # A "¿cuánto te quedó de comisión?" el vendedor contesta "2 mil usd", y
+    # A "¿cuánto te quedó de comisión?" el usuario contesta "2 mil usd", y
     # eso suelto no dice si es el precio o la comisión: el modelo no cambiaba
     # nada y el bot le pedía que lo repitiera nombrando el campo. Probado con
     # Opus y con Sonnet: sin la pregunta delante los dos fallan, y con ella

@@ -5,8 +5,8 @@ Borra `documentos`, `extracciones`, `ventas` y `clientes` de todos los
 tenants, y los PDFs que esas filas apuntaban en el volumen.
 
 NO toca:
-  - `tenants` ni `vendedores` — volver a dar de alta a cada vendedor es
-    fricción sin ganancia, y los folios cuentan por tenant, no por vendedor.
+  - `tenants` ni `vendedores` — volver a dar de alta a cada usuario es
+    fricción sin ganancia, y los folios cuentan por tenant, no por usuario.
   - `cache_extraccion` — es un caché, no un registro. Borrarlo solo hace que
     la siguiente prueba con el mismo material vuelva a costar.
 
@@ -53,7 +53,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--bienvenidas", action="store_true",
                     help="además, hacer que el bot vuelva a presentarse con "
-                         "cada vendedor en su próximo mensaje")
+                         "cada usuario en su próximo mensaje")
     args = ap.parse_args()
 
     db.init_db()
@@ -103,7 +103,7 @@ def main():
             for t, n in _contar(cur).items():
                 print(f"  {t:20s} {n:>4d}")
 
-            # La bienvenida se manda una sola vez por vendedor en toda su
+            # La bienvenida se manda una sola vez por usuario en toda su
             # vida, así que borrar las ventas no la trae de vuelta. Para
             # probar desde cero hace falta esto, y por eso va detrás de una
             # bandera: en producción nadie quiere que el bot se vuelva a

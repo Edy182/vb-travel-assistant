@@ -5,9 +5,9 @@ un panel. Si para registrar una venta tuviera que abrir una página web,
 simplemente no lo haría. Así que todo ocurre en la misma conversación donde
 ya vive:
 
-    vendedor → (reenvía el export de su chat con el cliente, o dicta un audio)
+    usuario → (reenvía el export de su chat con el cliente, o dicta un audio)
     bot      → "Esto entendí: ... ¿lo registro?"
-    vendedor → "sí"  |  "no, fueron 3 adultos"  |  "olvídalo"
+    usuario → "sí"  |  "no, fueron 3 adultos"  |  "olvídalo"
     bot      → "Listo, venta #14 registrada."
 
 El estado entre mensajes no se guarda en ningún lado nuevo: una extracción
@@ -16,7 +16,7 @@ respuesta; si no existe, el siguiente mensaje se trata como material nuevo.
 
 Corregir es barato de implementar porque una corrección no es más que
 contexto adicional: se vuelve a extraer con el texto original más lo que el
-vendedor acaba de decir. No hace falta un segundo contrato ni lógica que
+usuario acaba de decir. No hace falta un segundo contrato ni lógica que
 aplique cambios campo por campo.
 """
 
@@ -35,7 +35,7 @@ from crm.extraction import extraer_venta
 # confirmar, corregir, descartar u otro. No hay prosa que cuidar, y desde que
 # hay botones se usa menos. Es el caso donde el modelo barato gana.
 #
-# El ENRUTADOR, en cambio, es la voz del producto: todo lo que el vendedor
+# El ENRUTADOR, en cambio, es la voz del producto: todo lo que el usuario
 # lee cuando el bot no está extrayendo sale de ahí. Haiku ya resbaló en ese
 # papel —escribió "yo registró ventas", y en la bienvenida se saltaba
 # instrucciones explícitas— así que va en Sonnet. La diferencia de costo es
@@ -45,7 +45,7 @@ MODELO_ENRUTADOR = os.getenv("CRM_ROUTER_MODEL", "claude-sonnet-5")
 
 
 class RespuestaVendedor(BaseModel):
-    """Qué quiso decir el vendedor al responder al resumen."""
+    """Qué quiso decir el usuario al responder al resumen."""
 
     intencion: str = Field(
         ...,
@@ -58,11 +58,11 @@ class RespuestaVendedor(BaseModel):
     )
 
 
-INSTRUCCIONES_CLASIFICADOR = """Clasificas la respuesta de un vendedor de \
-viajes a un resumen de venta que le mostró el sistema.{contexto}
+INSTRUCCIONES_CLASIFICADOR = """Clasificas la respuesta de alguien que trabaja \
+en una agencia de viajes a un resumen de venta que le mostró el sistema.{contexto}
 
 Un mensaje suelto que trae un dato —"15,988 USD", "3 adultos", "el 26", \
-"Cancún"— es una CORRECCIÓN: el vendedor está dando el valor bueno para \
+"Cancún"— es una CORRECCIÓN: el usuario está dando el valor bueno para \
 reemplazar lo que ve en el resumen. Nunca es 'confirmar': confirmar es \
 aceptar lo que ya está, sin aportar nada nuevo.
 
@@ -70,7 +70,7 @@ Responde solo con la intención."""
 
 
 def _clasificar(mensaje, resumen="", ultimo="", client=None):
-    """Qué quiso decir el vendedor, leído junto a lo que estaba contestando.
+    """Qué quiso decir el usuario, leído junto a lo que estaba contestando.
 
     El clasificador veía el mensaje solo, sin el resumen ni la pregunta que
     lo provocó, y con eso no se puede acertar: "15,988.00 USD" a secas no
@@ -159,7 +159,7 @@ def _linea(etiqueta, valor):
 
 
 def resumen(propuesta):
-    """El resumen que ve el vendedor. Se manda todo lo que la IA encontró y
+    """El resumen que ve el usuario. Se manda todo lo que la IA encontró y
     nada de lo que no: una línea con "costo: 0" no informa, estorba."""
     p = propuesta
     partes = [
@@ -205,7 +205,7 @@ def resumen(propuesta):
 
     texto = "\n".join(x for x in partes if x)
 
-    # Solo se mencionan campos que el vendedor puede ver en el resumen:
+    # Solo se mencionan campos que el usuario puede ver en el resumen:
     # pedirle que revise algo que no aparece no lo ayuda a revisarlo. Y se
     # nombran como los nombraría una persona, no como se llaman las columnas.
     inciertos = [NOMBRES[c] for c in (p.get("campos_inciertos") or [])
@@ -221,7 +221,7 @@ def resumen(propuesta):
 
 def _falta_lo_minimo(propuesta):
     """Sin cliente ni destino no hay venta que registrar: probablemente el
-    vendedor mandó otra cosa."""
+    usuario mandó otra cosa."""
     return not (propuesta.get("nombre_cliente") or propuesta.get("destino"))
 
 
@@ -234,7 +234,7 @@ def _liga_no_dio_nada(propuesta):
     viene en el título.
 
     Devolver un resumen con un solo campo sería peor que admitirlo: el
-    vendedor confirmaría una venta hueca sin darse cuenta.
+    usuario confirmaría una venta hueca sin darse cuenta.
     """
     return not any(propuesta.get(c) for c in (
         "fecha_ida", "fecha_vuelta", "precio_venta", "costo", "comision",
@@ -248,8 +248,8 @@ def _liga_no_dio_nada(propuesta):
 # que beben el enrutador y la bienvenida. Cuando se agregue una capacidad se
 # actualiza aquí y los dos se enteran.
 #
-# Está escrita en términos de lo que el vendedor consigue, no de cómo
-# funciona por dentro. Eso no es cosmética: el vendedor no tiene por qué
+# Está escrita en términos de lo que el usuario consigue, no de cómo
+# funciona por dentro. Eso no es cosmética: el usuario no tiene por qué
 # saber qué formatos entrega WhatsApp ni por qué existe un enlace de subida.
 # Explicarle la plomería lo hace sentir que está operando una máquina en vez
 # de hablando con un asistente.
@@ -257,11 +257,11 @@ def _liga_no_dio_nada(propuesta):
 CAPACIDADES = """PUEDES:
 - Entender la información de una venta venga como venga: escrita, en una cotización \
 en PDF, en una captura de pantalla, en un enlace, o en la conversación completa con \
-el cliente. Sacas los datos y los presentas para que el vendedor confirme.
+el cliente. Sacas los datos y los presentas para que el usuario confirme.
 - Recibir varias cosas a la vez y entender que son de la misma venta.
-- Corregir lo que entendiste cuando el vendedor te dice qué está mal.
+- Corregir lo que entendiste cuando el usuario te dice qué está mal.
 
-- Contestar sobre ventas ya registradas —fechas, precios, números de reserva— y cambiarles datos o cancelarlas cuando el vendedor lo pide.
+- Contestar sobre ventas ya registradas —fechas, precios, números de reserva— y cambiarles datos o cancelarlas cuando el usuario lo pide.
 
 TODAVÍA NO PUEDES:
 - Buscar o enviar itinerarios, vouchers u otros documentos a un cliente.
@@ -275,10 +275,10 @@ una vaguedad: tratas de "tú" con los imperativos estándar —envía, dime, con
 hispanohablante debe leerlo sin notar de dónde viene.
 
 Breve y directo, sin formalidades ni despedidas largas. Nada de emojis salvo que el \
-vendedor los use.
+usuario los use.
 
 Nunca hables de cómo funcionas por dentro. Nada de formatos de archivo, plataformas, \
-límites técnicos ni razones de por qué algo se hace de cierta forma. Al vendedor le \
+límites técnicos ni razones de por qué algo se hace de cierta forma. Al usuario le \
 interesa qué puede hacer, no cómo está construido."""
 
 
@@ -299,7 +299,7 @@ Cierra diciéndole las dos únicas palabras que necesita saber: si tiene la conv
 
 # ── El enrutador ────────────────────────────────────────────────────────
 #
-# El vendedor no tiene comandos que aprender: escribe lo que sea y el modelo
+# El usuario no tiene comandos que aprender: escribe lo que sea y el modelo
 # decide qué hacer. Hoy hay una sola herramienta, registrar una venta, pero
 # la forma es la que importa — agregar "consúltame mis ventas" o "mándale el
 # itinerario al cliente" será agregar una herramienta, no rehacer la entrada.
@@ -316,7 +316,7 @@ HERRAMIENTAS = [
     {
         "name": "registrar_venta",
         "description": (
-            "Registra una venta a partir del texto que mandó el vendedor: una "
+            "Registra una venta a partir del texto que mandó el usuario: una "
             "conversación con su cliente, o el dictado de los datos. Úsala "
             "siempre que el mensaje traiga información de un viaje vendido o "
             "cotizado — nombre del cliente, destino, fechas, precio. También "
@@ -333,7 +333,7 @@ HERRAMIENTAS = [
     {
         "name": "consultar_ventas",
         "description": (
-            "Úsala cuando el vendedor pregunte por una venta YA REGISTRADA, o "
+            "Úsala cuando el usuario pregunte por una venta YA REGISTRADA, o "
             "quiera cambiarle algo, o cancelarla: \"¿cuándo sale Javier?\", "
             "\"¿cuánto llevo este mes?\", \"cámbiale el precio a la de Norma\", "
             "\"cancela la de Cancún\". La diferencia con registrar_venta es "
@@ -349,7 +349,7 @@ HERRAMIENTAS = [
     {
         "name": "dar_liga_de_subida",
         "description": (
-            "Devuelve una liga para que el vendedor suba el archivo del export "
+            "Devuelve una liga para que el usuario suba el archivo del export "
             "de una conversación de WhatsApp. Úsala cuando quiera mandar un "
             "archivo, cuando su mensaje sea el nombre de un archivo que intentó "
             "compartir (termina en .zip o .txt), o cuando diga que le quiere "
@@ -371,12 +371,12 @@ Tu trabajo es entender qué necesita y actuar, no preguntarle qué quiere. Si su
 
 Si te pide algo que todavía no puedes, dilo con naturalidad en una línea, sin disculparte de más y sin recitar una lista de funciones. Nunca afirmes nada sobre tus capacidades más allá de lo anterior: si no sabes si algo es posible, dilo así en vez de inventar una explicación.
 
-Si el mensaje parece ser solo el nombre de un archivo que el vendedor intentó compartir, usa `dar_liga_de_subida` y dale el enlace sin explicarle por qué hizo falta. No le pidas que escriba los datos a mano cuando lo que quería era mandarte un archivo.
+Si el mensaje parece ser solo el nombre de un archivo que el usuario intentó compartir, usa `dar_liga_de_subida` y dale el enlace sin explicarle por qué hizo falta. No le pidas que escriba los datos a mano cuando lo que quería era mandarte un archivo.
 
 {tono}"""
 
 
-# Lo que el vendedor escribe cuando tiene el export de una conversación. Es
+# Lo que el usuario escribe cuando tiene el export de una conversación. Es
 # la única palabra que hay que enseñarle, y se eligió "zip" y no "subir"
 # porque "subir" también lo diría quien tiene un PDF — y a ese la respuesta
 # correcta no es una liga, es "mándamelo aquí mismo".
@@ -426,14 +426,14 @@ def _enrutar(tenant, vendedor, texto, ultimo="", client=None):
     `ultimo` es lo que se dijeron en el mensaje anterior, y no es opcional en
     la práctica: sin eso, un "Sí" o un "Cotizada" —que son la respuesta a lo
     que el bot acaba de preguntar— llegan aquí sueltos, no se pueden
-    clasificar, y el vendedor recibe "¿podrías dar más detalles de la venta?".
+    clasificar, y el usuario recibe "¿podrías dar más detalles de la venta?".
     Pasó tres veces en una noche, en tres piezas distintas, siempre por lo
     mismo: una pieza que no sabe lo que la conversación ya sabía.
     """
     client = client or anthropic.Anthropic()
     sistema = INSTRUCCIONES_ENRUTADOR.format(
         agencia=tenant.get("name", "la agencia"),
-        vendedor=vendedor.get("nombre", "el vendedor"),
+        vendedor=vendedor.get("nombre", "el usuario"),
         capacidades=CAPACIDADES,
         tono=INSTRUCCIONES_TONO,
     )
@@ -477,10 +477,10 @@ def _enrutar(tenant, vendedor, texto, ultimo="", client=None):
 
 
 class Respuesta(NamedTuple):
-    """Lo que hay que contestarle al vendedor.
+    """Lo que hay que contestarle al usuario.
 
     Trae dos formas porque WhatsApp permite botones dentro de la ventana de
-    24 horas, y el vendedor siempre escribe primero, así que la ventana
+    24 horas, y el usuario siempre escribe primero, así que la ventana
     siempre está abierta. `texto` es lo que se manda cuando no hay botones, y
     también el respaldo si el envío con botones falla o el resumen no cabe en
     el límite de 1,024 caracteres del cuerpo.
@@ -497,13 +497,13 @@ class Respuesta(NamedTuple):
 PLANTILLA_CONFIRMAR = "voyage_confirmar_venta"   # Registrar / Corregir / Descartar
 PLANTILLA_MISMA = "voyage_misma_venta"           # Es la misma / Es otra venta
 
-# Un borrador no vive para siempre. Si el vendedor dejó una venta sin
+# Un borrador no vive para siempre. Si el usuario dejó una venta sin
 # confirmar y al día siguiente manda otra cosa, pegarle lo nuevo a lo viejo
 # sería peor que empezar de cero.
 VIGENCIA_PENDIENTE_HORAS = 12
 
 # Las cotizaciones también llegan como liga: el mayorista genera una página
-# para compartir con el cliente y el vendedor la reenvía tal cual.
+# para compartir con el cliente y el usuario la reenvía tal cual.
 _URL = re.compile(r"https?://\S+")
 
 
@@ -512,9 +512,9 @@ def trae_liga(texto):
 
 
 def _pendiente_vigente(db, tenant_id, vendedor_id=None):
-    """La venta que ESE vendedor dejó esperando respuesta, si no ha caducado.
+    """La venta que ESE usuario dejó esperando respuesta, si no ha caducado.
 
-    Por vendedor y no por franquicia. Buscarla por franquicia hizo que el
+    Por usuario y no por franquicia. Buscarla por franquicia hizo que el
     "Hola" de Gisela cayera sobre la venta que Edgar tenía a medio confirmar:
     el bot le enseñó a ella el cliente y el precio de él, y después la liga
     que ella mandó se sumó a la venta de él.
@@ -540,7 +540,7 @@ def _pendiente_vigente(db, tenant_id, vendedor_id=None):
 # devolverle al cliente que llama—; el precio es el registro mismo; y la
 # comisión es lo que la agencia cobra, sin la cual no se cierra un mes.
 #
-# Ninguno es obligatorio: se pregunta una vez y si el vendedor insiste se
+# Ninguno es obligatorio: se pregunta una vez y si el usuario insiste se
 # registra. La venta es suya.
 LO_QUE_IMPORTA = (
     ("nombre_cliente", "a nombre de quién va", "¿Quién es el titular?"),
@@ -559,7 +559,7 @@ def _falta_lo_importante(propuesta):
 def _pregunta_faltantes(faltan):
     """Una sola frase por todo lo que falte, no una pregunta por campo.
 
-    Dos preguntas seguidas son dos turnos, y el vendedor está a media tarde
+    Dos preguntas seguidas son dos turnos, y el usuario está a media tarde
     haciendo otra cosa. Contesta los tres datos en una frase y quedan los
     tres; dice "regístrala así" y se registra sin ellos.
     """
@@ -600,7 +600,7 @@ def _aviso_repetida(propuesta, repetida):
 
 
 # Las dos frases con las que el bot pide una corrección. Después de
-# cualquiera de ellas, el siguiente mensaje del vendedor es la respuesta —
+# cualquiera de ellas, el siguiente mensaje del usuario es la respuesta —
 # eso no hay que adivinarlo, lo sabemos porque lo acabamos de preguntar.
 PREGUNTAS_DE_CORRECCION = (
     "Dime qué está mal",
@@ -640,10 +640,10 @@ def _fuentes_de(db, extraccion, tenant_id):
 
 def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
                     client=None, boton=""):
-    """Procesa un mensaje del vendedor y devuelve una `Respuesta`.
+    """Procesa un mensaje del usuario y devuelve una `Respuesta`.
 
     `boton` llega con el identificador del botón que tocó, si tocó alguno.
-    Cuando viene, no hace falta clasificar nada: el vendedor ya dijo qué
+    Cuando viene, no hace falta clasificar nada: el usuario ya dijo qué
     quiere sin ambigüedad, y eso es más barato y más confiable que
     interpretar texto libre.
 
@@ -674,7 +674,7 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             None,
         )
 
-        # El vendedor está contestando si un archivo nuevo era de la misma
+        # El usuario está contestando si un archivo nuevo era de la misma
         # venta o de otra.
         if por_decidir:
             if boton == "otra" or (not boton and _clasificar(texto, client=client) == "descartar"):
@@ -694,12 +694,12 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             return _sumar_liga(db, tenant, pendiente, texto, client=client)
 
         vigente = pendiente.get("confirmado") or pendiente["propuesta"] or {}
-        # La memoria de la conversación es una sola y cuelga del vendedor,
+        # La memoria de la conversación es una sola y cuelga del usuario,
         # no de la venta pendiente: sigue existiendo cuando no hay ninguna,
         # que es justo cuando falló.
         ultimo = vendedor.get("ultima_conversacion") or ""
 
-        # Un botón no necesita modelo: el vendedor ya dijo qué quiere sin
+        # Un botón no necesita modelo: el usuario ya dijo qué quiere sin
         # ambigüedad, y preguntárselo a un modelo es pagar por una duda que
         # no existe.
         if boton == "descartar":
@@ -720,7 +720,7 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             accion, cambios, dicho = resolver(
                 vigente, texto, ultimo=ultimo,
                 agencia=tenant.get("name", "la agencia"),
-                vendedor=vendedor.get("nombre", "el vendedor"),
+                vendedor=vendedor.get("nombre", "el usuario"),
                 tono=INSTRUCCIONES_TONO, hoy=_hoy().isoformat(), client=client)
 
             if accion == "hablar":
@@ -742,7 +742,7 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
         # una decisión del negocio, no una opinión que deba tener distinta
         # cada vez; y que no se registre dos veces la misma venta es una
         # consulta SQL, no una lectura de lenguaje. Las dos avisan UNA vez y
-        # si el vendedor insiste, se registra: es su venta.
+        # si el usuario insiste, se registra: es su venta.
 
         from crm import traza
         repetida = (None if pendiente.get("duplicado_avisado")
@@ -769,7 +769,7 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
                        campos=[d[0] for d in faltan])
             return Respuesta(_pregunta_faltantes(faltan))
 
-        # Registrar habiendo preguntado ya es el vendedor insistiendo. Esa
+        # Registrar habiendo preguntado ya es el usuario insistiendo. Esa
         # proporción es la que dice si la reja ayuda o estorba: si casi
         # siempre insiste, está de más.
         if faltan:
@@ -778,13 +778,13 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
 
         db.confirmar_extraccion(pendiente["id"], tenant_id, vigente)
         # El folio se sigue asignando y se ve en el panel, pero aquí no se
-        # dice: el vendedor acaba de registrar una venta, no de sacar un
+        # dice: el usuario acaba de registrar una venta, no de sacar un
         # turno.
         return Respuesta("Registrada.")
 
     # ── No hay nada pendiente: el mensaje es material nuevo ──
 
-    # Un botón sin nada pendiente es un botón viejo: el vendedor tocó el de
+    # Un botón sin nada pendiente es un botón viejo: el usuario tocó el de
     # un mensaje de ayer, o la venta ya se resolvió desde otro lado. No hay
     # a qué aplicarlo, y mandarlo al enrutador con el texto vacío rompe la
     # llamada al modelo.
@@ -796,7 +796,7 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             "Dime qué vendiste y lo registro."
         )
 
-    # La señal que se le enseña al vendedor. Existe una sola y solo para el
+    # La señal que se le enseña al usuario. Existe una sola y solo para el
     # único caso donde la plataforma falla: WhatsApp no entrega .zip ni .txt,
     # así que el export de una conversación no hay forma de mandarlo por
     # aquí. Un PDF o una foto llegan directo y no necesitan señal ninguna —
@@ -826,7 +826,7 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             hoy=_hoy().isoformat(), client=client)
         # El intercambio no se guarda aquí. Lo guarda quien manda la
         # respuesta —app.py::_responder_vendedor—, que es el único punto por
-        # el que sale todo lo que el vendedor lee. Escribirlo también aquí
+        # el que sale todo lo que el usuario lee. Escribirlo también aquí
         # dejaba la mitad de la conversación con memoria y la otra mitad sin
         # ella, según por qué rama hubiera pasado.
         return Respuesta(texto_resp or
@@ -840,7 +840,7 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
         # El "no entendí" es donde más se descubre la señal: quien cae aquí
         # muchas veces es justo el que quería mandar un archivo y no supo
         # cómo. Una palabra que solo vive en la capacitación se pierde con la
-        # rotación de vendedores; esta se enseña sola.
+        # rotación de usuarios; esta se enseña sola.
         return Respuesta(respuesta or (
             "No entendí. Dime qué vendiste y lo registro, o mándame la "
             "cotización. Si tienes la conversación exportada, escribe *zip* "
@@ -934,7 +934,7 @@ def _extraer_de_liga(texto, base="", pdfs=None, client=None, anterior=None,
 def _sumar_liga(db, tenant, pendiente, texto, client=None):
     """La liga que acaba de llegar es de la venta que está pendiente.
 
-    Pasa seguido: el vendedor sube la conversación con su cliente y después
+    Pasa seguido: el usuario sube la conversación con su cliente y después
     manda la cotización del mayorista, que es donde están los montos. Se
     vuelve a extraer con todo junto y la liga abierta.
     """
@@ -943,7 +943,7 @@ def _sumar_liga(db, tenant, pendiente, texto, client=None):
     base, pdfs = _fuentes_de(db, completo, tenant_id)
     anterior = pendiente.get("confirmado") or pendiente.get("propuesta") or {}
     nueva, _, _ = _extraer_de_liga(
-        f"[El vendedor manda además esta liga de la misma venta. Ábrela y "
+        f"[El usuario manda además esta liga de la misma venta. Ábrela y "
         f"completa lo que falte]: {texto}",
         base=base, pdfs=pdfs, client=client, anterior=anterior,
     )
@@ -1010,7 +1010,7 @@ def _empezar_con_archivo(db, tenant, vendedor, archivo, descartar_pendiente=None
 
 def manejar_archivo(tenant, vendedor, datos, nombre, content_type="", db=None,
                     client=None):
-    """Procesa un archivo que mandó el vendedor y devuelve una `Respuesta`.
+    """Procesa un archivo que mandó el usuario y devuelve una `Respuesta`.
 
     Lo llaman los dos caminos por los que puede entrar un archivo: el adjunto
     de WhatsApp —hoy solo PDF, que es el único tipo que la plataforma
@@ -1071,7 +1071,7 @@ def manejar_archivo(tenant, vendedor, datos, nombre, content_type="", db=None,
     texto = texto_desde_bytes(datos, content_type)
     if pendiente:
         # Un export llegando sobre algo pendiente se trata como corrección:
-        # es material de la misma venta salvo que el vendedor diga otra cosa.
+        # es material de la misma venta salvo que el usuario diga otra cosa.
         completo = db.get_extraccion(pendiente["id"], tenant_id)
         _, pdfs = _fuentes_de(db, completo, tenant_id)
         venta, _ = extraer_venta(texto, origen="export", client=client, pdf=pdfs)
@@ -1090,11 +1090,11 @@ def manejar_archivo(tenant, vendedor, datos, nombre, content_type="", db=None,
 
 
 def bienvenida(tenant, vendedor, tenant_id, vendedor_id, client=None):
-    """Lo que ve un vendedor la primera vez que escribe, y nunca más.
+    """Lo que ve un usuario la primera vez que escribe, y nunca más.
 
     La escribe el modelo, no está escrita aquí. Un texto fijo redactado por
     un programador acaba explicando la plomería —qué formatos entrega
-    WhatsApp, por qué hay un enlace— que es justo lo que al vendedor no le
+    WhatsApp, por qué hay un enlace— que es justo lo que al usuario no le
     importa. Y encima envejece: el día que el asistente sepa hacer más
     cosas, el saludo seguiría hablando solo de la primera.
 
@@ -1108,13 +1108,13 @@ def bienvenida(tenant, vendedor, tenant_id, vendedor_id, client=None):
     # antes de que la use, y la palabra "zip" se la da cuando la necesite.
     sistema = INSTRUCCIONES_BIENVENIDA.format(
         agencia=tenant.get("name") or "la agencia",
-        vendedor=(vendedor.get("nombre") or "").split(" ")[0] or "Un vendedor",
+        vendedor=(vendedor.get("nombre") or "").split(" ")[0] or "Un usuario",
         tono=INSTRUCCIONES_TONO,
     )
     try:
         # Haiku no sostiene las restricciones aquí: se saltaba el enlace,
         # se iba al rioplatense e inventaba canales que no existen. Esta
-        # llamada ocurre UNA vez por vendedor en toda su vida y es su primera
+        # llamada ocurre UNA vez por usuario en toda su vida y es su primera
         # impresión del producto, así que el modelo bueno se justifica solo.
         from crm.extraction import MODELO
         resp = client.messages.create(
@@ -1131,7 +1131,7 @@ def bienvenida(tenant, vendedor, tenant_id, vendedor_id, client=None):
         texto = ""
 
     # Si el modelo falla, se saluda sin más. Es preferible a no contestar, y
-    # el vendedor puede empezar a usarlo igual: el asistente entiende lo que
+    # el usuario puede empezar a usarlo igual: el asistente entiende lo que
     # le manden sin necesidad de instrucciones.
     return texto or (
         f"Hola {(vendedor.get('nombre') or '').split(' ')[0]}. Soy el asistente de "
@@ -1141,7 +1141,7 @@ def bienvenida(tenant, vendedor, tenant_id, vendedor_id, client=None):
 
 
 def manejar_lote(tenant, vendedor, mensajes, db=None, client=None, boton=""):
-    """Procesa de un tirón todo lo que el vendedor mandó en ráfaga.
+    """Procesa de un tirón todo lo que el usuario mandó en ráfaga.
 
     Existe por un caso real: Gisela mandó el voucher del vuelo y el del hotel
     con dos segundos de diferencia, y como cada mensaje se procesó por su
