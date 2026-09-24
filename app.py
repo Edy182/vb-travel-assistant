@@ -1610,6 +1610,19 @@ def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None,
     procesos distintos. El reclamo es atómico: si tres procesos despiertan a
     la vez, solo uno se lleva el lote.
     """
+    # Todo lo que llame al modelo de aquí en adelante se le carga a este
+    # vendedor. Se abre una sola vez y no hace falta pasarlo por parámetro a
+    # las nueve funciones que hablan con la API. Ver crm/gasto.py.
+    from crm import gasto
+    with gasto.de(tenant["id"], vendedor["id"]):
+        _atender_mensaje_vendedor(tenant, vendedor, from_number, body, media,
+                                  boton)
+
+
+def _atender_mensaje_vendedor(tenant, vendedor, from_number, body, media,
+                              boton):
+    """El trabajo de verdad. `_procesar_mensaje_vendedor` solo abre el
+    contexto de gasto y llama aquí."""
     import time
     import db as _db
     from crm.whatsapp_flow import manejar_lote, manejar_mensaje, trae_liga
@@ -2509,9 +2522,12 @@ def crm_subir(token):
 
     # Mismo camino que un adjunto de WhatsApp: un PDF se guarda y se le manda
     # al modelo tal cual; un export se lee para sacar el texto.
+    from crm import gasto
     try:
-        respuesta = manejar_archivo(tenant, vendedor, datos, archivo.filename,
-                                    archivo.mimetype or "")
+        with gasto.de(tenant_id, vendedor_id):
+            respuesta = manejar_archivo(tenant, vendedor, datos,
+                                        archivo.filename,
+                                        archivo.mimetype or "")
     except MediaNoSoportado as e:
         return pagina(str(e), "error"), 400
     except Exception as e:

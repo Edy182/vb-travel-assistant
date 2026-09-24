@@ -1,0 +1,85 @@
+# -*- coding: utf-8 -*-
+"""Cuánto cuesta cada cosa que hace el bot, anotado en la base.
+
+Hasta ahora el costo se estimaba: se miraba el tamaño del material, se
+multiplicaba por el precio del modelo y salía "unos dos dólares al mes por
+franquicia". Sirve para una conversación y no sirve para nada más — no
+aguanta una decisión de precio, ni contestar "¿cuál franquicia me está
+costando de más?", ni notar que un cambio de prompt duplicó el gasto.
+
+Aquí se anota lo que la API cobró de verdad: los tokens que devuelve cada
+respuesta, el modelo, la operación y el momento. De ahí salen el costo por
+venta, por vendedor, por franquicia y por día, que son las preguntas que
+importan cuando hay que ponerle precio a la suscripción.
+
+**Por qué no se pasa el tenant por parámetro.** Las llamadas al modelo viven
+repartidas en cinco archivos y nueve funciones, y ninguna necesita saber de
+quién es la venta para hacer su trabajo. Meterles un argumento solo para
+contabilidad ensucia nueve firmas y se olvida en la décima. En vez de eso el
+tenant se pone una vez al empezar a atender el mensaje y se lee al anotar;
+`ContextVar` lo mantiene separado entre hilos, que importa porque gunicorn
+atiende varios mensajes a la vez.
+
+    with gasto.de(tenant_id, vendedor_id):
+        ...todo lo que llame al modelo...
+"""
+import contextvars
+import os
+from contextlib import contextmanager
+
+# Dólares por millón de tokens, entrada y salida. Si un modelo no está aquí
+# el gasto se anota con costo 0 y el modelo queda escrito: es preferible
+# perder el importe de una llamada a perder el registro de que ocurrió.
+PRECIOS = {
+    "claude-opus-5-5": (4.0, 20.0),
+    "claude-opus-5": (5.0, 25.0),
+    "claude-sonnet-5": (2.0, 10.0),
+    "claude-haiku-4-5": (1.0, 5.0),
+}
+
+_contexto = contextvars.ContextVar("gasto_contexto", default=(None, None))
+
+ACTIVO = os.getenv("CRM_REGISTRAR_GASTO", "1") != "0"
+
+
+@contextmanager
+def de(tenant_id, vendedor_id=None):
+    """Todo lo que se llame aquí dentro se le carga a ese vendedor."""
+    ficha = _contexto.set((tenant_id, vendedor_id))
+    try:
+        yield
+    finally:
+        _contexto.reset(ficha)
+
+
+def costo(modelo, entrada, salida, cache_lectura=0):
+    """Dólares de una llamada. Lo leído de caché va a una décima parte."""
+    ent, sal = PRECIOS.get(modelo, (0.0, 0.0))
+    return (entrada * ent + salida * sal + cache_lectura * ent * 0.1) / 1e6
+
+
+def anotar(operacion, modelo, uso, referencia=None):
+    """Guarda lo que costó una llamada. Nunca rompe lo que está haciendo.
+
+    `uso` es el `response.usage` que devuelve el SDK. Si algo falla al
+    anotar se imprime y se sigue: perder una línea de contabilidad no puede
+    costarle a un vendedor su venta.
+    """
+    if not ACTIVO or uso is None:
+        return
+    try:
+        import db
+
+        tenant_id, vendedor_id = _contexto.get()
+        entrada = getattr(uso, "input_tokens", 0) or 0
+        salida = getattr(uso, "output_tokens", 0) or 0
+        cache = getattr(uso, "cache_read_input_tokens", 0) or 0
+        db.registrar_gasto(
+            tenant_id=tenant_id, vendedor_id=vendedor_id,
+            operacion=operacion, modelo=modelo,
+            entrada=entrada, salida=salida, cache_lectura=cache,
+            costo_usd=costo(modelo, entrada, salida, cache),
+            referencia=referencia,
+        )
+    except Exception as e:
+        print(f"CRM gasto: {e}", flush=True)
