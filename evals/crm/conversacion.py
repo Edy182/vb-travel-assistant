@@ -39,6 +39,16 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Lo que gasta la prueba no es gasto de producción. Sin esto, las
+# llamadas de una corrida aparecen en el reporte de la franquicia y
+# el costo por venta sale varias veces más alto de lo real.
+os.environ["CRM_REGISTRAR_GASTO"] = "0"
+
+# Lo que gasta la prueba no es gasto de producción. Sin esto, las 22
+# llamadas de una corrida aparecen en el reporte de la franquicia y el
+# costo por venta sale diez veces más alto de lo real.
+os.environ["CRM_REGISTRAR_GASTO"] = "0"
+
 import db  # noqa: E402
 from crm.whatsapp_flow import manejar_mensaje  # noqa: E402
 

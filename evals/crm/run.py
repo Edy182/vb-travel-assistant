@@ -42,6 +42,11 @@ sys.path.insert(0, str(RAIZ))
 from dotenv import load_dotenv
 load_dotenv(RAIZ / ".env")
 
+# Lo que gasta la prueba no es gasto de producción. Sin esto, las
+# llamadas de una corrida aparecen en el reporte de la franquicia y
+# el costo por venta sale varias veces más alto de lo real.
+os.environ["CRM_REGISTRAR_GASTO"] = "0"
+
 from crm.extraction import extraer_venta  # noqa: E402
 from crm.media import es_pdf, es_imagen, tipo_de_imagen  # noqa: E402
 
