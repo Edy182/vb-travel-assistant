@@ -907,7 +907,18 @@ def get_extraccion(extraccion_id, tenant_id):
         _pool.putconn(conn)
 
 
-def listar_extracciones(tenant_id, estatus="pendiente", limite=50):
+def listar_extracciones(tenant_id, estatus="pendiente", limite=50,
+                        vendedor_id=None):
+    """Las extracciones de la franquicia, o las de un vendedor.
+
+    `vendedor_id` no es un lujo: lo pendiente es de quien lo mandó, no de la
+    agencia. Sin este filtro, Gisela escribió "Hola" y el bot le contestó con
+    la venta que Edgar tenía a medio confirmar —su cliente, su precio— y
+    después la liga que ella mandó se sumó a la venta de él. Con tres
+    vendedores por franquicia eso pasa a diario.
+
+    El panel sí quiere verlas todas, así que el filtro es opcional.
+    """
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
@@ -917,9 +928,10 @@ def listar_extracciones(tenant_id, estatus="pendiente", limite=50):
                        precio_preguntado, ultimo_bot, duplicado_avisado
                 FROM extracciones
                 WHERE tenant_id = %s AND (%s = '' OR estatus = %s)
+                  AND (%s::int IS NULL OR vendedor_id = %s)
                 ORDER BY created_at DESC
                 LIMIT %s
-            """, (tenant_id, estatus, estatus, limite))
+            """, (tenant_id, estatus, estatus, vendedor_id, vendedor_id, limite))
             return _filas_a_dicts(cur)
     finally:
         _pool.putconn(conn)

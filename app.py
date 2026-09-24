@@ -1564,9 +1564,13 @@ def _responder_vendedor(tenant, numero, respuesta):
     # vendedor, así que se guarda junto a la venta que está esperando. Sin
     # esto el clasificador lee "15,988 USD" a secas y no puede saber que es
     # la respuesta a "dime cuál es el valor correcto".
+    # Se busca por vendedor, no por franquicia: si no, lo que el bot le dijo
+    # a un vendedor queda pegado a la venta de su compañero.
     try:
         import db as _db
-        pendiente = _pendiente_vigente(_db, tenant["id"])
+        quien = _db.get_vendedor_por_whatsapp(tenant["id"], numero)
+        pendiente = _pendiente_vigente(_db, tenant["id"],
+                                       quien["id"] if quien else None)
         if pendiente:
             _db.guardar_ultimo_bot(pendiente["id"], tenant["id"], respuesta.texto)
     except Exception as e:

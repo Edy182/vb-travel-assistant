@@ -526,6 +526,51 @@ def aplicar_correccion(propuesta, correccion, ultimo="", client=None):
     return nueva, cambio
 
 
+PEDIR_EL_DATO = """El vendedor te dijo que algo está mal en una venta, pero no dijo cuál es el valor bueno. Pregúntaselo.
+
+Esto es lo que tienes registrado:
+
+{actual}
+
+Una sola frase corta, nombrando el dato del que él habló con las palabras que usaría una persona. Si dijo "precio", pregunta por el precio. Si dijo "las fechas" y hay dos, pregunta cuál de las dos. Si no se entiende de qué habla, pídele que te diga el dato y su valor.
+
+No repitas el resumen, no te disculpes, no expliques por qué preguntas. {tono}"""
+
+
+def pedir_el_dato(propuesta, mensaje, client=None, tono=""):
+    """Le pregunta al vendedor el valor que no dio.
+
+    Lo escribe el modelo y no el código porque una frase enlatada obliga al
+    vendedor a repetir la palabra que acaba de escribir. Antes era una tabla
+    de campos con sus sinónimos, que se rompe con "el importe total" o "lo
+    que me quedó"; el modelo ya leyó el mensaje y no necesita la tabla.
+
+    Si algo falla, cae a la frase de siempre: quedarse callado es peor.
+    """
+    client = client or anthropic.Anthropic()
+    actual = json.dumps(
+        {k: v for k, v in propuesta.items()
+         if k != "campos_inciertos" and v not in (None, "", 0, 0.0, [])},
+        ensure_ascii=False, indent=2,
+    )
+    try:
+        resp = client.messages.create(
+            model=MODELO,
+            max_tokens=300,
+            output_config=ESFUERZO,
+            system=PEDIR_EL_DATO.format(actual=actual, tono=tono),
+            messages=[{"role": "user", "content": mensaje}],
+        )
+        texto = next((b.text for b in resp.content if b.type == "text"), "").strip()
+        if texto:
+            return texto
+    except Exception as e:
+        print(f"CRM pedir_el_dato: {e}", flush=True)
+    return ("Entendí que hay algo que corregir, pero no cuál es el dato "
+            "correcto. Dímelo con el valor: por ejemplo \"el precio son "
+            "45,000\" o \"son 3 adultos\".")
+
+
 def _distinto(a, b):
     """Si dos valores del mismo campo son de verdad distintos.
 

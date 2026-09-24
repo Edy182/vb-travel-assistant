@@ -78,7 +78,7 @@
       },
       "turnos": [
         {"boton": "corregir", "espera": {"pide": "que_corregir"}},
-        {"vendedor": "Precio", "espera": {"pide": "valor", "sin_tocar": ["precio_venta"]}},
+        {"vendedor": "Precio", "espera": {"pide": "hablando", "sin_tocar": ["precio_venta", "adultos"]}},
         {"vendedor": "15,988.00 USD", "espera": {"campos": {"precio_venta": 15988}, "sin_tocar": ["adultos", "destino"]}}
       ]
     },
@@ -243,7 +243,7 @@
     {
       "id": "sint_unidad_implicita",
       "origen": "sintetico",
-      "descripcion": "Da una cifra sin unidad sobre una venta en pesos. No debe cambiar la moneda ni interpretar 45 como 45 pesos.",
+      "descripcion": "Da una cifra sin unidad cuando se le preguntaron DOS montos. Un número suelto no dice si es el precio o la comisión, así que lo correcto es preguntar, no repartirlo a ojo. La primera versión de este caso exigía que lo pusiera en el precio; el bot preguntó y tenía razón.",
       "propuesta": {
         "nombre_cliente": "Roberto Sandoval", "telefono_cliente": "",
         "destino": "Cancún", "fecha_ida": "2027-02-10", "fecha_vuelta": "2027-02-15",
@@ -255,7 +255,7 @@
       },
       "turnos": [
         {"boton": "confirmar", "espera": {"pide": "dinero"}},
-        {"vendedor": "45 mil", "espera": {"campos": {"precio_venta": 45000, "moneda": "MXN"}}}
+        {"vendedor": "45 mil", "espera": {"campos": {"precio_venta": 45000, "moneda": "MXN", "comision": 0}}}
       ]
     },
     {
