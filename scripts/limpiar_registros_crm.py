@@ -46,6 +46,16 @@ def _contar(cur):
 
 
 def main():
+    # Se leen los argumentos ANTES de tocar la base. Con esto abajo, un
+    # `--help` llegaba a borrar antes de tronar al no encontrar `args`:
+    # la ayuda de un script destructivo no puede destruir nada.
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--bienvenidas", action="store_true",
+                    help="además, hacer que el bot vuelva a presentarse con "
+                         "cada vendedor en su próximo mensaje")
+    args = ap.parse_args()
+
     db.init_db()
     conn = db._pool.getconn()
     try:
