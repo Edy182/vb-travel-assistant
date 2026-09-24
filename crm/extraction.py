@@ -225,7 +225,19 @@ class VentaExtraida(BaseModel):
     )
 
     notas: str = Field(
-        ..., description="Algo relevante que no cabe en los demás campos."
+        ...,
+        description=(
+            "HECHOS del viaje que no caben en ningún otro campo: los "
+            "acompañantes, los números de vuelo, qué incluye el paquete "
+            "además de lo obvio, el precio unitario cuando el total salió de "
+            "multiplicar. "
+            "NUNCA comentarios sobre tu propia lectura —'no se indica el "
+            "número de pasajeros', 'no aparece el precio'— eso no es un dato "
+            "de la venta, es el sistema pensando en voz alta, y el vendedor "
+            "acaba leyéndolo como si fuera información. Si un dato falta, se "
+            "deja vacío su campo y ya. Vacío también es una respuesta válida "
+            "aquí."
+        ),
     )
 
     # ── Autoevaluación ──

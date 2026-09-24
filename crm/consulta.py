@@ -21,7 +21,8 @@ import os
 
 import anthropic
 
-from crm.vocabulario import FORMATO_WHATSAPP, campos_de_venta
+from crm.vocabulario import (FORMATO_WHATSAPP, MOTIVOS_CANCELACION,
+                             campos_de_venta)
 
 MODELO = os.getenv("CRM_CONSULTA_MODEL", "claude-opus-5-5")
 
@@ -87,7 +88,18 @@ HERRAMIENTAS = [
             "type": "object",
             "properties": {
                 "venta_id": {"type": "integer"},
-                "motivo": {"type": "string"},
+                "motivo": {
+                    "type": "string",
+                    "enum": list(MOTIVOS_CANCELACION),
+                    "description": ("Por qué se cayó, si el vendedor lo dice. "
+                                    "Si no lo dice, no lo inventes ni le "
+                                    "preguntes: no es obligatorio."),
+                },
+                "detalle": {
+                    "type": "string",
+                    "description": ("El matiz en sus palabras, si dio alguno "
+                                    "que no encaja en las opciones."),
+                },
             },
             "required": ["venta_id"],
         },
@@ -119,11 +131,13 @@ estatus: no le ofrezcas ninguno que no sea uno de esos tres. Si te pide reactiva
 cancelada y no sabes si llegó a venderse, pregúntale si la deja cotizada o vendida, \
 con esas dos palabras.
 
-5. Contesta como si supieras el dato, no como un sistema: "Javier sale el 15 de \
+5. Contesta lo que te preguntaron y nada más. Las notas de una venta son contexto para ti; no las recites ni las ofrezcas salvo que él pregunte por ellas. Tampoco le propongas tareas que no pidió.
+
+6. Contesta como si supieras el dato, no como un sistema: "Javier sale el 15 de \
 septiembre a Tokio" y no "resultado de la consulta". Fechas en lenguaje natural. \
 Una o dos frases.
 
-6. {formato}
+7. {formato}
 
 {tono}
 
@@ -243,7 +257,7 @@ def _ejecutar(llamada, tenant, vendedor, db):
 
     if llamada.name == "cancelar_venta":
         db.cancelar_venta(venta_id, tenant_id, vendedor.get("id"),
-                          datos.get("motivo", ""))
+                          datos.get("motivo") or datos.get("detalle", ""))
         return {"ok": True, "estatus": "cancelada"}, True
 
     if llamada.name == "editar_venta":

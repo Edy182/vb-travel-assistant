@@ -187,7 +187,7 @@ def _sembrar_ultima_consulta(texto):
     conn = db._pool.getconn()
     try:
         with conn.cursor() as cur:
-            cur.execute("UPDATE vendedores SET ultima_consulta = %s "
+            cur.execute("UPDATE vendedores SET ultima_conversacion = %s "
                         "WHERE id = %s", (texto, VENDEDOR))
         conn.commit()
     finally:
@@ -230,21 +230,35 @@ def correr_caso(caso, verboso=False, modo="reproducir", desde_cero=False):
     tenant = {"id": TENANT, "name": "Agencia de Pruebas"}
     vendedor = {"id": VENDEDOR, "nombre": "Vendedor de pruebas",
                 "es_dueno": True,
-                "ultima_consulta": caso.get("ultima_consulta", "")}
+                "ultima_conversacion": caso.get("ultima_consulta", "")}
+
+    from grabadora import FaltaGrabacion
 
     for i, turno in enumerate(caso["turnos"], 1):
-        respuesta = manejar_mensaje(
-            tenant, vendedor, turno.get("vendedor", ""), db=db,
-            boton=turno.get("boton", ""), client=grabadora)
+        try:
+            respuesta = manejar_mensaje(
+                tenant, vendedor, turno.get("vendedor", ""), db=db,
+                boton=turno.get("boton", ""), client=grabadora)
+        except FaltaGrabacion:
+            # Un hueco no aborta la corrida entera: se anota y se sigue, para
+            # que UNA pasada gratis diga todos los casos que hay que regrabar
+            # en vez de solo el primero.
+            fallos.append((i, "falta grabación", "grabado",
+                           "cambió el prompt"))
+            break
         texto = respuesta.texto
 
-        # Lo mismo que hace app.py::_responder_vendedor, y sin esto la
+        # Lo mismo que hace app.py::_responder_vendedor. Sin esto la
         # corrección y el clasificador se quedan ciegos — que era el bug.
+        # Una sola memoria y cuelga del vendedor, como en producción.
+        db.recordar_conversacion(VENDEDOR, TENANT,
+                                 turno.get("vendedor", ""), texto)
+        vendedor["ultima_conversacion"] = (
+            f"Él preguntó: {turno.get('vendedor', '')}\nTú contestaste: {texto}")
         pend = db.listar_extracciones(TENANT, "pendiente", limite=1,
                                       vendedor_id=VENDEDOR)
         if pend:
             eid = pend[0]["id"]
-            db.guardar_ultimo_bot(eid, TENANT, texto)
 
         espera = turno.get("espera") or {}
         rama = _rama(texto)
