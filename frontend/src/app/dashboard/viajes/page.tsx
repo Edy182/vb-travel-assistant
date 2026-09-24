@@ -21,8 +21,9 @@ import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { HistoryRowSkeleton } from "@/components/shimmer-skeleton";
 import { useSesion } from "@/hooks/useSesion";
+import { Caja, Encabezado, Tarjeta, Th, Vacio, cuando, dinero, fecha } from "@/components/panel";
 
-interface Venta {
+interface Viaje {
   id: number;
   folio: number | null;
   cliente_nombre: string;
@@ -37,24 +38,11 @@ interface Venta {
   moneda: string;
   estatus: string;
   created_at: string;
+  abonado: number;
+  fecha_limite_pago: string | null;
 }
 
-const MESES = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
-function fecha(d: string) {
-  if (!d) return "";
-  const [y, m, dia] = d.slice(0, 10).split("-").map(Number);
-  if (!y || !m || !dia) return d;
-  return `${dia} ${MESES[m]}`;
-}
-
-/** Sin decimales: los precios de un paquete son miles de pesos y los
- *  centavos solo hacen la columna más difícil de leer de un vistazo. */
-function dinero(n: number | null, moneda: string) {
-  if (n === null || n === undefined) return "—";
-  const v = Math.round(n).toLocaleString("es-MX");
-  return moneda === "USD" ? `$${v} USD` : `$${v}`;
-}
 
 const COLOR_ESTATUS: Record<string, string> = {
   vendida: "bg-emerald-500/10 text-emerald-600",
@@ -65,10 +53,16 @@ const COLOR_ESTATUS: Record<string, string> = {
 const ease = [0.23, 1, 0.32, 1] as const;
 
 export default function ViajesPage() {
-  const [ventas, setVentas] = useState<Venta[]>([]);
+  const [ventas, setVentas] = useState<Viaje[]>([]);
   const [busqueda, setBusqueda] = useState("");
   const [cargando, setCargando] = useState(true);
   const { hayEquipo } = useSesion();
+  // La columna del saldo solo aparece si alguien debe algo. En una agencia
+  // donde todos pagan de contado sería una columna de guiones.
+  const hayDeudores = ventas.some(
+    (v) => v.estatus === "vendida" && v.precio_venta
+      && (v.abonado || 0) < v.precio_venta
+  );
 
   useEffect(() => {
     getVentas()
@@ -108,8 +102,8 @@ export default function ViajesPage() {
         <div className="p-4 md:p-8">
           {!cargando && vendidas.length > 0 && (
             <div className="mb-6 grid grid-cols-2 gap-3 md:max-w-md">
-              <Resumen etiqueta="Vendido" valor={dinero(totalVendido, "MXN")} />
-              <Resumen etiqueta="Comisión" valor={dinero(totalComision, "MXN")} />
+              <Tarjeta etiqueta="Vendido" valor={dinero(totalVendido, "MXN")} />
+              <Tarjeta etiqueta="Comisión" valor={dinero(totalComision, "MXN")} />
             </div>
           )}
 
@@ -159,6 +153,7 @@ export default function ViajesPage() {
                     <Th oculta>Fechas</Th>
                     <Th>Precio</Th>
                     <Th oculta>Comisión</Th>
+                    {hayDeudores && <Th>Falta</Th>}
                     {hayEquipo && <Th oculta>Staff</Th>}
                     <Th>Estatus</Th>
                   </tr>
@@ -202,6 +197,15 @@ export default function ViajesPage() {
                           {dinero(v.comision, v.moneda)}
                         </p>
                       </td>
+                      {hayDeudores && (
+                        <td className="px-5 py-3.5">
+                          {v.estatus === "vendida" && v.precio_venta ? (
+                            <Saldo venta={v} />
+                          ) : (
+                            <p className="text-[14px] text-[#ddd]">—</p>
+                          )}
+                        </td>
+                      )}
                       {hayEquipo && (
                         <td className="hidden px-5 py-3.5 md:table-cell">
                           <p className="text-[13px] text-[#999]">
@@ -246,32 +250,35 @@ export default function ViajesPage() {
   );
 }
 
-function Th({ children, oculta }: { children: React.ReactNode; oculta?: boolean }) {
-  return (
-    <th
-      scope="col"
-      className={cn(
-        "px-5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]",
-        oculta && "hidden md:table-cell"
-      )}
-    >
-      {children}
-    </th>
-  );
-}
 
-function Resumen({ etiqueta, valor }: { etiqueta: string; valor: string }) {
+
+/**
+ * Lo que falta por cobrarle al cliente, y qué tan urgente es.
+ *
+ * El color sale de la fecha límite y no del monto: deber 2,000 que vencen
+ * mañana es más urgente que deber 40,000 que vencen en tres meses.
+ */
+function Saldo({ venta }: { venta: Viaje }) {
+  const falta = (venta.precio_venta || 0) - (venta.abonado || 0);
+  if (falta <= 0) {
+    return <p className="text-[13px] font-medium text-emerald-600">pagado</p>;
+  }
+  const c = cuando(venta.fecha_limite_pago);
   return (
-    <div
-      className="rounded-lg border border-[#e5e7eb] bg-white px-4 py-3"
-      style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}
-    >
-      <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">
-        {etiqueta}
+    <div>
+      <p className="text-[14px] tabular-nums text-[#0a0a0a]">
+        {dinero(falta, venta.moneda)}
       </p>
-      <p className="mt-1 text-[20px] font-bold tabular-nums tracking-[-0.02em] text-[#0a0a0a]">
-        {valor}
-      </p>
+      {c.texto ? (
+        <p
+          className={cn(
+            "text-[11px]",
+            c.vencido ? "text-red-600" : c.urgente ? "text-amber-600" : "text-[#bbb]"
+          )}
+        >
+          {c.texto}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -2535,16 +2535,27 @@ def crm_reportes():
     return jsonify({k: _serializable(v) for k, v in datos.items()})
 
 
+@app.route("/api/crm/proximos", methods=["GET"])
+@require_auth
+def crm_proximos():
+    """Lo que hay que atender: pagos que vencen y viajes que salen."""
+    from db import proximos
+    tenant = get_current_tenant() or {}
+    datos = proximos(tenant.get("id"))
+    return jsonify({k: _serializable(v) for k, v in datos.items()})
+
+
 @app.route("/api/crm/ventas", methods=["GET"])
 @require_auth
 def crm_ventas():
     tenant = get_current_tenant() or {}
     filas = listar_ventas(tenant.get("id"))
     for f in filas:
-        for campo in ("fecha_ida", "fecha_vuelta", "fecha_cierre", "created_at", "updated_at"):
+        for campo in ("fecha_ida", "fecha_vuelta", "fecha_cierre",
+                      "fecha_limite_pago", "created_at", "updated_at"):
             if f.get(campo):
                 f[campo] = f[campo].isoformat()
-        for campo in ("precio_venta", "costo", "comision"):
+        for campo in ("precio_venta", "costo", "comision", "abonado"):
             if f.get(campo) is not None:
                 f[campo] = float(f[campo])
     return jsonify({"ventas": filas})

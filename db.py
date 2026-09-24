@@ -257,6 +257,37 @@ def init_db():
                 ON documentos (venta_id)
             """)
 
+            # Abonos. Lo que el cliente va pagando, un renglón por pago.
+            #
+            # Una tabla y no dos columnas en `ventas` porque un paquete casi
+            # nunca se paga de una: hay anticipo y liquidación, y a veces
+            # tres o cuatro pagos. Con un solo campo "abonado" se pierde
+            # cuándo pagó cada parte, que es justo lo que se necesita para
+            # saber si va al corriente.
+            #
+            # Lo abonado y lo restante NO se guardan: se calculan. Un total
+            # guardado al lado de sus partes es un total que tarde o
+            # temprano no coincide con ellas.
+            #
+            # Esto REGISTRA pagos, no los cobra. Procesar el dinero del
+            # cliente es otro negocio —licencias, contracargos, fondos de
+            # terceros— y no es éste.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS pagos (
+                    id           SERIAL PRIMARY KEY,
+                    tenant_id    INTEGER NOT NULL REFERENCES tenants(id),
+                    venta_id     INTEGER NOT NULL REFERENCES ventas(id) ON DELETE CASCADE,
+                    monto        NUMERIC(12,2) NOT NULL,
+                    fecha        DATE NOT NULL,
+                    nota         TEXT DEFAULT '',
+                    registrado_por INTEGER REFERENCES vendedores(id),
+                    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            cur.execute("""
+                CREATE INDEX IF NOT EXISTS idx_pagos_venta ON pagos (venta_id)
+            """)
+
             # Extracciones. Guarda lo que la IA sacó de un export junto con
             # lo que el usuario dejó tras corregirlo. Operativamente es la
             # bandeja de confirmación; a mediano plazo es el dataset de
@@ -460,6 +491,11 @@ def init_db():
                 # usuaria cada vez que miraba la venta.
                 ("ventas", "motivo_cancelacion", "TEXT DEFAULT ''"),
                 ("ventas", "detalle_cancelacion", "TEXT DEFAULT ''"),
+                # Hasta cuándo el mayorista espera la liquidación. De las
+                # cuatro fechas de una venta es la única que, si se olvida,
+                # cuesta dinero: pasado ese día cancelan la reserva y se va
+                # la venta entera con su comisión.
+                ("ventas", "fecha_limite_pago", "DATE"),
                 # Para poder juntar el costo con lo que pasó en ese turno.
                 ("gasto_llm", "traza_id", "TEXT"),
                 # Huella del prompt que produjo esa salida. Los prompts
@@ -960,7 +996,7 @@ _CAMPOS_VENTA = (
     "destino", "fecha_ida", "fecha_vuelta", "adultos", "ninos", "edades_ninos",
     "categoria_hotel", "hotel", "tipo", "ciudad_salida", "precio_venta",
     "costo", "comision", "moneda", "proveedor", "numero_reserva", "estatus",
-    "notas", "tipo_documento",
+    "notas", "tipo_documento", "fecha_limite_pago",
 )
 
 
@@ -1126,13 +1162,13 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
             cur.execute("""
                 INSERT INTO ventas (
                     tenant_id, vendedor_id, folio, cliente_id, destino,
-                    fecha_cierre, fecha_ida, fecha_vuelta,
+                    fecha_cierre, fecha_ida, fecha_vuelta, fecha_limite_pago,
                     adultos, ninos, edades_ninos, categoria_hotel, hotel, tipo,
                     ciudad_salida, precio_venta, costo, comision, moneda,
                     proveedor, numero_reserva, estatus, notas
                 ) VALUES (
                     %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
                 ) RETURNING id, folio
             """, (
                 # De quién es la venta. Se venía leyendo de la extracción
@@ -1157,6 +1193,7 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
                 _hoy_mx(),
                 confirmado.get("fecha_ida") or None,
                 confirmado.get("fecha_vuelta") or None,
+                confirmado.get("fecha_limite_pago") or None,
                 int(confirmado.get("adultos") or 0),
                 int(confirmado.get("ninos") or 0),
                 confirmado.get("edades_ninos") or [],
@@ -1236,7 +1273,12 @@ def listar_ventas(tenant_id, limite=100):
                        -- LEFT: una venta registrada antes de que existieran
                        -- los usuarios no tiene ninguno, y perderla de la
                        -- lista por eso sería peor que mostrarla sin nombre.
-                       COALESCE(ve.nombre, '') AS vendedor_nombre
+                       COALESCE(ve.nombre, '') AS vendedor_nombre,
+                       -- Lo abonado se suma aquí y lo restante lo calcula
+                       -- el panel. Guardarlo sería tener un total al lado
+                       -- de sus partes, que tarde o temprano no coinciden.
+                       COALESCE((SELECT sum(p.monto) FROM pagos p
+                                 WHERE p.venta_id = v.id), 0) AS abonado
                 FROM ventas v
                 JOIN clientes c ON c.id = v.cliente_id
                 LEFT JOIN vendedores ve ON ve.id = v.vendedor_id
@@ -1840,6 +1882,8 @@ CAMPOS_EDITABLES = {
     # que captura el lunes la venta del sábado necesita poder moverla, o su
     # reporte de comisiones pone el dinero en el mes equivocado.
     "fecha_cierre",
+    # Hasta cuándo hay que liquidarle al mayorista.
+    "fecha_limite_pago",
 }
 
 
@@ -1906,7 +1950,9 @@ def buscar_ventas(tenant_id, texto="", limite=5):
             cur.execute(f"""
                 SELECT v.*, c.nombre AS cliente_nombre,
                        c.telefono AS cliente_telefono,
-                       vd.nombre AS vendedor_nombre
+                       vd.nombre AS vendedor_nombre,
+                       COALESCE((SELECT sum(p.monto) FROM pagos p
+                                 WHERE p.venta_id = v.id), 0) AS abonado
                 FROM ventas v
                 JOIN clientes c ON c.id = v.cliente_id
                 LEFT JOIN vendedores vd ON vd.id = v.vendedor_id
@@ -2361,3 +2407,125 @@ def reporte_conversion(tenant_id):
     finally:
         _pool.putconn(conn)
     return {"por_estatus": por_estatus, "motivos": motivos, "por_mes": por_mes}
+
+
+# ── Abonos y saldo ──────────────────────────────────────────────────────
+
+
+def registrar_pago(venta_id, tenant_id, monto, fecha=None, nota="",
+                   registrado_por=None):
+    """Anota un abono del cliente. Devuelve el saldo después del pago.
+
+    Devolver el saldo y no solo "ok" es lo que le permite al bot contestar
+    "listo, le faltan 18,000" en la misma frase, sin una segunda consulta.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM ventas WHERE id = %s AND tenant_id = %s",
+                        (venta_id, tenant_id))
+            if not cur.fetchone():
+                return None
+            cur.execute("""
+                INSERT INTO pagos (tenant_id, venta_id, monto, fecha, nota,
+                                   registrado_por)
+                VALUES (%s, %s, %s, %s, %s, %s)
+            """, (tenant_id, venta_id, monto, fecha or _hoy_mx(), nota or "",
+                  registrado_por))
+        conn.commit()
+    finally:
+        _pool.putconn(conn)
+    return saldo_de_venta(venta_id, tenant_id)
+
+
+def saldo_de_venta(venta_id, tenant_id):
+    """Cuánto lleva pagado el cliente y cuánto le falta."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT v.precio_venta,
+                       COALESCE((SELECT sum(p.monto) FROM pagos p
+                                 WHERE p.venta_id = v.id), 0) AS abonado,
+                       v.fecha_limite_pago
+                FROM ventas v WHERE v.id = %s AND v.tenant_id = %s
+            """, (venta_id, tenant_id))
+            fila = cur.fetchone()
+    finally:
+        _pool.putconn(conn)
+    if not fila:
+        return None
+    precio, abonado, limite = fila
+    # Sin precio no hay saldo que calcular. Devolver 0 diría "ya está
+    # pagado", que es lo contrario de lo que pasa: no se sabe.
+    restante = None if precio is None else float(precio) - float(abonado)
+    return {"precio": None if precio is None else float(precio),
+            "abonado": float(abonado),
+            "restante": restante,
+            "fecha_limite_pago": limite.isoformat() if limite else None}
+
+
+def pagos_de_venta(venta_id, tenant_id):
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT p.id, p.monto, p.fecha, p.nota,
+                       COALESCE(s.nombre, '') AS registrado_por
+                FROM pagos p
+                LEFT JOIN vendedores s ON s.id = p.registrado_por
+                WHERE p.venta_id = %s AND p.tenant_id = %s
+                ORDER BY p.fecha, p.id
+            """, (venta_id, tenant_id))
+            return _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
+
+
+def proximos(tenant_id, dias=30):
+    """Lo que hay que atender esta semana: pagos que vencen y viajes que salen.
+
+    Es la razón para abrir el panel un martes. "Vendiste 24 mil en
+    septiembre" se mira una vez al mes; "a dos les falta dinero y vencen el
+    viernes" se mira todos los días.
+
+    Solo cuenta lo vendido: una cotización no tiene nada que vencer, y una
+    cancelada ya no sale.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            # Por liquidar: tiene fecha límite dentro de la ventana y
+            # todavía debe algo. El saldo se calcula aquí y no se guarda.
+            cur.execute("""
+                SELECT v.id, v.folio, c.nombre AS cliente_nombre, v.destino,
+                       v.precio_venta, v.moneda, v.fecha_limite_pago,
+                       COALESCE((SELECT sum(p.monto) FROM pagos p
+                                 WHERE p.venta_id = v.id), 0) AS abonado
+                FROM ventas v
+                JOIN clientes c ON c.id = v.cliente_id
+                WHERE v.tenant_id = %s AND v.estatus = 'vendida'
+                  AND v.fecha_limite_pago IS NOT NULL
+                  AND v.fecha_limite_pago <= (CURRENT_DATE + %s)
+                  AND COALESCE((SELECT sum(p.monto) FROM pagos p
+                                WHERE p.venta_id = v.id), 0)
+                      < COALESCE(v.precio_venta, 0)
+                ORDER BY v.fecha_limite_pago
+            """, (tenant_id, dias))
+            por_liquidar = _filas_a_dicts(cur)
+
+            # Por salir: vendido que todavía no viaja. Hasta que viaje, la
+            # comisión no está ganada de verdad — se puede caer.
+            cur.execute("""
+                SELECT v.id, v.folio, c.nombre AS cliente_nombre, v.destino,
+                       v.fecha_ida, v.precio_venta, v.comision, v.moneda
+                FROM ventas v
+                JOIN clientes c ON c.id = v.cliente_id
+                WHERE v.tenant_id = %s AND v.estatus = 'vendida'
+                  AND v.fecha_ida IS NOT NULL AND v.fecha_ida >= CURRENT_DATE
+                ORDER BY v.fecha_ida
+            """, (tenant_id,))
+            por_salir = _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
+    return {"por_liquidar": por_liquidar, "por_salir": por_salir}

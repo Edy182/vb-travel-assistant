@@ -112,6 +112,7 @@ NOMBRES = {
     "destino": "el destino",
     "fecha_ida": "la fecha de salida",
     "fecha_vuelta": "la fecha de regreso",
+    "fecha_limite_pago": "hasta cuándo hay que liquidar",
     "adultos": "cuántos adultos",
     "ninos": "cuántos menores",
     "edades_ninos": "las edades de los menores",
@@ -202,6 +203,11 @@ def resumen(propuesta):
         _linea("Reserva", p.get("numero_reserva")),
         _linea("Estatus", p.get("estatus")),
     ]
+
+    # La fecha límite de pago va al final y con su nombre completo: si el
+    # documento la traía, es lo más caro de que se le pase a alguien.
+    if p.get("fecha_limite_pago"):
+        partes.append(f"Liquidar antes del: {_fecha(p['fecha_limite_pago'])}")
 
     texto = "\n".join(x for x in partes if x)
 

@@ -15,10 +15,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { getReportes, getComisiones, getVentas } from "@/lib/api";
+import { getReportes, getComisiones, getVentas, getProximos } from "@/lib/api";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
-import { Caja, Encabezado, Tarjeta, Th, Vacio, dinero, fecha, mes } from "@/components/panel";
+import { Caja, Encabezado, Tarjeta, Th, Vacio, cuando, dinero, fecha, mes } from "@/components/panel";
 import { cn } from "@/lib/utils";
 
 interface Viaje {
@@ -30,6 +30,28 @@ interface Viaje {
   moneda: string;
   estatus: string;
   vendedor_nombre: string;
+}
+
+interface PorLiquidar {
+  id: number;
+  folio: number | null;
+  cliente_nombre: string;
+  destino: string;
+  precio_venta: number | null;
+  moneda: string;
+  fecha_limite_pago: string;
+  abonado: number;
+}
+
+interface PorSalir {
+  id: number;
+  folio: number | null;
+  cliente_nombre: string;
+  destino: string;
+  fecha_ida: string;
+  precio_venta: number | null;
+  comision: number | null;
+  moneda: string;
 }
 
 interface Comision {
@@ -50,13 +72,17 @@ export default function ResumenPage() {
   const [viajes, setViajes] = useState<Viaje[]>([]);
   const [comisiones, setComisiones] = useState<Comision[]>([]);
   const [conversion, setConversion] = useState<string>("—");
+  const [porLiquidar, setPorLiquidar] = useState<PorLiquidar[]>([]);
+  const [porSalir, setPorSalir] = useState<PorSalir[]>([]);
   const [cargando, setCargando] = useState(true);
 
   useEffect(() => {
-    Promise.all([getVentas(), getComisiones(), getReportes()])
-      .then(([v, c, r]) => {
+    Promise.all([getVentas(), getComisiones(), getReportes(), getProximos()])
+      .then(([v, c, r, p]) => {
         setViajes(v);
         setComisiones(c);
+        setPorLiquidar(p?.por_liquidar ?? []);
+        setPorSalir(p?.por_salir ?? []);
         const porEstatus = r?.por_estatus ?? [];
         const n = (e: string) =>
           porEstatus.find((x: { estatus: string }) => x.estatus === e)?.n ?? 0;
@@ -74,6 +100,9 @@ export default function ResumenPage() {
   const viajesMes = delMes.reduce((s, c) => s + (c.viajes || 0), 0);
 
   const ultimos = viajes.slice(0, 8);
+  // Lo vendido que todavía no viaja. Hasta que salga, esa comisión se puede
+  // caer: es dinero comprometido, no cobrado.
+  const comisionEnVuelo = porSalir.reduce((s, v) => s + (v.comision || 0), 0);
   const abiertas = viajes.filter((v) => v.estatus === "cotizada").length;
 
   return (
@@ -92,6 +121,115 @@ export default function ResumenPage() {
             <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie="vendidos este mes" />
             <Tarjeta etiqueta="Conversión" valor={conversion} pie={`${abiertas} sin cerrar`} />
           </div>
+
+          {/* Lo que hay que atender. Va arriba de todo lo demás porque es la
+              razón para abrir esto un martes: "vendiste 24 mil en
+              septiembre" se mira una vez al mes, "a dos les falta dinero y
+              vencen el viernes" se mira a diario. */}
+          {porLiquidar.length > 0 && (
+            <section>
+              <h2 className="mb-3 text-[13px] font-semibold text-[#555]">Por liquidar</h2>
+              <Caja>
+                <table className="w-full">
+                  <caption className="sr-only">Viajes con saldo y fecha límite de pago</caption>
+                  <thead>
+                    <tr className="border-b border-black/[0.04]">
+                      <Th>Cliente</Th>
+                      <Th oculta>Destino</Th>
+                      <Th>Falta</Th>
+                      <Th>Vence</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {porLiquidar.map((v) => {
+                      const falta = (v.precio_venta || 0) - (v.abonado || 0);
+                      const c = cuando(v.fecha_limite_pago);
+                      return (
+                        <tr key={v.id} className="border-b border-black/[0.03] last:border-0">
+                          <td className="px-5 py-3.5">
+                            <p className="text-[14px] font-semibold text-[#0a0a0a]">
+                              {v.cliente_nombre}
+                            </p>
+                          </td>
+                          <td className="hidden px-5 py-3.5 md:table-cell">
+                            <p className="text-[14px] text-[#555]">{v.destino}</p>
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <p className="text-[14px] tabular-nums text-[#0a0a0a]">
+                              {dinero(falta, v.moneda)}
+                            </p>
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <span
+                              className={cn(
+                                "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                                c.vencido
+                                  ? "bg-red-500/10 text-red-600"
+                                  : c.urgente
+                                    ? "bg-amber-500/10 text-amber-600"
+                                    : "bg-gray-100 text-gray-500"
+                              )}
+                            >
+                              {c.texto}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </Caja>
+            </section>
+          )}
+
+          {porSalir.length > 0 && (
+            <section>
+              <div className="mb-3 flex items-baseline justify-between">
+                <h2 className="text-[13px] font-semibold text-[#555]">Por salir</h2>
+                <p className="text-[12px] text-[#aaa]">
+                  {dinero(comisionEnVuelo)} de comisión todavía en el aire
+                </p>
+              </div>
+              <Caja>
+                <table className="w-full">
+                  <caption className="sr-only">Viajes vendidos que todavía no salen</caption>
+                  <thead>
+                    <tr className="border-b border-black/[0.04]">
+                      <Th>Cliente</Th>
+                      <Th oculta>Destino</Th>
+                      <Th oculta>Comisión</Th>
+                      <Th>Sale</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {porSalir.slice(0, 8).map((v) => (
+                      <tr key={v.id} className="border-b border-black/[0.03] last:border-0">
+                        <td className="px-5 py-3.5">
+                          <p className="text-[14px] font-semibold text-[#0a0a0a]">
+                            {v.cliente_nombre}
+                          </p>
+                        </td>
+                        <td className="hidden px-5 py-3.5 md:table-cell">
+                          <p className="text-[14px] text-[#555]">{v.destino}</p>
+                        </td>
+                        <td className="hidden px-5 py-3.5 md:table-cell">
+                          <p className="text-[14px] tabular-nums text-[#555]">
+                            {dinero(v.comision, v.moneda)}
+                          </p>
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <p className="text-[13px] text-[#999]">
+                            {fecha(v.fecha_ida)}{" "}
+                            <span className="text-[#ccc]">· {cuando(v.fecha_ida).texto}</span>
+                          </p>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Caja>
+            </section>
+          )}
 
           <section>
             <div className="mb-3 flex items-center justify-between">
