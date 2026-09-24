@@ -107,26 +107,6 @@ export default function PricingPage() {
         </a>
       </nav>
 
-      {/* Hero */}
-      <motion.section
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease }}
-        className="mx-auto max-w-3xl px-6 pb-16 pt-12 text-center"
-      >
-        <h1 className="text-[36px] font-extrabold leading-tight tracking-tight text-[#0a0a0a] sm:text-[44px]">
-          Tu agencia de viajes,{" "}
-          <span className="bg-gradient-to-r from-[#635bff] to-[#764ba2] bg-clip-text text-transparent">
-            atendiendo 24/7
-          </span>
-        </h1>
-        <p className="mx-auto mt-4 max-w-xl text-[16px] leading-relaxed text-[#666]">
-          Un asistente de inteligencia artificial en WhatsApp que atiende a tus
-          clientes, recopila sus datos de viaje y te entrega cotizaciones listas
-          para enviar — incluso a las 3 de la mañana.
-        </p>
-      </motion.section>
-
       {/* Pricing card */}
       <motion.section
         initial={{ opacity: 0, y: 20 }}
