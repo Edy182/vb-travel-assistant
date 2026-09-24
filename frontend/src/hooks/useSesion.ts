@@ -1,0 +1,46 @@
+"use client";
+
+/**
+ * Lo que el panel necesita saber de quién entró.
+ *
+ * Se consulta en cada pantalla que lo necesita en vez de pasarlo por props
+ * desde el layout: `checkAuth` ya se llama de todos modos, la respuesta es
+ * diminuta y el navegador la sirve del mismo viaje.
+ *
+ * `hayEquipo` es la pregunta que contesta si vale la pena enseñar la
+ * columna de Staff. En una agencia de una persona esa columna repite el
+ * mismo nombre en cada renglón, y ocultarla no es una preferencia que
+ * alguien tenga que configurar: el dato ya lo dice.
+ */
+
+import { useEffect, useState } from "react";
+import { checkAuth } from "@/lib/api";
+
+interface Sesion {
+  is_admin: boolean;
+  bot_clientes_activo: boolean;
+  staff_activos: number;
+}
+
+export function useSesion() {
+  // Arranca en 1 para que la columna NO parpadee visible mientras carga.
+  const [sesion, setSesion] = useState<Sesion>({
+    is_admin: false,
+    bot_clientes_activo: false,
+    staff_activos: 1,
+  });
+
+  useEffect(() => {
+    checkAuth()
+      .then((s) =>
+        setSesion({
+          is_admin: Boolean(s?.is_admin),
+          bot_clientes_activo: Boolean(s?.bot_clientes_activo),
+          staff_activos: Number(s?.staff_activos ?? 1),
+        })
+      )
+      .catch(() => {});
+  }, []);
+
+  return { ...sesion, hayEquipo: sesion.staff_activos > 1 };
+}

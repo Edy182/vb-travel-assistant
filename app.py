@@ -774,11 +774,28 @@ def login():
 def auth_check():
     """Check if the current session is authenticated."""
     if session.get("authenticated"):
+        # `bot_clientes_activo` se lee de la base y no de la sesión: el
+        # interruptor se mueve desde admin y tiene que surtir efecto sin que
+        # el franquiciatario vuelva a entrar.
+        tenant = get_current_tenant() or {}
+        # Cuánta gente activa tiene la franquicia. El panel esconde la
+        # columna de Staff cuando hay una sola: en una agencia de una
+        # persona esa columna repite el mismo nombre en cada renglón. Se
+        # deduce y no se configura — el día que den de alta a la segunda
+        # persona aparece sola, sin que nadie tenga que acordarse de un
+        # interruptor.
+        try:
+            activos = sum(1 for v in listar_vendedores(tenant.get("id"))
+                          if v.get("activo"))
+        except Exception:
+            activos = 1
         return jsonify({
             "authenticated": True,
             "tenant_id": session.get("tenant_id"),
             "tenant_name": session.get("tenant_name", ""),
             "is_admin": session.get("is_admin", False),
+            "bot_clientes_activo": bool(tenant.get("bot_clientes_activo")),
+            "staff_activos": activos,
         })
     return jsonify({"authenticated": False}), 401
 
@@ -1514,6 +1531,12 @@ def chat():
     tenant = get_tenant_by_slug(tenant_slug)
     tenant_id = tenant["id"] if tenant else None
 
+    # El mismo interruptor que en WhatsApp: es el mismo bot atendiendo al
+    # mismo cliente, solo que por la web. Apagarlo en un lado y dejarlo
+    # abierto en el otro sería apagarlo a medias.
+    if tenant and not tenant.get("bot_clientes_activo"):
+        return jsonify({"error": "chat_desactivado"}), 403
+
     convo = load_conversation(session_id)
     if convo is None:
         convo = agent.new_conversation()
@@ -1762,6 +1785,16 @@ def _process_whatsapp_message(from_number, to_number, body, media=None, boton=""
     vendedor = get_vendedor_por_whatsapp(tenant_id, from_number)
     if vendedor:
         _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media, boton)
+        return
+
+    # De aquí para abajo, quien escribe es un cliente. Ese bot se prende por
+    # franquicia y viene apagado: el flujo de atención al cliente todavía no
+    # está definido, y contestarle a medias al cliente de alguien más hace
+    # más daño que no contestarle. Callado es la respuesta correcta mientras
+    # tanto — el teléfono de la agencia lo sigue atendiendo una persona.
+    if not tenant.get("bot_clientes_activo"):
+        print(f"WhatsApp: bot de clientes apagado para tenant {tenant_id}, "
+              f"mensaje ignorado", flush=True)
         return
 
     session_id = f"wa_{tenant_id}_{from_number.replace('whatsapp:', '').replace('+', '')}"
@@ -2456,6 +2489,50 @@ def crm_descartar(extraccion_id):
     tenant = get_current_tenant() or {}
     ok = descartar_extraccion(extraccion_id, tenant.get("id"))
     return jsonify({"descartada": ok})
+
+
+def _serializable(filas):
+    """Fechas a texto y decimales a número, para que `jsonify` no reviente.
+
+    psycopg2 devuelve `date`, `datetime` y `Decimal`, y ninguno de los tres
+    sabe convertirse a JSON. Se hace en un solo lugar porque si no, cada
+    ruta nueva descubre el mismo error en producción.
+    """
+    from datetime import date, datetime
+    from decimal import Decimal
+
+    for f in filas:
+        for k, v in list(f.items()):
+            if isinstance(v, (date, datetime)):
+                f[k] = v.isoformat()
+            elif isinstance(v, Decimal):
+                f[k] = float(v)
+    return filas
+
+
+@app.route("/api/crm/clientes", methods=["GET"])
+@require_auth
+def crm_clientes():
+    from db import listar_clientes
+    tenant = get_current_tenant() or {}
+    return jsonify({"clientes": _serializable(listar_clientes(tenant.get("id")))})
+
+
+@app.route("/api/crm/comisiones", methods=["GET"])
+@require_auth
+def crm_comisiones():
+    from db import resumen_comisiones
+    tenant = get_current_tenant() or {}
+    return jsonify({"comisiones": _serializable(resumen_comisiones(tenant.get("id")))})
+
+
+@app.route("/api/crm/reportes", methods=["GET"])
+@require_auth
+def crm_reportes():
+    from db import reporte_conversion
+    tenant = get_current_tenant() or {}
+    datos = reporte_conversion(tenant.get("id"))
+    return jsonify({k: _serializable(v) for k, v in datos.items()})
 
 
 @app.route("/api/crm/ventas", methods=["GET"])

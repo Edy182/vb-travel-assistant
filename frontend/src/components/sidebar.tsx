@@ -3,15 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { useSyncExternalStore, useEffect, useState } from "react";
+import { useSyncExternalStore, useEffect } from "react";
 import {
+  LayoutDashboard,
   Receipt,
+  Users,
+  Wallet,
+  BarChart3,
   Inbox,
   Clock,
-  BarChart3,
-  Monitor,
-  AlertTriangle,
-  Users,
+  Activity,
+  Shield,
   LogOut,
   Bell,
   BellOff,
@@ -19,7 +21,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
-import { checkAuth } from "@/lib/api";
+import { useSesion } from "@/hooks/useSesion";
 import { cn } from "@/lib/utils";
 import { VoyageWordmark } from "@/components/logo";
 import {
@@ -30,37 +32,34 @@ import {
   getMutedServerSnapshot,
 } from "@/components/notifications-host";
 
-// El menú del dueño de la franquicia arriba, y una sola entrada: sus ventas.
-// Va creciendo conforme existan comisiones, conversión y clientes.
+// El menú del dueño de la franquicia. Solo lo suyo: su mes, sus viajes, su
+// gente, su dinero. Nada de aquí es nuestro.
 //
-// Lo de "Chat web" es del bot que atiende a los clientes finales. Sigue
-// funcionando, pero no puede competir por el primer lugar con lo único que
-// se usa todos los días: un menú de seis entradas donde solo una sirve es
-// peor que un menú de una.
+// "Chat web" es el bot que atiende a los clientes finales. Viene apagado por
+// franquicia y el menú lo refleja: si está apagado no hay nada que mirar
+// ahí, y una sección muerta enseña a ignorar el menú entero.
 //
-// "Sistema" es para nosotros, no para el franquiciatario. Monitor y Errores
-// son del scraper, y Franquicias lista a TODOS los inquilinos — el backend
-// ya lo protege con @require_auth/@require_admin, pero enseñarle la pestaña
-// a quien va a recibir un 403 solo le dice que hay algo que no es suyo.
+// Lo nuestro —Monitor, Errores, Franquicias— ya no vive aquí. Está en
+// /admin, que es otro panel: son herramientas de operar el SaaS, no de
+// operar una agencia, y mezclarlas le dice al franquiciatario que hay
+// puertas que no son suyas.
 const SECCIONES = [
   {
-    items: [{ href: "/dashboard", icon: Receipt, label: "Ventas" }],
-  },
-  {
-    label: "Chat web",
     items: [
-      { href: "/dashboard/pendientes", icon: Inbox, label: "Pendientes" },
-      { href: "/dashboard/history", icon: Clock, label: "Historial" },
-      { href: "/dashboard/metrics", icon: BarChart3, label: "Métricas" },
+      { href: "/dashboard", icon: LayoutDashboard, label: "Resumen" },
+      { href: "/dashboard/viajes", icon: Receipt, label: "Viajes" },
+      { href: "/dashboard/clientes", icon: Users, label: "Clientes" },
+      { href: "/dashboard/comisiones", icon: Wallet, label: "Comisiones" },
+      { href: "/dashboard/reportes", icon: BarChart3, label: "Reportes" },
     ],
   },
   {
-    label: "Sistema",
-    soloAdmin: true,
+    label: "Chat web",
+    soloConChatClientes: true,
     items: [
-      { href: "/dashboard/monitor", icon: Monitor, label: "Monitor" },
-      { href: "/dashboard/errors", icon: AlertTriangle, label: "Errores" },
-      { href: "/dashboard/admin", icon: Users, label: "Franquicias" },
+      { href: "/dashboard/pendientes", icon: Inbox, label: "Pendientes" },
+      { href: "/dashboard/history", icon: Clock, label: "Historial" },
+      { href: "/dashboard/metrics", icon: Activity, label: "Métricas" },
     ],
   },
 ];
@@ -90,13 +89,10 @@ export function Sidebar({
 
   // Arranca en false para que la sección de sistema no parpadee visible
   // mientras se resuelve la sesión.
-  const [esAdmin, setEsAdmin] = useState(false);
-  useEffect(() => {
-    checkAuth()
-      .then((s) => setEsAdmin(Boolean(s?.is_admin)))
-      .catch(() => setEsAdmin(false));
-  }, []);
-  const secciones = SECCIONES.filter((s) => !s.soloAdmin || esAdmin);
+  const { is_admin: esAdmin, bot_clientes_activo: chatClientes } = useSesion();
+  const secciones = SECCIONES.filter(
+    (s) => !s.soloConChatClientes || chatClientes
+  );
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -259,7 +255,28 @@ export function Sidebar({
           ))}
         </nav>
 
+        {/* La puerta a lo nuestro. Va abajo, separada y solo para admin: es
+            otro panel, no otra sección de éste. Un franquiciatario no tiene
+            por qué enterarse de que existe. */}
         <div className={cn("border-t border-black/[0.04] py-3", narrow ? "md:px-2" : "px-3")}>
+          {esAdmin && (
+            <Link
+              href="/dashboard/admin"
+              onClick={onMobileClose}
+              title={narrow ? "Administración" : undefined}
+              aria-current={pathname.startsWith("/dashboard/admin") ? "page" : undefined}
+              className={cn(
+                "flex h-9 items-center rounded-lg text-[14px] font-medium transition-colors duration-200",
+                pathname.startsWith("/dashboard/admin")
+                  ? "text-[#0a0a0a]"
+                  : "text-[#aaa] hover:text-[#666]",
+                narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
+              )}
+            >
+              <Shield className="h-[16px] w-[16px]" strokeWidth={1.5} />
+              <span className={cn(narrow && "md:hidden")}>Administración</span>
+            </Link>
+          )}
           <a
             href="/logout"
             title={narrow ? "Cerrar sesión" : undefined}

@@ -428,6 +428,13 @@ def init_db():
             # producción: `CREATE TABLE IF NOT EXISTS` no las añade solo.
             for tabla, columna, tipo in [
                 ("vendedores", "bienvenida_at", "TIMESTAMPTZ"),
+                # Si el bot que atiende a los CLIENTES está prendido para
+                # esta franquicia. Apagado por omisión: el flujo de atención
+                # al cliente todavía no está definido, y un bot a medias
+                # hablando con el cliente de alguien más es peor que ninguno.
+                # Mientras está apagado, un número que no sea staff no
+                # recibe respuesta.
+                ("tenants", "bot_clientes_activo", "BOOLEAN NOT NULL DEFAULT FALSE"),
                 ("extracciones", "archivos", "JSONB NOT NULL DEFAULT '[]'"),
                 ("extracciones", "origen", "TEXT NOT NULL DEFAULT 'export'"),
                 ("ventas", "comision", "NUMERIC(12,2)"),
@@ -601,7 +608,7 @@ def list_tenants():
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, slug, name, email, is_admin, active, auto_scrape_enabled, twilio_phone, notify_numbers, created_at FROM tenants ORDER BY id")
+            cur.execute("SELECT id, slug, name, email, is_admin, active, auto_scrape_enabled, bot_clientes_activo, twilio_phone, notify_numbers, created_at FROM tenants ORDER BY id")
             cols = [d[0] for d in cur.description]
             return [dict(zip(cols, row)) for row in cur.fetchall()]
     finally:
@@ -621,7 +628,8 @@ def update_tenant(tenant_id, **fields):
     allowed = ["name", "email", "password_hash", "twilio_account_sid", "twilio_auth_token",
                "twilio_phone", "travelinn_user", "travelinn_pass", "notify_numbers",
                "stripe_customer_id", "stripe_subscription_id", "subscription_status",
-               "subscription_plan", "is_admin", "active", "slug", "auto_scrape_enabled"]
+               "subscription_plan", "is_admin", "active", "slug", "auto_scrape_enabled",
+               "bot_clientes_activo"]
     updates = {k: v for k, v in fields.items() if k in allowed}
     if not updates:
         return
@@ -2206,3 +2214,115 @@ def marcar_precio_preguntado(extraccion_id, tenant_id):
         conn.commit()
     finally:
         _pool.putconn(conn)
+
+
+# ── Lo que el panel le enseña al dueño ──────────────────────────────────
+#
+# Tres consultas y no un ORM: son agregados de lectura que se calculan en la
+# base, que es donde están los datos. Traerse mil ventas a Python para
+# sumarlas sería pagar por mover bytes.
+
+
+def listar_clientes(tenant_id, limite=200):
+    """Los clientes de la franquicia, con lo que llevan comprado.
+
+    Ordenados por su último viaje y no alfabéticamente: a quien acaba de
+    viajar es a quien se le da seguimiento, y el que compró una vez hace dos
+    años no tiene por qué estar hasta arriba.
+
+    Las canceladas no cuentan en `vendido`; sí en `viajes`, porque saber que
+    a alguien se le cayó una es información y borrarla sería mentir.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT c.id, c.nombre, c.telefono, c.email,
+                       count(v.id) AS viajes,
+                       count(v.id) FILTER (WHERE v.estatus = 'vendida') AS vendidos,
+                       COALESCE(sum(v.precio_venta)
+                                FILTER (WHERE v.estatus = 'vendida'), 0) AS vendido,
+                       max(v.created_at) AS ultimo
+                FROM clientes c
+                LEFT JOIN ventas v ON v.cliente_id = c.id
+                WHERE c.tenant_id = %s
+                GROUP BY c.id, c.nombre, c.telefono, c.email
+                ORDER BY max(v.created_at) DESC NULLS LAST, c.nombre
+                LIMIT %s
+            """, (tenant_id, limite))
+            return _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
+
+
+def resumen_comisiones(tenant_id, meses=12):
+    """Lo ganado por mes y por persona del staff.
+
+    Solo cuenta lo vendido. Una cotización no es una comisión —todavía no
+    existe— y una cancelada dejó de serlo; meterlas en el total daría un
+    número que se siente bien y no se puede cobrar.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT to_char(date_trunc('month', v.created_at), 'YYYY-MM') AS mes,
+                       COALESCE(s.nombre, 'Sin asignar') AS staff,
+                       count(*) AS viajes,
+                       COALESCE(sum(v.precio_venta), 0) AS vendido,
+                       COALESCE(sum(v.comision), 0) AS comision
+                FROM ventas v
+                LEFT JOIN vendedores s ON s.id = v.vendedor_id
+                WHERE v.tenant_id = %s
+                  AND v.estatus = 'vendida'
+                  AND v.created_at >= date_trunc('month', NOW())
+                                      - (%s || ' months')::interval
+                GROUP BY 1, 2
+                ORDER BY 1 DESC, comision DESC
+            """, (tenant_id, meses))
+            return _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
+
+
+def reporte_conversion(tenant_id):
+    """Cuántas se cotizaron, cuántas se cerraron y por qué se cayeron.
+
+    Es la pregunta que un dueño de agencia hace y que hoy no puede contestar
+    con nada. El motivo sale de `motivo_cancelacion`, que existe justamente
+    para esto: en prosa libre cada quien lo escribe distinto y no hay nada
+    que agrupar.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT estatus, count(*) AS n,
+                       COALESCE(sum(precio_venta), 0) AS monto
+                FROM ventas WHERE tenant_id = %s
+                GROUP BY estatus
+            """, (tenant_id,))
+            por_estatus = _filas_a_dicts(cur)
+
+            cur.execute("""
+                SELECT COALESCE(NULLIF(motivo_cancelacion, ''), 'sin motivo') AS motivo,
+                       count(*) AS n
+                FROM ventas
+                WHERE tenant_id = %s AND estatus = 'cancelada'
+                GROUP BY 1 ORDER BY n DESC
+            """, (tenant_id,))
+            motivos = _filas_a_dicts(cur)
+
+            cur.execute("""
+                SELECT to_char(date_trunc('month', created_at), 'YYYY-MM') AS mes,
+                       count(*) FILTER (WHERE estatus = 'vendida') AS vendidas,
+                       count(*) FILTER (WHERE estatus = 'cotizada') AS cotizadas,
+                       count(*) FILTER (WHERE estatus = 'cancelada') AS canceladas
+                FROM ventas WHERE tenant_id = %s
+                GROUP BY 1 ORDER BY 1 DESC LIMIT 12
+            """, (tenant_id,))
+            por_mes = _filas_a_dicts(cur)
+
+    finally:
+        _pool.putconn(conn)
+    return {"por_estatus": por_estatus, "motivos": motivos, "por_mes": por_mes}
