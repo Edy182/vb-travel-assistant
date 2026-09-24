@@ -694,7 +694,10 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             return _sumar_liga(db, tenant, pendiente, texto, client=client)
 
         vigente = pendiente.get("confirmado") or pendiente["propuesta"] or {}
-        ultimo = pendiente.get("ultimo_bot") or ""
+        # La memoria de la conversación es una sola y cuelga del vendedor,
+        # no de la venta pendiente: sigue existiendo cuando no hay ninguna,
+        # que es justo cuando falló.
+        ultimo = vendedor.get("ultima_conversacion") or ""
 
         # Un botón no necesita modelo: el vendedor ya dijo qué quiere sin
         # ambigüedad, y preguntárselo a un modelo es pagar por una duda que
@@ -808,7 +811,7 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
 
     accion, respuesta = _enrutar(
         tenant, vendedor, texto,
-        ultimo=vendedor.get("ultima_consulta") or "", client=client)
+        ultimo=vendedor.get("ultima_conversacion") or "", client=client)
 
     if accion == "consultar":
         # Consultar no se resuelve en una llamada como el resto: para saber
@@ -819,12 +822,12 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
         from crm.extraction import hoy as _hoy
         texto_resp, _ = atender(
             texto, tenant, vendedor, db, tono=INSTRUCCIONES_TONO,
-            ultimo=vendedor.get("ultima_consulta") or "",
+            ultimo=vendedor.get("ultima_conversacion") or "",
             hoy=_hoy().isoformat(), client=client)
         # Se guarda el intercambio para que el siguiente mensaje sepa de qué
         # venta se venía hablando. Sin esto, "déjala como vendida" después de
         # hablar de Valerie preguntaba "¿cuál venta?".
-        db.recordar_consulta(vendedor_id, tenant_id, texto, texto_resp)
+        db.recordar_conversacion(vendedor_id, tenant_id, texto, texto_resp)
         return Respuesta(texto_resp or
                          "No encontré esa venta. Dime el nombre del cliente "
                          "o el destino y la busco otra vez.")

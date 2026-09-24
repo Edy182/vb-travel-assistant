@@ -446,7 +446,13 @@ def init_db():
                 # como vendida" sepa de cuál venta habla. Consultar es
                 # multi-turno por naturaleza y no tiene dónde colgarse: no
                 # hay extracción pendiente como en el registro.
-                ("vendedores", "ultima_consulta", "TEXT DEFAULT ''"),
+                ("vendedores", "ultima_conversacion", "TEXT DEFAULT ''"),
+                # Por qué se cayó, contable. El motivo estaba yendo a `notas`
+                # —y encima sobrescribiéndolas— así que ni se podía contar ni
+                # se podía leer: el bot lo veía ahí y se lo repetía a la
+                # vendedora cada vez que miraba la venta.
+                ("ventas", "motivo_cancelacion", "TEXT DEFAULT ''"),
+                ("ventas", "detalle_cancelacion", "TEXT DEFAULT ''"),
                 # Para poder juntar el costo con lo que pasó en ese turno.
                 ("gasto_llm", "traza_id", "TEXT"),
                 # Huella del prompt que produjo esa salida. Los prompts
@@ -1784,22 +1790,33 @@ CAMPOS_EDITABLES = {
     "categoria_hotel", "hotel", "tipo", "ciudad_salida",
     "precio_venta", "costo", "comision", "moneda", "proveedor",
     "numero_reserva", "estatus", "notas",
+    "motivo_cancelacion", "detalle_cancelacion",
 }
 
 
-def recordar_consulta(vendedor_id, tenant_id, pregunta, respuesta):
-    """Guarda el último intercambio de consulta de ese vendedor.
+def recordar_conversacion(vendedor_id, tenant_id, pregunta, respuesta):
+    """Lo último que se dijeron ese vendedor y el bot. UNA sola memoria.
 
-    Dos frases, no un historial. Alcanzan para que "déjala como vendida"
-    sepa de qué venta se venía hablando, que es el único hilo que hay que
-    sostener; guardar más sería pagar tokens por conversación vieja.
+    Antes había dos: `extracciones.ultimo_bot` para el registro y
+    `vendedores.ultima_consulta` para las consultas. Dos memorias paralelas
+    de la misma conversación pueden contradecirse, y ya nos costó tres bugs
+    que una pieza no supiera lo que otra sí. La literatura de seguimiento de
+    diálogo pide exactamente lo contrario: un solo estado disponible para
+    todos los componentes.
+
+    Cuelga del vendedor porque es de la CONVERSACIÓN, no de la venta: sigue
+    existiendo cuando no hay ninguna venta pendiente, que es justo cuando
+    falló —el "Cotizada" que llegó al enrutador sin contexto.
+
+    Dos frases, no un historial. Alcanzan para sostener el hilo de un turno
+    al siguiente; guardar más sería pagar tokens por conversación vieja.
     """
     texto = f"Él preguntó: {pregunta}\nTú contestaste: {respuesta}"
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
             cur.execute("""
-                UPDATE vendedores SET ultima_consulta = %s
+                UPDATE vendedores SET ultima_conversacion = %s
                 WHERE id = %s AND tenant_id = %s
             """, (texto[:3000], vendedor_id, tenant_id))
         conn.commit()
@@ -1997,10 +2014,30 @@ def cancelar_venta(venta_id, tenant_id, vendedor_id=None, motivo=""):
     se entera hasta que no cuadran los números. Cancelada sale de los totales,
     deja rastro y se revierte con un mensaje.
     """
-    return editar_venta(venta_id, tenant_id,
-                        {"estatus": "cancelada",
-                         **({"notas": motivo} if motivo else {})},
-                        vendedor_id=vendedor_id)
+    from crm.vocabulario import MOTIVOS_CANCELACION
+
+    cambios = {"estatus": "cancelada"}
+    if motivo in MOTIVOS_CANCELACION:
+        cambios["motivo_cancelacion"] = motivo
+    elif motivo:
+        # Lo que no encaja en una opción se guarda igual, en su campo: es
+        # mejor tener el matiz sin poder agruparlo que perderlo.
+        cambios["detalle_cancelacion"] = motivo
+
+    aplicados = editar_venta(venta_id, tenant_id, cambios,
+                             vendedor_id=vendedor_id)
+    if aplicados is None:
+        return None
+
+    # El motivo va al historial, NO a las notas. Estaba yendo a `notas`, y
+    # además sobrescribiéndolas: la nota de una venta —"5,287 por persona, 8
+    # pasajeros, incluye maleta de mano"— se perdió reemplazada por "la
+    # vendedora pidió borrarla". Y al reactivar la venta ese texto se
+    # quedaba, así que el bot lo veía cada vez y lo mencionaba: se lo dijo a
+    # Gisela tres veces seguidas.
+    #
+    # Las notas son de la venta; por qué se canceló es de la cancelación.
+    return aplicados
 
 
 def historial_venta(venta_id, tenant_id, limite=20):
@@ -2144,6 +2181,11 @@ def resumen_gasto(tenant_id=None, dias=30):
 
 
 def guardar_ultimo_bot(extraccion_id, tenant_id, texto):
+    """Obsoleto: quedó reemplazado por `recordar_conversacion`.
+
+    Se deja porque la columna sigue en la base con datos, pero nadie debería
+    llamarlo. Ver el porqué en `recordar_conversacion`.
+    """
     """Guarda lo último que el bot le dijo al vendedor sobre esta venta.
 
     No es historial: es el contexto que necesita el clasificador para leer el

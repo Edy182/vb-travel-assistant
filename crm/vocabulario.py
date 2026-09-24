@@ -25,6 +25,22 @@ ESTATUS = ("cotizada", "vendida", "cancelada")
 ESTATUS_DESC = ("'cotizada' si solo se pasó precio; 'vendida' si ya apartó o "
                 "pagó; 'cancelada' si se cayó.")
 
+# Por qué se cayó una venta. Con opciones y no texto libre porque "¿por qué
+# se me caen las ventas?" es una pregunta que un dueño de agencia hace, y sin
+# valores contables no se puede contestar: en prosa cada quien la escribe
+# distinta y no hay nada que agrupar.
+#
+# El texto libre sigue existiendo al lado, para el matiz que ninguna opción
+# recoge.
+MOTIVOS_CANCELACION = (
+    "el cliente se arrepintió",
+    "no hubo disponibilidad",
+    "el cliente no pagó",
+    "se encontró mejor precio en otro lado",
+    "error de captura",
+    "otro",
+)
+
 # Cómo se escribe para WhatsApp. Va en todos los prompts que redactan para el
 # vendedor, porque el doble asterisco de Markdown sale literal y se ve mal.
 FORMATO_WHATSAPP = (
