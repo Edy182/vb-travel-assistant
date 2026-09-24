@@ -690,6 +690,16 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             db.marcar_duplicado_avisado(pendiente["id"], tenant_id)
             return Respuesta(_aviso_repetida(vigente, repetida))
 
+        # Esta reja se quitó a propósito una vez, para ver si el modelo
+        # preguntaba por el dinero con su propio criterio. No lo hizo, y la
+        # razón no es que le falte criterio: es que un botón "Registrar" no
+        # pasa por el modelo —no hay nada ambiguo que interpretar— así que en
+        # ese camino ni siquiera está presente. Sin la reja, cinco de seis
+        # casos registraron al primer toque con el dinero vacío.
+        #
+        # En el camino de texto sí preguntó solo, y muy bien: "Sí, tienes
+        # razón, me faltó la comisión". Por eso el dato también vive en el
+        # prompt del turno: ahí el modelo lo usa, aquí lo garantiza el código.
         faltan = _falta_dinero(vigente)
         if faltan and not pendiente.get("precio_preguntado"):
             db.marcar_precio_preguntado(pendiente["id"], tenant_id)
@@ -810,7 +820,7 @@ def _extraer_de_liga(texto, base="", pdfs=None, client=None, anterior=None,
     if not liga:
         return propuesta, modelo, False
     try:
-        renderizado = leer_pagina(liga.group(0))
+        renderizado, captura = leer_pagina(liga.group(0))
     except NoSePudoLeer as e:
         print(f"CRM navegador: {e}", flush=True)
         return propuesta, modelo, False
@@ -819,6 +829,11 @@ def _extraer_de_liga(texto, base="", pdfs=None, client=None, anterior=None,
         f"{entrada}\n\n[Contenido de la página, ya cargada en un navegador]:\n"
         f"{renderizado}",
         origen="link", client=client, pdf=pdfs, usar_cache=usar_cache,
+        # La captura va junto al texto, no en su lugar. El texto trae los
+        # datos ordenados y es barato de leer; la imagen trae lo que el
+        # portal dibujó en vez de escribir —el logo del proveedor, sin ir más
+        # lejos— que en el volcado de texto sencillamente no existe.
+        imagenes=[(captura, "image/png")] if captura else None,
     )
     return venta.model_dump(mode="json"), modelo, True
 

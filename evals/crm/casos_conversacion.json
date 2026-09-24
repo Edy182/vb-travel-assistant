@@ -111,7 +111,7 @@
     {
       "id": "sin_precio_pregunta_una_vez",
       "origen": "real",
-      "descripcion": "23 sept, 23:14. Los vouchers de Punta Cana no traen dinero. Pregunta una vez; si el vendedor insiste, registra sin importe.",
+      "descripcion": "23 sept, 23:14. Los vouchers de Punta Cana no traen dinero, así que la reja pregunta por el precio y la comisión. Al contestar solo el precio, la reja se reabre y pregunta por la que falta — corregir no es insistir. Insistir es confirmar otra vez sin aportar nada, y eso sí registra.",
       "propuesta": {
         "nombre_cliente": "Francisco Javier Zaragoza Burgos", "telefono_cliente": "",
         "destino": "Punta Cana", "fecha_ida": "2026-08-28", "fecha_vuelta": "2026-08-31",
@@ -124,7 +124,8 @@
       "turnos": [
         {"boton": "confirmar", "espera": {"pide": "dinero"}},
         {"vendedor": "35 mil pesos", "espera": {"campos": {"precio_venta": 35000}}},
-        {"boton": "confirmar", "espera": {"registrada": true}}
+        {"boton": "confirmar", "espera": {"pide": "dinero", "registrada": false}},
+        {"vendedor": "regístrala así", "espera": {"registrada": true}}
       ]
     },
     {

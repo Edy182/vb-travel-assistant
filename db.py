@@ -1139,12 +1139,20 @@ def guardar_borrador(extraccion_id, tenant_id, borrador):
     tiene que quedar intacto, porque comparar esas dos columnas es lo único
     que después dice si la IA extrae bien. Sobrescribir la propuesta con la
     versión corregida hace que toda extracción parezca perfecta.
+
+    Corregir también reabre la reja del dinero. La reja pregunta una vez por
+    el precio y la comisión, y si el vendedor insiste se registra sin ellos —
+    pero insistir es confirmar otra vez SIN aportar nada nuevo. Gisela
+    contestó el precio y dejó la comisión sin responder; al confirmar de
+    nuevo el bot registró la venta sin comisión porque "ya había preguntado".
+    Ella no estaba insistiendo, estaba avanzando.
     """
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
             cur.execute("""
-                UPDATE extracciones SET confirmado = %s
+                UPDATE extracciones
+                SET confirmado = %s, precio_preguntado = FALSE
                 WHERE id = %s AND tenant_id = %s AND estatus = 'pendiente'
             """, (json.dumps(borrador, default=str), extraccion_id, tenant_id))
             cambiadas = cur.rowcount
