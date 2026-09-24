@@ -21,6 +21,8 @@ import os
 
 import anthropic
 
+from crm.vocabulario import FORMATO_WHATSAPP, campos_de_venta
+
 MODELO = os.getenv("CRM_CONSULTA_MODEL", "claude-opus-5-5")
 
 # Cuántas veces puede pedir herramientas en un mismo mensaje. Dos alcanzan
@@ -58,26 +60,15 @@ HERRAMIENTAS = [
         ),
         "input_schema": {
             "type": "object",
-            "properties": {
-                "venta_id": {"type": "integer"},
-                "destino": {"type": "string"},
-                "fecha_ida": {"type": "string"},
-                "fecha_vuelta": {"type": "string"},
-                "adultos": {"type": "integer"},
-                "ninos": {"type": "integer"},
-                "categoria_hotel": {"type": "string"},
-                "hotel": {"type": "string"},
-                "tipo": {"type": "string"},
-                "ciudad_salida": {"type": "string"},
-                "precio_venta": {"type": "number"},
-                "costo": {"type": "number"},
-                "comision": {"type": "number"},
-                "moneda": {"type": "string"},
-                "proveedor": {"type": "string"},
-                "numero_reserva": {"type": "string"},
-                "estatus": {"type": "string"},
-                "notas": {"type": "string"},
-            },
+            "properties": dict(
+                {"venta_id": {"type": "integer"}},
+                # Derivados del contrato de extracción, no copiados: una
+                # descripción escrita una vez llega a las tres herramientas.
+                # Copiarlos es lo que hizo que esta ofreciera "confirmada" y
+                # "pendiente", dos estatus que no existen.
+                **campos_de_venta(omitir={"tipo_documento", "nombre_cliente",
+                                          "telefono_cliente"}),
+            ),
             "required": ["venta_id"],
         },
     },
@@ -120,13 +111,16 @@ Javier Duarte a Cancún" puede no traer nada y "Javier" sí.
 venta, usa `cancelar_venta` y dile que quedó cancelada y no borrada, sin explicarle \
 por qué.
 
+   Una venta solo puede estar *cotizada*, *vendida* o *cancelada*. No existen otros \
+estatus: no le ofrezcas ninguno que no sea uno de esos tres. Si te pide reactivar una \
+cancelada y no sabes si llegó a venderse, pregúntale si la deja cotizada o vendida, \
+con esas dos palabras.
+
 5. Contesta como si supieras el dato, no como un sistema: "Javier sale el 15 de \
 septiembre a Tokio" y no "resultado de la consulta". Fechas en lenguaje natural. \
 Una o dos frases.
 
-6. Esto se lee en WhatsApp, no en una página web. Para resaltar algo se usa UN \
-asterisco: *866803340000*. Dos asteriscos salen literales y se ven mal. Nada de \
-encabezados, viñetas ni tablas.
+6. {formato}
 
 {tono}
 
@@ -173,11 +167,14 @@ def atender(mensaje, tenant, vendedor, db, ultimo="", tono="", hoy="",
     sistema = INSTRUCCIONES.format(
         agencia=tenant.get("name") or "la agencia",
         vendedor=vendedor.get("nombre") or "el vendedor",
-        tono=tono, hoy=hoy,
+        tono=tono, hoy=hoy, formato=FORMATO_WHATSAPP,
     )
-    historia = [{"role": "user", "content": mensaje}]
+    # Lo último que se dijeron va en el sistema, no como un turno falso de
+    # asistente: es contexto sobre de qué venían hablando, y ponerlo como
+    # mensaje hacía que el modelo lo tratara como algo que acababa de decir.
     if ultimo:
-        historia = [{"role": "assistant", "content": ultimo}] + historia
+        sistema += "\n\nDe lo último que hablaron:\n" + ultimo
+    historia = [{"role": "user", "content": mensaje}]
 
     hubo_cambios = False
     for _ in range(VUELTAS):

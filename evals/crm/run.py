@@ -32,6 +32,7 @@ calidad; un 10% en el precio sí.
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
