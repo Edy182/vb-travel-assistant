@@ -419,9 +419,30 @@ def _respuesta_liga(tenant_id, vendedor_id):
     )
 
 
-def _enrutar(tenant, vendedor, texto, client=None):
-    """Devuelve ("registrar", None), ("liga", None) o ("responder", texto)."""
+def _enrutar(tenant, vendedor, texto, ultimo="", client=None):
+    """Devuelve ("registrar", None), ("liga", None) o ("responder", texto).
+
+    `ultimo` es lo que se dijeron en el mensaje anterior, y no es opcional en
+    la práctica: sin eso, un "Sí" o un "Cotizada" —que son la respuesta a lo
+    que el bot acaba de preguntar— llegan aquí sueltos, no se pueden
+    clasificar, y el vendedor recibe "¿podrías dar más detalles de la venta?".
+    Pasó tres veces en una noche, en tres piezas distintas, siempre por lo
+    mismo: una pieza que no sabe lo que la conversación ya sabía.
+    """
     client = client or anthropic.Anthropic()
+    sistema = INSTRUCCIONES_ENRUTADOR.format(
+        agencia=tenant.get("name", "la agencia"),
+        vendedor=vendedor.get("nombre", "el vendedor"),
+        capacidades=CAPACIDADES,
+        tono=INSTRUCCIONES_TONO,
+    )
+    if ultimo:
+        sistema += (
+            "\n\nDe lo último que hablaron:\n" + ultimo +
+            "\n\nSi su mensaje es la respuesta a eso —un sí, una palabra "
+            "suelta, un monto— sigue por donde iban en vez de empezar de "
+            "cero: casi siempre es `consultar_ventas`."
+        )
     # Sonnet 5 también razona por defecto, y aquí eso cuesta dos veces: los
     # tokens se cobran a precio de salida, y como el razonamiento cuenta
     # contra `max_tokens`, con 500 podía comerse el presupuesto y dejar la
@@ -432,12 +453,7 @@ def _enrutar(tenant, vendedor, texto, client=None):
         model=MODELO_ENRUTADOR,
         max_tokens=2000,
         output_config={"effort": "low"},
-        system=INSTRUCCIONES_ENRUTADOR.format(
-            agencia=tenant.get("name", "la agencia"),
-            vendedor=vendedor.get("nombre", "el vendedor"),
-            capacidades=CAPACIDADES,
-            tono=INSTRUCCIONES_TONO,
-        ),
+        system=sistema,
         messages=[{"role": "user", "content": texto}],
         tools=HERRAMIENTAS,
     )
@@ -761,7 +777,9 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
     if _pide_liga(texto):
         return _respuesta_liga(tenant_id, vendedor_id)
 
-    accion, respuesta = _enrutar(tenant, vendedor, texto, client=client)
+    accion, respuesta = _enrutar(
+        tenant, vendedor, texto,
+        ultimo=vendedor.get("ultima_consulta") or "", client=client)
 
     if accion == "consultar":
         # Consultar no se resuelve en una llamada como el resto: para saber
