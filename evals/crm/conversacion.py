@@ -140,6 +140,10 @@ def _igual(esperado, obtenido):
 # distinta cada vez. Una prueba que no es reproducible no se puede grabar.
 ID_BASE = 900000
 
+# Cuántas llamadas se reusaron de la grabación y cuántas hubo que pagar.
+REUSADAS = 0
+NUEVAS = 0
+
 
 def _sembrar_venta(v, n=0):
     """Mete una venta ya registrada en el tenant de pruebas, con id fijo."""
@@ -196,7 +200,7 @@ def _venta_en_base(cliente):
     return filas[0] if filas else {}
 
 
-def correr_caso(caso, verboso=False, modo="reproducir"):
+def correr_caso(caso, verboso=False, modo="reproducir", desde_cero=False):
     """Devuelve (fallos, segundos). Un fallo es (turno, qué, esperado, obtenido)."""
     t0 = time.time()
     _limpiar()
@@ -221,7 +225,7 @@ def correr_caso(caso, verboso=False, modo="reproducir"):
             dict(caso["propuesta"]), "eval", vendedor_id=VENDEDOR)
 
     from grabadora import Grabadora
-    grabadora = Grabadora(caso["id"], modo=modo)
+    grabadora = Grabadora(caso["id"], modo=modo, desde_cero=desde_cero)
 
     tenant = {"id": TENANT, "name": "Agencia de Pruebas"}
     vendedor = {"id": VENDEDOR, "nombre": "Vendedor de pruebas",
@@ -281,6 +285,9 @@ def correr_caso(caso, verboso=False, modo="reproducir"):
 
     _limpiar()
     grabadora.guardar()
+    global REUSADAS, NUEVAS
+    REUSADAS += grabadora.reusadas
+    NUEVAS += grabadora.nuevas
     return fallos, time.time() - t0
 
 
@@ -315,6 +322,11 @@ def main():
                     help="llama al modelo de verdad y guarda lo que contesta")
     ap.add_argument("--real", action="store_true",
                     help="llama al modelo de verdad sin usar ni guardar grabaciones")
+    ap.add_argument("--regrabar", action="store_true",
+                    help="tira las grabaciones y las vuelve a hacer todas "
+                         "($0.38). Para refrescarlas de vez en cuando: si no, "
+                         "una grabación puede quedarse un año sin que nadie "
+                         "compruebe que el modelo sigue contestando igual")
     args = ap.parse_args()
 
     db.init_db()
@@ -331,7 +343,8 @@ def main():
         print("ningún caso coincide")
         sys.exit(2)
 
-    modo = "grabar" if args.grabar else ("real" if args.real else "reproducir")
+    modo = ("grabar" if (args.grabar or args.regrabar)
+            else ("real" if args.real else "reproducir"))
 
     print("=" * 78)
     print(f"Regresión de conversación — {len(casos)} casos · modo {modo}")
@@ -340,7 +353,8 @@ def main():
     malos = []
     for n, caso in enumerate(casos, 1):
         marca = "real" if caso.get("origen") == "real" else "sint"
-        fallos, seg = correr_caso(caso, verboso=args.verboso, modo=modo)
+        fallos, seg = correr_caso(caso, verboso=args.verboso, modo=modo,
+                                  desde_cero=args.regrabar)
         estado = "OK" if not fallos else f"FALLA ({len(fallos)})"
         print(f"\n[{n}/{len(casos)}] {marca} · {caso['id']} ({seg:.0f}s) {estado}")
         if fallos:
@@ -374,6 +388,13 @@ def main():
         print("\n  OJO: esto midió el CÓDIGO, no el modelo. Sus respuestas")
         print("  están congeladas, así que no detecta si empezó a decidir")
         print("  distinto, ni la intermitencia. Para eso, --real.")
+    elif modo == "grabar":
+        # Grabando, lo que ya estaba no se vuelve a pagar: cambiar un prompt
+        # invalida solo los casos que lo usan y la llave sabe cuáles.
+        print(f"\n  se reusaron {REUSADAS} llamadas ya grabadas; "
+              f"se pagaron {NUEVAS}")
+        if not NUEVAS:
+            print("  costó $0.00 — no había cambiado nada que grabar")
     else:
         print(f"\n  costó ${costo:.2f} — {GASTO['entrada']:,d} tokens de "
               f"entrada y {GASTO['salida']:,d} de salida en {M}")

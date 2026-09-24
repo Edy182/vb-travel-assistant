@@ -123,6 +123,17 @@ en producción cuesta ~$2 al mes: lo caro es el desarrollo, no el producto.
 - Nunca dos corridas en paralelo: se pisan sobre el tenant de pruebas y
   producen fallos falsos. El runner ya lo impide con un candado.
 
+- `--regrabar` tira todas las grabaciones y las rehace ($0.38). De vez en
+  cuando hay que hacerlo: si no, una grabación puede quedarse meses sin que
+  nadie compruebe que el modelo sigue contestando igual. La literatura de
+  VCR lo llama refrescar el cassette.
+
+Esto es el patrón VCR aplicado a llamadas al modelo, y la literatura nombra
+su fallo clásico: *"las grabaciones son específicas del prompt; si lo cambias
+aunque sea un poco, la grabación igual coincide por el nombre del test y la
+prueba pasa con respuestas viejas"*. Las herramientas estándar casan por el
+nombre de la prueba; la nuestra casa por el prompt, así que no puede pasar.
+
 Lo que la literatura llama caché exacta versionada, y su antipatrón —cachear
 sin meter el prompt en la llave— es justo lo que la grabadora evita. El otro
 patrón que recomienda, la cascada de jueces, aquí no aplica y a nuestro
