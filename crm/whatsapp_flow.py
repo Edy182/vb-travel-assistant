@@ -534,27 +534,40 @@ def _pendiente_vigente(db, tenant_id, vendedor_id=None):
     return p
 
 
-# Lo que hace falta para que una venta registrada sirva de algo. El precio
-# es el registro mismo; la comisión es lo que la agencia cobra, y sin ella no
-# se puede cerrar un mes.
-DINERO = (
+# Lo que hace falta para que una venta registrada sirva de algo. El titular
+# es cómo se encuentra después —una venta sin nombre no se puede buscar ni
+# devolverle al cliente que llama—; el precio es el registro mismo; y la
+# comisión es lo que la agencia cobra, sin la cual no se cierra un mes.
+#
+# Ninguno es obligatorio: se pregunta una vez y si el vendedor insiste se
+# registra. La venta es suya.
+LO_QUE_IMPORTA = (
+    ("nombre_cliente", "a nombre de quién va", "¿Quién es el titular?"),
     ("precio_venta", "el precio", "¿En cuánto la vendiste?"),
     ("comision", "la comisión", "¿Cuánto te quedó de comisión?"),
 )
 
 
-def _falta_dinero(propuesta):
-    """Qué montos quedaron vacíos, en el orden en que se preguntan."""
-    return [d for d in DINERO if not propuesta.get(d[0])]
+def _falta_lo_importante(propuesta):
+    """Qué quedó vacío, en el orden en que se pregunta."""
+    return [d for d in LO_QUE_IMPORTA
+            if not propuesta.get(d[0])
+            or str(propuesta.get(d[0])).strip().lower() == "sin nombre"]
 
 
-def _pregunta_dinero(faltan):
-    """Una sola frase por todo lo que falte, no una pregunta por campo."""
+def _pregunta_faltantes(faltan):
+    """Una sola frase por todo lo que falte, no una pregunta por campo.
+
+    Dos preguntas seguidas son dos turnos, y el vendedor está a media tarde
+    haciendo otra cosa. Contesta los tres datos en una frase y quedan los
+    tres; dice "regístrala así" y se registra sin ellos.
+    """
     nombres = " ni ".join(d[1] for d in faltan)
     preguntas = " ".join(d[2] for d in faltan)
+    cierre = "ese dato" if len(faltan) == 1 else "esos datos"
     return (
         f"Antes de registrarla: no encontré {nombres}. {preguntas} "
-        "Si prefieres dejarla sin ese dato, dime \"regístrala así\"."
+        f"Si prefieres dejarla sin {cierre}, dime \"regístrala así\"."
     )
 
 
@@ -743,10 +756,10 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
         # En el camino de texto sí preguntó solo, y muy bien: "Sí, tienes
         # razón, me faltó la comisión". Por eso el dato también vive en el
         # prompt del turno: ahí el modelo lo usa, aquí lo garantiza el código.
-        faltan = _falta_dinero(vigente)
+        faltan = _falta_lo_importante(vigente)
         if faltan and not pendiente.get("precio_preguntado"):
             db.marcar_precio_preguntado(pendiente["id"], tenant_id)
-            return Respuesta(_pregunta_dinero(faltan))
+            return Respuesta(_pregunta_faltantes(faltan))
 
         db.confirmar_extraccion(pendiente["id"], tenant_id, vigente)
         # El folio se sigue asignando y se ve en el panel, pero aquí no se

@@ -99,26 +99,40 @@ refigure from scratch.
 ## Disciplina de gasto en evals
 
 El 24 de septiembre de 2026 se fueron ~$6 USD en un día, y no fueron del bot
-operando: fueron corridas de verificación. La suite de conversación son 20
+operando: fueron corridas de verificación. La primera versión de esta regla
+decía "la suite completa antes de mergear", y con seis merges en una tarde
+eso fueron $2 más. Una regla de disciplina que cuesta $0.36 cada vez que se
+cumple no es disciplina, es un impuesto. La suite de conversación son 20
 diálogos y con el turno en Opus 5.5 cuesta ~$0.70 cada vez; correrla entera
 después de cada cambio de redacción es lo que quemó el saldo. Una franquicia
 en producción cuesta ~$2 al mes: lo caro es el desarrollo, no el producto.
 
-**La regla:**
+**La regla, desde que existen las grabaciones:**
 
-- Mientras iteras, corre **solo lo que toca el cambio**:
-  `evals/crm/conversacion.py --caso <id>` para un caso,
-  `--origen real` para los doce que pasaron en producción.
-- La suite completa, **una sola vez antes de mergear**. No después de cada
-  ajuste de una frase.
-- `evals/crm/run.py` (extracción) solo cuando el cambio toca
-  `crm/extraction.py` o su contrato. Un cambio en `whatsapp_flow.py` no lo
-  necesita, y correrlo igual son $0.30 tirados.
+- Cambiaste **código** → `evals/crm/conversacion.py`. Reproduce de las
+  grabaciones: **gratis**, minuto y medio. Es lo normal y se corre siempre.
+- Cambiaste un **prompt**, un modelo o una herramienta → la grabación deja
+  de corresponder sola y la prueba se detiene diciéndolo. Ahí sí:
+  `--grabar` ($0.38), y vuelve a ser gratis a partir de la siguiente.
+- `--real` cuando quieras medir al modelo de verdad: una vez al día, o
+  antes de enseñárselo a alguien. Es lo único que detecta la intermitencia,
+  porque reproducir congela las respuestas.
+- `evals/crm/run.py` (extracción) solo si el cambio toca `crm/extraction.py`
+  o su contrato.
+- `evals/crm/sin_puntos_ciegos.py` **siempre**: no habla con el modelo.
 - Nunca dos corridas en paralelo: se pisan sobre el tenant de pruebas y
   producen fallos falsos. El runner ya lo impide con un candado.
 
-`conversacion.py` imprime al final lo que costó la corrida en dólares. Si esa
-cifra sube sin que el trabajo lo justifique, la regla se está incumpliendo.
+Lo que la literatura llama caché exacta versionada, y su antipatrón —cachear
+sin meter el prompt en la llave— es justo lo que la grabadora evita. El otro
+patrón que recomienda, la cascada de jueces, aquí no aplica y a nuestro
+favor: las pruebas afirman contra el estado de la base, no le piden a un
+modelo que califique. En la mayoría de los proyectos ese juez es la mitad
+del gasto.
+
+**Reproducir mide el código, no el modelo.** El runner lo dice en pantalla
+cada vez. Un 27/27 reproducido significa que la cañería funciona con las
+respuestas de la última grabación, no que el bot esté bien.
 
 ## Workflow rules
 

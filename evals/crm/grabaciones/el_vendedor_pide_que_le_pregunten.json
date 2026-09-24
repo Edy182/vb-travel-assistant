@@ -1,0 +1,30 @@
+{
+  "15db4d5d3691bebccf4d3cef": {
+    "content": [
+      {
+        "text": "Tienes razón, me faltó. ¿Cuánto es la comisión de esta venta?",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3696,
+      "output_tokens": 33
+    }
+  },
+  "7a7d69e29894782ca43ba7de": {
+    "content": [
+      {
+        "id": "toolu_01Rb9F65jxj8AV1XZLRLemM2",
+        "input": {
+          "comision": 2000
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3707,
+      "output_tokens": 49
+    }
+  }
+}

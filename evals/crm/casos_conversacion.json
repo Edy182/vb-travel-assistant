@@ -364,6 +364,44 @@
     },
 
     {
+      "id": "ponerle_nombre_al_cliente",
+      "origen": "real",
+      "descripcion": "24 sept, 17:43. Gisela quiso ponerle nombre al cliente de una venta que salió de una cotización sin nombre, y el bot solo pudo anotarlo en las notas: 'no puedo cambiar el nombre del cliente directamente'. El cliente vive en otra tabla y la herramienta de edición no lo alcanzaba, así que el dato acababa en el basurero que este CRM existe para evitar.",
+      "ventas_previas": [
+        {"cliente": "Sin nombre", "destino": "Cancún",
+         "fecha_ida": "2026-10-09", "fecha_vuelta": "2026-10-11",
+         "adultos": 8, "precio_venta": 42296, "moneda": "MXN",
+         "proveedor": "Viva Aerobus", "estatus": "cotizada", "folio": 5,
+         "notas": "Precio de 5,287 por persona."}
+      ],
+      "turnos": [
+        {"vendedor": "Le quiero asignar nombre Maribel a la de 8 pasajeros",
+         "espera": {"venta": {"Maribel": {"adultos": 8, "precio_venta": 42296}}}}
+      ]
+    },
+
+    {
+      "id": "recuerda_el_titular",
+      "origen": "real",
+      "descripcion": "Una cotización sin nombre se registraba callada y después no se podía encontrar: buscar 'la de Maribel' no devolvía nada porque el cliente era 'Sin nombre'. La reja ahora recuerda el titular igual que el precio y la comisión — una vez, y si el vendedor insiste se registra.",
+      "propuesta": {
+        "nombre_cliente": "", "telefono_cliente": "",
+        "destino": "Cancún", "fecha_ida": "2026-10-09", "fecha_vuelta": "2026-10-11",
+        "adultos": 8, "ninos": 0, "edades_ninos": [], "categoria_hotel": "",
+        "hotel": "", "ciudad_salida": "Ciudad de México", "precio_venta": 42296.0,
+        "costo": 0.0, "comision": 3000.0, "moneda": "MXN", "proveedor": "Viva Aerobus",
+        "estatus": "cotizada", "tipo": "solo vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "cotizacion", "campos_inciertos": []
+      },
+      "turnos": [
+        {"boton": "confirmar", "espera": {"pide": "dinero", "registrada": false}},
+        {"vendedor": "va a nombre de Maribel Soto",
+         "espera": {"campos": {"nombre_cliente": "Maribel Soto", "precio_venta": 42296}}},
+        {"boton": "confirmar", "espera": {"registrada": true}}
+      ]
+    },
+
+    {
       "id": "sint_responde_de_mas",
       "origen": "sintetico",
       "descripcion": "Contesta lo que se le preguntó Y corrige otra cosa en la misma frase. El modo de falla clásico: el sistema atiende lo primero y pierde lo segundo.",

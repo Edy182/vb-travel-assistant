@@ -1,0 +1,36 @@
+{
+  "0372440f5877ff1f0f9028c8": {
+    "content": [
+      {
+        "id": "toolu_01NPFzpQ1BCSyQSaE6jpiA4w",
+        "input": {},
+        "name": "registrar",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3754,
+      "output_tokens": 26
+    }
+  },
+  "559752596de520305af9ad97": {
+    "content": [
+      {
+        "text": "Un solo monto es el precio. Lo corrijo y después pregunto la comisión.",
+        "type": "text"
+      },
+      {
+        "id": "toolu_012CvDmiNEQBHgKKgsUqWwCy",
+        "input": {
+          "precio_venta": 35000
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3776,
+      "output_tokens": 82
+    }
+  }
+}

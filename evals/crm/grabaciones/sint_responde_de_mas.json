@@ -1,0 +1,19 @@
+{
+  "783cf3a2fc1141cb0f5491e8": {
+    "content": [
+      {
+        "id": "toolu_01RrpPpBg9f7pyxzUkcZg8W4",
+        "input": {
+          "adultos": 3,
+          "comision": 12300
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3760,
+      "output_tokens": 72
+    }
+  }
+}

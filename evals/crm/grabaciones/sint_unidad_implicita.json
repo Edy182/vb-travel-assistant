@@ -1,0 +1,18 @@
+{
+  "c2fbf0e80d603e8e56b01e79": {
+    "content": [
+      {
+        "id": "toolu_01GJXhgqwtNpD496mPDJX2ti",
+        "input": {
+          "precio_venta": 45000
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3767,
+      "output_tokens": 52
+    }
+  }
+}

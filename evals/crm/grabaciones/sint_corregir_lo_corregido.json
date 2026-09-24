@@ -1,0 +1,38 @@
+{
+  "a6a0917a71d29f391bd60b9d": {
+    "content": [
+      {
+        "text": "Corrige el precio a 89000.",
+        "type": "text"
+      },
+      {
+        "id": "toolu_01DHTGSCf7dbXGc2bmBA7sr3",
+        "input": {
+          "precio_venta": 89000
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3838,
+      "output_tokens": 65
+    }
+  },
+  "bd002a83f77e37fcea609770": {
+    "content": [
+      {
+        "id": "toolu_01NGV4Wvcspvp6LnHX7vYfez",
+        "input": {
+          "precio_venta": 98000
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3699,
+      "output_tokens": 52
+    }
+  }
+}

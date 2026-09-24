@@ -32,6 +32,7 @@ import os
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))))
 
@@ -133,33 +134,46 @@ def _igual(esperado, obtenido):
     return str(esperado).strip().lower() == str(obtenido).strip().lower()
 
 
-def _sembrar_venta(v):
-    """Mete una venta ya registrada en el tenant de pruebas."""
+# Ids fijos para las ventas sembradas. Sin esto, cada corrida les da un id
+# nuevo, ese id viaja en el resultado de `buscar_ventas`, y el resultado
+# entra en la llave de la grabación: la misma prueba pedía una grabación
+# distinta cada vez. Una prueba que no es reproducible no se puede grabar.
+ID_BASE = 900000
+
+
+def _sembrar_venta(v, n=0):
+    """Mete una venta ya registrada en el tenant de pruebas, con id fijo."""
     conn = db._pool.getconn()
     try:
         with conn.cursor() as cur:
+            cliente_id = ID_BASE + n
             cur.execute("""
-                INSERT INTO clientes (tenant_id, nombre, telefono)
-                VALUES (%s, %s, %s)
-                ON CONFLICT (tenant_id, telefono) DO UPDATE SET nombre = EXCLUDED.nombre
-                RETURNING id
-            """, (TENANT, v.get("cliente", "Cliente"), v.get("telefono")))
-            cliente_id = cur.fetchone()[0]
+                INSERT INTO clientes (id, tenant_id, nombre, telefono)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET nombre = EXCLUDED.nombre
+            """, (cliente_id, TENANT, v.get("cliente", "Cliente"),
+                  v.get("telefono")))
+            # created_at fija, y DISTINTA por venta. Fija porque la fecha de
+            # registro viaja en lo que ve el modelo, y una grabación de hoy
+            # no serviría mañana. Distinta porque `buscar_ventas` ordena por
+            # ella: con dos ventas a la misma hora el orden es indefinido y
+            # cambiaba entre corridas, lo que bastaba para que la grabación
+            # dejara de corresponder.
             cur.execute("""
-                INSERT INTO ventas (tenant_id, vendedor_id, cliente_id, destino,
+                INSERT INTO ventas (id, tenant_id, vendedor_id, cliente_id, destino,
                     fecha_ida, fecha_vuelta, adultos, ninos, hotel, ciudad_salida,
                     precio_venta, comision, moneda, proveedor, numero_reserva,
-                    estatus, notas, folio)
+                    estatus, notas, folio, created_at)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s)
-            """, (TENANT, v.get("vendedor_id", VENDEDOR), cliente_id,
+                        %s, %s, %s, %s, %s, %s)
+            """, (ID_BASE + n, TENANT, v.get("vendedor_id", VENDEDOR), cliente_id,
                   v.get("destino", ""), v.get("fecha_ida"), v.get("fecha_vuelta"),
                   v.get("adultos", 0), v.get("ninos", 0), v.get("hotel", ""),
                   v.get("ciudad_salida", ""), v.get("precio_venta"),
                   v.get("comision"), v.get("moneda", "MXN"),
                   v.get("proveedor", ""), v.get("numero_reserva", ""),
                   v.get("estatus", "vendida"), v.get("notas", ""),
-                  v.get("folio")))
+                  v.get("folio"), f"2026-09-01T{12 + n:02d}:00:00+00"))
         conn.commit()
     finally:
         db._pool.putconn(conn)
@@ -182,7 +196,7 @@ def _venta_en_base(cliente):
     return filas[0] if filas else {}
 
 
-def correr_caso(caso, verboso=False):
+def correr_caso(caso, verboso=False, modo="reproducir"):
     """Devuelve (fallos, segundos). Un fallo es (turno, qué, esperado, obtenido)."""
     t0 = time.time()
     _limpiar()
@@ -191,8 +205,8 @@ def correr_caso(caso, verboso=False):
     # Ventas que ya existen antes de que empiece el diálogo. Las necesitan
     # los casos de consulta: preguntar "¿cuándo sale Javier?" no significa
     # nada contra una base vacía.
-    for v in (caso.get("ventas_previas") or []):
-        _sembrar_venta(v)
+    for n, v in enumerate(caso.get("ventas_previas") or []):
+        _sembrar_venta(v, n)
 
     # Lo que el bot le dijo al vendedor en el mensaje anterior. Lo necesitan
     # los casos donde su respuesta es corta —"Cotizada", "Sí"— y solo se
@@ -206,6 +220,9 @@ def correr_caso(caso, verboso=False):
             caso.get("origen_material", "export"),
             dict(caso["propuesta"]), "eval", vendedor_id=VENDEDOR)
 
+    from grabadora import Grabadora
+    grabadora = Grabadora(caso["id"], modo=modo)
+
     tenant = {"id": TENANT, "name": "Agencia de Pruebas"}
     vendedor = {"id": VENDEDOR, "nombre": "Vendedor de pruebas",
                 "es_dueno": True,
@@ -214,7 +231,7 @@ def correr_caso(caso, verboso=False):
     for i, turno in enumerate(caso["turnos"], 1):
         respuesta = manejar_mensaje(
             tenant, vendedor, turno.get("vendedor", ""), db=db,
-            boton=turno.get("boton", ""))
+            boton=turno.get("boton", ""), client=grabadora)
         texto = respuesta.texto
 
         # Lo mismo que hace app.py::_responder_vendedor, y sin esto la
@@ -263,6 +280,7 @@ def correr_caso(caso, verboso=False):
                                _borrador(eid).get(campo)))
 
     _limpiar()
+    grabadora.guardar()
     return fallos, time.time() - t0
 
 
@@ -293,6 +311,10 @@ def main():
     ap.add_argument("--origen", choices=("real", "sintetico"),
                     help="real = pasó en producción; sintetico = generado")
     ap.add_argument("-v", "--verboso", action="store_true")
+    ap.add_argument("--grabar", action="store_true",
+                    help="llama al modelo de verdad y guarda lo que contesta")
+    ap.add_argument("--real", action="store_true",
+                    help="llama al modelo de verdad sin usar ni guardar grabaciones")
     args = ap.parse_args()
 
     db.init_db()
@@ -309,14 +331,16 @@ def main():
         print("ningún caso coincide")
         sys.exit(2)
 
+    modo = "grabar" if args.grabar else ("real" if args.real else "reproducir")
+
     print("=" * 78)
-    print(f"Regresión de conversación — {len(casos)} casos")
+    print(f"Regresión de conversación — {len(casos)} casos · modo {modo}")
     print("=" * 78)
 
     malos = []
     for n, caso in enumerate(casos, 1):
         marca = "real" if caso.get("origen") == "real" else "sint"
-        fallos, seg = correr_caso(caso, verboso=args.verboso)
+        fallos, seg = correr_caso(caso, verboso=args.verboso, modo=modo)
         estado = "OK" if not fallos else f"FALLA ({len(fallos)})"
         print(f"\n[{n}/{len(casos)}] {marca} · {caso['id']} ({seg:.0f}s) {estado}")
         if fallos:
@@ -341,10 +365,18 @@ def main():
               "claude-sonnet-5": (2, 10), "claude-haiku-4-5": (1, 5)}
     ent, sal = precio.get(M, (4, 20))
     costo = GASTO["entrada"] * ent / 1e6 + GASTO["salida"] * sal / 1e6
-    print(f"\n  costó ${costo:.2f} — {GASTO['entrada']:,d} tokens de entrada "
-          f"y {GASTO['salida']:,d} de salida en {M}")
-    if not args.caso and not args.origen:
-        print("  (con --caso <id> o --origen real corres solo una parte)")
+    if modo == "reproducir":
+        # Los tokens que trae la grabación son los de cuando se grabó. Decir
+        # que esta corrida costó eso sería mentir sobre el único número que
+        # hay que vigilar.
+        print("\n  costó $0.00 — reproducido, no se llamó al modelo")
+        print(f"  (habría costado ${costo:.2f} en real)")
+        print("\n  OJO: esto midió el CÓDIGO, no el modelo. Sus respuestas")
+        print("  están congeladas, así que no detecta si empezó a decidir")
+        print("  distinto, ni la intermitencia. Para eso, --real.")
+    else:
+        print(f"\n  costó ${costo:.2f} — {GASTO['entrada']:,d} tokens de "
+              f"entrada y {GASTO['salida']:,d} de salida en {M}")
 
     if malos:
         sys.exit(1)

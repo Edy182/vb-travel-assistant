@@ -1,0 +1,20 @@
+{
+  "4aa65c01d0ab977c36aa40b2": {
+    "content": [
+      {
+        "id": "toolu_01Pemy485DXr5pRHjv8NTqLn",
+        "input": {
+          "edades_ninos": [
+            10
+          ]
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3708,
+      "output_tokens": 54
+    }
+  }
+}

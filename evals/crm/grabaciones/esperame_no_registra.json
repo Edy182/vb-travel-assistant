@@ -1,0 +1,14 @@
+{
+  "97bbe254bc8fef374b8522ca": {
+    "content": [
+      {
+        "text": "Claro, aquí te espero. Cuando lo tengas, dime cuánto fue la comisión o si prefieres registrarla sin ese dato.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3729,
+      "output_tokens": 52
+    }
+  }
+}

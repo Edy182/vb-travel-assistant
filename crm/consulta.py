@@ -66,8 +66,11 @@ HERRAMIENTAS = [
                 # descripción escrita una vez llega a las tres herramientas.
                 # Copiarlos es lo que hizo que esta ofreciera "confirmada" y
                 # "pendiente", dos estatus que no existen.
-                **campos_de_venta(omitir={"tipo_documento", "nombre_cliente",
-                                          "telefono_cliente"}),
+                # `nombre_cliente` y `telefono_cliente` SÍ entran, aunque
+                # no vivan en la tabla `ventas`: una venta que salió de un
+                # voucher sin nombre queda con "Sin nombre", y sin esto el
+                # bot solo podía anotar el nombre bueno en las notas.
+                **campos_de_venta(omitir={"tipo_documento"}),
             ),
             "required": ["venta_id"],
         },
@@ -245,8 +248,14 @@ def _ejecutar(llamada, tenant, vendedor, db):
 
     if llamada.name == "editar_venta":
         cambios = {k: v for k, v in datos.items() if k != "venta_id"}
-        aplicados = db.editar_venta(venta_id, tenant_id, cambios,
-                                    vendedor.get("id"))
+        # El cliente vive en otra tabla, así que va por su propio camino.
+        aplicados = list(db.editar_cliente(
+            venta_id, tenant_id,
+            nombre=cambios.pop("nombre_cliente", None),
+            telefono=cambios.pop("telefono_cliente", None),
+            vendedor_id=vendedor.get("id")) or [])
+        aplicados += db.editar_venta(venta_id, tenant_id, cambios,
+                                     vendedor.get("id")) or []
         if not aplicados:
             return {"ok": True, "sin_cambios": "ya tenía esos valores"}, False
         return {"ok": True, "cambios": [

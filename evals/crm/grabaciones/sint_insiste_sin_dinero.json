@@ -1,0 +1,16 @@
+{
+  "a42f6c604124189bc54485d6": {
+    "content": [
+      {
+        "id": "toolu_01VLvCjuKKYgec8Wr2v8LZQU",
+        "input": {},
+        "name": "registrar",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3746,
+      "output_tokens": 26
+    }
+  }
+}

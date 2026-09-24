@@ -1,0 +1,44 @@
+{
+  "32a4a326b14177f795b07588": {
+    "content": [
+      {
+        "text": "El número de reserva del viaje a Japón de Javier Duarte Carmona es *30208-85RFI0R*, con Mega Travel. Sale el 15 de marzo de 2027.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3566,
+      "output_tokens": 65
+    }
+  },
+  "4ea596cece7cda7929259098": {
+    "content": [
+      {
+        "id": "toolu_011FRN3HVmftPXnDVFMgvAr7",
+        "input": {
+          "texto": "Japón"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3229,
+      "output_tokens": 54
+    }
+  },
+  "75c0cb248c15fd8b336f2287": {
+    "content": [
+      {
+        "id": "toolu_01Cdxo4eZC6PLnkCeAoiZZMU",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1888,
+      "output_tokens": 30
+    }
+  }
+}

@@ -1910,6 +1910,79 @@ def editar_venta(venta_id, tenant_id, cambios, vendedor_id=None):
         _pool.putconn(conn)
 
 
+def editar_cliente(venta_id, tenant_id, nombre=None, telefono=None,
+                   vendedor_id=None):
+    """Cambia el cliente de una venta ya registrada.
+
+    Hacía falta y no estaba: una venta que salió de un voucher sin nombre
+    queda con el cliente "Sin nombre", y cuando Gisela quiso ponerle el suyo
+    el bot solo pudo anotarlo en las notas —el basurero que este CRM existe
+    para evitar— porque el cliente no vive en `ventas` sino en `clientes`.
+
+    El cuidado está en que un cliente puede tener varias ventas. Si tiene
+    una sola, se le cambia el nombre y ya. Si tiene varias, renombrarlo
+    cambiaría también las otras, así que en vez de eso esta venta se apunta a
+    otro cliente: el que ya tenga ese teléfono, o uno nuevo. Cambiarle el
+    nombre al cliente de una venta no puede reescribir el histórico de las
+    demás sin avisar.
+
+    Devuelve la lista de cambios aplicados, igual que `editar_venta`.
+    """
+    nombre = (nombre or "").strip()
+    telefono = (telefono or "").strip()
+    if not nombre and not telefono:
+        return []
+
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT v.cliente_id, c.nombre, c.telefono
+                FROM ventas v JOIN clientes c ON c.id = v.cliente_id
+                WHERE v.id = %s AND v.tenant_id = %s
+            """, (venta_id, tenant_id))
+            fila = cur.fetchone()
+            if not fila:
+                return None
+            cliente_id, antes_nombre, antes_tel = fila
+
+            cur.execute("SELECT count(*) FROM ventas WHERE cliente_id = %s",
+                        (cliente_id,))
+            compartido = cur.fetchone()[0] > 1
+
+            if compartido:
+                nuevo_id = _upsert_cliente(cur, tenant_id,
+                                           nombre or antes_nombre,
+                                           telefono or antes_tel or "")
+                cur.execute("UPDATE ventas SET cliente_id = %s, updated_at = now() "
+                            "WHERE id = %s AND tenant_id = %s",
+                            (nuevo_id, venta_id, tenant_id))
+            else:
+                if nombre:
+                    cur.execute("UPDATE clientes SET nombre = %s, updated_at = NOW() "
+                                "WHERE id = %s", (nombre, cliente_id))
+                if telefono:
+                    cur.execute("UPDATE clientes SET telefono = %s, updated_at = NOW() "
+                                "WHERE id = %s", (telefono, cliente_id))
+
+            aplicados = []
+            for campo, viejo, nuevo in (("cliente_nombre", antes_nombre, nombre),
+                                        ("cliente_telefono", antes_tel, telefono)):
+                if not nuevo or str(viejo) == str(nuevo):
+                    continue
+                cur.execute("""
+                    INSERT INTO cambios_venta
+                        (venta_id, tenant_id, vendedor_id, campo, antes, despues)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                """, (venta_id, tenant_id, vendedor_id, campo,
+                      None if viejo is None else str(viejo), str(nuevo)))
+                aplicados.append((campo, viejo, nuevo))
+        conn.commit()
+        return aplicados
+    finally:
+        _pool.putconn(conn)
+
+
 def cancelar_venta(venta_id, tenant_id, vendedor_id=None, motivo=""):
     """Marca la venta como cancelada. NO la borra, y es a propósito.
 
