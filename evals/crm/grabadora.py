@@ -136,15 +136,18 @@ class Grabadora:
     verdad y guarda) o "real" (llama de verdad y no guarda).
     """
 
-    def __init__(self, caso_id, modo="reproducir"):
+    def __init__(self, caso_id, modo="reproducir", desde_cero=False):
         self.caso_id = caso_id
         self.modo = modo
         self.ruta = os.path.join(CARPETA, f"{caso_id}.json")
         self.grabado = {}
-        if modo != "real" and os.path.exists(self.ruta):
+        if not desde_cero and modo != "real" and os.path.exists(self.ruta):
             with open(self.ruta, encoding="utf-8") as f:
                 self.grabado = json.load(f)
         self.nuevo = dict(self.grabado) if modo == "grabar" else {}
+        # Para poder decir en pantalla cuánto se reusó y cuánto se pagó.
+        self.reusadas = 0
+        self.nuevas = 0
         self._real = None
         self.messages = _Messages(self)
 
@@ -207,7 +210,17 @@ class _Messages:
                           f, ensure_ascii=False, indent=2, default=str,
                           sort_keys=True)
 
+        # Grabando, lo que ya está grabado no se vuelve a pagar. Cambiar un
+        # prompt invalida solo los casos que lo usan —la llave lo sabe— así
+        # que regrabar los 27 para arreglar cinco era tirar el resto. Esto no
+        # es muestrear a ojo: es exacto, porque la llave dice cuáles siguen
+        # correspondiendo.
+        if g.modo == "grabar" and llave in g.grabado:
+            g.reusadas += 1
+            return _a_objeto(g.grabado[llave], output_format)
+
         resp = getattr(g.cliente_real().messages, metodo)(**kwargs)
         if g.modo == "grabar":
             g.nuevo[llave] = _a_dict(resp, output_format)
+            g.nuevas += 1
         return resp
