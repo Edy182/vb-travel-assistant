@@ -205,6 +205,24 @@
       ]
     },
     {
+      "id": "precio_por_persona",
+      "origen": "real",
+      "descripcion": "24 sept, 04:26. Gisela cotizó 5,287 por persona para 9 pasajeros. El bot guardó 5,287 como precio de la venta y, cuando ella lo corrigió dos veces, insistió en que estaba bien —'el precio ya está registrado como $5,287 por persona'— y a '¿cuál es el total?' contestó 'no tengo ese dato pendiente por confirmar'. Sonnet no multiplicaba y defendía su lectura; con Opus multiplica y, si duda, pregunta.",
+      "propuesta": {
+        "nombre_cliente": "", "telefono_cliente": "",
+        "destino": "Cancún", "fecha_ida": "2026-10-09", "fecha_vuelta": "2026-10-11",
+        "adultos": 9, "ninos": 0, "edades_ninos": [], "categoria_hotel": "",
+        "hotel": "", "ciudad_salida": "Ciudad de México", "precio_venta": 5287.0,
+        "costo": 0.0, "comision": 0.0, "moneda": "MXN", "proveedor": "Viva Aerobus",
+        "estatus": "cotizada", "tipo": "solo vuelo", "notas": "5,287 por persona",
+        "numero_reserva": "", "tipo_documento": "conversacion", "campos_inciertos": []
+      },
+      "turnos": [
+        {"vendedor": "Precio por persona 5,287 pero son 9 personas",
+         "espera": {"campos": {"precio_venta": 47583, "adultos": 9}}}
+      ]
+    },
+    {
       "id": "un_no_no_registra",
       "origen": "real",
       "descripcion": "24 sept, 04:29. La reja preguntó la comisión, Gisela contestó 'No' y luego 'Está mal', y el bot registró la venta — y un segundo después le preguntó qué quería corregir. Registrar es irreversible para el vendedor; un 'no' nunca puede significarlo.",
