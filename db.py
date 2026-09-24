@@ -449,6 +449,12 @@ def init_db():
                 ("vendedores", "ultima_consulta", "TEXT DEFAULT ''"),
                 # Para poder juntar el costo con lo que pasó en ese turno.
                 ("gasto_llm", "traza_id", "TEXT"),
+                # Huella del prompt que produjo esa salida. Los prompts
+                # cambian a diario y viven en git, pero sin esto no hay forma
+                # de saber CUÁL versión leyó una venta de hace tres semanas:
+                # se mira el código de hoy y se saca la conclusión
+                # equivocada.
+                ("gasto_llm", "prompt_hash", "TEXT"),
             ]:
                 cur.execute(
                     f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {columna} {tipo}"
@@ -2031,6 +2037,32 @@ def registrar_paso(traza_id, tenant_id, vendedor_id, tipo, detalle):
         _pool.putconn(conn)
 
 
+def resumen_rejas(tenant_id=None, dias=30):
+    """Cuántas veces cada reja preguntó y cuántas el vendedor siguió igual.
+
+    Es la pregunta que decide si una reja se queda: preguntar el precio
+    cuida el dato, pero si el vendedor insiste nueve de cada diez veces,
+    entonces no está cuidando nada — está estorbando.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT detalle->>'cual' AS reja,
+                       detalle->>'resultado' AS resultado,
+                       count(*) AS veces
+                FROM traza
+                WHERE tipo = 'reja'
+                  AND created_at > now() - make_interval(days => %s)
+                  AND (%s::int IS NULL OR tenant_id = %s)
+                GROUP BY 1, 2
+                ORDER BY 1, 2
+            """, (dias, tenant_id, tenant_id))
+            return _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
+
+
 def leer_traza(traza_id=None, tenant_id=None):
     """Los pasos de un turno, en orden. Sin id, el último turno."""
     conn = _pool.getconn()
@@ -2066,7 +2098,7 @@ def leer_traza(traza_id=None, tenant_id=None):
 
 def registrar_gasto(tenant_id, vendedor_id, operacion, modelo, entrada,
                     salida, cache_lectura, costo_usd, referencia=None,
-                    traza_id=None):
+                    traza_id=None, prompt_hash=None):
     """Anota lo que costó una llamada al modelo. Ver crm/gasto.py."""
     conn = _pool.getconn()
     try:
@@ -2074,10 +2106,10 @@ def registrar_gasto(tenant_id, vendedor_id, operacion, modelo, entrada,
             cur.execute("""
                 INSERT INTO gasto_llm (tenant_id, vendedor_id, operacion,
                     modelo, entrada, salida, cache_lectura, costo_usd,
-                    referencia, traza_id)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    referencia, traza_id, prompt_hash)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """, (tenant_id, vendedor_id, operacion, modelo, entrada, salida,
-                  cache_lectura, costo_usd, referencia, traza_id))
+                  cache_lectura, costo_usd, referencia, traza_id, prompt_hash))
         conn.commit()
     finally:
         _pool.putconn(conn)
@@ -2095,7 +2127,7 @@ def resumen_gasto(tenant_id=None, dias=30):
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT date_trunc('day', created_at)::date AS dia,
-                       operacion, modelo,
+                       operacion, modelo, prompt_hash,
                        count(*) AS llamadas,
                        sum(entrada) AS entrada,
                        sum(salida) AS salida,
@@ -2103,8 +2135,8 @@ def resumen_gasto(tenant_id=None, dias=30):
                 FROM gasto_llm
                 WHERE created_at > now() - make_interval(days => %s)
                   AND (%s::int IS NULL OR tenant_id = %s)
-                GROUP BY 1, 2, 3
-                ORDER BY 1 DESC, 7 DESC
+                GROUP BY 1, 2, 3, 4
+                ORDER BY 1 DESC, 8 DESC
             """, (dias, tenant_id, tenant_id))
             return _filas_a_dicts(cur)
     finally:

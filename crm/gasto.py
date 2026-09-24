@@ -44,7 +44,17 @@ def costo(modelo, entrada, salida, cache_lectura=0):
     return (entrada * ent + salida * sal + cache_lectura * ent * 0.1) / 1e6
 
 
-def anotar(operacion, modelo, uso, referencia=None):
+def huella(prompt):
+    """Ocho caracteres que identifican una versión de prompt.
+
+    No guarda el prompt —serían miles de tokens por llamada— sino su huella.
+    Para saber qué decía basta buscar ese hash en el historial de git.
+    """
+    import hashlib
+    return hashlib.sha256((prompt or "").encode("utf-8")).hexdigest()[:8]
+
+
+def anotar(operacion, modelo, uso, referencia=None, prompt=None):
     """Guarda lo que costó una llamada. Nunca rompe lo que está haciendo.
 
     `uso` es el `response.usage` que devuelve el SDK. Si algo falla al
@@ -67,6 +77,7 @@ def anotar(operacion, modelo, uso, referencia=None):
             entrada=entrada, salida=salida, cache_lectura=cache,
             costo_usd=costo(modelo, entrada, salida, cache),
             referencia=referencia, traza_id=traza_id,
+            prompt_hash=huella(prompt) if prompt else None,
         )
     except Exception as e:
         print(f"CRM gasto: {e}", flush=True)

@@ -186,7 +186,7 @@ def atender(mensaje, tenant, vendedor, db, ultimo="", tono="", hoy="",
             output_config={"effort": "low"},
             system=sistema, messages=historia, tools=HERRAMIENTAS,
         )
-        gasto.anotar("consulta", MODELO, resp.usage)
+        gasto.anotar("consulta", MODELO, resp.usage, prompt=sistema)
 
         llamadas = [b for b in resp.content if b.type == "tool_use"]
         if not llamadas:

@@ -408,7 +408,7 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None,
         **extra,
     )
     from crm import gasto as _gasto
-    _gasto.anotar("extraccion", MODELO, resp.usage)
+    _gasto.anotar("extraccion", MODELO, resp.usage, prompt=sistema)
     if clave:
         _cache_guardar(clave, resp.parsed_output)
     return resp.parsed_output, MODELO
@@ -533,7 +533,8 @@ def aplicar_correccion(propuesta, correccion, ultimo="", client=None):
         output_format=VentaExtraida,
     )
     from crm import gasto as _gasto
-    _gasto.anotar("correccion", MODELO, resp.usage)
+    _gasto.anotar("correccion", MODELO, resp.usage,
+                  prompt=INSTRUCCIONES_CORRECCION)
     nueva = resp.parsed_output.model_dump(mode="json")
 
     comparables = [k for k in nueva if k != "campos_inciertos"]

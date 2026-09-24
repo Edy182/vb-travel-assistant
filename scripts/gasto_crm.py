@@ -86,6 +86,33 @@ def main():
     else:
         print("  por venta      (sin ventas registradas en el periodo)")
 
+    # Qué versión de los prompts produjo este gasto. Si aparece una venta
+    # mal leída dentro de tres semanas, ese hash dice con qué instrucciones
+    # se leyó — se busca en el historial de git y se ve exactamente.
+    versiones = sorted({(f["operacion"], f.get("prompt_hash"))
+                        for f in filas if f.get("prompt_hash")})
+    if versiones:
+        print("\nPrompts que produjeron este gasto")
+        for op, h in versiones:
+            print(f"  {op:14s} {h}")
+
+    rejas = db.resumen_rejas(tenant_id=args.tenant, dias=args.dias)
+    if rejas:
+        print("\nRejas")
+        cuenta = {}
+        for r in rejas:
+            cuenta.setdefault(r["reja"], {})[r["resultado"]] = r["veces"]
+        for reja, res in cuenta.items():
+            pregunto = res.get("pregunta", 0) + res.get("avisa", 0)
+            insistio = res.get("insiste", 0)
+            if pregunto:
+                pct = 100 * insistio / pregunto
+                print(f"  {reja:12s} preguntó {pregunto} veces, el vendedor "
+                      f"siguió igual {insistio} ({pct:.0f}%)")
+                if pct >= 70:
+                    print("               ← casi siempre insiste: esta reja "
+                          "está estorbando, no cuidando")
+
 
 if __name__ == "__main__":
     main()
