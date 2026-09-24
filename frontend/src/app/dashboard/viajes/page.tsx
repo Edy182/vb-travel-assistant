@@ -12,7 +12,7 @@
  * conversación, no en esta pantalla.
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { Search } from "lucide-react";
 import { getVentas } from "@/lib/api";
@@ -21,7 +21,8 @@ import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { HistoryRowSkeleton } from "@/components/shimmer-skeleton";
 import { useSesion } from "@/hooks/useSesion";
-import { Caja, Encabezado, Tarjeta, Th, Vacio, cuando, dinero, fecha } from "@/components/panel";
+import { useDatos } from "@/hooks/useDatos";
+import { Caja, Encabezado, Tarjeta, Th, Vacio, COLOR_ESTATUS, cuando, dinero, fecha } from "@/components/panel";
 
 interface Viaje {
   id: number;
@@ -44,18 +45,11 @@ interface Viaje {
 
 
 
-const COLOR_ESTATUS: Record<string, string> = {
-  vendida: "bg-emerald-500/10 text-emerald-600",
-  cotizada: "bg-amber-500/10 text-amber-600",
-  cancelada: "bg-red-500/10 text-red-500",
-};
-
 const ease = [0.23, 1, 0.32, 1] as const;
 
 export default function ViajesPage() {
-  const [ventas, setVentas] = useState<Viaje[]>([]);
   const [busqueda, setBusqueda] = useState("");
-  const [cargando, setCargando] = useState(true);
+  const { datos: ventas, cargando } = useDatos<Viaje[]>(getVentas, []);
   const { hayEquipo } = useSesion();
   // La columna del saldo solo aparece si alguien debe algo. En una agencia
   // donde todos pagan de contado sería una columna de guiones.
@@ -63,13 +57,6 @@ export default function ViajesPage() {
     (v) => v.estatus === "vendida" && v.precio_venta
       && (v.abonado || 0) < v.precio_venta
   );
-
-  useEffect(() => {
-    getVentas()
-      .then(setVentas)
-      .catch(console.error)
-      .finally(() => setCargando(false));
-  }, []);
 
   const q = busqueda.trim().toLowerCase();
   const filtradas = q

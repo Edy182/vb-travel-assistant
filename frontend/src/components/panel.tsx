@@ -126,3 +126,59 @@ export function cuando(iso: string | null) {
   if (dias === 1) return { texto: "mañana", urgente: true, vencido: false };
   return { texto: `en ${dias} d`, urgente: dias <= 7, vencido: false };
 }
+
+/**
+ * Una barra de proporción: cuánto de cada cosa, en una línea.
+ *
+ * Reemplazó a una gráfica de barras apiladas que con un solo mes de datos
+ * era un rectángulo de colores sin información. Ésta funciona igual con un
+ * mes que con doce, cabe dentro de un renglón de tabla y no necesita
+ * librería — una gráfica que solo se ve bien cuando hay muchos datos es una
+ * gráfica que no sirve el primer año, que es justo cuando más se mira.
+ */
+export function Proporcion({
+  partes,
+}: {
+  partes: { valor: number; color: string; nombre: string }[];
+}) {
+  const total = partes.reduce((s, p) => s + p.valor, 0);
+  if (!total) return null;
+  return (
+    <div
+      className="flex h-2 w-full overflow-hidden rounded-full bg-[#f0f0f0]"
+      role="img"
+      aria-label={partes.map((p) => `${p.nombre}: ${p.valor}`).join(", ")}
+    >
+      {partes.map((p) =>
+        p.valor > 0 ? (
+          <div
+            key={p.nombre}
+            style={{ width: `${(p.valor / total) * 100}%`, background: p.color }}
+            title={`${p.nombre}: ${p.valor}`}
+          />
+        ) : null
+      )}
+    </div>
+  );
+}
+
+// La paleta del panel, en un solo lugar y con una regla detrás: el color
+// solo se gasta en lo que hay que mirar.
+//
+// Vendida es lo único en verde, porque es lo único que celebras. Abierta va
+// en gris azulado y no en ámbar: "todavía no cierra" no es una advertencia,
+// y pintarla de ámbar le gritaba al ojo algo que no está pasando. Cancelada
+// en rosa apagado — ya pasó, no hay nada que hacer, no tiene por qué ser lo
+// más brillante de la pantalla.
+export const COLOR_BARRA = {
+  vendidas: "#10b981",
+  cotizadas: "#cbd5e1",
+  canceladas: "#fb7185",
+};
+
+/** Las etiquetas de estatus, con los mismos colores que las barras. */
+export const COLOR_ESTATUS: Record<string, string> = {
+  vendida: "bg-emerald-500/10 text-emerald-700",
+  cotizada: "bg-slate-400/15 text-slate-600",
+  cancelada: "bg-rose-400/15 text-rose-600",
+};
