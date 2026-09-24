@@ -1,0 +1,44 @@
+{
+  "2bf0e50540a6742e0d715e25": {
+    "content": [
+      {
+        "id": "toolu_018BB6bnPaHMCCjggYVMC4UM",
+        "input": {
+          "texto": "Javier"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3227,
+      "output_tokens": 54
+    }
+  },
+  "3a68a4ac77ee89f5a95a8eb8": {
+    "content": [
+      {
+        "id": "toolu_015QqDeuWpB8ohcK6EbJHHGy",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1886,
+      "output_tokens": 30
+    }
+  },
+  "88bbe84d5b047aa42fee9602": {
+    "content": [
+      {
+        "text": "Javier Duarte sale a Japón el *15 de marzo de 2027* en el vuelo 58 de Aeroméxico, desde la Terminal 2, y regresa el 26 de marzo. No tengo registrada la ciudad de salida.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3564,
+      "output_tokens": 85
+    }
+  }
+}

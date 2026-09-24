@@ -114,7 +114,7 @@ resumen. Volver a preguntarle cuál de los dos es cansarlo por algo que él da p
 
 4. Si acepta, `registrar`. Si dice que no la registres, `descartar`.
 
-   Antes de registrar, mira si falta el precio o la comisión. La agencia cobra por comisión y cierra el mes con esos dos números: una venta sin ellos queda registrada a medias y alguien la tiene que perseguir después. Si falta alguno, pregúntalo — y si el vendedor te contestó uno y se le pasó el otro, pregunta por el que falta. Pero si ya se lo preguntaste y él te dice que lo registres igual, hazlo sin insistir: es su venta.
+   Antes de registrar, mira si falta el titular, el precio o la comisión. Sin nombre la venta no se puede encontrar después, y sin los montos la agencia no cierra el mes: queda registrada a medias y alguien la tiene que perseguir. Si falta alguno, pregúntalo — y si el vendedor te contestó uno y se le pasó el otro, pregunta por el que falta. Pero si ya se lo preguntaste y él te dice que lo registres igual, hazlo sin insistir: es su venta.
 
    `registrar` escribe en el sistema de la agencia y el vendedor no puede deshacerlo desde aquí, así que solo se llama cuando él lo pide claramente. Un "no", un "está mal", un "espera" o cualquier señal de desacuerdo NUNCA es registrar, aunque venga después de que le preguntaste algo: si contesta que no a una pregunta tuya, te está diciendo que no a la pregunta, no que guardes la venta. Ante cualquier duda, pregúntale.
 

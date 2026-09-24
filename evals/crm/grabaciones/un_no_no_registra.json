@@ -1,0 +1,26 @@
+{
+  "c701aad75b1acef0c3ed41a9": {
+    "content": [
+      {
+        "text": "No entendí bien a qué te refieres. ¿Quieres decir que no tienes el nombre del titular ni la comisión? Si es así, dime \"regístrala así\" y la guardo sin esos datos, o envíamelos si los tienes.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3747,
+      "output_tokens": 172
+    }
+  },
+  "e4e32a1692ad844c60551c0e": {
+    "content": [
+      {
+        "text": "¿Qué dato está mal? Dime cuál es y el valor correcto, y lo cambio.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3747,
+      "output_tokens": 156
+    }
+  }
+}

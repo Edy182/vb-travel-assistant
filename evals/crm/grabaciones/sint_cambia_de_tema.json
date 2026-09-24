@@ -1,0 +1,14 @@
+{
+  "b45e46dd75aa6e6be5e5bdab": {
+    "content": [
+      {
+        "text": "No tengo a la mano cuántas ventas llevas este mes. Mientras, ¿registro la venta de Roberto Sandoval como está o quieres cambiarle algo?",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3709,
+      "output_tokens": 114
+    }
+  }
+}

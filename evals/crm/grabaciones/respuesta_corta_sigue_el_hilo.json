@@ -1,0 +1,65 @@
+{
+  "32e0c146c47984f672d311d9": {
+    "content": [
+      {
+        "id": "toolu_01N8JJ4c1XojpKbrKBsCqdUj",
+        "input": {
+          "estatus": "cotizada",
+          "venta_id": 900000
+        },
+        "name": "editar_venta",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3625,
+      "output_tokens": 79
+    }
+  },
+  "5ae323700d531d609ebfd095": {
+    "content": [
+      {
+        "text": "Listo, reactivé la venta de Norma Beltrán a Los Cabos y quedó *cotizada*. Es del 8 al 13 de abril de 2027 por $96,400 MXN.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3755,
+      "output_tokens": 68
+    }
+  },
+  "783fb45628b88450eeb6f95b": {
+    "content": [
+      {
+        "text": "I need the venta_id; search first.",
+        "type": "text"
+      },
+      {
+        "id": "toolu_0156Bwv5FCPvv8qnbyV8ZLGc",
+        "input": {
+          "texto": "Norma Beltrán"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3304,
+      "output_tokens": 71
+    }
+  },
+  "de04b2bbcea8cb0c847d0a11": {
+    "content": [
+      {
+        "id": "toolu_01RfAB3Ygjv5DzWUPzb8MdQj",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 2032,
+      "output_tokens": 30
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "bddb15ac14b052bf545ba4a1": {
+    "content": [
+      {
+        "id": "toolu_01HY2EVeYTbHAdgPevKdgYV7",
+        "input": {
+          "comision": 2500,
+          "notas": "Comisión de 2500 MXN (la venta está en USD)."
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3766,
+      "output_tokens": 312
+    }
+  }
+}

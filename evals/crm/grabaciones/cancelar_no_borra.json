@@ -1,0 +1,61 @@
+{
+  "21923678b07db3a71b23f626": {
+    "content": [
+      {
+        "id": "toolu_01Y82DdTy3wjEgURVpSvwKP8",
+        "input": {
+          "texto": "Norma"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3226,
+      "output_tokens": 54
+    }
+  },
+  "6d76adf3584934c846beea7b": {
+    "content": [
+      {
+        "id": "toolu_019g8HtGYmqki1ZXFXKYvsJ2",
+        "input": {
+          "motivo": "Se cayó",
+          "venta_id": 900001
+        },
+        "name": "cancelar_venta",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3529,
+      "output_tokens": 82
+    }
+  },
+  "6fe4fc1c68744a03ec08ce98": {
+    "content": [
+      {
+        "text": "Listo, la venta de Norma Beltrán a Los Cabos, que salía el 8 de abril, quedó cancelada. No se borró, así que si hace falta se puede reactivar.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3635,
+      "output_tokens": 65
+    }
+  },
+  "9448951f86dda6161b645413": {
+    "content": [
+      {
+        "id": "toolu_01AngffTBn46QNG6c8y9Pjvw",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1885,
+      "output_tokens": 54
+    }
+  }
+}

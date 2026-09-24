@@ -1,0 +1,14 @@
+{
+  "f861feb6b3b6a75300cff2e0": {
+    "content": [
+      {
+        "text": "Entonces, ¿de qué ciudad sale el vuelo?",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3701,
+      "output_tokens": 25
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "6a084a248fbe41b971f66343": {
+    "content": [
+      {
+        "id": "toolu_015QPcQMG1HAZ5Wu6QaGBRzD",
+        "input": {
+          "nombre_cliente": "Maribel Soto"
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3731,
+      "output_tokens": 59
+    }
+  }
+}

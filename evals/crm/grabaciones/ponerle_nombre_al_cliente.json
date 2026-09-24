@@ -1,0 +1,59 @@
+{
+  "1e86aa4ac267e81b4b94b48f": {
+    "content": [
+      {
+        "id": "toolu_01HDyNmCzv5nuvwnsguJsaJP",
+        "input": {
+          "nombre_cliente": "Maribel",
+          "venta_id": 900000
+        },
+        "name": "editar_venta",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3521,
+      "output_tokens": 83
+    }
+  },
+  "87529b60dfa5b59ecfc1afed": {
+    "content": [
+      {
+        "id": "toolu_01CUAPjmmEYrr5dahsdyC4dD",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1897,
+      "output_tokens": 30
+    }
+  },
+  "aac4b1eacf0b31cbfa2d9d19": {
+    "content": [
+      {
+        "text": "La venta de 8 pasajeros a Cancún, del 9 al 11 de octubre, ahora está a nombre de *Maribel*.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3661,
+      "output_tokens": 49
+    }
+  },
+  "eab22ee78fe53927480a5b88": {
+    "content": [
+      {
+        "id": "toolu_01KXBqXqqd8ctuD14NkRwWzv",
+        "input": {},
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3238,
+      "output_tokens": 30
+    }
+  }
+}

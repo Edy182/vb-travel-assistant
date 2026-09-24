@@ -1,0 +1,30 @@
+{
+  "afb5c5831df548807dffbc65": {
+    "content": [
+      {
+        "text": "¿Cuál es el precio de venta correcto?",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3689,
+      "output_tokens": 19
+    }
+  },
+  "d28a0a45384b72b41c9082da": {
+    "content": [
+      {
+        "id": "toolu_018vNUugzBtedwBwfxTTFfyq",
+        "input": {
+          "precio_venta": 15988
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3696,
+      "output_tokens": 52
+    }
+  }
+}

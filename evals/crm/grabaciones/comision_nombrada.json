@@ -1,0 +1,18 @@
+{
+  "07e1159c6b4724c7541b6816": {
+    "content": [
+      {
+        "id": "toolu_01SP7gsBhqA6gdF2benZpqCN",
+        "input": {
+          "comision": 2000
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3740,
+      "output_tokens": 49
+    }
+  }
+}
