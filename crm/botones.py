@@ -1,7 +1,7 @@
 """Botones de respuesta rápida en WhatsApp.
 
 Hasta ahora el bot preguntaba "¿lo registro así?" y había que interpretar lo
-que el vendedor contestara: un "sí", un "va", un "no, fueron 3 adultos". Eso
+que el usuario contestara: un "sí", un "va", un "no, fueron 3 adultos". Eso
 funciona pero cuesta una llamada al modelo por cada respuesta y se puede
 equivocar. Con botones, el toque llega con un identificador exacto y no hay
 nada que adivinar.
@@ -9,7 +9,7 @@ nada que adivinar.
 Se puede hacer hoy, sin esperar a Meta: Twilio permite mandar plantillas de
 respuesta rápida SIN aprobación mientras el mensaje vaya dentro de la ventana
 de 24 horas. Y esa ventana siempre está abierta en este flujo, porque el
-vendedor es quien escribe primero — manda el archivo o dicta la venta. Fuera
+usuario es quien escribe primero — manda el archivo o dicta la venta. Fuera
 de esa ventana haría falta aprobación, pero ahí tampoco podríamos mandar
 texto libre.
 

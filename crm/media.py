@@ -1,4 +1,4 @@
-"""Sacar el texto de un archivo que el vendedor reenvía por WhatsApp.
+"""Sacar el texto de un archivo que el usuario reenvía por WhatsApp.
 
 Cuando alguien exporta una conversación de WhatsApp le salen dos opciones:
 sin multimedia, que produce un `.txt`, y con multimedia, que produce un
@@ -35,7 +35,7 @@ TIPOS_AUDIO = ("audio/ogg", "audio/mpeg", "audio/mp4", "audio/amr", "audio/aac",
 TIPOS_PDF = ("application/pdf",)
 
 # El modelo también ve imágenes, y una captura de pantalla de la cotización
-# es de lo más probable que mande una vendedora. WhatsApp las entrega sin
+# es de lo más probable que mande una usuaria. WhatsApp las entrega sin
 # problema, así que es la pieza multimodal más barata de habilitar.
 TIPOS_IMAGEN = ("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif")
 FIRMA_JPEG = bytes([0xFF, 0xD8, 0xFF])
@@ -52,7 +52,7 @@ def es_audio(content_type):
 
 def es_imagen(content_type="", datos=b""):
     """Una captura de pantalla de la cotización es de lo más probable que
-    mande una vendedora. Se detecta por el tipo declarado o, cuando Twilio
+    mande una usuaria. Se detecta por el tipo declarado o, cuando Twilio
     lo declara mal, por la firma de los primeros bytes."""
     tipo = (content_type or "").split(";")[0].strip().lower()
     if tipo in TIPOS_IMAGEN:
@@ -79,7 +79,7 @@ def _descargar(url, tenant, intentos=4):
 
     Twilio avisa del mensaje antes de que el archivo esté disponible en su
     liga, así que pedirlo de inmediato puede devolver 404 aunque exista. Le
-    pasó a un vendedor mandando dos vouchers: el primero se perdió con un
+    pasó a un usuario mandando dos vouchers: el primero se perdió con un
     "no pude abrir ese archivo" que no era cierto.
     """
     auth = (tenant.get("twilio_account_sid", ""), tenant.get("twilio_auth_token", ""))

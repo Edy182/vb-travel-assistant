@@ -149,9 +149,9 @@ def init_db():
             # dueña, así que esta tabla vive apagada: sin pantalla para
             # administrarla. Existe desde el principio porque
             # `ventas.vendedor_id` no se puede rellenar hacia atrás el día
-            # que una franquicia tenga dos vendedores.
+            # que una franquicia tenga dos usuarios.
             # PENDIENTE: al dar de alta un tenant hay que crearle su fila de
-            # vendedor con los datos de la dueña. Va junto con el flujo de
+            # usuario con los datos de la dueña. Va junto con el flujo de
             # WhatsApp, que es lo primero que necesita saber de quién es un
             # export. Hoy la tabla se crea vacía y nadie la llena.
             cur.execute("""
@@ -217,7 +217,7 @@ def init_db():
                     estatus         TEXT NOT NULL DEFAULT 'cotizada',
                     fecha_cierre    DATE,
                     notas           TEXT DEFAULT '',
-                    -- El número que ve el vendedor. Cuenta desde 1 para cada
+                    -- El número que ve el usuario. Cuenta desde 1 para cada
                     -- franquicia, a diferencia del `id`, que es global y no
                     -- se recicla al borrar: con varias franquicias en la
                     -- misma base, decirle a la segunda que su primera venta
@@ -258,7 +258,7 @@ def init_db():
             """)
 
             # Extracciones. Guarda lo que la IA sacó de un export junto con
-            # lo que el vendedor dejó tras corregirlo. Operativamente es la
+            # lo que el usuario dejó tras corregirlo. Operativamente es la
             # bandeja de confirmación; a mediano plazo es el dataset de
             # evaluación, porque cada corrección es una respuesta correcta
             # anotada por un humano. Ese dato no se reconstruye después.
@@ -437,7 +437,7 @@ def init_db():
                 ("extracciones", "ultimo_bot", "TEXT DEFAULT ''"),
                 ("extracciones", "duplicado_avisado", "BOOLEAN NOT NULL DEFAULT FALSE"),
                 # El dueño de la franquicia puede tocar las ventas de todos;
-                # un vendedor ve todas pero solo edita las suyas. Sin esta
+                # un usuario ve todas pero solo edita las suyas. Sin esta
                 # bandera no hay forma de distinguirlos, y en una agencia
                 # donde el dueño atiende y además revisa a su equipo esa
                 # distinción es el día a día.
@@ -450,7 +450,7 @@ def init_db():
                 # Por qué se cayó, contable. El motivo estaba yendo a `notas`
                 # —y encima sobrescribiéndolas— así que ni se podía contar ni
                 # se podía leer: el bot lo veía ahí y se lo repetía a la
-                # vendedora cada vez que miraba la venta.
+                # usuaria cada vez que miraba la venta.
                 ("ventas", "motivo_cancelacion", "TEXT DEFAULT ''"),
                 ("ventas", "detalle_cancelacion", "TEXT DEFAULT ''"),
                 # Para poder juntar el costo con lo que pasó en ese turno.
@@ -945,7 +945,7 @@ def _price_row(row, seasonal=False):
 # El diseño y el porqué están en docs/crm/schema_v0.sql. Lo único que hay
 # que tener presente al leer esto: nada llega a `ventas` sin pasar por
 # `extracciones`, y al confirmar se guardan las dos versiones —lo que
-# propuso la IA y lo que dejó el vendedor— porque esa diferencia es el
+# propuso la IA y lo que dejó el usuario— porque esa diferencia es el
 # único dato que después permite medir si la IA extrae bien.
 
 _CAMPOS_VENTA = (
@@ -1016,7 +1016,7 @@ def get_extraccion(extraccion_id, tenant_id):
 
 def listar_extracciones(tenant_id, estatus="pendiente", limite=50,
                         vendedor_id=None):
-    """Las extracciones de la franquicia, o las de un vendedor.
+    """Las extracciones de la franquicia, o las de un usuario.
 
     `vendedor_id` no es un lujo: lo pendiente es de quien lo mandó, no de la
     agencia. Sin este filtro, Gisela escribió "Hola" y el bot le contestó con
@@ -1069,13 +1069,13 @@ def _upsert_cliente(cur, tenant_id, nombre, telefono, email=""):
 
 
 def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
-    """El vendedor revisó la propuesta y la dio por buena, con o sin
+    """El usuario revisó la propuesta y la dio por buena, con o sin
     correcciones. Crea el cliente y la venta, y deja registrado si hubo que
     corregir algo — esa bandera es la métrica de calidad de la extracción.
 
     Devuelve {"id", "folio"}. El `id` es la llave de la base; el `folio` es
     el número que cuenta desde 1 para esta franquicia y es el que se le
-    enseña al vendedor.
+    enseña al usuario.
     """
     conn = _pool.getconn()
     try:
@@ -1184,7 +1184,7 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
 
 
 def descartar_extraccion(extraccion_id, tenant_id):
-    """El vendedor decidio que de ahi no sale una venta."""
+    """El usuario decidio que de ahi no sale una venta."""
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
@@ -1207,7 +1207,7 @@ def listar_ventas(tenant_id, limite=100):
                 SELECT v.*, c.nombre AS cliente_nombre,
                        c.telefono AS cliente_telefono,
                        -- LEFT: una venta registrada antes de que existieran
-                       -- los vendedores no tiene ninguno, y perderla de la
+                       -- los usuarios no tiene ninguno, y perderla de la
                        -- lista por eso sería peor que mostrarla sin nombre.
                        COALESCE(ve.nombre, '') AS vendedor_nombre
                 FROM ventas v
@@ -1223,7 +1223,7 @@ def listar_ventas(tenant_id, limite=100):
 
 
 def metricas_extraccion(tenant_id):
-    """Qué tan bien extrae la IA, según las correcciones de los vendedores.
+    """Qué tan bien extrae la IA, según las correcciones de los usuarios.
 
     Es la única medida honesta que vamos a tener hasta que exista un eval
     formal, y no cuesta trabajo humano extra: sale de confirmar ventas.
@@ -1245,7 +1245,7 @@ def metricas_extraccion(tenant_id):
 
 
 def guardar_borrador(extraccion_id, tenant_id, borrador):
-    """Guarda el estado de la venta tras una corrección del vendedor.
+    """Guarda el estado de la venta tras una corrección del usuario.
 
     Escribe en `confirmado`, NUNCA en `propuesta`. La distinción es la razón
     de ser de esta tabla: `propuesta` es lo que la IA dijo la primera vez y
@@ -1254,7 +1254,7 @@ def guardar_borrador(extraccion_id, tenant_id, borrador):
     versión corregida hace que toda extracción parezca perfecta.
 
     Corregir también reabre la reja del dinero. La reja pregunta una vez por
-    el precio y la comisión, y si el vendedor insiste se registra sin ellos —
+    el precio y la comisión, y si el usuario insiste se registra sin ellos —
     pero insistir es confirmar otra vez SIN aportar nada nuevo. Gisela
     contestó el precio y dejó la comisión sin responder; al confirmar de
     nuevo el bot registró la venta sin comisión porque "ya había preguntado".
@@ -1283,7 +1283,7 @@ def _normaliza_whatsapp(numero):
     cuela entre la clave de país y el número. Los registros de Twilio de hoy
     traen las dos últimas para la misma persona.
 
-    Comparar el número completo hace que el vendedor no se reconozca a sí
+    Comparar el número completo hace que el usuario no se reconozca a sí
     mismo según por dónde entró el mensaje. Los últimos 10 dígitos son el
     número nacional y son estables.
 
@@ -1296,7 +1296,7 @@ def _normaliza_whatsapp(numero):
 
 
 def get_vendedor_por_whatsapp(tenant_id, numero):
-    """Identifica al vendedor por el número desde el que escribe. Es lo que
+    """Identifica al usuario por el número desde el que escribe. Es lo que
     separa 'un cliente pidiendo cotización' de 'el franquiciatario
     registrando una venta' — el mismo número de la agencia recibe a los dos."""
     digitos = _normaliza_whatsapp(numero)
@@ -1368,7 +1368,7 @@ def get_vendedor(vendedor_id, tenant_id):
 # ── Calidad de la extracción, campo por campo ───────────────────────────
 #
 # La bandera `sin_cambios` sola no alcanza, y la primera venta real lo dejó
-# claro: el vendedor corrigió cuatro campos, pero tres eran ortografía
+# claro: el usuario corrigió cuatro campos, pero tres eran ortografía
 # ("Mega Travel" → "MegaTravel", "Ciudad de México" → "CDMX") y solo uno era
 # un error de verdad, el precio. Con un booleano esa extracción cuenta igual
 # de mal que una donde la IA se hubiera inventado al cliente.
@@ -1397,7 +1397,7 @@ CAMPOS_FORMA = (
 
 def calidad_extraccion(tenant_id):
     """Qué tan bien extrae la IA, campo por campo, según las correcciones
-    reales de los vendedores.
+    reales de los usuarios.
 
     No cuesta trabajo humano extra: sale de confirmar ventas. Devuelve un
     diccionario con el total de extracciones confirmadas, cuántas llegaron
@@ -1418,7 +1418,7 @@ def calidad_extraccion(tenant_id):
         _pool.putconn(conn)
 
     # Un registro puede no tener ni una corrección y aun así ser malo: si la
-    # venta quedó sin precio, el vendedor confirma sin tocar nada y la métrica
+    # venta quedó sin precio, el usuario confirma sin tocar nada y la métrica
     # la cuenta como perfecta. Pasó con una venta real. Por eso se cuentan
     # aparte los campos críticos que quedaron vacíos.
     CRITICOS = ("precio_venta", "destino", "fecha_ida", "nombre_cliente")
@@ -1438,7 +1438,7 @@ def calidad_extraccion(tenant_id):
         hubo_error = False
         for campo in CAMPOS_FONDO + CAMPOS_FORMA:
             # Solo cuenta si el campo venía en la propuesta: un campo que la
-            # IA nunca vio y el vendedor capturó de cero no es un error suyo.
+            # IA nunca vio y el usuario capturó de cero no es un error suyo.
             if campo not in propuesta:
                 continue
             reg = por_campo.setdefault(campo, {"revisado": 0, "corregido": 0})
@@ -1523,7 +1523,7 @@ def get_documento(documento_id, tenant_id):
 def agregar_archivo_a_extraccion(extraccion_id, tenant_id, archivo):
     """Suma un archivo a una extracción que sigue pendiente.
 
-    Pasa cuando el vendedor manda la conversación y después la cotización en
+    Pasa cuando el usuario manda la conversación y después la cotización en
     PDF de la misma venta: no son dos ventas, son dos piezas de una.
     """
     conn = _pool.getconn()
@@ -1543,7 +1543,7 @@ def agregar_archivo_a_extraccion(extraccion_id, tenant_id, archivo):
 
 def marcar_archivo_decidido(extraccion_id, tenant_id, path):
     """Quita la marca de "pendiente de decidir" de un archivo, una vez que el
-    vendedor dijo si era de la misma venta o de otra."""
+    usuario dijo si era de la misma venta o de otra."""
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
@@ -1604,7 +1604,7 @@ def encolar_mensaje(tenant_id, vendedor_id, texto="", archivo_path=None,
 
 
 def reclamar_lote(tenant_id, vendedor_id):
-    """Se lleva todos los mensajes sin procesar de ese vendedor.
+    """Se lleva todos los mensajes sin procesar de ese usuario.
 
     Devuelve la lista, o vacío si otro proceso se los llevó primero. El
     `RETURNING` sobre el `UPDATE` es lo que lo hace atómico: dos procesos no
@@ -1652,7 +1652,7 @@ def limpiar_mensajes_viejos(dias=7):
 
 
 def marcar_bienvenida(vendedor_id, tenant_id):
-    """Deja constancia de que ya se le explicó al vendedor cómo funciona.
+    """Deja constancia de que ya se le explicó al usuario cómo funciona.
 
     Devuelve True solo la primera vez. El UPDATE con la condición adentro es
     lo que hace que, si dos mensajes suyos entran a la vez por procesos
@@ -1726,7 +1726,7 @@ def venta_duplicada(tenant_id, propuesta):
     """La venta ya registrada que es esta misma, si la hay.
 
     Se busca por lo que la venta dice, no por de dónde salió. Comparar el
-    material no alcanza: el vendedor puede re-exportar el chat con dos
+    material no alcanza: el usuario puede re-exportar el chat con dos
     mensajes más, mandar primero el voucher y después dictar la venta, o
     registrar una que su compañera ya registró — material distinto, misma
     venta.
@@ -1787,7 +1787,7 @@ def marcar_duplicado_avisado(extraccion_id, tenant_id):
         _pool.putconn(conn)
 
 
-# Lo que un vendedor puede cambiar por WhatsApp. Deliberadamente NO están
+# Lo que un usuario puede cambiar por WhatsApp. Deliberadamente NO están
 # `tenant_id`, `vendedor_id`, `folio` ni `created_at`: son la identidad de la
 # venta, no sus datos, y moverlos desde un chat rompe la contabilidad sin que
 # nadie se entere.
@@ -1801,7 +1801,7 @@ CAMPOS_EDITABLES = {
 
 
 def recordar_conversacion(vendedor_id, tenant_id, pregunta, respuesta):
-    """Lo último que se dijeron ese vendedor y el bot. UNA sola memoria.
+    """Lo último que se dijeron ese usuario y el bot. UNA sola memoria.
 
     Antes había dos: `extracciones.ultimo_bot` para el registro y
     `vendedores.ultima_consulta` para las consultas. Dos memorias paralelas
@@ -1810,7 +1810,7 @@ def recordar_conversacion(vendedor_id, tenant_id, pregunta, respuesta):
     diálogo pide exactamente lo contrario: un solo estado disponible para
     todos los componentes.
 
-    Cuelga del vendedor porque es de la CONVERSACIÓN, no de la venta: sigue
+    Cuelga del usuario porque es de la CONVERSACIÓN, no de la venta: sigue
     existiendo cuando no hay ninguna venta pendiente, que es justo cuando
     falló —el "Cotizada" que llegó al enrutador sin contexto.
 
@@ -1822,7 +1822,7 @@ def recordar_conversacion(vendedor_id, tenant_id, pregunta, respuesta):
     # límite entero y la respuesta del bot —que es justo el contexto que hace
     # falta para leer el mensaje siguiente— quedaría fuera.
     pregunta = (pregunta or "")[:300]
-    texto = f"Él preguntó: {pregunta}\nTú contestaste: {respuesta}"
+    texto = f"Te dijo: {pregunta}\nTú contestaste: {respuesta}"
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
@@ -1836,7 +1836,7 @@ def recordar_conversacion(vendedor_id, tenant_id, pregunta, respuesta):
 
 
 def buscar_ventas(tenant_id, texto="", limite=5):
-    """Las ventas que empatan con lo que el vendedor dijo.
+    """Las ventas que empatan con lo que el usuario dijo.
 
     Se busca como habla una persona —"la de Javier", "Cancún", "866803"— y
     no por folio, que nadie recuerda. Barre el nombre y el teléfono del
@@ -1886,9 +1886,9 @@ def buscar_ventas(tenant_id, texto="", limite=5):
 
 
 def puede_editar(vendedor, venta):
-    """Si ese vendedor puede tocar esa venta.
+    """Si ese usuario puede tocar esa venta.
 
-    El dueño puede con todas; un vendedor solo con las suyas. Ver todas y
+    El dueño puede con todas; un usuario solo con las suyas. Ver todas y
     editar solo las propias es lo que pidió Edgar, y se corresponde con cómo
     trabaja una agencia: el equipo se consulta entre sí, pero la venta de
     cada quien es suya hasta que el dueño diga otra cosa.
@@ -2043,7 +2043,7 @@ def cancelar_venta(venta_id, tenant_id, vendedor_id=None, motivo=""):
     # El motivo va al historial, NO a las notas. Estaba yendo a `notas`, y
     # además sobrescribiéndolas: la nota de una venta —"5,287 por persona, 8
     # pasajeros, incluye maleta de mano"— se perdió reemplazada por "la
-    # vendedora pidió borrarla". Y al reactivar la venta ese texto se
+    # usuaria pidió borrarla". Y al reactivar la venta ese texto se
     # quedaba, así que el bot lo veía cada vez y lo mencionaba: se lo dijo a
     # Gisela tres veces seguidas.
     #
@@ -2086,10 +2086,10 @@ def registrar_paso(traza_id, tenant_id, vendedor_id, tipo, detalle):
 
 
 def resumen_rejas(tenant_id=None, dias=30):
-    """Cuántas veces cada reja preguntó y cuántas el vendedor siguió igual.
+    """Cuántas veces cada reja preguntó y cuántas el usuario siguió igual.
 
     Es la pregunta que decide si una reja se queda: preguntar el precio
-    cuida el dato, pero si el vendedor insiste nueve de cada diez veces,
+    cuida el dato, pero si el usuario insiste nueve de cada diez veces,
     entonces no está cuidando nada — está estorbando.
     """
     conn = _pool.getconn()

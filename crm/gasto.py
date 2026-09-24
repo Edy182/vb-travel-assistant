@@ -9,7 +9,7 @@ costando de más?", ni notar que un cambio de prompt duplicó el gasto.
 
 Aquí se anota lo que la API cobró de verdad: los tokens que devuelve cada
 respuesta, el modelo, la operación y el momento. De ahí salen el costo por
-venta, por vendedor, por franquicia y por día, que son las preguntas que
+venta, por usuario, por franquicia y por día, que son las preguntas que
 importan cuando hay que ponerle precio a la suscripción.
 
 **Por qué no se pasa el tenant por parámetro.** Las llamadas al modelo viven
@@ -59,7 +59,7 @@ def anotar(operacion, modelo, uso, referencia=None, prompt=None):
 
     `uso` es el `response.usage` que devuelve el SDK. Si algo falla al
     anotar se imprime y se sigue: perder una línea de contabilidad no puede
-    costarle a un vendedor su venta.
+    costarle a un usuario su venta.
     """
     if not ACTIVO or uso is None:
         return

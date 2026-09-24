@@ -33,7 +33,7 @@ class ArchivoNoEncontrado(Exception):
 
 def _nombre_seguro(nombre):
     """Un nombre de archivo que venga de WhatsApp puede traer cualquier cosa.
-    Se conserva algo legible para que el vendedor lo reconozca, pero sin
+    Se conserva algo legible para que el usuario lo reconozca, pero sin
     acentos, espacios ni nada que permita salirse del directorio."""
     limpio = unicodedata.normalize("NFKD", nombre or "")
     limpio = limpio.encode("ascii", "ignore").decode("ascii")

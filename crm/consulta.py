@@ -13,7 +13,7 @@ dinero sin darse cuenta.
 
 Lo que el modelo NO hace es escribir. Él dice "cambia el precio de la venta
 7 a 47,500" y esta capa comprueba que esa venta sea de esa franquicia y que
-ese vendedor pueda tocarla. Los permisos no son una opinión que el modelo
+ese usuario pueda tocarla. Los permisos no son una opinión que el modelo
 deba tener distinta cada vez.
 """
 import json
@@ -37,7 +37,7 @@ HERRAMIENTAS = [
         "name": "buscar_ventas",
         "description": (
             "Busca ventas ya registradas de esta agencia. El texto es lo que "
-            "el vendedor usaría para reconocerlas: el nombre del cliente, el "
+            "el usuario usaría para reconocerlas: el nombre del cliente, el "
             "destino, el hotel, el proveedor, el número de reserva o el "
             "folio. Sin texto devuelve las últimas registradas. Si lo que "
             "buscas no aparece, prueba con menos palabras: solo el apellido, "
@@ -56,7 +56,7 @@ HERRAMIENTAS = [
         "description": (
             "Cambia datos de una venta ya registrada. `venta_id` viene de "
             "`buscar_ventas`, nunca lo inventes. Manda solo los campos que "
-            "el vendedor está cambiando. Si no sabes con certeza cuál de "
+            "el usuario está cambiando. Si no sabes con certeza cuál de "
             "varias ventas es, NO llames a esto: pregúntale cuál."
         ),
         "input_schema": {
@@ -80,7 +80,7 @@ HERRAMIENTAS = [
         "name": "cancelar_venta",
         "description": (
             "Marca una venta como cancelada. No la borra — sigue visible y "
-            "se puede revertir. Úsalo cuando el vendedor dice que una venta "
+            "se puede revertir. Úsalo cuando el usuario dice que una venta "
             "se cayó, se canceló o el cliente ya no viaja. Si te pide "
             "borrarla, cancélala y díselo así."
         ),
@@ -91,7 +91,7 @@ HERRAMIENTAS = [
                 "motivo": {
                     "type": "string",
                     "enum": list(MOTIVOS_CANCELACION),
-                    "description": ("Por qué se cayó, si el vendedor lo dice. "
+                    "description": ("Por qué se cayó, si el usuario lo dice. "
                                     "Si no lo dice, no lo inventes ni le "
                                     "preguntes: no es obligatorio."),
                 },
@@ -175,7 +175,7 @@ def atender(mensaje, tenant, vendedor, db, ultimo="", tono="", hoy="",
     """Contesta una pregunta sobre ventas registradas, o hace un cambio.
 
     Devuelve `(texto, hubo_cambios)`. El texto es lo que se le manda al
-    vendedor; `hubo_cambios` dice si se tocó la base, para que quien llama
+    usuario; `hubo_cambios` dice si se tocó la base, para que quien llama
     decida si vale la pena avisar de algo más.
     """
     client = client or anthropic.Anthropic()
@@ -183,7 +183,7 @@ def atender(mensaje, tenant, vendedor, db, ultimo="", tono="", hoy="",
 
     sistema = INSTRUCCIONES.format(
         agencia=tenant.get("name") or "la agencia",
-        vendedor=vendedor.get("nombre") or "el vendedor",
+        vendedor=vendedor.get("nombre") or "el usuario",
         tono=tono, hoy=hoy, formato=FORMATO_WHATSAPP,
     )
     # Lo último que se dijeron va en el sistema, no como un turno falso de
@@ -230,10 +230,10 @@ def atender(mensaje, tenant, vendedor, db, ultimo="", tono="", hoy="",
 def _ejecutar(llamada, tenant, vendedor, db):
     """Corre una herramienta. Aquí viven los permisos, no en el prompt.
 
-    Que un vendedor no pueda editar la venta de su compañera no es una
+    Que un usuario no pueda editar la venta de su compañera no es una
     opinión que el modelo deba tener distinta cada vez: se comprueba contra
     la base y se le devuelve el "no" como resultado, para que se lo explique
-    al vendedor con sus palabras.
+    al usuario con sus palabras.
     """
     tenant_id = tenant["id"]
     datos = llamada.input or {}
@@ -251,7 +251,7 @@ def _ejecutar(llamada, tenant, vendedor, db):
     venta = filas[0]
 
     if not db.puede_editar(vendedor, venta):
-        return {"error": "esa venta es de otro vendedor y no la puedes "
+        return {"error": "esa venta es de otro usuario y no la puedes "
                          "cambiar; solo el dueño de la agencia puede",
                 "vendedor_de_la_venta": venta.get("vendedor_nombre")}, False
 

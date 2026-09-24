@@ -107,7 +107,7 @@ def main():
             insistio = res.get("insiste", 0)
             if pregunto:
                 pct = 100 * insistio / pregunto
-                print(f"  {reja:12s} preguntó {pregunto} veces, el vendedor "
+                print(f"  {reja:12s} preguntó {pregunto} veces, el usuario "
                       f"siguió igual {insistio} ({pct:.0f}%)")
                 if pct >= 70:
                     print("               ← casi siempre insiste: esta reja "
