@@ -116,11 +116,59 @@ def _borrador(extraccion_id):
     return e.get("confirmado") or e.get("propuesta") or {}
 
 
+def _quitar_acentos(t):
+    import unicodedata
+    t = unicodedata.normalize("NFKD", t or "")
+    return "".join(c for c in t if not unicodedata.combining(c))
+
+
 def _igual(esperado, obtenido):
-    """Compara como lo haría una persona: 2000 y 2000.0 son lo mismo."""
-    if isinstance(esperado, (int, float)) and isinstance(obtenido, (int, float)):
+    """Compara como lo haría una persona: 2000, 2000.0 y Decimal('2000.00')
+    son lo mismo. El Decimal viene de Postgres cuando se afirma sobre una
+    venta ya registrada, y sin esto cuatro casos buenos salían en rojo."""
+    from decimal import Decimal
+    numeros = (int, float, Decimal)
+    if isinstance(esperado, numeros) and isinstance(obtenido, numeros):
         return float(esperado) == float(obtenido)
     return str(esperado).strip().lower() == str(obtenido).strip().lower()
+
+
+def _sembrar_venta(v):
+    """Mete una venta ya registrada en el tenant de pruebas."""
+    conn = db._pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO clientes (tenant_id, nombre, telefono)
+                VALUES (%s, %s, %s)
+                ON CONFLICT (tenant_id, telefono) DO UPDATE SET nombre = EXCLUDED.nombre
+                RETURNING id
+            """, (TENANT, v.get("cliente", "Cliente"), v.get("telefono")))
+            cliente_id = cur.fetchone()[0]
+            cur.execute("""
+                INSERT INTO ventas (tenant_id, vendedor_id, cliente_id, destino,
+                    fecha_ida, fecha_vuelta, adultos, ninos, hotel, ciudad_salida,
+                    precio_venta, comision, moneda, proveedor, numero_reserva,
+                    estatus, notas, folio)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s)
+            """, (TENANT, v.get("vendedor_id", VENDEDOR), cliente_id,
+                  v.get("destino", ""), v.get("fecha_ida"), v.get("fecha_vuelta"),
+                  v.get("adultos", 0), v.get("ninos", 0), v.get("hotel", ""),
+                  v.get("ciudad_salida", ""), v.get("precio_venta"),
+                  v.get("comision"), v.get("moneda", "MXN"),
+                  v.get("proveedor", ""), v.get("numero_reserva", ""),
+                  v.get("estatus", "vendida"), v.get("notas", ""),
+                  v.get("folio")))
+        conn.commit()
+    finally:
+        db._pool.putconn(conn)
+
+
+def _venta_en_base(cliente):
+    """La venta sembrada de ese cliente, para afirmar sobre ella."""
+    filas = db.buscar_ventas(TENANT, cliente, limite=1)
+    return filas[0] if filas else {}
 
 
 def correr_caso(caso, verboso=False):
@@ -128,6 +176,12 @@ def correr_caso(caso, verboso=False):
     t0 = time.time()
     _limpiar()
     fallos = []
+
+    # Ventas que ya existen antes de que empiece el diálogo. Las necesitan
+    # los casos de consulta: preguntar "¿cuándo sale Javier?" no significa
+    # nada contra una base vacía.
+    for v in (caso.get("ventas_previas") or []):
+        _sembrar_venta(v)
 
     eid = None
     if caso.get("propuesta"):
@@ -167,6 +221,17 @@ def correr_caso(caso, verboso=False):
             fallos.append((i, "no se registró", "registrada", rama or "resumen"))
         if espera.get("registrada") is False and rama == "registrada":
             fallos.append((i, "se registró de más", "no registrada", "registrada"))
+
+        for cliente, campos in (espera.get("venta") or {}).items():
+            fila = _venta_en_base(cliente)
+            for campo, valor in campos.items():
+                if not _igual(valor, fila.get(campo)):
+                    fallos.append((i, f"venta de {cliente}: {campo}",
+                                   valor, fila.get(campo)))
+
+        for frase in (espera.get("dice") or []):
+            if _quitar_acentos(frase.lower()) not in _quitar_acentos(texto.lower()):
+                fallos.append((i, "no lo dijo", frase, texto[:70]))
 
         for campo, valor in (espera.get("campos") or {}).items():
             obtenido = _borrador(eid).get(campo)

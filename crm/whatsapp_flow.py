@@ -260,8 +260,9 @@ el cliente. Sacas los datos y los presentas para que el vendedor confirme.
 - Recibir varias cosas a la vez y entender que son de la misma venta.
 - Corregir lo que entendiste cuando el vendedor te dice qué está mal.
 
+- Contestar sobre ventas ya registradas —fechas, precios, números de reserva— y cambiarles datos o cancelarlas cuando el vendedor lo pide.
+
 TODAVÍA NO PUEDES:
-- Consultar o buscar ventas ya registradas.
 - Buscar o enviar itinerarios, vouchers u otros documentos a un cliente.
 - Escuchar notas de voz."""
 
@@ -321,6 +322,22 @@ HERRAMIENTAS = [
             "cuando el mensaje traiga una liga a una cotización: esa liga se "
             "abre y se lee. No preguntes antes de usarla: si los datos vienen "
             "en el mensaje, se registran."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "consultar_ventas",
+        "description": (
+            "Úsala cuando el vendedor pregunte por una venta YA REGISTRADA, o "
+            "quiera cambiarle algo, o cancelarla: \"¿cuándo sale Javier?\", "
+            "\"¿cuánto llevo este mes?\", \"cámbiale el precio a la de Norma\", "
+            "\"cancela la de Cancún\". La diferencia con registrar_venta es "
+            "de dónde salen los datos: aquí ya están guardados y hay que ir a "
+            "buscarlos; allá vienen en el mensaje."
         ),
         "input_schema": {
             "type": "object",
@@ -432,6 +449,8 @@ def _enrutar(tenant, vendedor, texto, client=None):
                 return "registrar", None
             if bloque.name == "dar_liga_de_subida":
                 return "liga", None
+            if bloque.name == "consultar_ventas":
+                return "consultar", None
     respuesta = next((b.text for b in resp.content if b.type == "text"), "")
     return "responder", respuesta.strip()
 
@@ -743,6 +762,20 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
         return _respuesta_liga(tenant_id, vendedor_id)
 
     accion, respuesta = _enrutar(tenant, vendedor, texto, client=client)
+
+    if accion == "consultar":
+        # Consultar no se resuelve en una llamada como el resto: para saber
+        # a qué hora sale el vuelo de Javier hay que ir a buscar a Javier
+        # primero. Eso vive en crm/consulta.py, que es un ciclo corto con
+        # tope de vueltas.
+        from crm.consulta import atender
+        from crm.extraction import hoy as _hoy
+        texto_resp, _ = atender(
+            texto, tenant, vendedor, db, tono=INSTRUCCIONES_TONO,
+            hoy=_hoy().isoformat(), client=client)
+        return Respuesta(texto_resp or
+                         "No encontré esa venta. Dime el nombre del cliente "
+                         "o el destino y la busco otra vez.")
 
     if accion == "liga":
         return _respuesta_liga(tenant_id, vendedor_id)
