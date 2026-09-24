@@ -107,3 +107,22 @@ export function Vacio({ texto, pie }: { texto: string; pie?: string }) {
     </div>
   );
 }
+
+/**
+ * Cuántos días faltan, dicho como lo diría una persona.
+ *
+ * "en 3 días" y no "2026-11-15": la fecha exacta obliga a restar mentalmente
+ * y lo que importa es la urgencia, no el día.
+ */
+export function cuando(iso: string | null) {
+  if (!iso) return { texto: "", urgente: false, vencido: false };
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  const dia = new Date(y, (m || 1) - 1, d || 1);
+  const dias = Math.round((dia.getTime() - hoy.getTime()) / 86400000);
+  if (dias < 0) return { texto: `venció hace ${-dias} d`, urgente: true, vencido: true };
+  if (dias === 0) return { texto: "hoy", urgente: true, vencido: false };
+  if (dias === 1) return { texto: "mañana", urgente: true, vencido: false };
+  return { texto: `en ${dias} d`, urgente: dias <= 7, vencido: false };
+}

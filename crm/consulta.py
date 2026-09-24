@@ -77,6 +77,40 @@ HERRAMIENTAS = [
         },
     },
     {
+        "name": "registrar_abono",
+        "description": (
+            "Anota un pago que el CLIENTE le hizo a la agencia por una venta "
+            "ya registrada: el anticipo, un abono, la liquidación. Úsalo "
+            "cuando diga cosas como \"Norma abonó 5 mil\", \"ya me "
+            "liquidaron la de Cancún\" o \"dejó 10,000 de anticipo\". "
+            "Después de anotarlo dile cuánto le falta al cliente, que es lo "
+            "que va a querer saber. Esto NO es la comisión que la agencia "
+            "cobra del mayorista: eso es otra cosa y todavía no se registra."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "venta_id": {"type": "integer"},
+                "monto": {
+                    "type": "number",
+                    "description": ("Cuánto pagó, sin símbolos ni "
+                                    "separadores: \"5 mil\" son 5000."),
+                },
+                "fecha": {
+                    "type": "string",
+                    "description": ("Cuándo pagó, AAAA-MM-DD. Si no lo dice, "
+                                    "no lo pongas: se asume hoy."),
+                },
+                "nota": {
+                    "type": "string",
+                    "description": ("Cómo pagó, si lo menciona: "
+                                    "transferencia, efectivo, tarjeta."),
+                },
+            },
+            "required": ["venta_id", "monto"],
+        },
+    },
+    {
         "name": "cancelar_venta",
         "description": (
             "Marca una venta como cancelada. No la borra — sigue visible y "
@@ -168,6 +202,13 @@ def _resumen_venta(v):
         "estatus": v.get("estatus"),
         "notas": v.get("notas"),
         "vendedor": v.get("vendedor_nombre"),
+        # El saldo va en el resumen y no en una herramienta aparte: "¿cuánto
+        # debe Norma?" tiene que contestarse con la búsqueda que ya se hizo,
+        # no con una segunda vuelta que cuesta otra llamada.
+        "abonado": float(v.get("abonado") or 0),
+        "restante": (float(v["precio_venta"]) - float(v.get("abonado") or 0)
+                     if v.get("precio_venta") else None),
+        "fecha_limite_pago": str(v.get("fecha_limite_pago") or ""),
         "registrada": str(v.get("created_at") or "")[:10],
     }
 
@@ -256,6 +297,21 @@ def _ejecutar(llamada, tenant, vendedor, db):
         return {"error": "esa venta es de otro usuario y no la puedes "
                          "cambiar; solo el dueño de la agencia puede",
                 "vendedor_de_la_venta": venta.get("vendedor_nombre")}, False
+
+    if llamada.name == "registrar_abono":
+        monto = datos.get("monto")
+        # Un abono de cero o negativo no existe, y uno que pasa del precio
+        # casi siempre es un dedazo —un cero de más— que dejaría el saldo en
+        # negativo y nadie lo notaría hasta el corte del mes.
+        if not monto or float(monto) <= 0:
+            return {"error": "el monto tiene que ser mayor que cero"}, False
+        saldo = db.registrar_pago(venta_id, tenant_id, monto,
+                                  fecha=datos.get("fecha") or None,
+                                  nota=datos.get("nota", ""),
+                                  registrado_por=vendedor.get("id"))
+        return {"ok": True, "abonado": saldo["abonado"],
+                "restante": saldo["restante"],
+                "fecha_limite_pago": saldo["fecha_limite_pago"]}, True
 
     if llamada.name == "cancelar_venta":
         # La reja del motivo. Está aquí y no solo en el prompt porque una

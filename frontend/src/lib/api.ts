@@ -203,3 +203,9 @@ export async function getReportes() {
   const res = await fetchAPI("/api/crm/reportes");
   return res.json();
 }
+
+/** Pagos que vencen y viajes que salen. Lo que hay que atender hoy. */
+export async function getProximos() {
+  const res = await fetchAPI("/api/crm/proximos");
+  return res.json();
+}

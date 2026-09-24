@@ -128,6 +128,19 @@ class VentaExtraida(BaseModel):
         ..., description="Fecha de salida, formato YYYY-MM-DD.")
     fecha_vuelta: str = Field(
         ..., description="Fecha de regreso, formato YYYY-MM-DD.")
+    # Las cotizaciones de los mayoristas casi siempre la traen impresa
+    # —"vigencia de pago", "liquidar antes del"— y es la única fecha que si
+    # se pasa cuesta la venta entera. Leerla del documento sale gratis;
+    # preguntarla después es una conversación más.
+    fecha_limite_pago: str = Field(
+        ...,
+        description=(
+            "Hasta cuándo hay que liquidarle al proveedor, formato "
+            "YYYY-MM-DD. Suele venir como 'vigencia de pago', 'fecha "
+            "límite de pago' o 'liquidar antes del'. Vacío si no aparece: "
+            "no es la fecha de salida ni la de la cotización."
+        ),
+    )
     adultos: int = Field(
         ..., description="Número de adultos. 0 si no se menciona.")
     ninos: int = Field(
