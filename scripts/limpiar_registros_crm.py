@@ -58,8 +58,22 @@ def main():
             # Las rutas se leen antes de borrar las filas: después ya no hay
             # de dónde sacarlas y los archivos quedarían huérfanos para
             # siempre.
-            cur.execute("SELECT path FROM documentos WHERE path IS NOT NULL AND path <> ''")
-            rutas = [f[0] for f in cur.fetchall()]
+            #
+            # Están en dos lados, y olvidar el segundo deja basura: en
+            # `documentos.url` —que guarda la ruta relativa, no una URL, pese
+            # al nombre— y en `extracciones.archivos`, donde vive el PDF de
+            # una venta que nadie llegó a confirmar y que por eso nunca tuvo
+            # fila en `documentos`.
+            rutas = set()
+            cur.execute("SELECT url FROM documentos WHERE url IS NOT NULL AND url <> ''")
+            rutas.update(f[0] for f in cur.fetchall())
+
+            cur.execute("SELECT archivos FROM extracciones")
+            for (archivos,) in cur.fetchall():
+                for arch in (archivos or []):
+                    if isinstance(arch, dict) and arch.get("path"):
+                        rutas.add(arch["path"])
+            rutas = sorted(rutas)
 
             for t in A_BORRAR:
                 cur.execute(f"DELETE FROM {t}")
