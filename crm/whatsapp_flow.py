@@ -475,6 +475,33 @@ def _pregunta_dinero(faltan):
     )
 
 
+def _aviso_repetida(propuesta, repetida):
+    """Le recuerda cuál es la venta que ya tenía, con datos que reconozca.
+
+    Se le nombra la venta, no el número: "#4" no le dice nada a quien acaba
+    de subir una conversación. Y la fecha de registro solo cuando no es de
+    hoy — si la registró hace dos minutos, decirle el día es ruido.
+    """
+    from datetime import datetime, timezone
+
+    partes = [propuesta.get("nombre_cliente") or "ese cliente",
+              f"a {propuesta.get('destino')}" if propuesta.get("destino") else ""]
+    cuando = _fecha(propuesta.get("fecha_ida"))
+    if cuando:
+        partes.append(f"el {cuando}")
+    quien = " ".join(p for p in partes if p)
+
+    creada = repetida.get("created_at")
+    dia = ""
+    if creada and creada.date() != datetime.now(timezone.utc).date():
+        dia = f", registrada el {_fecha(creada.date().isoformat())}"
+
+    return (
+        f"Esa venta ya está registrada: {quien}, folio #{repetida['folio']}"
+        f"{dia}. Si es otra distinta, vuelve a decirme que la registre."
+    )
+
+
 def _pedir_confirmacion(propuesta, encabezado="Esto entendí"):
     cuerpo = resumen(propuesta)
     return Respuesta(
@@ -581,6 +608,17 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             # seguidas son dos turnos, y el vendedor está en medio de otra
             # cosa. Si insiste, se registra igual — es su venta, no la
             # nuestra.
+            # ¿Esta venta ya está registrada? Se pregunta antes que el
+            # dinero: no tiene caso pedirle el precio de algo que ya existe.
+            # Igual que con el precio, se avisa UNA vez y si insiste se
+            # registra — a veces son dos ventas de verdad, y quien sabe eso
+            # es el vendedor.
+            repetida = (None if pendiente.get("duplicado_avisado")
+                        else db.venta_duplicada(tenant_id, vigente))
+            if repetida:
+                db.marcar_duplicado_avisado(pendiente["id"], tenant_id)
+                return Respuesta(_aviso_repetida(vigente, repetida))
+
             faltan = _falta_dinero(vigente)
             if faltan and not pendiente.get("precio_preguntado"):
                 db.marcar_precio_preguntado(pendiente["id"], tenant_id)

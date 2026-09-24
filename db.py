@@ -353,6 +353,7 @@ def init_db():
                 ("ventas", "numero_reserva", "TEXT DEFAULT ''"),
                 ("extracciones", "precio_preguntado", "BOOLEAN NOT NULL DEFAULT FALSE"),
                 ("extracciones", "ultimo_bot", "TEXT DEFAULT ''"),
+                ("extracciones", "duplicado_avisado", "BOOLEAN NOT NULL DEFAULT FALSE"),
             ]:
                 cur.execute(
                     f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {columna} {tipo}"
@@ -913,7 +914,7 @@ def listar_extracciones(tenant_id, estatus="pendiente", limite=50):
             cur.execute("""
                 SELECT id, origen, modelo, propuesta, confirmado, estatus,
                        sin_cambios, venta_id, created_at, archivos,
-                       precio_preguntado, ultimo_bot
+                       precio_preguntado, ultimo_bot, duplicado_avisado
                 FROM extracciones
                 WHERE tenant_id = %s AND (%s = '' OR estatus = %s)
                 ORDER BY created_at DESC
@@ -1569,6 +1570,85 @@ def cache_extraccion_put(clave, propuesta, modelo):
                         modelo = EXCLUDED.modelo,
                         created_at = now()
             """, (clave, json.dumps(propuesta, default=str), modelo))
+        conn.commit()
+    finally:
+        _pool.putconn(conn)
+
+
+def _norm(txt):
+    """Compara nombres y lugares como los compararía una persona.
+
+    Sin acentos, sin mayúsculas y sin lo que va después de una coma: "Los
+    Cabos, BCS" y "Los Cabos" son el mismo destino, y "JAVIER DUARTE" y
+    "Javier Duarte" el mismo cliente.
+    """
+    import unicodedata
+    txt = (txt or "").split(",")[0]
+    txt = unicodedata.normalize("NFKD", txt)
+    txt = "".join(c for c in txt if not unicodedata.combining(c))
+    return " ".join(txt.lower().split())
+
+
+def venta_duplicada(tenant_id, propuesta):
+    """La venta ya registrada que es esta misma, si la hay.
+
+    Se busca por lo que la venta dice, no por de dónde salió. Comparar el
+    material no alcanza: el vendedor puede re-exportar el chat con dos
+    mensajes más, mandar primero el voucher y después dictar la venta, o
+    registrar una que su compañera ya registró — material distinto, misma
+    venta.
+
+    La huella de una venta es el cliente, el destino y el día de salida: un
+    cliente no vuela al mismo lugar el mismo día dos veces. El cliente se
+    identifica por teléfono cuando lo hay y por nombre cuando no, igual que
+    en `_upsert_cliente`.
+
+    Devuelve {"id", "folio", "created_at"} o None. Nunca decide nada: avisar
+    o no es de quien llama.
+    """
+    fecha = propuesta.get("fecha_ida")
+    destino = _norm(propuesta.get("destino"))
+    if not fecha or not destino:
+        # Sin fecha o sin destino no hay huella suficiente. Preferimos no
+        # avisar a avisar mal: un falso duplicado le hace dudar de una venta
+        # buena, y eso cuesta más que un registro repetido.
+        return None
+
+    nombre = _norm(propuesta.get("nombre_cliente"))
+    tel = "".join(ch for ch in (propuesta.get("telefono_cliente") or "") if ch.isdigit())[-10:]
+
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT v.id, v.folio, v.created_at, v.destino,
+                       c.nombre, c.telefono
+                FROM ventas v
+                JOIN clientes c ON c.id = v.cliente_id
+                WHERE v.tenant_id = %s AND v.fecha_ida = %s
+                ORDER BY v.created_at DESC
+            """, (tenant_id, fecha))
+            for vid, folio, creada, dest, cnombre, ctel in cur.fetchall():
+                if _norm(dest) != destino:
+                    continue
+                otro_tel = "".join(ch for ch in (ctel or "") if ch.isdigit())[-10:]
+                mismo = (tel and otro_tel and tel == otro_tel) or                         (not (tel and otro_tel) and nombre and _norm(cnombre) == nombre)
+                if mismo:
+                    return {"id": vid, "folio": folio, "created_at": creada}
+    finally:
+        _pool.putconn(conn)
+    return None
+
+
+def marcar_duplicado_avisado(extraccion_id, tenant_id):
+    """Ya se avisó que parecía repetida. Si insiste, se registra."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE extracciones SET duplicado_avisado = TRUE
+                WHERE id = %s AND tenant_id = %s
+            """, (extraccion_id, tenant_id))
         conn.commit()
     finally:
         _pool.putconn(conn)
