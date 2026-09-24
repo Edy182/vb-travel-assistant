@@ -550,6 +550,15 @@ def _aviso_repetida(propuesta, repetida):
     )
 
 
+# Las dos frases con las que el bot pide una corrección. Después de
+# cualquiera de ellas, el siguiente mensaje del vendedor es la respuesta —
+# eso no hay que adivinarlo, lo sabemos porque lo acabamos de preguntar.
+PREGUNTAS_DE_CORRECCION = (
+    "Dime qué está mal",
+    "no cuál es el dato correcto",
+)
+
+
 def _pedir_confirmacion(propuesta, encabezado="Esto entendí"):
     cuerpo = resumen(propuesta)
     return Respuesta(
@@ -636,12 +645,23 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             return _sumar_liga(db, tenant, pendiente, texto, client=client)
 
         vigente = pendiente.get("confirmado") or pendiente["propuesta"] or {}
+        ultimo = pendiente.get("ultimo_bot") or ""
         intencion = boton or _clasificar(
-            texto,
-            resumen=resumen(vigente),
-            ultimo=pendiente.get("ultimo_bot") or "",
-            client=client,
-        )
+            texto, resumen=resumen(vigente), ultimo=ultimo, client=client)
+
+        # Cuando el bot acaba de preguntar QUÉ está mal, lo que llegue es la
+        # respuesta a esa pregunta. Si el clasificador no supo qué hacer con
+        # ella, la duda es suya, no del vendedor: medido, "Precio" tras "dime
+        # qué está mal" salía 'otro' una de cada cinco veces, y en esa una el
+        # bot repetía el mismo resumen sin hacer nada — que por fuera se ve
+        # igual que ignorarlo.
+        #
+        # Solo se redirige 'otro'. Un "olvídalo" sigue descartando y un "sí"
+        # sigue confirmando, porque de esos el clasificador no duda.
+        if intencion == "otro" and any(
+            f in ultimo for f in (PREGUNTAS_DE_CORRECCION)
+        ):
+            intencion = "corregir"
 
         if intencion == "confirmar":
             # `vigente` es el borrador si hubo correcciones, y la propuesta

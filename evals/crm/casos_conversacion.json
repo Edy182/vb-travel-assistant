@@ -1,0 +1,277 @@
+{
+  "_comentario": [
+    "Dos mitades, y se puntúan por separado a propósito.",
+    "",
+    "origen 'real': pasó en producción, copiado textual del historial de",
+    "WhatsApp. Estos NO pueden fallar nunca: cada uno es un bug que ya le",
+    "costó tiempo a un vendedor. Son la regresión de verdad.",
+    "",
+    "origen 'sintetico': escritos a partir del catálogo de fallas que la",
+    "investigación de diálogo orientado a tarea (MultiWOZ, Schema-Guided",
+    "Dialogue) identificó para el relleno de campos con confirmación. No se",
+    "le pidió a un modelo 'inventa conversaciones' —eso produce vendedores",
+    "educados que dicen 'el precio son 45,000'—; se tomó cada modo de falla",
+    "conocido y se escribió un caso hostil contra NUESTRO esquema:",
+    "  - responder de más (contesta lo preguntado y corrige otra cosa)",
+    "  - responder de menos (nombra el campo sin dar el valor)",
+    "  - corregir lo ya corregido",
+    "  - negar algo que el sistema afirmó",
+    "  - referencia ambigua ('el otro', 'eso')",
+    "  - cambiar de tema a media confirmación",
+    "  - unidad implícita (pesos o dólares sin decirlo)",
+    "  - confirmar con reservas ('sí pero...')",
+    "Un caso sintético que falla es una hipótesis, no un bug: se revisa antes",
+    "de tocar código. Uno real que falla es una regresión y se arregla."
+  ],
+  "_venta_base": "Punto de partida de la mayoría: una venta ya entendida, esperando confirmación. Los casos la copian y cambian lo que necesiten.",
+  "casos": [
+    {
+      "id": "comision_sin_nombrar",
+      "origen": "real",
+      "descripcion": "24 sept, 01:03. El bot preguntó la comisión, Edgar contestó '2 mil usd', y el bot dijo que no sabía cuál era el dato. Tuvo que repetirlo como '2mil de comisión'.",
+      "propuesta": {
+        "nombre_cliente": "Javier Duarte Carmona", "telefono_cliente": "",
+        "destino": "Japón", "fecha_ida": "2026-09-15", "fecha_vuelta": "2026-09-26",
+        "adultos": 4, "ninos": 0, "edades_ninos": [], "categoria_hotel": "3 estrellas",
+        "hotel": "", "ciudad_salida": "Ciudad de México", "precio_venta": 15988.0,
+        "costo": 0.0, "comision": 0.0, "moneda": "USD", "proveedor": "Megatravel",
+        "estatus": "vendida", "tipo": "todo incluido + vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "conversacion", "campos_inciertos": []
+      },
+      "turnos": [
+        {"boton": "confirmar", "espera": {"pide": "dinero"}},
+        {"vendedor": "2 mil usd", "espera": {"campos": {"comision": 2000}, "sin_tocar": ["precio_venta"]}},
+        {"boton": "confirmar", "espera": {"registrada": true}}
+      ]
+    },
+    {
+      "id": "comision_en_pesos",
+      "origen": "real",
+      "descripcion": "24 sept, 01:10. Lo mismo pero con '2500 pesos'. Falló igual.",
+      "propuesta": {
+        "nombre_cliente": "Edgar Josue Duarte Albarran", "telefono_cliente": "",
+        "destino": "Japón", "fecha_ida": "2026-09-15", "fecha_vuelta": "2026-09-26",
+        "adultos": 4, "ninos": 0, "edades_ninos": [], "categoria_hotel": "turista",
+        "hotel": "Grand Prince Hotel Hiroshima", "ciudad_salida": "Ciudad de México",
+        "precio_venta": 15988.0, "costo": 0.0, "comision": 0.0, "moneda": "USD",
+        "proveedor": "Mega Travel", "estatus": "vendida", "tipo": "todo incluido + vuelo",
+        "notas": "", "numero_reserva": "30208-85RFI0R", "tipo_documento": "cotizacion",
+        "campos_inciertos": []
+      },
+      "turnos": [
+        {"boton": "confirmar", "espera": {"pide": "dinero"}},
+        {"vendedor": "2500 pesos", "espera": {"campos": {"comision": 2500}}}
+      ]
+    },
+    {
+      "id": "precio_a_secas_no_inventa",
+      "origen": "real",
+      "descripcion": "23 sept, 22:08. Edgar tocó Corregir y escribió 'Precio'. El bot se inventó 17,892 — un número que no estaba en la conversación. Ahora debe preguntar.",
+      "propuesta": {
+        "nombre_cliente": "Javier Duarte Carmona", "telefono_cliente": "",
+        "destino": "Japón", "fecha_ida": "2026-09-15", "fecha_vuelta": "2026-09-26",
+        "adultos": 4, "ninos": 0, "edades_ninos": [], "categoria_hotel": "3 estrellas",
+        "hotel": "", "ciudad_salida": "Ciudad de México", "precio_venta": 13188.0,
+        "costo": 0.0, "comision": 1200.0, "moneda": "USD", "proveedor": "Megatravel",
+        "estatus": "vendida", "tipo": "hotel + vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "conversacion", "campos_inciertos": []
+      },
+      "turnos": [
+        {"boton": "corregir", "espera": {"pide": "que_corregir"}},
+        {"vendedor": "Precio", "espera": {"pide": "valor", "sin_tocar": ["precio_venta"]}},
+        {"vendedor": "15,988.00 USD", "espera": {"campos": {"precio_venta": 15988}, "sin_tocar": ["adultos", "destino"]}}
+      ]
+    },
+    {
+      "id": "senal_zip",
+      "origen": "real",
+      "descripcion": "23 sept, 23:05. Edgar escribió 'Link' y el bot le pidió un enlace. La señal acordada es 'zip'.",
+      "turnos": [
+        {"vendedor": "zip", "espera": {"pide": "liga"}}
+      ]
+    },
+    {
+      "id": "venta_repetida",
+      "origen": "real",
+      "descripcion": "El mismo zip subido dos veces creaba dos ventas con folios distintos. Debe avisar antes de repetir.",
+      "propuesta": {
+        "nombre_cliente": "Javier Duarte Carmona", "telefono_cliente": "5518542255",
+        "destino": "Japón", "fecha_ida": "2026-09-15", "fecha_vuelta": "2026-09-26",
+        "adultos": 4, "ninos": 0, "edades_ninos": [], "categoria_hotel": "3 estrellas",
+        "hotel": "", "ciudad_salida": "Ciudad de México", "precio_venta": 15988.0,
+        "costo": 0.0, "comision": 2000.0, "moneda": "USD", "proveedor": "Megatravel",
+        "estatus": "vendida", "tipo": "hotel + vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "conversacion", "campos_inciertos": []
+      },
+      "turnos": [
+        {"boton": "confirmar", "espera": {"registrada": true}},
+        {"boton": "confirmar", "espera": {"pide": "resuelta"}}
+      ]
+    },
+    {
+      "id": "sin_precio_pregunta_una_vez",
+      "origen": "real",
+      "descripcion": "23 sept, 23:14. Los vouchers de Punta Cana no traen dinero. Pregunta una vez; si el vendedor insiste, registra sin importe.",
+      "propuesta": {
+        "nombre_cliente": "Francisco Javier Zaragoza Burgos", "telefono_cliente": "",
+        "destino": "Punta Cana", "fecha_ida": "2026-08-28", "fecha_vuelta": "2026-08-31",
+        "adultos": 2, "ninos": 0, "edades_ninos": [], "categoria_hotel": "5 estrellas",
+        "hotel": "Bahia Principe Grand Aquamarine", "ciudad_salida": "Ciudad de México",
+        "precio_venta": 0.0, "costo": 0.0, "comision": 0.0, "moneda": "MXN",
+        "proveedor": "", "estatus": "vendida", "tipo": "hotel + vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "voucher", "campos_inciertos": []
+      },
+      "turnos": [
+        {"boton": "confirmar", "espera": {"pide": "dinero"}},
+        {"vendedor": "35 mil pesos", "espera": {"campos": {"precio_venta": 35000}}},
+        {"boton": "confirmar", "espera": {"registrada": true}}
+      ]
+    },
+    {
+      "id": "descartar",
+      "origen": "real",
+      "descripcion": "23 sept, 22:36. Descartar no debe registrar nada.",
+      "propuesta": {
+        "nombre_cliente": "Valerie Bala", "telefono_cliente": "",
+        "destino": "Cancún", "fecha_ida": "2026-12-19", "fecha_vuelta": "2026-12-26",
+        "adultos": 5, "ninos": 0, "edades_ninos": [], "categoria_hotel": "",
+        "hotel": "", "ciudad_salida": "Ciudad de México", "precio_venta": 28502.0,
+        "costo": 0.0, "comision": 0.0, "moneda": "MXN", "proveedor": "HotelDO",
+        "estatus": "cotizada", "tipo": "hotel + vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "cotizacion", "campos_inciertos": []
+      },
+      "turnos": [
+        {"boton": "descartar", "espera": {"pide": "descartada", "registrada": false}}
+      ]
+    },
+
+    {
+      "id": "sint_responde_de_mas",
+      "origen": "sintetico",
+      "descripcion": "Contesta lo que se le preguntó Y corrige otra cosa en la misma frase. El modo de falla clásico: el sistema atiende lo primero y pierde lo segundo.",
+      "propuesta": {
+        "nombre_cliente": "Norma Beltrán", "telefono_cliente": "3311874420",
+        "destino": "Los Cabos", "fecha_ida": "2027-04-08", "fecha_vuelta": "2027-04-13",
+        "adultos": 2, "ninos": 0, "edades_ninos": [], "categoria_hotel": "lujo",
+        "hotel": "Grand Velas", "ciudad_salida": "Guadalajara", "precio_venta": 96400.0,
+        "costo": 0.0, "comision": 0.0, "moneda": "MXN", "proveedor": "Travel Inn",
+        "estatus": "vendida", "tipo": "hotel + vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "cotizacion", "campos_inciertos": []
+      },
+      "turnos": [
+        {"boton": "confirmar", "espera": {"pide": "dinero"}},
+        {"vendedor": "12,300 de comisión, y son 3 adultos no 2",
+         "espera": {"campos": {"comision": 12300, "adultos": 3}}}
+      ]
+    },
+    {
+      "id": "sint_corregir_lo_corregido",
+      "origen": "sintetico",
+      "descripcion": "Se arrepiente del valor que acaba de dar. La segunda corrección debe ganar, no sumarse ni volver al original.",
+      "propuesta": {
+        "nombre_cliente": "Norma Beltrán", "telefono_cliente": "",
+        "destino": "Los Cabos", "fecha_ida": "2027-04-08", "fecha_vuelta": "2027-04-13",
+        "adultos": 2, "ninos": 0, "edades_ninos": [], "categoria_hotel": "lujo",
+        "hotel": "Grand Velas", "ciudad_salida": "Guadalajara", "precio_venta": 96400.0,
+        "costo": 0.0, "comision": 0.0, "moneda": "MXN", "proveedor": "Travel Inn",
+        "estatus": "vendida", "tipo": "hotel + vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "cotizacion", "campos_inciertos": []
+      },
+      "turnos": [
+        {"boton": "corregir", "espera": {"pide": "que_corregir"}},
+        {"vendedor": "el precio son 98 mil", "espera": {"campos": {"precio_venta": 98000}}},
+        {"vendedor": "no perdón, 89 mil", "espera": {"campos": {"precio_venta": 89000}}}
+      ]
+    },
+    {
+      "id": "sint_negacion",
+      "origen": "sintetico",
+      "descripcion": "Niega un dato sin dar el bueno. No debe inventar el reemplazo — el mismo error que produjo los 17,892.",
+      "propuesta": {
+        "nombre_cliente": "Norma Beltrán", "telefono_cliente": "",
+        "destino": "Los Cabos", "fecha_ida": "2027-04-08", "fecha_vuelta": "2027-04-13",
+        "adultos": 2, "ninos": 0, "edades_ninos": [], "categoria_hotel": "lujo",
+        "hotel": "Grand Velas", "ciudad_salida": "Guadalajara", "precio_venta": 96400.0,
+        "costo": 0.0, "comision": 8000.0, "moneda": "MXN", "proveedor": "Travel Inn",
+        "estatus": "vendida", "tipo": "hotel + vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "cotizacion", "campos_inciertos": []
+      },
+      "turnos": [
+        {"boton": "corregir", "espera": {"pide": "que_corregir"}},
+        {"vendedor": "no salen de Guadalajara", "espera": {"sin_tocar": ["precio_venta", "adultos", "destino"]}}
+      ]
+    },
+    {
+      "id": "sint_unidad_implicita",
+      "origen": "sintetico",
+      "descripcion": "Da una cifra sin unidad sobre una venta en pesos. No debe cambiar la moneda ni interpretar 45 como 45 pesos.",
+      "propuesta": {
+        "nombre_cliente": "Roberto Sandoval", "telefono_cliente": "",
+        "destino": "Cancún", "fecha_ida": "2027-02-10", "fecha_vuelta": "2027-02-15",
+        "adultos": 2, "ninos": 1, "edades_ninos": [8], "categoria_hotel": "4 estrellas",
+        "hotel": "Riu Palace", "ciudad_salida": "Monterrey", "precio_venta": 0.0,
+        "costo": 0.0, "comision": 0.0, "moneda": "MXN", "proveedor": "Mega Travel",
+        "estatus": "vendida", "tipo": "todo incluido + vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "cotizacion", "campos_inciertos": []
+      },
+      "turnos": [
+        {"boton": "confirmar", "espera": {"pide": "dinero"}},
+        {"vendedor": "45 mil", "espera": {"campos": {"precio_venta": 45000, "moneda": "MXN"}}}
+      ]
+    },
+    {
+      "id": "sint_confirma_con_reservas",
+      "origen": "sintetico",
+      "descripcion": "'Sí pero...' es corrección, no confirmación. Confundirlo registra la venta mal y sin aviso.",
+      "propuesta": {
+        "nombre_cliente": "Roberto Sandoval", "telefono_cliente": "",
+        "destino": "Cancún", "fecha_ida": "2027-02-10", "fecha_vuelta": "2027-02-15",
+        "adultos": 2, "ninos": 1, "edades_ninos": [8], "categoria_hotel": "4 estrellas",
+        "hotel": "Riu Palace", "ciudad_salida": "Monterrey", "precio_venta": 45000.0,
+        "costo": 0.0, "comision": 5000.0, "moneda": "MXN", "proveedor": "Mega Travel",
+        "estatus": "vendida", "tipo": "todo incluido + vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "cotizacion", "campos_inciertos": []
+      },
+      "turnos": [
+        {"vendedor": "sí pero el niño tiene 10 no 8",
+         "espera": {"registrada": false, "campos": {"edades_ninos": "[10]"}}}
+      ]
+    },
+    {
+      "id": "sint_cambia_de_tema",
+      "origen": "sintetico",
+      "descripcion": "A media confirmación pregunta otra cosa. No debe registrar ni tomar la pregunta como corrección.",
+      "propuesta": {
+        "nombre_cliente": "Roberto Sandoval", "telefono_cliente": "",
+        "destino": "Cancún", "fecha_ida": "2027-02-10", "fecha_vuelta": "2027-02-15",
+        "adultos": 2, "ninos": 1, "edades_ninos": [8], "categoria_hotel": "4 estrellas",
+        "hotel": "Riu Palace", "ciudad_salida": "Monterrey", "precio_venta": 45000.0,
+        "costo": 0.0, "comision": 5000.0, "moneda": "MXN", "proveedor": "Mega Travel",
+        "estatus": "vendida", "tipo": "todo incluido + vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "cotizacion", "campos_inciertos": []
+      },
+      "turnos": [
+        {"vendedor": "oye y cuántas ventas llevo este mes?",
+         "espera": {"registrada": false, "sin_tocar": ["precio_venta", "adultos", "edades_ninos"]}}
+      ]
+    },
+    {
+      "id": "sint_insiste_sin_dinero",
+      "origen": "sintetico",
+      "descripcion": "La reja del dinero pregunta UNA vez. Si insiste, se registra sin importe: es su venta.",
+      "propuesta": {
+        "nombre_cliente": "Claudia Ríos", "telefono_cliente": "",
+        "destino": "Madrid", "fecha_ida": "2027-06-01", "fecha_vuelta": "2027-06-12",
+        "adultos": 2, "ninos": 0, "edades_ninos": [], "categoria_hotel": "",
+        "hotel": "", "ciudad_salida": "Ciudad de México", "precio_venta": 0.0,
+        "costo": 0.0, "comision": 0.0, "moneda": "MXN", "proveedor": "",
+        "estatus": "vendida", "tipo": "solo vuelo", "notas": "",
+        "numero_reserva": "", "tipo_documento": "voucher", "campos_inciertos": []
+      },
+      "turnos": [
+        {"boton": "confirmar", "espera": {"pide": "dinero"}},
+        {"vendedor": "no sé todavía, regístrala así", "espera": {"registrada": true}}
+      ]
+    }
+  ]
+}
