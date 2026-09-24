@@ -94,7 +94,8 @@ def _clasificar(mensaje, resumen="", ultimo="", client=None):
         output_format=RespuestaVendedor,
     )
     from crm import gasto as _gasto
-    _gasto.anotar("clasificador", MODELO_CLASIFICADOR, resp.usage)
+    _gasto.anotar("clasificador", MODELO_CLASIFICADOR, resp.usage,
+                  prompt=INSTRUCCIONES_CLASIFICADOR)
     intencion = (resp.parsed_output.intencion or "otro").strip().lower()
     return intencion if intencion in ("confirmar", "corregir", "descartar") else "otro"
 
@@ -458,7 +459,7 @@ def _enrutar(tenant, vendedor, texto, ultimo="", client=None):
         tools=HERRAMIENTAS,
     )
     from crm import gasto as _gasto
-    _gasto.anotar("enrutador", MODELO_ENRUTADOR, resp.usage)
+    _gasto.anotar("enrutador", MODELO_ENRUTADOR, resp.usage, prompt=sistema)
     from crm import traza as _t
     for bloque in resp.content:
         if bloque.type == "tool_use":
@@ -740,10 +741,12 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
         # consulta SQL, no una lectura de lenguaje. Las dos avisan UNA vez y
         # si el vendedor insiste, se registra: es su venta.
 
+        from crm import traza
         repetida = (None if pendiente.get("duplicado_avisado")
                     else db.venta_duplicada(tenant_id, vigente))
         if repetida:
             db.marcar_duplicado_avisado(pendiente["id"], tenant_id)
+            traza.paso("reja", cual="duplicado", resultado="avisa")
             return Respuesta(_aviso_repetida(vigente, repetida))
 
         # Esta reja se quitó a propósito una vez, para ver si el modelo
@@ -759,7 +762,16 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
         faltan = _falta_lo_importante(vigente)
         if faltan and not pendiente.get("precio_preguntado"):
             db.marcar_precio_preguntado(pendiente["id"], tenant_id)
+            traza.paso("reja", cual="faltantes", resultado="pregunta",
+                       campos=[d[0] for d in faltan])
             return Respuesta(_pregunta_faltantes(faltan))
+
+        # Registrar habiendo preguntado ya es el vendedor insistiendo. Esa
+        # proporción es la que dice si la reja ayuda o estorba: si casi
+        # siempre insiste, está de más.
+        if faltan:
+            traza.paso("reja", cual="faltantes", resultado="insiste",
+                       campos=[d[0] for d in faltan])
 
         db.confirmar_extraccion(pendiente["id"], tenant_id, vigente)
         # El folio se sigue asignando y se ve en el panel, pero aquí no se
@@ -1108,7 +1120,7 @@ def bienvenida(tenant, vendedor, tenant_id, vendedor_id, client=None):
             messages=[{"role": "user", "content": "Preséntate."}],
         )
         from crm import gasto as _gasto
-        _gasto.anotar("bienvenida", MODELO, resp.usage)
+        _gasto.anotar("bienvenida", MODELO, resp.usage, prompt=sistema)
         texto = next((b.text for b in resp.content if b.type == "text"), "").strip()
     except Exception as e:
         print(f"CRM bienvenida error: {e}", flush=True)

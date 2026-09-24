@@ -165,7 +165,7 @@ def resolver(venta, mensaje, ultimo="", agencia="la agencia", vendedor="el vende
     GASTO["entrada"] += resp.usage.input_tokens
     GASTO["salida"] += resp.usage.output_tokens
     from crm import gasto as _gasto
-    _gasto.anotar("turno", MODELO, resp.usage)
+    _gasto.anotar("turno", MODELO, resp.usage, prompt=INSTRUCCIONES)
 
     for bloque in resp.content:
         if bloque.type != "tool_use":
