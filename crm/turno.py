@@ -177,10 +177,14 @@ def resolver(venta, mensaje, ultimo="", agencia="la agencia", vendedor="el vende
             cambios = {k: v for k, v in (bloque.input or {}).items()
                        if k in CAMPOS and v not in (None, "")}
             if cambios:
+                from crm import traza
+                traza.paso("turno", decision="corregir", campos=list(cambios))
                 return "corregir", cambios, ""
             # Llamó a corregir sin nada que cambiar: es que no sabe el valor.
             break
         if bloque.name in ("registrar", "descartar"):
+            from crm import traza
+            traza.paso("turno", decision=bloque.name)
             return bloque.name, {}, ""
 
     texto = next((b.text for b in resp.content if b.type == "text"), "").strip()

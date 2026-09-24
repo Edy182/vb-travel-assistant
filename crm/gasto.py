@@ -23,9 +23,7 @@ atiende varios mensajes a la vez.
     with gasto.de(tenant_id, vendedor_id):
         ...todo lo que llame al modelo...
 """
-import contextvars
 import os
-from contextlib import contextmanager
 
 # Dólares por millón de tokens, entrada y salida. Si un modelo no está aquí
 # el gasto se anota con costo 0 y el modelo queda escrito: es preferible
@@ -37,19 +35,7 @@ PRECIOS = {
     "claude-haiku-4-5": (1.0, 5.0),
 }
 
-_contexto = contextvars.ContextVar("gasto_contexto", default=(None, None))
-
 ACTIVO = os.getenv("CRM_REGISTRAR_GASTO", "1") != "0"
-
-
-@contextmanager
-def de(tenant_id, vendedor_id=None):
-    """Todo lo que se llame aquí dentro se le carga a ese vendedor."""
-    ficha = _contexto.set((tenant_id, vendedor_id))
-    try:
-        yield
-    finally:
-        _contexto.reset(ficha)
 
 
 def costo(modelo, entrada, salida, cache_lectura=0):
@@ -70,7 +56,8 @@ def anotar(operacion, modelo, uso, referencia=None):
     try:
         import db
 
-        tenant_id, vendedor_id = _contexto.get()
+        from crm import traza
+        traza_id, tenant_id, vendedor_id = traza.actual()
         entrada = getattr(uso, "input_tokens", 0) or 0
         salida = getattr(uso, "output_tokens", 0) or 0
         cache = getattr(uso, "cache_read_input_tokens", 0) or 0
@@ -79,7 +66,7 @@ def anotar(operacion, modelo, uso, referencia=None):
             operacion=operacion, modelo=modelo,
             entrada=entrada, salida=salida, cache_lectura=cache,
             costo_usd=costo(modelo, entrada, salida, cache),
-            referencia=referencia,
+            referencia=referencia, traza_id=traza_id,
         )
     except Exception as e:
         print(f"CRM gasto: {e}", flush=True)

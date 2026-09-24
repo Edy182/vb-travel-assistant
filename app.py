@@ -1581,6 +1581,9 @@ def _responder_vendedor(tenant, numero, respuesta):
             return
     except Exception as e:
         print(f"CRM botones error: {e}", flush=True)
+    from crm import traza as _traza
+    _traza.paso("respuesta", texto=respuesta.texto[:600],
+                con_botones=bool(respuesta.plantilla))
     try:
         send_whatsapp_message(numero, respuesta.texto, tenant)
     except Exception as e:
@@ -1613,8 +1616,11 @@ def _procesar_mensaje_vendedor(tenant, vendedor, from_number, body, media=None,
     # Todo lo que llame al modelo de aquí en adelante se le carga a este
     # vendedor. Se abre una sola vez y no hace falta pasarlo por parámetro a
     # las nueve funciones que hablan con la API. Ver crm/gasto.py.
-    from crm import gasto
-    with gasto.de(tenant["id"], vendedor["id"]):
+    from crm import traza
+    with traza.abrir(tenant["id"], vendedor["id"],
+                     mensaje=(f"[botón:{boton}] " if boton else "") + (body or "")):
+        if media:
+            traza.paso("adjuntos", cuantos=len(media))
         _atender_mensaje_vendedor(tenant, vendedor, from_number, body, media,
                                   boton)
 
@@ -2522,9 +2528,10 @@ def crm_subir(token):
 
     # Mismo camino que un adjunto de WhatsApp: un PDF se guarda y se le manda
     # al modelo tal cual; un export se lee para sacar el texto.
-    from crm import gasto
+    from crm import traza
     try:
-        with gasto.de(tenant_id, vendedor_id):
+        with traza.abrir(tenant_id, vendedor_id,
+                         mensaje=f"[subida] {archivo.filename}"):
             respuesta = manejar_archivo(tenant, vendedor, datos,
                                         archivo.filename,
                                         archivo.mimetype or "")

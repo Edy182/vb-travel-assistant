@@ -396,6 +396,34 @@ def init_db():
                 ON cambios_venta (venta_id, created_at DESC)
             """)
 
+            # Qué hizo el bot con cada mensaje, paso por paso. Sin esto,
+            # diagnosticar un fallo es cruzar a mano el historial de Twilio
+            # con filas de varias tablas y adivinar qué rama del código se
+            # tomó — media hora por bug, y adivinando.
+            #
+            # `detalle` es JSONB y no columnas fijas porque cada tipo de paso
+            # guarda cosas distintas: una llamada al modelo guarda la
+            # decisión, una herramienta guarda su entrada y su salida.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS traza (
+                    id           BIGSERIAL PRIMARY KEY,
+                    traza_id     TEXT NOT NULL,
+                    tenant_id    INTEGER REFERENCES tenants(id),
+                    vendedor_id  INTEGER REFERENCES vendedores(id),
+                    tipo         TEXT NOT NULL,
+                    detalle      JSONB NOT NULL DEFAULT '{}',
+                    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+                )
+            """)
+            cur.execute("""
+                CREATE INDEX IF NOT EXISTS idx_traza_id
+                ON traza (traza_id, created_at)
+            """)
+            cur.execute("""
+                CREATE INDEX IF NOT EXISTS idx_traza_reciente
+                ON traza (created_at DESC)
+            """)
+
             # Columnas que se agregaron después de que la tabla ya existía en
             # producción: `CREATE TABLE IF NOT EXISTS` no las añade solo.
             for tabla, columna, tipo in [
@@ -419,6 +447,8 @@ def init_db():
                 # multi-turno por naturaleza y no tiene dónde colgarse: no
                 # hay extracción pendiente como en el registro.
                 ("vendedores", "ultima_consulta", "TEXT DEFAULT ''"),
+                # Para poder juntar el costo con lo que pasó en ese turno.
+                ("gasto_llm", "traza_id", "TEXT"),
             ]:
                 cur.execute(
                     f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {columna} {tipo}"
@@ -1913,8 +1943,57 @@ def historial_venta(venta_id, tenant_id, limite=20):
         _pool.putconn(conn)
 
 
+def registrar_paso(traza_id, tenant_id, vendedor_id, tipo, detalle):
+    """Un paso de la traza. Ver crm/traza.py."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO traza (traza_id, tenant_id, vendedor_id, tipo, detalle)
+                VALUES (%s, %s, %s, %s, %s)
+            """, (traza_id, tenant_id, vendedor_id, tipo,
+                  json.dumps(detalle, default=str, ensure_ascii=False)))
+        conn.commit()
+    finally:
+        _pool.putconn(conn)
+
+
+def leer_traza(traza_id=None, tenant_id=None):
+    """Los pasos de un turno, en orden. Sin id, el último turno."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            if not traza_id:
+                cur.execute("""
+                    SELECT traza_id FROM traza
+                    WHERE (%s::int IS NULL OR tenant_id = %s)
+                    ORDER BY created_at DESC LIMIT 1
+                """, (tenant_id, tenant_id))
+                fila = cur.fetchone()
+                if not fila:
+                    return []
+                traza_id = fila[0]
+            cur.execute("""
+                SELECT t.tipo, t.detalle, t.created_at, v.nombre
+                FROM traza t
+                LEFT JOIN vendedores v ON v.id = t.vendedor_id
+                WHERE t.traza_id = %s
+                ORDER BY t.created_at, t.id
+            """, (traza_id,))
+            pasos = _filas_a_dicts(cur)
+            cur.execute("""
+                SELECT operacion, modelo, entrada, salida, costo_usd
+                FROM gasto_llm WHERE traza_id = %s ORDER BY created_at
+            """, (traza_id,))
+            return {"traza_id": traza_id, "pasos": pasos,
+                    "gasto": _filas_a_dicts(cur)}
+    finally:
+        _pool.putconn(conn)
+
+
 def registrar_gasto(tenant_id, vendedor_id, operacion, modelo, entrada,
-                    salida, cache_lectura, costo_usd, referencia=None):
+                    salida, cache_lectura, costo_usd, referencia=None,
+                    traza_id=None):
     """Anota lo que costó una llamada al modelo. Ver crm/gasto.py."""
     conn = _pool.getconn()
     try:
@@ -1922,10 +2001,10 @@ def registrar_gasto(tenant_id, vendedor_id, operacion, modelo, entrada,
             cur.execute("""
                 INSERT INTO gasto_llm (tenant_id, vendedor_id, operacion,
                     modelo, entrada, salida, cache_lectura, costo_usd,
-                    referencia)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    referencia, traza_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """, (tenant_id, vendedor_id, operacion, modelo, entrada, salida,
-                  cache_lectura, costo_usd, referencia))
+                  cache_lectura, costo_usd, referencia, traza_id))
         conn.commit()
     finally:
         _pool.putconn(conn)
