@@ -93,6 +93,8 @@ def _clasificar(mensaje, resumen="", ultimo="", client=None):
         messages=[{"role": "user", "content": mensaje}],
         output_format=RespuestaVendedor,
     )
+    from crm import gasto as _gasto
+    _gasto.anotar("clasificador", MODELO_CLASIFICADOR, resp.usage)
     intencion = (resp.parsed_output.intencion or "otro").strip().lower()
     return intencion if intencion in ("confirmar", "corregir", "descartar") else "otro"
 
@@ -422,6 +424,8 @@ def _enrutar(tenant, vendedor, texto, client=None):
         messages=[{"role": "user", "content": texto}],
         tools=HERRAMIENTAS,
     )
+    from crm import gasto as _gasto
+    _gasto.anotar("enrutador", MODELO_ENRUTADOR, resp.usage)
     for bloque in resp.content:
         if bloque.type == "tool_use":
             if bloque.name == "registrar_venta":
@@ -1030,6 +1034,8 @@ def bienvenida(tenant, vendedor, tenant_id, vendedor_id, client=None):
             system=sistema,
             messages=[{"role": "user", "content": "Preséntate."}],
         )
+        from crm import gasto as _gasto
+        _gasto.anotar("bienvenida", MODELO, resp.usage)
         texto = next((b.text for b in resp.content if b.type == "text"), "").strip()
     except Exception as e:
         print(f"CRM bienvenida error: {e}", flush=True)

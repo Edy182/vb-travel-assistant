@@ -182,8 +182,13 @@ class VentaExtraida(BaseModel):
     proveedor: str = Field(
         ...,
         description=(
-            "La empresa a la que la agencia le compró el viaje: el portal "
-            "o el proveedor con el que tiene cuenta."
+            "Quien le EMITIÓ el documento a la agencia: el portal o la "
+            "empresa con la que tiene cuenta. Si la cotización o el voucher "
+            "salen de un portal, es ese portal, aunque el vuelo sea de otra "
+            "aerolínea — la aerolínea va en el viaje, no aquí. Solo cuando "
+            "se compró directo con la aerolínea, es ella. Y nunca la "
+            "agencia misma, aunque su nombre aparezca en el documento: ella "
+            "vende, no provee."
         ),
     )
 
@@ -232,7 +237,10 @@ class VentaExtraida(BaseModel):
 
 
 INSTRUCCIONES = """Eres el asistente de una agencia de viajes mexicana. Extraes los \
-datos de una venta a partir de una conversación o de un dictado del vendedor.
+datos de una venta a partir de una conversación o de un dictado del vendedor. El \
+nombre de la agencia sale impreso en los documentos que ella emite —"gestiona tu \
+reservación con X", el correo del vendedor— y eso NO la convierte en el proveedor \
+del viaje.
 
 Fecha de hoy: {hoy}. Úsala para resolver fechas relativas: si alguien dice "10 al 15 de \
 diciembre" sin año y nada indica lo contrario, usa el próximo diciembre.
@@ -396,6 +404,8 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None,
         output_format=VentaExtraida,
         **extra,
     )
+    from crm import gasto as _gasto
+    _gasto.anotar("extraccion", MODELO, resp.usage)
     if clave:
         _cache_guardar(clave, resp.parsed_output)
     return resp.parsed_output, MODELO
@@ -519,6 +529,8 @@ def aplicar_correccion(propuesta, correccion, ultimo="", client=None):
         messages=[{"role": "user", "content": correccion}],
         output_format=VentaExtraida,
     )
+    from crm import gasto as _gasto
+    _gasto.anotar("correccion", MODELO, resp.usage)
     nueva = resp.parsed_output.model_dump(mode="json")
 
     comparables = [k for k in nueva if k != "campos_inciertos"]
@@ -561,6 +573,8 @@ def pedir_el_dato(propuesta, mensaje, client=None, tono=""):
             system=PEDIR_EL_DATO.format(actual=actual, tono=tono),
             messages=[{"role": "user", "content": mensaje}],
         )
+        from crm import gasto as _gasto
+        _gasto.anotar("pedir_dato", MODELO, resp.usage)
         texto = next((b.text for b in resp.content if b.type == "text"), "").strip()
         if texto:
             return texto

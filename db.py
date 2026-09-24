@@ -318,6 +318,35 @@ def init_db():
                 WHERE procesado_at IS NULL
             """)
 
+            # Lo que cuesta cada cosa que hace el bot, en tokens y en
+            # dólares, con su fecha. Hasta ahora el costo se estimaba
+            # mirando el tamaño del material, y eso sirve para una
+            # conversación pero no aguanta una decisión de precio ni
+            # contesta "¿cuál franquicia me cuesta de más?".
+            #
+            # `tenant_id` puede ser NULL: hay llamadas —una prueba desde un
+            # script, un arranque— que no son de nadie. Preferimos anotarlas
+            # sin dueño a perderlas.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS gasto_llm (
+                    id             BIGSERIAL PRIMARY KEY,
+                    tenant_id      INTEGER REFERENCES tenants(id),
+                    vendedor_id    INTEGER REFERENCES vendedores(id),
+                    operacion      TEXT NOT NULL,
+                    modelo         TEXT NOT NULL,
+                    entrada        INTEGER NOT NULL DEFAULT 0,
+                    salida         INTEGER NOT NULL DEFAULT 0,
+                    cache_lectura  INTEGER NOT NULL DEFAULT 0,
+                    costo_usd      NUMERIC(10,6) NOT NULL DEFAULT 0,
+                    referencia     INTEGER,
+                    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+                )
+            """)
+            cur.execute("""
+                CREATE INDEX IF NOT EXISTS idx_gasto_tenant_fecha
+                ON gasto_llm (tenant_id, created_at DESC)
+            """)
+
             # Lo que ya se le sacó a un material idéntico. No es caché de
             # prompt —eso ahorra centavos— sino no volver a llamar al modelo:
             # una conversación de 92 mil caracteres cuesta 30 centavos cada
@@ -1670,6 +1699,52 @@ def marcar_duplicado_avisado(extraccion_id, tenant_id):
                 WHERE id = %s AND tenant_id = %s
             """, (extraccion_id, tenant_id))
         conn.commit()
+    finally:
+        _pool.putconn(conn)
+
+
+def registrar_gasto(tenant_id, vendedor_id, operacion, modelo, entrada,
+                    salida, cache_lectura, costo_usd, referencia=None):
+    """Anota lo que costó una llamada al modelo. Ver crm/gasto.py."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO gasto_llm (tenant_id, vendedor_id, operacion,
+                    modelo, entrada, salida, cache_lectura, costo_usd,
+                    referencia)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """, (tenant_id, vendedor_id, operacion, modelo, entrada, salida,
+                  cache_lectura, costo_usd, referencia))
+        conn.commit()
+    finally:
+        _pool.putconn(conn)
+
+
+def resumen_gasto(tenant_id=None, dias=30):
+    """Cuánto se gastó, partido por día y por operación.
+
+    Es la consulta que contesta las preguntas que importan: cuánto cuesta
+    una franquicia al mes, qué parte se va en leer material y qué parte en
+    conversar, y si un cambio de prompt movió la aguja.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT date_trunc('day', created_at)::date AS dia,
+                       operacion, modelo,
+                       count(*) AS llamadas,
+                       sum(entrada) AS entrada,
+                       sum(salida) AS salida,
+                       sum(costo_usd) AS costo
+                FROM gasto_llm
+                WHERE created_at > now() - make_interval(days => %s)
+                  AND (%s::int IS NULL OR tenant_id = %s)
+                GROUP BY 1, 2, 3
+                ORDER BY 1 DESC, 7 DESC
+            """, (dias, tenant_id, tenant_id))
+            return _filas_a_dicts(cur)
     finally:
         _pool.putconn(conn)
 

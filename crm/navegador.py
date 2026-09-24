@@ -108,31 +108,6 @@ def leer_pagina(url, con_captura=True):
                     pass
                 texto = pagina.inner_text("body")
 
-                # `inner_text` solo devuelve nodos de texto, así que un logo
-                # se pierde: la marca del portal vive en el `alt` de una
-                # imagen, no en el cuerpo. Por eso la cotización de HotelDO
-                # llegaba al modelo sin decir de quién era, y él —bien— no
-                # inventaba un proveedor. Se recogen aparte el título y los
-                # textos alternativos, que es donde están las marcas.
-                try:
-                    marcas = pagina.evaluate("""() => {
-                        const v = new Set();
-                        if (document.title) v.add(document.title);
-                        const sel = 'img[alt], img[title], [aria-label], svg title';
-                        for (const el of document.querySelectorAll(sel)) {
-                            const t = (el.getAttribute('alt') || el.getAttribute('title')
-                                       || el.getAttribute('aria-label')
-                                       || el.textContent || '').trim();
-                            if (t && t.length <= 80) v.add(t);
-                        }
-                        return [...v].slice(0, 15);
-                    }""")
-                except Exception:
-                    marcas = []
-                if marcas:
-                    texto = ("[Marcas y logotipos de la página]: "
-                             + " · ".join(marcas) + "\n\n" + texto)
-
                 # Solo la parte de arriba: ahí están la marca y el encabezado.
                 # La página entera puede ser larguísima y el resto ya viaja
                 # como texto, que es más barato y más fiable que una imagen.
