@@ -389,6 +389,14 @@ def _clave_cache(sistema, texto, pdfs, imgs):
     h = hashlib.sha256()
     h.update(MODELO.encode("utf-8"))
     h.update(sistema.encode("utf-8"))
+    # El esquema va en la llave junto con el prompt, y no es un detalle: la
+    # mitad del contrato vive en las descripciones de los campos, no en las
+    # instrucciones. Cuando se afinó `ciudad_salida` para que escribiera
+    # "Guadalajara" y no "GDL", el prompt no cambió ni un byte y el caché
+    # siguió sirviendo la lectura vieja — la corrección no existía para quien
+    # ya había subido ese material.
+    h.update(json.dumps(VentaExtraida.model_json_schema(),
+                        sort_keys=True, ensure_ascii=False).encode("utf-8"))
     h.update((texto or "").encode("utf-8"))
     for uno in pdfs:
         h.update(b"pdf")
