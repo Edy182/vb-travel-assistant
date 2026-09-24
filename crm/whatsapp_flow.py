@@ -722,6 +722,16 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
                 # Dijo qué campo está mal pero no cuál es el valor correcto.
                 # Adivinarlo es peor que preguntar: la vez que lo adivinó se
                 # inventó un precio que nadie había dicho.
+                #
+                # Si veníamos preguntando por un monto, se vuelve a preguntar
+                # por ESE monto y no en genérico. Perder de vista qué campo
+                # se preguntó no es un detalle de redacción: medido, con la
+                # pregunta de la comisión delante "2 mil usd" va a la
+                # comisión, y con la genérica el modelo lo mete en el precio
+                # y borra los 15,988 buenos. Preguntar mal destruye un dato.
+                faltan = _falta_dinero(vigente)
+                if faltan and pendiente.get("precio_preguntado"):
+                    return Respuesta(_pregunta_dinero(faltan))
                 return Respuesta(
                     "Entendí que hay algo que corregir, pero no cuál es el "
                     "dato correcto. Dímelo con el valor: por ejemplo "
