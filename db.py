@@ -1126,13 +1126,13 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
             cur.execute("""
                 INSERT INTO ventas (
                     tenant_id, vendedor_id, folio, cliente_id, destino,
-                    fecha_ida, fecha_vuelta,
+                    fecha_cierre, fecha_ida, fecha_vuelta,
                     adultos, ninos, edades_ninos, categoria_hotel, hotel, tipo,
                     ciudad_salida, precio_venta, costo, comision, moneda,
                     proveedor, numero_reserva, estatus, notas
                 ) VALUES (
                     %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s, %s, %s, %s
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s
                 ) RETURNING id, folio
             """, (
                 # De quién es la venta. Se venía leyendo de la extracción
@@ -1144,6 +1144,17 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
                 # alguien que no sea dueño.
                 tenant_id, vendedor_id, folio, cliente_id,
                 (confirmado.get("destino") or "").strip() or "Sin destino",
+                # La fecha de RESERVA: cuándo se vendió, no cuándo viaja ni
+                # cuándo el mayorista pague. Es la convención con la que la
+                # industria mide la producción del mes, y es la que el
+                # equipo siente como suya. Se asume hoy porque el 95% de las
+                # veces se registra el mismo día; quien capture tarde la
+                # corrige por chat.
+                #
+                # Hoy en hora de México y no del servidor: Railway corre en
+                # UTC y a partir de las 18:00 hora local ya es el día
+                # siguiente allá, lo que mandaría ventas al mes que no es.
+                _hoy_mx(),
                 confirmado.get("fecha_ida") or None,
                 confirmado.get("fecha_vuelta") or None,
                 int(confirmado.get("adultos") or 0),
@@ -1807,12 +1818,28 @@ def marcar_duplicado_avisado(extraccion_id, tenant_id):
 # `tenant_id`, `vendedor_id`, `folio` ni `created_at`: son la identidad de la
 # venta, no sus datos, y moverlos desde un chat rompe la contabilidad sin que
 # nadie se entere.
+def _hoy_mx():
+    """Hoy donde está la agencia, no donde está el servidor.
+
+    Se toma prestado de `crm.extraction`, que es donde vive la zona y su
+    respaldo. Railway corre en UTC: a partir de las 18:00 hora de México ya
+    es el día siguiente allá, y una venta registrada el 30 por la noche
+    caería en el mes siguiente.
+    """
+    from crm.extraction import hoy
+    return hoy()
+
+
 CAMPOS_EDITABLES = {
     "destino", "fecha_ida", "fecha_vuelta", "adultos", "ninos",
     "categoria_hotel", "hotel", "tipo", "ciudad_salida",
     "precio_venta", "costo", "comision", "moneda", "proveedor",
     "numero_reserva", "estatus", "notas",
     "motivo_cancelacion", "detalle_cancelacion",
+    # Cuándo se reservó. Se pone sola al registrar, pero se edita: alguien
+    # que captura el lunes la venta del sábado necesita poder moverla, o su
+    # reporte de comisiones pone el dinero en el mes equivocado.
+    "fecha_cierre",
 }
 
 
@@ -2274,7 +2301,7 @@ def resumen_comisiones(tenant_id, meses=12):
     try:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT to_char(date_trunc('month', v.created_at), 'YYYY-MM') AS mes,
+                SELECT to_char(date_trunc('month', COALESCE(v.fecha_cierre, v.created_at::date)), 'YYYY-MM') AS mes,
                        COALESCE(s.nombre, 'Sin asignar') AS staff,
                        count(*) AS viajes,
                        COALESCE(sum(v.precio_venta), 0) AS vendido,
@@ -2283,8 +2310,8 @@ def resumen_comisiones(tenant_id, meses=12):
                 LEFT JOIN vendedores s ON s.id = v.vendedor_id
                 WHERE v.tenant_id = %s
                   AND v.estatus = 'vendida'
-                  AND v.created_at >= date_trunc('month', NOW())
-                                      - (%s || ' months')::interval
+                  AND COALESCE(v.fecha_cierre, v.created_at::date)
+                      >= (date_trunc('month', NOW()) - (%s || ' months')::interval)::date
                 GROUP BY 1, 2
                 ORDER BY 1 DESC, comision DESC
             """, (tenant_id, meses))
@@ -2322,7 +2349,7 @@ def reporte_conversion(tenant_id):
             motivos = _filas_a_dicts(cur)
 
             cur.execute("""
-                SELECT to_char(date_trunc('month', created_at), 'YYYY-MM') AS mes,
+                SELECT to_char(date_trunc('month', COALESCE(fecha_cierre, created_at::date)), 'YYYY-MM') AS mes,
                        count(*) FILTER (WHERE estatus = 'vendida') AS vendidas,
                        count(*) FILTER (WHERE estatus = 'cotizada') AS cotizadas,
                        count(*) FILTER (WHERE estatus = 'cancelada') AS canceladas

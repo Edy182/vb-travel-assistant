@@ -16,6 +16,7 @@ import { getReportes } from "@/lib/api";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { Caja, Encabezado, Tarjeta, Th, Vacio, dinero, mes } from "@/components/panel";
+import { BarrasMes } from "@/components/barras-mes";
 
 interface PorEstatus { estatus: string; n: number; monto: number }
 interface Motivo { motivo: string; n: number }
@@ -91,6 +92,11 @@ export default function ReportesPage() {
 
               <section>
                 <h2 className="mb-3 text-[13px] font-semibold text-[#555]">Por mes</h2>
+                {/* La gráfica arriba y la tabla abajo: una para ver la
+                    tendencia, la otra para leer el número exacto. */}
+                <div className="mb-3">
+                  <BarrasMes datos={datos.por_mes} />
+                </div>
                 <Caja>
                   <table className="w-full">
                     <caption className="sr-only">Viajes por mes y estatus</caption>
