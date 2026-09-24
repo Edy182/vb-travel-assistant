@@ -93,6 +93,18 @@ def main():
             for t, n in _contar(cur).items():
                 print(f"  {t:20s} {n:>4d}")
 
+            # La bienvenida se manda una sola vez por vendedor en toda su
+            # vida, así que borrar las ventas no la trae de vuelta. Para
+            # probar desde cero hace falta esto, y por eso va detrás de una
+            # bandera: en producción nadie quiere que el bot se vuelva a
+            # presentar solo porque se limpió la base.
+            if args.bienvenidas:
+                cur.execute("UPDATE vendedores SET bienvenida_at = NULL "
+                            "RETURNING nombre")
+                nombres = ", ".join(f[0] for f in cur.fetchall())
+                conn.commit()
+                print(f"\nbienvenidas reiniciadas: {nombres}")
+
             print(f"\narchivos borrados: {borrados} de {len(rutas)}")
             if faltaron:
                 print("no se pudieron borrar (¿el volumen no está montado aquí?):")
