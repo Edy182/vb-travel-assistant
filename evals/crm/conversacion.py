@@ -1,0 +1,220 @@
+# -*- coding: utf-8 -*-
+"""Regresión de la conversación completa.
+
+Los otros dos conjuntos miden piezas sueltas: `run.py` mide qué entiende el
+modelo de un material, `clasificador.py` mide qué entiende de una respuesta.
+Ninguno toca el camino donde de verdad se rompió todo — confirmar, preguntar,
+contestar, corregir, registrar — y por eso cada bug de esa costura lo
+encontró Edgar escribiendo por WhatsApp en vez de una prueba.
+
+Corre contra los modelos de verdad y el tenant de pruebas, no contra
+simulacros: los fallos vivían justo en la juntura entre entender y ejecutar,
+y un simulacro no la toca.
+
+    venv/Scripts/python.exe evals/crm/conversacion.py
+    venv/Scripts/python.exe evals/crm/conversacion.py --origen real
+    venv/Scripts/python.exe evals/crm/conversacion.py --caso comision_sin_nombrar
+
+## Qué se afirma
+
+El estado, no la prosa. El bot redacta distinto cada vez y exigirle una
+frase literal haría la prueba frágil por la razón equivocada. Así que se
+afirma qué quedó en el borrador (`campos`), si se registró la venta
+(`registrada`), y qué reja se disparó (`pide`).
+
+`pide` se detecta con frases que son NUESTRAS, no del modelo: "Antes de
+registrarla: no encontré", "Esa venta ya está registrada", "Puedes subirlo
+aquí". Están escritas a mano en el código, así que compararlas es estable.
+"""
+import argparse
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__)))))
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+import db  # noqa: E402
+from crm.whatsapp_flow import manejar_mensaje  # noqa: E402
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+
+# El tenant de pruebas. Nunca el 1: durante el desarrollo se confirmó por
+# accidente una venta que Edgar estaba capturando en vivo, y eso no se puede
+# volver a permitir desde un script automático.
+TENANT = int(os.getenv("CRM_EVAL_TENANT", "2"))
+VENDEDOR = int(os.getenv("CRM_EVAL_VENDEDOR", "4"))
+
+# Frases nuestras, no del modelo. Cada una identifica una rama del flujo.
+REJAS = {
+    "dinero": "Antes de registrarla: no encontré",
+    "valor": "Entendí que hay algo que corregir, pero no cuál",
+    "duplicado": "Esa venta ya está registrada",
+    "liga": "Puedes subirlo aquí",
+    "que_corregir": "Dime qué está mal y lo corrijo",
+    "descartada": "De acuerdo, no la registro",
+    "resuelta": "Esa venta ya se resolvió",
+}
+
+
+def _rama(texto):
+    """Qué reja contestó, o None si fue un resumen o texto libre."""
+    for nombre, frase in REJAS.items():
+        if frase in texto:
+            return nombre
+    if texto.startswith("Registrada"):
+        return "registrada"
+    return None
+
+
+def _limpiar():
+    """Deja el tenant de pruebas en cero antes de cada caso.
+
+    También se borran las ventas, no solo lo pendiente: sin eso el aviso de
+    duplicado se dispara con la venta que dejó el caso anterior y los casos
+    dejan de ser independientes. Pasó en la primera corrida.
+    """
+    for e in db.listar_extracciones(TENANT, "pendiente", limite=50):
+        db.descartar_extraccion(e["id"], TENANT)
+    conn = db._pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            for tabla in ("documentos", "extracciones", "ventas", "clientes"):
+                cur.execute(f"DELETE FROM {tabla} WHERE "
+                            + ("tenant_id = %s" if tabla != "documentos" else
+                               "venta_id IN (SELECT id FROM ventas WHERE tenant_id = %s)"),
+                            (TENANT,))
+        conn.commit()
+    finally:
+        db._pool.putconn(conn)
+
+
+def _borrador(extraccion_id):
+    e = db.get_extraccion(extraccion_id, TENANT) if extraccion_id else None
+    if not e:
+        return {}
+    return e.get("confirmado") or e.get("propuesta") or {}
+
+
+def _igual(esperado, obtenido):
+    """Compara como lo haría una persona: 2000 y 2000.0 son lo mismo."""
+    if isinstance(esperado, (int, float)) and isinstance(obtenido, (int, float)):
+        return float(esperado) == float(obtenido)
+    return str(esperado).strip().lower() == str(obtenido).strip().lower()
+
+
+def correr_caso(caso, verboso=False):
+    """Devuelve (fallos, segundos). Un fallo es (turno, qué, esperado, obtenido)."""
+    t0 = time.time()
+    _limpiar()
+    fallos = []
+
+    eid = None
+    if caso.get("propuesta"):
+        eid = db.crear_extraccion(
+            TENANT, caso.get("material", "caso de regresión"),
+            caso.get("origen_material", "export"),
+            dict(caso["propuesta"]), "eval")
+
+    tenant = {"id": TENANT, "name": "Agencia de Pruebas"}
+    vendedor = {"id": VENDEDOR, "nombre": "Vendedor de pruebas"}
+
+    for i, turno in enumerate(caso["turnos"], 1):
+        respuesta = manejar_mensaje(
+            tenant, vendedor, turno.get("vendedor", ""), db=db,
+            boton=turno.get("boton", ""))
+        texto = respuesta.texto
+
+        # Lo mismo que hace app.py::_responder_vendedor, y sin esto la
+        # corrección y el clasificador se quedan ciegos — que era el bug.
+        pend = db.listar_extracciones(TENANT, "pendiente", limite=1)
+        if pend:
+            eid = pend[0]["id"]
+            db.guardar_ultimo_bot(eid, TENANT, texto)
+
+        espera = turno.get("espera") or {}
+        rama = _rama(texto)
+
+        if verboso:
+            etq = f"[{turno.get('boton')}]" if turno.get("boton") else repr(turno.get("vendedor", ""))
+            print(f"    turno {i} {etq} -> {rama or 'resumen'}: {texto.splitlines()[0][:90]}")
+
+        if "pide" in espera and rama != espera["pide"]:
+            fallos.append((i, "rama", espera["pide"], rama or "resumen"))
+
+        if espera.get("registrada") and rama != "registrada":
+            fallos.append((i, "no se registró", "registrada", rama or "resumen"))
+        if espera.get("registrada") is False and rama == "registrada":
+            fallos.append((i, "se registró de más", "no registrada", "registrada"))
+
+        for campo, valor in (espera.get("campos") or {}).items():
+            obtenido = _borrador(eid).get(campo)
+            if not _igual(valor, obtenido):
+                fallos.append((i, campo, valor, obtenido))
+
+        for campo in (espera.get("sin_tocar") or []):
+            antes = (caso.get("propuesta") or {}).get(campo)
+            if not _igual(antes, _borrador(eid).get(campo)):
+                fallos.append((i, f"{campo} (no debía cambiar)", antes,
+                               _borrador(eid).get(campo)))
+
+    _limpiar()
+    return fallos, time.time() - t0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--caso", help="corre solo este id")
+    ap.add_argument("--origen", choices=("real", "sintetico"),
+                    help="real = pasó en producción; sintetico = generado")
+    ap.add_argument("-v", "--verboso", action="store_true")
+    args = ap.parse_args()
+
+    db.init_db()
+    with open(os.path.join(AQUI, "casos_conversacion.json"), encoding="utf-8") as f:
+        cfg = json.load(f)
+
+    casos = cfg["casos"]
+    if args.caso:
+        casos = [c for c in casos if c["id"] == args.caso]
+    if args.origen:
+        casos = [c for c in casos if c.get("origen") == args.origen]
+    if not casos:
+        print("ningún caso coincide")
+        sys.exit(2)
+
+    print("=" * 78)
+    print(f"Regresión de conversación — {len(casos)} casos")
+    print("=" * 78)
+
+    malos = []
+    for n, caso in enumerate(casos, 1):
+        marca = "real" if caso.get("origen") == "real" else "sint"
+        fallos, seg = correr_caso(caso, verboso=args.verboso)
+        estado = "OK" if not fallos else f"FALLA ({len(fallos)})"
+        print(f"\n[{n}/{len(casos)}] {marca} · {caso['id']} ({seg:.0f}s) {estado}")
+        if fallos:
+            malos.append((caso, fallos))
+            for turno, que, esperado, obtenido in fallos:
+                print(f"      turno {turno} · {que}: esperaba {esperado!r}, obtuvo {obtenido!r}")
+
+    print("\n" + "=" * 78)
+    for origen in ("real", "sintetico"):
+        del_tipo = [c for c in casos if c.get("origen") == origen]
+        if not del_tipo:
+            continue
+        fallados = sum(1 for c, _ in malos if c.get("origen") == origen)
+        print(f"  {origen:9s} {len(del_tipo) - fallados}/{len(del_tipo)} sin fallos")
+    print(f"  {'TOTAL':9s} {len(casos) - len(malos)}/{len(casos)}")
+
+    if malos:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

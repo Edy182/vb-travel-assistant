@@ -1,10 +1,14 @@
 # Regresión del registro de ventas
 
-Son dos conjuntos, porque son dos cosas que se rompen por separado: lo que el
-modelo **entiende del material** (`run.py`) y lo que entiende de **lo que le
-contesta el vendedor** (`clasificador.py`). Una extracción impecable no sirve
-de nada si al responder "15,988 USD" el bot entiende "confirmar" y registra
-la venta con el precio viejo.
+Son tres conjuntos, porque son tres cosas que se rompen por separado: lo que
+el modelo **entiende del material** (`run.py`), lo que entiende de **lo que le
+contesta el vendedor** (`clasificador.py`), y lo que pasa **a lo largo de la
+conversación completa** (`conversacion.py`).
+
+El tercero es el que faltaba, y es donde estaban casi todos los bugs. Durante
+dos días el único que probaba el camino de confirmar → preguntar → contestar
+→ corregir → registrar fue Edgar, escribiendo por WhatsApp. Cada turno suyo
+era la primera vez que ese camino corría.
 
 # 1. Extracción — `run.py`
 
@@ -116,3 +120,58 @@ habría registrado la venta con el precio viejo sin avisar.
 Lo que faltaba era contexto, no inteligencia: con el resumen y la última
 frase del bot delante, el mismo Haiku clasifica los dieciocho casos bien, tres
 veces seguidas.
+
+
+# 3. Conversación completa — `conversacion.py`
+
+```
+venv/Scripts/python.exe evals/crm/conversacion.py
+venv/Scripts/python.exe evals/crm/conversacion.py --origen real
+venv/Scripts/python.exe evals/crm/conversacion.py --caso comision_sin_nombrar -v
+```
+
+Diálogos de varios turnos contra el flujo de verdad, los modelos de verdad y
+el tenant de pruebas. Nada de simulacros: los fallos vivían justo en la
+juntura entre entender y ejecutar, y un simulacro no la toca. Tarda dos
+minutos y cuesta unos centavos, porque son mensajes de una línea.
+
+## Qué se afirma
+
+**El estado, no la prosa.** El bot redacta distinto cada vez y exigirle una
+frase literal haría la prueba frágil por la razón equivocada. Se afirma qué
+quedó en el borrador (`campos`), qué no debía moverse (`sin_tocar`), si se
+registró la venta (`registrada`) y qué reja se disparó (`pide`).
+
+`pide` se detecta con frases que son **nuestras**, no del modelo: *"Antes de
+registrarla: no encontré"*, *"Esa venta ya está registrada"*, *"Puedes
+subirlo aquí"*. Están escritas a mano en el código, así que compararlas es
+estable aunque el resumen de al lado cambie de redacción.
+
+## Las dos mitades
+
+**`real`** — pasó en producción, copiado textual del historial de WhatsApp.
+Estos no pueden fallar nunca: cada uno es un bug que ya le costó tiempo a un
+vendedor. `"Precio"` a secas, `"2 mil usd"` tras la pregunta de la comisión,
+`"Link"`, el zip repetido, los dos vouchers de Gisela.
+
+**`sintetico`** — escritos a partir del catálogo de fallas que la
+investigación de diálogo orientado a tarea (MultiWOZ, Schema-Guided Dialogue)
+identificó para el relleno de campos con confirmación. No se le pidió a un
+modelo "inventa conversaciones" — eso produce vendedores educados que dicen
+"el precio son 45,000". Se tomó cada modo de falla conocido y se escribió un
+caso hostil contra nuestro esquema: responder de más, responder de menos,
+corregir lo ya corregido, negar sin dar el reemplazo, unidad implícita,
+confirmar con reservas, cambiar de tema a media confirmación.
+
+Un caso sintético que falla es **una hipótesis**, no un bug: se revisa antes
+de tocar código. Uno real que falla es una regresión y se arregla.
+
+## Lo que ya encontró
+
+En su primera corrida destapó que `"Precio"` después de *"dime qué está mal"*
+se clasificaba como `otro` **una de cada cinco veces**, y en esa una el bot
+repetía el mismo resumen sin hacer nada — por fuera, idéntico a ignorar al
+vendedor. Nunca se pudo reproducir a mano porque no falla siempre.
+
+También destapó un bug en sí misma: los casos no se limpiaban entre sí, así
+que la venta de uno disparaba el aviso de duplicado en el siguiente.
