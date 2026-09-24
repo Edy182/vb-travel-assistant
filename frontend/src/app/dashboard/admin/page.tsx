@@ -47,6 +47,11 @@ const emptyForm: EditForm = { name: "", slug: "", email: "", password: "", twili
 
 export default function AdminPage() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
+  // Las inactivas no se borran —tienen ventas colgando— pero tampoco tienen
+  // por qué estar en la lista todos los días. Entre ellas está la agencia
+  // de pruebas, que existe para que la suite de evaluación no siembre
+  // ventas falsas en una franquicia de verdad.
+  const [verInactivas, setVerInactivas] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<EditForm>(emptyForm);
@@ -147,7 +152,7 @@ export default function AdminPage() {
 
         {/* Las otras dos herramientas de operar el SaaS. Viven aquí y no en
             el menú del franquiciatario: no son suyas. */}
-        <div className="mt-3 flex gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <Link
             href="/dashboard/monitor"
             className="flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.08] bg-white px-3 text-[13px] text-[#555] transition-colors hover:bg-[#f7f7f7]"
@@ -160,6 +165,15 @@ export default function AdminPage() {
           >
             <AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.5} /> Errores
           </Link>
+          <label className="ml-auto flex cursor-pointer items-center gap-2 text-[13px] text-[#888]">
+            <input
+              type="checkbox"
+              checked={verInactivas}
+              onChange={(e) => setVerInactivas(e.target.checked)}
+              className="h-3.5 w-3.5 cursor-pointer rounded border-black/20 text-[#635bff] focus:ring-2 focus:ring-[#635bff]/30"
+            />
+            Ver inactivas
+          </label>
         </div>
       </div>
 
@@ -238,7 +252,7 @@ export default function AdminPage() {
         )}
 
         <div className="space-y-3">
-          {tenants.map((t, i) => (
+          {tenants.filter((t) => verInactivas || t.active).map((t, i) => (
             <motion.div
               key={t.id}
               initial={{ opacity: 0, y: 8 }}
