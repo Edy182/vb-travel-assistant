@@ -300,9 +300,9 @@ export default function TranscriptPage() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
               <Link
-                href="/dashboard"
+                href="/dashboard/pendientes"
                 className="flex h-8 w-8 items-center justify-center rounded-lg transition-colors duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-black/[0.04]"
-                aria-label="Volver al panel"
+                aria-label="Volver a pendientes"
               >
                 <ArrowLeft className="h-4 w-4 text-[#888]" />
               </Link>

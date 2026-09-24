@@ -178,3 +178,10 @@ export async function getSubscription() {
   const res = await fetchAPI("/api/subscription");
   return res.json();
 }
+
+/** Las ventas registradas de la franquicia, las más recientes primero. */
+export async function getVentas() {
+  const res = await fetchAPI("/api/crm/ventas");
+  const data = await res.json();
+  return data.ventas ?? [];
+}
