@@ -182,10 +182,8 @@ class VentaExtraida(BaseModel):
     proveedor: str = Field(
         ...,
         description=(
-            "Mayorista o portal con el que se compró. Si el material es una "
-            "cotización de un portal, el proveedor es ese portal, aunque no "
-            "se nombre en el texto: dedúcelo del dominio de la liga o de la "
-            "marca de la página."
+            "La empresa a la que la agencia le compró el viaje: el portal "
+            "o el proveedor con el que tiene cuenta."
         ),
     )
 

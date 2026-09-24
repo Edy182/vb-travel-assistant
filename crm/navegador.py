@@ -59,13 +59,29 @@ def _es_publica(url):
     return True
 
 
-def leer_pagina(url):
-    """Devuelve el texto visible de la página ya renderizada."""
+def leer_pagina(url, con_captura=True):
+    """Devuelve `(texto, captura_png)` de la página ya renderizada.
+
+    La captura existe porque el texto no alcanza. La cotización de HotelDO
+    llega como 1,242 caracteres donde la marca del proveedor no aparece por
+    ningún lado: el logo está arriba a la izquierda, es una imagen sin texto
+    alternativo, y `inner_text` no ve imágenes. El vendedor lo lee de un
+    vistazo y el modelo recibía un volcado donde eso no existe.
+
+    Mandarle la página como la ve una persona cuesta medio centavo —unos
+    2,600 tokens de imagen— y arregla algo más que el logo: cualquier dato
+    que el portal dibuje en vez de escribir, una tabla en PNG o un precio
+    dentro de un banner, hoy es invisible.
+
+    `con_captura=False` cuando solo se quiere el texto.
+    """
     if not _es_publica(url):
         raise NoSePudoLeer("esa dirección no es una página pública")
 
     if not _turno.acquire(timeout=30):
         raise NoSePudoLeer("el navegador está ocupado, intenta en un momento")
+
+    captura = None
     try:
         from playwright.sync_api import sync_playwright
 
@@ -91,6 +107,43 @@ def leer_pagina(url):
                 except Exception:
                     pass
                 texto = pagina.inner_text("body")
+
+                # `inner_text` solo devuelve nodos de texto, así que un logo
+                # se pierde: la marca del portal vive en el `alt` de una
+                # imagen, no en el cuerpo. Por eso la cotización de HotelDO
+                # llegaba al modelo sin decir de quién era, y él —bien— no
+                # inventaba un proveedor. Se recogen aparte el título y los
+                # textos alternativos, que es donde están las marcas.
+                try:
+                    marcas = pagina.evaluate("""() => {
+                        const v = new Set();
+                        if (document.title) v.add(document.title);
+                        const sel = 'img[alt], img[title], [aria-label], svg title';
+                        for (const el of document.querySelectorAll(sel)) {
+                            const t = (el.getAttribute('alt') || el.getAttribute('title')
+                                       || el.getAttribute('aria-label')
+                                       || el.textContent || '').trim();
+                            if (t && t.length <= 80) v.add(t);
+                        }
+                        return [...v].slice(0, 15);
+                    }""")
+                except Exception:
+                    marcas = []
+                if marcas:
+                    texto = ("[Marcas y logotipos de la página]: "
+                             + " · ".join(marcas) + "\n\n" + texto)
+
+                # Solo la parte de arriba: ahí están la marca y el encabezado.
+                # La página entera puede ser larguísima y el resto ya viaja
+                # como texto, que es más barato y más fiable que una imagen.
+                if con_captura:
+                    try:
+                        captura = pagina.screenshot(
+                            type="png",
+                            clip={"x": 0, "y": 0, "width": 1280, "height": 900},
+                        )
+                    except Exception as e:
+                        print(f"CRM captura: {e}", flush=True)
             finally:
                 navegador.close()
     except NoSePudoLeer:
@@ -103,4 +156,4 @@ def leer_pagina(url):
     texto = (texto or "").strip()
     if not texto:
         raise NoSePudoLeer("la página cargó vacía")
-    return texto[:MAX_CARACTERES]
+    return texto[:MAX_CARACTERES], captura
