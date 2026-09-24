@@ -459,15 +459,19 @@ def _enrutar(tenant, vendedor, texto, ultimo="", client=None):
     )
     from crm import gasto as _gasto
     _gasto.anotar("enrutador", MODELO_ENRUTADOR, resp.usage)
+    from crm import traza as _t
     for bloque in resp.content:
         if bloque.type == "tool_use":
+            _t.paso("enrutador", decision=bloque.name, con_contexto=bool(ultimo))
             if bloque.name == "registrar_venta":
                 return "registrar", None
             if bloque.name == "dar_liga_de_subida":
                 return "liga", None
             if bloque.name == "consultar_ventas":
                 return "consultar", None
+    from crm import traza
     respuesta = next((b.text for b in resp.content if b.type == "text"), "")
+    traza.paso("enrutador", decision="responder", con_contexto=bool(ultimo))
     return "responder", respuesta.strip()
 
 

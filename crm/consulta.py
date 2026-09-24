@@ -192,8 +192,11 @@ def atender(mensaje, tenant, vendedor, db, ultimo="", tono="", hoy="",
 
         historia.append({"role": "assistant", "content": resp.content})
         resultados = []
+        from crm import traza
         for c in llamadas:
             salida, toco = _ejecutar(c, tenant, vendedor, db)
+            traza.paso("herramienta", nombre=c.name, entrada=c.input,
+                       resultado=str(salida)[:400])
             hubo_cambios = hubo_cambios or toco
             resultados.append({
                 "type": "tool_result", "tool_use_id": c.id,
