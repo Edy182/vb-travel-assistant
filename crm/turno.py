@@ -38,25 +38,17 @@ MODELO = os.getenv("CRM_TURNO_MODEL", "claude-opus-5-5")
 # disciplina que nadie mide se incumple sola.
 GASTO = {"entrada": 0, "salida": 0}
 
-# Los campos que el modelo puede tocar. Se enumeran uno por uno, en vez de
-# aceptar un JSON libre, para que no pueda inventar campos ni devolver la
-# venta entera: una corrección cambia lo que el vendedor mencionó y deja el
-# resto intacto, y eso se garantiza mejor con el esquema que con el prompt.
-_TEXTO = {"type": "string"}
-_NUM = {"type": "number"}
-_ENTERO = {"type": "integer"}
+# Los campos que el modelo puede tocar, derivados del contrato de extracción
+# y no copiados de él. Tenerlos escritos dos veces es lo que hizo que la
+# herramienta de edición ofreciera estatus que no existen; ver
+# crm/vocabulario.py.
+#
+# `notas` se incluye y `campos_inciertos` no: lo primero es un dato de la
+# venta, lo segundo es una señal de la extracción que no le toca corregir al
+# vendedor.
+from crm.vocabulario import campos_de_venta
 
-CAMPOS = {
-    "nombre_cliente": _TEXTO, "telefono_cliente": _TEXTO,
-    "destino": _TEXTO, "fecha_ida": _TEXTO, "fecha_vuelta": _TEXTO,
-    "adultos": _ENTERO, "ninos": _ENTERO,
-    "edades_ninos": {"type": "array", "items": _ENTERO},
-    "categoria_hotel": _TEXTO, "hotel": _TEXTO, "tipo": _TEXTO,
-    "ciudad_salida": _TEXTO,
-    "precio_venta": _NUM, "costo": _NUM, "comision": _NUM, "moneda": _TEXTO,
-    "proveedor": _TEXTO, "numero_reserva": _TEXTO, "estatus": _TEXTO,
-    "notas": _TEXTO,
-}
+CAMPOS = campos_de_venta(omitir={"tipo_documento"})
 
 HERRAMIENTAS = [
     {

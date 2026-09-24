@@ -772,7 +772,12 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
         from crm.extraction import hoy as _hoy
         texto_resp, _ = atender(
             texto, tenant, vendedor, db, tono=INSTRUCCIONES_TONO,
+            ultimo=vendedor.get("ultima_consulta") or "",
             hoy=_hoy().isoformat(), client=client)
+        # Se guarda el intercambio para que el siguiente mensaje sepa de qué
+        # venta se venía hablando. Sin esto, "déjala como vendida" después de
+        # hablar de Valerie preguntaba "¿cuál venta?".
+        db.recordar_consulta(vendedor_id, tenant_id, texto, texto_resp)
         return Respuesta(texto_resp or
                          "No encontré esa venta. Dime el nombre del cliente "
                          "o el destino y la busco otra vez.")

@@ -414,6 +414,11 @@ def init_db():
                 # donde el dueño atiende y además revisa a su equipo esa
                 # distinción es el día a día.
                 ("vendedores", "es_dueno", "BOOLEAN NOT NULL DEFAULT FALSE"),
+                # Las dos últimas frases de la consulta, para que "déjala
+                # como vendida" sepa de cuál venta habla. Consultar es
+                # multi-turno por naturaleza y no tiene dónde colgarse: no
+                # hay extracción pendiente como en el registro.
+                ("vendedores", "ultima_consulta", "TEXT DEFAULT ''"),
             ]:
                 cur.execute(
                     f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {columna} {tipo}"
@@ -1744,6 +1749,26 @@ CAMPOS_EDITABLES = {
     "precio_venta", "costo", "comision", "moneda", "proveedor",
     "numero_reserva", "estatus", "notas",
 }
+
+
+def recordar_consulta(vendedor_id, tenant_id, pregunta, respuesta):
+    """Guarda el último intercambio de consulta de ese vendedor.
+
+    Dos frases, no un historial. Alcanzan para que "déjala como vendida"
+    sepa de qué venta se venía hablando, que es el único hilo que hay que
+    sostener; guardar más sería pagar tokens por conversación vieja.
+    """
+    texto = f"Él preguntó: {pregunta}\nTú contestaste: {respuesta}"
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE vendedores SET ultima_consulta = %s
+                WHERE id = %s AND tenant_id = %s
+            """, (texto[:3000], vendedor_id, tenant_id))
+        conn.commit()
+    finally:
+        _pool.putconn(conn)
 
 
 def buscar_ventas(tenant_id, texto="", limite=5):

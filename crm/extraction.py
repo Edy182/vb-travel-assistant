@@ -162,9 +162,12 @@ class VentaExtraida(BaseModel):
     precio_venta: float = Field(
         ...,
         description=(
-            "Lo que pagó o va a pagar el cliente, en total. Tiene que ser una "
-            "cifra que alguien escribió: NO la calcules sumando conceptos. "
-            "0 si no se menciona."
+            "Lo que pagó o va a pagar el cliente, en total. Tiene que ser "
+            "una cifra que alguien escribió: NO la calcules sumando "
+            "conceptos sueltos. La única cuenta permitida es el precio por "
+            "persona: si dice '5,287 por persona' y son 9 pasajeros, son "
+            "47583 — ahí los dos factores están escritos y es la cuenta que "
+            "haría el vendedor en la calculadora. 0 si no se menciona."
         ),
     )
     costo: float = Field(
