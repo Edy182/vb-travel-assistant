@@ -11,12 +11,11 @@
  * agrupar.
  */
 
-import { useEffect, useState } from "react";
 import { getReportes } from "@/lib/api";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
-import { Caja, Encabezado, Tarjeta, Th, Vacio, dinero, mes } from "@/components/panel";
-import { BarrasMes } from "@/components/barras-mes";
+import { useDatos } from "@/hooks/useDatos";
+import { COLOR_BARRA, Caja, Encabezado, Proporcion, Tarjeta, Th, Vacio, dinero, mes } from "@/components/panel";
 
 interface PorEstatus { estatus: string; n: number; monto: number }
 interface Motivo { motivo: string; n: number }
@@ -36,15 +35,10 @@ function porcentaje(parte: number, total: number) {
 }
 
 export default function ReportesPage() {
-  const [datos, setDatos] = useState<Reportes>(VACIO);
-  const [cargando, setCargando] = useState(true);
-
-  useEffect(() => {
-    getReportes()
-      .then((d) => setDatos({ ...VACIO, ...d }))
-      .catch(console.error)
-      .finally(() => setCargando(false));
-  }, []);
+  const { datos, cargando } = useDatos<Reportes>(
+    () => getReportes().then((d) => ({ ...VACIO, ...d })),
+    VACIO
+  );
 
   const cuenta = (e: string) =>
     datos.por_estatus.find((x) => x.estatus === e)?.n ?? 0;
@@ -92,11 +86,6 @@ export default function ReportesPage() {
 
               <section>
                 <h2 className="mb-3 text-[13px] font-semibold text-[#555]">Por mes</h2>
-                {/* La gráfica arriba y la tabla abajo: una para ver la
-                    tendencia, la otra para leer el número exacto. */}
-                <div className="mb-3">
-                  <BarrasMes datos={datos.por_mes} />
-                </div>
                 <Caja>
                   <table className="w-full">
                     <caption className="sr-only">Viajes por mes y estatus</caption>
@@ -106,7 +95,7 @@ export default function ReportesPage() {
                         <Th>Vendidas</Th>
                         <Th>Abiertas</Th>
                         <Th>Canceladas</Th>
-                        <Th oculta>Conversión</Th>
+                        <Th>Conversión</Th>
                       </tr>
                     </thead>
                     <tbody>
@@ -118,24 +107,35 @@ export default function ReportesPage() {
                               <p className="text-[14px] text-[#0a0a0a]">{mes(m.mes)}</p>
                             </td>
                             <td className="px-5 py-3.5">
-                              <p className="text-[14px] tabular-nums text-emerald-600">
+                              <p className="text-[14px] tabular-nums text-emerald-700">
                                 {m.vendidas}
                               </p>
                             </td>
                             <td className="px-5 py-3.5">
-                              <p className="text-[14px] tabular-nums text-amber-600">
+                              <p className="text-[14px] tabular-nums text-slate-600">
                                 {m.cotizadas}
                               </p>
                             </td>
                             <td className="px-5 py-3.5">
-                              <p className="text-[14px] tabular-nums text-red-500">
+                              <p className="text-[14px] tabular-nums text-rose-600">
                                 {m.canceladas}
                               </p>
                             </td>
-                            <td className="hidden px-5 py-3.5 md:table-cell">
-                              <p className="text-[14px] tabular-nums text-[#555]">
-                                {porcentaje(m.vendidas, t)}
-                              </p>
+                            <td className="px-5 py-3.5">
+                              <div className="flex items-center gap-3">
+                                <div className="hidden w-32 sm:block">
+                                  <Proporcion
+                                    partes={[
+                                      { valor: m.vendidas, color: COLOR_BARRA.vendidas, nombre: "Vendidas" },
+                                      { valor: m.cotizadas, color: COLOR_BARRA.cotizadas, nombre: "Abiertas" },
+                                      { valor: m.canceladas, color: COLOR_BARRA.canceladas, nombre: "Canceladas" },
+                                    ]}
+                                  />
+                                </div>
+                                <p className="text-[14px] tabular-nums text-[#555]">
+                                  {porcentaje(m.vendidas, t)}
+                                </p>
+                              </div>
                             </td>
                           </tr>
                         );

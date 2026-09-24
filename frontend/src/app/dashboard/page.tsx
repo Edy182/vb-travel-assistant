@@ -12,13 +12,13 @@
  * para repetir lo que ya se sabe calcular es deuda desde el primer día.
  */
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { getReportes, getComisiones, getVentas, getProximos } from "@/lib/api";
+import { useDatos } from "@/hooks/useDatos";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
-import { Caja, Encabezado, Tarjeta, Th, Vacio, cuando, dinero, fecha, mes } from "@/components/panel";
+import { Caja, Encabezado, Tarjeta, Th, Vacio, COLOR_ESTATUS, cuando, dinero, fecha, mes } from "@/components/panel";
 import { cn } from "@/lib/utils";
 
 interface Viaje {
@@ -62,36 +62,39 @@ interface Comision {
   comision: number;
 }
 
-const COLOR_ESTATUS: Record<string, string> = {
-  vendida: "bg-emerald-500/10 text-emerald-600",
-  cotizada: "bg-amber-500/10 text-amber-600",
-  cancelada: "bg-red-500/10 text-red-500",
+interface Resumen {
+  viajes: Viaje[];
+  comisiones: Comision[];
+  conversion: string;
+  porLiquidar: PorLiquidar[];
+  porSalir: PorSalir[];
+}
+
+const RESUMEN_VACIO: Resumen = {
+  viajes: [], comisiones: [], conversion: "—", porLiquidar: [], porSalir: [],
 };
 
-export default function ResumenPage() {
-  const [viajes, setViajes] = useState<Viaje[]>([]);
-  const [comisiones, setComisiones] = useState<Comision[]>([]);
-  const [conversion, setConversion] = useState<string>("—");
-  const [porLiquidar, setPorLiquidar] = useState<PorLiquidar[]>([]);
-  const [porSalir, setPorSalir] = useState<PorSalir[]>([]);
-  const [cargando, setCargando] = useState(true);
+/** Las cuatro llamadas que arma esta pantalla, en una sola promesa. */
+async function cargarResumen(): Promise<Resumen> {
+  const [v, c, r, p] = await Promise.all([
+    getVentas(), getComisiones(), getReportes(), getProximos(),
+  ]);
+  const porEstatus = r?.por_estatus ?? [];
+  const n = (e: string) =>
+    porEstatus.find((x: { estatus: string }) => x.estatus === e)?.n ?? 0;
+  const total = n("vendida") + n("cotizada") + n("cancelada");
+  return {
+    viajes: v,
+    comisiones: c,
+    conversion: total ? `${Math.round((n("vendida") / total) * 100)}%` : "—",
+    porLiquidar: p?.por_liquidar ?? [],
+    porSalir: p?.por_salir ?? [],
+  };
+}
 
-  useEffect(() => {
-    Promise.all([getVentas(), getComisiones(), getReportes(), getProximos()])
-      .then(([v, c, r, p]) => {
-        setViajes(v);
-        setComisiones(c);
-        setPorLiquidar(p?.por_liquidar ?? []);
-        setPorSalir(p?.por_salir ?? []);
-        const porEstatus = r?.por_estatus ?? [];
-        const n = (e: string) =>
-          porEstatus.find((x: { estatus: string }) => x.estatus === e)?.n ?? 0;
-        const total = n("vendida") + n("cotizada") + n("cancelada");
-        setConversion(total ? `${Math.round((n("vendida") / total) * 100)}%` : "—");
-      })
-      .catch(console.error)
-      .finally(() => setCargando(false));
-  }, []);
+export default function ResumenPage() {
+  const { datos, cargando } = useDatos(cargarResumen, RESUMEN_VACIO);
+  const { viajes, comisiones, conversion, porLiquidar, porSalir } = datos;
 
   const mesActual = comisiones.length ? comisiones[0].mes : "";
   const delMes = comisiones.filter((c) => c.mes === mesActual);

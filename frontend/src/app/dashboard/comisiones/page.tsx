@@ -11,13 +11,14 @@
  * Ese dato todavía no lo captura nadie.
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { getComisiones } from "@/lib/api";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { HistoryRowSkeleton } from "@/components/shimmer-skeleton";
 import { useSesion } from "@/hooks/useSesion";
+import { useDatos } from "@/hooks/useDatos";
 import { Caja, Encabezado, Tarjeta, Th, Vacio, dinero, mes } from "@/components/panel";
 
 interface Fila {
@@ -31,13 +32,8 @@ interface Fila {
 const ease = [0.23, 1, 0.32, 1] as const;
 
 export default function ComisionesPage() {
-  const [filas, setFilas] = useState<Fila[]>([]);
-  const [cargando, setCargando] = useState(true);
+  const { datos: filas, cargando } = useDatos<Fila[]>(getComisiones, []);
   const { hayEquipo } = useSesion();
-
-  useEffect(() => {
-    getComisiones().then(setFilas).catch(console.error).finally(() => setCargando(false));
-  }, []);
 
   // El mes en curso es el número que importa; el resto es historia.
   const mesActual = filas.length ? filas[0].mes : "";

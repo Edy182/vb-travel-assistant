@@ -8,13 +8,14 @@
  * por qué estar hasta arriba.
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { Search } from "lucide-react";
 import { getClientes } from "@/lib/api";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { HistoryRowSkeleton } from "@/components/shimmer-skeleton";
+import { useDatos } from "@/hooks/useDatos";
 import { Caja, Encabezado, Tarjeta, Th, Vacio, dinero, fecha } from "@/components/panel";
 
 interface Cliente {
@@ -31,13 +32,8 @@ interface Cliente {
 const ease = [0.23, 1, 0.32, 1] as const;
 
 export default function ClientesPage() {
-  const [clientes, setClientes] = useState<Cliente[]>([]);
   const [busqueda, setBusqueda] = useState("");
-  const [cargando, setCargando] = useState(true);
-
-  useEffect(() => {
-    getClientes().then(setClientes).catch(console.error).finally(() => setCargando(false));
-  }, []);
+  const { datos: clientes, cargando } = useDatos<Cliente[]>(getClientes, []);
 
   const q = busqueda.trim().toLowerCase();
   const filtrados = q
