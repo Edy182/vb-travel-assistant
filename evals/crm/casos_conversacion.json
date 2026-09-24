@@ -347,6 +347,23 @@
     },
 
     {
+      "id": "respuesta_corta_sigue_el_hilo",
+      "origen": "real",
+      "descripcion": "24 sept, 17:09. El bot ofreció 'cotizada o vendida', Edgar contestó 'Cotizada', y el bot le pidió los datos de la venta desde cero. La respuesta corta caía en el enrutador, que no sabía que había una conversación en curso — el mismo bug por tercera vez en una noche, en la tercera pieza distinta.",
+      "ultima_consulta": "Él preguntó: Recupérala\nTú contestaste: Ya encontré la venta de Norma Beltrán a Los Cabos. Para reactivarla, dime si la dejo *cotizada* o *vendida*.",
+      "ventas_previas": [
+        {"cliente": "Norma Beltrán", "telefono": "3311874420",
+         "destino": "Los Cabos", "fecha_ida": "2027-04-08", "fecha_vuelta": "2027-04-13",
+         "adultos": 2, "precio_venta": 96400, "comision": 12300, "moneda": "MXN",
+         "proveedor": "Travel Inn", "estatus": "cancelada", "folio": 2}
+      ],
+      "turnos": [
+        {"vendedor": "Cotizada",
+         "espera": {"venta": {"Norma": {"estatus": "cotizada", "precio_venta": 96400}}}}
+      ]
+    },
+
+    {
       "id": "sint_responde_de_mas",
       "origen": "sintetico",
       "descripcion": "Contesta lo que se le preguntó Y corrige otra cosa en la misma frase. El modo de falla clásico: el sistema atiende lo primero y pierde lo segundo.",

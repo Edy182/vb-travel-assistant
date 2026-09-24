@@ -165,6 +165,17 @@ def _sembrar_venta(v):
         db._pool.putconn(conn)
 
 
+def _sembrar_ultima_consulta(texto):
+    conn = db._pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE vendedores SET ultima_consulta = %s "
+                        "WHERE id = %s", (texto, VENDEDOR))
+        conn.commit()
+    finally:
+        db._pool.putconn(conn)
+
+
 def _venta_en_base(cliente):
     """La venta sembrada de ese cliente, para afirmar sobre ella."""
     filas = db.buscar_ventas(TENANT, cliente, limite=1)
@@ -183,6 +194,11 @@ def correr_caso(caso, verboso=False):
     for v in (caso.get("ventas_previas") or []):
         _sembrar_venta(v)
 
+    # Lo que el bot le dijo al vendedor en el mensaje anterior. Lo necesitan
+    # los casos donde su respuesta es corta —"Cotizada", "Sí"— y solo se
+    # entiende junto a la pregunta que la provocó.
+    _sembrar_ultima_consulta(caso.get("ultima_consulta", ""))
+
     eid = None
     if caso.get("propuesta"):
         eid = db.crear_extraccion(
@@ -191,7 +207,9 @@ def correr_caso(caso, verboso=False):
             dict(caso["propuesta"]), "eval", vendedor_id=VENDEDOR)
 
     tenant = {"id": TENANT, "name": "Agencia de Pruebas"}
-    vendedor = {"id": VENDEDOR, "nombre": "Vendedor de pruebas"}
+    vendedor = {"id": VENDEDOR, "nombre": "Vendedor de pruebas",
+                "es_dueno": True,
+                "ultima_consulta": caso.get("ultima_consulta", "")}
 
     for i, turno in enumerate(caso["turnos"], 1):
         respuesta = manejar_mensaje(
