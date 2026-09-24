@@ -694,7 +694,9 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             # caracteres la frase del vendedor quedaba ahogada y el modelo la
             # ignoraba. Ver crm/extraction.py::aplicar_correccion.
             from crm.extraction import aplicar_correccion
-            nueva, cambio = aplicar_correccion(vigente, texto, client=client)
+            nueva, cambio = aplicar_correccion(
+                vigente, texto, ultimo=pendiente.get("ultimo_bot") or "",
+                client=client)
 
             if not cambio:
                 # Dijo qué campo está mal pero no cuál es el valor correcto.

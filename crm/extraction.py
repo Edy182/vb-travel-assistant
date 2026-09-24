@@ -47,6 +47,30 @@ from pydantic import BaseModel, Field
 # dato sobre la mesa.
 MODELO = os.getenv("CRM_EXTRACTION_MODEL", "claude-sonnet-5")
 
+# La zona de la agencia, no la de la máquina. `date.today()` en Railway da
+# UTC, así que a las 6 de la tarde en México el servidor ya cree que es
+# mañana — y eso es justo la hora pico de una agencia de viajes. Con eso,
+# "el viernes que viene" se resuelve un día corrido, y de paso el caché de
+# extracción cambia de llave a media tarde: calentarlo desde una laptop en
+# México nunca pegaba con lo que calcula el servidor.
+ZONA = os.getenv("CRM_TZ", "America/Mexico_City")
+
+
+def hoy():
+    """La fecha de hoy donde está la agencia.
+
+    Si la zona no se puede resolver —Windows no trae la base de datos de
+    zonas y el contenedor podría no tenerla— cae a UTC-6, que es la Ciudad de
+    México todo el año desde que México dejó el horario de verano en 2022.
+    Un respaldo fijo es preferible a tronar por una tabla que falta.
+    """
+    from datetime import datetime, timedelta, timezone
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo(ZONA)).date()
+    except Exception:
+        return datetime.now(timezone(timedelta(hours=-6))).date()
+
 # Opus 5 trae el razonamiento adaptativo encendido por defecto y al esfuerzo
 # más alto. Esos tokens se cobran a precio de salida —cinco veces la entrada—
 # y aquí no compran nada: extraer una venta es copiar datos que ya están
@@ -289,7 +313,7 @@ def extraer_venta(texto="", origen="export", client=None, pdf=None,
 
     client = client or anthropic.Anthropic()
     sistema = INSTRUCCIONES.format(
-        hoy=date.today().isoformat(),
+        hoy=hoy().isoformat(),
         origen=_ORIGEN_DESC[origen],
     )
 
@@ -447,7 +471,7 @@ Quien pregunta es el sistema, no tú.
 
 3. Interpreta lo que dice en el contexto de la venta. "Son 45 mil" sobre una venta con \
 precio es el precio; "3 adultos" es el número de viajeros. Si de verdad no se puede \
-saber a qué campo se refiere, no cambies nada.
+saber a qué campo se refiere, no cambies nada.{ultimo}
 
 4. `campos_inciertos` va vacío salvo que la corrección misma sea ambigua. Lo que el \
 vendedor acaba de corregir a mano es lo más confiable que tienes: no lo marques.
@@ -455,7 +479,7 @@ vendedor acaba de corregir a mano es lo más confiable que tienes: no lo marques
 Fecha de hoy: {hoy}."""
 
 
-def aplicar_correccion(propuesta, correccion, client=None):
+def aplicar_correccion(propuesta, correccion, ultimo="", client=None):
     """Devuelve la propuesta con lo que el vendedor corrigió, y si cambió algo.
 
     No vuelve a leer el material original. Esa era la primera versión —pegar
@@ -469,6 +493,19 @@ def aplicar_correccion(propuesta, correccion, client=None):
     Devuelve (nueva_propuesta, cambio_algo).
     """
     client = client or anthropic.Anthropic()
+    # Lo último que el bot dijo, porque sin eso la corrección es adivinanza.
+    # A "¿cuánto te quedó de comisión?" el vendedor contesta "2 mil usd", y
+    # eso suelto no dice si es el precio o la comisión: el modelo no cambiaba
+    # nada y el bot le pedía que lo repitiera nombrando el campo. Probado con
+    # Opus y con Sonnet: sin la pregunta delante los dos fallan, y con ella
+    # los dos aciertan. No era falta de modelo.
+    pie = ""
+    if ultimo:
+        pie = (
+            "\n\n5. Lo último que el sistema le dijo fue: "
+            f'"{ultimo}". Si su mensaje responde a eso, va al campo que se le '
+            "preguntó, aunque no lo nombre."
+        )
     actual = json.dumps(
         {k: v for k, v in propuesta.items() if k != "campos_inciertos"},
         ensure_ascii=False, indent=2,
@@ -478,7 +515,7 @@ def aplicar_correccion(propuesta, correccion, client=None):
         max_tokens=4000,
         output_config=ESFUERZO,
         system=INSTRUCCIONES_CORRECCION.format(
-            actual=actual, hoy=date.today().isoformat()),
+            actual=actual, hoy=hoy().isoformat(), ultimo=pie),
         messages=[{"role": "user", "content": correccion}],
         output_format=VentaExtraida,
     )
