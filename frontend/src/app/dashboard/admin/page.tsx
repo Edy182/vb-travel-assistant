@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { getTenants, createTenant, updateTenant } from "@/lib/api";
-import { Plus, X, Building2, Pencil } from "lucide-react";
+import Link from "next/link";
+import { Plus, X, Building2, Pencil, Monitor as MonitorIcon, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
@@ -18,6 +19,7 @@ interface Tenant {
   is_admin: boolean;
   active: boolean;
   auto_scrape_enabled?: boolean;
+  bot_clientes_activo?: boolean;
   twilio_phone?: string;
   notify_numbers?: string;
   created_at: string;
@@ -38,9 +40,10 @@ type EditForm = {
   // sent when filled in). Pre-populated from the current tenant value
   // when openEdit runs.
   auto_scrape_enabled: boolean;
+  bot_clientes_activo: boolean;
 };
 
-const emptyForm: EditForm = { name: "", slug: "", email: "", password: "", twilio_account_sid: "", twilio_auth_token: "", twilio_phone: "", notify_numbers: "", auto_scrape_enabled: false };
+const emptyForm: EditForm = { name: "", slug: "", email: "", password: "", twilio_account_sid: "", twilio_auth_token: "", twilio_phone: "", notify_numbers: "", auto_scrape_enabled: false, bot_clientes_activo: false };
 
 export default function AdminPage() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
@@ -83,6 +86,7 @@ export default function AdminPage() {
       twilio_phone: t.twilio_phone || "",
       notify_numbers: t.notify_numbers || "",
       auto_scrape_enabled: !!t.auto_scrape_enabled,
+      bot_clientes_activo: !!t.bot_clientes_activo,
     });
   }
 
@@ -102,9 +106,11 @@ export default function AdminPage() {
       // with no "empty" state, so the explicit value is the intent.
       const payload: Record<string, unknown> = {
         auto_scrape_enabled: editForm.auto_scrape_enabled,
+        bot_clientes_activo: editForm.bot_clientes_activo,
       };
       (Object.keys(editForm) as (keyof EditForm)[]).forEach((k) => {
         if (k === "auto_scrape_enabled") return; // already handled above
+        if (k === "bot_clientes_activo") return; // idem
         const v = editForm[k];
         if (typeof v === "string" && v !== "") payload[k] = v;
       });
@@ -124,8 +130,8 @@ export default function AdminPage() {
       >
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Franquicias</h1>
-            <p className="mt-0.5 text-[14px] text-[#888]">Administrar agencias</p>
+            <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Administración</h1>
+            <p className="mt-0.5 text-[14px] text-[#888]">Franquicias y operación</p>
           </div>
           <motion.button
             onClick={() => setShowForm(!showForm)}
@@ -137,6 +143,23 @@ export default function AdminPage() {
             {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
             {showForm ? "Cancelar" : "Agregar"}
           </motion.button>
+        </div>
+
+        {/* Las otras dos herramientas de operar el SaaS. Viven aquí y no en
+            el menú del franquiciatario: no son suyas. */}
+        <div className="mt-3 flex gap-2">
+          <Link
+            href="/dashboard/monitor"
+            className="flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.08] bg-white px-3 text-[13px] text-[#555] transition-colors hover:bg-[#f7f7f7]"
+          >
+            <MonitorIcon className="h-3.5 w-3.5" strokeWidth={1.5} /> Monitor
+          </Link>
+          <Link
+            href="/dashboard/errors"
+            className="flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.08] bg-white px-3 text-[13px] text-[#555] transition-colors hover:bg-[#f7f7f7]"
+          >
+            <AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.5} /> Errores
+          </Link>
         </div>
       </div>
 
@@ -343,6 +366,29 @@ export default function AdminPage() {
                   </span>
                   <span className="mt-0.5 block text-[12px] text-[#888]">
                     Cuando un cliente solicita una cotización, la plataforma busca opciones automáticamente en TravelInn y las muestra en el panel del agente. Requiere credenciales de TravelInn configuradas en el servidor.
+                  </span>
+                </label>
+              </div>
+
+              {/* El bot que atiende a los CLIENTES. Apagado por omisión: el
+                  flujo de atención al cliente todavía no está definido, y
+                  contestarle a medias al cliente de alguien más hace más
+                  daño que no contestarle. El bot del staff no se toca aquí
+                  — ése es el producto y va siempre prendido. */}
+              <div className="mt-3 flex items-start gap-3 rounded-xl border border-black/[0.05] bg-[#f4f4f5]/60 p-4">
+                <input
+                  type="checkbox"
+                  id={`edit-bot-clientes-${editingId}`}
+                  checked={editForm.bot_clientes_activo}
+                  onChange={(e) => setEditForm({ ...editForm, bot_clientes_activo: e.target.checked })}
+                  className="mt-0.5 h-4 w-4 cursor-pointer rounded border-black/20 text-[#635bff] focus:ring-2 focus:ring-[#635bff]/30"
+                />
+                <label htmlFor={`edit-bot-clientes-${editingId}`} className="cursor-pointer">
+                  <span className="block text-[14px] font-semibold text-[#0a0a0a]">
+                    Bot de atención a clientes
+                  </span>
+                  <span className="mt-0.5 block text-[12px] text-[#888]">
+                    Contesta a los clientes finales por WhatsApp y por el chat de la web, y les toma los datos del viaje. Apagado, un número que no sea del staff no recibe respuesta y el chat de la web queda cerrado. No afecta al bot del staff.
                   </span>
                 </label>
               </div>

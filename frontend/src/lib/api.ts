@@ -185,3 +185,21 @@ export async function getVentas() {
   const data = await res.json();
   return data.ventas ?? [];
 }
+
+/** Los clientes de la franquicia, con lo que llevan comprado. */
+export async function getClientes() {
+  const res = await fetchAPI("/api/crm/clientes");
+  return (await res.json()).clientes ?? [];
+}
+
+/** Lo ganado por mes y por persona del staff. */
+export async function getComisiones() {
+  const res = await fetchAPI("/api/crm/comisiones");
+  return (await res.json()).comisiones ?? [];
+}
+
+/** Conversión, motivos de cancelación y el corte por mes. */
+export async function getReportes() {
+  const res = await fetchAPI("/api/crm/reportes");
+  return res.json();
+}
