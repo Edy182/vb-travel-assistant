@@ -69,7 +69,7 @@ export function DataTable<TData>({ columns, data }: DataTableProps<TData>) {
                     <TableHeaderCell
                       key={header.id}
                       className={cx(
-                        "whitespace-nowrap py-1",
+                        "whitespace-nowrap",
                         header.column.columnDef.meta?.className,
                       )}
                     >
@@ -96,7 +96,7 @@ export function DataTable<TData>({ columns, data }: DataTableProps<TData>) {
                           row.getIsSelected()
                             ? "bg-gray-50 dark:bg-gray-900"
                             : "",
-                          "relative whitespace-nowrap py-2 text-gray-700 first:w-10 dark:text-gray-300",
+                          "relative whitespace-nowrap text-gray-700 first:w-10 dark:text-gray-300",
                           cell.column.columnDef.meta?.className,
                         )}
                       >
