@@ -22,7 +22,8 @@ import os
 import anthropic
 
 from crm.vocabulario import (FORMATO_WHATSAPP, MOTIVOS_CANCELACION,
-                             campos_de_venta)
+                             campos_de_venta, motivo_por_numero,
+                             motivos_numerados)
 
 MODELO = os.getenv("CRM_CONSULTA_MODEL", "claude-opus-5-5")
 
@@ -345,7 +346,6 @@ def _ejecutar(llamada, tenant, vendedor, db):
         if not (datos.get("motivo") or datos.get("detalle")):
             from crm import traza
             traza.paso("reja", cual="motivo_cancelacion", resultado="pregunta")
-            from crm.vocabulario import motivos_numerados
             return {"falta": "motivo",
                     "que_hacer": ("Antes de cancelarla pregúntale por qué se "
                                   "cayó, y enséñale la lista TAL CUAL viene "

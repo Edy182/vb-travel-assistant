@@ -120,6 +120,11 @@ en producción cuesta ~$2 al mes: lo caro es el desarrollo, no el producto.
 - `evals/crm/run.py` (extracción) solo si el cambio toca `crm/extraction.py`
   o su contrato.
 - `evals/crm/sin_puntos_ciegos.py` **siempre**: no habla con el modelo.
+- `evals/crm/sin_nombres_rotos.py` **siempre**: tampoco habla con el
+  modelo, y agarra lo que `py_compile` no puede. Un nombre usado sin
+  importar compila perfecto y truena la primera vez que un usuario pasa
+  por esa línea — pasó dos veces el mismo día, una de ellas en la función
+  que separa a una franquicia de otra.
 - Nunca dos corridas en paralelo: se pisan sobre el tenant de pruebas y
   producen fallos falsos. El runner ya lo impide con un candado.
 
