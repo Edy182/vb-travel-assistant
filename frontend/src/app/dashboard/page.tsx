@@ -132,7 +132,7 @@ export default function ResumenPage() {
           detalle={cargando ? "Cargando…" : mes(mesActual) || "Sin movimientos todavía"}
         />
 
-        <div className="space-y-8 p-4 md:p-8">
+        <div className="space-y-8 p-4 md:px-10 md:py-8">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Tarjeta etiqueta="Vendido" valor={dinero(vendidoMes)} pie="este mes" icono={RiWallet3Line} />
             <Tarjeta etiqueta="Comisión" valor={dinero(comisionMes)} pie="este mes" icono={RiHandCoinLine} />
