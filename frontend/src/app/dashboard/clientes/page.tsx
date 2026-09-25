@@ -6,6 +6,10 @@
  * Ordenados por su último viaje y no por nombre: a quien acaba de viajar es
  * a quien se le da seguimiento. El que compró una vez hace dos años no tiene
  * por qué estar hasta arriba.
+ *
+ * El teléfono no se muestra pero sí se busca: casi ninguno lo tiene lleno
+ * —los documentos no siempre lo traen— así que la columna era una fila de
+ * guiones. Sigue siendo la llave con la que un cliente no se duplica.
  */
 
 import { useState } from "react";
@@ -97,7 +101,6 @@ export default function ClientesPage() {
                 <thead>
                   <tr className="border-b border-black/[0.04]">
                     <Th>Cliente</Th>
-                    <Th oculta>Teléfono</Th>
                     <Th>Viajes</Th>
                     <Th>Comprado</Th>
                     <Th oculta>Último</Th>
@@ -117,11 +120,6 @@ export default function ClientesPage() {
                         {c.email ? (
                           <p className="text-[12px] text-[#aaa]">{c.email}</p>
                         ) : null}
-                      </td>
-                      <td className="hidden px-5 py-3.5 md:table-cell">
-                        <p className="text-[13px] tabular-nums text-[#999]">
-                          {c.telefono || "—"}
-                        </p>
                       </td>
                       <td className="px-5 py-3.5">
                         <p className="text-[14px] tabular-nums text-[#555]">

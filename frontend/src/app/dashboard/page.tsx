@@ -103,9 +103,11 @@ export default function ResumenPage() {
   const viajesMes = delMes.reduce((s, c) => s + (c.viajes || 0), 0);
 
   const ultimos = viajes.slice(0, 8);
-  // Lo vendido que todavía no viaja. Hasta que salga, esa comisión se puede
-  // caer: es dinero comprometido, no cobrado.
-  const comisionEnVuelo = porSalir.reduce((s, v) => s + (v.comision || 0), 0);
+  // La comisión de lo que todavía no sale. No se dice si está cobrada o no,
+  // porque depende de a quién le pagó el cliente: si depositó a la agencia,
+  // el dinero ya está en la cuenta; si le pagó directo al mayorista, no. El
+  // sistema no sabe cuál de las dos fue, así que da el número y ya.
+  const comisionPorSalir = porSalir.reduce((s, v) => s + (v.comision || 0), 0);
   const abiertas = viajes.filter((v) => v.estatus === "cotizada").length;
 
   return (
@@ -190,7 +192,7 @@ export default function ResumenPage() {
               <div className="mb-3 flex items-baseline justify-between">
                 <h2 className="text-[13px] font-semibold text-[#555]">Por salir</h2>
                 <p className="text-[12px] text-[#aaa]">
-                  {dinero(comisionEnVuelo)} de comisión todavía en el aire
+                  {dinero(comisionPorSalir)} de comisión
                 </p>
               </div>
               <Caja>
