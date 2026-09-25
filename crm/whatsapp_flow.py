@@ -795,12 +795,21 @@ def _clasificar_archivo_caption(texto, client=None):
         system=(
             "Alguien que vende viajes te mandó un archivo junto con este "
             "mensaje. Decide si el mensaje dice que el archivo es de una "
-            "venta que YA EXISTE —nombra un cliente, un destino, un número "
-            "de reserva, o dice cosas como \"es el itinerario de Javier\", "
-            "\"este voucher es de la señora González\", \"guárdalo en la "
+            "venta que YA EXISTE, frente a información de un viaje nuevo "
+            "por cotizar.\n\n"
+            "La palabra que describe el documento —itinerario, voucher, "
+            "comprobante, cotización, paquete— NUNCA es la señal, y no la "
+            "leas como si lo fuera: una \"cotización\" puede ser tanto un "
+            "documento nuevo por registrar como el PDF de una venta que ya "
+            "se cerró hace tiempo. \"Es la cotización de Lorena\" es venta "
+            "existente, exactamente igual que \"es el itinerario de "
+            "Javier\": las dos nombran a alguien.\n\n"
+            "La señal de verdad es si el mensaje NOMBRA a alguien o algo ya "
+            "registrado —un cliente, un destino, un número de reserva— o "
+            "dice cosas como \"es de la señora González\", \"guárdalo en la "
             "venta de Cancún\", o incluso \"es su itinerario\" sin nombrar a "
-            "nadie— frente a información de un viaje nuevo por cotizar.\n\n"
-            "Si suena a venta existente, llama a `es_de_venta_existente`. "
+            "nadie. Si nombra o insinúa eso, llama a `es_de_venta_existente` "
+            "así el documento se llame cotización, voucher o lo que sea.\n\n"
             "Si el mensaje SÍ nombra de quién es, pon eso en `cliente`. Si "
             "deja claro que es de una venta existente pero NO dice de "
             "cuál —\"es su itinerario\", \"ya se lo mandaron\"— llama a la "
@@ -808,9 +817,10 @@ def _clasificar_archivo_caption(texto, client=None):
             "mismo que no llamarla. NUNCA inventes un nombre ni repitas "
             "palabras como \"itinerario\" o \"voucher\" en `cliente`: eso no "
             "es un cliente, es el tipo de documento, y ya va en `tipo`.\n\n"
-            "Si el mensaje no da ninguna pista de que sea una venta "
-            "existente —viene vacío, o parece información de un viaje "
-            "nuevo por cotizar— no llames a nada."
+            "Solo cuando el mensaje NO nombra a nadie NI insinúa que sea de "
+            "algo ya registrado —viene vacío, o trae destino/fechas/precio "
+            "como datos sueltos de un viaje por cotizar, sin referencia a "
+            "una venta— no llames a nada."
         ),
         messages=[{"role": "user", "content": texto}],
         tools=[{
@@ -902,15 +912,85 @@ def _texto_del_archivo(arch):
     Nunca rompe el adjuntado: que no se pueda leer un PDF no es razón para
     perder el archivo. Sin texto el documento sigue sirviendo para
     descargarlo; solo no se puede preguntar sobre él.
+
+    Un PDF no pasa por `texto_desde_bytes` — ese extractor se escribió para
+    el export de WhatsApp (.txt/.zip), que es texto de verdad, y nunca supo
+    leer PDFs. No era un descuido: el diseño original de este código es que
+    el modelo lee el PDF nativo, sin convertirlo (ver el docstring de
+    `media.py`). Lo que faltaba era aplicar esa misma idea AQUÍ: al momento
+    de guardar el documento, para poder contestar preguntas sobre él
+    después sin tener que reenviarle el archivo entero al modelo cada vez.
+    Se detectó en producción con el itinerario de Javier: se adjuntó bien,
+    pero `leer_documentos` no encontraba texto y el bot no pudo decir qué
+    actividad tenía un día del viaje.
     """
     from crm import almacen, media
 
     try:
         datos = almacen.leer(arch["path"])
+    except Exception as e:
+        print(f"CRM texto del documento: {e}", flush=True)
+        return None
+
+    if media.es_pdf(arch.get("content_type") or "", datos):
+        return _transcribir_pdf(datos)
+
+    try:
         return media.texto_desde_bytes(datos, arch.get("content_type") or "")
     except Exception as e:
         print(f"CRM texto del documento: {e}", flush=True)
         return None
+
+
+def _transcribir_pdf(datos, client=None):
+    """El texto de un PDF, para guardarlo y poder contestar sobre él después.
+
+    Modelo de extracción (Sonnet), el mismo que ya lee PDFs en
+    `extraer_venta` — es la misma tarea, leer un documento de viaje
+    conservando fechas, horarios y precios, así que el mismo modelo aplica.
+    Nunca rompe el adjuntado: si el modelo falla, el documento se queda sin
+    texto pero el archivo no se pierde.
+    """
+    import base64
+
+    from crm.extraction import MODELO as MODELO_LECTURA
+
+    client = client or anthropic.Anthropic()
+    try:
+        resp = client.messages.create(
+            model=MODELO_LECTURA,
+            max_tokens=4000,
+            system=(
+                "Transcribe el texto de este documento de viaje tal como "
+                "está: fechas, horarios, números de vuelo, nombres, "
+                "precios, qué incluye y qué no. No resumas ni interpretes, "
+                "solo pon el contenido en texto plano, en el mismo orden "
+                "en que aparece."
+            ),
+            messages=[{
+                "role": "user",
+                "content": [
+                    {
+                        "type": "document",
+                        "source": {
+                            "type": "base64",
+                            "media_type": "application/pdf",
+                            "data": base64.b64encode(datos).decode("ascii"),
+                        },
+                    },
+                    {"type": "text", "text": "Transcribe este documento."},
+                ],
+            }],
+        )
+    except Exception as e:
+        print(f"CRM transcribir PDF: {e}", flush=True)
+        return None
+
+    from crm import gasto as _gasto
+    _gasto.anotar("transcribir_pdf", MODELO_LECTURA, resp.usage,
+                  prompt="transcribir_pdf")
+    texto = next((b.text for b in resp.content if b.type == "text"), "").strip()
+    return texto or None
 
 
 def _adjuntar_liga(db, tenant, vendedor, pendiente, venta, liga, tipo):

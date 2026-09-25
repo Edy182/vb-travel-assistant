@@ -54,6 +54,7 @@ import db  # noqa: E402
 from crm.whatsapp_flow import manejar_mensaje, manejar_lote  # noqa: E402
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
+RAIZ_REPO = os.path.dirname(os.path.dirname(AQUI))
 
 # El tenant de pruebas. Nunca el 1: durante el desarrollo se confirmó por
 # accidente una venta que Edgar estaba capturando en vivo, y eso no se puede
@@ -230,14 +231,23 @@ def _turno_con_archivo(tenant, vendedor, turno, db, client):
     producción — es el que se saltaba lo que el usuario escribía y trataba
     cualquier PDF suelto como venta nueva.
 
-    El contenido del PDF no importa para lo que se prueba aquí: el
-    clasificador de la venta existente solo lee el texto que lo acompaña,
-    no el archivo. Basta la firma para que `es_pdf` lo reconozca.
+    El contenido del PDF no importa para la mayoría de los casos —el
+    clasificador de la venta existente solo lee el texto que lo acompaña, no
+    el archivo, y basta la firma para que `es_pdf` lo reconozca—. Cuando SÍ
+    importa —probar que el texto se transcribe y queda disponible para
+    preguntas después, que es justo lo que falló en producción con el
+    itinerario de Javier— el turno trae `archivo.ruta_local` apuntando a un
+    PDF de verdad del repo.
     """
     from crm import almacen
 
     archivo = turno["archivo"]
-    datos = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj<<>>endobj\n%%EOF"
+    ruta_local = archivo.get("ruta_local")
+    if ruta_local:
+        with open(os.path.join(RAIZ_REPO, ruta_local), "rb") as f:
+            datos = f.read()
+    else:
+        datos = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj<<>>endobj\n%%EOF"
     ruta = almacen.guardar(TENANT, archivo.get("nombre", "documento.pdf"), datos)
     mensajes = [{
         "texto": turno.get("vendedor", ""),

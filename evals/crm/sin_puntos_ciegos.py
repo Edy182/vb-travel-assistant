@@ -58,6 +58,8 @@ A_CIEGAS_A_PROPOSITO = {
                                    "respuesta a algo que el bot preguntó. "
                                    "No hay 'último' que darle: el archivo "
                                    "es lo primero de ese intercambio.",
+    "_transcribir_pdf": "lee material —un PDF que se acaba de adjuntar— no "
+                        "una conversación. Mismo caso que extraer_venta.",
 }
 
 ARCHIVOS = sorted((RAIZ / "crm").glob("*.py")) + [RAIZ / "chat.py"]

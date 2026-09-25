@@ -15,5 +15,22 @@
       "input_tokens": 989,
       "output_tokens": 81
     }
+  },
+  "c0174ddbae279e7b4092c55c": {
+    "content": [
+      {
+        "id": "toolu_01PfGmFSrTEDqDXUM6Jk4Vei",
+        "input": {
+          "cliente": "Javier",
+          "tipo": "itinerario"
+        },
+        "name": "es_de_venta_existente",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1153,
+      "output_tokens": 81
+    }
   }
 }
