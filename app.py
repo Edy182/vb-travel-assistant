@@ -755,12 +755,30 @@ def login():
         else:
             email = (request.form.get("email") or "").strip().lower()
             password = request.form.get("password") or ""
+        # Dos puertas al mismo panel. La de la franquicia —una contraseña
+        # por agencia, la de siempre— y la de cada persona del staff, que
+        # existe porque Polaris tiene dos dueños y compartir contraseña es
+        # no tener contraseña: no se le puede quitar el acceso a uno sin
+        # quitárselo al otro.
         tenant = get_tenant_by_email(email)
-        if tenant and check_password_hash(tenant["password_hash"], password):
+        persona = None
+        if not (tenant and check_password_hash(tenant["password_hash"], password)):
+            from db import get_staff_por_email
+            candidato = get_staff_por_email(email)
+            if candidato and check_password_hash(candidato["password_hash"], password):
+                persona = candidato
+                tenant = get_tenant(candidato["tenant_id"])
+            else:
+                tenant = None
+
+        if tenant:
             session["authenticated"] = True
             session["tenant_id"] = tenant["id"]
-            session["is_admin"] = tenant.get("is_admin", False)
+            session["is_admin"] = tenant.get("is_admin", False) and not persona
             session["tenant_name"] = tenant.get("name", "")
+            # Quién entró, para que el panel sepa de quién es la sesión.
+            session["vendedor_id"] = persona["id"] if persona else None
+            session["vendedor_nombre"] = persona["nombre"] if persona else ""
             if request.is_json:
                 return jsonify({"success": True, "tenant_name": tenant["name"], "is_admin": tenant.get("is_admin", False)})
             return redirect(url_for("agent_panel"))

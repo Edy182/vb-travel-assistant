@@ -459,6 +459,13 @@ def init_db():
             # producción: `CREATE TABLE IF NOT EXISTS` no las añade solo.
             for tabla, columna, tipo in [
                 ("vendedores", "bienvenida_at", "TIMESTAMPTZ"),
+                # La contraseña del panel, por persona. Antes había una sola
+                # por franquicia: Edgar y Gisela son los dos dueños de
+                # Polaris y tenían que compartirla, y compartir contraseña
+                # es no tener contraseña — no se puede quitarle el acceso a
+                # uno sin quitárselo al otro. Nula significa "esta persona
+                # todavía no entra al panel, solo usa WhatsApp".
+                ("vendedores", "password_hash", "TEXT"),
                 # Si el bot que atiende a los CLIENTES está prendido para
                 # esta franquicia. Apagado por omisión: el flujo de atención
                 # al cliente todavía no está definido, y un bot a medias
@@ -1893,6 +1900,42 @@ CAMPOS_EDITABLES = {
     # Hasta cuándo hay que liquidarle al mayorista.
     "fecha_limite_pago",
 }
+
+
+def poner_password_staff(vendedor_id, tenant_id, password):
+    """Le da acceso al panel a esa persona del staff."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE vendedores SET password_hash = %s
+                WHERE id = %s AND tenant_id = %s
+            """, (generate_password_hash(password), vendedor_id, tenant_id))
+        conn.commit()
+    finally:
+        _pool.putconn(conn)
+
+
+def get_staff_por_email(email):
+    """La persona del staff que entra con ese correo, si tiene acceso.
+
+    Solo devuelve a quien tenga contraseña puesta: tener correo en la ficha
+    no es tener acceso al panel. Y solo si está activa — dar de baja a
+    alguien tiene que cerrarle las dos puertas, la de WhatsApp y la del
+    panel, no una sola.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT * FROM vendedores
+                WHERE lower(email) = lower(%s)
+                  AND password_hash IS NOT NULL AND activo
+            """, (email,))
+            filas = _filas_a_dicts(cur)
+            return filas[0] if filas else None
+    finally:
+        _pool.putconn(conn)
 
 
 def recordar_conversacion(vendedor_id, tenant_id, pregunta, respuesta):
