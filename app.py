@@ -1633,14 +1633,20 @@ def _responder_vendedor(tenant, numero, respuesta, mensaje=""):
     except Exception as e:
         print(f"CRM memoria error: {e}", flush=True)
 
+    # Antes de intentar mandarla, no después: los botones tienen su propio
+    # `return` cuando sí se pudieron mandar, y esa salida temprana se
+    # brincaba esta línea. El turno que llevó a Edgar a proponer una venta
+    # nueva del itinerario de Javier no dejó rastro de su respuesta en la
+    # traza por exactamente esto — la tarjeta de confirmación va con
+    # botones.
+    from crm import traza as _traza
+    _traza.paso("respuesta", texto=respuesta.texto[:600],
+                con_botones=bool(respuesta.plantilla))
     try:
         if botones.enviar(tenant, numero, respuesta):
             return
     except Exception as e:
         print(f"CRM botones error: {e}", flush=True)
-    from crm import traza as _traza
-    _traza.paso("respuesta", texto=respuesta.texto[:600],
-                con_botones=bool(respuesta.plantilla))
     try:
         send_whatsapp_message(numero, respuesta.texto, tenant,
                               media_url=respuesta.adjunto or None)

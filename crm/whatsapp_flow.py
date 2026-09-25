@@ -672,6 +672,47 @@ PREGUNTAS_DE_CORRECCION = (
 )
 
 
+def _buscar_venta_para_adjuntar(db, tenant_id, texto_cliente):
+    """La venta a la que se le va a pegar un documento.
+
+    Devuelve `(venta, None)` cuando hay una sola candidata, o
+    `(None, Respuesta)` cuando hay que contestarle al usuario en vez de
+    seguir —no encontró ninguna, o encontró varias y hay que preguntar
+    cuál—. Se separó de `_adjuntar_a_venta` porque el mismo dilema se repite
+    exista o no una extracción pendiente de la que colgarse.
+    """
+    encontradas = db.buscar_ventas(tenant_id, texto_cliente, limite=2)
+    if not encontradas:
+        return None, Respuesta(
+            f"No encontré ninguna venta de {texto_cliente}. Dime el nombre "
+            "del cliente o el destino y lo guardo ahí."
+        )
+    if len(encontradas) > 1:
+        cuales = " y ".join(f"{v['cliente_nombre']} a {v['destino']}"
+                            for v in encontradas)
+        return None, Respuesta(f"¿Cuál de las dos: {cuales}?")
+    return encontradas[0], None
+
+
+def _guardar_archivos_en_venta(db, tenant_id, vendedor, venta, archivos, tipo):
+    """Pega ya los archivos a una venta que se sabe cuál es."""
+    for arch in archivos:
+        db.guardar_documento(
+            venta["id"], tenant_id, arch.get("nombre") or "documento",
+            arch["path"], tipo=tipo, subido_por=vendedor.get("id"),
+            texto=_texto_del_archivo(arch))
+
+    cuantos = ("El archivo" if len(archivos) == 1
+               else f"Los {len(archivos)} archivos")
+    return Respuesta(
+        f"{cuantos} quedó guardado en la venta de {venta['cliente_nombre']} "
+        f"a {venta['destino']}. Lo puedes ver en el panel."
+        if len(archivos) == 1 else
+        f"{cuantos} quedaron guardados en la venta de "
+        f"{venta['cliente_nombre']} a {venta['destino']}."
+    )
+
+
 def _adjuntar_a_venta(db, tenant, vendedor, pendiente, datos):
     """El archivo no era una venta nueva: es un documento de otra que ya
     existe.
@@ -681,24 +722,18 @@ def _adjuntar_a_venta(db, tenant, vendedor, pendiente, datos):
     fuera otra venta y había que descartarlo a mano, perdiéndolo.
 
     Lo pendiente se descarta, porque nunca fue una venta: era este archivo
-    mal entendido.
+    mal entendido. Es el camino para cuando SÍ hay algo sin confirmar
+    todavía; para el archivo que llega solo, semanas después de que la venta
+    ya se cerró, ver `_adjuntar_archivo_suelto`.
     """
     from crm import traza
 
     tenant_id = tenant["id"]
     texto = (datos.get("cliente") or "").strip()
-    encontradas = db.buscar_ventas(tenant_id, texto, limite=2)
-    if not encontradas:
-        return Respuesta(
-            f"No encontré ninguna venta de {texto}. Dime el nombre del "
-            "cliente o el destino y lo guardo ahí."
-        )
-    if len(encontradas) > 1:
-        cuales = " y ".join(f"{v['cliente_nombre']} a {v['destino']}"
-                            for v in encontradas)
-        return Respuesta(f"¿Cuál de las dos: {cuales}?")
+    venta, error = _buscar_venta_para_adjuntar(db, tenant_id, texto)
+    if error:
+        return error
 
-    venta = encontradas[0]
     archivos = [a for a in (pendiente.get("archivos") or []) if a.get("path")]
 
     # Una liga también es un documento. No llega como archivo —vive en el
@@ -719,24 +754,141 @@ def _adjuntar_a_venta(db, tenant, vendedor, pendiente, datos):
         )
 
     tipo = datos.get("tipo") or "otro"
-    for arch in archivos:
-        db.guardar_documento(
-            venta["id"], tenant_id, arch.get("nombre") or "documento",
-            arch["path"], tipo=tipo, subido_por=vendedor.get("id"),
-            texto=_texto_del_archivo(arch))
-
+    respuesta = _guardar_archivos_en_venta(db, tenant_id, vendedor, venta,
+                                           archivos, tipo)
     db.descartar_extraccion(pendiente["id"], tenant_id)
-    traza.paso("adjuntar", venta=venta["id"], cuantos=len(archivos), tipo=tipo)
+    # `documento_tipo`, no `tipo`: `traza.paso(tipo, **detalle)` ya usa
+    # `tipo` para el nombre del paso ("adjuntar"). Pasarlo también como
+    # detalle chocaba con el propio parámetro y tronaba cada vez que este
+    # camino se ejecutaba de verdad — nunca lo agarró un eval porque los
+    # casos de documentos siembran el archivo directo en la base, sin pasar
+    # por aquí.
+    traza.paso("adjuntar", venta=venta["id"], cuantos=len(archivos),
+              documento_tipo=tipo)
+    return respuesta
 
-    cuantos = ("El archivo" if len(archivos) == 1
-               else f"Los {len(archivos)} archivos")
-    return Respuesta(
-        f"{cuantos} quedó guardado en la venta de {venta['cliente_nombre']} "
-        f"a {venta['destino']}. Lo puedes ver en el panel."
-        if len(archivos) == 1 else
-        f"{cuantos} quedaron guardados en la venta de "
-        f"{venta['cliente_nombre']} a {venta['destino']}."
+
+def _clasificar_archivo_caption(texto, client=None):
+    """¿El texto que acompaña a un archivo dice que es de una venta que YA
+    EXISTE, o no hay ninguna pista de eso?
+
+    Hace falta esta pregunta ANTES de decidir si el archivo entra como venta
+    nueva. Sin ella, un itinerario que llega solo —la venta ya se cerró hace
+    semanas, no hay nada pendiente que confirmar— se leía como cotización
+    nueva y el bot proponía registrarla otra vez con los datos del vuelo. Es
+    el mismo bug que `_adjuntar_a_venta` arregla para el caso "llega un
+    segundo archivo mientras hay uno sin confirmar"; este es el caso más
+    común, que es el archivo solo.
+
+    Modelo barato a propósito: es una pregunta binaria con un mensaje de
+    tres palabras delante, no una extracción. Se corre en cada archivo que
+    llega sin venta pendiente, así que si fuera el modelo caro se notaría en
+    el costo mensual.
+    """
+    if not (texto or "").strip():
+        return None
+
+    client = client or anthropic.Anthropic()
+    resp = client.messages.create(
+        model=MODELO_CLASIFICADOR,
+        max_tokens=200,
+        system=(
+            "Alguien que vende viajes te mandó un archivo junto con este "
+            "mensaje. Decide si el mensaje dice que el archivo es de una "
+            "venta que YA EXISTE —nombra un cliente, un destino, un número "
+            "de reserva, o dice cosas como \"es el itinerario de Javier\", "
+            "\"este voucher es de la señora González\", \"guárdalo en la "
+            "venta de Cancún\", o incluso \"es su itinerario\" sin nombrar a "
+            "nadie— frente a información de un viaje nuevo por cotizar.\n\n"
+            "Si suena a venta existente, llama a `es_de_venta_existente`. "
+            "Si el mensaje SÍ nombra de quién es, pon eso en `cliente`. Si "
+            "deja claro que es de una venta existente pero NO dice de "
+            "cuál —\"es su itinerario\", \"ya se lo mandaron\"— llama a la "
+            "herramienta IGUAL pero con `cliente` vacío: eso NO es lo "
+            "mismo que no llamarla. NUNCA inventes un nombre ni repitas "
+            "palabras como \"itinerario\" o \"voucher\" en `cliente`: eso no "
+            "es un cliente, es el tipo de documento, y ya va en `tipo`.\n\n"
+            "Si el mensaje no da ninguna pista de que sea una venta "
+            "existente —viene vacío, o parece información de un viaje "
+            "nuevo por cotizar— no llames a nada."
+        ),
+        messages=[{"role": "user", "content": texto}],
+        tools=[{
+            "name": "es_de_venta_existente",
+            "description": "El archivo es de una venta que ya existe.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "cliente": {
+                        "type": "string",
+                        "description": ("De qué venta es, como se nombró: "
+                                        "cliente, destino o número de "
+                                        "reserva. Vacío si el mensaje no "
+                                        "dice de cuál."),
+                    },
+                    "tipo": {
+                        "type": "string",
+                        "enum": ["itinerario", "voucher", "comprobante", "otro"],
+                    },
+                },
+            },
+        }],
     )
+    from crm import gasto as _gasto
+    _gasto.anotar("clasificador_archivo", MODELO_CLASIFICADOR, resp.usage,
+                  prompt="clasificar_archivo_caption")
+
+    for bloque in resp.content:
+        if bloque.type == "tool_use" and bloque.name == "es_de_venta_existente":
+            entrada = dict(bloque.input or {})
+            # Red de seguridad contra la alucinación que ya se vio en vivo:
+            # con "Es su itinerario" —sin nombrar a nadie— el modelo llamó a
+            # la herramienta con cliente="itinerario", repitiendo el tipo de
+            # documento como si fuera un nombre. Eso no es un cliente vacío
+            # honesto, es un dato inventado, y buscar una venta de
+            # "itinerario" solo confunde. Se trata igual que vacío.
+            if (entrada.get("cliente") or "").strip().lower() in (
+                "itinerario", "voucher", "comprobante", "otro", "documento"):
+                entrada["cliente"] = ""
+            return entrada
+    return None
+
+
+def _adjuntar_archivo_suelto(db, tenant, vendedor, datos, archivos_meta):
+    """El archivo llegó solo —sin venta pendiente de confirmar— y el
+    mensaje que lo acompañaba dijo, o insinuó, que es de una venta que ya
+    existe. Es el caso normal: la venta ya se registró hace días y ahora
+    llega su itinerario.
+
+    No hay `pendiente` que descartar: el archivo nunca pasó por extracción,
+    así que tampoco hay ninguna fila de la que limpiarlo.
+    """
+    from crm import traza
+
+    tenant_id = tenant["id"]
+    texto = (datos.get("cliente") or "").strip()
+
+    # Sabe que es una venta existente pero no dijo cuál —"es su itinerario",
+    # sin nombrar a nadie—. Adivinar es peor que preguntar: es exactamente
+    # el error que esto se construyó para evitar, solo que aquí en vez de
+    # inventar una venta nueva se inventaría a qué cliente pertenece.
+    if not texto:
+        return Respuesta(
+            "Ese archivo suena a que es de una venta que ya tienes "
+            "registrada, pero no supe de cuál. Dime el nombre del cliente, "
+            "el destino o el número de reserva y lo guardo ahí."
+        )
+
+    venta, error = _buscar_venta_para_adjuntar(db, tenant_id, texto)
+    if error:
+        return error
+
+    tipo = datos.get("tipo") or "otro"
+    respuesta = _guardar_archivos_en_venta(db, tenant_id, vendedor, venta,
+                                           archivos_meta, tipo)
+    traza.paso("adjuntar", venta=venta["id"], cuantos=len(archivos_meta),
+              documento_tipo=tipo, origen="archivo_suelto")
+    return respuesta
 
 
 def _primera_liga(texto):
@@ -1413,6 +1565,17 @@ def manejar_lote(tenant, vendedor, mensajes, db=None, client=None, boton=""):
             plantilla=PLANTILLA_MISMA,
             variable=", ".join(a["nombre"] for a in archivos_meta)[:200],
         )
+
+    # Sin nada pendiente que confirmar, el archivo por default se lee como
+    # cotización nueva — pero si el mensaje que lo acompaña dice de quién es
+    # ("es el itinerario de Javier"), es una venta que ya existe y no una
+    # por registrar. Es el caso normal: el itinerario llega días o semanas
+    # después de que la venta se cerró, no hay ninguna extracción abierta.
+    if documentales and textos:
+        datos_adjunto = _clasificar_archivo_caption("\n".join(textos), client=client)
+        if datos_adjunto:
+            return _adjuntar_archivo_suelto(db, tenant, vendedor,
+                                            datos_adjunto, archivos_meta)
 
     origen = "pdf" if pdfs else ("imagen" if imagenes else "export")
     etiqueta = ("[Documentos de una misma venta]" if len(documentales) > 1

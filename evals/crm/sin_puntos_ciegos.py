@@ -53,6 +53,11 @@ A_CIEGAS_A_PROPOSITO = {
                   "No hay conversación previa que conocer.",
     "respond": "es el bot que atiende a los CLIENTES en chat.py, otro "
                "producto. Lleva su propio historial en la sesión.",
+    "_clasificar_archivo_caption": "juzga el mensaje que acompaña a un "
+                                   "archivo recién llegado, no una "
+                                   "respuesta a algo que el bot preguntó. "
+                                   "No hay 'último' que darle: el archivo "
+                                   "es lo primero de ese intercambio.",
 }
 
 ARCHIVOS = sorted((RAIZ / "crm").glob("*.py")) + [RAIZ / "chat.py"]

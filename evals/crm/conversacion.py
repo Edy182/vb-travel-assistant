@@ -51,7 +51,7 @@ os.environ["CRM_REGISTRAR_GASTO"] = "0"
 os.environ["CRM_REGISTRAR_GASTO"] = "0"
 
 import db  # noqa: E402
-from crm.whatsapp_flow import manejar_mensaje  # noqa: E402
+from crm.whatsapp_flow import manejar_mensaje, manejar_lote  # noqa: E402
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
@@ -221,6 +221,33 @@ def _venta_en_base(cliente):
     return filas[0] if filas else {}
 
 
+def _turno_con_archivo(tenant, vendedor, turno, db, client):
+    """Simula que llegó un archivo por WhatsApp, con lo que haya escrito el
+    vendedor junto a él.
+
+    Todos los demás turnos pasan por `manejar_mensaje`, que nunca ve un
+    archivo llegar. Esto ejercita `manejar_lote`, el camino real de
+    producción — es el que se saltaba lo que el usuario escribía y trataba
+    cualquier PDF suelto como venta nueva.
+
+    El contenido del PDF no importa para lo que se prueba aquí: el
+    clasificador de la venta existente solo lee el texto que lo acompaña,
+    no el archivo. Basta la firma para que `es_pdf` lo reconozca.
+    """
+    from crm import almacen
+
+    archivo = turno["archivo"]
+    datos = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj<<>>endobj\n%%EOF"
+    ruta = almacen.guardar(TENANT, archivo.get("nombre", "documento.pdf"), datos)
+    mensajes = [{
+        "texto": turno.get("vendedor", ""),
+        "archivo_path": ruta,
+        "archivo_nombre": archivo.get("nombre", "documento.pdf"),
+        "content_type": archivo.get("content_type", "application/pdf"),
+    }]
+    return manejar_lote(tenant, vendedor, mensajes, db=db, client=client)
+
+
 def correr_caso(caso, verboso=False, modo="reproducir", desde_cero=False):
     """Devuelve (fallos, segundos). Un fallo es (turno, qué, esperado, obtenido)."""
     t0 = time.time()
@@ -259,9 +286,13 @@ def correr_caso(caso, verboso=False, modo="reproducir", desde_cero=False):
 
     for i, turno in enumerate(caso["turnos"], 1):
         try:
-            respuesta = manejar_mensaje(
-                tenant, vendedor, turno.get("vendedor", ""), db=db,
-                boton=turno.get("boton", ""), client=grabadora)
+            if turno.get("archivo"):
+                respuesta = _turno_con_archivo(tenant, vendedor, turno,
+                                               db=db, client=grabadora)
+            else:
+                respuesta = manejar_mensaje(
+                    tenant, vendedor, turno.get("vendedor", ""), db=db,
+                    boton=turno.get("boton", ""), client=grabadora)
         except FaltaGrabacion:
             # Un hueco no aborta la corrida entera: se anota y se sigue, para
             # que UNA pasada gratis diga todos los casos que hay que regrabar
