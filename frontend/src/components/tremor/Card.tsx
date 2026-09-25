@@ -3,7 +3,7 @@
 import React from "react"
 import { Slot } from "@radix-ui/react-slot"
 
-import { cx } from "../../utils/cx"
+import { cx } from "@/lib/tremor"
 
 interface CardProps extends React.ComponentPropsWithoutRef<"div"> {
   asChild?: boolean

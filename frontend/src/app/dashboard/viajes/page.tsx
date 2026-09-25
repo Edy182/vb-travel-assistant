@@ -35,7 +35,7 @@ import {
   TableRoot,
   TableRow,
 } from "@/components/tremor/Table";
-import { cx } from "@/utils/cx";
+import { cx } from "@/lib/tremor";
 
 interface Viaje {
   id: number;
