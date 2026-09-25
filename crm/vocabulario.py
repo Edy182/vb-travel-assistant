@@ -56,6 +56,12 @@ MOTIVOS_CANCELACION = (
     "Otro",
 )
 
+# La cancelación que no es una venta perdida: el renglón nunca debió existir
+# —un duplicado, un dedazo, algo que el bot leyó mal—. Queda escrita aquí
+# porque los reportes la tienen que excluir de sus cuentas y compararla con
+# el texto suelto sería esperar a que alguien cambie una tilde.
+MOTIVO_ERROR_CAPTURA = "Error de captura"
+
 # Cómo se escribe para WhatsApp. Va en todos los prompts que redactan para el
 # usuario, porque el doble asterisco de Markdown sale literal y se ve mal.
 FORMATO_WHATSAPP = (

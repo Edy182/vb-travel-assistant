@@ -2532,7 +2532,10 @@ def crm_reportes():
     from db import reporte_conversion
     tenant = get_current_tenant() or {}
     datos = reporte_conversion(tenant.get("id"))
-    return jsonify({k: _serializable(v) for k, v in datos.items()})
+    # `errores_captura` es un número, no una lista de filas: pasarlo por
+    # `_serializable` lo intentaría recorrer y tronaría.
+    return jsonify({k: (_serializable(v) if isinstance(v, list) else v)
+                    for k, v in datos.items()})
 
 
 @app.route("/api/crm/proximos", methods=["GET"])
