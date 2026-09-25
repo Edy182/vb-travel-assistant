@@ -209,3 +209,9 @@ export async function getProximos() {
   const res = await fetchAPI("/api/crm/proximos");
   return res.json();
 }
+
+/** Los archivos guardados en una venta: itinerarios, vouchers, comprobantes. */
+export async function getDocumentos(ventaId: number) {
+  const res = await fetchAPI(`/api/crm/ventas/${ventaId}/documentos`);
+  return (await res.json()).documentos ?? [];
+}

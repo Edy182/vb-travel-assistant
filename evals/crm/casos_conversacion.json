@@ -1528,6 +1528,126 @@
           }
         }
       ]
+    },
+    {
+      "id": "leer_el_itinerario",
+      "origen": "real",
+      "descripcion": "25 sept. Edgar mandó el itinerario de Javier y el bot dijo 'solo registro y consulto ventas'. La hora del vuelo está en el documento, no en los campos de la venta: hay que leerlo para contestar.",
+      "ventas_previas": [
+        {
+          "cliente": "Javier Duarte Carmona",
+          "telefono": "5518542255",
+          "destino": "Japón",
+          "fecha_ida": "2027-03-15",
+          "fecha_vuelta": "2027-03-26",
+          "adultos": 4,
+          "precio_venta": 15988,
+          "comision": 2000,
+          "moneda": "USD",
+          "proveedor": "Mega Travel",
+          "numero_reserva": "30208-85RFI0R",
+          "estatus": "vendida",
+          "folio": 1,
+          "documentos": [
+            {
+              "nombre": "itinerario_completo_samurai.pdf",
+              "tipo": "itinerario",
+              "texto": "ITINERARIO DE VIAJE - JAPON\nPasajero: Javier Duarte Carmona\n\nVUELO DE IDA - 15 marzo 2027\nAeromexico AM58 | Ciudad de Mexico (MEX) 00:55 - Tokio Narita (NRT) 06:20 +1\nTerminal 2. Documentacion 3 horas antes.\n\nVUELO DE REGRESO - 26 marzo 2027\nAeromexico AM59 | Tokio Narita (NRT) 15:40 - Ciudad de Mexico (MEX) 12:05\n\nHOTEL: Shinjuku Granbell, 10 noches, habitacion doble.\nIncluye: desayuno diario, traslados aeropuerto-hotel.\nNO incluye: comidas, entradas a museos, seguro de viaje.\n"
+            }
+          ]
+        }
+      ],
+      "turnos": [
+        {
+          "vendedor": "a que hora sale el vuelo de Javier?",
+          "espera": {
+            "pide": "hablando",
+            "dice": [
+              "00:55"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "el_itinerario_dice_que_no_incluye",
+      "origen": "sintetico",
+      "descripcion": "Preguntar por algo que solo está en la letra chica del documento. Si contesta, es que lo leyó de verdad y no lo dedujo de los campos de la venta.",
+      "ventas_previas": [
+        {
+          "cliente": "Javier Duarte Carmona",
+          "telefono": "5518542255",
+          "destino": "Japón",
+          "fecha_ida": "2027-03-15",
+          "fecha_vuelta": "2027-03-26",
+          "adultos": 4,
+          "precio_venta": 15988,
+          "comision": 2000,
+          "moneda": "USD",
+          "proveedor": "Mega Travel",
+          "numero_reserva": "30208-85RFI0R",
+          "estatus": "vendida",
+          "folio": 1,
+          "documentos": [
+            {
+              "nombre": "itinerario_completo_samurai.pdf",
+              "tipo": "itinerario",
+              "texto": "ITINERARIO DE VIAJE - JAPON\nPasajero: Javier Duarte Carmona\n\nVUELO DE IDA - 15 marzo 2027\nAeromexico AM58 | Ciudad de Mexico (MEX) 00:55 - Tokio Narita (NRT) 06:20 +1\nTerminal 2. Documentacion 3 horas antes.\n\nVUELO DE REGRESO - 26 marzo 2027\nAeromexico AM59 | Tokio Narita (NRT) 15:40 - Ciudad de Mexico (MEX) 12:05\n\nHOTEL: Shinjuku Granbell, 10 noches, habitacion doble.\nIncluye: desayuno diario, traslados aeropuerto-hotel.\nNO incluye: comidas, entradas a museos, seguro de viaje.\n"
+            }
+          ]
+        }
+      ],
+      "turnos": [
+        {
+          "vendedor": "el paquete de Javier incluye el seguro de viaje?",
+          "espera": {
+            "pide": "hablando",
+            "dice": [
+              "no"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pedir_el_archivo",
+      "origen": "sintetico",
+      "descripcion": "Pedir el documento en sí, no un dato de adentro. Tiene que mandar el archivo, no contarle lo que dice.",
+      "ventas_previas": [
+        {
+          "cliente": "Javier Duarte Carmona",
+          "telefono": "5518542255",
+          "destino": "Japón",
+          "fecha_ida": "2027-03-15",
+          "fecha_vuelta": "2027-03-26",
+          "adultos": 4,
+          "precio_venta": 15988,
+          "comision": 2000,
+          "moneda": "USD",
+          "proveedor": "Mega Travel",
+          "numero_reserva": "30208-85RFI0R",
+          "estatus": "vendida",
+          "folio": 1,
+          "documentos": [
+            {
+              "nombre": "itinerario_completo_samurai.pdf",
+              "tipo": "itinerario",
+              "texto": "ITINERARIO DE VIAJE - JAPON\nPasajero: Javier Duarte Carmona\n\nVUELO DE IDA - 15 marzo 2027\nAeromexico AM58 | Ciudad de Mexico (MEX) 00:55 - Tokio Narita (NRT) 06:20 +1\nTerminal 2. Documentacion 3 horas antes.\n\nVUELO DE REGRESO - 26 marzo 2027\nAeromexico AM59 | Tokio Narita (NRT) 15:40 - Ciudad de Mexico (MEX) 12:05\n\nHOTEL: Shinjuku Granbell, 10 noches, habitacion doble.\nIncluye: desayuno diario, traslados aeropuerto-hotel.\nNO incluye: comidas, entradas a museos, seguro de viaje.\n"
+            }
+          ]
+        }
+      ],
+      "turnos": [
+        {
+          "vendedor": "mándame el itinerario de Javier",
+          "espera": {
+            "pide": "hablando",
+            "dice": [
+              "itinerario_completo_samurai.pdf"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

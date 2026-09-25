@@ -75,6 +75,34 @@ HERRAMIENTAS = [
         "input_schema": {"type": "object", "properties": {}},
     },
     {
+        "name": "adjuntar",
+        "description": (
+            "El archivo que acaba de mandar NO es una venta nueva: es un "
+            "documento de una venta que ya existe —su itinerario, su "
+            "voucher, su comprobante de pago—. Úsalo cuando diga cosas como "
+            "\"es el itinerario de Javier\", \"este voucher es de la de "
+            "Norma\" o \"guárdalo en la venta de Cancún\". El archivo se "
+            "pega a esa venta y lo que estabas por registrar se descarta."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "cliente": {
+                    "type": "string",
+                    "description": ("De qué venta es, como él la nombró: el "
+                                    "nombre del cliente, el destino o el "
+                                    "número de reserva."),
+                },
+                "tipo": {
+                    "type": "string",
+                    "enum": ["itinerario", "voucher", "comprobante", "otro"],
+                    "description": "Qué es el documento, si se puede saber.",
+                },
+            },
+            "required": ["cliente"],
+        },
+    },
+    {
         "name": "descartar",
         "description": (
             "Tira la venta sin guardarla. Solo cuando el usuario dice que "
@@ -140,6 +168,7 @@ def resolver(venta, mensaje, ultimo="", agencia="la agencia", vendedor="el usuar
       - ("corregir", {campo: valor}, "")  — aplica esos cambios
       - ("registrar", {}, "")             — guárdala
       - ("descartar", {}, "")             — tírala
+      - ("adjuntar", {cliente, tipo}, "")  — el archivo es de otra venta
       - ("hablar", {}, "lo que dice")     — no hay nada que ejecutar
 
     Nunca escribe en la base. Decidir y ejecutar son cosas distintas a
@@ -184,6 +213,12 @@ def resolver(venta, mensaje, ultimo="", agencia="la agencia", vendedor="el usuar
                 return "corregir", cambios, ""
             # Llamó a corregir sin nada que cambiar: es que no sabe el valor.
             break
+        if bloque.name == "adjuntar":
+            from crm import traza
+            datos = bloque.input or {}
+            traza.paso("turno", decision="adjuntar",
+                       cliente=datos.get("cliente"))
+            return "adjuntar", datos, ""
         if bloque.name in ("registrar", "descartar"):
             from crm import traza
             traza.paso("turno", decision=bloque.name)

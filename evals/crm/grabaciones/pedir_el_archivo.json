@@ -1,0 +1,61 @@
+{
+  "2efdeeab2db7e48810304224": {
+    "content": [
+      {
+        "id": "toolu_01HU6tPg4j4hK4NhFMSxup2L",
+        "input": {
+          "tipo": "itinerario",
+          "venta_id": 900000
+        },
+        "name": "enviar_documento",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 5095,
+      "output_tokens": 80
+    }
+  },
+  "8e28608dac6d4d5f25f1a787": {
+    "content": [
+      {
+        "id": "toolu_01NZkSPksbMtwSEbTMFUvEYM",
+        "input": {
+          "texto": "Javier"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4751,
+      "output_tokens": 54
+    }
+  },
+  "985db0e783a31df73df85fb4": {
+    "content": [
+      {
+        "text": "No puedo enviar itinerarios ni otros documentos a clientes. Sí puedo decirte los datos de su venta (fechas, precio, destino) si quieres que la consulte.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1874,
+      "output_tokens": 63
+    }
+  },
+  "b7ef3f6234af3870c5b800da": {
+    "content": [
+      {
+        "id": "toolu_01We17kFAKgMLfpWmYfnQLPz",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1893,
+      "output_tokens": 30
+    }
+  }
+}

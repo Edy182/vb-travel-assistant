@@ -1,0 +1,74 @@
+{
+  "0109a9130aada2c3edc52e55": {
+    "content": [
+      {
+        "text": "No, el seguro de viaje no viene en el paquete de Javier a Japón. Incluye el desayuno diario y los traslados entre el aeropuerto y el hotel.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 5511,
+      "output_tokens": 60
+    }
+  },
+  "078dfcdb5ad32c03a406f31f": {
+    "content": [
+      {
+        "id": "toolu_01Lupp2stX7wJy3h9E2ge1hb",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1882,
+      "output_tokens": 48
+    }
+  },
+  "b6f34349633e06ff331956b4": {
+    "content": [
+      {
+        "id": "toolu_01BUpoyak18wPu24Gmn2boyj",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1901,
+      "output_tokens": 30
+    }
+  },
+  "ddf40fbf1120e8bc64f6cc50": {
+    "content": [
+      {
+        "id": "toolu_013mX8fdpVyb2baF9s1VE8HC",
+        "input": {
+          "texto": "Javier"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4759,
+      "output_tokens": 54
+    }
+  },
+  "f9609389523ec0df2ad4549b": {
+    "content": [
+      {
+        "id": "toolu_01GQpQMxf5peHKd84PKSacMs",
+        "input": {
+          "venta_id": 900000
+        },
+        "name": "leer_documentos",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 5103,
+      "output_tokens": 54
+    }
+  }
+}

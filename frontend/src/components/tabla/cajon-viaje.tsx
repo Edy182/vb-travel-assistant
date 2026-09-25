@@ -12,6 +12,9 @@
  * que es donde está la reja del motivo y la del dinero.
  */
 
+import { useEffect, useState } from "react";
+import { RiFileTextLine } from "@remixicon/react";
+import { getDocumentos } from "@/lib/api";
 import {
   Drawer,
   DrawerBody,
@@ -43,6 +46,61 @@ function Dato({ etiqueta, valor }: { etiqueta: string; valor?: string | null }) 
         {valor}
       </dd>
     </div>
+  );
+}
+
+interface Documento {
+  id: number;
+  tipo: string;
+  nombre_archivo: string;
+  descarga: string;
+  created_at: string;
+}
+
+/**
+ * Los archivos de la venta.
+ *
+ * Se piden al abrir el cajón y no con la lista: son cinco o seis por venta y
+ * traerlos para todas las que hay en pantalla sería pedir cien consultas
+ * para enseñar ninguna.
+ */
+function Documentos({ ventaId }: { ventaId: number }) {
+  const [docs, setDocs] = useState<Documento[]>([]);
+
+  useEffect(() => {
+    let vivo = true;
+    getDocumentos(ventaId)
+      .then((d) => vivo && setDocs(d))
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+  }, [ventaId]);
+
+  if (!docs.length) return null;
+  return (
+    <>
+      <Divider />
+      <p className="text-sm text-gray-500 dark:text-gray-500">Documentos</p>
+      <ul className="mt-2 space-y-1">
+        {docs.map((d) => (
+          <li key={d.id}>
+            <a
+              href={d.descarga}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-2 rounded-md p-1.5 text-sm text-gray-900 hover:bg-gray-50 dark:text-gray-50 dark:hover:bg-gray-900"
+            >
+              <RiFileTextLine className="size-4 shrink-0 text-gray-400" />
+              <span className="truncate">{d.nombre_archivo}</span>
+              {d.tipo && d.tipo !== "otro" ? (
+                <span className="shrink-0 text-xs text-gray-400">{d.tipo}</span>
+              ) : null}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -133,6 +191,8 @@ export function CajonViaje({
               </dl>
             </>
           ) : null}
+
+          <Documentos ventaId={viaje.id} />
 
           {viaje.notas ? (
             <>
