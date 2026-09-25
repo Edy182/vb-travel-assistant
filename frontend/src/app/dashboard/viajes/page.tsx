@@ -144,6 +144,7 @@ export default function ViajesPage() {
   const { hayEquipo } = useSesion();
   const [busqueda, setBusqueda] = useState("");
   const [staff, setStaff] = useState(TODOS);
+  const [estatus, setEstatus] = useState(TODOS);
   const [elegido, setElegido] = useState<Viaje | null>(null);
   const [abierto, setAbierto] = useState(false);
 
@@ -156,12 +157,13 @@ export default function ViajesPage() {
     const q = busqueda.trim().toLowerCase();
     return viajes.filter((v) => {
       if (staff !== TODOS && v.vendedor_nombre !== staff) return false;
+      if (estatus !== TODOS && v.estatus !== estatus) return false;
       if (!q) return true;
       return [v.cliente_nombre, v.destino, v.hotel, v.numero_reserva, v.proveedor].some(
         (c) => (c || "").toLowerCase().includes(q)
       );
     });
-  }, [viajes, busqueda, staff]);
+  }, [viajes, busqueda, staff, estatus]);
 
   // Agrupados por mes de reserva, del más reciente al más viejo.
   const grupos = useMemo(() => {
@@ -209,6 +211,17 @@ export default function ViajesPage() {
                 onChange={(e) => setBusqueda(e.target.value)}
               />
               <div className="flex flex-col items-center gap-2 sm:flex-row">
+                <Select value={estatus} onValueChange={setEstatus}>
+                  <SelectTrigger className="w-full py-1.5 sm:w-40">
+                    <SelectValue placeholder="Estatus…" />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectItem value={TODOS}>Todos los estatus</SelectItem>
+                    <SelectItem value="vendida">Vendidas</SelectItem>
+                    <SelectItem value="cotizada">Cotizadas</SelectItem>
+                    <SelectItem value="cancelada">Canceladas</SelectItem>
+                  </SelectContent>
+                </Select>
                 {hayEquipo && (
                   <Select value={staff} onValueChange={setStaff}>
                     <SelectTrigger className="w-full py-1.5 sm:w-48">
