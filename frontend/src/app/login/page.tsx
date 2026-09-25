@@ -53,12 +53,12 @@ export default function Login() {
       style={SISTEMA}
       className="flex min-h-dvh items-center justify-center bg-[#fbfaf9] p-4 sm:p-6 dark:bg-gray-950"
     >
-      <div className="flex w-full flex-col items-start sm:max-w-sm">
+      <div className="flex w-full flex-col items-center sm:max-w-sm">
         <div className="relative flex items-center justify-center rounded-lg bg-white p-3 shadow-lg ring-1 ring-black/5">
           <VoyageWordmark className="text-rose-600" />
         </div>
 
-        <div className="mt-6 flex flex-col">
+        <div className="mt-6 flex flex-col items-center text-center">
           <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-50">
             Entra a tu panel
           </h1>
