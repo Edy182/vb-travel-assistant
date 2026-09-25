@@ -1,0 +1,60 @@
+{
+  "459646fb18ba87b775a00b0b": {
+    "content": [
+      {
+        "id": "toolu_012s3BYkKEPvimdiBmPKWtv5",
+        "input": {
+          "venta_id": 900000
+        },
+        "name": "leer_documentos",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 5099,
+      "output_tokens": 54
+    }
+  },
+  "5539b308a61f19cda1909ee8": {
+    "content": [
+      {
+        "text": "El vuelo de Javier a Tokio (Aeroméxico AM58) sale el 15 de marzo a las *00:55* desde la Terminal 2 de la Ciudad de México. Como es justo después de la medianoche, tiene que estar en el aeropuerto la noche del 14, unas tres horas antes.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 5507,
+      "output_tokens": 151
+    }
+  },
+  "65fcb44f8459f71f76d2ee34": {
+    "content": [
+      {
+        "id": "toolu_01BmaxXAtXqdWXH84t5vXr3i",
+        "input": {
+          "texto": "Javier"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4755,
+      "output_tokens": 54
+    }
+  },
+  "887228953714335cd805798b": {
+    "content": [
+      {
+        "id": "toolu_0192cVsrJFX2iiEhNQ7N4TiN",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1878,
+      "output_tokens": 30
+    }
+  }
+}

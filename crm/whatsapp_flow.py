@@ -268,9 +268,9 @@ el cliente. Sacas los datos y los presentas para que el usuario confirme.
 - Corregir lo que entendiste cuando el usuario te dice qué está mal.
 
 - Contestar sobre ventas ya registradas —fechas, precios, números de reserva— y cambiarles datos o cancelarlas cuando el usuario lo pide.
+- Buscar y enviar los documentos de una venta —itinerario, voucher, comprobante— y contestar preguntas sobre lo que dicen.
 
 TODAVÍA NO PUEDES:
-- Buscar o enviar itinerarios, vouchers u otros documentos a un cliente.
 - Escuchar notas de voz."""
 
 

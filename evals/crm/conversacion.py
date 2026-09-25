@@ -192,6 +192,18 @@ def _sembrar_venta(v, n=0):
         db._pool.putconn(conn)
 
 
+def _sembrar_documento(venta_id, d):
+    """Un documento ya guardado en una venta, con lo que dice.
+
+    No se guarda un archivo de verdad: lo que se prueba es que el bot lea el
+    texto y sepa devolver el archivo, no que el disco funcione.
+    """
+    db.guardar_documento(
+        venta_id, TENANT, d.get("nombre", "documento.pdf"),
+        d.get("ruta", "eval/documento.pdf"), tipo=d.get("tipo", "otro"),
+        subido_por=VENDEDOR, texto=d.get("texto"))
+
+
 def _sembrar_ultima_consulta(texto):
     conn = db._pool.getconn()
     try:
@@ -220,6 +232,8 @@ def correr_caso(caso, verboso=False, modo="reproducir", desde_cero=False):
     # nada contra una base vacía.
     for n, v in enumerate(caso.get("ventas_previas") or []):
         _sembrar_venta(v, n)
+        for d in (v.get("documentos") or []):
+            _sembrar_documento(ID_BASE + n, d)
 
     # Lo que el bot le dijo al vendedor en el mensaje anterior. Lo necesitan
     # los casos donde su respuesta es corta —"Cotizada", "Sí"— y solo se
@@ -294,6 +308,12 @@ def correr_caso(caso, verboso=False, modo="reproducir", desde_cero=False):
         for frase in (espera.get("dice") or []):
             if _quitar_acentos(frase.lower()) not in _quitar_acentos(texto.lower()):
                 fallos.append((i, "no lo dijo", frase, texto[:70]))
+
+        for cliente, cuantos in (espera.get("documentos") or {}).items():
+            fila = _venta_en_base(cliente)
+            hay = len(db.listar_documentos(fila.get("id", 0), TENANT))
+            if hay != cuantos:
+                fallos.append((i, f"documentos de {cliente}", cuantos, hay))
 
         for campo, valor in (espera.get("campos") or {}).items():
             obtenido = _borrador(eid).get(campo)
