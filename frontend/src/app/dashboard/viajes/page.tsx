@@ -16,7 +16,7 @@
  */
 
 import { useState } from "react";
-import { RiSearchLine } from "@remixicon/react";
+import { RiWallet3Line, RiHandCoinLine } from "@remixicon/react";
 import { getVentas } from "@/lib/api";
 import { useSesion } from "@/hooks/useSesion";
 import { useDatos } from "@/hooks/useDatos";
@@ -113,19 +113,9 @@ export default function ViajesPage() {
 
         <div className="space-y-6 p-4 md:p-8">
           {!cargando && vendidas.length > 0 && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-lg">
-              <Card>
-                <p className="text-sm text-gray-500 dark:text-gray-500">Vendido</p>
-                <p className="mt-1 text-3xl font-semibold text-gray-900 dark:text-gray-50">
-                  {dinero(totalVendido)}
-                </p>
-              </Card>
-              <Card>
-                <p className="text-sm text-gray-500 dark:text-gray-500">Comisión</p>
-                <p className="mt-1 text-3xl font-semibold text-gray-900 dark:text-gray-50">
-                  {dinero(totalComision)}
-                </p>
-              </Card>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-2xl">
+              <Tarjeta etiqueta="Vendido" valor={dinero(totalVendido)} icono={RiWallet3Line} />
+              <Tarjeta etiqueta="Comisión" valor={dinero(totalComision)} icono={RiHandCoinLine} />
             </div>
           )}
 

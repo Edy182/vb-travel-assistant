@@ -62,7 +62,7 @@ const TableHeaderCell = React.forwardRef<
     ref={forwardedRef}
     className={cx(
       // base
-      "border-b px-4 py-3.5 text-left text-sm font-semibold tracking-wide",
+      "border-b px-4 py-2.5 text-left text-sm font-semibold tracking-wide",
       // text color
       "text-gray-900 dark:text-gray-50",
       // border color
@@ -119,7 +119,7 @@ const TableCell = React.forwardRef<
     ref={forwardedRef}
     className={cx(
       // base
-      "px-4 py-3.5 text-base",
+      "px-4 py-2.5 text-sm",
       // text color
       "text-gray-600 dark:text-gray-400",
       className,
