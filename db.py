@@ -2386,7 +2386,7 @@ def reporte_conversion(tenant_id):
             por_estatus = _filas_a_dicts(cur)
 
             cur.execute("""
-                SELECT COALESCE(NULLIF(motivo_cancelacion, ''), 'sin motivo') AS motivo,
+                SELECT COALESCE(NULLIF(motivo_cancelacion, ''), 'Sin motivo') AS motivo,
                        count(*) AS n
                 FROM ventas
                 WHERE tenant_id = %s AND estatus = 'cancelada'
