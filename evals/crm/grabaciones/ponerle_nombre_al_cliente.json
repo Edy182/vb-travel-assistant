@@ -1,4 +1,16 @@
 {
+  "0fd6a3112d15072273ecd50d": {
+    "content": [
+      {
+        "text": "Listo, la cotización a Cancún para 8 pasajeros, del 9 al 11 de octubre, ya está a nombre de Maribel.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4802,
+      "output_tokens": 51
+    }
+  },
   "1e86aa4ac267e81b4b94b48f": {
     "content": [
       {
@@ -16,6 +28,26 @@
       "output_tokens": 83
     }
   },
+  "2cd9553fc5610b54152f49ce": {
+    "content": [
+      {
+        "text": "Necesito buscar ventas. Sin texto devuelve las últimas.",
+        "type": "text"
+      },
+      {
+        "id": "toolu_0134u5shPEzVud1Ec7mXTzEr",
+        "input": {
+          "texto": ""
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4299,
+      "output_tokens": 77
+    }
+  },
   "87529b60dfa5b59ecfc1afed": {
     "content": [
       {
@@ -28,6 +60,23 @@
     "usage": {
       "input_tokens": 1897,
       "output_tokens": 30
+    }
+  },
+  "a30a0f406a399125c212cbef": {
+    "content": [
+      {
+        "id": "toolu_01647H4Kn44VgkqDfBuXweLL",
+        "input": {
+          "nombre_cliente": "Maribel",
+          "venta_id": 900000
+        },
+        "name": "editar_venta",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4662,
+      "output_tokens": 83
     }
   },
   "aac4b1eacf0b31cbfa2d9d19": {
@@ -54,6 +103,20 @@
     "usage": {
       "input_tokens": 3238,
       "output_tokens": 30
+    }
+  },
+  "ef6a6fe3a841a1d24dc9f575": {
+    "content": [
+      {
+        "id": "toolu_01JLy1FmywzDorhcyok2HQjb",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1888,
+      "output_tokens": 49
     }
   }
 }

@@ -1,4 +1,18 @@
 {
+  "a3bb1a952d393bc769e22781": {
+    "content": [
+      {
+        "id": "toolu_01WpSusH9cwJAniYkTRaDXHv",
+        "input": {},
+        "name": "registrar",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4212,
+      "output_tokens": 26
+    }
+  },
   "a42f6c604124189bc54485d6": {
     "content": [
       {

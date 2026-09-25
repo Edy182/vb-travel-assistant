@@ -13,6 +13,20 @@
       "output_tokens": 26
     }
   },
+  "512cb18bf4de8bddd8ee80a7": {
+    "content": [
+      {
+        "id": "toolu_019k5cgApCgw8d4QJhHBEn19",
+        "input": {},
+        "name": "registrar",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4225,
+      "output_tokens": 26
+    }
+  },
   "559752596de520305af9ad97": {
     "content": [
       {
@@ -31,6 +45,22 @@
     "usage": {
       "input_tokens": 3776,
       "output_tokens": 82
+    }
+  },
+  "894acd7c23727de76b30c50b": {
+    "content": [
+      {
+        "id": "toolu_0184bqsRBQvcn4z93oi9wPKL",
+        "input": {
+          "precio_venta": 35000
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4242,
+      "output_tokens": 142
     }
   }
 }

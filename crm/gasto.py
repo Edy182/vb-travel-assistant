@@ -37,6 +37,31 @@ PRECIOS = {
 
 ACTIVO = os.getenv("CRM_REGISTRAR_GASTO", "1") != "0"
 
+# Lo que lleva gastado ESTE proceso, contando todas las llamadas al modelo y
+# no solo las que se anotan en la base. Existe para que una corrida de
+# pruebas pueda frenarse sola.
+#
+# El runner sumaba únicamente el modelo del turno; el enrutador, el
+# clasificador, la extracción y las consultas no aparecían. Un tope que
+# cuenta una de cinco llamadas no topa nada, y aquí pasan las cinco.
+ACUMULADO = {"usd": 0.0, "llamadas": 0}
+
+# Dólares a partir de los cuales se corta. `None` es lo normal: en
+# producción nadie quiere que el bot deje de contestar por un presupuesto.
+TOPE_USD = None
+
+
+class TopeExcedido(RuntimeError):
+    """Se llegó al límite de gasto que pidió quien lanzó la corrida."""
+
+
+def poner_tope(usd):
+    """Corta la corrida al pasar de ese gasto. Solo para pruebas."""
+    global TOPE_USD
+    TOPE_USD = usd
+    ACUMULADO["usd"] = 0.0
+    ACUMULADO["llamadas"] = 0
+
 
 def costo(modelo, entrada, salida, cache_lectura=0):
     """Dólares de una llamada. Lo leído de caché va a una décima parte."""
@@ -61,16 +86,30 @@ def anotar(operacion, modelo, uso, referencia=None, prompt=None):
     anotar se imprime y se sigue: perder una línea de contabilidad no puede
     costarle a un usuario su venta.
     """
-    if not ACTIVO or uso is None:
+    if uso is None:
+        return
+
+    # La cuenta va PRIMERO y fuera del try: si se anota en la base o no es
+    # otra decisión, pero el gasto ocurrió de todas formas y el tope tiene
+    # que enterarse. Antes esto vivía después del `if not ACTIVO`, que es
+    # justo como lo corren las pruebas — o sea que no contaba nada.
+    entrada = getattr(uso, "input_tokens", 0) or 0
+    salida = getattr(uso, "output_tokens", 0) or 0
+    cache = getattr(uso, "cache_read_input_tokens", 0) or 0
+    ACUMULADO["usd"] += costo(modelo, entrada, salida, cache)
+    ACUMULADO["llamadas"] += 1
+    if TOPE_USD is not None and ACUMULADO["usd"] >= TOPE_USD:
+        raise TopeExcedido(
+            f"${ACUMULADO['usd']:.2f} en {ACUMULADO['llamadas']} llamadas; "
+            f"el tope era ${TOPE_USD:.2f}")
+
+    if not ACTIVO:
         return
     try:
         import db
 
         from crm import traza
         traza_id, tenant_id, vendedor_id = traza.actual()
-        entrada = getattr(uso, "input_tokens", 0) or 0
-        salida = getattr(uso, "output_tokens", 0) or 0
-        cache = getattr(uso, "cache_read_input_tokens", 0) or 0
         db.registrar_gasto(
             tenant_id=tenant_id, vendedor_id=vendedor_id,
             operacion=operacion, modelo=modelo,

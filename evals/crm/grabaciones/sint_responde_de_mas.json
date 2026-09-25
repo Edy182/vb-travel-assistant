@@ -1,4 +1,21 @@
 {
+  "5e5ee183c60aae1b87bc3d45": {
+    "content": [
+      {
+        "id": "toolu_013dZtVnMKCN6iwRC9o4nxuA",
+        "input": {
+          "adultos": 3,
+          "comision": 12300
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4231,
+      "output_tokens": 72
+    }
+  },
   "783cf3a2fc1141cb0f5491e8": {
     "content": [
       {

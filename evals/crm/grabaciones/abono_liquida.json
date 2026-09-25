@@ -1,0 +1,120 @@
+{
+  "062853dfa9011aa04f5540ad": {
+    "content": [
+      {
+        "id": "toolu_01UDuRM9zLG24aQnonpNWpWc",
+        "input": {
+          "monto": 10000,
+          "venta_id": 900000
+        },
+        "name": "registrar_abono",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4625,
+      "output_tokens": 77
+    }
+  },
+  "0fdeb44bfbe31efe7c7e955e": {
+    "content": [
+      {
+        "id": "toolu_013Y7ny6oEkqtVUtxbKs99bH",
+        "input": {
+          "texto": "Javier"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4289,
+      "output_tokens": 54
+    }
+  },
+  "18e948df65b83529bb4397cb": {
+    "content": [
+      {
+        "id": "toolu_01XzAm6aB93nXxKsrbgKBQ4z",
+        "input": {
+          "texto": "Javier Duarte"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4385,
+      "output_tokens": 58
+    }
+  },
+  "311d83b8c6480d590308b0ce": {
+    "content": [
+      {
+        "id": "toolu_01MU4a9ZB8zGcdNJN9fuxJwV",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1878,
+      "output_tokens": 196
+    }
+  },
+  "4125c1c264d8c1d0fe71f32d": {
+    "content": [
+      {
+        "text": "Listo, ya anoté los $14,000 de Javier Duarte. Su viaje a Japón quedó *liquidado*: pagó los $24,000 completos.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4848,
+      "output_tokens": 57
+    }
+  },
+  "606d6265ee156f19e33e5ad6": {
+    "content": [
+      {
+        "text": "Ya anoté el anticipo de $10,000 de Javier Duarte para Japón. Le faltan *$14,000 MXN* para completar los $24,000.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4748,
+      "output_tokens": 56
+    }
+  },
+  "90f03ce0144f53c5b7bf86df": {
+    "content": [
+      {
+        "id": "toolu_01WX3mQG74RRZEApWowBb959",
+        "input": {
+          "monto": 14000,
+          "venta_id": 900000
+        },
+        "name": "registrar_abono",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4726,
+      "output_tokens": 77
+    }
+  },
+  "e7ec4d00603f35f78cb89229": {
+    "content": [
+      {
+        "id": "toolu_011c4mhV5F3XxK8eCXFPfFkL",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 2043,
+      "output_tokens": 62
+    }
+  }
+}

@@ -16,6 +16,57 @@
       "output_tokens": 79
     }
   },
+  "40274e19f6e2041a2f6f577e": {
+    "content": [
+      {
+        "id": "toolu_017N1CaLX2cNjt6zUHF2dL4z",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 2023,
+      "output_tokens": 30
+    }
+  },
+  "49e5b6675400e02b718b9d32": {
+    "content": [
+      {
+        "text": "Necesito el id; lo busco.",
+        "type": "text"
+      },
+      {
+        "id": "toolu_0188im52Y4Tyho7i2n2tJFwB",
+        "input": {
+          "texto": "Norma Beltrán"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4365,
+      "output_tokens": 72
+    }
+  },
+  "592a791e937f823893d1b3fa": {
+    "content": [
+      {
+        "id": "toolu_01YJgvJC26z9ffJ2fqi6uuHi",
+        "input": {
+          "estatus": "cotizada",
+          "venta_id": 900000
+        },
+        "name": "editar_venta",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4720,
+      "output_tokens": 79
+    }
+  },
   "5ae323700d531d609ebfd095": {
     "content": [
       {
@@ -46,6 +97,18 @@
     "usage": {
       "input_tokens": 3304,
       "output_tokens": 71
+    }
+  },
+  "cc420439d476c6f1b1a36a8f": {
+    "content": [
+      {
+        "text": "Listo: la venta de Norma Beltrán a Los Cabos ya no está cancelada y quedó *cotizada*.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4850,
+      "output_tokens": 44
     }
   },
   "de04b2bbcea8cb0c847d0a11": {

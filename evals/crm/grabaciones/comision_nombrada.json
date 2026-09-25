@@ -14,5 +14,21 @@
       "input_tokens": 3740,
       "output_tokens": 49
     }
+  },
+  "1f6a8a01310e9dd83640e1e7": {
+    "content": [
+      {
+        "id": "toolu_019eVqWQCgyxspHk1NbageG6",
+        "input": {
+          "comision": 2000
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4211,
+      "output_tokens": 155
+    }
   }
 }

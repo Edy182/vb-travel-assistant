@@ -15,6 +15,22 @@
       "output_tokens": 54
     }
   },
+  "33af81b8d5955ee1ad09056d": {
+    "content": [
+      {
+        "id": "toolu_011DAmH19gsgkCm82kbCxFAk",
+        "input": {
+          "texto": "Norma"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4287,
+      "output_tokens": 54
+    }
+  },
   "6d76adf3584934c846beea7b": {
     "content": [
       {
@@ -56,6 +72,32 @@
     "usage": {
       "input_tokens": 1885,
       "output_tokens": 54
+    }
+  },
+  "dd29632e12bafa4c4b51ac5b": {
+    "content": [
+      {
+        "text": "Encontré la venta de Norma Beltrán a Los Cabos (sale el 8 de abril). Antes de cancelarla, dime por qué se cayó: ¿desistió, no respondió, no hubo disponibilidad, no pagó, consiguió mejor precio en otro lado, lo pospuso o fue otra cosa?",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4623,
+      "output_tokens": 114
+    }
+  },
+  "e72a8e9ab56bb5e1b04a4676": {
+    "content": [
+      {
+        "id": "toolu_01Bfz1JrwdTtQES4Qx8iw4Fe",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1876,
+      "output_tokens": 30
     }
   }
 }
