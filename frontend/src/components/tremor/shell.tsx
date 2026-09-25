@@ -10,7 +10,6 @@
  * con otro — que es exactamente lo que había antes de Tremor.
  */
 
-import type { RemixiconComponentType } from "@remixicon/react";
 import { Card } from "@/components/tremor/Card";
 
 export function Encabezado({
@@ -21,52 +20,44 @@ export function Encabezado({
   detalle: string;
 }) {
   return (
-    <div className="sticky top-14 z-30 border-b border-gray-200 bg-white px-4 py-5 md:top-0 md:px-10 md:py-7 dark:border-gray-800 dark:bg-gray-950">
-      <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
+    <div>
+      <h1 className="text-lg font-semibold text-gray-900 sm:text-xl dark:text-gray-50">
         {titulo}
       </h1>
-      <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-500">{detalle}</p>
+      <p className="mt-1 text-sm text-gray-500 dark:text-gray-500">{detalle}</p>
     </div>
   );
 }
 
 /**
- * Un número grande con su etiqueta y su ícono.
+ * Una cifra con su etiqueta, con el patrón del template.
  *
- * El ícono va en un cuadro con el acento de la marca —el mismo ámbar/rosa de
- * la píldora del menú— y no en cuatro colores distintos: el color en este
- * panel significa algo (verde vendida, ámbar abierta, rojo cancelada), y
- * gastarlo en decorar las tarjetas le quita fuerza a donde sí informa.
+ * Es deliberadamente sobrio: etiqueta chica en negritas, la cifra en `xl`
+ * —no gigante— y la descripción al lado, no debajo. Antes tenía un ícono en
+ * un cuadro de color y el número en 24px; eran decisiones mías encima del
+ * sistema, y mezclar así es lo que hacía que cada pantalla se viera de un
+ * autor distinto.
+ *
+ * Sale de `template-dashboard-oss`, `DashboardProgressBarCard`.
  */
 export function Tarjeta({
   etiqueta,
   valor,
   pie,
-  icono: Icono,
 }: {
   etiqueta: string;
   valor: string;
   pie?: string;
-  icono?: RemixiconComponentType;
 }) {
   return (
     <Card>
-      <div className="flex items-start gap-4">
-        {Icono ? (
-          <div className="shrink-0 rounded-lg bg-rose-50 p-2.5 dark:bg-rose-500/10">
-            <Icono className="size-6 text-rose-600 dark:text-rose-500" />
-          </div>
-        ) : null}
-        <div className="min-w-0">
-          <p className="text-sm text-gray-500 dark:text-gray-500">{etiqueta}</p>
-          <p className="mt-0.5 text-2xl font-semibold tracking-tight text-gray-900 dark:text-gray-50">
-            {valor}
-          </p>
-          {pie ? (
-            <p className="mt-0.5 text-sm text-gray-400 dark:text-gray-600">{pie}</p>
-          ) : null}
-        </div>
-      </div>
+      <dt className="text-sm font-bold text-gray-900 dark:text-gray-50">
+        {etiqueta}
+      </dt>
+      <dd className="mt-2 flex items-baseline gap-2">
+        <span className="text-xl text-gray-900 dark:text-gray-50">{valor}</span>
+        {pie ? <span className="text-sm text-gray-500">{pie}</span> : null}
+      </dd>
     </Card>
   );
 }
@@ -111,7 +102,7 @@ export function Vacio({ texto, pie }: { texto: string; pie?: string }) {
  *
  * 1.6 es 16/10: devuelve cada medida a lo que Tailwind pretendía.
  */
-const ESCALA_REAL = {
+export const ESCALA_REAL = {
   "--spacing": "0.4rem",
   "--text-xs": "1.2rem",
   "--text-sm": "1.4rem",
@@ -122,7 +113,7 @@ const ESCALA_REAL = {
   "--text-3xl": "3rem",
 } as React.CSSProperties;
 
-const GRIS_NEUTRO = {
+export const GRIS_NEUTRO = {
   "--color-gray-50": "#f9fafb",
   "--color-gray-100": "#f3f4f6",
   "--color-gray-200": "#e5e7eb",
@@ -136,11 +127,21 @@ const GRIS_NEUTRO = {
   "--color-gray-950": "#030712",
 } as React.CSSProperties;
 
+/**
+ * El sistema completo, para cualquier pantalla que no sea del panel.
+ *
+ * El login lo necesita: está fuera de `Fondo` y salía al 62%, con la letra
+ * diminuta. Mientras el 62.5% siga en `globals.css`, toda pantalla nueva
+ * nace rota y hay que acordarse de esto — razón de más para quitarlo de
+ * raíz algún día.
+ */
+export const SISTEMA = { ...ESCALA_REAL, ...GRIS_NEUTRO } as React.CSSProperties;
+
 export function Fondo({ children }: { children: React.ReactNode }) {
   return (
     <div
       style={{ ...ESCALA_REAL, ...GRIS_NEUTRO }}
-      className="min-h-screen bg-[#fbfaf9] dark:bg-gray-950"
+      className="min-h-screen bg-white p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7 dark:bg-gray-950"
     >
       {children}
     </div>

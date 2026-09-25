@@ -14,9 +14,8 @@
 
 import Link from "next/link";
 import {
-  RiArrowRightLine, RiWallet3Line, RiHandCoinLine,
-  RiFlightTakeoffLine, RiPercentLine,
 } from "@remixicon/react";
+import { RiArrowRightLine } from "@remixicon/react";
 import { getReportes, getComisiones, getVentas, getProximos } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { cuando, dinero, fecha, mes } from "@/components/panel";
@@ -132,12 +131,12 @@ export default function ResumenPage() {
           detalle={cargando ? "Cargando…" : mes(mesActual) || "Sin movimientos todavía"}
         />
 
-        <div className="space-y-8 p-4 md:px-10 md:py-8">
+        <div className="mt-6 space-y-8 lg:mt-10">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Tarjeta etiqueta="Vendido" valor={dinero(vendidoMes)} pie="este mes" icono={RiWallet3Line} />
-            <Tarjeta etiqueta="Comisión" valor={dinero(comisionMes)} pie="este mes" icono={RiHandCoinLine} />
-            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie="vendidos este mes" icono={RiFlightTakeoffLine} />
-            <Tarjeta etiqueta="Conversión" valor={conversion} pie={`${abiertas} sin cerrar`} icono={RiPercentLine} />
+            <Tarjeta etiqueta="Vendido" valor={dinero(vendidoMes)} pie="este mes" />
+            <Tarjeta etiqueta="Comisión" valor={dinero(comisionMes)} pie="este mes" />
+            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie="vendidos este mes" />
+            <Tarjeta etiqueta="Conversión" valor={conversion} pie={`${abiertas} sin cerrar`} />
           </div>
 
           {/* Lo que hay que atender. Va arriba de todo lo demás porque es la
