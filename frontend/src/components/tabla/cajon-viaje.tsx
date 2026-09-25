@@ -29,6 +29,7 @@ import { Button } from "@/components/tremor/Button";
 import { Badge } from "@/components/tremor/Badge";
 import { Divider } from "@/components/tremor/Divider";
 import { cuando, dinero, fecha } from "@/components/panel";
+import { SISTEMA } from "@/components/tremor/shell";
 import type { Viaje } from "@/components/tabla/columnas-viajes";
 
 const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
@@ -119,7 +120,12 @@ export function CajonViaje({
 
   return (
     <Drawer open={abierto} onOpenChange={onCambio}>
-      <DrawerContent className="sm:max-w-lg">
+      {/* El Drawer se porta fuera de <DashboardShell> —a document.body—, así
+          que no hereda el SISTEMA que compensa el font-size:62.5% de la
+          raíz. Sin esto, las letras del cajón salen minúsculas aunque el
+          resto del panel se vea bien: es el mismo bug de siempre, en una
+          pantalla nueva que nadie se acordó de compensar. */}
+      <DrawerContent className="sm:max-w-lg" style={SISTEMA}>
         <DrawerHeader>
           <DrawerTitle className="flex items-center gap-3">
             {viaje.cliente_nombre}
