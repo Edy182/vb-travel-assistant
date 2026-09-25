@@ -774,7 +774,13 @@ def login():
         if tenant:
             session["authenticated"] = True
             session["tenant_id"] = tenant["id"]
-            session["is_admin"] = tenant.get("is_admin", False) and not persona
+            # Administrar la plataforma es una propiedad de la PERSONA. Si
+            # entró como persona manda su marca; si entró con la cuenta de
+            # la agencia —camino viejo, en retirada— manda la de la agencia.
+            session["is_admin"] = (
+                bool(persona.get("es_plataforma")) if persona
+                else tenant.get("is_admin", False)
+            )
             session["tenant_name"] = tenant.get("name", "")
             # Quién entró, para que el panel sepa de quién es la sesión.
             session["vendedor_id"] = persona["id"] if persona else None

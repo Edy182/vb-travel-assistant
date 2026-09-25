@@ -466,6 +466,17 @@ def init_db():
                 # uno sin quitárselo al otro. Nula significa "esta persona
                 # todavía no entra al panel, solo usa WhatsApp".
                 ("vendedores", "password_hash", "TEXT"),
+                # Quién administra la PLATAFORMA, no una agencia. Es una
+                # tercera marca distinta de `activo` y de `es_dueno`:
+                #
+                #   activo        ¿sigue trabajando aquí?
+                #   es_dueno      ¿puede editar las ventas de los demás?
+                #   es_plataforma ¿administra el sistema completo?
+                #
+                # Vive en la persona y no en una cuenta aparte: una cuenta de
+                # plataforma sin dueño es una cuenta que nadie reclama, que
+                # es justo lo que estamos quitando.
+                ("vendedores", "es_plataforma", "BOOLEAN NOT NULL DEFAULT FALSE"),
                 # Si el bot que atiende a los CLIENTES está prendido para
                 # esta franquicia. Apagado por omisión: el flujo de atención
                 # al cliente todavía no está definido, y un bot a medias
@@ -1900,6 +1911,31 @@ CAMPOS_EDITABLES = {
     # Hasta cuándo hay que liquidarle al mayorista.
     "fecha_limite_pago",
 }
+
+
+def dar_acceso_al_panel(vendedor_id, tenant_id, email, password,
+                        es_plataforma=False):
+    """Le da a una persona su propio acceso: correo, contraseña y permisos.
+
+    Un acceso por persona y no uno por agencia. Una contraseña compartida no
+    se le puede quitar a uno solo: el día que alguien se va, o se la cambias
+    a todos o el que se fue sigue entrando. Y nunca se sabe quién movió qué.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE vendedores
+                SET email = %s, password_hash = %s, es_plataforma = %s
+                WHERE id = %s AND tenant_id = %s
+                RETURNING nombre, email, es_dueno, es_plataforma
+            """, (email, generate_password_hash(password), es_plataforma,
+                  vendedor_id, tenant_id))
+            fila = cur.fetchone()
+        conn.commit()
+    finally:
+        _pool.putconn(conn)
+    return fila
 
 
 def poner_password_staff(vendedor_id, tenant_id, password):
