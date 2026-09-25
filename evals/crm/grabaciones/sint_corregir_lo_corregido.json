@@ -1,4 +1,20 @@
 {
+  "2beb219dcbe908b143bec231": {
+    "content": [
+      {
+        "id": "toolu_01DKf4cB6uPVnquisCvfwL6b",
+        "input": {
+          "precio_venta": 89000
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4300,
+      "output_tokens": 52
+    }
+  },
   "a6a0917a71d29f391bd60b9d": {
     "content": [
       {
@@ -17,6 +33,22 @@
     "usage": {
       "input_tokens": 3838,
       "output_tokens": 65
+    }
+  },
+  "aa5e2751954bced25bc31718": {
+    "content": [
+      {
+        "id": "toolu_01FWwVD4sHn5FMoiT8xQRNV4",
+        "input": {
+          "precio_venta": 98000
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4153,
+      "output_tokens": 52
     }
   },
   "bd002a83f77e37fcea609770": {

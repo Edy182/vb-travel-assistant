@@ -261,6 +261,8 @@ def atender(mensaje, tenant, vendedor, db, ultimo="", tono="", hoy="",
             traza.paso("herramienta", nombre=c.name, entrada=c.input,
                        resultado=str(salida)[:400])
             hubo_cambios = hubo_cambios or toco
+            if isinstance(salida, dict) and salida.get("decir_literal"):
+                return salida["decir_literal"], hubo_cambios
             resultados.append({
                 "type": "tool_result", "tool_use_id": c.id,
                 "content": json.dumps(salida, ensure_ascii=False, default=str),
@@ -346,16 +348,12 @@ def _ejecutar(llamada, tenant, vendedor, db):
         if not (datos.get("motivo") or datos.get("detalle")):
             from crm import traza
             traza.paso("reja", cual="motivo_cancelacion", resultado="pregunta")
-            return {"falta": "motivo",
-                    "que_hacer": ("Antes de cancelarla pregúntale por qué se "
-                                  "cayó, y enséñale la lista TAL CUAL viene "
-                                  "en `pregunta`, sin reescribirla ni "
-                                  "reordenarla. Puede contestar con el "
-                                  "número o con sus palabras; en los dos "
-                                  "casos vuelve a llamar a `cancelar_venta` "
-                                  "con la opción que corresponda."),
-                    "pregunta": ("Se canceló. ¿Por qué?\n"
-                                 + motivos_numerados())}, False
+            # La lista la manda el código, no el modelo. Con la
+            # instrucción de "enséñala TAL CUAL" la reescribió con sus
+            # palabras —"Encontré la venta de Norma a Los Cabos..."— y
+            # nunca mostró las ocho opciones.
+            return {"decir_literal": ("Antes de cancelarla, ¿por qué se cayó?\n"
+                                      + motivos_numerados())}, False
         db.cancelar_venta(venta_id, tenant_id, vendedor.get("id"),
                           datos.get("motivo") or datos.get("detalle", ""))
         return {"ok": True, "estatus": "cancelada"}, True

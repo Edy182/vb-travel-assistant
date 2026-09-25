@@ -14,5 +14,37 @@
       "input_tokens": 3740,
       "output_tokens": 49
     }
+  },
+  "0e8e938b7fb65de23718fd15": {
+    "content": [
+      {
+        "id": "toolu_01Nmrhx8tZ389gGruTxnkoRW",
+        "input": {
+          "fecha_limite_pago": "2026-09-30"
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4198,
+      "output_tokens": 162
+    }
+  },
+  "1f6a8a01310e9dd83640e1e7": {
+    "content": [
+      {
+        "id": "toolu_019eVqWQCgyxspHk1NbageG6",
+        "input": {
+          "comision": 2000
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4211,
+      "output_tokens": 155
+    }
   }
 }

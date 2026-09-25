@@ -15,6 +15,50 @@
       "output_tokens": 54
     }
   },
+  "33af81b8d5955ee1ad09056d": {
+    "content": [
+      {
+        "id": "toolu_011DAmH19gsgkCm82kbCxFAk",
+        "input": {
+          "texto": "Norma"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4287,
+      "output_tokens": 54
+    }
+  },
+  "362a45ec92257fddf4393c88": {
+    "content": [
+      {
+        "text": "Listo, la venta de Norma Beltrán a Los Cabos quedó cancelada porque no respondió. No se borró: todavía la puedes ver.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4941,
+      "output_tokens": 54
+    }
+  },
+  "5d6d340000d6ea9f3dd7fac1": {
+    "content": [
+      {
+        "id": "toolu_018TYDFYSUJHMXMU98iejC58",
+        "input": {
+          "texto": "Norma"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4427,
+      "output_tokens": 94
+    }
+  },
   "6d76adf3584934c846beea7b": {
     "content": [
       {
@@ -32,6 +76,24 @@
       "output_tokens": 82
     }
   },
+  "6dd688fb8020dccfb0084627": {
+    "content": [
+      {
+        "id": "toolu_01D2XEUJZ8HiRVj9Xa47D3JH",
+        "input": {
+          "detalle": "2 (no respondió)",
+          "motivo": "Sin respuesta",
+          "venta_id": 900001
+        },
+        "name": "cancelar_venta",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4803,
+      "output_tokens": 114
+    }
+  },
   "6fe4fc1c68744a03ec08ce98": {
     "content": [
       {
@@ -42,6 +104,20 @@
     "usage": {
       "input_tokens": 3635,
       "output_tokens": 65
+    }
+  },
+  "83cab9144aa9ee3a0463dc28": {
+    "content": [
+      {
+        "id": "toolu_01UpqHwRsnJwBmHfmKaQ6jAB",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 2085,
+      "output_tokens": 103
     }
   },
   "9448951f86dda6161b645413": {
@@ -56,6 +132,32 @@
     "usage": {
       "input_tokens": 1885,
       "output_tokens": 54
+    }
+  },
+  "dd29632e12bafa4c4b51ac5b": {
+    "content": [
+      {
+        "text": "Encontré la venta de Norma Beltrán a Los Cabos (sale el 8 de abril). Antes de cancelarla, dime por qué se cayó: ¿desistió, no respondió, no hubo disponibilidad, no pagó, consiguió mejor precio en otro lado, lo pospuso o fue otra cosa?",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4623,
+      "output_tokens": 114
+    }
+  },
+  "e72a8e9ab56bb5e1b04a4676": {
+    "content": [
+      {
+        "id": "toolu_01Bfz1JrwdTtQES4Qx8iw4Fe",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1876,
+      "output_tokens": 30
     }
   }
 }

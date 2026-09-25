@@ -1,4 +1,20 @@
 {
+  "00c067b5d3d125b5efd277a4": {
+    "content": [
+      {
+        "id": "toolu_01TN9Tz2UXQqxuGnPSYwN5PX",
+        "input": {
+          "texto": "Norma"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4296,
+      "output_tokens": 54
+    }
+  },
   "0dc3d465c596c8e194c26556": {
     "content": [
       {
@@ -25,6 +41,18 @@
       "output_tokens": 30
     }
   },
+  "2acb3ba01e2b39f81de7f0a0": {
+    "content": [
+      {
+        "text": "Listo, cambié la comisión de la venta de Norma Beltrán a Los Cabos: ahora es de *$13,000 MXN*, antes decía $12,300.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4756,
+      "output_tokens": 59
+    }
+  },
   "3520180332d92042468de6e6": {
     "content": [
       {
@@ -40,6 +68,37 @@
     "usage": {
       "input_tokens": 3538,
       "output_tokens": 76
+    }
+  },
+  "5a1b3f137b9325940fa6c320": {
+    "content": [
+      {
+        "id": "toolu_01QWYDMHaHcjfTDrfRcDVb3C",
+        "input": {
+          "comision": 13000,
+          "venta_id": 900001
+        },
+        "name": "editar_venta",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4632,
+      "output_tokens": 76
+    }
+  },
+  "7cdb766e058e5c750294d74f": {
+    "content": [
+      {
+        "id": "toolu_011HfnKZig4WanbmGzRnbp6C",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1885,
+      "output_tokens": 57
     }
   },
   "ffa97ea55b1a5b9cd73a54eb": {

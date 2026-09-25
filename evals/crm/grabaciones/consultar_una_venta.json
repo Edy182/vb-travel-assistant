@@ -1,4 +1,18 @@
 {
+  "236717a7c635b3d89597d556": {
+    "content": [
+      {
+        "id": "toolu_0128YSMebnyj3TT4MEnFDqfL",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1877,
+      "output_tokens": 30
+    }
+  },
   "2bf0e50540a6742e0d715e25": {
     "content": [
       {
@@ -27,6 +41,34 @@
     "usage": {
       "input_tokens": 1886,
       "output_tokens": 30
+    }
+  },
+  "55a0567eec2d92deacbd27dc": {
+    "content": [
+      {
+        "id": "toolu_01HaqmWNhRkmKoRELKjhmKRU",
+        "input": {
+          "texto": "Javier"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4288,
+      "output_tokens": 54
+    }
+  },
+  "6f06efd7a07780300430624e": {
+    "content": [
+      {
+        "text": "Javier Duarte sale a Japón el *15 de marzo de 2027* y regresa el 26 de marzo.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4658,
+      "output_tokens": 41
     }
   },
   "88bbe84d5b047aa42fee9602": {

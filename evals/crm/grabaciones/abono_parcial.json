@@ -1,0 +1,61 @@
+{
+  "1978150dfdb7191deef37a27": {
+    "content": [
+      {
+        "id": "toolu_0158k3CLnwjdtMEhmu8EHYRx",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1874,
+      "output_tokens": 82
+    }
+  },
+  "479f1961812072c24f24147b": {
+    "content": [
+      {
+        "id": "toolu_01GhDyQLwAwuQcHvcx1Pebq2",
+        "input": {
+          "texto": "Javier"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4285,
+      "output_tokens": 54
+    }
+  },
+  "b905ce33d9ef20579f7b0995": {
+    "content": [
+      {
+        "id": "toolu_01DGcgRFbDkGuA47YYPpHTaT",
+        "input": {
+          "monto": 6000,
+          "venta_id": 900000
+        },
+        "name": "registrar_abono",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4621,
+      "output_tokens": 77
+    }
+  },
+  "c0c906e81816335a56d8b4f7": {
+    "content": [
+      {
+        "text": "Ya anoté el abono de $6,000 de Javier Duarte para Japón. Le faltan *$18,000 MXN* para liquidar.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4744,
+      "output_tokens": 51
+    }
+  }
+}

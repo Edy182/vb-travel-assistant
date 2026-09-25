@@ -1,4 +1,16 @@
 {
+  "23bdcdcaf5b7fb9efff0a401": {
+    "content": [
+      {
+        "text": "¿Qué dato está mal y cuál es el correcto? Por ejemplo, el precio quedó en 5287, aunque si son 5,287 por persona para 9 adultos el total sería 47583.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4189,
+      "output_tokens": 170
+    }
+  },
   "c701aad75b1acef0c3ed41a9": {
     "content": [
       {
@@ -21,6 +33,18 @@
     "usage": {
       "input_tokens": 3747,
       "output_tokens": 156
+    }
+  },
+  "f669b2742cd3ef96d2edf914": {
+    "content": [
+      {
+        "text": "¿\"No\" a qué exactamente: prefieres no dar el titular y la comisión, o hay algo mal en la venta? Si quieres guardarla sin esos datos, dime \"regístrala así\".",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4196,
+      "output_tokens": 155
     }
   }
 }
