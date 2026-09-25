@@ -2,7 +2,7 @@
 
 import React from "react"
 
-import { cx } from "../../utils/cx"
+import { cx } from "@/lib/tremor"
 
 type DividerProps = React.ComponentPropsWithoutRef<"div">
 
