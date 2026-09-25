@@ -80,6 +80,35 @@ export function Vacio({ texto, pie }: { texto: string; pie?: string }) {
  * las pantallas viejas fueron diseñadas con el gris azulado y repintarlas
  * sería un cambio que nadie pidió.
  */
+/**
+ * Y la escala de tamaños, que estaba al 62%.
+ *
+ * `globals.css` pone `html { font-size: 62.5% }` — la raíz en 10px en vez de
+ * 16. Fue una decisión de densidad de un diseño viejo, y funcionaba porque
+ * todo el panel anterior usaba medidas fijas en píxeles (`text-[14px]`), que
+ * son inmunes. Al escribir con la escala de Tailwind, que va en `rem`, todo
+ * salió al 62%: `text-base` daba 10px y el título de la pantalla 11.
+ *
+ * Eso no se ve leyendo el código ni compilando. Se vio midiendo la página.
+ *
+ * Se compensa aquí, dentro del panel, y no quitando el 62.5%: en Tailwind v4
+ * los espaciados también son `rem`, así que quitarlo de raíz cambiaría el
+ * espaciado de TODA la aplicación —login, admin, las pantallas viejas—. Ese
+ * es el arreglo de verdad y hay que hacerlo algún día; hoy no, y no de paso.
+ *
+ * 1.6 es 16/10: devuelve cada medida a lo que Tailwind pretendía.
+ */
+const ESCALA_REAL = {
+  "--spacing": "0.4rem",
+  "--text-xs": "1.2rem",
+  "--text-sm": "1.4rem",
+  "--text-base": "1.6rem",
+  "--text-lg": "1.8rem",
+  "--text-xl": "2rem",
+  "--text-2xl": "2.4rem",
+  "--text-3xl": "3rem",
+} as React.CSSProperties;
+
 const GRIS_NEUTRO = {
   "--color-gray-50": "#f9fafb",
   "--color-gray-100": "#f3f4f6",
@@ -97,7 +126,7 @@ const GRIS_NEUTRO = {
 export function Fondo({ children }: { children: React.ReactNode }) {
   return (
     <div
-      style={GRIS_NEUTRO}
+      style={{ ...ESCALA_REAL, ...GRIS_NEUTRO }}
       className="min-h-screen bg-gray-50 dark:bg-gray-950"
     >
       {children}
