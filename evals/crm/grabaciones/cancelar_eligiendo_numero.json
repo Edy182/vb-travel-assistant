@@ -1,0 +1,70 @@
+{
+  "02bfc841dd912ac6e04c5875": {
+    "content": [
+      {
+        "text": "No entendí el \"2\". ¿Por qué se cayó la venta de Norma? Por ejemplo, porque ya no quiso viajar, porque no volvió a contestar, porque no pagó o porque consiguió un mejor precio en otro lado.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4357,
+      "output_tokens": 165
+    }
+  },
+  "132e2a551acee4d188c1ae40": {
+    "content": [
+      {
+        "id": "toolu_01GVUwd4mUENg4Mjfj7NxTrh",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 2015,
+      "output_tokens": 30
+    }
+  },
+  "6a02e3c71141c04c89abd7ab": {
+    "content": [
+      {
+        "id": "toolu_01EyaTT6jVchcpUHXnsK69hT",
+        "input": {
+          "texto": "Norma"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4281,
+      "output_tokens": 54
+    }
+  },
+  "80d3039aeb0c10c5c2c975e9": {
+    "content": [
+      {
+        "id": "toolu_0174m42o9uZo6Vjgu8mLVUjZ",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1870,
+      "output_tokens": 30
+    }
+  },
+  "93ac36160e665814ead22c4c": {
+    "content": [
+      {
+        "text": "Encontré la venta de Norma Beltrán a Los Cabos, del 8 al 13 de abril. ¿Por qué se canceló?",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4617,
+      "output_tokens": 50
+    }
+  }
+}

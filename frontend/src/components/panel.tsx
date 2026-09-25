@@ -131,6 +131,6 @@ export function cuando(iso: string | null) {
 /** Las etiquetas de estatus, con los mismos colores que las barras. */
 export const COLOR_ESTATUS: Record<string, string> = {
   vendida: "bg-emerald-500/10 text-emerald-700",
-  cotizada: "bg-slate-400/15 text-slate-600",
+  cotizada: "bg-amber-400/15 text-amber-700",
   cancelada: "bg-rose-400/15 text-rose-600",
 };

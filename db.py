@@ -472,6 +472,12 @@ def init_db():
                 ("ventas", "folio", "INTEGER"),
                 ("ventas", "numero_reserva", "TEXT DEFAULT ''"),
                 ("extracciones", "precio_preguntado", "BOOLEAN NOT NULL DEFAULT FALSE"),
+                # La fecha límite necesita su propia bandera: solo se puede
+                # preguntar DESPUÉS de saber que la venta está vendida, o
+                # sea en una segunda vuelta. Con una sola bandera, la
+                # pregunta de "¿ya la vendiste?" se gastaba el único turno
+                # disponible y la fecha ya no se preguntaba nunca.
+                ("extracciones", "limite_preguntado", "BOOLEAN NOT NULL DEFAULT FALSE"),
                 ("extracciones", "ultimo_bot", "TEXT DEFAULT ''"),
                 ("extracciones", "duplicado_avisado", "BOOLEAN NOT NULL DEFAULT FALSE"),
                 # El dueño de la franquicia puede tocar las ventas de todos;
@@ -1076,7 +1082,8 @@ def listar_extracciones(tenant_id, estatus="pendiente", limite=50,
             cur.execute("""
                 SELECT id, origen, modelo, propuesta, confirmado, estatus,
                        sin_cambios, venta_id, created_at, archivos,
-                       precio_preguntado, ultimo_bot, duplicado_avisado
+                       precio_preguntado, limite_preguntado,
+                       ultimo_bot, duplicado_avisado
                 FROM extracciones
                 WHERE tenant_id = %s AND (%s = '' OR estatus = %s)
                   AND (%s::int IS NULL OR vendedor_id = %s)
@@ -1334,7 +1341,8 @@ def guardar_borrador(extraccion_id, tenant_id, borrador):
         with conn.cursor() as cur:
             cur.execute("""
                 UPDATE extracciones
-                SET confirmado = %s, precio_preguntado = FALSE
+                SET confirmado = %s, precio_preguntado = FALSE,
+                    limite_preguntado = FALSE
                 WHERE id = %s AND tenant_id = %s AND estatus = 'pendiente'
             """, (json.dumps(borrador, default=str), extraccion_id, tenant_id))
             cambiadas = cur.rowcount
@@ -2276,6 +2284,20 @@ def resumen_gasto(tenant_id=None, dias=30):
                 ORDER BY 1 DESC, 8 DESC
             """, (dias, tenant_id, tenant_id))
             return _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
+
+
+def marcar_limite_preguntado(extraccion_id, tenant_id):
+    """Ya se preguntó hasta cuándo hay que liquidar. No se insiste."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE extracciones SET limite_preguntado = TRUE
+                WHERE id = %s AND tenant_id = %s
+            """, (extraccion_id, tenant_id))
+        conn.commit()
     finally:
         _pool.putconn(conn)
 

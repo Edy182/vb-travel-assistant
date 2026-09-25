@@ -63,7 +63,13 @@ VENDEDOR = int(os.getenv("CRM_EVAL_VENDEDOR", "4"))
 
 # Frases nuestras, no del modelo. Cada una identifica una rama del flujo.
 REJAS = {
-    "dinero": "Antes de registrarla: no encontré",
+    # Se llamaba "dinero" cuando solo preguntaba por el precio y la
+    # comisión. Ahora la misma reja pide el apellido del titular, si la
+    # venta ya se vendió y hasta cuándo hay que liquidarla, así que el
+    # nombre viejo mentía. La frase también cambió: decía "no encontré X",
+    # que dejó de ser verdad con la fecha límite —ésa no está en ningún
+    # documento, no es que no se haya encontrado—.
+    "faltantes": "Antes de registrarla me falta algo",
     "valor": "Entendí que hay algo que corregir, pero no cuál",
     "duplicado": "Esa venta ya está registrada",
     "liga": "Puedes subirlo aquí",
@@ -100,11 +106,14 @@ def _limpiar():
     conn = db._pool.getconn()
     try:
         with conn.cursor() as cur:
-            for tabla in ("documentos", "extracciones", "ventas", "clientes"):
-                cur.execute(f"DELETE FROM {tabla} WHERE "
-                            + ("tenant_id = %s" if tabla != "documentos" else
-                               "venta_id IN (SELECT id FROM ventas WHERE tenant_id = %s)"),
-                            (TENANT,))
+            # `pagos` va antes que `ventas` y con la misma razón: un abono
+            # del caso anterior le cambiaría el saldo al siguiente y el
+            # fallo parecería del producto.
+            for tabla in ("documentos", "pagos", "extracciones", "ventas",
+                          "clientes"):
+                donde = ("venta_id IN (SELECT id FROM ventas WHERE tenant_id = %s)"
+                         if tabla == "documentos" else "tenant_id = %s")
+                cur.execute(f"DELETE FROM {tabla} WHERE {donde}", (TENANT,))
         conn.commit()
     finally:
         db._pool.putconn(conn)
@@ -328,7 +337,11 @@ def _tomar_el_tenant():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--caso", help="corre solo este id")
+    ap.add_argument("--caso",
+                    help="corre solo esos ids, separados por coma. Varios en "
+                         "una corrida y no una por caso: el tope de gasto "
+                         "vive en el proceso, así que ocho procesos son ocho "
+                         "topes de un dólar y no uno")
     ap.add_argument("--origen", choices=("real", "sintetico"),
                     help="real = pasó en producción; sintetico = generado")
     ap.add_argument("-v", "--verboso", action="store_true")
@@ -336,6 +349,12 @@ def main():
                     help="llama al modelo de verdad y guarda lo que contesta")
     ap.add_argument("--real", action="store_true",
                     help="llama al modelo de verdad sin usar ni guardar grabaciones")
+    ap.add_argument("--tope", type=float, metavar="USD",
+                    help="corta la corrida al llegar a ese gasto. Cuenta "
+                         "TODAS las llamadas —turno, enrutador, "
+                         "clasificador, extracción y consulta—, no solo la "
+                         "del turno, que es lo único que sumaba el reporte "
+                         "de abajo")
     ap.add_argument("--regrabar", action="store_true",
                     help="tira las grabaciones y las vuelve a hacer todas "
                          "($0.38). Para refrescarlas de vez en cuando: si no, "
@@ -350,7 +369,12 @@ def main():
 
     casos = cfg["casos"]
     if args.caso:
-        casos = [c for c in casos if c["id"] == args.caso]
+        pedidos = [x.strip() for x in args.caso.split(",") if x.strip()]
+        casos = [c for c in casos if c["id"] in pedidos]
+        faltantes = set(pedidos) - {c["id"] for c in casos}
+        if faltantes:
+            print("no existen:", ", ".join(sorted(faltantes)))
+            sys.exit(2)
     if args.origen:
         casos = [c for c in casos if c.get("origen") == args.origen]
     if not casos:
@@ -360,15 +384,30 @@ def main():
     modo = ("grabar" if (args.grabar or args.regrabar)
             else ("real" if args.real else "reproducir"))
 
+    # El freno. Va antes de la primera llamada y cuenta todas: si algo se
+    # desmadra, la corrida se corta sola en vez de confiar en que el
+    # estimado de antes siga valiendo.
+    if args.tope:
+        from crm.gasto import poner_tope
+        poner_tope(args.tope)
+        print(f"Tope de gasto: ${args.tope:.2f} — al llegar, se corta")
+
     print("=" * 78)
     print(f"Regresión de conversación — {len(casos)} casos · modo {modo}")
     print("=" * 78)
 
+    from crm.gasto import TopeExcedido
+
     malos = []
+    cortado = None
     for n, caso in enumerate(casos, 1):
         marca = "real" if caso.get("origen") == "real" else "sint"
-        fallos, seg = correr_caso(caso, verboso=args.verboso, modo=modo,
-                                  desde_cero=args.regrabar)
+        try:
+            fallos, seg = correr_caso(caso, verboso=args.verboso, modo=modo,
+                                      desde_cero=args.regrabar)
+        except TopeExcedido as e:
+            cortado = (n, caso["id"], str(e))
+            break
         estado = "OK" if not fallos else f"FALLA ({len(fallos)})"
         print(f"\n[{n}/{len(casos)}] {marca} · {caso['id']} ({seg:.0f}s) {estado}")
         if fallos:
@@ -393,6 +432,10 @@ def main():
               "claude-sonnet-5": (2, 10), "claude-haiku-4-5": (1, 5)}
     ent, sal = precio.get(M, (4, 20))
     costo = GASTO["entrada"] * ent / 1e6 + GASTO["salida"] * sal / 1e6
+    # El de verdad: cuenta las cinco piezas que hablan con el modelo, no
+    # solo el turno. `costo` se queda para la línea de "habría costado".
+    from crm.gasto import ACUMULADO
+    real = ACUMULADO["usd"]
     if modo == "reproducir":
         # Los tokens que trae la grabación son los de cuando se grabó. Decir
         # que esta corrida costó eso sería mentir sobre el único número que
@@ -407,12 +450,15 @@ def main():
         # invalida solo los casos que lo usan y la llave sabe cuáles.
         print(f"\n  se reusaron {REUSADAS} llamadas ya grabadas; "
               f"se pagaron {NUEVAS}")
+        print(f"  costó ${real:.2f} en {ACUMULADO['llamadas']} llamadas")
         if not NUEVAS:
-            print("  costó $0.00 — no había cambiado nada que grabar")
+            print("  no había cambiado nada que grabar")
     else:
         print(f"\n  costó ${costo:.2f} — {GASTO['entrada']:,d} tokens de "
               f"entrada y {GASTO['salida']:,d} de salida en {M}")
 
+    if cortado:
+        sys.exit(4)
     if malos:
         sys.exit(1)
 

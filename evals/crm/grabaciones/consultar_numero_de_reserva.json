@@ -27,6 +27,20 @@
       "output_tokens": 54
     }
   },
+  "5405aef8f05e5068fbbcc912": {
+    "content": [
+      {
+        "id": "toolu_01VtN2LAUjnt8FWt8DsBvw2W",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1879,
+      "output_tokens": 46
+    }
+  },
   "75c0cb248c15fd8b336f2287": {
     "content": [
       {
@@ -39,6 +53,34 @@
     "usage": {
       "input_tokens": 1888,
       "output_tokens": 30
+    }
+  },
+  "9fc14a60e675059e0e46d727": {
+    "content": [
+      {
+        "id": "toolu_01JrYMP7tTvbo9k2tYgFf47w",
+        "input": {
+          "texto": "Japón"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4290,
+      "output_tokens": 54
+    }
+  },
+  "c06f13c604a859e409762214": {
+    "content": [
+      {
+        "text": "El número de reserva del viaje de Javier Duarte a Japón es *30208-85RFI0R*.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4660,
+      "output_tokens": 37
     }
   }
 }

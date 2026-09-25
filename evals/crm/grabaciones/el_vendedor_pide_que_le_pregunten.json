@@ -1,4 +1,20 @@
 {
+  "0e8e938b7fb65de23718fd15": {
+    "content": [
+      {
+        "id": "toolu_01UYgoVTehi5UdxCe3qvJWNE",
+        "input": {
+          "fecha_limite_pago": "2026-09-30"
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4198,
+      "output_tokens": 127
+    }
+  },
   "15db4d5d3691bebccf4d3cef": {
     "content": [
       {
@@ -25,6 +41,34 @@
     "usage": {
       "input_tokens": 3707,
       "output_tokens": 49
+    }
+  },
+  "8a53b24e68ef61dbed0a4e03": {
+    "content": [
+      {
+        "id": "toolu_01W9nxPLjFjGTUWBgNNMaFgP",
+        "input": {
+          "comision": 2000
+        },
+        "name": "corregir",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4175,
+      "output_tokens": 167
+    }
+  },
+  "ef220a5d71e07263522350a1": {
+    "content": [
+      {
+        "text": "Sí, tienes razón. ¿Cuánto es la comisión de esta venta?",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4134,
+      "output_tokens": 124
     }
   }
 }
