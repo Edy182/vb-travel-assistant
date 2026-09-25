@@ -53,16 +53,14 @@ export default function Login() {
       style={SISTEMA}
       className="flex min-h-dvh items-center justify-center bg-[#fbfaf9] p-4 sm:p-6 dark:bg-gray-950"
     >
-      <div className="flex w-full flex-col items-center sm:max-w-sm">
-        <div className="relative flex items-center justify-center rounded-lg bg-white p-3 shadow-lg ring-1 ring-black/5">
-          <VoyageWordmark className="text-rose-600" />
-        </div>
+      <div className="flex w-full flex-col items-center sm:max-w-md">
+        <VoyageWordmark className="scale-125 text-rose-600" />
 
-        <div className="mt-6 flex flex-col items-center text-center">
-          <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-50">
+        <div className="mt-8 flex flex-col items-center text-center">
+          <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-50">
             Entra a tu panel
           </h1>
-          <p className="mt-1 text-sm text-gray-700 dark:text-gray-300">
+          <p className="mt-2 text-base text-gray-600 dark:text-gray-300">
             Las ventas se registran por WhatsApp; aquí las revisas.
           </p>
         </div>
@@ -70,7 +68,7 @@ export default function Login() {
         <div className="mt-10 w-full">
           <form onSubmit={onSubmit} className="flex w-full flex-col gap-y-4">
             <div>
-              <Label htmlFor="email" className="text-sm font-medium">
+              <Label htmlFor="email" className="text-base font-medium">
                 Correo electrónico
               </Label>
               <Input
@@ -79,14 +77,14 @@ export default function Login() {
                 type="email"
                 autoComplete="email"
                 placeholder="tu@agencia.com"
-                className="mt-2"
+                className="mt-2 py-2.5"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
               />
             </div>
             <div>
-              <Label htmlFor="password" className="text-sm font-medium">
+              <Label htmlFor="password" className="text-base font-medium">
                 Contraseña
               </Label>
               <Input
@@ -95,7 +93,7 @@ export default function Login() {
                 type="password"
                 autoComplete="current-password"
                 placeholder="••••••••"
-                className="mt-2"
+                className="mt-2 py-2.5"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -108,7 +106,7 @@ export default function Login() {
               </p>
             )}
 
-            <Button type="submit" isLoading={loading} className="mt-2 w-full">
+            <Button type="submit" isLoading={loading} className="mt-2 w-full py-2.5 text-base">
               Entrar
             </Button>
           </form>
