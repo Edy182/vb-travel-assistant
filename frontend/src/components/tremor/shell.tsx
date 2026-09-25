@@ -142,7 +142,7 @@ export function Fondo({ children }: { children: React.ReactNode }) {
   return (
     <div
       style={GRIS_NEUTRO}
-      className="relative min-h-screen bg-white p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7 dark:bg-gray-950"
+      className="relative min-h-screen p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7"
     >
       {/* El degradado cálido de la marca, detrás de todo. Mi objeción a los
           fondos de color era exagerada: éste es suave y las tarjetas van en
