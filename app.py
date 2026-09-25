@@ -2768,7 +2768,14 @@ def crm_descargar_documento(documento_id):
         ruta = almacen.ruta_absoluta(doc["url"])
     except almacen.ArchivoNoEncontrado:
         return jsonify({"error": "el archivo ya no esta disponible"}), 410
-    return send_file(ruta, as_attachment=True,
+
+    # as_attachment=False (inline), no True: el link del panel abre en pestaña
+    # nueva para VERLO, no para descargarlo. Con `attachment` el navegador
+    # trata la respuesta como una descarga forzada, y Chrome tronaba con
+    # "Failed to load PDF document." al intentar previsualizar igual un PDF
+    # perfectamente válido — se comprobó byte por byte que el archivo
+    # guardado no tenía nada roto; era la cabecera, no el archivo.
+    return send_file(ruta, as_attachment=False,
                      download_name=doc.get("nombre_archivo") or "documento")
 
 if __name__ == "__main__":
