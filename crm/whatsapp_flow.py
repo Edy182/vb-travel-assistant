@@ -549,17 +549,60 @@ def _pendiente_vigente(db, tenant_id, vendedor_id=None):
 # Ninguno es obligatorio: se pregunta una vez y si el usuario insiste se
 # registra. La venta es suya.
 LO_QUE_IMPORTA = (
-    ("nombre_cliente", "a nombre de quién va", "¿Quién es el titular?"),
+    ("nombre_cliente", "a nombre de quién va",
+     "¿Quién es el titular? Nombre y apellido."),
     ("precio_venta", "el precio", "¿En cuánto la vendiste?"),
     ("comision", "la comisión", "¿Cuánto te quedó de comisión?"),
+    # Solo se pregunta en las vendidas; ver `_falta_lo_importante`.
+    ("fecha_limite_pago", "hasta cuándo hay que liquidar",
+     "¿Hasta cuándo tienes para liquidarla?"),
 )
 
 
+def _solo_nombre_de_pila(valor):
+    """Si el titular quedó en una sola palabra.
+
+    "Maribel" no se encuentra tres meses después ni se distingue de la
+    siguiente Maribel, y como los clientes se identifican por teléfono —que
+    muchas veces tampoco viene— una venta así se queda huérfana. Un apellido
+    lo arregla y es media pregunta.
+
+    Dos palabras bastan: hay quien usa un solo apellido y no es asunto del
+    sistema exigir los dos.
+    """
+    return len((valor or "").strip().split()) < 2
+
+
 def _falta_lo_importante(propuesta):
-    """Qué quedó vacío, en el orden en que se pregunta."""
-    return [d for d in LO_QUE_IMPORTA
-            if not propuesta.get(d[0])
-            or str(propuesta.get(d[0])).strip().lower() == "sin nombre"]
+    """Qué quedó vacío, en el orden en que se pregunta.
+
+    La fecha límite de pago solo se pregunta cuando la venta ya está
+    vendida y se sabe cuándo viaja. En una cotización no hay nada que
+    liquidar, y preguntarlo ahí sería la clase de pregunta que hace que la
+    gente deje de usar un bot.
+    """
+    faltan = []
+    for dato in LO_QUE_IMPORTA:
+        campo = dato[0]
+        valor = propuesta.get(campo)
+        if campo == "fecha_limite_pago":
+            # Se pregunta porque no hay de dónde sacarla: los documentos de
+            # los mayoristas no la imprimen, y calcularla tampoco se puede
+            # —solo en Euromundo va de 8 a 35 días antes de la salida según
+            # el programa y la temporada—. Es el único dato del sistema que
+            # si se olvida cuesta la venta entera: pasado ese día cancelan
+            # la reserva. Por eso es la única pregunta que se justifica.
+            if (propuesta.get("estatus") == "vendida"
+                    and propuesta.get("fecha_ida") and not valor):
+                faltan.append(dato)
+            continue
+        if campo == "nombre_cliente" and valor and _solo_nombre_de_pila(valor):
+            faltan.append((campo, "el apellido del titular",
+                           "¿Cuál es el apellido del titular?"))
+            continue
+        if not valor or str(valor).strip().lower() == "sin nombre":
+            faltan.append(dato)
+    return faltan
 
 
 def _pregunta_faltantes(faltan):
@@ -569,11 +612,13 @@ def _pregunta_faltantes(faltan):
     haciendo otra cosa. Contesta los tres datos en una frase y quedan los
     tres; dice "regístrala así" y se registra sin ellos.
     """
-    nombres = " ni ".join(d[1] for d in faltan)
+    # Antes decía "no encontré X", que dejó de ser verdad cuando se agregó
+    # la fecha límite de pago: ésa no está en ningún documento, así que no
+    # es que no se haya encontrado, es que nadie la ha dicho todavía.
     preguntas = " ".join(d[2] for d in faltan)
     cierre = "ese dato" if len(faltan) == 1 else "esos datos"
     return (
-        f"Antes de registrarla: no encontré {nombres}. {preguntas} "
+        f"Antes de registrarla me falta algo. {preguntas} "
         f"Si prefieres dejarla sin {cierre}, dime \"regístrala así\"."
     )
 
