@@ -126,11 +126,13 @@ HERRAMIENTAS = [
                 "motivo": {
                     "type": "string",
                     "enum": list(MOTIVOS_CANCELACION),
-                    "description": ("Por qué se cayó. Si no lo dijo, "
-                                    "PREGÚNTASELO antes de cancelar: es una "
-                                    "sola pregunta y es el único momento en "
-                                    "que tiene la razón en la cabeza. Lo que "
-                                    "no se puede es inventarlo."),
+                    "description": ("Por qué se cayó, si te lo dijo. Si NO "
+                                    "te lo dijo, llama igual a esta "
+                                    "herramienta sin este campo: el sistema "
+                                    "te devuelve la pregunta exacta que hay "
+                                    "que hacerle, con las opciones. No la "
+                                    "inventes tú ni preguntes por tu cuenta "
+                                    "antes de llamar."),
                 },
                 "detalle": {
                     "type": "string",
