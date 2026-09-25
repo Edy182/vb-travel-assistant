@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Menu } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 import { VoyageWordmark } from "@/components/logo";
+import { SISTEMA } from "@/components/tremor/shell";
 
 const COLLAPSE_KEY = "voyage:sidebar:collapsed";
 
@@ -35,7 +36,12 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="relative flex min-h-screen">
+    // La escala va aquí, en la raíz del panel, y no en cada pantalla.
+    // `globals.css` pone la raíz del documento en 10px y todo lo que use la
+    // escala de Tailwind sale al 62%. Estaba compensado dentro de `Fondo`,
+    // que envuelve el contenido pero NO el menú — por eso el sidebar salía
+    // con letra de 8.75px. Envolviendo el panel entero, nada se queda fuera.
+    <div style={SISTEMA} className="relative flex min-h-screen">
       <Sidebar
         mobileOpen={mobileOpen}
         onMobileClose={() => setMobileOpen(false)}

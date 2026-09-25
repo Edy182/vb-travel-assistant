@@ -140,7 +140,7 @@ export const SISTEMA = { ...ESCALA_REAL, ...GRIS_NEUTRO } as React.CSSProperties
 export function Fondo({ children }: { children: React.ReactNode }) {
   return (
     <div
-      style={{ ...ESCALA_REAL, ...GRIS_NEUTRO }}
+      style={GRIS_NEUTRO}
       className="min-h-screen bg-white p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7 dark:bg-gray-950"
     >
       {children}
