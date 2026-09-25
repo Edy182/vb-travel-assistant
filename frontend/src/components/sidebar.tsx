@@ -223,8 +223,14 @@ export function Sidebar({
                         "group flex items-center gap-x-2.5 rounded-md p-2 text-sm font-medium transition",
                         "hover:bg-gray-200/50 dark:hover:bg-gray-900",
                         narrow ? "md:justify-center" : "",
+                        // El template marca lo activo solo con el color del
+                        // texto. En la práctica no se ve: a un vistazo no
+                        // sabes en qué sección estás. Se le agrega el mismo
+                        // gris que el template usa para el ratón encima —su
+                        // propio token, no uno inventado— y el rosa se queda
+                        // en el texto y el ícono.
                         isActive
-                          ? "text-rose-600 dark:text-rose-500"
+                          ? "bg-gray-100 text-rose-600 dark:bg-gray-900 dark:text-rose-500"
                           : "text-gray-700 dark:text-gray-300"
                       )}
                     >
