@@ -30,24 +30,30 @@ ESTATUS_DESC = ("'cotizada' si solo se pasó precio; 'vendida' si ya apartó o "
 # valores contables no se puede contestar: en prosa cada quien la escribe
 # distinta y no hay nada que agrupar.
 #
-# El texto libre sigue existiendo al lado, para el matiz que ninguna opción
-# recoge.
+# Etiquetas y no frases. "El cliente no respondió" invita justo la pregunta
+# que una categoría no debe abrir —¿a quién, por dónde, cuándo?— y para el
+# número que importa da igual: si te dejaron en visto por WhatsApp o no
+# contestaron el teléfono, el cliente se enfrió igual. El canal, si algún
+# día hace falta, es otro campo.
+#
+# El texto libre sigue existiendo al lado, para el matiz que ninguna
+# etiqueta recoge.
 MOTIVOS_CANCELACION = (
-    "el cliente se arrepintió",
+    "Desistió",
     # La más común en una agencia que vende por WhatsApp, y faltaba: la
-    # primera cancelación real cayó en "otro" porque el cliente dejó de
-    # contestar y eso no es ninguna de las otras. No es arrepentirse —nunca
-    # dijo que no— ni es no pagar, porque nunca llegó a apartar.
-    "el cliente ya no respondió",
-    "no hubo disponibilidad",
-    "el cliente no pagó",
-    "se encontró mejor precio en otro lado",
+    # primera cancelación real cayó en "Otro" porque el cliente dejó de
+    # contestar. No es desistir —nunca dijo que no— ni es falta de pago,
+    # porque nunca llegó a apartar.
+    "Sin respuesta",
+    "Sin disponibilidad",
+    "Falta de pago",
+    "Mejor precio afuera",
     # Distinto de todos los anteriores: ese cliente no se perdió, se movió.
-    # Contarlo junto con los que se arrepintieron haría ver la conversión
-    # peor de lo que es y escondería una venta que probablemente vuelve.
-    "el viaje se pospuso",
-    "error de captura",
-    "otro",
+    # Contarlo junto con los que desistieron hace ver la conversión peor de
+    # lo que es y esconde una venta que probablemente vuelve.
+    "Pospuesto",
+    "Error de captura",
+    "Otro",
 )
 
 # Cómo se escribe para WhatsApp. Va en todos los prompts que redactan para el
