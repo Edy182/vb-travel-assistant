@@ -316,6 +316,13 @@ def _ejecutar(llamada, tenant, vendedor, db):
                 "fecha_limite_pago": saldo["fecha_limite_pago"]}, True
 
     if llamada.name == "cancelar_venta":
+        # Si el usuario contestó "2", el modelo debería mandar la opción
+        # número dos — pero si manda el número tal cual, se traduce aquí.
+        # Es una línea y evita que un dedazo del modelo guarde "2" como
+        # motivo, que no se puede agrupar ni leer.
+        por_numero = motivo_por_numero(datos.get("motivo"))
+        if por_numero:
+            datos["motivo"] = por_numero
         # La reja del motivo. Está aquí y no solo en el prompt porque una
         # instrucción se puede ignorar y esta pregunta solo se puede hacer
         # una vez: después de cancelar, nadie vuelve a acordarse de por qué.
@@ -338,11 +345,17 @@ def _ejecutar(llamada, tenant, vendedor, db):
         if not (datos.get("motivo") or datos.get("detalle")):
             from crm import traza
             traza.paso("reja", cual="motivo_cancelacion", resultado="pregunta")
+            from crm.vocabulario import motivos_numerados
             return {"falta": "motivo",
-                    "que_hacer": ("Pregúntale por qué se cayó antes de "
-                                  "cancelarla, y vuelve a llamar a "
-                                  "`cancelar_venta` con lo que te diga."),
-                    "opciones": list(MOTIVOS_CANCELACION)}, False
+                    "que_hacer": ("Antes de cancelarla pregúntale por qué se "
+                                  "cayó, y enséñale la lista TAL CUAL viene "
+                                  "en `pregunta`, sin reescribirla ni "
+                                  "reordenarla. Puede contestar con el "
+                                  "número o con sus palabras; en los dos "
+                                  "casos vuelve a llamar a `cancelar_venta` "
+                                  "con la opción que corresponda."),
+                    "pregunta": ("Se canceló. ¿Por qué?\n"
+                                 + motivos_numerados())}, False
         db.cancelar_venta(venta_id, tenant_id, vendedor.get("id"),
                           datos.get("motivo") or datos.get("detalle", ""))
         return {"ok": True, "estatus": "cancelada"}, True

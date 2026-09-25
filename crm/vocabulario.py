@@ -101,3 +101,34 @@ def campos_de_venta(solo=None, omitir=None):
             limpio["description"] = ESTATUS_DESC
         props[nombre] = limpio or {"type": "string"}
     return props
+
+
+def motivos_numerados():
+    """Las opciones de cancelación como se las enseñamos al usuario.
+
+    Numeradas porque contestar "2" no deja margen de error, y porque a la
+    tercera vez que alguien ve la lista empieza a decir "sin respuesta"
+    solo: la lista enseña el vocabulario sin capacitación.
+
+    En una línea y con puntos medios porque esto se lee en WhatsApp, donde
+    ocho renglones son una pared. Botones no se puede — la plataforma
+    permite tres y aquí son ocho.
+
+    Se arma de `MOTIVOS_CANCELACION`, así que agregar una novena la hace
+    aparecer sola.
+    """
+    return " · ".join(f"{i} {m}" for i, m in enumerate(MOTIVOS_CANCELACION, 1))
+
+
+def motivo_por_numero(texto):
+    """El motivo que eligió, si contestó con un número.
+
+    Devuelve None si contestó otra cosa — ahí le toca al modelo entender sus
+    palabras, que para eso el `enum` de la herramienta lo obliga a caer en
+    una de las ocho.
+    """
+    limpio = (texto or "").strip().strip(".)-")
+    if not limpio.isdigit():
+        return None
+    i = int(limpio)
+    return MOTIVOS_CANCELACION[i - 1] if 1 <= i <= len(MOTIVOS_CANCELACION) else None
