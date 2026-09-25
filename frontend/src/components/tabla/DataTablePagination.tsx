@@ -58,8 +58,8 @@ export function DataTablePagination<TData>({
   return (
     <div className="flex items-center justify-between">
       <div className="text-sm tabular-nums text-gray-500">
-        {table.getFilteredSelectedRowModel().rows.length} de {totalRows} 
-       seleccionados.
+        {table.getFilteredSelectedRowModel().rows.length} de {totalRows}{" "}
+        seleccionados
       </div>
       <div className="flex items-center gap-x-6 lg:gap-x-8">
         <p className="hidden text-sm tabular-nums text-gray-500 sm:block">
