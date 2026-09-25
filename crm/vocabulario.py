@@ -34,9 +34,18 @@ ESTATUS_DESC = ("'cotizada' si solo se pasó precio; 'vendida' si ya apartó o "
 # recoge.
 MOTIVOS_CANCELACION = (
     "el cliente se arrepintió",
+    # La más común en una agencia que vende por WhatsApp, y faltaba: la
+    # primera cancelación real cayó en "otro" porque el cliente dejó de
+    # contestar y eso no es ninguna de las otras. No es arrepentirse —nunca
+    # dijo que no— ni es no pagar, porque nunca llegó a apartar.
+    "el cliente ya no respondió",
     "no hubo disponibilidad",
     "el cliente no pagó",
     "se encontró mejor precio en otro lado",
+    # Distinto de todos los anteriores: ese cliente no se perdió, se movió.
+    # Contarlo junto con los que se arrepintieron haría ver la conversión
+    # peor de lo que es y escondería una venta que probablemente vuelve.
+    "el viaje se pospuso",
     "error de captura",
     "otro",
 )
