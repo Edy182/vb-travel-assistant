@@ -1,0 +1,19 @@
+{
+  "022df6863fc356eac8ac081c": {
+    "content": [
+      {
+        "id": "toolu_015QJVJ4RVjB6Y3HSVNwPWTg",
+        "input": {
+          "cliente": "",
+          "tipo": "itinerario"
+        },
+        "name": "es_de_venta_existente",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 985,
+      "output_tokens": 77
+    }
+  }
+}
