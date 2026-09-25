@@ -10,7 +10,7 @@
  * La tabla es la `DataTable` del template, la misma de Viajes y Clientes.
  */
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { getComisiones } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
@@ -19,18 +19,39 @@ import { PageTransition } from "@/components/page-transition";
 import { Encabezado, Fondo, Tarjeta } from "@/components/tremor/shell";
 import { DataTable } from "@/components/tabla/DataTable";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/tremor/Select";
+import {
   columnasComisiones,
   type Comision,
 } from "@/components/tabla/columnas-comisiones";
+
+const TODOS = "__todos__";
 
 export default function ComisionesPage() {
   const { datos: filas, cargando } = useDatos<Comision[]>(getComisiones, []);
   const { hayEquipo } = useSesion();
   const columnas = useMemo(() => columnasComisiones({ hayEquipo }), [hayEquipo]);
 
+  // El filtro de año. Con doce meses no hace falta; con tres años de
+  // historia, mirar el año en curso sin que estorbe el anterior sí.
+  const [anio, setAnio] = useState(TODOS);
+  const anios = useMemo(
+    () => [...new Set(filas.map((f) => f.mes.slice(0, 4)))].sort().reverse(),
+    [filas]
+  );
+  const visibles = useMemo(
+    () => (anio === TODOS ? filas : filas.filter((f) => f.mes.startsWith(anio))),
+    [filas, anio]
+  );
+
   // El mes en curso es el número que importa; el resto es historia.
-  const mesActual = filas.length ? filas[0].mes : "";
-  const delMes = filas.filter((f) => f.mes === mesActual);
+  const mesActual = visibles.length ? visibles[0].mes : "";
+  const delMes = visibles.filter((f) => f.mes === mesActual);
   const comisionMes = delMes.reduce((s, f) => s + (f.comision || 0), 0);
   const vendidoMes = delMes.reduce((s, f) => s + (f.vendido || 0), 0);
   const viajesMes = delMes.reduce((s, f) => s + (f.viajes || 0), 0);
@@ -43,14 +64,32 @@ export default function ComisionesPage() {
           detalle={cargando ? "Cargando…" : "Solo cuenta lo vendido"}
         />
         <div className="mt-6 space-y-6 lg:mt-10">
-          {!cargando && filas.length > 0 && (
+          {!cargando && anios.length > 1 && (
+            <div className="flex justify-end">
+              <Select value={anio} onValueChange={setAnio}>
+                <SelectTrigger className="w-full py-1.5 sm:w-40">
+                  <SelectValue placeholder="Año…" />
+                </SelectTrigger>
+                <SelectContent align="end">
+                  <SelectItem value={TODOS}>Todos los años</SelectItem>
+                  {anios.map((a) => (
+                    <SelectItem key={a} value={a}>
+                      {a}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
+          {!cargando && visibles.length > 0 && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <Tarjeta etiqueta="Comisión" valor={dinero(comisionMes)} pie={mes(mesActual)} />
               <Tarjeta etiqueta="Vendido" valor={dinero(vendidoMes)} pie={mes(mesActual)} />
               <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={mes(mesActual)} />
             </div>
           )}
-          <DataTable data={filas} columns={columnas} />
+          <DataTable data={visibles} columns={columnas} />
         </div>
       </Fondo>
     </PageTransition>

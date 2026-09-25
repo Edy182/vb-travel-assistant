@@ -15,11 +15,19 @@
  * meterlo en la división hace que los dedazos se vean como ventas caídas.
  */
 
+import { useMemo, useState } from "react";
 import { getReportes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { dinero, mes } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Encabezado, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/tremor/Select";
 import {
   Table,
   TableBody,
@@ -50,11 +58,33 @@ function porcentaje(parte: number, total: number) {
   return `${Math.round((parte / total) * 100)}%`;
 }
 
+const TODO = "__todo__";
+
+// Los periodos que un dueño de agencia realmente mira. No un calendario de
+// rango libre: elegir dos fechas para ver "los últimos tres meses" es más
+// trabajo que el que ahorra.
+const PERIODOS = [
+  { valor: "3", etiqueta: "Últimos 3 meses" },
+  { valor: "6", etiqueta: "Últimos 6 meses" },
+  { valor: "12", etiqueta: "Últimos 12 meses" },
+  { valor: TODO, etiqueta: "Todo" },
+];
+
 export default function ReportesPage() {
   const { datos, cargando } = useDatos<Reportes>(
     () => getReportes().then((d) => ({ ...VACIO, ...d })),
     VACIO
   );
+
+  const [periodo, setPeriodo] = useState("12");
+
+  // El corte por mes se recorta al periodo; el desglose por estatus y los
+  // motivos vienen del servidor sin fecha, así que no se tocan — decirlo es
+  // más honesto que fingir que filtran.
+  const porMes = useMemo(() => {
+    if (periodo === TODO) return datos.por_mes;
+    return datos.por_mes.slice(0, Number(periodo));
+  }, [datos.por_mes, periodo]);
 
   const cuenta = (e: string) =>
     datos.por_estatus.find((x) => x.estatus === e)?.n ?? 0;
@@ -106,9 +136,23 @@ export default function ReportesPage() {
               </div>
 
               <section>
-                <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">
-                  Por mes
-                </h2>
+                <div className="mb-3 flex items-center justify-between">
+                  <h2 className="text-base font-semibold text-gray-900 dark:text-gray-50">
+                    Por mes
+                  </h2>
+                  <Select value={periodo} onValueChange={setPeriodo}>
+                    <SelectTrigger className="w-44 py-1.5">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="end">
+                      {PERIODOS.map((p) => (
+                        <SelectItem key={p.valor} value={p.valor}>
+                          {p.etiqueta}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
                 <div>
                   <TableRoot>
                     <Table>
@@ -123,7 +167,7 @@ export default function ReportesPage() {
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {datos.por_mes.map((m) => {
+                        {porMes.map((m) => {
                           const t = m.vendidas + m.cotizadas + m.canceladas;
                           return (
                             <TableRow key={m.mes}>
