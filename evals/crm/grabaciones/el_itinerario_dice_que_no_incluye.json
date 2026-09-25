@@ -25,6 +25,20 @@
       "output_tokens": 48
     }
   },
+  "b6f34349633e06ff331956b4": {
+    "content": [
+      {
+        "id": "toolu_01BUpoyak18wPu24Gmn2boyj",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1901,
+      "output_tokens": 30
+    }
+  },
   "ddf40fbf1120e8bc64f6cc50": {
     "content": [
       {

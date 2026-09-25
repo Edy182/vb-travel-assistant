@@ -2718,6 +2718,14 @@ def descargar_documento_firmado(token):
     doc = get_documento(documento_id, tenant_id)
     if not doc:
         return pagina("Ese documento ya no está disponible.", "error"), 404
+
+    # Un documento no siempre es un archivo subido: puede ser una liga que
+    # mandaron por WhatsApp (el itinerario vive en el sitio del mayorista, no
+    # en nuestro disco). `almacen.leer` solo sabe abrir rutas del volumen; si
+    # lo que se guardó es una URL, se manda para allá directo.
+    if (doc["url"] or "").startswith(("http://", "https://")):
+        return redirect(doc["url"])
+
     try:
         datos = almacen.leer(doc["url"])
     except Exception:
@@ -2743,6 +2751,13 @@ def crm_descargar_documento(documento_id):
     doc = get_documento(documento_id, tenant.get("id"))
     if not doc:
         return jsonify({"error": "no encontrado"}), 404
+
+    # Ídem que en /d/<token>: si el documento es una liga y no un archivo
+    # subido, no vive en el volumen — se manda al usuario directo al sitio
+    # original.
+    if (doc["url"] or "").startswith(("http://", "https://")):
+        return redirect(doc["url"])
+
     try:
         ruta = almacen.ruta_absoluta(doc["url"])
     except almacen.ArchivoNoEncontrado:
