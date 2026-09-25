@@ -191,20 +191,20 @@ export function Sidebar({
           )}
         </div>
 
-        <nav className={cn("flex-1 overflow-y-auto pt-10", narrow ? "md:px-2" : "px-3")}>
+        <nav className={cn("flex flex-1 flex-col gap-y-4 overflow-y-auto py-4", narrow ? "md:px-2" : "px-3")}>
           {secciones.map((section, si) => (
-            <div key={si} className={cn(si > 0 && "mt-12")}>
+            <div key={si} className={cn(si > 0 && "mt-6")}>
               {section.label && (
                 <p
                   className={cn(
-                    "mb-4 px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-gray-400",
+                    "px-2 pb-2 text-xs font-medium text-gray-500 dark:text-gray-500",
                     narrow && "md:hidden"
                   )}
                 >
                   {section.label}
                 </p>
               )}
-              <div className="space-y-3">
+              <div className="space-y-1">
                 {section.items.map((item) => {
                   const isActive =
                     pathname === item.href ||
@@ -220,31 +220,16 @@ export function Sidebar({
                       aria-current={isActive ? "page" : undefined}
                       title={narrow ? item.label : undefined}
                       className={cn(
-                        "group relative flex h-12 items-center rounded-lg text-[15px] font-medium",
-                        "transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
-                        narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3",
-                        isActive ? "text-gray-900" : "text-gray-500 hover:text-gray-800"
+                        "group flex items-center gap-x-2.5 rounded-md p-2 text-sm font-medium transition",
+                        "hover:bg-gray-200/50 dark:hover:bg-gray-900",
+                        narrow ? "md:justify-center" : "",
+                        isActive
+                          ? "text-rose-600 dark:text-rose-500"
+                          : "text-gray-700 dark:text-gray-300"
                       )}
                     >
-                      {isActive && (
-                        <motion.div
-                          layoutId="nav-pill"
-                          className="absolute inset-0 rounded-lg"
-                          style={{
-                            background: "linear-gradient(135deg, rgba(245,158,11,0.12) 0%, rgba(244,63,94,0.10) 50%, rgba(192,38,211,0.10) 100%)",
-                            boxShadow: "0 0 0 1px rgba(244,63,94,0.15), 0 1px 3px rgba(244,63,94,0.08)",
-                          }}
-                          transition={{ type: "spring", stiffness: 380, damping: 28 }}
-                        />
-                      )}
-                      <Icon
-                        className={cn(
-                          "relative z-10 h-[16px] w-[16px] shrink-0 transition-colors duration-200",
-                          isActive ? "text-rose-600" : "text-[#bbb] group-hover:text-[#888]"
-                        )}
-                        strokeWidth={isActive ? 2 : 1.5}
-                      />
-                      <span className={cn("relative z-10", narrow && "md:hidden")}>{item.label}</span>
+                      <Icon className="size-5 shrink-0" aria-hidden="true" />
+                      <span className={cn(narrow && "md:hidden")}>{item.label}</span>
                     </Link>
                   );
                 })}
