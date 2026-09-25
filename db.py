@@ -1600,6 +1600,37 @@ def listar_documentos(venta_id, tenant_id):
         _pool.putconn(conn)
 
 
+def guardar_documento(venta_id, tenant_id, nombre, ruta, tipo="otro",
+                      subido_por=None):
+    """Pega un archivo a una venta que YA existe.
+
+    Hasta ahora un archivo solo se guardaba cuando CREABA una venta: el que
+    llegaba después —el itinerario, el voucher, el comprobante de pago— no
+    tenía dónde colgarse y el bot lo trataba como una venta nueva.
+
+    Devuelve el id del documento, o None si esa venta no es de esta
+    franquicia. La comprobación va aquí y no en quien llama: es la frontera
+    entre los datos de dos agencias.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM ventas WHERE id = %s AND tenant_id = %s",
+                        (venta_id, tenant_id))
+            if not cur.fetchone():
+                return None
+            cur.execute("""
+                INSERT INTO documentos
+                    (venta_id, tipo, nombre_archivo, url, subido_por)
+                VALUES (%s, %s, %s, %s, %s) RETURNING id
+            """, (venta_id, tipo, nombre, ruta, subido_por))
+            doc_id = cur.fetchone()[0]
+        conn.commit()
+    finally:
+        _pool.putconn(conn)
+    return doc_id
+
+
 def get_documento(documento_id, tenant_id):
     conn = _pool.getconn()
     try:

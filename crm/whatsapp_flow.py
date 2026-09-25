@@ -668,6 +668,60 @@ PREGUNTAS_DE_CORRECCION = (
 )
 
 
+def _adjuntar_a_venta(db, tenant, vendedor, pendiente, datos):
+    """El archivo no era una venta nueva: es un documento de otra que ya
+    existe.
+
+    Hasta ahora un archivo solo podía CREAR una venta. El que llegaba
+    después —el itinerario, el voucher, el comprobante— se leía como si
+    fuera otra venta y había que descartarlo a mano, perdiéndolo.
+
+    Lo pendiente se descarta, porque nunca fue una venta: era este archivo
+    mal entendido.
+    """
+    from crm import traza
+
+    tenant_id = tenant["id"]
+    texto = (datos.get("cliente") or "").strip()
+    encontradas = db.buscar_ventas(tenant_id, texto, limite=2)
+    if not encontradas:
+        return Respuesta(
+            f"No encontré ninguna venta de {texto}. Dime el nombre del "
+            "cliente o el destino y lo guardo ahí."
+        )
+    if len(encontradas) > 1:
+        cuales = " y ".join(f"{v['cliente_nombre']} a {v['destino']}"
+                            for v in encontradas)
+        return Respuesta(f"¿Cuál de las dos: {cuales}?")
+
+    venta = encontradas[0]
+    archivos = [a for a in (pendiente.get("archivos") or []) if a.get("path")]
+    if not archivos:
+        return Respuesta(
+            "No traigo ningún archivo a la mano. Mándamelo y lo guardo en "
+            f"la venta de {venta['cliente_nombre']}."
+        )
+
+    tipo = datos.get("tipo") or "otro"
+    for arch in archivos:
+        db.guardar_documento(
+            venta["id"], tenant_id, arch.get("nombre") or "documento",
+            arch["path"], tipo=tipo, subido_por=vendedor.get("id"))
+
+    db.descartar_extraccion(pendiente["id"], tenant_id)
+    traza.paso("adjuntar", venta=venta["id"], cuantos=len(archivos), tipo=tipo)
+
+    cuantos = ("El archivo" if len(archivos) == 1
+               else f"Los {len(archivos)} archivos")
+    return Respuesta(
+        f"{cuantos} quedó guardado en la venta de {venta['cliente_nombre']} "
+        f"a {venta['destino']}. Lo puedes ver en el panel."
+        if len(archivos) == 1 else
+        f"{cuantos} quedaron guardados en la venta de "
+        f"{venta['cliente_nombre']} a {venta['destino']}."
+    )
+
+
 def _pedir_confirmacion(propuesta, encabezado="Esto entendí"):
     cuerpo = resumen(propuesta)
     return Respuesta(
@@ -785,6 +839,10 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
 
             if accion == "hablar":
                 return Respuesta(dicho or "¿Me lo repites?")
+
+            if accion == "adjuntar":
+                return _adjuntar_a_venta(db, tenant, vendedor, pendiente,
+                                         cambios)
 
             if accion == "corregir":
                 nueva = dict(vigente)
