@@ -229,8 +229,11 @@ export function Sidebar({
                         // gris que el template usa para el ratón encima —su
                         // propio token, no uno inventado— y el rosa se queda
                         // en el texto y el ícono.
+                        // El rosa va en el sombreado, no en la letra: es lo
+                        // que tenía la píldora original y lo que se lee de un
+                        // vistazo. El texto se queda oscuro, que es lo legible.
                         isActive
-                          ? "bg-gray-100 text-rose-600 dark:bg-gray-900 dark:text-rose-500"
+                          ? "bg-rose-50 text-gray-900 dark:bg-rose-500/10 dark:text-gray-50"
                           : "text-gray-700 dark:text-gray-300"
                       )}
                     >
