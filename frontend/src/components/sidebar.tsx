@@ -125,17 +125,15 @@ export function Sidebar({
       />
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex flex-col border-r border-white/60 bg-white/95 backdrop-blur-2xl",
+          "fixed inset-y-0 left-0 z-50 flex flex-col border-r border-gray-200 bg-white",
           "transition-[transform,width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]",
-          "md:bg-white/60 md:translate-x-0",
+          "md:translate-x-0",
           // Mobile: full 260px; Desktop: 260 or 68 depending on collapsed
           "w-[260px]",
           narrow ? "md:w-[68px]" : "md:w-[260px]",
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         )}
-        style={{
-          boxShadow: "1px 0 12px rgba(0,0,0,0.03), inset -1px 0 0 rgba(255,255,255,0.5)",
-        }}
+
         role="navigation"
         aria-label="Navegación principal"
       >
@@ -199,7 +197,7 @@ export function Sidebar({
               {section.label && (
                 <p
                   className={cn(
-                    "mb-4 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#aaa]",
+                    "mb-4 px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-gray-400",
                     narrow && "md:hidden"
                   )}
                 >
@@ -222,10 +220,10 @@ export function Sidebar({
                       aria-current={isActive ? "page" : undefined}
                       title={narrow ? item.label : undefined}
                       className={cn(
-                        "group relative flex h-12 items-center rounded-lg text-[14px] font-medium",
+                        "group relative flex h-12 items-center rounded-lg text-[15px] font-medium",
                         "transition-all duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
                         narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3",
-                        isActive ? "text-[#0a0a0a]" : "text-[#888] hover:text-[#555]"
+                        isActive ? "text-gray-900" : "text-gray-500 hover:text-gray-800"
                       )}
                     >
                       {isActive && (

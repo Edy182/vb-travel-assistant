@@ -23,6 +23,7 @@ import { useDatos } from "@/hooks/useDatos";
 import { cuando, dinero, fecha } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Card } from "@/components/tremor/Card";
+import { Encabezado, Fondo, Tarjeta } from "@/components/tremor/shell";
 import { Badge } from "@/components/tremor/Badge";
 import { Input } from "@/components/tremor/Input";
 import {
@@ -98,7 +99,7 @@ export default function ViajesPage() {
 
   return (
     <PageTransition>
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
+      <Fondo>
         <div className="sticky top-14 z-30 border-b border-gray-200 bg-white px-4 py-5 md:top-0 md:px-8 md:py-6 dark:border-gray-800 dark:bg-gray-950">
           <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-50">
             Viajes
@@ -232,7 +233,7 @@ export default function ViajesPage() {
             )}
           </Card>
         </div>
-      </div>
+      </Fondo>
     </PageTransition>
   );
 }
