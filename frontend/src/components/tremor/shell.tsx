@@ -21,7 +21,7 @@ export function Encabezado({
   detalle: string;
 }) {
   return (
-    <div className="sticky top-14 z-30 border-b border-gray-200 bg-white px-4 py-5 md:top-0 md:px-8 md:py-6 dark:border-gray-800 dark:bg-gray-950">
+    <div className="sticky top-14 z-30 border-b border-gray-200 bg-white px-4 py-5 md:top-0 md:px-10 md:py-7 dark:border-gray-800 dark:bg-gray-950">
       <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
         {titulo}
       </h1>
@@ -59,7 +59,7 @@ export function Tarjeta({
         ) : null}
         <div className="min-w-0">
           <p className="text-sm text-gray-500 dark:text-gray-500">{etiqueta}</p>
-          <p className="mt-0.5 text-3xl font-semibold text-gray-900 dark:text-gray-50">
+          <p className="mt-0.5 text-2xl font-semibold tracking-tight text-gray-900 dark:text-gray-50">
             {valor}
           </p>
           {pie ? (
@@ -140,7 +140,7 @@ export function Fondo({ children }: { children: React.ReactNode }) {
   return (
     <div
       style={{ ...ESCALA_REAL, ...GRIS_NEUTRO }}
-      className="min-h-screen bg-gray-50 dark:bg-gray-950"
+      className="min-h-screen bg-[#fbfaf9] dark:bg-gray-950"
     >
       {children}
     </div>

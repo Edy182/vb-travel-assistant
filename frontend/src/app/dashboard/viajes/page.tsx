@@ -111,7 +111,7 @@ export default function ViajesPage() {
           </p>
         </div>
 
-        <div className="space-y-6 p-4 md:p-8">
+        <div className="space-y-6 p-4 md:px-10 md:py-8">
           {!cargando && vendidas.length > 0 && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-2xl">
               <Tarjeta etiqueta="Vendido" valor={dinero(totalVendido)} icono={RiWallet3Line} />
