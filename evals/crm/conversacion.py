@@ -337,7 +337,11 @@ def _tomar_el_tenant():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--caso", help="corre solo este id")
+    ap.add_argument("--caso",
+                    help="corre solo esos ids, separados por coma. Varios en "
+                         "una corrida y no una por caso: el tope de gasto "
+                         "vive en el proceso, así que ocho procesos son ocho "
+                         "topes de un dólar y no uno")
     ap.add_argument("--origen", choices=("real", "sintetico"),
                     help="real = pasó en producción; sintetico = generado")
     ap.add_argument("-v", "--verboso", action="store_true")
@@ -365,7 +369,12 @@ def main():
 
     casos = cfg["casos"]
     if args.caso:
-        casos = [c for c in casos if c["id"] == args.caso]
+        pedidos = [x.strip() for x in args.caso.split(",") if x.strip()]
+        casos = [c for c in casos if c["id"] in pedidos]
+        faltantes = set(pedidos) - {c["id"] for c in casos}
+        if faltantes:
+            print("no existen:", ", ".join(sorted(faltantes)))
+            sys.exit(2)
     if args.origen:
         casos = [c for c in casos if c.get("origen") == args.origen]
     if not casos:

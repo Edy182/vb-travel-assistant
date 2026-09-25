@@ -1,0 +1,40 @@
+{
+  "04c97a8600319f21065d7e85": {
+    "content": [
+      {
+        "text": "¿Qué datos tienes del viaje? Cliente, destino, fechas y precio.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1970,
+      "output_tokens": 177
+    }
+  },
+  "a07cba4e894d2ff731327641": {
+    "content": [
+      {
+        "text": "¿De qué venta me hablas, y el 30 de septiembre es la fecha límite para pagarle al proveedor? Dime el cliente o el destino y lo anoto.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4353,
+      "output_tokens": 176
+    }
+  },
+  "ffa80beb99e5d2bd9e885aae": {
+    "content": [
+      {
+        "id": "toolu_01GrUxPtNGDLWbX1oGzQ6Bze",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 2011,
+      "output_tokens": 97
+    }
+  }
+}
