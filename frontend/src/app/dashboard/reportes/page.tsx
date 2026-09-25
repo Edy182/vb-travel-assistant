@@ -19,7 +19,6 @@ import { getReportes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { dinero, mes } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
-import { Card } from "@/components/tremor/Card";
 import { Encabezado, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
 import {
   Table,
@@ -81,12 +80,12 @@ export default function ReportesPage() {
 
         <div className="mt-6 space-y-8 lg:mt-10">
           {!cargando && total === 0 && (
-            <Card className="p-0">
+            <div>
               <Vacio
                 texto="Todavía no hay nada que reportar."
                 pie="Los números aparecen cuando se registren viajes desde WhatsApp."
               />
-            </Card>
+            </div>
           )}
 
           {!cargando && total > 0 && (
@@ -110,7 +109,7 @@ export default function ReportesPage() {
                 <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">
                   Por mes
                 </h2>
-                <Card className="p-0">
+                <div>
                   <TableRoot>
                     <Table>
                       <caption className="sr-only">Viajes por mes y estatus</caption>
@@ -149,14 +148,14 @@ export default function ReportesPage() {
                       </TableBody>
                     </Table>
                   </TableRoot>
-                </Card>
+                </div>
               </section>
 
               <section>
                 <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">
                   Motivo de cancelación
                 </h2>
-                <Card className="p-0">
+                <div>
                   {datos.motivos.length === 0 ? (
                     <Vacio texto="Ninguna cancelada todavía." />
                   ) : (
@@ -188,7 +187,7 @@ export default function ReportesPage() {
                       </Table>
                     </TableRoot>
                   )}
-                </Card>
+                </div>
                 {datos.errores_captura > 0 && (
                   <p className="mt-2 text-sm text-gray-400">
                     {datos.errores_captura} registro

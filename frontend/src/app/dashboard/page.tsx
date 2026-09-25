@@ -20,7 +20,6 @@ import { getReportes, getComisiones, getVentas, getProximos } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { cuando, dinero, fecha, mes } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
-import { Card } from "@/components/tremor/Card";
 import { Badge } from "@/components/tremor/Badge";
 import { Encabezado, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
 import {
@@ -317,7 +316,7 @@ function Seccion({
           </Link>
         ) : null}
       </div>
-      <Card className="p-0">{children}</Card>
+      {children}
     </section>
   );
 }
