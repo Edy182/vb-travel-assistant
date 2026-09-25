@@ -1728,6 +1728,56 @@
           }
         }
       ]
+    },
+    {
+      "id": "el_pdf_real_se_puede_consultar_despues",
+      "origen": "real",
+      "descripcion": "Pasó de verdad: el itinerario de Javier se adjuntó bien pero quedó sin texto —el extractor genérico no sabe leer PDFs, solo .txt/.zip— y el bot no pudo decir qué actividad tenía un día del viaje. Usa el PDF real del repo, no bytes de prueba: la transcripción es justo lo que falló.",
+      "ventas_previas": [
+        {
+          "cliente": "Lorena Gutierrez Mena",
+          "telefono": "5528417730",
+          "destino": "Riviera Maya",
+          "fecha_ida": "2027-02-12",
+          "fecha_vuelta": "2027-02-18",
+          "adultos": 2,
+          "ninos": 2,
+          "precio_venta": 42500,
+          "comision": 3500,
+          "moneda": "MXN",
+          "proveedor": "Mega Travel",
+          "numero_reserva": "MT-2026-08841",
+          "estatus": "vendida",
+          "folio": 1
+        }
+      ],
+      "turnos": [
+        {
+          "vendedor": "es la cotización de Lorena",
+          "archivo": {
+            "nombre": "cotizacion_lorena.pdf",
+            "content_type": "application/pdf",
+            "ruta_local": "evals/crm/casos/cotizacion_megatravel.pdf"
+          },
+          "espera": {
+            "registrada": false,
+            "dice": [
+              "Lorena Gutierrez Mena"
+            ],
+            "documentos": {
+              "Lorena Gutierrez Mena": 1
+            }
+          }
+        },
+        {
+          "vendedor": "¿en qué hotel se hospeda Lorena?",
+          "espera": {
+            "dice": [
+              "Bahia Principe"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

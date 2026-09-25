@@ -1,0 +1,145 @@
+{
+  "062a7adec32afe36af1db169": {
+    "content": [
+      {
+        "id": "toolu_01Kn816sNtY9Sve9VdCg2Cze",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 2055,
+      "output_tokens": 30
+    }
+  },
+  "0eb87bf3f2e3e097e141fbb0": {
+    "content": [
+      {
+        "text": "No voy a llamar a la función. El mensaje dice \"es la cotización de Lorena\", lo que indica que se trata de **información de un viaje nuevo por cotizar**, no de una venta que ya existe.\n\nSi fuera una venta existente, el mensaje sería algo como \"es el itinerario de Lorena\", \"el voucher de Lorena\", \"guárdalo en la venta de Lorena\", etc. Una cotización es justamente lo opuesto: un presupuesto o propuesta para un viaje que aún no se ha confirmado como venta.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 988,
+      "output_tokens": 141
+    }
+  },
+  "8b475861346d2bdcc673461a": {
+    "content": [
+      {
+        "text": "Lorena se hospeda en el *Bahia Principe Grand Coba*, un 5 estrellas en Riviera Maya, con plan todo incluido y habitación superior.\n\nRevisa que la cotización de Mega Travel no cuadra con lo que tienes registrado: marca un total de $74,350 y una comisión de $8,550, y en la venta tienes $42,500 y $3,500.",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 5699,
+      "output_tokens": 134
+    }
+  },
+  "b302b013f688bb46dc4212b3": {
+    "content": [
+      {
+        "text": "{\"nombre_cliente\":\"Lorena Gutierrez Mena\",\"telefono_cliente\":\"55 2841 7730\",\"destino\":\"Riviera Maya\",\"fecha_ida\":\"2027-02-12\",\"fecha_vuelta\":\"2027-02-18\",\"fecha_limite_pago\":\"\",\"adultos\":2,\"ninos\":2,\"edades_ninos\":[7,11],\"categoria_hotel\":\"5 estrellas\",\"hotel\":\"Bahia Principe Grand Coba\",\"tipo\":\"todo incluido + vuelo\",\"ciudad_salida\":\"Ciudad de México\",\"precio_venta\":74350,\"costo\":65800,\"comision\":8550,\"moneda\":\"MXN\",\"proveedor\":\"Mega Travel\",\"tipo_documento\":\"cotizacion\",\"numero_reserva\":\"\",\"estatus\":\"cotizada\",\"notas\":\"Habitación superior. Vuelos redondos Aeromexico, equipaje documentado incluido. Folio MT-2026-08841.\",\"campos_inciertos\":[]}",
+        "type": "text"
+      }
+    ],
+    "parsed": {
+      "adultos": 2,
+      "campos_inciertos": [],
+      "categoria_hotel": "5 estrellas",
+      "ciudad_salida": "Ciudad de México",
+      "comision": 8550.0,
+      "costo": 65800.0,
+      "destino": "Riviera Maya",
+      "edades_ninos": [
+        7,
+        11
+      ],
+      "estatus": "cotizada",
+      "fecha_ida": "2027-02-12",
+      "fecha_limite_pago": "",
+      "fecha_vuelta": "2027-02-18",
+      "hotel": "Bahia Principe Grand Coba",
+      "moneda": "MXN",
+      "ninos": 2,
+      "nombre_cliente": "Lorena Gutierrez Mena",
+      "notas": "Habitación superior. Vuelos redondos Aeromexico, equipaje documentado incluido. Folio MT-2026-08841.",
+      "numero_reserva": "",
+      "precio_venta": 74350.0,
+      "proveedor": "Mega Travel",
+      "telefono_cliente": "55 2841 7730",
+      "tipo": "todo incluido + vuelo",
+      "tipo_documento": "cotizacion"
+    },
+    "usage": {
+      "input_tokens": 7110,
+      "output_tokens": 335
+    }
+  },
+  "cc014bebeb2481aba534123b": {
+    "content": [
+      {
+        "text": "Hotel field empty; check documents.",
+        "type": "text"
+      },
+      {
+        "id": "toolu_01UZTBu2R2Jn4fbXPCoop1i2",
+        "input": {
+          "venta_id": 900000
+        },
+        "name": "leer_documentos",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 5195,
+      "output_tokens": 67
+    }
+  },
+  "db9224f6614c6f3bc6ff5f3c": {
+    "content": [
+      {
+        "text": "Lorena se hospeda en el Bahia Principe Grand Coba, en Riviera Maya. ¿Registro la venta así?",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4804,
+      "output_tokens": 47
+    }
+  },
+  "f3a2b92d2d0d0e5b619569ab": {
+    "content": [
+      {
+        "id": "toolu_01AithH4MTMZ2mTzKH7fsway",
+        "input": {
+          "cliente": "Lorena",
+          "tipo": "comprobante"
+        },
+        "name": "es_de_venta_existente",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1152,
+      "output_tokens": 81
+    }
+  },
+  "f3a69c13f4f51ae29783178e": {
+    "content": [
+      {
+        "id": "toolu_011SF7A45L5ooJUEdY7tLjWH",
+        "input": {
+          "texto": "Lorena"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4844,
+      "output_tokens": 55
+    }
+  }
+}
