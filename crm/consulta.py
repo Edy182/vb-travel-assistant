@@ -133,8 +133,10 @@ HERRAMIENTAS = [
                 },
                 "detalle": {
                     "type": "string",
-                    "description": ("El matiz en sus palabras, si dio alguno "
-                                    "que no encaja en las opciones."),
+                    "description": ("Lo que dijo, en sus palabras. Si eliges "
+                                    "`motivo: otro`, esto es OBLIGATORIO: "
+                                    "'otro' sin detalle no significa nada y "
+                                    "las palabras ya no se recuperan."),
                 },
             },
             "required": ["venta_id"],
@@ -323,6 +325,16 @@ def _ejecutar(llamada, tenant, vendedor, db):
         # Devuelve la negativa como resultado de la herramienta, no como
         # error: el modelo la lee, pregunta, y vuelve a llamar con el motivo
         # en la siguiente vuelta.
+        # "otro" sin detalle es lo mismo que no saber: la opción no dice
+        # nada y las palabras del usuario se pierden para siempre. Pasó en
+        # la primera cancelación real — dijo "el cliente ya no respondió",
+        # el modelo no lo encontró en la lista, eligió "otro" y tiró la
+        # frase.
+        if datos.get("motivo") == "otro" and not datos.get("detalle"):
+            return {"falta": "detalle",
+                    "que_hacer": ("Elegiste `otro`: guarda también en "
+                                  "`detalle` lo que te dijo, con sus "
+                                  "palabras. Vuelve a llamar con los dos.")}, False
         if not (datos.get("motivo") or datos.get("detalle")):
             from crm import traza
             traza.paso("reja", cual="motivo_cancelacion", resultado="pregunta")
