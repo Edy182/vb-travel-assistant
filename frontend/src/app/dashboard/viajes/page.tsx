@@ -1,46 +1,183 @@
 "use client";
 
 /**
- * Los viajes de la franquicia: cotizados, vendidos y cancelados.
+ * Los viajes de la franquicia, con la estructura de `template-planner`.
  *
- * Se llama viajes y no ventas porque es lo único que es verdad en los tres
- * estados. Un registro cotizado no es una venta y uno cancelado dejó de
- * serlo; los tres son un viaje. El estatus ya vive en su columna.
+ * Planner está hecho para cotizaciones y se nota: barra de filtros arriba
+ * —buscador, filtro por persona y exportar—, y la tabla agrupada con un
+ * encabezado gris por grupo y su conteo. Ahí agrupa por región; aquí por
+ * mes de reserva, que es como un dueño de agencia mira su año.
  *
- * La tabla es la `DataTable` de `tremorlabs/template-insights`, entera: trae
- * ordenar por columna, paginación y el renglón que se puede tocar. Al
- * tocarlo se abre un cajón con la venta completa — la tabla enseña siete
- * columnas porque más no caben, y una venta tiene dieciocho campos.
+ * Lo que NO es de Planner y se conserva: el renglón se puede tocar y abre el
+ * cajón lateral con la venta completa. Planner no lo tiene; venía de
+ * `template-insights` y es demasiado útil para quitarlo — la tabla enseña
+ * siete columnas y una venta tiene dieciocho campos.
  */
 
-import { useMemo, useState } from "react";
-import type { Row } from "@tanstack/react-table";
+import { Fragment, useMemo, useState } from "react";
+import { RiDownloadLine } from "@remixicon/react";
 import { getVentas } from "@/lib/api";
 import { useSesion } from "@/hooks/useSesion";
 import { useDatos } from "@/hooks/useDatos";
-import { dinero } from "@/components/panel";
+import { cuando, dinero, fecha, mes } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Encabezado, Fondo, Tarjeta } from "@/components/tremor/shell";
-import { DataTable } from "@/components/tabla/DataTable";
+import { Badge } from "@/components/tremor/Badge";
+import { Button } from "@/components/tremor/Button";
+import { Input } from "@/components/tremor/Input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/tremor/Select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRoot,
+  TableRow,
+} from "@/components/tremor/Table";
 import { CajonViaje } from "@/components/tabla/cajon-viaje";
-import { columnasViajes, type Viaje } from "@/components/tabla/columnas-viajes";
+import { seSigueElPago, type Viaje } from "@/components/tabla/columnas-viajes";
+import { cx } from "@/lib/tremor";
+
+const TODOS = "__todos__";
+
+/** El punto de color del estatus, como lo hace Planner. */
+const PUNTO: Record<string, string> = {
+  vendida: "bg-emerald-600 dark:bg-emerald-400",
+  cotizada: "bg-amber-500 dark:bg-amber-400",
+  cancelada: "bg-red-500 dark:bg-red-400",
+};
+
+const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
+  vendida: "success",
+  cotizada: "warning",
+  cancelada: "error",
+};
+
+/** El mes al que pertenece una venta: el de su reserva. */
+function mesDe(v: Viaje) {
+  return (v.fecha_cierre || v.created_at || "").slice(0, 7);
+}
+
+/** Las iniciales de quien la vendió, para el círculo de color. */
+function iniciales(nombre: string) {
+  return (nombre || "?")
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join("")
+    .toUpperCase();
+}
+
+const COLORES = [
+  "bg-rose-500",
+  "bg-indigo-500",
+  "bg-emerald-500",
+  "bg-amber-500",
+  "bg-cyan-500",
+  "bg-purple-500",
+];
+
+function colorDe(ini: string) {
+  const suma = ini.split("").reduce((a, c) => a + c.charCodeAt(0), 0);
+  return COLORES[suma % COLORES.length];
+}
+
+/**
+ * Lo que se ve en pantalla, a un archivo que se abre en Excel.
+ *
+ * Separado por punto y coma y no por coma: Excel en español usa la coma como
+ * decimal, y con comas parte las columnas donde no debe. El BOM al principio
+ * es para que los acentos no salgan rotos.
+ */
+function exportar(viajes: Viaje[]) {
+  const enc = [
+    "folio",
+    "cliente",
+    "destino",
+    "hotel",
+    "salida",
+    "regreso",
+    "precio",
+    "comision",
+    "moneda",
+    "abonado",
+    "limite_pago",
+    "staff",
+    "estatus",
+  ];
+  const filas = viajes.map((v) => [
+    v.folio ?? "",
+    v.cliente_nombre,
+    v.destino,
+    v.hotel,
+    v.fecha_ida,
+    v.fecha_vuelta,
+    v.precio_venta ?? "",
+    v.comision ?? "",
+    v.moneda,
+    v.abonado ?? 0,
+    v.fecha_limite_pago ?? "",
+    v.vendedor_nombre,
+    v.estatus,
+  ]);
+  const escapa = (c: unknown) => '"' + String(c ?? "").split('"').join('""') + '"';
+  const csv = [enc, ...filas].map((f) => f.map(escapa).join(";")).join("\n");
+  const url = URL.createObjectURL(
+    new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" })
+  );
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "viajes-" + new Date().toISOString().slice(0, 10) + ".csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export default function ViajesPage() {
   const { datos: viajes, cargando } = useDatos<Viaje[]>(getVentas, []);
   const { hayEquipo } = useSesion();
+  const [busqueda, setBusqueda] = useState("");
+  const [staff, setStaff] = useState(TODOS);
   const [elegido, setElegido] = useState<Viaje | null>(null);
   const [abierto, setAbierto] = useState(false);
 
-  const columnas = useMemo(() => columnasViajes({ hayEquipo }), [hayEquipo]);
+  const gente = useMemo(
+    () => [...new Set(viajes.map((v) => v.vendedor_nombre).filter(Boolean))],
+    [viajes]
+  );
 
-  const vendidas = viajes.filter((v) => v.estatus === "vendida");
+  const filtrados = useMemo(() => {
+    const q = busqueda.trim().toLowerCase();
+    return viajes.filter((v) => {
+      if (staff !== TODOS && v.vendedor_nombre !== staff) return false;
+      if (!q) return true;
+      return [v.cliente_nombre, v.destino, v.hotel, v.numero_reserva, v.proveedor].some(
+        (c) => (c || "").toLowerCase().includes(q)
+      );
+    });
+  }, [viajes, busqueda, staff]);
+
+  // Agrupados por mes de reserva, del más reciente al más viejo.
+  const grupos = useMemo(() => {
+    const m = new Map<string, Viaje[]>();
+    for (const v of filtrados) {
+      const k = mesDe(v);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k)!.push(v);
+    }
+    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [filtrados]);
+
+  const vendidas = filtrados.filter((v) => v.estatus === "vendida");
   const totalVendido = vendidas.reduce((s, v) => s + (v.precio_venta || 0), 0);
   const totalComision = vendidas.reduce((s, v) => s + (v.comision || 0), 0);
-
-  function abrir(row: Row<Viaje>) {
-    setElegido(row.original);
-    setAbierto(true);
-  }
+  const columnas = hayEquipo ? 8 : 7;
 
   return (
     <PageTransition>
@@ -50,25 +187,196 @@ export default function ViajesPage() {
           detalle={
             cargando
               ? "Cargando…"
-              : `${viajes.length} registro${viajes.length !== 1 ? "s" : ""} · toca uno para verlo completo`
+              : `${filtrados.length} registro${filtrados.length !== 1 ? "s" : ""} · toca uno para verlo completo`
           }
         />
 
         <div className="mt-6 space-y-6 lg:mt-10">
           {!cargando && vendidas.length > 0 && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-2xl">
-              <Tarjeta
-                etiqueta="Vendido"
-                valor={dinero(totalVendido)}
-              />
-              <Tarjeta
-                etiqueta="Comisión"
-                valor={dinero(totalComision)}
-              />
+              <Tarjeta etiqueta="Vendido" valor={dinero(totalVendido)} />
+              <Tarjeta etiqueta="Comisión" valor={dinero(totalComision)} />
             </div>
           )}
 
-          <DataTable data={viajes} columns={columnas} onRowClick={abrir} />
+          <section aria-label="Viajes">
+            <div className="flex flex-col justify-between gap-2 py-4 sm:flex-row sm:items-center">
+              <Input
+                type="search"
+                placeholder="Buscar por cliente, destino, hotel o reserva…"
+                className="sm:w-80 [&>input]:py-1.5"
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+              />
+              <div className="flex flex-col items-center gap-2 sm:flex-row">
+                {hayEquipo && (
+                  <Select value={staff} onValueChange={setStaff}>
+                    <SelectTrigger className="w-full py-1.5 sm:w-48">
+                      <SelectValue placeholder="Quién la vendió…" />
+                    </SelectTrigger>
+                    <SelectContent align="end">
+                      <SelectItem value={TODOS}>Todo el staff</SelectItem>
+                      {gente.map((g) => (
+                        <SelectItem key={g} value={g}>
+                          {g}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                <Button
+                  variant="secondary"
+                  className="w-full gap-2 py-1.5 sm:w-fit"
+                  onClick={() => exportar(filtrados)}
+                  disabled={!filtrados.length}
+                >
+                  <RiDownloadLine className="-ml-0.5 size-4 shrink-0 text-gray-400" />
+                  Exportar
+                </Button>
+              </div>
+            </div>
+
+            <TableRoot className="border-t border-gray-200 dark:border-gray-800">
+              <Table>
+                <caption className="sr-only">
+                  Viajes de la franquicia, agrupados por mes de reserva
+                </caption>
+                <TableHead>
+                  <TableRow>
+                    <TableHeaderCell>Cliente</TableHeaderCell>
+                    <TableHeaderCell>Destino</TableHeaderCell>
+                    <TableHeaderCell>Salida</TableHeaderCell>
+                    <TableHeaderCell className="text-right">Precio</TableHeaderCell>
+                    <TableHeaderCell className="text-right">Comisión</TableHeaderCell>
+                    <TableHeaderCell className="text-right">Saldo</TableHeaderCell>
+                    {hayEquipo && <TableHeaderCell>Staff</TableHeaderCell>}
+                    <TableHeaderCell>Estatus</TableHeaderCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {grupos.map(([clave, delMes]) => (
+                    <Fragment key={clave}>
+                      <TableRow>
+                        <TableHeaderCell
+                          scope="colgroup"
+                          colSpan={columnas}
+                          className="bg-gray-50 py-2 dark:bg-gray-900"
+                        >
+                          {mes(clave) || "Sin fecha"}
+                          <span className="ml-2 font-medium text-gray-600 dark:text-gray-400">
+                            {delMes.length}
+                          </span>
+                        </TableHeaderCell>
+                      </TableRow>
+                      {delMes.map((v) => {
+                        const falta = (v.precio_venta || 0) - (v.abonado || 0);
+                        const c = cuando(v.fecha_limite_pago);
+                        return (
+                          <TableRow
+                            key={v.id}
+                            onClick={() => {
+                              setElegido(v);
+                              setAbierto(true);
+                            }}
+                            className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900"
+                          >
+                            <TableCell className="font-medium text-gray-900 dark:text-gray-50">
+                              {v.cliente_nombre}
+                              {v.folio ? (
+                                <span className="ml-1.5 text-xs font-normal text-gray-400">
+                                  #{v.folio}
+                                </span>
+                              ) : null}
+                            </TableCell>
+                            <TableCell>
+                              {v.destino}
+                              {v.hotel ? (
+                                <span className="block text-xs text-gray-400">
+                                  {v.hotel}
+                                </span>
+                              ) : null}
+                            </TableCell>
+                            <TableCell>{fecha(v.fecha_ida) || "—"}</TableCell>
+                            <TableCell className="text-right tabular-nums text-gray-900 dark:text-gray-50">
+                              {dinero(v.precio_venta, v.moneda)}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {dinero(v.comision, v.moneda)}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              {!seSigueElPago(v) ? (
+                                <span className="text-gray-300">—</span>
+                              ) : falta <= 0 ? (
+                                <span className="font-medium text-emerald-700">
+                                  pagado
+                                </span>
+                              ) : (
+                                <div>
+                                  <p className="tabular-nums text-gray-900 dark:text-gray-50">
+                                    {dinero(falta, v.moneda)}
+                                  </p>
+                                  {c.texto ? (
+                                    <p
+                                      className={cx(
+                                        "text-xs",
+                                        c.vencido
+                                          ? "text-red-600"
+                                          : c.urgente
+                                            ? "text-amber-600"
+                                            : "text-gray-400"
+                                      )}
+                                    >
+                                      {c.texto}
+                                    </p>
+                                  ) : null}
+                                </div>
+                              )}
+                            </TableCell>
+                            {hayEquipo && (
+                              <TableCell>
+                                <span
+                                  className={cx(
+                                    colorDe(iniciales(v.vendedor_nombre)),
+                                    "inline-flex size-6 items-center justify-center rounded-full text-xs font-medium text-white ring-2 ring-white dark:ring-gray-950"
+                                  )}
+                                  title={v.vendedor_nombre}
+                                >
+                                  {iniciales(v.vendedor_nombre)}
+                                </span>
+                              </TableCell>
+                            )}
+                            <TableCell>
+                              <Badge
+                                variant={VARIANTE[v.estatus] || "neutral"}
+                                className="rounded-full"
+                              >
+                                <span
+                                  className={cx(
+                                    "size-1.5 shrink-0 rounded-full",
+                                    PUNTO[v.estatus] || "bg-gray-500"
+                                  )}
+                                  aria-hidden="true"
+                                />
+                                {v.estatus}
+                              </Badge>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </Fragment>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableRoot>
+
+            {!cargando && filtrados.length === 0 && (
+              <p className="py-16 text-center text-sm text-gray-500">
+                {viajes.length === 0
+                  ? "Todavía no hay viajes registrados."
+                  : "Sin resultados"}
+              </p>
+            )}
+          </section>
         </div>
 
         <CajonViaje viaje={elegido} abierto={abierto} onCambio={setAbierto} />
