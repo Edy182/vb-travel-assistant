@@ -19,7 +19,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Voyage — Travel AI Platform",
+  title: "Voyage",
   description: "Cotizaciones inteligentes para agencias de viajes",
 };
 
