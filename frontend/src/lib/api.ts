@@ -215,3 +215,11 @@ export async function getDocumentos(ventaId: number) {
   const res = await fetchAPI(`/api/crm/ventas/${ventaId}/documentos`);
   return (await res.json()).documentos ?? [];
 }
+
+/** Quita un documento adjuntado por error. Borrado real, sin deshacer. */
+export async function eliminarDocumento(documentoId: number) {
+  const res = await fetchAPI(`/api/crm/documentos/${documentoId}`, {
+    method: "DELETE",
+  });
+  return res.json();
+}

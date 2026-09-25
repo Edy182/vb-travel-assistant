@@ -13,8 +13,8 @@
  */
 
 import { useEffect, useState } from "react";
-import { RiFileTextLine } from "@remixicon/react";
-import { getDocumentos } from "@/lib/api";
+import { RiFileTextLine, RiDeleteBinLine } from "@remixicon/react";
+import { getDocumentos, eliminarDocumento } from "@/lib/api";
 import {
   Drawer,
   DrawerBody,
@@ -67,6 +67,7 @@ interface Documento {
  */
 function Documentos({ ventaId }: { ventaId: number }) {
   const [docs, setDocs] = useState<Documento[]>([]);
+  const [borrando, setBorrando] = useState<number | null>(null);
 
   useEffect(() => {
     let vivo = true;
@@ -78,6 +79,25 @@ function Documentos({ ventaId }: { ventaId: number }) {
     };
   }, [ventaId]);
 
+  async function borrar(d: Documento) {
+    // Sin deshacer: el archivo se va del disco al confirmar. Un solo
+    // confirm() basta para esto —es corregir un adjunto equivocado, no
+    // cancelar una venta— pero sí hace falta preguntar antes de un borrado
+    // real.
+    if (!window.confirm(`¿Borrar "${d.nombre_archivo}"? No se puede deshacer.`)) {
+      return;
+    }
+    setBorrando(d.id);
+    try {
+      await eliminarDocumento(d.id);
+      setDocs((prev) => prev.filter((x) => x.id !== d.id));
+    } catch {
+      window.alert("No se pudo borrar. Intenta de nuevo.");
+    } finally {
+      setBorrando(null);
+    }
+  }
+
   if (!docs.length) return null;
   return (
     <>
@@ -85,12 +105,12 @@ function Documentos({ ventaId }: { ventaId: number }) {
       <p className="text-sm text-gray-500 dark:text-gray-500">Documentos</p>
       <ul className="mt-2 space-y-1">
         {docs.map((d) => (
-          <li key={d.id}>
+          <li key={d.id} className="group flex items-center gap-2 rounded-md p-1.5 hover:bg-gray-50 dark:hover:bg-gray-900">
             <a
               href={d.descarga}
               target="_blank"
               rel="noreferrer"
-              className="flex items-center gap-2 rounded-md p-1.5 text-sm text-gray-900 hover:bg-gray-50 dark:text-gray-50 dark:hover:bg-gray-900"
+              className="flex min-w-0 flex-1 items-center gap-2 text-sm text-gray-900 dark:text-gray-50"
             >
               <RiFileTextLine className="size-4 shrink-0 text-gray-400" />
               <span className="truncate">{d.nombre_archivo}</span>
@@ -98,6 +118,15 @@ function Documentos({ ventaId }: { ventaId: number }) {
                 <span className="shrink-0 text-xs text-gray-400">{d.tipo}</span>
               ) : null}
             </a>
+            <button
+              type="button"
+              onClick={() => borrar(d)}
+              disabled={borrando === d.id}
+              aria-label={`Borrar ${d.nombre_archivo}`}
+              className="shrink-0 rounded p-1 text-gray-300 opacity-0 hover:bg-red-50 hover:text-red-600 group-hover:opacity-100 disabled:opacity-50 dark:text-gray-700 dark:hover:bg-red-950 dark:hover:text-red-400"
+            >
+              <RiDeleteBinLine className="size-4" />
+            </button>
           </li>
         ))}
       </ul>
