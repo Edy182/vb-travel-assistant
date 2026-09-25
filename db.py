@@ -477,6 +477,14 @@ def init_db():
                 # plataforma sin dueño es una cuenta que nadie reclama, que
                 # es justo lo que estamos quitando.
                 ("vendedores", "es_plataforma", "BOOLEAN NOT NULL DEFAULT FALSE"),
+                # Lo que DICE el documento, no solo dónde está.
+                #
+                # Una liga se muere: la página del mayorista caduca, el
+                # portal cambia, y a los seis meses queda una URL que no
+                # abre nada. El texto sobrevive, y además es lo único con lo
+                # que el bot puede contestar "¿a qué hora sale Javier?" sin
+                # volver a abrir el PDF cada vez.
+                ("documentos", "texto", "TEXT"),
                 # Si el bot que atiende a los CLIENTES está prendido para
                 # esta franquicia. Apagado por omisión: el flujo de atención
                 # al cliente todavía no está definido, y un bot a medias
@@ -1601,7 +1609,7 @@ def listar_documentos(venta_id, tenant_id):
 
 
 def guardar_documento(venta_id, tenant_id, nombre, ruta, tipo="otro",
-                      subido_por=None):
+                      subido_por=None, texto=None):
     """Pega un archivo a una venta que YA existe.
 
     Hasta ahora un archivo solo se guardaba cuando CREABA una venta: el que
@@ -1621,14 +1629,34 @@ def guardar_documento(venta_id, tenant_id, nombre, ruta, tipo="otro",
                 return None
             cur.execute("""
                 INSERT INTO documentos
-                    (venta_id, tipo, nombre_archivo, url, subido_por)
-                VALUES (%s, %s, %s, %s, %s) RETURNING id
-            """, (venta_id, tipo, nombre, ruta, subido_por))
+                    (venta_id, tipo, nombre_archivo, url, subido_por, texto)
+                VALUES (%s, %s, %s, %s, %s, %s) RETURNING id
+            """, (venta_id, tipo, nombre, ruta, subido_por,
+                  (texto or "")[:200000] or None))
             doc_id = cur.fetchone()[0]
         conn.commit()
     finally:
         _pool.putconn(conn)
     return doc_id
+
+
+def texto_de_documentos(venta_id, tenant_id):
+    """Lo que dicen los documentos de una venta, para poder contestar sobre
+    ellos sin volver a abrir cada archivo."""
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT d.nombre_archivo, d.tipo, d.texto
+                FROM documentos d
+                JOIN ventas v ON v.id = d.venta_id
+                WHERE d.venta_id = %s AND v.tenant_id = %s
+                  AND d.texto IS NOT NULL AND d.texto <> ''
+                ORDER BY d.created_at
+            """, (venta_id, tenant_id))
+            return _filas_a_dicts(cur)
+    finally:
+        _pool.putconn(conn)
 
 
 def get_documento(documento_id, tenant_id):

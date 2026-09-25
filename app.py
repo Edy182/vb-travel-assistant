@@ -126,8 +126,13 @@ def get_twilio_client(tenant):
     return _twilio_clients[key]
 
 
-def send_whatsapp_message(to_number, message, tenant):
-    """Send a WhatsApp message via the tenant's Twilio account."""
+def send_whatsapp_message(to_number, message, tenant, media_url=None):
+    """Send a WhatsApp message via the tenant's Twilio account.
+
+    `media_url` adjunta un archivo. Tiene que ser una dirección que Twilio
+    pueda abrir sin sesión: por eso los documentos se sirven con una liga
+    firmada en `/d/<token>` y no por la ruta del panel, que pide cuenta.
+    """
     client = get_twilio_client(tenant)
     if not client:
         print(f"No Twilio client for tenant {tenant.get('id') if tenant else 'None'}", flush=True)
@@ -138,10 +143,12 @@ def send_whatsapp_message(to_number, message, tenant):
         if not from_number.startswith("whatsapp:+"):
             from_number = "whatsapp:+" + from_number[len("whatsapp:"):]
     try:
+        extra = {"media_url": [media_url]} if media_url else {}
         msg = client.messages.create(
             body=message,
             from_=from_number,
             to=to_number,
+            **extra,
         )
         print(f"Twilio send: sid={msg.sid} status={msg.status} from={from_number} to={to_number}", flush=True)
     except Exception as e:
@@ -1635,7 +1642,8 @@ def _responder_vendedor(tenant, numero, respuesta, mensaje=""):
     _traza.paso("respuesta", texto=respuesta.texto[:600],
                 con_botones=bool(respuesta.plantilla))
     try:
-        send_whatsapp_message(numero, respuesta.texto, tenant)
+        send_whatsapp_message(numero, respuesta.texto, tenant,
+                              media_url=respuesta.adjunto or None)
     except Exception as e:
         print(f"CRM WhatsApp send error: {e}", flush=True)
 
@@ -2687,6 +2695,36 @@ def crm_documentos(venta_id):
         f.pop("url", None)
         f["descarga"] = f"/api/crm/documentos/{f['id']}"
     return jsonify({"documentos": filas})
+
+
+@app.route("/d/<token>", methods=["GET"])
+def descargar_documento_firmado(token):
+    """Sirve un documento con una liga firmada, sin sesión.
+
+    Es la única forma de que WhatsApp pueda adjuntar el archivo: Twilio lo
+    descarga por URL y no tiene cuenta en el panel. La firma lleva dentro
+    qué documento y de qué franquicia, así que cambiar el número de la
+    dirección no sirve de nada.
+    """
+    from crm import almacen
+    from crm.descarga import leer_token
+    from crm.subida import pagina
+
+    try:
+        documento_id, tenant_id = leer_token(token)
+    except ValueError as e:
+        return pagina(str(e), "error"), 400
+
+    doc = get_documento(documento_id, tenant_id)
+    if not doc:
+        return pagina("Ese documento ya no está disponible.", "error"), 404
+    try:
+        datos = almacen.leer(doc["url"])
+    except Exception:
+        return pagina("No pude abrir ese archivo.", "error"), 404
+    from io import BytesIO
+    return send_file(BytesIO(datos), as_attachment=True,
+                     download_name=doc["nombre_archivo"])
 
 
 @app.route("/api/crm/documentos/<int:documento_id>", methods=["GET"])

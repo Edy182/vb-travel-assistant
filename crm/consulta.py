@@ -112,6 +112,44 @@ HERRAMIENTAS = [
         },
     },
     {
+        "name": "enviar_documento",
+        "description": (
+            "Le manda de vuelta el ARCHIVO de una venta por WhatsApp. Úsalo "
+            "cuando pida el documento en sí —\"mándame el itinerario de "
+            "Javier\", \"pásame el voucher\"—, no cuando pregunte un dato "
+            "que está adentro; para eso es `leer_documentos`."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "venta_id": {"type": "integer"},
+                "tipo": {
+                    "type": "string",
+                    "description": ("Cuál quiere, si lo dijo: itinerario, "
+                                    "voucher, comprobante. Vacío manda el "
+                                    "más reciente."),
+                },
+            },
+            "required": ["venta_id"],
+        },
+    },
+    {
+        "name": "leer_documentos",
+        "description": (
+            "Lee lo que dicen los documentos de una venta —su itinerario, "
+            "su voucher, su comprobante— para contestar sobre ellos. Úsalo "
+            "cuando pregunte algo que no está en los campos de la venta: la "
+            "hora de un vuelo, el número de asiento, qué incluye el "
+            "paquete, la política de cancelación. Si `buscar_ventas` no "
+            "traía el dato, probablemente esté aquí."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {"venta_id": {"type": "integer"}},
+            "required": ["venta_id"],
+        },
+    },
+    {
         "name": "cancelar_venta",
         "description": (
             "Marca una venta como cancelada. No la borra — sigue visible y "
@@ -222,7 +260,7 @@ def atender(mensaje, tenant, vendedor, db, ultimo="", tono="", hoy="",
             client=None):
     """Contesta una pregunta sobre ventas registradas, o hace un cambio.
 
-    Devuelve `(texto, hubo_cambios)`. El texto es lo que se le manda al
+    Devuelve `(texto, hubo_cambios, adjunto)`. El texto es lo que se le manda al
     usuario; `hubo_cambios` dice si se tocó la base, para que quien llama
     decida si vale la pena avisar de algo más.
     """
@@ -253,7 +291,7 @@ def atender(mensaje, tenant, vendedor, db, ultimo="", tono="", hoy="",
         llamadas = [b for b in resp.content if b.type == "tool_use"]
         if not llamadas:
             texto = next((b.text for b in resp.content if b.type == "text"), "")
-            return texto.strip(), hubo_cambios
+            return texto.strip(), hubo_cambios, ""
 
         historia.append({"role": "assistant", "content": resp.content})
         resultados = []
@@ -264,7 +302,8 @@ def atender(mensaje, tenant, vendedor, db, ultimo="", tono="", hoy="",
                        resultado=str(salida)[:400])
             hubo_cambios = hubo_cambios or toco
             if isinstance(salida, dict) and salida.get("decir_literal"):
-                return salida["decir_literal"], hubo_cambios
+                return (salida["decir_literal"], hubo_cambios,
+                        salida.get("enviar_archivo", ""))
             resultados.append({
                 "type": "tool_result", "tool_use_id": c.id,
                 "content": json.dumps(salida, ensure_ascii=False, default=str),
@@ -274,7 +313,7 @@ def atender(mensaje, tenant, vendedor, db, ultimo="", tono="", hoy="",
     # Se acabaron las vueltas sin que dijera nada. Pasa cuando busca y busca
     # sin encontrar; decirlo es mejor que quedarse callado.
     return ("No encontré esa venta. Dime el nombre del cliente o el destino y "
-            "la busco otra vez."), hubo_cambios
+            "la busco otra vez."), hubo_cambios, ""
 
 
 def _ejecutar(llamada, tenant, vendedor, db):
@@ -304,6 +343,35 @@ def _ejecutar(llamada, tenant, vendedor, db):
         return {"error": "esa venta es de otro usuario y no la puedes "
                          "cambiar; solo el dueño de la agencia puede",
                 "vendedor_de_la_venta": venta.get("vendedor_nombre")}, False
+
+    if llamada.name == "enviar_documento":
+        from crm.descarga import liga_de_descarga
+
+        docs = db.listar_documentos(venta_id, tenant_id)
+        quiere = (datos.get("tipo") or "").strip().lower()
+        if quiere:
+            docs = [d for d in docs if quiere in (d.get("tipo") or "").lower()] or docs
+        if not docs:
+            return {"sin_documentos": True,
+                    "que_hacer": ("Esa venta no tiene archivos guardados. "
+                                  "Dile que te lo mande y lo guardas ahí.")}, False
+        doc = docs[0]
+        return {"enviar_archivo": liga_de_descarga(doc["id"], tenant_id),
+                "decir_literal": f"Aquí está: {doc['nombre_archivo']}"}, False
+
+    if llamada.name == "leer_documentos":
+        docs = db.texto_de_documentos(venta_id, tenant_id)
+        if not docs:
+            return {"sin_documentos": True,
+                    "que_hacer": ("Esa venta no tiene documentos con texto. "
+                                  "Dile que no los tienes y que te los puede "
+                                  "mandar por aquí.")}, False
+        # Se recorta: un itinerario completo puede traer treinta mil
+        # caracteres y se pagan en cada vuelta del ciclo.
+        return {"documentos": [
+            {"nombre": d["nombre_archivo"], "tipo": d["tipo"],
+             "texto": (d["texto"] or "")[:8000]}
+            for d in docs]}, False
 
     if llamada.name == "registrar_abono":
         monto = datos.get("monto")

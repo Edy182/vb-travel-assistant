@@ -495,6 +495,10 @@ class Respuesta(NamedTuple):
     texto: str
     plantilla: str = ""     # friendly_name de la plantilla de Twilio
     variable: str = ""      # lo que va en el {{1}} de esa plantilla
+    # Una liga firmada a un documento, cuando el usuario pidió el archivo y
+    # no un dato de él. Va aparte del texto porque se manda como adjunto:
+    # pegar la URL en el cuerpo haría que tuviera que tocarla para abrirla.
+    adjunto: str = ""
 
 
 # Plantillas de botones creadas en la cuenta de Twilio. No van a aprobación
@@ -696,6 +700,18 @@ def _adjuntar_a_venta(db, tenant, vendedor, pendiente, datos):
 
     venta = encontradas[0]
     archivos = [a for a in (pendiente.get("archivos") or []) if a.get("path")]
+
+    # Una liga también es un documento. No llega como archivo —vive en el
+    # texto del mensaje— pero es lo mismo para quien la manda: "aquí está el
+    # itinerario". Se guarda la URL y además lo que decía, porque las ligas
+    # se mueren: la página del mayorista caduca y a los seis meses queda una
+    # dirección que no abre nada.
+    if not archivos:
+        liga = _primera_liga(pendiente.get("texto_original") or "")
+        if liga:
+            return _adjuntar_liga(db, tenant, vendedor, pendiente, venta,
+                                  liga, datos.get("tipo") or "otro")
+
     if not archivos:
         return Respuesta(
             "No traigo ningún archivo a la mano. Mándamelo y lo guardo en "
@@ -706,7 +722,8 @@ def _adjuntar_a_venta(db, tenant, vendedor, pendiente, datos):
     for arch in archivos:
         db.guardar_documento(
             venta["id"], tenant_id, arch.get("nombre") or "documento",
-            arch["path"], tipo=tipo, subido_por=vendedor.get("id"))
+            arch["path"], tipo=tipo, subido_por=vendedor.get("id"),
+            texto=_texto_del_archivo(arch))
 
     db.descartar_extraccion(pendiente["id"], tenant_id)
     traza.paso("adjuntar", venta=venta["id"], cuantos=len(archivos), tipo=tipo)
@@ -719,6 +736,53 @@ def _adjuntar_a_venta(db, tenant, vendedor, pendiente, datos):
         if len(archivos) == 1 else
         f"{cuantos} quedaron guardados en la venta de "
         f"{venta['cliente_nombre']} a {venta['destino']}."
+    )
+
+
+def _primera_liga(texto):
+    m = _URL.search(texto or "")
+    return m.group(0) if m else None
+
+
+def _texto_del_archivo(arch):
+    """Lo que dice un archivo ya guardado, si se puede sacar.
+
+    Nunca rompe el adjuntado: que no se pueda leer un PDF no es razón para
+    perder el archivo. Sin texto el documento sigue sirviendo para
+    descargarlo; solo no se puede preguntar sobre él.
+    """
+    from crm import almacen, media
+
+    try:
+        datos = almacen.leer(arch["path"])
+        return media.texto_desde_bytes(datos, arch.get("content_type") or "")
+    except Exception as e:
+        print(f"CRM texto del documento: {e}", flush=True)
+        return None
+
+
+def _adjuntar_liga(db, tenant, vendedor, pendiente, venta, liga, tipo):
+    """Guarda una liga como documento de la venta, con lo que decía."""
+    from crm import traza
+
+    texto = None
+    try:
+        from crm.navegador import leer_pagina
+        leido = leer_pagina(liga, con_captura=False)
+        texto = leido.get("texto") if isinstance(leido, dict) else leido
+    except Exception as e:
+        print(f"CRM leer liga: {e}", flush=True)
+
+    db.guardar_documento(venta["id"], tenant["id"], liga, liga, tipo=tipo,
+                         subido_por=vendedor.get("id"), texto=texto)
+    db.descartar_extraccion(pendiente["id"], tenant["id"])
+    traza.paso("adjuntar", venta=venta["id"], liga=True, con_texto=bool(texto))
+
+    extra = (" Guardé también lo que decía, para poder contestarte sobre ella."
+             if texto else "")
+    return Respuesta(
+        f"Guardé la liga en la venta de {venta['cliente_nombre']} a "
+        f"{venta['destino']}.{extra}"
     )
 
 
@@ -949,7 +1013,7 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
         # tope de vueltas.
         from crm.consulta import atender
         from crm.extraction import hoy as _hoy
-        texto_resp, _ = atender(
+        texto_resp, _, adjunto = atender(
             texto, tenant, vendedor, db, tono=INSTRUCCIONES_TONO,
             ultimo=vendedor.get("ultima_conversacion") or "",
             hoy=_hoy().isoformat(), client=client)
@@ -960,7 +1024,8 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
         # ella, según por qué rama hubiera pasado.
         return Respuesta(texto_resp or
                          "No encontré esa venta. Dime el nombre del cliente "
-                         "o el destino y la busco otra vez.")
+                         "o el destino y la busco otra vez.",
+                         adjunto=adjunto)
 
     if accion == "liga":
         return _respuesta_liga(tenant_id, vendedor_id)
