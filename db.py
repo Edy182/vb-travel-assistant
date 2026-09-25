@@ -2373,16 +2373,29 @@ def reporte_conversion(tenant_id):
     con nada. El motivo sale de `motivo_cancelacion`, que existe justamente
     para esto: en prosa libre cada quien lo escribe distinto y no hay nada
     que agrupar.
+
+    Lo cancelado por error de captura NO cuenta en ninguna de las tres
+    cuentas. Un duplicado no es un cliente que se perdió: nunca fue una
+    oportunidad, y meterlo en la división hace que los dedazos se vean como
+    ventas caídas. Con diez registros de los cuales uno es duplicado, la
+    conversión real es 9 de 9 y no 9 de 10.
+
+    Se devuelven aparte en `errores_captura` para que se puedan ver: saber
+    cuántas veces se captura mal es información de operación, solo que no es
+    información de ventas.
     """
+    from crm.vocabulario import MOTIVO_ERROR_CAPTURA
+
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT estatus, count(*) AS n,
                        COALESCE(sum(precio_venta), 0) AS monto
-                FROM ventas WHERE tenant_id = %s
+                FROM ventas
+                WHERE tenant_id = %s AND motivo_cancelacion <> %s
                 GROUP BY estatus
-            """, (tenant_id,))
+            """, (tenant_id, MOTIVO_ERROR_CAPTURA))
             por_estatus = _filas_a_dicts(cur)
 
             cur.execute("""
@@ -2390,23 +2403,32 @@ def reporte_conversion(tenant_id):
                        count(*) AS n
                 FROM ventas
                 WHERE tenant_id = %s AND estatus = 'cancelada'
+                  AND motivo_cancelacion <> %s
                 GROUP BY 1 ORDER BY n DESC
-            """, (tenant_id,))
+            """, (tenant_id, MOTIVO_ERROR_CAPTURA))
             motivos = _filas_a_dicts(cur)
+
+            cur.execute("""
+                SELECT count(*) FROM ventas
+                WHERE tenant_id = %s AND motivo_cancelacion = %s
+            """, (tenant_id, MOTIVO_ERROR_CAPTURA))
+            errores_captura = cur.fetchone()[0]
 
             cur.execute("""
                 SELECT to_char(date_trunc('month', COALESCE(fecha_cierre, created_at::date)), 'YYYY-MM') AS mes,
                        count(*) FILTER (WHERE estatus = 'vendida') AS vendidas,
                        count(*) FILTER (WHERE estatus = 'cotizada') AS cotizadas,
                        count(*) FILTER (WHERE estatus = 'cancelada') AS canceladas
-                FROM ventas WHERE tenant_id = %s
+                FROM ventas
+                WHERE tenant_id = %s AND motivo_cancelacion <> %s
                 GROUP BY 1 ORDER BY 1 DESC LIMIT 12
-            """, (tenant_id,))
+            """, (tenant_id, MOTIVO_ERROR_CAPTURA))
             por_mes = _filas_a_dicts(cur)
 
     finally:
         _pool.putconn(conn)
-    return {"por_estatus": por_estatus, "motivos": motivos, "por_mes": por_mes}
+    return {"por_estatus": por_estatus, "motivos": motivos, "por_mes": por_mes,
+            "errores_captura": errores_captura}
 
 
 # ── Abonos y saldo ──────────────────────────────────────────────────────

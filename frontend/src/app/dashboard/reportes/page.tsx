@@ -9,6 +9,12 @@
  * Los motivos salen de `motivo_cancelacion`, que existe justamente para
  * esto: en prosa libre cada quien lo escribe distinto y no hay nada que
  * agrupar.
+ *
+ * Lo cancelado por error de captura no cuenta en ningún número de aquí. Un
+ * duplicado no es un cliente que se perdió —nunca fue una oportunidad— y
+ * meterlo en la división hace que los dedazos se vean como ventas caídas.
+ * Se menciona al pie, porque saber cuántas veces se captura mal sigue
+ * siendo información, solo que de operación y no de ventas.
  */
 
 import { getReportes } from "@/lib/api";
@@ -25,9 +31,10 @@ interface Reportes {
   por_estatus: PorEstatus[];
   motivos: Motivo[];
   por_mes: PorMes[];
+  errores_captura: number;
 }
 
-const VACIO: Reportes = { por_estatus: [], motivos: [], por_mes: [] };
+const VACIO: Reportes = { por_estatus: [], motivos: [], por_mes: [], errores_captura: 0 };
 
 function porcentaje(parte: number, total: number) {
   if (!total) return "—";
@@ -174,6 +181,15 @@ export default function ReportesPage() {
                     </table>
                   )}
                 </Caja>
+                {datos.errores_captura > 0 && (
+                  <p className="mt-2 text-[12px] text-[#aaa]">
+                    {datos.errores_captura} registro
+                    {datos.errores_captura !== 1 ? "s" : ""} se cancel
+                    {datos.errores_captura !== 1 ? "aron" : "ó"} por error de
+                    captura y no cuenta
+                    {datos.errores_captura !== 1 ? "n" : ""} en estos números.
+                  </p>
+                )}
               </section>
             </>
           )}
