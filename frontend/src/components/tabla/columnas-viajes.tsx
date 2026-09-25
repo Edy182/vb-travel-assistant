@@ -33,6 +33,7 @@ export interface Viaje {
   estatus: string;
   notas: string;
   created_at: string;
+  fecha_cierre: string | null;
   abonado: number;
   fecha_limite_pago: string | null;
   motivo_cancelacion?: string;
