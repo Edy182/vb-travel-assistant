@@ -15,7 +15,7 @@ import { getReportes } from "@/lib/api";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { useDatos } from "@/hooks/useDatos";
-import { COLOR_BARRA, Caja, Encabezado, Proporcion, Tarjeta, Th, Vacio, dinero, mes } from "@/components/panel";
+import { Caja, Encabezado, Tarjeta, Th, Vacio, dinero, mes } from "@/components/panel";
 
 interface PorEstatus { estatus: string; n: number; monto: number }
 interface Motivo { motivo: string; n: number }
@@ -122,20 +122,9 @@ export default function ReportesPage() {
                               </p>
                             </td>
                             <td className="px-5 py-3.5">
-                              <div className="flex items-center gap-3">
-                                <div className="hidden w-32 sm:block">
-                                  <Proporcion
-                                    partes={[
-                                      { valor: m.vendidas, color: COLOR_BARRA.vendidas, nombre: "Vendidas" },
-                                      { valor: m.cotizadas, color: COLOR_BARRA.cotizadas, nombre: "Abiertas" },
-                                      { valor: m.canceladas, color: COLOR_BARRA.canceladas, nombre: "Canceladas" },
-                                    ]}
-                                  />
-                                </div>
-                                <p className="text-[14px] tabular-nums text-[#555]">
-                                  {porcentaje(m.vendidas, t)}
-                                </p>
-                              </div>
+                              <p className="text-[14px] tabular-nums text-[#555]">
+                                {porcentaje(m.vendidas, t)}
+                              </p>
                             </td>
                           </tr>
                         );
