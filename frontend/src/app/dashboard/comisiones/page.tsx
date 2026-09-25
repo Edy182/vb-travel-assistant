@@ -7,19 +7,26 @@
  * existe— y una cancelada dejó de serlo. Meterlas daría un número que se
  * siente bien y no se puede cobrar.
  *
- * Esto NO es "pagos": no registra abonos ni si la comisión ya se cobró.
- * Ese dato todavía no lo captura nadie.
+ * Esto NO es "pagos": no registra abonos ni si la comisión ya se cobró del
+ * mayorista. Ese dato todavía no lo captura nadie.
  */
 
-import { useState } from "react";
-import { motion } from "framer-motion";
 import { getComisiones } from "@/lib/api";
-import { PageTransition } from "@/components/page-transition";
-import { AnimatedGradient } from "@/components/animated-gradient";
-import { HistoryRowSkeleton } from "@/components/shimmer-skeleton";
-import { useSesion } from "@/hooks/useSesion";
 import { useDatos } from "@/hooks/useDatos";
-import { Caja, Encabezado, Tarjeta, Th, Vacio, dinero, mes } from "@/components/panel";
+import { useSesion } from "@/hooks/useSesion";
+import { dinero, mes } from "@/components/panel";
+import { PageTransition } from "@/components/page-transition";
+import { Card } from "@/components/tremor/Card";
+import { Encabezado, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRoot,
+  TableRow,
+} from "@/components/tremor/Table";
 
 interface Fila {
   mes: string;
@@ -28,8 +35,6 @@ interface Fila {
   vendido: number;
   comision: number;
 }
-
-const ease = [0.23, 1, 0.32, 1] as const;
 
 export default function ComisionesPage() {
   const { datos: filas, cargando } = useDatos<Fila[]>(getComisiones, []);
@@ -44,16 +49,15 @@ export default function ComisionesPage() {
 
   return (
     <PageTransition>
-      <div className="min-h-screen">
-        <AnimatedGradient variant="warm" intensity="soft" />
+      <Fondo>
         <Encabezado
           titulo="Comisiones"
-          detalle={cargando ? "Cargando..." : "Solo cuenta lo vendido"}
+          detalle={cargando ? "Cargando…" : "Solo cuenta lo vendido"}
         />
 
-        <div className="p-4 md:p-8">
+        <div className="space-y-6 p-4 md:p-8">
           {!cargando && filas.length > 0 && (
-            <div className="mb-6 grid grid-cols-2 gap-3 md:max-w-2xl md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:max-w-3xl">
               <Tarjeta
                 etiqueta="Comisión"
                 valor={dinero(comisionMes)}
@@ -64,82 +68,61 @@ export default function ComisionesPage() {
             </div>
           )}
 
-          {cargando ? (
-            <Caja>
-              {[0, 1, 2, 3].map((i) => (
-                <HistoryRowSkeleton key={i} delay={i * 0.04} />
-              ))}
-            </Caja>
-          ) : (
-            <Caja>
-              <table className="w-full">
+          <Card className="p-0">
+            <TableRoot>
+              <Table>
                 <caption className="sr-only">Comisiones por mes y por persona</caption>
-                <thead>
-                  <tr className="border-b border-black/[0.04]">
-                    <Th>Mes</Th>
-                    {hayEquipo && <Th>Staff</Th>}
-                    <Th>Viajes</Th>
-                    <Th oculta>Vendido</Th>
-                    <Th>Comisión</Th>
-                  </tr>
-                </thead>
-                <tbody>
+                <TableHead>
+                  <TableRow>
+                    <TableHeaderCell>Mes</TableHeaderCell>
+                    {hayEquipo && <TableHeaderCell>Staff</TableHeaderCell>}
+                    <TableHeaderCell className="text-right">Viajes</TableHeaderCell>
+                    <TableHeaderCell className="hidden text-right md:table-cell">
+                      Vendido
+                    </TableHeaderCell>
+                    <TableHeaderCell className="text-right">Comisión</TableHeaderCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
                   {filas.map((f, i) => {
                     // Una línea por mes: sin esto, doce meses de tres
                     // personas son treinta y seis renglones iguales.
                     const nuevoMes = i === 0 || filas[i - 1].mes !== f.mes;
                     return (
-                      <motion.tr
-                        key={`${f.mes}-${f.staff}`}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        transition={{ delay: Math.min(i, 20) * 0.02, ease }}
-                        className={
-                          nuevoMes
-                            ? "border-t border-black/[0.06]"
-                            : "border-b border-black/[0.03] last:border-0"
-                        }
-                      >
-                        <td className="px-5 py-3.5">
-                          {nuevoMes ? (
-                            <p className="text-[13px] font-semibold text-[#555]">
-                              {mes(f.mes)}
-                            </p>
-                          ) : null}
-                        </td>
+                      <TableRow key={`${f.mes}-${f.staff}`}>
+                        <TableCell className="text-gray-500">
+                          {nuevoMes ? mes(f.mes) : ""}
+                        </TableCell>
                         {hayEquipo && (
-                          <td className="px-5 py-3.5">
-                            <p className="text-[14px] text-[#0a0a0a]">{f.staff}</p>
-                          </td>
+                          <TableCell className="text-gray-900 dark:text-gray-50">
+                            {f.staff}
+                          </TableCell>
                         )}
-                        <td className="px-5 py-3.5">
-                          <p className="text-[14px] tabular-nums text-[#555]">{f.viajes}</p>
-                        </td>
-                        <td className="hidden px-5 py-3.5 md:table-cell">
-                          <p className="text-[14px] tabular-nums text-[#555]">
-                            {dinero(f.vendido)}
-                          </p>
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <p className="text-[14px] font-semibold tabular-nums text-[#0a0a0a]">
-                            {dinero(f.comision)}
-                          </p>
-                        </td>
-                      </motion.tr>
+                        <TableCell className="text-right tabular-nums">
+                          {f.viajes}
+                        </TableCell>
+                        <TableCell className="hidden text-right tabular-nums md:table-cell">
+                          {dinero(f.vendido)}
+                        </TableCell>
+                        <TableCell className="text-right font-medium tabular-nums text-gray-900 dark:text-gray-50">
+                          {dinero(f.comision)}
+                        </TableCell>
+                      </TableRow>
                     );
                   })}
-                </tbody>
-              </table>
-              {filas.length === 0 && (
-                <Vacio
-                  texto="Todavía no hay viajes vendidos."
-                  pie="La comisión aparece cuando un viaje pasa a vendida."
-                />
-              )}
-            </Caja>
-          )}
+                </TableBody>
+              </Table>
+            </TableRoot>
+
+            {!cargando && filas.length === 0 && (
+              <Vacio
+                texto="Todavía no hay viajes vendidos."
+                pie="La comisión aparece cuando un viaje pasa a vendida."
+              />
+            )}
+          </Card>
         </div>
-      </div>
+      </Fondo>
     </PageTransition>
   );
 }

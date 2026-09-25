@@ -13,14 +13,22 @@
  */
 
 import { useState } from "react";
-import { motion } from "framer-motion";
-import { Search } from "lucide-react";
 import { getClientes } from "@/lib/api";
-import { PageTransition } from "@/components/page-transition";
-import { AnimatedGradient } from "@/components/animated-gradient";
-import { HistoryRowSkeleton } from "@/components/shimmer-skeleton";
 import { useDatos } from "@/hooks/useDatos";
-import { Caja, Encabezado, Th, Vacio, dinero, fecha } from "@/components/panel";
+import { dinero, fecha } from "@/components/panel";
+import { PageTransition } from "@/components/page-transition";
+import { Card } from "@/components/tremor/Card";
+import { Input } from "@/components/tremor/Input";
+import { Encabezado, Fondo, Vacio } from "@/components/tremor/shell";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRoot,
+  TableRow,
+} from "@/components/tremor/Table";
 
 interface Cliente {
   id: number;
@@ -33,8 +41,6 @@ interface Cliente {
   ultimo: string | null;
 }
 
-const ease = [0.23, 1, 0.32, 1] as const;
-
 export default function ClientesPage() {
   const [busqueda, setBusqueda] = useState("");
   const { datos: clientes, cargando } = useDatos<Cliente[]>(getClientes, []);
@@ -42,7 +48,9 @@ export default function ClientesPage() {
   const q = busqueda.trim().toLowerCase();
   const filtrados = q
     ? clientes.filter((c) =>
-        [c.nombre, c.telefono, c.email].some((x) => (x || "").toLowerCase().includes(q))
+        [c.nombre, c.telefono, c.email].some((x) =>
+          (x || "").toLowerCase().includes(q)
+        )
       )
     : clientes;
 
@@ -50,104 +58,84 @@ export default function ClientesPage() {
 
   return (
     <PageTransition>
-      <div className="min-h-screen">
-        <AnimatedGradient variant="warm" intensity="soft" />
+      <Fondo>
         <Encabezado
           titulo="Clientes"
           detalle={
             cargando
-              ? "Cargando..."
+              ? "Cargando…"
               : `${filtrados.length} cliente${filtrados.length !== 1 ? "s" : ""}` +
                 (repetidos ? ` · ${repetidos} repiten` : "")
           }
         />
 
-        <div className="p-4 md:p-8">
-          <div className="relative mb-6">
-            <Search
-              className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#bbb]"
-              strokeWidth={1.5}
-            />
-            <input
-              type="text"
-              placeholder="Buscar por nombre, teléfono o correo..."
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              className="h-10 w-full rounded-xl border border-white/60 bg-white/60 pl-10 pr-4 text-[14px] text-[#0a0a0a] placeholder-[#aaa] outline-none backdrop-blur-xl transition-all duration-200 focus:border-[#635bff]/30 focus:ring-2 focus:ring-[#635bff]/10"
-              style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.02)" }}
-            />
-          </div>
+        <div className="space-y-6 p-4 md:p-8">
+          <Input
+            type="search"
+            inputClassName="pl-9"
+            placeholder="Buscar por nombre, teléfono o correo…"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+          />
 
-          {cargando ? (
-            <Caja>
-              {[0, 1, 2, 3, 4].map((i) => (
-                <HistoryRowSkeleton key={i} delay={i * 0.04} />
-              ))}
-            </Caja>
-          ) : (
-            <Caja>
-              <table className="w-full">
+          <Card className="p-0">
+            <TableRoot>
+              <Table>
                 <caption className="sr-only">Clientes de la franquicia</caption>
-                <thead>
-                  <tr className="border-b border-black/[0.04]">
-                    <Th>Cliente</Th>
-                    <Th>Viajes</Th>
-                    <Th>Comprado</Th>
-                    <Th oculta>Último</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtrados.map((c, i) => (
-                    <motion.tr
-                      key={c.id}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ delay: Math.min(i, 20) * 0.02, ease }}
-                      className="border-b border-black/[0.03] last:border-0"
-                    >
-                      <td className="px-5 py-3.5">
-                        <p className="text-[14px] font-semibold text-[#0a0a0a]">{c.nombre}</p>
+                <TableHead>
+                  <TableRow>
+                    <TableHeaderCell>Cliente</TableHeaderCell>
+                    <TableHeaderCell className="text-right">Viajes</TableHeaderCell>
+                    <TableHeaderCell className="text-right">Comprado</TableHeaderCell>
+                    <TableHeaderCell className="hidden md:table-cell">
+                      Último
+                    </TableHeaderCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {filtrados.map((c) => (
+                    <TableRow key={c.id}>
+                      <TableCell className="font-medium text-gray-900 dark:text-gray-50">
+                        {c.nombre}
                         {c.email ? (
-                          <p className="text-[12px] text-[#aaa]">{c.email}</p>
+                          <span className="block text-sm font-normal text-gray-400">
+                            {c.email}
+                          </span>
                         ) : null}
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <p className="text-[14px] tabular-nums text-[#555]">
-                          {c.vendidos}
-                          {c.viajes > c.vendidos ? (
-                            <span className="text-[12px] text-[#bbb]">
-                              {" "}
-                              de {c.viajes}
-                            </span>
-                          ) : null}
-                        </p>
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <p className="text-[14px] tabular-nums text-[#0a0a0a]">
-                          {dinero(c.vendido)}
-                        </p>
-                      </td>
-                      <td className="hidden px-5 py-3.5 md:table-cell">
-                        <p className="text-[13px] text-[#999]">{fecha(c.ultimo) || "—"}</p>
-                      </td>
-                    </motion.tr>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {c.vendidos}
+                        {c.viajes > c.vendidos ? (
+                          <span className="text-sm text-gray-400"> de {c.viajes}</span>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-gray-900 dark:text-gray-50">
+                        {dinero(c.vendido)}
+                      </TableCell>
+                      <TableCell className="hidden md:table-cell">
+                        {fecha(c.ultimo) || "—"}
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-              {filtrados.length === 0 && (
-                <Vacio
-                  texto={clientes.length === 0 ? "Todavía no hay clientes." : "Sin resultados"}
-                  pie={
-                    clientes.length === 0
-                      ? "Se crean solos al registrar un viaje desde WhatsApp."
-                      : undefined
-                  }
-                />
-              )}
-            </Caja>
-          )}
+                </TableBody>
+              </Table>
+            </TableRoot>
+
+            {!cargando && filtrados.length === 0 && (
+              <Vacio
+                texto={
+                  clientes.length === 0 ? "Todavía no hay clientes." : "Sin resultados"
+                }
+                pie={
+                  clientes.length === 0
+                    ? "Se crean solos al registrar un viaje desde WhatsApp."
+                    : undefined
+                }
+              />
+            )}
+          </Card>
         </div>
-      </div>
+      </Fondo>
     </PageTransition>
   );
 }

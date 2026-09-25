@@ -4,8 +4,8 @@
  * La portada del panel: el mes de la franquicia en una pantalla.
  *
  * Es lo primero que ve el dueño al entrar, y por eso no es una bandeja ni
- * una tabla larga: son cuatro números y los últimos movimientos. Todo lo
- * demás está a un clic.
+ * una tabla larga: cuatro números, lo que hay que atender, y los últimos
+ * movimientos. Todo lo demás está a un clic.
  *
  * No tiene endpoint propio a propósito. Se arma con las mismas llamadas que
  * alimentan Viajes, Comisiones y Reportes: una consulta más en el servidor
@@ -13,13 +13,23 @@
  */
 
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { RiArrowRightLine } from "@remixicon/react";
 import { getReportes, getComisiones, getVentas, getProximos } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
+import { cuando, dinero, fecha, mes } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
-import { AnimatedGradient } from "@/components/animated-gradient";
-import { Caja, Encabezado, Tarjeta, Th, Vacio, COLOR_ESTATUS, cuando, dinero, fecha, mes } from "@/components/panel";
-import { cn } from "@/lib/utils";
+import { Card } from "@/components/tremor/Card";
+import { Badge } from "@/components/tremor/Badge";
+import { Encabezado, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRoot,
+  TableRow,
+} from "@/components/tremor/Table";
 
 interface Viaje {
   id: number;
@@ -29,12 +39,10 @@ interface Viaje {
   precio_venta: number | null;
   moneda: string;
   estatus: string;
-  vendedor_nombre: string;
 }
 
 interface PorLiquidar {
   id: number;
-  folio: number | null;
   cliente_nombre: string;
   destino: string;
   precio_venta: number | null;
@@ -45,18 +53,15 @@ interface PorLiquidar {
 
 interface PorSalir {
   id: number;
-  folio: number | null;
   cliente_nombre: string;
   destino: string;
   fecha_ida: string;
-  precio_venta: number | null;
   comision: number | null;
   moneda: string;
 }
 
 interface Comision {
   mes: string;
-  staff: string;
   viajes: number;
   vendido: number;
   comision: number;
@@ -70,8 +75,14 @@ interface Resumen {
   porSalir: PorSalir[];
 }
 
-const RESUMEN_VACIO: Resumen = {
+const VACIO: Resumen = {
   viajes: [], comisiones: [], conversion: "—", porLiquidar: [], porSalir: [],
+};
+
+const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
+  vendida: "success",
+  cotizada: "warning",
+  cancelada: "error",
 };
 
 /** Las cuatro llamadas que arma esta pantalla, en una sola promesa. */
@@ -93,7 +104,7 @@ async function cargarResumen(): Promise<Resumen> {
 }
 
 export default function ResumenPage() {
-  const { datos, cargando } = useDatos(cargarResumen, RESUMEN_VACIO);
+  const { datos, cargando } = useDatos(cargarResumen, VACIO);
   const { viajes, comisiones, conversion, porLiquidar, porSalir } = datos;
 
   const mesActual = comisiones.length ? comisiones[0].mes : "";
@@ -103,24 +114,23 @@ export default function ResumenPage() {
   const viajesMes = delMes.reduce((s, c) => s + (c.viajes || 0), 0);
 
   const ultimos = viajes.slice(0, 8);
-  // La comisión de lo que todavía no sale. No se dice si está cobrada o no,
-  // porque depende de a quién le pagó el cliente: si depositó a la agencia,
-  // el dinero ya está en la cuenta; si le pagó directo al mayorista, no. El
+  const abiertas = viajes.filter((v) => v.estatus === "cotizada").length;
+  // La comisión de lo que todavía no sale. No se dice si está cobrada o no:
+  // depende de a quién le pagó el cliente. Si depositó a la agencia, el
+  // dinero ya está en la cuenta; si le pagó directo al mayorista, no. El
   // sistema no sabe cuál de las dos fue, así que da el número y ya.
   const comisionPorSalir = porSalir.reduce((s, v) => s + (v.comision || 0), 0);
-  const abiertas = viajes.filter((v) => v.estatus === "cotizada").length;
 
   return (
     <PageTransition>
-      <div className="min-h-screen">
-        <AnimatedGradient variant="warm" intensity="soft" />
+      <Fondo>
         <Encabezado
           titulo="Resumen"
-          detalle={cargando ? "Cargando..." : mes(mesActual) || "Sin movimientos todavía"}
+          detalle={cargando ? "Cargando…" : mes(mesActual) || "Sin movimientos todavía"}
         />
 
         <div className="space-y-8 p-4 md:p-8">
-          <div className="grid grid-cols-2 gap-3 md:max-w-3xl md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 lg:max-w-4xl lg:grid-cols-4">
             <Tarjeta etiqueta="Vendido" valor={dinero(vendidoMes)} pie="este mes" />
             <Tarjeta etiqueta="Comisión" valor={dinero(comisionMes)} pie="este mes" />
             <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie="vendidos este mes" />
@@ -132,175 +142,180 @@ export default function ResumenPage() {
               septiembre" se mira una vez al mes, "a dos les falta dinero y
               vencen el viernes" se mira a diario. */}
           {porLiquidar.length > 0 && (
-            <section>
-              <h2 className="mb-3 text-[13px] font-semibold text-[#555]">Por liquidar</h2>
-              <Caja>
-                <table className="w-full">
-                  <caption className="sr-only">Viajes con saldo y fecha límite de pago</caption>
-                  <thead>
-                    <tr className="border-b border-black/[0.04]">
-                      <Th>Cliente</Th>
-                      <Th oculta>Destino</Th>
-                      <Th>Saldo</Th>
-                      <Th>Vence</Th>
-                    </tr>
-                  </thead>
-                  <tbody>
+            <Seccion titulo="Por liquidar">
+              <TableRoot>
+                <Table>
+                  <caption className="sr-only">
+                    Viajes con saldo y fecha límite de pago
+                  </caption>
+                  <TableHead>
+                    <TableRow>
+                      <TableHeaderCell>Cliente</TableHeaderCell>
+                      <TableHeaderCell className="hidden md:table-cell">
+                        Destino
+                      </TableHeaderCell>
+                      <TableHeaderCell className="text-right">Saldo</TableHeaderCell>
+                      <TableHeaderCell className="text-right">Vence</TableHeaderCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
                     {porLiquidar.map((v) => {
                       const falta = (v.precio_venta || 0) - (v.abonado || 0);
                       const c = cuando(v.fecha_limite_pago);
                       return (
-                        <tr key={v.id} className="border-b border-black/[0.03] last:border-0">
-                          <td className="px-5 py-3.5">
-                            <p className="text-[14px] font-semibold text-[#0a0a0a]">
-                              {v.cliente_nombre}
-                            </p>
-                          </td>
-                          <td className="hidden px-5 py-3.5 md:table-cell">
-                            <p className="text-[14px] text-[#555]">{v.destino}</p>
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <p className="text-[14px] tabular-nums text-[#0a0a0a]">
-                              {dinero(falta, v.moneda)}
-                            </p>
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <span
-                              className={cn(
-                                "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
-                                c.vencido
-                                  ? "bg-red-500/10 text-red-600"
-                                  : c.urgente
-                                    ? "bg-amber-500/10 text-amber-600"
-                                    : "bg-gray-100 text-gray-500"
-                              )}
+                        <TableRow key={v.id}>
+                          <TableCell className="font-medium text-gray-900 dark:text-gray-50">
+                            {v.cliente_nombre}
+                          </TableCell>
+                          <TableCell className="hidden md:table-cell">
+                            {v.destino}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums text-gray-900 dark:text-gray-50">
+                            {dinero(falta, v.moneda)}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Badge
+                              variant={
+                                c.vencido ? "error" : c.urgente ? "warning" : "neutral"
+                              }
                             >
                               {c.texto}
-                            </span>
-                          </td>
-                        </tr>
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
                       );
                     })}
-                  </tbody>
-                </table>
-              </Caja>
-            </section>
+                  </TableBody>
+                </Table>
+              </TableRoot>
+            </Seccion>
           )}
 
           {porSalir.length > 0 && (
-            <section>
-              <div className="mb-3 flex items-baseline justify-between">
-                <h2 className="text-[13px] font-semibold text-[#555]">Por salir</h2>
-                <p className="text-[12px] text-[#aaa]">
-                  {dinero(comisionPorSalir)} de comisión
-                </p>
-              </div>
-              <Caja>
-                <table className="w-full">
-                  <caption className="sr-only">Viajes vendidos que todavía no salen</caption>
-                  <thead>
-                    <tr className="border-b border-black/[0.04]">
-                      <Th>Cliente</Th>
-                      <Th oculta>Destino</Th>
-                      <Th oculta>Comisión</Th>
-                      <Th>Sale</Th>
-                    </tr>
-                  </thead>
-                  <tbody>
+            <Seccion titulo="Por salir" nota={`${dinero(comisionPorSalir)} de comisión`}>
+              <TableRoot>
+                <Table>
+                  <caption className="sr-only">
+                    Viajes vendidos que todavía no salen
+                  </caption>
+                  <TableHead>
+                    <TableRow>
+                      <TableHeaderCell>Cliente</TableHeaderCell>
+                      <TableHeaderCell className="hidden md:table-cell">
+                        Destino
+                      </TableHeaderCell>
+                      <TableHeaderCell className="hidden text-right md:table-cell">
+                        Comisión
+                      </TableHeaderCell>
+                      <TableHeaderCell className="text-right">Sale</TableHeaderCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
                     {porSalir.slice(0, 8).map((v) => (
-                      <tr key={v.id} className="border-b border-black/[0.03] last:border-0">
-                        <td className="px-5 py-3.5">
-                          <p className="text-[14px] font-semibold text-[#0a0a0a]">
-                            {v.cliente_nombre}
-                          </p>
-                        </td>
-                        <td className="hidden px-5 py-3.5 md:table-cell">
-                          <p className="text-[14px] text-[#555]">{v.destino}</p>
-                        </td>
-                        <td className="hidden px-5 py-3.5 md:table-cell">
-                          <p className="text-[14px] tabular-nums text-[#555]">
-                            {dinero(v.comision, v.moneda)}
-                          </p>
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <p className="text-[13px] text-[#999]">
-                            {fecha(v.fecha_ida)}{" "}
-                            <span className="text-[#ccc]">· {cuando(v.fecha_ida).texto}</span>
-                          </p>
-                        </td>
-                      </tr>
+                      <TableRow key={v.id}>
+                        <TableCell className="font-medium text-gray-900 dark:text-gray-50">
+                          {v.cliente_nombre}
+                        </TableCell>
+                        <TableCell className="hidden md:table-cell">{v.destino}</TableCell>
+                        <TableCell className="hidden text-right tabular-nums md:table-cell">
+                          {dinero(v.comision, v.moneda)}
+                        </TableCell>
+                        <TableCell className="text-right text-gray-500">
+                          {fecha(v.fecha_ida)}{" "}
+                          <span className="text-gray-400">
+                            · {cuando(v.fecha_ida).texto}
+                          </span>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
-              </Caja>
-            </section>
+                  </TableBody>
+                </Table>
+              </TableRoot>
+            </Seccion>
           )}
 
-          <section>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-[13px] font-semibold text-[#555]">Últimos movimientos</h2>
-              <Link
-                href="/dashboard/viajes"
-                className="flex items-center gap-1 text-[13px] text-[#635bff] transition-opacity hover:opacity-70"
-              >
-                Ver todos <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-            <Caja>
-              <table className="w-full">
+          <Seccion
+            titulo="Últimos movimientos"
+            enlace={{ href: "/dashboard/viajes", texto: "Ver todos" }}
+          >
+            <TableRoot>
+              <Table>
                 <caption className="sr-only">Últimos viajes registrados</caption>
-                <thead>
-                  <tr className="border-b border-black/[0.04]">
-                    <Th>Cliente</Th>
-                    <Th>Destino</Th>
-                    <Th oculta>Salida</Th>
-                    <Th>Precio</Th>
-                    <Th>Estatus</Th>
-                  </tr>
-                </thead>
-                <tbody>
+                <TableHead>
+                  <TableRow>
+                    <TableHeaderCell>Cliente</TableHeaderCell>
+                    <TableHeaderCell>Destino</TableHeaderCell>
+                    <TableHeaderCell className="hidden md:table-cell">
+                      Salida
+                    </TableHeaderCell>
+                    <TableHeaderCell className="text-right">Precio</TableHeaderCell>
+                    <TableHeaderCell>Estatus</TableHeaderCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
                   {ultimos.map((v) => (
-                    <tr key={v.id} className="border-b border-black/[0.03] last:border-0">
-                      <td className="px-5 py-3.5">
-                        <p className="text-[14px] font-semibold text-[#0a0a0a]">
-                          {v.cliente_nombre}
-                        </p>
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <p className="text-[14px] text-[#555]">{v.destino}</p>
-                      </td>
-                      <td className="hidden px-5 py-3.5 md:table-cell">
-                        <p className="text-[13px] text-[#999]">{fecha(v.fecha_ida) || "—"}</p>
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <p className="text-[14px] tabular-nums text-[#0a0a0a]">
-                          {dinero(v.precio_venta, v.moneda)}
-                        </p>
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <span
-                          className={cn(
-                            "rounded-full px-2.5 py-0.5 text-[10px] font-semibold",
-                            COLOR_ESTATUS[v.estatus] || "bg-gray-100 text-gray-500"
-                          )}
-                        >
+                    <TableRow key={v.id}>
+                      <TableCell className="font-medium text-gray-900 dark:text-gray-50">
+                        {v.cliente_nombre}
+                      </TableCell>
+                      <TableCell>{v.destino}</TableCell>
+                      <TableCell className="hidden md:table-cell">
+                        {fecha(v.fecha_ida) || "—"}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-gray-900 dark:text-gray-50">
+                        {dinero(v.precio_venta, v.moneda)}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={VARIANTE[v.estatus] || "neutral"}>
                           {v.estatus}
-                        </span>
-                      </td>
-                    </tr>
+                        </Badge>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-              {!cargando && ultimos.length === 0 && (
-                <Vacio
-                  texto="Todavía no hay movimientos."
-                  pie="Registra un viaje desde WhatsApp y aparece aquí."
-                />
-              )}
-            </Caja>
-          </section>
+                </TableBody>
+              </Table>
+            </TableRoot>
+            {!cargando && ultimos.length === 0 && (
+              <Vacio
+                texto="Todavía no hay movimientos."
+                pie="Registra un viaje desde WhatsApp y aparece aquí."
+              />
+            )}
+          </Seccion>
         </div>
-      </div>
+      </Fondo>
     </PageTransition>
+  );
+}
+
+function Seccion({
+  titulo,
+  nota,
+  enlace,
+  children,
+}: {
+  titulo: string;
+  nota?: string;
+  enlace?: { href: string; texto: string };
+  children: React.ReactNode;
+}) {
+  return (
+    <section>
+      <div className="mb-3 flex items-baseline justify-between">
+        <h2 className="text-base font-semibold text-gray-900 dark:text-gray-50">
+          {titulo}
+        </h2>
+        {nota ? <p className="text-sm text-gray-400">{nota}</p> : null}
+        {enlace ? (
+          <Link
+            href={enlace.href}
+            className="flex items-center gap-1 text-sm text-blue-600 transition-opacity hover:opacity-70 dark:text-blue-500"
+          >
+            {enlace.texto} <RiArrowRightLine className="size-4" />
+          </Link>
+        ) : null}
+      </div>
+      <Card className="p-0">{children}</Card>
+    </section>
   );
 }
