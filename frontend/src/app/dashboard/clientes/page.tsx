@@ -20,7 +20,7 @@ import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { HistoryRowSkeleton } from "@/components/shimmer-skeleton";
 import { useDatos } from "@/hooks/useDatos";
-import { Caja, Encabezado, Tarjeta, Th, Vacio, dinero, fecha } from "@/components/panel";
+import { Caja, Encabezado, Th, Vacio, dinero, fecha } from "@/components/panel";
 
 interface Cliente {
   id: number;
@@ -57,22 +57,12 @@ export default function ClientesPage() {
           detalle={
             cargando
               ? "Cargando..."
-              : `${filtrados.length} cliente${filtrados.length !== 1 ? "s" : ""}`
+              : `${filtrados.length} cliente${filtrados.length !== 1 ? "s" : ""}` +
+                (repetidos ? ` · ${repetidos} repiten` : "")
           }
         />
 
         <div className="p-4 md:p-8">
-          {!cargando && clientes.length > 0 && (
-            <div className="mb-6 grid grid-cols-2 gap-3 md:max-w-md">
-              <Tarjeta etiqueta="Clientes" valor={String(filtrados.length)} />
-              <Tarjeta
-                etiqueta="Repiten"
-                valor={String(repetidos)}
-                pie="con más de un viaje vendido"
-              />
-            </div>
-          )}
-
           <div className="relative mb-6">
             <Search
               className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#bbb]"

@@ -141,7 +141,7 @@ export default function ResumenPage() {
                     <tr className="border-b border-black/[0.04]">
                       <Th>Cliente</Th>
                       <Th oculta>Destino</Th>
-                      <Th>Falta</Th>
+                      <Th>Saldo</Th>
                       <Th>Vence</Th>
                     </tr>
                   </thead>

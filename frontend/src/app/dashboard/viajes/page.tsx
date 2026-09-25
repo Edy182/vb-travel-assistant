@@ -51,12 +51,9 @@ export default function ViajesPage() {
   const [busqueda, setBusqueda] = useState("");
   const { datos: ventas, cargando } = useDatos<Viaje[]>(getVentas, []);
   const { hayEquipo } = useSesion();
-  // La columna del saldo solo aparece si alguien debe algo. En una agencia
-  // donde todos pagan de contado sería una columna de guiones.
-  const hayDeudores = ventas.some(
-    (v) => v.estatus === "vendida" && v.precio_venta
-      && (v.abonado || 0) < v.precio_venta
-  );
+  // La columna del saldo solo aparece si hay alguna venta donde se esté
+  // llevando la cuenta del dinero. Ver `seSigueElPago`.
+  const haySaldos = ventas.some(seSigueElPago);
 
   const q = busqueda.trim().toLowerCase();
   const filtradas = q
@@ -140,7 +137,7 @@ export default function ViajesPage() {
                     <Th oculta>Fechas</Th>
                     <Th>Precio</Th>
                     <Th oculta>Comisión</Th>
-                    {hayDeudores && <Th>Falta</Th>}
+                    {haySaldos && <Th>Saldo</Th>}
                     {hayEquipo && <Th oculta>Staff</Th>}
                     <Th>Estatus</Th>
                   </tr>
@@ -184,9 +181,9 @@ export default function ViajesPage() {
                           {dinero(v.comision, v.moneda)}
                         </p>
                       </td>
-                      {hayDeudores && (
+                      {haySaldos && (
                         <td className="px-5 py-3.5">
-                          {v.estatus === "vendida" && v.precio_venta ? (
+                          {seSigueElPago(v) ? (
                             <Saldo venta={v} />
                           ) : (
                             <p className="text-[14px] text-[#ddd]">—</p>
@@ -240,7 +237,20 @@ export default function ViajesPage() {
 
 
 /**
- * Lo que falta por cobrarle al cliente, y qué tan urgente es.
+ * Si de esta venta se está llevando la cuenta del dinero.
+ *
+ * Hace falta que alguien haya empezado: un abono registrado o una fecha
+ * límite puesta. Sin ninguno de los dos, que no haya pagos NO significa que
+ * el cliente deba — significa que nadie lo apuntó. La venta de agosto que
+ * ya viajó salía debiendo el precio completo, que es una deuda inventada.
+ */
+function seSigueElPago(v: Viaje) {
+  if (v.estatus !== "vendida" || !v.precio_venta) return false;
+  return (v.abonado || 0) > 0 || Boolean(v.fecha_limite_pago);
+}
+
+/**
+ * El saldo del cliente y qué tan urgente es cobrarlo.
  *
  * El color sale de la fecha límite y no del monto: deber 2,000 que vencen
  * mañana es más urgente que deber 40,000 que vencen en tres meses.

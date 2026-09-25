@@ -136,7 +136,7 @@ export default function ReportesPage() {
 
               <section>
                 <h2 className="mb-3 text-[13px] font-semibold text-[#555]">
-                  Por qué se cayeron
+                  Motivos de cancelación
                 </h2>
                 <Caja>
                   {datos.motivos.length === 0 ? (
