@@ -26,7 +26,7 @@ from db import (init_db, load_conversation, save_conversation, load_all_conversa
                 crear_extraccion, get_extraccion, listar_extracciones,
                 confirmar_extraccion, descartar_extraccion, listar_ventas,
                 metricas_extraccion, guardar_borrador, calidad_extraccion,
-                listar_documentos, get_documento,
+                listar_documentos, get_documento, eliminar_documento,
                 encolar_mensaje, reclamar_lote, marcar_bienvenida,
                 get_vendedor_por_whatsapp, crear_vendedor, listar_vendedores,
                 get_vendedor)
@@ -2777,6 +2777,30 @@ def crm_descargar_documento(documento_id):
     # guardado no tenía nada roto; era la cabecera, no el archivo.
     return send_file(ruta, as_attachment=False,
                      download_name=doc.get("nombre_archivo") or "documento")
+
+
+@app.route("/api/crm/documentos/<int:documento_id>", methods=["DELETE"])
+@require_auth
+def crm_eliminar_documento(documento_id):
+    """Quita un documento adjuntado por error a una venta de esta franquicia.
+
+    Borrado real: a diferencia de cancelar una venta, un documento mal
+    adjuntado no es un hecho de negocio que valga conservar para reportes.
+    """
+    from crm import almacen
+    tenant = get_current_tenant() or {}
+    borrado = eliminar_documento(documento_id, tenant.get("id"))
+    if not borrado:
+        return jsonify({"error": "no encontrado"}), 404
+
+    # El archivo del disco se borra después de la fila, no antes: si el
+    # archivo ya no estaba (se movió, se perdió), la fila de la base —que es
+    # lo que en verdad importa, lo que ve el usuario— igual se limpia.
+    if not (borrado["url"] or "").startswith(("http://", "https://")):
+        almacen.borrar(borrado["url"])
+
+    return jsonify({"ok": True})
+
 
 if __name__ == "__main__":
     app.run(debug=True, port=5007)

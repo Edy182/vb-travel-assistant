@@ -1674,6 +1674,36 @@ def get_documento(documento_id, tenant_id):
         _pool.putconn(conn)
 
 
+def eliminar_documento(documento_id, tenant_id):
+    """Quita un documento adjuntado por error —a la venta equivocada, el
+    archivo equivocado— de una venta de esta franquicia.
+
+    Devuelve la fila borrada (para que quien llama pueda borrar también el
+    archivo del disco con su `url`), o None si no era de este tenant. El
+    borrado es real, no un estatus: a diferencia de una venta, un documento
+    mal adjuntado no es un hecho de negocio que valga la pena conservar para
+    reportes — es un error de captura que se corrige y ya.
+    """
+    conn = _pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                DELETE FROM documentos d
+                USING ventas v
+                WHERE d.id = %s AND v.id = d.venta_id AND v.tenant_id = %s
+                RETURNING d.id, d.venta_id, d.nombre_archivo, d.url, d.tipo
+            """, (documento_id, tenant_id))
+            fila = cur.fetchone()
+            if not fila:
+                return None
+            resultado = dict(zip(
+                ("id", "venta_id", "nombre_archivo", "url", "tipo"), fila))
+        conn.commit()
+        return resultado
+    finally:
+        _pool.putconn(conn)
+
+
 def agregar_archivo_a_extraccion(extraccion_id, tenant_id, archivo):
     """Suma un archivo a una extracción que sigue pendiente.
 
