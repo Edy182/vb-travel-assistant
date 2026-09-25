@@ -42,6 +42,10 @@ MOTIVOS_CANCELACION = (
     "no hubo disponibilidad",
     "el cliente no pagó",
     "se encontró mejor precio en otro lado",
+    # Distinto de todos los anteriores: ese cliente no se perdió, se movió.
+    # Contarlo junto con los que se arrepintieron haría ver la conversión
+    # peor de lo que es y escondería una venta que probablemente vuelve.
+    "el viaje se pospuso",
     "error de captura",
     "otro",
 )
