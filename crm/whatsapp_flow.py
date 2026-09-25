@@ -551,6 +551,15 @@ def _pendiente_vigente(db, tenant_id, vendedor_id=None):
 LO_QUE_IMPORTA = (
     ("nombre_cliente", "a nombre de quién va",
      "¿Quién es el titular? Nombre y apellido."),
+    # Nadie preguntaba esto nunca, y es el campo del que cuelga todo: las
+    # comisiones solo cuentan lo vendido, la conversión se mide contra ello,
+    # y la fecha límite de pago solo se pregunta si ya se vendió. Un mensaje
+    # como "Benito Camelo, Cancún, 10 mil" no dice cuál de los dos es, el
+    # modelo lo dejaba vacío y la base ponía "cotizada" por omisión — o sea
+    # que una venta real se guardaba como cotización sin que nadie se
+    # enterara.
+    ("estatus", "si ya la vendiste o es cotización",
+     "¿Ya la vendiste o todavía es cotización?"),
     ("precio_venta", "el precio", "¿En cuánto la vendiste?"),
     ("comision", "la comisión", "¿Cuánto te quedó de comisión?"),
     # Solo se pregunta en las vendidas; ver `_falta_lo_importante`.
@@ -819,6 +828,17 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             traza.paso("reja", cual="faltantes", resultado="pregunta",
                        campos=[d[0] for d in faltan])
             return Respuesta(_pregunta_faltantes(faltan))
+
+        # La fecha límite tiene su propio turno porque solo se vuelve
+        # preguntable después de saber que la venta está vendida — y eso se
+        # supo en la vuelta anterior, que ya se gastó preguntando justamente
+        # eso. Con una sola bandera, "¿ya la vendiste?" consumía el único
+        # turno y la fecha no se preguntaba nunca.
+        solo_limite = [d for d in faltan if d[0] == "fecha_limite_pago"]
+        if solo_limite and not pendiente.get("limite_preguntado"):
+            db.marcar_limite_preguntado(pendiente["id"], tenant_id)
+            traza.paso("reja", cual="fecha_limite_pago", resultado="pregunta")
+            return Respuesta(_pregunta_faltantes(solo_limite))
 
         # Registrar habiendo preguntado ya es el usuario insistiendo. Esa
         # proporción es la que dice si la reja ayuda o estorba: si casi
