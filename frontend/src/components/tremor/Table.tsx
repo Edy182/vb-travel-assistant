@@ -1,4 +1,4 @@
-// Tremor Table [v1.0.0]
+// Tremor Raw Table [v0.0.2]
 
 import React from "react"
 
@@ -10,8 +10,8 @@ const TableRoot = React.forwardRef<
 >(({ className, children, ...props }, forwardedRef) => (
   <div
     ref={forwardedRef}
-    // Activate if table is used in a float environment
-    // className="flow-root"
+  // Activate if table is used in a float environment
+  // className="flow-root"
   >
     <div
       // make table scrollable on mobile
@@ -62,7 +62,7 @@ const TableHeaderCell = React.forwardRef<
     ref={forwardedRef}
     className={cx(
       // base
-      "border-b px-4 py-2.5 text-left text-sm font-semibold tracking-wide",
+      "border-b px-4 py-3.5 text-left text-sm font-semibold",
       // text color
       "text-gray-900 dark:text-gray-50",
       // border color
@@ -119,7 +119,7 @@ const TableCell = React.forwardRef<
     ref={forwardedRef}
     className={cx(
       // base
-      "px-4 py-2.5 text-sm",
+      "p-4 text-sm",
       // text color
       "text-gray-600 dark:text-gray-400",
       className,
@@ -181,5 +181,6 @@ export {
   TableHead,
   TableHeaderCell,
   TableRoot,
-  TableRow,
+  TableRow
 }
+

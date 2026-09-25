@@ -15,9 +15,6 @@
  * meterlo en la división hace que los dedazos se vean como ventas caídas.
  */
 
-import {
-  RiPercentLine, RiCheckboxCircleLine, RiTimeLine, RiCloseCircleLine,
-} from "@remixicon/react";
 import { getReportes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { dinero, mes } from "@/components/panel";
@@ -82,7 +79,7 @@ export default function ReportesPage() {
           }
         />
 
-        <div className="space-y-8 p-4 md:px-10 md:py-8">
+        <div className="mt-6 space-y-8 lg:mt-10">
           {!cargando && total === 0 && (
             <Card className="p-0">
               <Vacio
@@ -99,15 +96,13 @@ export default function ReportesPage() {
                   etiqueta="Conversión"
                   valor={conversion}
                   pie="cotizadas que cerraron"
-                  icono={RiPercentLine}
                 />
-                <Tarjeta etiqueta="Vendidas" valor={String(vendidas)} pie={dinero(vendido)} icono={RiCheckboxCircleLine} />
-                <Tarjeta etiqueta="Abiertas" valor={String(cotizadas)} pie="sin cerrar" icono={RiTimeLine} />
+                <Tarjeta etiqueta="Vendidas" valor={String(vendidas)} pie={dinero(vendido)} />
+                <Tarjeta etiqueta="Abiertas" valor={String(cotizadas)} pie="sin cerrar" />
                 <Tarjeta
                   etiqueta="Canceladas"
                   valor={String(canceladas)}
                   pie={porcentaje(canceladas, total)}
-                  icono={RiCloseCircleLine}
                 />
               </div>
 

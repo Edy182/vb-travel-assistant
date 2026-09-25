@@ -29,3 +29,17 @@ export const hasErrorInput = [
   "border-red-500 dark:border-red-700",
   "ring-red-200 dark:ring-red-700/30",
 ]
+
+/**
+ * Los formateadores que usan los componentes de la plantilla.
+ *
+ * En la suya son dólares y porcentajes de Estados Unidos; aquí son pesos
+ * mexicanos y sin centavos, que es como se escriben los precios de un
+ * paquete.
+ */
+export const formatters: { [key: string]: (v: number) => string } = {
+  currency: (v: number) =>
+    `$${Math.round(v).toLocaleString("es-MX")}`,
+  unit: (v: number) => v.toLocaleString("es-MX"),
+  percentage: (v: number) => `${Math.round(v * 100)}%`,
+}
