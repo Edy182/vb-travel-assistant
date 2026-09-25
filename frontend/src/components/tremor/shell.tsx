@@ -10,6 +10,7 @@
  * con otro — que es exactamente lo que había antes de Tremor.
  */
 
+import type { RemixiconComponentType } from "@remixicon/react";
 import { Card } from "@/components/tremor/Card";
 
 export function Encabezado({
@@ -30,30 +31,42 @@ export function Encabezado({
 }
 
 /**
- * Un número grande con su etiqueta.
+ * Un número grande con su etiqueta y su ícono.
  *
- * El número en `text-3xl` y no más: es lo que se lee desde lejos, pero
- * cuatro de éstos en fila compiten entre sí, y si todos gritan no se
- * distingue cuál importa.
+ * El ícono va en un cuadro con el acento de la marca —el mismo ámbar/rosa de
+ * la píldora del menú— y no en cuatro colores distintos: el color en este
+ * panel significa algo (verde vendida, ámbar abierta, rojo cancelada), y
+ * gastarlo en decorar las tarjetas le quita fuerza a donde sí informa.
  */
 export function Tarjeta({
   etiqueta,
   valor,
   pie,
+  icono: Icono,
 }: {
   etiqueta: string;
   valor: string;
   pie?: string;
+  icono?: RemixiconComponentType;
 }) {
   return (
     <Card>
-      <p className="text-sm text-gray-500 dark:text-gray-500">{etiqueta}</p>
-      <p className="mt-1 text-3xl font-semibold text-gray-900 dark:text-gray-50">
-        {valor}
-      </p>
-      {pie ? (
-        <p className="mt-0.5 text-sm text-gray-400 dark:text-gray-600">{pie}</p>
-      ) : null}
+      <div className="flex items-start gap-4">
+        {Icono ? (
+          <div className="shrink-0 rounded-lg bg-rose-50 p-2.5 dark:bg-rose-500/10">
+            <Icono className="size-6 text-rose-600 dark:text-rose-500" />
+          </div>
+        ) : null}
+        <div className="min-w-0">
+          <p className="text-sm text-gray-500 dark:text-gray-500">{etiqueta}</p>
+          <p className="mt-0.5 text-3xl font-semibold text-gray-900 dark:text-gray-50">
+            {valor}
+          </p>
+          {pie ? (
+            <p className="mt-0.5 text-sm text-gray-400 dark:text-gray-600">{pie}</p>
+          ) : null}
+        </div>
+      </div>
     </Card>
   );
 }

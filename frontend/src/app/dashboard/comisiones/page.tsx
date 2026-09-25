@@ -11,6 +11,7 @@
  * mayorista. Ese dato todavía no lo captura nadie.
  */
 
+import { RiHandCoinLine, RiWallet3Line, RiFlightTakeoffLine } from "@remixicon/react";
 import { getComisiones } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
@@ -57,14 +58,15 @@ export default function ComisionesPage() {
 
         <div className="space-y-6 p-4 md:p-8">
           {!cargando && filas.length > 0 && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:max-w-3xl">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <Tarjeta
                 etiqueta="Comisión"
                 valor={dinero(comisionMes)}
                 pie={mes(mesActual)}
+                icono={RiHandCoinLine}
               />
-              <Tarjeta etiqueta="Vendido" valor={dinero(vendidoMes)} pie={mes(mesActual)} />
-              <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={mes(mesActual)} />
+              <Tarjeta etiqueta="Vendido" valor={dinero(vendidoMes)} pie={mes(mesActual)} icono={RiWallet3Line} />
+              <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={mes(mesActual)} icono={RiFlightTakeoffLine} />
             </div>
           )}
 
