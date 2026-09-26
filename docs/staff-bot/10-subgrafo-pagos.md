@@ -23,6 +23,14 @@ marcadas como propuesta esperan la confirmación de Edgar.
 5. **El comprobante se guarda con el pago, no antes:** si el abono no se confirma, el archivo no queda
    ligado. Se guarda como documento de tipo comprobante de pago.
 6. **Control de versión al corregir:** igual que en el documento 08.
+7. **Moneda distinta (propuesta, apoyada en guías de contabilidad de terceros: Zoho, QuickBooks, Sage):** el pago
+   guarda el monto original con su moneda, el equivalente en la moneda de la venta que dio la persona y, de ahí,
+   el tipo de cambio implícito. No se calculan ganancias ni pérdidas cambiarias: el bot solo registra.
+8. **Pago mayor al saldo (propuesta, apoyada en guías de cuentas por cobrar de terceros: NetSuite, Sage Intacct):**
+   el exceso queda como saldo a favor del cliente; el bot lo muestra como "a favor" y no calcula reembolsos.
+   Es lo que ya dice la regla 6 (avisa y pide confirmar).
+9. **Dos pausas nunca en el mismo nodo:** la documentación oficial reanuda las pausas de un nodo por orden, así
+   que cada pregunta (`pedir_dato`) es su propio nodo.
 
 ## Reglas de la solicitud 9 que aplica
 Regla 1 confirma siempre; 2 moneda de la venta y, si el pago viene en otra, pregunta el equivalente;
@@ -34,8 +42,12 @@ historial, borrar no.
 ## Preguntas para Edgar
 1. Cuando el saldo llega a cero, ¿la venta se marca como pagada o el bot solo lo dice? Las reglas no lo
    definen; propuesta: solo lo dice, sin cambiar la etapa.
-2. Si el pago viene en otra moneda, ¿el equivalente que se pregunta queda guardado junto con el monto
-   original? Propuesta: sí, los dos, para poder revisar el tipo de cambio que se usó.
+2. Si el pago viene en otra moneda, ¿queda guardado el monto original junto con el equivalente? Propuesta:
+   sí, los dos (decisión 7).
+3. El aviso de abono repetido hoy compara monto, fecha y venta. Un mismo comprobante (misma huella del
+   archivo, como en el documento 09) ya ligado a otro abono de esa venta sería una señal casi segura de
+   duplicado. Propuesta: añadirla a `validar_pago`. Las guías de pagos duplicados recomiendan comparar
+   varios datos a la vez y no volver la revisión tan pesada que se evite (fuentes de terceros).
 
 ## De dónde sale cada decisión (búsquedas del 26-sep-2026)
 **Documentación oficial de LangChain** (docs.langchain.com/oss/python/langchain/human-in-the-loop): la pausa antes
@@ -52,4 +64,10 @@ va aparte del nodo que pregunta y con clave de idempotencia (ya verificado en el
 **Criterio propio, sin fuente:** un solo nodo de modelo; que un pago mayor al saldo avise y no bloquee (es tu
 regla 6); dejar la etapa sin cambiar cuando el saldo llega a cero.
 
-**No verificado:** cómo se guarda y audita una segunda moneda con su equivalente (pregunta 2). No pude buscarlo.
+**Documentación oficial de LangGraph** (docs.langchain.com/oss/python/langgraph/use-subgraphs): las pausas dentro de
+un subgrafo suben hasta el grafo principal, y el subgrafo hereda el checkpointer. Cuando el estado del
+subgrafo difiere del principal, se invoca dentro de una función de nodo. Respalda que los subgrafos 06 a 10
+pregunten desde dentro.
+
+**No verificado:** que reanudar una pausa dentro de un subgrafo funcione bien en nuestro caso (varios
+subgrafos, Postgres); va con la prueba del punto 13.1 del documento 05.

@@ -215,7 +215,8 @@ vigilar reintentos, fallas de herramientas, latencia, costo por mensaje y respue
 ## 13. Puntos por verificar o decidir
 1. Qué hace LangGraph si llega un mensaje nuevo mientras hay una pausa (`interrupt`) abierta. El diseño
    asume que `entender` lee la pregunta pendiente en cada mensaje y que el turno termina tras preguntar;
-   verificarlo en una prueba, con Postgres.
+   verificarlo en una prueba, con Postgres. La misma prueba debe cubrir una pausa dentro de un subgrafo: la
+   documentación dice que las pausas suben al grafo principal, pero no lo hemos probado con nuestros subgrafos.
 2. Límites de tiempo del webhook de Twilio y diseño de responder rápido y procesar después.
 3. Compatibilidad de conversaciones pausadas cuando cambia el grafo (la documentación no lo cubre).
 4. Detalle interior de los subgrafos que faltan: pagos, recordatorios y proveedores.
