@@ -61,3 +61,6 @@ audit/*.html
 audit/*.json
 scripts/_*.html
 scripts/_*.json
+
+# Copias de respaldo de la base (datos reales de clientes)
+respaldo_*/
