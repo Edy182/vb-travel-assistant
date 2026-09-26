@@ -33,7 +33,7 @@ code{color:var(--code);font-size:.85em}
 <figure>
 <pre class="mermaid">
 flowchart TD
-RAF["Fuera del grafo: guardar el mensaje y juntar la ráfaga"] -->|"mensaje completo"| S
+RAF["Fuera del grafo: transcribir el audio a texto, guardar el mensaje y juntar la ráfaga"] -->|"mensaje completo"| S
 RELOJ["Fuera del grafo: reloj de avisos, 9 am de México"] -->|"aviso pendiente"| S
 subgraph HILO["hilo: franquicia:vendedor"]
 S(["START"]) --> E{"¿Mensaje o reloj?"}
@@ -86,6 +86,9 @@ class AV,G1,G2,G3,G4,G5,G6,G7 sub
 <tr><td><code>operacion_activa</code></td><td>id</td><td>Sí</td><td>Puntero al borrador con el que se está hablando</td></tr>
 <tr><td><code>solicitud</code>, <code>operacion_objetivo</code></td><td>"pagos", operación 12</td><td>Solo en la ejecución</td><td>Lo decide <em>entender</em> y lo usan los pasos siguientes</td></tr>
 <tr><td><code>resultado</code></td><td>datos devueltos por una herramienta</td><td>Solo en la ejecución</td><td>Crudo. <em>responder</em> lo convierte en texto</td></tr>
+<tr><td><code>contador_iteraciones</code></td><td>2 de 5</td><td>Solo en la ejecución</td><td>Lo usa consultar para cortar el bucle; lo revisa el código, no el modelo</td></tr>
+<tr><td><code>version_leida</code></td><td>versión de la operación al leerla</td><td>Sí, mientras dura la pausa</td><td>Cambiar y cancelar la comparan al escribir para no pisar el cambio de otra persona</td></tr>
+<tr><td><code>documento_pendiente</code></td><td>id del archivo sin dueño</td><td>Sí</td><td>Puntero a un documento sin operación; el archivo vive en la base de datos, no en el estado</td></tr>
 <tr><td><code>error</code></td><td>tipo, intentos</td><td>Solo en la ejecución</td><td>Para reintentar o pedir ayuda al usuario</td></tr>
 </table>
 </div>

@@ -33,19 +33,19 @@ code{color:var(--code);font-size:.85em}
 <figure>
 <pre class="mermaid">
 flowchart TD
-RAF["Fuera del grafo: juntar la ráfaga (cola con reclamo atómico)"] -->|"mensaje completo"| S
+RAF["Fuera del grafo: transcribir el audio a texto, guardar el mensaje y juntar la ráfaga (cola con reclamo atómico)"] -->|"mensaje completo"| S
 RELOJ["Fuera del grafo: reloj, proceso programado a las 9 am de México"] -->|"aviso pendiente"| S
 subgraph HILO["hilo: franquicia:vendedor"]
 S(["START"]) --> E{"¿Mensaje o reloj?"}
 E -->|"reloj"| AV["Avisar: revisa que siga vigente y envía con plantilla"]
 E -->|"mensaje"| EN["Entender: modelo con salida estructurada"]
-EN -->|"1, 2, 3"| G1["Registrar y convertir · 5 herramientas"]
-EN -->|"4, 12"| G2["Consultar y preguntas generales · 4 herramientas"]
-EN -->|"5, 6"| G3["Cambiar y cancelar · 3 herramientas"]
-EN -->|"7, 8"| G4["Documentos · 2 herramientas"]
-EN -->|"9"| G5["Pagos · 2 herramientas"]
-EN -->|"10"| G6["Recordatorios · 2 herramientas"]
-EN -->|"11"| G7["Proveedores · 1 herramienta"]
+EN -->|"1, 2, 3"| G1["Registrar y convertir (doc 06)"]
+EN -->|"4, 12"| G2["Consultar y preguntas generales (doc 07)"]
+EN -->|"5, 6"| G3["Cambiar y cancelar (doc 08)"]
+EN -->|"7, 8"| G4["Documentos (doc 09)"]
+EN -->|"9"| G5["Pagos (por diseñar)"]
+EN -->|"10"| G6["Recordatorios (por diseñar)"]
+EN -->|"11"| G7["Proveedores (por diseñar)"]
 EN -->|"no está claro"| PREG{{"CHECKPOINT: pedir un dato o aclarar"}}
 G1 -.->|"falta un dato"| PREG
 PREG -.->|"con la respuesta, vuelve al paso que preguntó"| EN
@@ -60,30 +60,31 @@ G4 --> RESP
 RESP["Responder: mensaje, botones, adjuntos; guarda el contexto"] --> FIN(["END"])
 AV --> FIN
 end
+HILO -.->|"falla inesperada"| FL["Falla inesperada: traza, cola de fallidos, alerta, mensaje breve"]
 classDef llm fill:#fdba74,stroke:#9a3412,color:#1c1917
 classDef cod fill:#bfdbfe,stroke:#1e40af,color:#1c1917
 classDef grp fill:#bbf7d0,stroke:#166534,color:#1c1917
 classDef ck fill:#fde68a,stroke:#92400e,color:#1c1917
 class EN llm
-class E,AV,RESP,RAF,RELOJ cod
+class E,AV,RESP,RAF,RELOJ,FL cod
 class G1,G2,G3,G4,G5,G6,G7 grp
 class PREG,CONF ck
 </pre>
-<figcaption>Un mensaje entra ya con la ráfaga junta. Si el hilo tiene una pausa abierta, se reanuda ahí y no pasa por "Entender". Todo lo que escribe pasa por la misma pieza de confirmación; lo que solo lee va directo a responder. Los documentos se guardan sin pausa; la entrega de un archivo es de lectura.</figcaption>
+<figcaption>Un mensaje entra ya con el audio transcrito y la ráfaga junta. La pieza de confirmación es compartida, pero solo la usan los pasos que escriben algo que la exige: dinero y plazos, registrar, cancelar. Los documentos se guardan sin pausa y un cambio que no toca dinero ni plazos se aplica y se avisa. Lo que solo lee va directo a responder. Pendiente de verificar (punto 13.1 del documento 05): si con una pausa abierta la respuesta se reanuda en el paso que preguntó o pasa antes por Entender; los subgrafos 06 a 09 suponen lo primero.</figcaption>
 </figure>
 
-<h2>Qué herramientas ve cada paso</h2>
+<h2>Dónde decide el modelo, por paso</h2>
 <div class="wrap">
 <table>
-<tr><th>Paso</th><th>Solicitudes</th><th>Herramientas que ve</th></tr>
-<tr><td>Registrar y convertir</td><td>1, 2, 3</td><td><code>proponer_borrador</code>, <code>completar_borrador</code>, <code>confirmar_borrador</code>, <code>descartar_borrador</code>, <code>convertir_cotizacion</code></td></tr>
-<tr><td>Consultar y preguntas generales</td><td>4, 12</td><td><code>buscar_operaciones</code>, <code>resumen_agregado</code>, <code>leer_documento</code>, <code>consultar_proveedor</code></td></tr>
-<tr><td>Cambiar y cancelar</td><td>5, 6</td><td><code>cambiar_dato</code>, <code>cancelar_operacion</code>, <code>gestionar_componente</code></td></tr>
-<tr><td>Documentos</td><td>7, 8</td><td><code>adjuntar_documento</code>, <code>entregar_documento</code></td></tr>
-<tr><td>Pagos</td><td>9</td><td><code>registrar_pago</code>, <code>corregir_pago</code></td></tr>
-<tr><td>Recordatorios</td><td>10</td><td><code>crear_recordatorio</code>, <code>gestionar_recordatorio</code></td></tr>
-<tr><td>Proveedores</td><td>11</td><td><code>gestionar_proveedor</code></td></tr>
-<tr><td>Preguntar y avisar</td><td>13, 14</td><td>Ninguna: el checkpoint pregunta y el reloj dispara los avisos</td></tr>
+<tr><th>Paso</th><th>Solicitudes</th><th>Nodos donde decide el modelo</th></tr>
+<tr><td>Entender</td><td>todas</td><td>Clasifica la solicitud (una salida estructurada)</td></tr>
+<tr><td>Registrar y convertir</td><td>1, 2, 3</td><td><code>leer_material</code>, <code>completar_borrador</code>, <code>transcribir_documentos</code></td></tr>
+<tr><td>Consultar y preguntas generales</td><td>4, 12</td><td><code>agente_consulta</code> (elige entre 4 herramientas de solo lectura, con tope de 5 vueltas) y <code>responder_general</code></td></tr>
+<tr><td>Cambiar y cancelar</td><td>5, 6</td><td><code>interpretar_cambio</code>, <code>interpretar_motivo</code></td></tr>
+<tr><td>Documentos</td><td>7, 8</td><td><code>clasificar_archivo</code>, <code>interpretar_pedido</code>, <code>transcribir_documento</code></td></tr>
+<tr><td>Pagos, recordatorios, proveedores</td><td>9, 10, 11</td><td>Por diseñar</td></tr>
+<tr><td>Preguntar y avisar</td><td>13, 14</td><td>Ninguno: la pausa pregunta y el reloj dispara los avisos</td></tr>
 </table>
 </div>
-<p class="lead" style="margin-top:12px">Son 19 herramientas; ningún paso ve más de cinco. En los pasos que escriben se desactivan las llamadas paralelas de herramientas para evitar dobles escrituras.</p>
+<p class="lead" style="margin-top:12px">Al bajar al detalle, casi todo lo que la lista de 19 herramientas trataba como "herramienta que el modelo elige" resultó ser un nodo de código con reglas fijas. Solo en consultar el modelo elige qué herramienta usar.</p>
+
