@@ -17,10 +17,12 @@ desde el último mensaje de la persona, WhatsApp solo deja mandar con una planti
 falta una plantilla de recordatorio (el texto como variable, botones "Hecho" y "Posponer"). Se decide al
 diseñar `avisar`.
 
-**Alerta de costo, sin verificar contra Meta:** un blog de terceros (Sleekflow) dice que desde el 1 de octubre
-de 2026 las plantillas de utilidad dentro de la ventana de 24 horas y las respuestas de servicio dejan de ser
-gratis. Si es cierto, cambia la tabla de costos de `memory/project_v1_costs.md` (hoy cuenta WhatsApp barato).
-Hay que confirmarlo en la página oficial de precios de Meta antes de tocar esa tabla.
+**Costo, verificado en la página oficial de Meta (developers.facebook.com/docs/whatsapp/pricing, 26-sep-2026):**
+los mensajes que no son plantilla y las plantillas de utilidad dentro de una ventana de servicio abierta son
+gratis. Un blog de terceros (Sleekflow) decía que dejaban de serlo el 1 de octubre de 2026; la página oficial
+no lo dice, y sus cambios de esa fecha son de otros países, no de México. La tabla de
+`memory/project_v1_costs.md` no cambia. Una plantilla fuera de la ventana sí se cobra; la tarifa en pesos está
+en el archivo de tarifas de Meta, que no revisé.
 
 ## Decisiones (propuesta)
 1. **La fecha se calcula dos veces y se comparan.** El modelo devuelve el "cuándo" tal como se dijo y una
@@ -51,9 +53,9 @@ pregunta; 4 con venta, el aviso la incluye; 5 solo para quien lo pide; 6 ver, ca
 
 ## De dónde sale cada decisión
 Documentación oficial: la biblioteca `dateparser` (relativos, zona horaria); las pausas dentro de subgrafos y
-la confirmación ya verificadas en los documentos 05 y 10. Guías de terceros: zona horaria y programadores,
+la confirmación ya verificadas en los documentos 05 y 10. Documentación oficial de Meta: precios de mensajes. Guías de terceros: zona horaria y programadores,
 colas en Postgres, plantillas de WhatsApp. Criterio propio: el doble cálculo de la fecha, enviar los
 atrasados, y qué se confirma y qué no.
 
-**No verificado:** el cambio de precios de WhatsApp del 1 de octubre; que el doble cálculo de la fecha acierte
+**No verificado:** la tarifa en pesos de una plantilla fuera de la ventana; que el doble cálculo de la fecha acierte
 en un conjunto real de expresiones en español.
