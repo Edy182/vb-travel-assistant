@@ -41,16 +41,25 @@ límite de avisos, `preguntar_cierre` en vez de otro aviso. Los tipos de aviso y
    dueño en los demás avisos.
 
 ## Costo
-La tarifa en pesos de una plantilla fuera de la ventana **no se pudo leer**: la página oficial la entrega solo en
-una calculadora interactiva (whatsappbusiness.com) y en archivos descargables que no pude abrir. La cifra de
-terceros es 0.0080 USD por plantilla de utilidad en México; mil plantillas al mes serían unos 8 USD. Antes de fijar
-costos hay que abrir la calculadora oficial y elegir México, MXN y utilidad. El punto de que "desde el 1 de octubre
-de 2026 dentro de la ventana deja de ser gratis", que dicen varios blogs, sigue sin confirmarse en la fuente oficial.
+Tarifas de la calculadora oficial de Meta para México en pesos, que Edgar copió el 26-sep-2026 (tarifa vigente desde
+el 1 de julio de 2026, nivel de volumen más bajo): **plantilla de utilidad, MX$0.1565; plantilla de marketing,
+MX$0.5614.** Edgar las pasó en ese orden y asumo que la primera es utilidad. Solo se cobran fuera de la ventana de
+24 horas; dentro, según la página oficial, los mensajes de texto y las plantillas de utilidad son gratis.
+
+Orden de magnitud: mil plantillas de utilidad fuera de la ventana cuestan unos MX$157; el presupuesto de WhatsApp de
+`memory/project_v1_costs.md` (unos 20 USD al mes con 20 franquicias) alcanza para unas 2,500 al mes en total. Si Meta
+reclasificara una plantilla como marketing, costaría 3.6 veces más (MX$561 por mil). No sé cuántos avisos por mes
+habrá; hay que medirlo con las primeras franquicias antes de fijar el precio.
+
+La cifra de 0.0080 USD que daban los blogs coincide con la de utilidad (unos MX$0.157 al tipo de cambio implícito);
+la de marketing de los blogs (0.0436 USD) no coincide con la oficial, así que los blogs estaban desactualizados. El punto
+de que "desde el 1 de octubre de 2026 dentro de la ventana deja de ser gratis", que dicen varios blogs, sigue sin
+confirmarse en la fuente oficial; la calculadora que se leyó no lo indica.
 
 ## De dónde sale cada decisión
 Oficial: gratuidad dentro de la ventana, revisión, categorías y pausa de plantillas (Meta). Terceros: reclamo con
 `SKIP LOCKED` y programadores. Criterio propio: sacar `avisar` del grafo, siempre plantilla, solo la etapa de hoy
 tras una caída, y las reglas de escalamiento.
 
-**No verificado:** la tarifa en MXN; el cambio del 1 de octubre; reglas de saltos de línea en variables de
+**No verificado:** el cambio del 1 de octubre; reglas de saltos de línea en variables de
 plantilla; que Meta no reclasifique los avisos de seguimiento como marketing; cuántos avisos por mes habrá.
