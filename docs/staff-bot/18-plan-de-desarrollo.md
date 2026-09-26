@@ -43,6 +43,8 @@ horas reales del primer corte darán la medida para las siguientes.
 - **Compuerta:** modelo de datos aprobado, 40 casos etiquetados, tabla regla-caso y contratos escritos, la prueba con Postgres pasa las
   tres pruebas y el espacio de trabajo de desarrollo tiene su tope.
 
+> Las fases 1 a 3 están detalladas con tareas, reglas y compuertas por corte en `21-plan-por-cortes.md`; ese documento manda si difieren.
+
 ## Fase 1: esqueleto caminante y primer corte (documentos, solicitudes 7 y 8)
 Carpeta `staff_bot_v2/`, ramas cortas a master, un PR por pieza.
 - Piezas compartidas mínimas: recepción y ráfaga (ya existe), `entender`, `pedir_dato`, `responder` con la bandeja

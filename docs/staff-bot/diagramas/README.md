@@ -8,7 +8,7 @@ se republica el artefacto.
 |---|---|---|
 | `subgrafo-registrar-convertir.html` | 06 | https://claude.ai/artifact/6N9TWSw3zdAt4rRtXk5ndB |
 | `subgrafo-consultar.html` | 07 | https://claude.ai/artifact/1Q8Cmj5y9TGZqhwutmxikS |
-| `subgrafo-cambiar-cancelar.html` | 08 | https://claude.ai/artifact/SFz448QcVTwLTQUu1SLGot |
+| `subgrafo-cambiar-cancelar.html` | 08 | https://claude.ai/artifact/VBtbfmjzwpU87GsxxX5GZ8 |
 | `subgrafo-documentos.html` | 09 | https://claude.ai/artifact/ExdFFRszqGAmL7m5DddyEw |
 | `subgrafo-pagos.html` | 10 | https://claude.ai/artifact/E6dWsjXY7sFHRr5F3zK5dr |
 | `subgrafo-recordatorios.html` | 11 | https://claude.ai/artifact/Smra3tpxKhREFmSJkeBQ76 |

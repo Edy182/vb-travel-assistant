@@ -46,6 +46,9 @@ RG -->|"no"| AP
 RG -->|"sí"| CF{{"confirmar_antes_de_escribir: muestra el antes y el después"}}
 CF -->|"confirmó"| AP["aplicar_cambio: compara la versión, guarda y anota el historial"]
 R -->|"6 cancelar"| VK["verificar_cancelable: permiso y que no esté ya cancelada"]
+VK -->|"pidió borrar o eliminar"| EB["explicar_no_se_borra: se cancela con motivo para que quede el historial"]
+EB --> PM
+VK -->|"pidió reactivar"| ER["explicar_reactivar: solo el dueño lo hace desde el panel; ofrece avisarle"]
 VK --> PM{{"pedir_motivo: pregunta el motivo, con la lista a la mano"}}
 PM --> IM["interpretar_motivo: el modelo lleva la respuesta libre, o el número, a la lista fija"]
 IM -->|"no se entiende"| PM
@@ -62,7 +65,7 @@ classDef acc fill:#bbf7d0,stroke:#166534,color:#1c1917
 classDef usr fill:#fde68a,stroke:#92400e,color:#1c1917
 class IC,IM llm
 class ID,RA rec
-class R,VC,RG,VK,NE,CO cod
+class R,VC,RG,VK,NE,CO,EB,ER cod
 class AP,CN,AR acc
 class PC,PV,PA,CF,PM,CF2 usr
 </pre>
@@ -75,11 +78,13 @@ class PC,PV,PA,CF,PM,CF2 usr
 <tr><th>Nodo</th><th>Tipo</th><th>Qué hace</th><th>Regla que aplica</th></tr>
 <tr><td><code>identificar_operacion</code></td><td>Recuperación</td><td>Localiza la operación por cliente, destino, folio o número de reserva</td><td>Con varias coincidencias, pregunta cuál; si no hay, lo dice</td></tr>
 <tr><td><code>interpretar_cambio</code></td><td><strong>Modelo</strong></td><td>Del mensaje saca qué dato cambia y el valor nuevo, en un esquema con la lista cerrada de datos editables; distingue dato de la operación, dato del cliente o pasajero, vuelo o servicio</td><td>Nunca inventa un valor; si no está claro, se pregunta</td></tr>
-<tr><td><code>validar_cambio</code></td><td>Código</td><td>Revisa permiso, que el dato sea editable, que la operación no esté cancelada, que no deje vacío un dato obligatorio y que sea coherente (regreso posterior a la salida)</td><td>Solo el dueño de la operación o de la franquicia; folio y etapa no se cambian; la fecha de venta sí</td></tr>
+<tr><td><code>validar_cambio</code></td><td>Código</td><td>Revisa permiso, que el dato sea editable, que la operación no esté cancelada, que no deje vacío un dato obligatorio y que sea coherente (regreso posterior a la salida)</td><td>Solo el dueño de la operación o de la franquicia; folio y etapa no se cambian; la fecha de venta sí. Una operación cancelada no se edita, salvo el motivo de la cancelación (cambiarlo a o desde "error de captura" pide confirmación)</td></tr>
 <tr><td><code>clasificar_riesgo</code></td><td>Código</td><td>Decide si el dato es de dinero o de plazos (precio, comisión, moneda, fecha de salida, fecha límite)</td><td>Dinero y plazos siempre piden confirmación; lo demás se aplica y se avisa</td></tr>
 <tr><td><code>confirmar_antes_de_escribir</code></td><td>Pausa</td><td>Pieza compartida; muestra el antes y el después ("de 15,988 a 16,500")</td><td>Confirmar exige un sí claro o el botón</td></tr>
 <tr><td><code>aplicar_cambio</code></td><td>Acción</td><td>Guarda el cambio solo si la versión de la operación no cambió desde que se leyó; anota en el historial quién, cuándo y el valor anterior</td><td>Todo cambio deja historial; no se pisa el cambio de otra persona</td></tr>
 <tr><td><code>verificar_cancelable</code></td><td>Código</td><td>Revisa permiso y que la operación no esté ya cancelada</td><td>Cada quien cancela lo suyo; el dueño de la franquicia cualquiera</td></tr>
+<tr><td><code>explicar_no_se_borra</code></td><td>Código</td><td>Si piden borrar o eliminar, explica que no se borra para que quede el historial y sigue con el motivo</td><td>Decisión del 26-sep tras los casos reales</td></tr>
+<tr><td><code>explicar_reactivar</code></td><td>Código</td><td>Si piden reactivar, dice que solo el dueño lo hace desde el panel y ofrece avisarle; no escribe nada</td><td>Regla confirmada; se revisa tras el uso porque hubo tres peticiones en 4 días</td></tr>
 <tr><td><code>pedir_motivo</code></td><td>Pausa</td><td>Pregunta el motivo y muestra la lista fija numerada, que emite el código</td><td>El motivo es obligatorio y sale de una lista fija</td></tr>
 <tr><td><code>interpretar_motivo</code></td><td><strong>Modelo</strong></td><td>Lleva la respuesta (un número o texto libre como "se arrepintió") a un motivo de la lista fija, con una salida que solo admite esos valores; si no se entiende, vuelve a mostrar la lista</td><td>Nunca inventa un motivo. "Error de captura" solo se elige si la persona lo dice con esas palabras; la confirmación muestra el motivo escogido</td></tr>
 <tr><td><code>revisar_abonos</code></td><td>Recuperación</td><td>Si hay pagos registrados, los menciona en la confirmación</td><td>Solo registra: no calcula reembolsos</td></tr>
