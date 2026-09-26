@@ -244,3 +244,5 @@ Al bajar al detalle cambiaron cosas de las secciones 10 y 12; esto las corrige.
 7. **Consultar el directorio de proveedores (solicitud 11) se enruta a consultar (paso 4, 12), no a proveedores:**
    la herramienta `consultar_proveedor` es de solo lectura y ya vive ahí. El paso de proveedores solo agrega,
    cambia y borra. `entender` debe clasificar así (documento 12).
+8. **`entender` es un subgrafo, no un solo modelo** (documento 13): `leer_contexto`, atajos y compuerta en código, y
+   un único nodo de modelo, `clasificar_solicitud`. Corrige la sección 10, que lo describía como un modelo.
