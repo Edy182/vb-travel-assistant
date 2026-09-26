@@ -249,3 +249,9 @@ Al bajar al detalle cambiaron cosas de las secciones 10 y 12; esto las corrige.
 9. **`confirmar_antes_de_escribir` es una pieza de siete nodos sin modelo** (documento 14). Las dos primeras
    pausas de esta lista de contradicciones se resuelven allí: la pausa va en su propio nodo, después del que guarda
    la propuesta, y el botón vencido se rechaza en el servidor.
+10. **`avisar` sale del grafo** (documento 17): es un proceso aparte que escribe en la bandeja de salida de
+    `responder` y no toca el hilo del vendedor. Corrige las secciones 10 y 12, donde `avisar` era un nodo del grafo
+    con la entrada "reloj". Motivo: no necesita modelo ni pausas, y así un aviso y un mensaje del vendedor nunca corren a
+    la vez sobre el mismo hilo (con la librería sola, serializar eso sería trabajo nuestro; las estrategias de
+    encolado son del Platform, sección 4). Consecuencia: `leer_contexto` (documento 13) lee también las últimas
+    frases del bot desde la bandeja de salida, para que "ya lo pagó" contestando a un aviso se entienda.
