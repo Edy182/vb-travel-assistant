@@ -1,8 +1,53 @@
 {
-  "349f919564595342e42bc840": {
+  "02f172d299dd4b2729eca96e": {
     "content": [
       {
-        "id": "toolu_01WUndRYLFsCxUyhEGyiiNnf",
+        "id": "toolu_01Qd7ysD8Nnh686tQo1Gmk16",
+        "input": {
+          "texto": "Duarte"
+        },
+        "name": "buscar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4821,
+      "output_tokens": 55
+    }
+  },
+  "0513b5f0840a85b5ddb353f6": {
+    "content": [
+      {
+        "id": "toolu_01VWn8nxov2vHKe4ZvLZGUqs",
+        "input": {
+          "cliente": "Javier",
+          "tipo": "itinerario"
+        },
+        "name": "es_de_venta_existente",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1389,
+      "output_tokens": 81
+    }
+  },
+  "c2baaed63b7966ea51ac3371": {
+    "content": [
+      {
+        "text": "Javier Duarte Carmona tiene un viaje a Japón para 4 adultos, del 15 al 26 de marzo de 2027, con Mega Travel (reserva *30208-85RFI0R*). Ya está vendida en 15,988 USD y todavía no ha dado ningún abono. ¿Qué necesitas de esta venta?",
+        "type": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 5166,
+      "output_tokens": 141
+    }
+  },
+  "d489747e04f9b8118c80a858": {
+    "content": [
+      {
+        "id": "toolu_01HwUmPLg5ArbcWD9AHMhhEG",
         "input": {
           "cliente": "",
           "tipo": "itinerario"
@@ -12,8 +57,22 @@
       }
     ],
     "usage": {
-      "input_tokens": 1149,
+      "input_tokens": 1393,
       "output_tokens": 77
+    }
+  },
+  "e3a7ac70b87f548d56c09be6": {
+    "content": [
+      {
+        "id": "toolu_01GFM2KkC4uoo3p9B8R17JTf",
+        "input": {},
+        "name": "consultar_ventas",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 2032,
+      "output_tokens": 61
     }
   }
 }

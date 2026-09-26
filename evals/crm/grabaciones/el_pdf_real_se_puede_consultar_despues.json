@@ -2,7 +2,7 @@
   "062a7adec32afe36af1db169": {
     "content": [
       {
-        "id": "toolu_01FxDSu6J9XtDVhdD7Gsyxb7",
+        "id": "toolu_01W5mPsXVnmzDsHaRVzJSvRQ",
         "input": {},
         "name": "consultar_ventas",
         "type": "tool_use"
@@ -13,16 +13,21 @@
       "output_tokens": 30
     }
   },
-  "19fef172da00d75ae7c797cb": {
+  "1bce968b4e475909662eeca5": {
     "content": [
       {
-        "text": "Lorena se hospeda en el *Bahia Principe Grand Coba* (5 estrellas), en plan todo incluido con habitación superior. Ese dato viene de la cotización, porque en la venta el hotel no está anotado.\n\nAdemás, la cotización marca un precio de $74,350 y una comisión de $8,550, pero en la venta tienes $42,500 y $3,500. Revisa cuál es el correcto.",
-        "type": "text"
+        "id": "toolu_01DudhZASE1XfrdAKUeznciB",
+        "input": {
+          "cliente": "Lorena",
+          "tipo": "otro"
+        },
+        "name": "es_de_venta_existente",
+        "type": "tool_use"
       }
     ],
     "usage": {
-      "input_tokens": 5707,
-      "output_tokens": 290
+      "input_tokens": 1392,
+      "output_tokens": 79
     }
   },
   "7a473ab48ec3f5286145de4d": {
@@ -44,7 +49,7 @@
         "type": "text"
       },
       {
-        "id": "toolu_01SZGBAvv34LNVWyZbhv2iYo",
+        "id": "toolu_014vtoQTiUhtGKjcRKToosmU",
         "input": {
           "venta_id": 900000
         },
@@ -57,27 +62,22 @@
       "output_tokens": 67
     }
   },
-  "f3a2b92d2d0d0e5b619569ab": {
+  "e41a7a222b0ee25109a81bae": {
     "content": [
       {
-        "id": "toolu_01XdMywcKCw1gowpophzn7D4",
-        "input": {
-          "cliente": "Lorena",
-          "tipo": "comprobante"
-        },
-        "name": "es_de_venta_existente",
-        "type": "tool_use"
+        "text": "Lorena se hospeda en el *Bahía Príncipe Grand Cobá*, un 5 estrellas en Riviera Maya, con plan todo incluido en habitación superior.",
+        "type": "text"
       }
     ],
     "usage": {
-      "input_tokens": 1152,
-      "output_tokens": 81
+      "input_tokens": 5705,
+      "output_tokens": 64
     }
   },
   "f3a69c13f4f51ae29783178e": {
     "content": [
       {
-        "id": "toolu_01GqKLPEJnRextpP2cEgZb3o",
+        "id": "toolu_01AfFuPDLLSnukahmc4bBgVW",
         "input": {
           "texto": "Lorena"
         },

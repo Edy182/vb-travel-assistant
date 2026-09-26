@@ -1,8 +1,8 @@
 {
-  "c0174ddbae279e7b4092c55c": {
+  "6dbbe48938c5e8485ca57c13": {
     "content": [
       {
-        "id": "toolu_01MJ4UsRJBfat1JVcxXxcSC9",
+        "id": "toolu_01FDwk7k4Jn1QSoKCwfncCD1",
         "input": {
           "cliente": "Javier",
           "tipo": "itinerario"
@@ -12,7 +12,7 @@
       }
     ],
     "usage": {
-      "input_tokens": 1153,
+      "input_tokens": 1393,
       "output_tokens": 81
     }
   }

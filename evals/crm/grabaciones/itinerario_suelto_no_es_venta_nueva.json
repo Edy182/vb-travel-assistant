@@ -1,8 +1,25 @@
 {
-  "349f919564595342e42bc840": {
+  "0513b5f0840a85b5ddb353f6": {
     "content": [
       {
-        "id": "toolu_01XixvEvHeAJSSXHkY2cD8aN",
+        "id": "toolu_01NdJstAo28biY4VcxFmxxsZ",
+        "input": {
+          "cliente": "Javier",
+          "tipo": "itinerario"
+        },
+        "name": "es_de_venta_existente",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1389,
+      "output_tokens": 81
+    }
+  },
+  "d489747e04f9b8118c80a858": {
+    "content": [
+      {
+        "id": "toolu_016qZKKdgifiirGwGoc3siCB",
         "input": {
           "cliente": "",
           "tipo": "itinerario"
@@ -12,7 +29,7 @@
       }
     ],
     "usage": {
-      "input_tokens": 1149,
+      "input_tokens": 1393,
       "output_tokens": 77
     }
   }
