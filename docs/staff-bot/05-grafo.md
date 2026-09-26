@@ -255,3 +255,6 @@ Al bajar al detalle cambiaron cosas de las secciones 10 y 12; esto las corrige.
     la vez sobre el mismo hilo (con la librería sola, serializar eso sería trabajo nuestro; las estrategias de
     encolado son del Platform, sección 4). Consecuencia: `leer_contexto` (documento 13) lee también las últimas
     frases del bot desde la bandeja de salida, para que "ya lo pagó" contestando a un aviso se entienda.
+11. **Errores de tope de gasto de Anthropic no se reintentan** (documento 18): el 429 `enforced_spend_limit_reached` no trae
+    `retry-after` y el 400 de "specified API usage limits" es un límite propio; se detectan por su código, se alerta al dueño y el bot
+    responde con un mensaje de servicio no disponible. Se suman a la estrategia de errores de la sección 12.
