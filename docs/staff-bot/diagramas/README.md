@@ -10,6 +10,7 @@ se republica el artefacto.
 | `subgrafo-consultar.html` | 07 | https://claude.ai/artifact/1Q8Cmj5y9TGZqhwutmxikS |
 | `subgrafo-cambiar-cancelar.html` | 08 | https://claude.ai/artifact/SFz448QcVTwLTQUu1SLGot |
 | `subgrafo-documentos.html` | 09 | https://claude.ai/artifact/ExdFFRszqGAmL7m5DddyEw |
+| `subgrafo-pagos.html` | 10 | https://claude.ai/artifact/E6dWsjXY7sFHRr5F3zK5dr |
 | `diseno-previo-staff-bot.html` | 05 | https://claude.ai/artifact/5WEEEbMPi8LhgtGHVjGGEL |
 | `grafo-staff-bot-v2.html` | 05 | https://claude.ai/artifact/NDbECLgm1bcfFLYpkGqFNR |
 | `grafo-langgraph.html` | 05 (dibujo generado por LangGraph) | https://claude.ai/artifact/CGD377Fr9N5K43bvp26cc5 |
