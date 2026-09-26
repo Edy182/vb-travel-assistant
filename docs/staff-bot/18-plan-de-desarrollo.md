@@ -1,0 +1,85 @@
+# Plan de desarrollo del staff bot v2 (borrador, 26-sep-2026)
+
+Las decisiones marcadas como propuesta las resolvió Claude por delegación de Edgar; se pueden revertir. No lleva
+fechas ni horas: no hay base para estimarlas sin inventar. Cada fase termina en una **compuerta** medible; las
+horas reales del primer corte darán la medida para las siguientes.
+
+## Principios y de dónde salen
+1. **Evaluaciones primero.** Anthropic ("Demystifying evals for AI agents") recomienda empezar con 20 a 50 tareas
+   sacadas de fallas reales, y advierte que las evaluaciones cuestan más de construir mientras más se esperan.
+   Coincide con la regla del CLAUDE.md de tener un conjunto etiquetado antes de iterar.
+2. **Lo más simple que funcione.** Anthropic ("Building effective agents") recomienda la solución más simple y
+   añadir complejidad solo cuando mejora resultados medibles. El diseño ya es casi todo flujo fijo con modelo en
+   14 nodos; el único bucle de agente es consultar (documento 07). Si consultar funciona con una sola llamada con
+   herramientas, no se construye el bucle acotado hasta que una evaluación lo pida.
+3. **Cortes verticales, no capas.** Fuentes de terceros sobre el patrón *strangler fig*: la reescritura completa
+   solo es razonable cuando el sistema es lo bastante pequeño para especificarse entero, y su falla típica es
+   pasar meses sin nada que probar. Aquí no hay clientes reales, así que **no se necesita el bot viejo en
+   paralelo ni interruptores por franquicia**; se conserva solo hasta la paridad, como punto de comparación en las
+   evaluaciones, no como sistema en servicio.
+4. **Sin LangSmith.** LangChain ofrece integración con pytest y evaluación de trayectorias en LangSmith
+   (documentación oficial). Decidimos no usarlo; el equivalente son nuestras grabaciones (`evals/crm/`) más la
+   ruta que sigue cada mensaje escrita en la traza. Criterio propio.
+
+## Fase 0: antes de programar
+- **Modelo de datos** de los objetos nuevos, en un documento (pasajero, vuelo, servicio, historial, recordatorio,
+  proveedor, contacto, propuesta, pregunta pendiente, bandeja de salida, aviso). Cambios solo hacia adelante,
+  porque el panel de Next.js lee esas tablas. Los datos de prueba actuales se conservan salvo que Edgar diga otra cosa.
+- **Conjunto de evaluación inicial:** 40 a 50 mensajes reales de las trazas con su solicitud correcta, incluidos
+  los que fallaron (apellido suelto, archivo sin dueño, respuesta corta ambigua, itinerario leído como venta nueva).
+- **Prueba con Postgres** (Docker Desktop): pausa dentro de un subgrafo, llegada de un mensaje con la pausa abierta
+  y reanudar tras reiniciar el proceso. Decide la contradicción abierta del documento 05.
+- **Tope de gasto** en la consola de Anthropic y presupuesto de unos 100 USD para el desarrollo (documento de costos
+  de la conversación: de 40 a 70 estimados, con margen).
+- **Meta Cloud API en paralelo, desde ya:** es tiempo de calendario, no de programación (verificación del negocio y
+  aprobación de las seis plantillas). Criterio mío; no verifiqué cuánto tarda la verificación del negocio.
+- **Compuerta:** modelo de datos aprobado, 40 casos etiquetados, la prueba con Postgres pasa las tres pruebas.
+
+## Fase 1: esqueleto caminante y primer corte (documentos, solicitudes 7 y 8)
+Carpeta `staff_bot_v2/`, ramas cortas a master, un PR por pieza.
+- Piezas compartidas mínimas: recepción y ráfaga (ya existe), `entender`, `pedir_dato`, `responder` con la bandeja
+  de salida y `enviar` (Twilio tras un adaptador).
+- Subgrafo de documentos, porque es donde ya hubo bugs reales y no necesita la confirmación.
+- **Compuerta:** los casos de documentos de `evals/crm/conversacion.py` pasan reproduciendo (gratis), el enrutador
+  supera al clasificador actual en el conjunto de evaluación, y `sin_nombres_rotos` y `sin_puntos_ciegos` pasan.
+
+## Fase 2: los cortes de paridad
+En este orden: **registrar y convertir** (trae `confirmar_antes_de_escribir`), **consultar**, **cambiar y cancelar**,
+**pagos**. Cada corte es un PR con su subgrafo, sus casos de evaluación, sus pruebas unitarias de los nodos de código y
+su diagrama y documento actualizados.
+- **Compuerta de cambio de webhook** (propuesta, umbrales por confirmar con la línea base medida): paridad con el bot
+  actual en las solicitudes 1 a 8; en una corrida real (`--real`) pasa igual o mejor que el bot actual en el mismo
+  conjunto; cinco días seguidos de uso real de Edgar y Gisela sin pérdida de datos. Al cumplirla se cambia el webhook y
+  el código viejo se borra.
+
+## Fase 3: capacidades nuevas, una por una
+Recordatorios y `avisar` (dependen de las plantillas de Meta y de la bandeja), proveedores, seguimiento de
+cotizaciones, audio (después de probar de 5 a 10 audios reales en español de México con el proveedor de voz).
+Cada una entra solo cuando está probada, y puede recortarse sin bloquear las demás.
+
+## Cómo se prueba (pirámide)
+1. **Pruebas unitarias de los nodos de código:** son la mayoría de los nodos, puras y gratis.
+2. **Evaluación por nodo de modelo** con grabaciones: los 14 nodos de modelo, cada uno con su conjunto pequeño; se
+   regraba solo cuando cambia el prompt, el modelo o la herramienta (regla del CLAUDE.md).
+3. **Escenarios de conversación completos** (`conversacion.py`), reproducidos gratis.
+4. **`--real` una vez al día** o antes de enseñarle algo a alguien.
+5. **Compuertas fijas:** `sin_nombres_rotos.py` y `sin_puntos_ciegos.py` siempre; nunca dos corridas en paralelo.
+Además, la ruta que siguió cada mensaje (los nodos recorridos) se escribe en la traza y se revisa en los escenarios;
+es lo equivalente a evaluar trayectorias.
+
+## Hecho de cada corte (definición de terminado)
+Pruebas unitarias, casos en el conjunto de evaluación con su grabación, `verificar` de nombres y puntos ciegos
+verdes, costo por turno medido, diagrama y documento actualizados y el PR revisado.
+
+## Riesgos
+1. Pausas dentro de subgrafos con Postgres: sin verificar (la prueba de la fase 0).
+2. Esquema y retención de los puntos de guardado de LangGraph en Postgres: la documentación pide políticas de retención
+   (documento 05, sección 4).
+3. Límites de botones y texto en Twilio, distintos de Meta: sin verificar; se aísla en el adaptador de `enviar`.
+4. Capacidad: la memoria del proyecto dice de 1 a 2 horas al día alrededor del trabajo principal (dato de abril, por
+   confirmar). Con eso, el alcance manda: por eso las capacidades nuevas son la fase 3 y se pueden recortar.
+5. Costo de plantillas de Meta: bajo con las tarifas oficiales (documento 17); falta medir volumen.
+
+## Qué cambia en el diseño por este plan
+Nada del flujo. Solo que **consultar puede empezar como una sola llamada con herramientas** y el bucle acotado se añade si una
+evaluación lo exige, y que el bot viejo deja de ser un sistema en servicio y pasa a ser código de referencia.
