@@ -1674,7 +1674,7 @@
         {
           "vendedor": "Es su itinerario",
           "archivo": {
-            "nombre": "itinerario_javier.pdf",
+            "nombre": "IMG-20270310-WA0007.pdf",
             "content_type": "application/pdf"
           },
           "espera": {
@@ -1804,10 +1804,58 @@
         {
           "vendedor": "Es su itinerario",
           "archivo": {
-            "nombre": "itinerario_javier.pdf",
+            "nombre": "IMG-20270310-WA0007.pdf",
             "content_type": "application/pdf"
           },
           "espera": {
+            "dice": [
+              "no supe de cuál"
+            ]
+          }
+        },
+        {
+          "vendedor": "Duarte",
+          "espera": {
+            "dice": [
+              "Javier Duarte Carmona"
+            ],
+            "documentos": {
+              "Javier Duarte Carmona": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "whatsapp_rellena_el_mensaje_con_el_nombre",
+      "origen": "real",
+      "descripcion": "Pasó de verdad, dos veces la misma noche: al reenviar el PDF sin escribir nada, WhatsApp puso el nombre del archivo como mensaje. Sin caption real, el bot lo leía como venta nueva. El nombre del archivo por sí solo ya dice que es un itinerario, no una cotización.",
+      "ventas_previas": [
+        {
+          "cliente": "Javier Duarte Carmona",
+          "telefono": "5518542255",
+          "destino": "Japón",
+          "fecha_ida": "2027-03-15",
+          "fecha_vuelta": "2027-03-26",
+          "adultos": 4,
+          "precio_venta": 15988,
+          "comision": 2000,
+          "moneda": "USD",
+          "proveedor": "Mega Travel",
+          "numero_reserva": "30208-85RFI0R",
+          "estatus": "vendida",
+          "folio": 1
+        }
+      ],
+      "turnos": [
+        {
+          "vendedor": "itinerario_completo_samurai.pdf",
+          "archivo": {
+            "nombre": "itinerario_completo_samurai.pdf",
+            "content_type": "application/pdf"
+          },
+          "espera": {
+            "registrada": false,
             "dice": [
               "no supe de cuál"
             ]

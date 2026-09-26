@@ -770,9 +770,9 @@ def _adjuntar_a_venta(db, tenant, vendedor, pendiente, datos, client=None):
     return respuesta
 
 
-def _clasificar_archivo_caption(texto, client=None):
-    """¿El texto que acompaña a un archivo dice que es de una venta que YA
-    EXISTE, o no hay ninguna pista de eso?
+def _clasificar_archivo_caption(texto, nombres_archivo=None, client=None):
+    """¿El texto que acompaña a un archivo —o su nombre— dice que es de una
+    venta que YA EXISTE, o no hay ninguna pista de eso?
 
     Hace falta esta pregunta ANTES de decidir si el archivo entra como venta
     nueva. Sin ella, un itinerario que llega solo —la venta ya se cerró hace
@@ -782,49 +782,79 @@ def _clasificar_archivo_caption(texto, client=None):
     segundo archivo mientras hay uno sin confirmar"; este es el caso más
     común, que es el archivo solo.
 
+    El nombre del archivo entra porque WhatsApp, cuando alguien reenvía un
+    documento sin escribir nada, rellena el mensaje con el nombre del
+    archivo — no lo deja vacío. Pasó en producción: "Es su itinerario" ya
+    se detectaba bien, pero "itinerario_completo_samurai.pdf" a secas —el
+    mensaje era literalmente el nombre del archivo, sin una palabra
+    escrita por el usuario— no decía nada como texto y el archivo se leía
+    como venta nueva otra vez. El nombre en sí ya es una pista: "itinerario",
+    "voucher", "boleto", "confirmacion" hablan de algo ya reservado;
+    "cotizacion", "propuesta", nombres genéricos, no.
+
     Modelo barato a propósito: es una pregunta binaria con un mensaje de
     tres palabras delante, no una extracción. Se corre en cada archivo que
     llega sin venta pendiente, así que si fuera el modelo caro se notaría en
     el costo mensual.
     """
-    if not (texto or "").strip():
+    texto = (texto or "").strip()
+    nombres = [n for n in (nombres_archivo or []) if n]
+    if not texto and not nombres:
         return None
+
+    entrada = texto or "(sin mensaje escrito)"
+    if nombres:
+        entrada += "\n\nNombre del archivo: " + ", ".join(nombres)
 
     client = client or anthropic.Anthropic()
     resp = client.messages.create(
         model=MODELO_CLASIFICADOR,
         max_tokens=200,
         system=(
-            "Alguien que vende viajes te mandó un archivo junto con este "
-            "mensaje. Decide si el mensaje dice que el archivo es de una "
-            "venta que YA EXISTE, frente a información de un viaje nuevo "
-            "por cotizar.\n\n"
+            "Alguien que vende viajes te mandó un archivo. Decide si es de "
+            "una venta que YA EXISTE, frente a información de un viaje "
+            "nuevo por cotizar. Tienes dos pistas, en este orden de peso: "
+            "lo que escribió (si escribió algo) y, si no escribió nada o no "
+            "alcanza, el nombre del archivo.\n\n"
             "La palabra que describe el documento —itinerario, voucher, "
-            "comprobante, cotización, paquete— NUNCA es la señal, y no la "
-            "leas como si lo fuera: una \"cotización\" puede ser tanto un "
-            "documento nuevo por registrar como el PDF de una venta que ya "
-            "se cerró hace tiempo. \"Es la cotización de Lorena\" es venta "
-            "existente, exactamente igual que \"es el itinerario de "
-            "Javier\": las dos nombran a alguien.\n\n"
-            "La señal de verdad es si el mensaje NOMBRA a alguien o algo ya "
-            "registrado —un cliente, un destino, un número de reserva— o "
-            "dice cosas como \"es de la señora González\", \"guárdalo en la "
-            "venta de Cancún\", o incluso \"es su itinerario\" sin nombrar a "
-            "nadie. Si nombra o insinúa eso, llama a `es_de_venta_existente` "
-            "así el documento se llame cotización, voucher o lo que sea.\n\n"
-            "Si el mensaje SÍ nombra de quién es, pon eso en `cliente`. Si "
+            "comprobante, cotización, paquete— NUNCA es la señal por sí "
+            "sola cuando viene en una frase, y no la leas como si lo "
+            "fuera: una \"cotización\" puede ser tanto un documento nuevo "
+            "por registrar como el PDF de una venta que ya se cerró hace "
+            "tiempo. \"Es la cotización de Lorena\" es venta existente, "
+            "exactamente igual que \"es el itinerario de Javier\": las dos "
+            "nombran a alguien.\n\n"
+            "Cuando NO escribió nada —el mensaje es \"(sin mensaje "
+            "escrito)\" o es literalmente el nombre del archivo repetido, "
+            "que es lo que manda WhatsApp cuando alguien reenvía sin "
+            "escribir— el nombre del archivo SÍ pesa por sí solo: "
+            "\"itinerario\", \"voucher\", \"boleto\", \"confirmacion\", "
+            "\"comprobante\", \"reserva\" hablan de un documento de algo ya "
+            "reservado. \"cotizacion\", \"propuesta\", \"presupuesto\", o un "
+            "nombre genérico como \"documento.pdf\", no dicen nada — ahí sí "
+            "trátalo como viaje nuevo.\n\n"
+            "La señal de verdad, cuando SÍ hay mensaje escrito, es si "
+            "NOMBRA a alguien o algo ya registrado —un cliente, un "
+            "destino, un número de reserva— o dice cosas como \"es de la "
+            "señora González\", \"guárdalo en la venta de Cancún\", o "
+            "incluso \"es su itinerario\" sin nombrar a nadie. Si nombra o "
+            "insinúa eso, llama a `es_de_venta_existente` así el documento "
+            "se llame cotización, voucher o lo que sea.\n\n"
+            "Si SÍ nombra de quién es —en el mensaje o, a falta de "
+            "mensaje, no hay de dónde sacarlo—, pon eso en `cliente`. Si "
             "deja claro que es de una venta existente pero NO dice de "
-            "cuál —\"es su itinerario\", \"ya se lo mandaron\"— llama a la "
+            "cuál —\"es su itinerario\", un nombre de archivo que solo "
+            "dice \"itinerario\" sin nombre de cliente— llama a la "
             "herramienta IGUAL pero con `cliente` vacío: eso NO es lo "
             "mismo que no llamarla. NUNCA inventes un nombre ni repitas "
             "palabras como \"itinerario\" o \"voucher\" en `cliente`: eso no "
             "es un cliente, es el tipo de documento, y ya va en `tipo`.\n\n"
-            "Solo cuando el mensaje NO nombra a nadie NI insinúa que sea de "
-            "algo ya registrado —viene vacío, o trae destino/fechas/precio "
-            "como datos sueltos de un viaje por cotizar, sin referencia a "
-            "una venta— no llames a nada."
+            "Solo cuando NI el mensaje NI el nombre del archivo dan ninguna "
+            "pista de que sea una venta existente —viene vacío o con un "
+            "nombre genérico, y trae destino/fechas/precio como datos "
+            "sueltos de un viaje por cotizar— no llames a nada."
         ),
-        messages=[{"role": "user", "content": texto}],
+        messages=[{"role": "user", "content": entrada}],
         tools=[{
             "name": "es_de_venta_existente",
             "description": "El archivo es de una venta que ya existe.",
@@ -1741,9 +1771,23 @@ def manejar_lote(tenant, vendedor, mensajes, db=None, client=None, boton=""):
     # ("es el itinerario de Javier"), es una venta que ya existe y no una
     # por registrar. Es el caso normal: el itinerario llega días o semanas
     # después de que la venta se cerró, no hay ninguna extracción abierta.
-    if documentales and textos:
-        datos_adjunto = _clasificar_archivo_caption("\n".join(textos), client=client)
-        if datos_adjunto:
+    #
+    # Se llama SIEMPRE que hay documentales, con texto o sin él — no solo
+    # cuando hay caption. WhatsApp rellena el mensaje con el nombre del
+    # archivo cuando alguien reenvía sin escribir nada, y ese nombre por sí
+    # solo ya es una pista ("itinerario_completo..." no es lo mismo que
+    # "cotizacion_nueva..."); limitar esto a cuando hay texto se comía esa
+    # pista justo en el caso que pasó en producción dos veces la misma noche.
+    if documentales:
+        nombres = [a.get("nombre") for a in archivos_meta if a.get("nombre")]
+        datos_adjunto = _clasificar_archivo_caption(
+            "\n".join(textos), nombres_archivo=nombres, client=client)
+        # `is not None`, no un `if` a secas: `_clasificar_archivo_caption`
+        # devuelve `{}` —un diccionario vacío, que Python trata como falso—
+        # cuando sabe que es una venta existente pero no de cuál. Un `if
+        # datos_adjunto:` se comía justo esa respuesta y volvía a caer en
+        # extracción, el mismo bug que esto se construyó para evitar.
+        if datos_adjunto is not None:
             return _adjuntar_archivo_suelto(db, tenant, vendedor,
                                             datos_adjunto, archivos_meta,
                                             client=client)
