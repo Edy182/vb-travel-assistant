@@ -67,6 +67,43 @@ Cada una entra solo cuando está probada, y puede recortarse sin bloquear las de
 Además, la ruta que siguió cada mensaje (los nodos recorridos) se escribe en la traza y se revisa en los escenarios;
 es lo equivalente a evaluar trayectorias.
 
+## Cómo gastar lo menos posible en las pruebas (26-sep-2026)
+Ordenadas de más a menos ahorro. La regla de fondo ya es la del CLAUDE.md: reproducir gratis, regrabar solo lo que cambió.
+
+1. **La mayor parte del sistema no toca el modelo.** De unos 120 nodos, solo 14 llaman al modelo; el resto se prueba con
+   pruebas unitarias gratis. Criterio propio, apoyado en el diseño.
+2. **Lo mecánico del grafo se prueba con un modelo de mentira**, un guion fijo de respuestas: pausas, reanudar, la
+   bandeja de salida, la idempotencia, la cola de fallidos. Cuesta $0 y no depende de que el modelo conteste igual. Criterio propio.
+3. **Reproducir con grabaciones** en cada cambio de código y en cada PR; **nunca `--real` en CI.** Fuentes de terceros
+   (promptcheck, el patrón VCR para LLM) describen lo mismo: grabar una vez, reproducir gratis, y devolver error si el
+   prompt no está grabado.
+4. **Grabar por llamada, no por caso.** Hoy una grabación es un caso completo y, si cambia un prompt, se regraba el
+   caso entero. Si la clave de cada grabación es el resumen (hash) de esa llamada al modelo, un cambio en el prompt de un
+   solo nodo regraba solo las llamadas a ese nodo y el resto se reproduce gratis. Los mismos artículos de terceros
+   lo llaman modo automático. Requiere cambiar `evals/crm/grabadora.py`; es la mejora con mayor ahorro. **Es una
+   propuesta mía y no medí cuánto ahorra.**
+5. **Empezar con conjuntos pequeños** (de 20 a 50 casos, según Anthropic) y crecer solo cuando una falla real lo pide, en vez de
+   ampliar por ampliar.
+6. **Probar la mecánica con el modelo barato** (Haiku) y **medir con el modelo de producción solo en la compuerta**; un
+   nodo cuyo modelo de producción es Sonnet se evalúa en Sonnet antes de fijarlo. Criterio propio.
+7. **Tope duro de gasto en el ejecutor de pruebas:** suma el uso de tokens y aborta si una corrida pasa de un límite,
+   con `max_tokens` acotado y temperatura 0 en las pruebas, y muestra el costo de cada corrida. Es la defensa contra el
+   descuido del 24 de septiembre. Se suma a un tope mensual en la consola de Anthropic. Criterio propio.
+8. **Comprobar contra la base de datos, no con un modelo juez**, como ya se hace. En la mayoría de los proyectos el juez es
+   la mitad del gasto (CLAUDE.md).
+9. **Orden de menor a mayor costo y fallar rápido:** unitarias, grabaciones, evaluación por nodo, `--real`.
+10. **Caché de prompts en las corridas `--real`.** Fuente oficial de Anthropic: una lectura de caché cuesta el 10 % de la
+    entrada (5 % en Opus 5.5) y el ahorro se apila con otros descuentos; sirve al prompt largo y fijo del enrutador. La caché
+    dura 5 minutos por omisión y no verifiqué el mínimo de tokens para que un prompt se pueda cachear.
+
+**Lo que no haría por ahora: la Batch API.** Es oficial que da 50 % de descuento y que se recomienda para evaluaciones
+sin prisa, pero con las cifras de esta conversación (una corrida del enrutador vale unos $0.30) ahorraría centavos y añade un
+ejecutor asíncrono que mantener. Los diálogos de varios turnos tampoco caben en lote, porque cada respuesta depende de la anterior.
+Reevaluar si el conjunto de evaluación crece a miles de casos.
+
+**Efecto en el presupuesto:** la estimación de $40 a $70 suponía regrabar casos completos. Con grabación por llamada, mi
+estimación sin medir es de unos $25 a $45. Es una estimación, no una medición; se mide en el primer corte.
+
 ## Hecho de cada corte (definición de terminado)
 Pruebas unitarias, casos en el conjunto de evaluación con su grabación, `verificar` de nombres y puntos ciegos
 verdes, costo por turno medido, diagrama y documento actualizados y el PR revisado.
