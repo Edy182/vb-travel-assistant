@@ -9,6 +9,9 @@ código ni framework: son las categorías con las que se va a diseñar el grafo.
 |---|---|---|
 | **Operación** | Una cotización o una venta de un viaje | Un solo registro con `tipo` (cotización o venta) y `etapa` (borrador, registrada, cancelada). Una cotización que se cae queda cancelada con motivo ("perdida"). Guarda fecha de cotización, fecha de venta, precio cotizado y precio vendido |
 | **Cliente** | Quien compra | Se busca por teléfono y, si no hay, por nombre |
+| **Pasajero** | Quien viaja | Varios por operación. Sus identificaciones y pasaportes le pertenecen a él, no a la operación |
+| **Vuelo** | Un tramo aéreo de una operación | Varios por operación (ida, regreso, escalas): aerolínea, número, horarios. Opcional |
+| **Servicio** | Hotel, traslado, tour u otro dentro de una operación | Un solo objeto con `tipo`. Fechas, proveedor opcional y notas. Opcional, nunca se exige. El documento completo sigue existiendo aparte |
 | **Documento** | Archivo o liga de una operación | Siete tipos: itinerario, cotización, voucher, comprobante de pago, identificación, pasaporte, otro. Con o sin texto (identificación y pasaporte nunca) |
 | **Pago** | Un abono a una venta | Solo se registra, no se cobra. Puede llevar un comprobante |
 | **Proveedor** | Mayorista o servicio | Nombre único |
@@ -53,6 +56,9 @@ deshacer, D toca dinero o plazos, X destruye. "Confirma": si el bot pide confirm
 | `adjuntar_documento` | Crear un documento (deduce el tipo, lo transcribe salvo identificación y pasaporte) | R | no |
 | `registrar_pago` | Crear un pago | D | sí |
 | `corregir_pago` | Modificar un pago | D | sí |
+| `gestionar_pasajero` | Crear, modificar o anular pasajeros de una operación | R | no |
+| `gestionar_vuelo` | Crear, modificar o anular vuelos de una operación | R | no |
+| `gestionar_servicio` | Crear, modificar o anular servicios de una operación | R | no |
 | `crear_recordatorio` | Crear un recordatorio | R | sí (confirma el cuándo) |
 | `gestionar_recordatorio` | Ver, cambiar, posponer o quitar | R | no |
 | `gestionar_proveedor` | Agregar, cambiar o borrar proveedores y contactos | R o X | sí al borrar |
@@ -90,7 +96,7 @@ Salen de las 14 solicitudes y se aplican en código, no en el criterio del model
 
 ## 6. Para confirmar con Edgar
 1. ¿"Operación" es un buen nombre para lo que abarca cotización y venta, o prefieres otro?
-2. ¿Los objetos están completos? (No incluí "viaje", "pasajero" ni "vuelo" como objetos: hoy viven
-   dentro de la operación.)
-3. ¿Las herramientas te parecen del tamaño correcto? Son 18; podrían ser menos y más grandes, o más y
+2. Decidido: pasajero y vuelo son objetos; "viaje" no (destino, fechas y hotel son atributos de la
+   operación). Propuesto por Claude, por confirmar: un solo objeto "servicio" para hotel, traslado y tour.
+3. ¿Las herramientas te parecen del tamaño correcto? Son 21; podrían ser menos y más grandes, o más y
    más pequeñas.
