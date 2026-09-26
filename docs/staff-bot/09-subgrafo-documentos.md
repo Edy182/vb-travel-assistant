@@ -29,8 +29,9 @@ tablas: artefacto "Subgrafo documentos". Pendiente de confirmación de Edgar en 
 Escanear cada archivo con antivirus es lo que recomiendan las guías de carga segura. **No se implementa en
 la primera versión.** Motivo: cada archivo lo manda personal de la propia franquicia, no el público, y
 añadir el escaneo agrega un servicio nuevo que mantener. **Se retoma** cuando ocurra lo primero de esto:
-la plataforma llegue a un número de franquicias que Edgar fije (propuesta: 20), o una franquicia empiece a
-recibir archivos de clientes finales sin pasar por su personal, o aparezca un archivo malicioso real. Hasta
+una franquicia empiece a recibir archivos de clientes finales sin pasar por su personal, o aparezca un
+archivo malicioso real. No se fija un número de franquicias: no encontramos ninguna fuente que lo respalde
+y el riesgo depende de quién manda los archivos, no de cuántas franquicias haya. Hasta
 entonces la mitigación es la validación de tipo y tamaño y guardar fuera de cualquier ruta pública.
 
 ## Reglas de las solicitudes que aplica

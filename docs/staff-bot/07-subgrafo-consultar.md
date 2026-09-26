@@ -8,6 +8,10 @@ artefacto "Subgrafo consultar". Confirmado por Edgar.
   una recomendación general y nunca inventa cifras. Lo legal, lo fiscal y lo específico de un proveedor no
   se contesta de memoria; se cumple con instrucciones al modelo y casos de eval, no con código (el código
   no puede detectar el tema). Riesgo vigilado con evals.
+  **Acotada a ventas de viajes, sin conversación libre** (decisión del 26-sep por la política de WhatsApp
+  Business de enero de 2026, que prohíbe los asistentes de propósito general): un tema fuera de ventas y
+  viajes recibe una respuesta corta diciendo que el bot no lo cubre, y no hay charla de ida y vuelta. Se
+  cumple con instrucciones y casos de eval, y hay que leer los términos oficiales de Meta antes de lanzar.
 - **4, sobre datos:** el único bucle tipo agente del bot, acotado. Nodos: `preparar_consulta` (código),
   `agente_consulta` (modelo con 4 herramientas de solo lectura), `ejecutar_herramienta` (recuperación, con
   permisos y máximo 5 filas), `control_de_iteraciones` (código), `cortar`, `pedir_dato` (cuando hay varias
