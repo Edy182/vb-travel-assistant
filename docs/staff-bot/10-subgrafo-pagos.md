@@ -1,7 +1,7 @@
 # Subgrafo: pagos (borrador, 26-sep-2026)
 
 Solicitud 9 (apuntar un pago y corregirlo). Diagrama y tablas: artefacto "Subgrafo pagos". Las decisiones
-marcadas como propuesta esperan la confirmación de Edgar.
+marcadas como propuesta las resolvió Claude por delegación de Edgar; se pueden revertir.
 
 ## Estructura
 - **Pago nuevo:** `identificar_venta`, `validar_venta`, `interpretar_pago` (modelo), `validar_pago`,
@@ -39,15 +39,15 @@ cotización responde que primero se convierta; una cancelada no recibe pagos); 6
 y pide confirmar; 7 abono igual (monto, fecha y venta) pregunta si es otro; 8 corregir con confirmación e
 historial, borrar no.
 
-## Preguntas para Edgar
-1. Cuando el saldo llega a cero, ¿la venta se marca como pagada o el bot solo lo dice? Las reglas no lo
-   definen; propuesta: solo lo dice, sin cambiar la etapa.
-2. Si el pago viene en otra moneda, ¿queda guardado el monto original junto con el equivalente? Propuesta:
-   sí, los dos (decisión 7).
-3. El aviso de abono repetido hoy compara monto, fecha y venta. Un mismo comprobante (misma huella del
-   archivo, como en el documento 09) ya ligado a otro abono de esa venta sería una señal casi segura de
-   duplicado. Propuesta: añadirla a `validar_pago`. Las guías de pagos duplicados recomiendan comparar
-   varios datos a la vez y no volver la revisión tan pesada que se evite (fuentes de terceros).
+## Preguntas resueltas (Edgar delegó la respuesta a Claude, 26-sep-2026)
+1. **Saldo en cero: el bot solo lo dice, no cambia la etapa ni marca la venta como pagada.** Mismo principio
+   que el saldo derivado (decisión 2): un estado que se deduce de los pagos no se guarda aparte, porque se
+   desfasa si un pago se corrige. Si el panel quiere mostrar "pagada", la calcula del saldo. Apoyo: las
+   guías de terceros sobre derivar el saldo; el razonamiento de extenderlo al estado es criterio propio.
+2. **Se guardan el monto original, su moneda y el equivalente** (decisión 7).
+3. **La misma huella de comprobante ya ligada a otro abono de esa venta se suma al aviso de repetido.** Sigue
+   siendo una pregunta ("¿es otro abono?", con esa razón por delante) y no un bloqueo: un aviso que detiene el
+   trabajo se termina evitando, y las guías de pagos duplicados advierten justo eso (fuentes de terceros).
 
 ## De dónde sale cada decisión (búsquedas del 26-sep-2026)
 **Documentación oficial de LangChain** (docs.langchain.com/oss/python/langchain/human-in-the-loop): la pausa antes
