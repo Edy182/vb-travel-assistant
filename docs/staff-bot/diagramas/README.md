@@ -14,6 +14,7 @@ se republica el artefacto.
 | `subgrafo-recordatorios.html` | 11 | https://claude.ai/artifact/Smra3tpxKhREFmSJkeBQ76 |
 | `subgrafo-proveedores.html` | 12 | https://claude.ai/artifact/9yaT6qqRFV7FfSD8W6qVtQ |
 | `pieza-entender.html` | 13 | https://claude.ai/artifact/2dJtepJTbRL6itJi8HPqZJ |
+| `pieza-confirmar.html` | 14 | https://claude.ai/artifact/A7Yfm1KGTJPh8fxxeBnhG4 |
 | `diseno-previo-staff-bot.html` | 05 | https://claude.ai/artifact/5WEEEbMPi8LhgtGHVjGGEL |
 | `grafo-staff-bot-v2.html` | 05 | https://claude.ai/artifact/NDbECLgm1bcfFLYpkGqFNR |
 | `grafo-langgraph.html` | 05 (dibujo generado por LangGraph) | https://claude.ai/artifact/CGD377Fr9N5K43bvp26cc5 |
