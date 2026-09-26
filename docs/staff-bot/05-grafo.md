@@ -182,7 +182,7 @@ Entrada: el mensaje ya con la ráfaga junta, o el reloj. Diagrama: artefacto "Gr
 
 ## 11. Siguiente
 Diseñar cada paso con detalle. Hechos: registrar y convertir (06), consultar (07), cambiar y cancelar (08) y
-documentos (09). Faltan pagos, recordatorios y proveedores, y las piezas compartidas (`entender`,
+documentos (09). Ya están también pagos (10), recordatorios (11) y proveedores (12). Faltan las piezas compartidas (`entender`,
 `pedir_dato`, `confirmar_antes_de_escribir`, `responder`, `avisar`).
 
 ## 12. Diseño previo (26-sep-2026, confirmado por Edgar)
@@ -219,7 +219,8 @@ vigilar reintentos, fallas de herramientas, latencia, costo por mensaje y respue
    documentación dice que las pausas suben al grafo principal, pero no lo hemos probado con nuestros subgrafos.
 2. Límites de tiempo del webhook de Twilio y diseño de responder rápido y procesar después.
 3. Compatibilidad de conversaciones pausadas cuando cambia el grafo (la documentación no lo cubre).
-4. Detalle interior de los subgrafos que faltan: pagos, recordatorios y proveedores.
+4. Detalle interior de las piezas compartidas: `entender`, `pedir_dato`, `confirmar_antes_de_escribir`, `responder`
+   y `avisar`. Los siete subgrafos ya están diseñados (documentos 06 a 12).
 5. Modelo de datos de los objetos nuevos; reloj de avisos y plantillas; plan de pruebas y transición.
 
 ## 14. Ajustes tras diseñar los subgrafos 06 a 09 (26-sep-2026)
@@ -240,3 +241,6 @@ Al bajar al detalle cambiaron cosas de las secciones 10 y 12; esto las corrige.
    el diagrama de secuencia de Javier y Norma (sección 12) supone que cada respuesta pasa antes por `entender`,
    que es lo que detectaría "material nuevo" mientras hay una pregunta abierta. No se puede decidir sin la
    prueba del punto 13.1. Mientras tanto, los subgrafos suponen la primera.
+7. **Consultar el directorio de proveedores (solicitud 11) se enruta a consultar (paso 4, 12), no a proveedores:**
+   la herramienta `consultar_proveedor` es de solo lectura y ya vive ahí. El paso de proveedores solo agrega,
+   cambia y borra. `entender` debe clasificar así (documento 12).
