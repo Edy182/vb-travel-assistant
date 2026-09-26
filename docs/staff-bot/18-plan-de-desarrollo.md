@@ -31,8 +31,9 @@ horas reales del primer corte darán la medida para las siguientes.
   y reanudar tras reiniciar el proceso. Decide la contradicción abierta del documento 05.
 - **Tope de gasto** en la consola de Anthropic y presupuesto de unos 100 USD para el desarrollo (documento de costos
   de la conversación: de 40 a 70 estimados, con margen).
-- **Meta Cloud API en paralelo, desde ya:** es tiempo de calendario, no de programación (verificación del negocio y
-  aprobación de las seis plantillas). Criterio mío; no verifiqué cuánto tarda la verificación del negocio.
+- **~~Meta Cloud API en paralelo~~ (cambiado el 26-sep, ver documento 22):** Edgar prefiere quedarse en Twilio, así que la migración a Meta sale
+  del camino crítico. Sigue siendo tiempo de calendario registrar el remitente de WhatsApp en Twilio y lograr la aprobación de las seis plantillas
+  (la aprueba Meta aunque se envíe por Twilio). Twilio cobra 0.005 dólares por mensaje además de Meta, incluso dentro de la ventana de 24 horas; se mide el volumen real y se decide el cambio con una regla (documento 22).
 - **Especificación anclada (spec-anchored), ver la sección de SDD:** (1) tabla regla-caso: cada regla de los documentos 02 a 17
   con al menos un caso de evaluación y la lista de las que no tienen ninguno; (2) contratos escritos: esquema del estado, esquema
   de entrada y salida de cada nodo de modelo, plantillas de mensaje y el modelo de datos; (3) plan y tareas por corte, derivados

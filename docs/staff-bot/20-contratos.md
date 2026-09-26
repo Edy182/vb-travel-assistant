@@ -68,7 +68,7 @@ Unión con etiqueta `tipo`: `registrada`, `convertida`, `cambiada`, `cancelada`,
 Trece fichas: son los nodos de modelo de los documentos 06 a 13, con `transcribir_documento` una sola vez (aparece en los documentos 06 y 09) y el reconocimiento de voz fuera de la lista, porque no es un modelo de Claude.
 **Forma común:** cada nodo llama a la API con una herramienta cuyo esquema es su salida y `tool_choice` forzado, con `strict: true` (documentación oficial de Anthropic, "Structured outputs" y "Strict tool use");
 los campos de lista cerrada se declaran como `enum`. El código valida la salida después. Si falla la validación, un reintento con el error como contexto; si falla otra vez, el subgrafo pregunta
-al usuario o responde `no_se_hizo`. **Ningún nodo decide permisos, franquicia ni identidad**: eso viene de `usuario`. El modelo de partida es una propuesta y se decide con la evaluación (documento 18):
+al usuario o responde `no_se_hizo`. **Ningún nodo decide permisos, franquicia ni identidad**: eso viene de `usuario`. El modelo y el proveedor de partida son una propuesta y se deciden con la evaluación (documentos 18 y 22; Anthropic es el proveedor de partida y se compara con otros dos):
 Haiku 4.5 ($1/$5 por millón de tokens) para lo corto y cerrado, Sonnet 5 ($2/$10) para leer documentos y para el agente de consulta.
 
 | # | Nodo | Modelo de partida | Ve | Nunca ve | Salida |
