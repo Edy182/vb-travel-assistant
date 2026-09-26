@@ -34,6 +34,9 @@ Las decisiones marcadas como propuesta las resolvió Claude por delegación de E
 5. Bandeja de salida y proceso `enviar`: reclamo con `FOR UPDATE SKIP LOCKED`, despertar inmediato, reintentos, orden por conversación y adaptador de Twilio.
 6. Traza y `gasto_llm` por franquicia, con topes diario y mensual; manejo de los errores de tope de Anthropic (no se reintentan).
 7. Doble de modelo con guion, grabación por llamada en `evals/crm/grabadora.py` y ejecutor del conjunto del enrutador con tope de gasto por corrida.
+8. Interfaz mínima para llamar al modelo (entrada de nodo, esquema, salida validada) con un adaptador por proveedor, y **comparación de tres proveedores** (Anthropic, un modelo pequeño de Google y uno de OpenAI) sobre el enrutador, el clasificador de archivos, el motivo, el pago y la extracción de PDF, midiendo exactitud, latencia y costo (documento 22). Un nodo cambia de proveedor solo si gana con datos.
+9. Verificar en la documentación de Twilio los límites de botones y listas y cómo llega un botón tocado al webhook, antes de empezar el corte 1.
+10. Contar mensajes y el cargo de Twilio por franquicia desde el primer día, junto con `gasto_llm`.
 **Terminado:** los escenarios sin modelo pasan (mensaje duplicado, envío reintentado, pausa reanudada tras reinicio con Postgres); Edgar creó el workspace de desarrollo con su tope.
 
 ## Corte 1: `entender`, `pedir_dato`, `responder` y documentos (solicitudes 7 y 8)
@@ -73,7 +76,7 @@ entrega con liga firmada; `clasificar_solicitud` con el conjunto de 89 casos; `p
 
 ## Corte 6: recordatorios y avisos (solicitud 10 y solicitud 14)
 **Piezas:** documentos 11 y 17. **Tablas:** `avisos`, `historial_seguimiento` dentro de `historial`.
-**Dependencia externa:** las seis plantillas de Meta aprobadas y la migración a Meta Cloud API (calendario, no programación; se inicia desde la fase 0). Sin ellas, este corte se prueba con un doble del envío.
+**Dependencia externa:** las seis plantillas aprobadas por Meta a través de Twilio y el remitente de WhatsApp registrado en Twilio (calendario, no programación; se inicia desde la fase 0). Edgar prefiere quedarse en Twilio (documento 22). Sin ellas, este corte se prueba con un doble del envío.
 **Reglas por escribir primero:** 19 de las 22, casi todas.
 **Tareas:** `interpretar_recordatorio` con el doble cálculo de la fecha; reloj cada 5 minutos con reclamo atómico; vigencia, ventana nocturna, juntar avisos y destinatarios; seguimiento de cotizaciones; borradores sin respuesta; hora local y zona.
 **Terminado:** un aviso no se duplica ante un reinicio y tras una caída solo sale la etapa de hoy.
@@ -90,7 +93,7 @@ entrega con liga firmada; `clasificar_solicitud` con el conjunto de 89 casos; `p
 Cambio de webhook en un solo PR cuando el corte 5 esté terminado y se cumpla la compuerta del documento 18 (paridad con el bot actual en las solicitudes 1 a 8, una corrida real igual o mejor y cinco días de uso real sin pérdida de datos). Ese día: copia de respaldo y `reiniciar_base_v2.py` (revisar antes con la opción sin borrar), y se borra el código viejo. Los cortes 6 a 8 pueden llegar después.
 
 ## Riesgos de este plan
-1. Los cortes 6 y 7 dependen de terceros (Meta, la carga de proveedores); si se atrasan, el cambio final espera solo hasta el corte 5.
+1. Los cortes 6 y 7 dependen de terceros (Meta y Twilio para las plantillas, la carga de proveedores); el cargo de Twilio por mensaje puede pesar mucho en el margen (documento 22); si se atrasan, el cambio final espera solo hasta el corte 5.
 2. El corte 2 es el más grande (registrar, confirmar, borradores, datos del directorio); se puede partir en dos PRs.
 3. La capacidad de una persona con 1 o 2 horas al día (memoria del proyecto, dato de abril, por confirmar): por eso los cortes 6 a 8 son recortables.
 4. Los casos por escribir son la mayor parte del trabajo de cada corte; conviene no dejarlos para el final.
