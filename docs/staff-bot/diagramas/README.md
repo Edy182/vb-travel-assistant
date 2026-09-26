@@ -16,6 +16,7 @@ se republica el artefacto.
 | `pieza-entender.html` | 13 | https://claude.ai/artifact/2dJtepJTbRL6itJi8HPqZJ |
 | `pieza-confirmar.html` | 14 | https://claude.ai/artifact/A7Yfm1KGTJPh8fxxeBnhG4 |
 | `pieza-pedir-dato.html` | 15 | https://claude.ai/artifact/4gSMbHSZk7uUPpE7Ctddqc |
+| `pieza-responder.html` | 16 | https://claude.ai/artifact/TxQR5m9kae6g59wr3XNUGz |
 | `diseno-previo-staff-bot.html` | 05 | https://claude.ai/artifact/5WEEEbMPi8LhgtGHVjGGEL |
 | `grafo-staff-bot-v2.html` | 05 | https://claude.ai/artifact/NDbECLgm1bcfFLYpkGqFNR |
 | `grafo-langgraph.html` | 05 (dibujo generado por LangGraph) | https://claude.ai/artifact/CGD377Fr9N5K43bvp26cc5 |
