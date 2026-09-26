@@ -182,3 +182,39 @@ Entrada: el mensaje ya con la ráfaga junta, o el reloj. Diagrama: artefacto "Gr
 
 ## 11. Siguiente
 Diseñar cada paso con detalle: sus nodos internos y cómo aplica las reglas de sus solicitudes.
+
+## 12. Diseño previo (26-sep-2026, confirmado por Edgar)
+
+Proceso seguido: "Thinking in LangGraph" (docs.langchain.com/oss/python/langgraph/thinking-in-langgraph).
+Diagrama, esquema del estado, errores y caso de punta a punta en el artefacto "Diseño previo del staff bot".
+
+**Tipos de nodo:** entender = modelo; pedir_dato y confirmar_antes_de_escribir = entrada del usuario;
+responder y falla_inesperada = acción; avisar = recuperación y acción; los siete grupos son subgrafos que
+mezclan tipos y se detallan por dentro (un nodo hace una sola cosa).
+
+**Errores:**
+1. Pasajeros: reintento con espera creciente y aleatoriedad (`RetryPolicy`), máximo 3, solo en pasos
+   seguros de repetir. No se reintentan errores de programación.
+2. El modelo se equivoca en un argumento: guardar el error en el estado y reintentar una vez; si
+   persiste, preguntar al usuario.
+3. El usuario debe arreglar algo: pausar y preguntar.
+4. Inesperado: traza, cola de fallidos y mensaje breve; alerta al dueño si ocurre al escribir o si pasan
+   3 en 10 minutos (umbrales propuestos por Claude).
+5. Nunca datos a medias: una transacción por escritura y clave de idempotencia por mensaje (el identificador
+   de Twilio).
+6. Mensajes que fallan tras los reintentos: cola de fallidos para revisión manual.
+
+**Añadidos por las prácticas actuales:** responder rápido al webhook y procesar después de guardar el
+mensaje (verificar los límites de tiempo de Twilio antes; hoy el webhook espera 12 s por las ráfagas);
+vigilar reintentos, fallas de herramientas, latencia, costo por mensaje y respuestas vacías.
+
+**Estado:** datos crudos, no texto formateado; los archivos por referencia; la salida con esquema propio.
+
+## 13. Puntos por verificar o decidir
+1. Qué hace LangGraph si llega un mensaje nuevo mientras hay una pausa (`interrupt`) abierta. El diseño
+   asume que `entender` lee la pregunta pendiente en cada mensaje y que el turno termina tras preguntar;
+   verificarlo en una prueba, con Postgres.
+2. Límites de tiempo del webhook de Twilio y diseño de responder rápido y procesar después.
+3. Compatibilidad de conversaciones pausadas cuando cambia el grafo (la documentación no lo cubre).
+4. Detalle interior de cada uno de los siete subgrafos (empezar por registrar_convertir).
+5. Modelo de datos de los objetos nuevos; reloj de avisos y plantillas; plan de pruebas y transición.
