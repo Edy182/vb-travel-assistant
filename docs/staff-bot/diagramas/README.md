@@ -1,0 +1,16 @@
+# Diagramas del staff bot
+
+HTML fuente de los artefactos de claude.ai (privados). El `.md` de `docs/staff-bot/` es la fuente de verdad;
+estos diagramas se derivan de él. Regla: cuando cambia un `.md` de subgrafo, se actualiza su diagrama aquí y
+se republica el artefacto.
+
+| Archivo | Documento | Artefacto |
+|---|---|---|
+| `subgrafo-registrar-convertir.html` | 06 | https://claude.ai/artifact/6N9TWSw3zdAt4rRtXk5ndB |
+| `subgrafo-consultar.html` | 07 | https://claude.ai/artifact/1Q8Cmj5y9TGZqhwutmxikS |
+| `subgrafo-cambiar-cancelar.html` | 08 | https://claude.ai/artifact/SFz448QcVTwLTQUu1SLGot |
+| `subgrafo-documentos.html` | 09 | https://claude.ai/artifact/ExdFFRszqGAmL7m5DddyEw |
+| `diseno-previo-staff-bot.html` | 05 | https://claude.ai/artifact/5WEEEbMPi8LhgtGHVjGGEL |
+| `grafo-staff-bot-v2.html` | 05 | https://claude.ai/artifact/NDbECLgm1bcfFLYpkGqFNR |
+| `grafo-langgraph.html` | 05 (dibujo generado por LangGraph) | https://claude.ai/artifact/CGD377Fr9N5K43bvp26cc5 |
+| `flujo-staff-bot.html` | bot actual | https://claude.ai/artifact/X4jpwKWGqscaArkBbptCrZ |

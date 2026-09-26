@@ -1,0 +1,64 @@
+<title>Grafo generado por LangGraph</title>
+<style>
+:root{--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#d6d3d1;--card:#ffffff}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--card:#e7e5e4;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--card:#e7e5e4;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55;padding-inline:16px;padding-block:24px;max-width:1000px;margin-inline:auto}
+h1{font-size:1.6rem;margin:0 0 4px}
+p.lead{color:var(--muted);margin:0 0 16px;max-width:70ch}
+figure{margin:12px 0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;color:#1c1917}
+figcaption{color:#57534e;font-size:.85rem;margin-top:8px;max-width:75ch}
+code{font-size:.85em}
+</style>
+<h1>Grafo generado por LangGraph</h1>
+<p class="lead">Este dibujo no lo hice yo a mano: sale de <code>get_graph().draw_mermaid()</code>, la función de la propia librería, aplicada a una especificación YAML (<code>staff_bot.yml</code>) procesada con <code>langgraph-gen</code>. Los nodos con esquinas redondeadas son pasos; las líneas punteadas son aristas condicionales; las continuas, fijas.</p>
+<figure>
+<pre class="mermaid">
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	entender(entender)
+	registrar_convertir(registrar_convertir)
+	consultar(consultar)
+	cambiar_cancelar(cambiar_cancelar)
+	documentos(documentos)
+	pagos(pagos)
+	recordatorios(recordatorios)
+	proveedores(proveedores)
+	pedir_dato(pedir_dato)
+	confirmar_antes_de_escribir(confirmar_antes_de_escribir)
+	responder(responder)
+	avisar(avisar)
+	__end__([<p>__end__</p>]):::last
+	__start__ -. &nbsp;reloj&nbsp; .-> avisar;
+	__start__ -. &nbsp;mensaje&nbsp; .-> entender;
+	cambiar_cancelar --> confirmar_antes_de_escribir;
+	confirmar_antes_de_escribir --> responder;
+	consultar --> responder;
+	documentos --> responder;
+	entender -. &nbsp;cambiar&nbsp; .-> cambiar_cancelar;
+	entender -.-> consultar;
+	entender -.-> documentos;
+	entender -.-> pagos;
+	entender -. &nbsp;no_claro&nbsp; .-> pedir_dato;
+	entender -.-> proveedores;
+	entender -.-> recordatorios;
+	entender -. &nbsp;registrar&nbsp; .-> registrar_convertir;
+	pagos --> confirmar_antes_de_escribir;
+	pedir_dato --> entender;
+	proveedores --> confirmar_antes_de_escribir;
+	recordatorios --> confirmar_antes_de_escribir;
+	registrar_convertir --> confirmar_antes_de_escribir;
+	avisar --> __end__;
+	responder --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+
+</pre>
+<figcaption>Es el mismo diseño de la versión anterior, sin las pausas dibujadas: en LangGraph las pausas (checkpoints) no son nodos aparte, se declaran dentro de un nodo con <code>interrupt()</code>, así que el dibujo automático no las muestra. Cuando una arista condicional no tiene etiqueta, su nombre es el del nodo al que va.</figcaption>
+</figure>

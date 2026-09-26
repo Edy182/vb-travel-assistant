@@ -1,0 +1,90 @@
+<title>Subgrafo cambiar y cancelar</title>
+<style>
+:root{--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#d6d3d1;--code:#9a3412}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55;padding-inline:16px;padding-block:24px;max-width:1040px;margin-inline:auto}
+h1{font-size:1.6rem;margin:0 0 4px}
+h2{font-size:1.2rem;margin:36px 0 6px}
+p.lead{color:var(--muted);margin:0 0 14px;max-width:72ch}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0;font-size:.85rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid #0006;display:inline-block}
+figure{margin:12px 0;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;color:#1c1917}
+figcaption{color:#57534e;font-size:.85rem;margin-top:8px;max-width:78ch}
+table{border-collapse:collapse;width:100%;font-size:.86rem}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:7px 9px}
+th{color:var(--muted);font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+code{color:var(--code);font-size:.85em}
+.wrap{overflow-x:auto}
+</style>
+
+<h1>Subgrafo: cambiar y cancelar</h1>
+<p class="lead">Solicitudes 5 (cambiar un dato de una venta o cotización) y 6 (cancelar). Son las dos que modifican o cierran algo que ya existe, así que aquí pesan la confirmación, el historial y no pisar el cambio de otra persona. Borrador de diseño: el modelo aparece en dos nodos.</p>
+
+<div class="legend">
+  <span><i class="sw" style="background:#fdba74"></i>Modelo</span>
+  <span><i class="sw" style="background:#bfdbfe"></i>Recuperación de datos</span>
+  <span><i class="sw" style="background:#e7e5e4"></i>Regla o control en código</span>
+  <span><i class="sw" style="background:#bbf7d0"></i>Acción (escribe en la base)</span>
+  <span><i class="sw" style="background:#fde68a"></i>Pausa: espera al usuario</span>
+</div>
+
+<figure>
+<pre class="mermaid">
+flowchart TD
+IN(["entra desde entender: 5 o 6"]) --> ID["identificar_operacion: busca la venta o cotización que se nombra"]
+ID -->|"varias"| PC{{"pedir_dato: ¿cuál?"}}
+ID -->|"ninguna"| NE["no_encontrada: lo dice y ofrece buscar de otra forma"]
+ID -->|"una"| R{"¿5 o 6?"}
+R -->|"5 cambiar"| IC["interpretar_cambio: qué dato y qué valor nuevo"]
+IC --> VC["validar_cambio: permiso, dato editable, venta no cancelada, coherencia"]
+VC -->|"valor ambiguo, ej. el 20"| PV{{"pedir_dato: ¿de qué mes?"}}
+VC -->|"datos del cliente"| PA{{"pedir_dato: ¿a todas sus ventas o solo a esta?"}}
+VC -->|"pasa"| RG["clasificar_riesgo: ¿toca dinero o plazos?"]
+RG -->|"no"| AP
+RG -->|"sí"| CF{{"confirmar_antes_de_escribir: muestra el antes y el después"}}
+CF -->|"confirmó"| AP["aplicar_cambio: compara la versión, guarda y anota el historial"]
+R -->|"6 cancelar"| VK["verificar_cancelable: permiso y que no esté ya cancelada"]
+VK --> PM{{"pedir_motivo: pregunta el motivo, con la lista a la mano"}}
+PM --> IM["interpretar_motivo: el modelo lleva la respuesta libre, o el número, a la lista fija"]
+IM -->|"no se entiende"| PM
+IM --> RA["revisar_abonos: si hay pagos, se mencionan"]
+RA --> CF2{{"confirmar_antes_de_escribir: parada obligatoria"}}
+CF2 -->|"confirmó"| CN["cancelar: marca cancelada o perdida, anota el historial, conserva documentos"]
+CN --> AR["apagar_recordatorios de esa operación"]
+AP -->|"la versión cambió"| CO["conflicto: relee y vuelve a preguntar"]
+CN -->|"la versión cambió"| CO
+classDef llm fill:#fdba74,stroke:#9a3412,color:#1c1917
+classDef rec fill:#bfdbfe,stroke:#1e40af,color:#1c1917
+classDef cod fill:#e7e5e4,stroke:#57534e,color:#1c1917
+classDef acc fill:#bbf7d0,stroke:#166534,color:#1c1917
+classDef usr fill:#fde68a,stroke:#92400e,color:#1c1917
+class IC,IM llm
+class ID,RA rec
+class R,VC,RG,VK,NE,CO cod
+class AP,CN,AR acc
+class PC,PV,PA,CF,PM,CF2 usr
+</pre>
+<figcaption>Cambiar un dato que no toca dinero ni plazos se aplica y se avisa; lo demás pide confirmación mostrando el valor de antes y el de después. Cancelar siempre se detiene a pedir confirmación. En ambos, si otra persona cambió la operación mientras esperabas, el código lo detecta y no escribe encima.</figcaption>
+</figure>
+
+<h2>Qué hace cada nodo</h2>
+<div class="wrap">
+<table>
+<tr><th>Nodo</th><th>Tipo</th><th>Qué hace</th><th>Regla que aplica</th></tr>
+<tr><td><code>identificar_operacion</code></td><td>Recuperación</td><td>Localiza la operación por cliente, destino, folio o número de reserva</td><td>Con varias coincidencias, pregunta cuál; si no hay, lo dice</td></tr>
+<tr><td><code>interpretar_cambio</code></td><td><strong>Modelo</strong></td><td>Del mensaje saca qué dato cambia y el valor nuevo, en un esquema con la lista cerrada de datos editables; distingue dato de la operación, dato del cliente o pasajero, vuelo o servicio</td><td>Nunca inventa un valor; si no está claro, se pregunta</td></tr>
+<tr><td><code>validar_cambio</code></td><td>Código</td><td>Revisa permiso, que el dato sea editable, que la operación no esté cancelada, que no deje vacío un dato obligatorio y que sea coherente (regreso posterior a la salida)</td><td>Solo el dueño de la operación o de la franquicia; folio y etapa no se cambian; la fecha de venta sí</td></tr>
+<tr><td><code>clasificar_riesgo</code></td><td>Código</td><td>Decide si el dato es de dinero o de plazos (precio, comisión, moneda, fecha de salida, fecha límite)</td><td>Dinero y plazos siempre piden confirmación; lo demás se aplica y se avisa</td></tr>
+<tr><td><code>confirmar_antes_de_escribir</code></td><td>Pausa</td><td>Pieza compartida; muestra el antes y el después ("de 15,988 a 16,500")</td><td>Confirmar exige un sí claro o el botón</td></tr>
+<tr><td><code>aplicar_cambio</code></td><td>Acción</td><td>Guarda el cambio solo si la versión de la operación no cambió desde que se leyó; anota en el historial quién, cuándo y el valor anterior</td><td>Todo cambio deja historial; no se pisa el cambio de otra persona</td></tr>
+<tr><td><code>verificar_cancelable</code></td><td>Código</td><td>Revisa permiso y que la operación no esté ya cancelada</td><td>Cada quien cancela lo suyo; el dueño de la franquicia cualquiera</td></tr>
+<tr><td><code>pedir_motivo</code></td><td>Pausa</td><td>Pregunta el motivo y muestra la lista fija numerada, que emite el código</td><td>El motivo es obligatorio y sale de una lista fija</td></tr>
+<tr><td><code>interpretar_motivo</code></td><td><strong>Modelo</strong></td><td>Lleva la respuesta (un número o texto libre como "se arrepintió") a un motivo de la lista fija, con una salida que solo admite esos valores; si no se entiende, vuelve a mostrar la lista</td><td>Nunca inventa un motivo. "Error de captura" solo se elige si la persona lo dice con esas palabras; la confirmación muestra el motivo escogido</td></tr>
+<tr><td><code>revisar_abonos</code></td><td>Recuperación</td><td>Si hay pagos registrados, los menciona en la confirmación</td><td>Solo registra: no calcula reembolsos</td></tr>
+<tr><td><code>cancelar</code></td><td>Acción</td><td>Marca la operación como cancelada (una cotización queda como perdida), anota el historial y conserva los documentos</td><td>Reactivar solo lo hace el dueño desde el panel</td></tr>
+<tr><td><code>apagar_recordatorios</code></td><td>Acción</td><td>Cancela los recordatorios y seguimientos de esa operación</td><td>Al cancelar se apagan los avisos</td></tr>
+<tr><td><code>conflicto</code></td><td>Código</td><td>Si la versión cambió, relee la operación, avisa qué cambió y vuelve a preguntar</td><td>Confirmación con datos desactualizados nunca se ejecuta</td></tr>
+</table>
+</div>

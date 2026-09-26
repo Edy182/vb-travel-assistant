@@ -1,0 +1,89 @@
+<title>Grafo del staff bot v2</title>
+<style>
+:root{--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#d6d3d1;--card:#ffffff;--code:#9a3412}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--card:#211d1a;--code:#fdba74;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--card:#211d1a;--code:#fdba74;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55;padding-inline:16px;padding-block:24px;max-width:1000px;margin-inline:auto}
+h1{font-size:1.6rem;margin:0 0 4px;text-wrap:balance}
+h2{font-size:1.15rem;margin:36px 0 8px}
+p.lead{color:var(--muted);margin:0 0 16px;max-width:70ch}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:12px 0 8px;font-size:.85rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid #0006;display:inline-block}
+figure{margin:12px 0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto}
+figcaption{color:var(--muted);font-size:.85rem;margin-top:8px;max-width:75ch}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:8px 10px}
+th{color:var(--muted);font-weight:600;font-size:.8rem;text-transform:uppercase;letter-spacing:.04em}
+code{color:var(--code);font-size:.85em}
+.wrap{overflow-x:auto}
+</style>
+
+<h1>Grafo del staff bot v2</h1>
+<p class="lead">Diseño nuevo, construido con LangGraph (la librería) en nuestro servidor. Un hilo por vendedor; los borradores viven en la base de datos. El modelo decide en las cajas naranja; las rejas, la confirmación y los avisos los aplica el código.</p>
+
+<div class="legend">
+  <span><i class="sw" style="background:#fdba74"></i>Decide el modelo</span>
+  <span><i class="sw" style="background:#bfdbfe"></i>Código</span>
+  <span><i class="sw" style="background:#bbf7d0"></i>Grupo de solicitudes (con sus herramientas)</span>
+  <span><i class="sw" style="background:#fde68a"></i>Checkpoint: pausa y espera al usuario</span>
+  <span>Línea punteada: reanudar o volver</span>
+</div>
+
+<figure>
+<pre class="mermaid">
+flowchart TD
+RAF["Fuera del grafo: juntar la ráfaga (cola con reclamo atómico)"] -->|"mensaje completo"| S
+RELOJ["Fuera del grafo: reloj, proceso programado a las 9 am de México"] -->|"aviso pendiente"| S
+subgraph HILO["hilo: franquicia:vendedor"]
+S(["START"]) --> E{"¿Mensaje o reloj?"}
+E -->|"reloj"| AV["Avisar: revisa que siga vigente y envía con plantilla"]
+E -->|"mensaje"| EN["Entender: modelo con salida estructurada"]
+EN -->|"1, 2, 3"| G1["Registrar y convertir · 5 herramientas"]
+EN -->|"4, 12"| G2["Consultar y preguntas generales · 4 herramientas"]
+EN -->|"5, 6"| G3["Cambiar y cancelar · 3 herramientas"]
+EN -->|"7, 8"| G4["Documentos · 2 herramientas"]
+EN -->|"9"| G5["Pagos · 2 herramientas"]
+EN -->|"10"| G6["Recordatorios · 2 herramientas"]
+EN -->|"11"| G7["Proveedores · 1 herramienta"]
+EN -->|"no está claro"| PREG{{"CHECKPOINT: pedir un dato o aclarar"}}
+G1 -.->|"falta un dato"| PREG
+PREG -.->|"con la respuesta, vuelve al paso que preguntó"| EN
+G1 --> CONF
+G3 --> CONF
+G5 --> CONF
+G6 --> CONF
+G7 -->|"borrar o cambiar"| CONF
+CONF{{"CHECKPOINT: confirmar antes de escribir · rejas en código, pausa, escribir"}} --> RESP
+G2 --> RESP
+G4 --> RESP
+RESP["Responder: mensaje, botones, adjuntos; guarda el contexto"] --> FIN(["END"])
+AV --> FIN
+end
+classDef llm fill:#fdba74,stroke:#9a3412,color:#1c1917
+classDef cod fill:#bfdbfe,stroke:#1e40af,color:#1c1917
+classDef grp fill:#bbf7d0,stroke:#166534,color:#1c1917
+classDef ck fill:#fde68a,stroke:#92400e,color:#1c1917
+class EN llm
+class E,AV,RESP,RAF,RELOJ cod
+class G1,G2,G3,G4,G5,G6,G7 grp
+class PREG,CONF ck
+</pre>
+<figcaption>Un mensaje entra ya con la ráfaga junta. Si el hilo tiene una pausa abierta, se reanuda ahí y no pasa por "Entender". Todo lo que escribe pasa por la misma pieza de confirmación; lo que solo lee va directo a responder. Los documentos se guardan sin pausa; la entrega de un archivo es de lectura.</figcaption>
+</figure>
+
+<h2>Qué herramientas ve cada paso</h2>
+<div class="wrap">
+<table>
+<tr><th>Paso</th><th>Solicitudes</th><th>Herramientas que ve</th></tr>
+<tr><td>Registrar y convertir</td><td>1, 2, 3</td><td><code>proponer_borrador</code>, <code>completar_borrador</code>, <code>confirmar_borrador</code>, <code>descartar_borrador</code>, <code>convertir_cotizacion</code></td></tr>
+<tr><td>Consultar y preguntas generales</td><td>4, 12</td><td><code>buscar_operaciones</code>, <code>resumen_agregado</code>, <code>leer_documento</code>, <code>consultar_proveedor</code></td></tr>
+<tr><td>Cambiar y cancelar</td><td>5, 6</td><td><code>cambiar_dato</code>, <code>cancelar_operacion</code>, <code>gestionar_componente</code></td></tr>
+<tr><td>Documentos</td><td>7, 8</td><td><code>adjuntar_documento</code>, <code>entregar_documento</code></td></tr>
+<tr><td>Pagos</td><td>9</td><td><code>registrar_pago</code>, <code>corregir_pago</code></td></tr>
+<tr><td>Recordatorios</td><td>10</td><td><code>crear_recordatorio</code>, <code>gestionar_recordatorio</code></td></tr>
+<tr><td>Proveedores</td><td>11</td><td><code>gestionar_proveedor</code></td></tr>
+<tr><td>Preguntar y avisar</td><td>13, 14</td><td>Ninguna: el checkpoint pregunta y el reloj dispara los avisos</td></tr>
+</table>
+</div>
+<p class="lead" style="margin-top:12px">Son 19 herramientas; ningún paso ve más de cinco. En los pasos que escriben se desactivan las llamadas paralelas de herramientas para evitar dobles escrituras.</p>

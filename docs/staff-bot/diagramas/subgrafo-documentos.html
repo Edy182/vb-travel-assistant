@@ -1,0 +1,97 @@
+<title>Subgrafo documentos</title>
+<style>
+:root{--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#d6d3d1;--code:#9a3412}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55;padding-inline:16px;padding-block:24px;max-width:1040px;margin-inline:auto}
+h1{font-size:1.6rem;margin:0 0 4px}
+h2{font-size:1.2rem;margin:36px 0 6px}
+p.lead{color:var(--muted);margin:0 0 14px;max-width:72ch}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0;font-size:.85rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid #0006;display:inline-block}
+figure{margin:12px 0;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;color:#1c1917}
+figcaption{color:#57534e;font-size:.85rem;margin-top:8px;max-width:78ch}
+table{border-collapse:collapse;width:100%;font-size:.86rem}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:7px 9px}
+th{color:var(--muted);font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+code{color:var(--code);font-size:.85em}
+.wrap{overflow-x:auto}
+</style>
+
+<h1>Subgrafo: documentos</h1>
+<p class="lead">Solicitudes 7 (guardar un archivo en una venta o cotización) y 8 (pedir un archivo de vuelta). Aquí pesan la validación del archivo, no perder un archivo mientras se espera saber de quién es, y que los documentos sensibles no pasen por el modelo. Borrador de diseño: el modelo aparece en tres nodos.</p>
+
+<div class="legend">
+  <span><i class="sw" style="background:#fdba74"></i>Modelo</span>
+  <span><i class="sw" style="background:#bfdbfe"></i>Recuperación de datos</span>
+  <span><i class="sw" style="background:#e7e5e4"></i>Regla o control en código</span>
+  <span><i class="sw" style="background:#bbf7d0"></i>Acción (escribe o registra)</span>
+  <span><i class="sw" style="background:#fde68a"></i>Pausa: espera al usuario</span>
+</div>
+
+<figure>
+<pre class="mermaid">
+flowchart TD
+IN(["entra desde entender: 7 o 8"]) --> R{"¿7 o 8?"}
+R -->|"7 guardar"| VA["validar_archivo: lista permitida, firma real del archivo, máximo 16 MB"]
+VA -->|"no válido"| RE["rechazar: dice por qué y qué se acepta"]
+VA -->|"liga"| AL["abrir_liga: solo direcciones públicas; guarda la liga y el texto de la página"]
+VA -->|"archivo"| ES["escanear_archivo: antivirus (diferido, pasa de largo)"]
+ES --> HU["calcular_huella: identifica el archivo por su contenido"]
+HU --> CA["clasificar_archivo: el modelo lee el mensaje y el nombre, nunca el contenido"]
+AL --> CA
+CA -->|"tipo dudoso"| PT{{"pedir_dato: ¿qué tipo de documento es?"}}
+PT -.-> BO
+CA --> BO["buscar_operacion: por lo que dice el mensaje o el nombre"]
+BO -->|"ninguna clara"| PD{{"pedir_dato: ¿de qué venta es? el archivo queda en espera"}}
+PD -.-> BO
+BO -->|"varias"| PC{{"pedir_dato: ¿cuál?"}}
+PC -.-> BO
+BO -->|"una"| DU{"revisar_duplicado: ¿ya está ese archivo en la operación?"}
+DU -->|"sí"| YA["ya_lo_tenia: avisa y no duplica"]
+DU -->|"no"| GD["guardar_documento: almacén y registro, con su tipo"]
+GD --> TD["transcribir_documento: en segundo plano; nunca identificación ni pasaporte"]
+R -->|"8 pedir"| IP["interpretar_pedido: el modelo saca la operación y el tipo de documento"]
+IP --> B2["buscar_operacion"]
+B2 -->|"ninguna o varias"| PD2{{"pedir_dato: ¿de cuál?"}}
+B2 -->|"una"| ED["elegir_documento: filtra por tipo"]
+ED -->|"no hay de ese tipo"| NH["no_hay: lo dice y lista los que sí tiene"]
+ED -->|"varios vouchers"| PV{{"pedir_dato: ¿cuál?"}}
+ED -->|"uno, o el itinerario más reciente"| VP["verificar_permiso: identificación y pasaporte solo para el dueño"]
+VP --> PE["preparar_entrega: cabe en 16 MB, o manda una liga de descarga"]
+PE --> RD["registrar_entrega: quién lo pidió y cuándo"]
+classDef llm fill:#fdba74,stroke:#9a3412,color:#1c1917
+classDef rec fill:#bfdbfe,stroke:#1e40af,color:#1c1917
+classDef cod fill:#e7e5e4,stroke:#57534e,color:#1c1917
+classDef acc fill:#bbf7d0,stroke:#166534,color:#1c1917
+classDef usr fill:#fde68a,stroke:#92400e,color:#1c1917
+class CA,IP,TD llm
+class BO,B2,AL,ED rec
+class R,VA,RE,ES,HU,DU,YA,NH,VP,PE cod
+class GD,RD acc
+class PT,PD,PC,PD2,PV usr
+</pre>
+<figcaption>Guardar un documento no pide confirmación (no toca dinero ni plazos). Un archivo que espera saber de quién es queda guardado como documento sin operación, y la respuesta corta ("Duarte") lo conecta sin reenviarlo. Entregar un archivo es de lectura, pero deja registro.</figcaption>
+</figure>
+
+<h2>Qué hace cada nodo</h2>
+<div class="wrap">
+<table>
+<tr><th>Nodo</th><th>Tipo</th><th>Qué hace</th><th>Regla que aplica</th></tr>
+<tr><td><code>validar_archivo</code></td><td>Código</td><td>Acepta solo tipos de una lista permitida, comprobados por la firma real del archivo y no por su extensión, y con un tamaño máximo</td><td>Buena práctica de carga de archivos; si no es válido, dice por qué y qué se acepta</td></tr>
+<tr><td><code>escanear_archivo</code></td><td>Código</td><td>Pasa el archivo por un antivirus antes de guardarlo</td><td>Las guías recomiendan escanear. <strong>Diferido en la primera versión</strong>: solo sube personal identificado de la franquicia. Se retoma si una franquicia recibe archivos de clientes finales sin pasar por su personal, o si aparece un archivo malicioso real</td></tr>
+<tr><td><code>calcular_huella</code></td><td>Código</td><td>Calcula la huella del contenido para reconocer el mismo archivo</td><td>Solicitud 7: el mismo archivo dos veces no se duplica</td></tr>
+<tr><td><code>clasificar_archivo</code></td><td><strong>Modelo</strong></td><td>Deduce de qué operación y de qué tipo de documento es, leyendo <em>solo</em> el mensaje y el nombre del archivo. WhatsApp rellena el mensaje con el nombre del archivo cuando no se escribe nada, y ese nombre ya es una pista</td><td>El contenido nunca se manda al modelo, porque podría ser una identificación o un pasaporte. Si el tipo es dudoso, pregunta</td></tr>
+<tr><td><code>abrir_liga</code></td><td>Recuperación</td><td>Abre la liga, guarda la dirección y el texto de la página</td><td>Solo direcciones públicas. Las ligas caducan, por eso se guarda también el texto</td></tr>
+<tr><td><code>buscar_operacion</code></td><td>Recuperación</td><td>Localiza la operación; con varias, pregunta cuál</td><td>Un archivo sin dueño queda en espera, no se pierde</td></tr>
+<tr><td><code>revisar_duplicado</code></td><td>Código</td><td>Compara la huella con los documentos de esa operación</td><td>Avisa "ya lo tenía" y no duplica</td></tr>
+<tr><td><code>guardar_documento</code></td><td>Acción</td><td>Guarda el archivo en el almacén y el registro con su tipo y su operación</td><td>El tipo es obligatorio; no pide confirmación</td></tr>
+<tr><td><code>transcribir_documento</code></td><td><strong>Modelo</strong></td><td>Transcribe el PDF para poder contestar sobre él, en segundo plano y sin bloquear</td><td>Identificación y pasaporte nunca se transcriben; si no se puede leer, se guarda igual y se avisa</td></tr>
+<tr><td><code>interpretar_pedido</code></td><td><strong>Modelo</strong></td><td>Del mensaje ("mándame el voucher de Javier") saca la operación y el tipo de documento</td><td>Tipo de una lista cerrada; si no está claro, se pregunta</td></tr>
+<tr><td><code>elegir_documento</code></td><td>Recuperación</td><td>Filtra por tipo y resuelve si hay ninguno, uno o varios</td><td>Con varios vouchers pregunta cuál; de itinerarios manda el más reciente y avisa que hay más</td></tr>
+<tr><td><code>verificar_permiso</code></td><td>Código</td><td>Comprueba quién pide el documento</td><td>Identificación y pasaporte solo los pide el dueño de esa operación o el dueño de la franquicia</td></tr>
+<tr><td><code>preparar_entrega</code></td><td>Código</td><td>Si cabe en el límite de WhatsApp lo manda como archivo; si no, manda una liga de descarga firmada que caduca</td><td>WhatsApp: hasta 16 MB por archivo y un solo archivo por mensaje</td></tr>
+<tr><td><code>registrar_entrega</code></td><td>Acción</td><td>Anota quién pidió qué documento y cuándo</td><td>Cada documento entregado deja registro</td></tr>
+</table>
+</div>

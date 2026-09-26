@@ -1,0 +1,87 @@
+<title>Subgrafo consultar</title>
+<style>
+:root{--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#d6d3d1;--code:#9a3412}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55;padding-inline:16px;padding-block:24px;max-width:1040px;margin-inline:auto}
+h1{font-size:1.6rem;margin:0 0 4px}
+h2{font-size:1.2rem;margin:36px 0 6px}
+p.lead{color:var(--muted);margin:0 0 14px;max-width:72ch}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0;font-size:.85rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid #0006;display:inline-block}
+figure{margin:12px 0;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;color:#1c1917}
+figcaption{color:#57534e;font-size:.85rem;margin-top:8px;max-width:78ch}
+table{border-collapse:collapse;width:100%;font-size:.86rem}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:7px 9px}
+th{color:var(--muted);font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+code{color:var(--code);font-size:.85em}
+.wrap{overflow-x:auto}
+</style>
+
+<h1>Subgrafo: consultar</h1>
+<p class="lead">Solicitudes 4 (consultar datos) y 12 (preguntas generales y consejos de venta). Es el único lugar del bot donde el modelo decide cuántos pasos dar, así que es un bucle tipo agente, pero acotado y con permisos en código. Borrador de diseño.</p>
+
+<div class="legend">
+  <span><i class="sw" style="background:#fdba74"></i>Modelo</span>
+  <span><i class="sw" style="background:#bfdbfe"></i>Recuperación de datos</span>
+  <span><i class="sw" style="background:#e7e5e4"></i>Regla o control en código</span>
+  <span><i class="sw" style="background:#fde68a"></i>Pausa: espera al usuario</span>
+</div>
+
+<figure>
+<pre class="mermaid">
+flowchart TD
+IN(["entra desde entender: 4 o 12"]) --> R{"¿4 o 12?"}
+R -->|"12 pregunta general"| GEN["responder_general: modelo sin herramientas, respuesta breve"]
+GEN --> OUT
+R -->|"4 sobre datos"| PC["preparar_consulta: contador en 0 y permisos de quien pregunta"]
+PC --> AG["agente_consulta: el modelo elige una herramienta o responde"]
+AG -->|"pide una herramienta"| EJ["ejecutar_herramienta: aplica permisos y límite de 5 filas"]
+EJ --> CI{"control_de_iteraciones: ¿pasó de 5?"}
+CI -->|"no"| AG
+CI -->|"sí"| CT["cortar: pide precisar la pregunta"]
+EJ -->|"varias coincidencias"| PA{{"pedir_dato: ¿cuál? con 2 o 3 datos para distinguir"}}
+AG -->|"ya tiene la respuesta"| VC["verificar_cifras: montos y fechas salen de los resultados"]
+VC -->|"no coinciden: una regeneración"| AG
+VC -->|"coinciden"| OUT(["sale hacia responder"])
+CT --> OUT
+PA --> OUT
+classDef llm fill:#fdba74,stroke:#9a3412,color:#1c1917
+classDef rec fill:#bfdbfe,stroke:#1e40af,color:#1c1917
+classDef cod fill:#e7e5e4,stroke:#57534e,color:#1c1917
+classDef usr fill:#fde68a,stroke:#92400e,color:#1c1917
+class GEN,AG llm
+class EJ rec
+class R,PC,CI,CT,VC cod
+class PA usr
+</pre>
+<figcaption>El bucle es AG, EJ, CI y de vuelta a AG. El contador vive en el estado y lo revisa el código, no el modelo: es la práctica recomendada, porque no se puede confiar en que el modelo se detenga solo.</figcaption>
+</figure>
+
+<h2>Qué hace cada nodo</h2>
+<div class="wrap">
+<table>
+<tr><th>Nodo</th><th>Tipo</th><th>Qué hace</th><th>Regla que aplica</th></tr>
+<tr><td><code>responder_general</code></td><td><strong>Modelo</strong></td><td>Contesta consejos de venta y preguntas del sector con su conocimiento general, sin herramientas</td><td>Solicitud 12: breve, avisa que es recomendación general, nunca inventa cifras; lo legal, fiscal y lo específico de un proveedor no se contesta de memoria. Acotada a ventas de viajes, sin conversación libre: un tema ajeno recibe una respuesta corta diciendo que no se cubre (política de WhatsApp Business de enero de 2026 contra asistentes de propósito general)</td></tr>
+<tr><td><code>preparar_consulta</code></td><td>Código</td><td>Pone el contador en cero y toma de la sesión quién pregunta y de qué franquicia</td><td>La identidad y la franquicia nunca las decide el modelo</td></tr>
+<tr><td><code>agente_consulta</code></td><td><strong>Modelo</strong></td><td>Con 4 herramientas de solo lectura, decide cuál llamar y con qué parámetros, o redacta la respuesta</td><td>Nunca inventa: si no hay resultado, dice "no tengo ese dato" y ofrece pedirlo</td></tr>
+<tr><td><code>ejecutar_herramienta</code></td><td>Recuperación</td><td>Ejecuta <code>buscar_operaciones</code>, <code>resumen_agregado</code>, <code>leer_documento</code> o <code>consultar_proveedor</code>; devuelve máximo 5 filas</td><td>Franquicia y permisos aplicados en código; las comisiones de cada persona solo las ve ella y el dueño ve todas; identificación y pasaporte nunca se leen</td></tr>
+<tr><td><code>control_de_iteraciones</code></td><td>Código</td><td>Suma una vuelta y, si pasa de 5, corta el bucle</td><td>El modelo no decide cuándo parar</td></tr>
+<tr><td><code>cortar</code></td><td>Código</td><td>Explica que no pudo completar y pide precisar la pregunta</td><td>Mensaje específico, no un "no entendí" genérico</td></tr>
+<tr><td><code>pedir_dato</code></td><td>Pausa</td><td>Con varias coincidencias, muestra dos o tres datos para distinguirlas y pregunta cuál</td><td>Solicitud 4: con más de una coincidencia, pregunta</td></tr>
+<tr><td><code>verificar_cifras</code></td><td>Código</td><td>Comprueba que cada monto y fecha de la respuesta aparezca en los resultados de las herramientas; si no, una regeneración</td><td>Propuesta de Claude, no viene de una fuente</td></tr>
+</table>
+</div>
+
+<h2>Las cuatro herramientas que ve el agente</h2>
+<div class="wrap">
+<table>
+<tr><th>Herramienta</th><th>Para qué</th></tr>
+<tr><td><code>buscar_operaciones</code></td><td>Datos de una venta o cotización, o listas por cliente, periodo o estatus</td></tr>
+<tr><td><code>resumen_agregado</code></td><td>Comisiones, pagos por vencer, viajes próximos, conversión</td></tr>
+<tr><td><code>leer_documento</code></td><td>El texto guardado de un documento, para contestar lo que dice</td></tr>
+<tr><td><code>consultar_proveedor</code></td><td>Proveedores y sus personas de contacto</td></tr>
+</table>
+</div>
+<p class="lead" style="margin-top:10px">Son herramientas hechas a la medida con parámetros fijos, no acceso libre a la base de datos: el modelo elige la herramienta y llena los parámetros, y solo eso.</p>

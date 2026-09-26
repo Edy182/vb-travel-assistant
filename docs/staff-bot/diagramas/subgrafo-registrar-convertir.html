@@ -1,0 +1,106 @@
+<title>Subgrafo registrar y convertir</title>
+<style>
+:root{--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#d6d3d1;--code:#9a3412}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55;padding-inline:16px;padding-block:24px;max-width:1040px;margin-inline:auto}
+h1{font-size:1.6rem;margin:0 0 4px}
+h2{font-size:1.2rem;margin:36px 0 6px}
+p.lead{color:var(--muted);margin:0 0 14px;max-width:72ch}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0;font-size:.85rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid #0006;display:inline-block}
+figure{margin:12px 0;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;color:#1c1917}
+figcaption{color:#57534e;font-size:.85rem;margin-top:8px;max-width:78ch}
+table{border-collapse:collapse;width:100%;font-size:.86rem}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:7px 9px}
+th{color:var(--muted);font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+code{color:var(--code);font-size:.85em}
+.wrap{overflow-x:auto}
+</style>
+
+<h1>Subgrafo: registrar y convertir</h1>
+<p class="lead">Solicitudes 1 (registrar una cotización), 2 (registrar una venta) y 3 (convertir una cotización en venta). Es un borrador de diseño: el modelo aparece en tres nodos y todo lo demás es código, lecturas de datos o pausas para el usuario.</p>
+
+<div class="legend">
+  <span><i class="sw" style="background:#fdba74"></i>Modelo</span>
+  <span><i class="sw" style="background:#bfdbfe"></i>Recuperación de datos</span>
+  <span><i class="sw" style="background:#e7e5e4"></i>Regla o validación en código</span>
+  <span><i class="sw" style="background:#bbf7d0"></i>Acción (escribe en la base)</span>
+  <span><i class="sw" style="background:#fde68a"></i>Pausa: espera al usuario</span>
+</div>
+
+<figure>
+<pre class="mermaid">
+flowchart TD
+IN(["entra desde entender: 1, 2 o 3"]) --> R{"¿qué solicitud?"}
+R -->|"1 cotización, 2 venta"| PM["preparar_material: descarga archivos, abre la liga, descomprime el chat"]
+PM --> LM["leer_material: extrae los datos del PDF, imagen, chat o texto"]
+LM --> VE{"validar_extraccion: ¿cumple el esquema?"}
+VE -->|"no: un reintento con el error"| LM
+VE -->|"sí"| CL["buscar_o_crear_cliente"]
+CL --> PV["resolver_proveedor: busca en el directorio"]
+PV -->|"no existe"| PA{{"pedir_dato: ¿lo agrego al directorio?"}}
+PA -.-> RT
+PV -->|"existe o es cotización"| RT
+RT["aplicar_reglas_del_tipo: qué falta según sea cotización o venta"]
+RT -->|"solo preguntó precio, sin fechas"| FU["fuera_de_alcance: se explica y termina"]
+RT -->|"falta un dato"| PF{{"pedir_dato"}}
+PF -.->|"la respuesta"| CB["completar_borrador: interpreta la respuesta corta"]
+CB --> RT
+RT -->|"completo"| DU["revisar_duplicado: mismo cliente, destino y salida"]
+DU -->|"repetida: avisa una vez"| PD{{"pedir_dato: ¿es otra?"}}
+PD -.-> FE
+DU -->|"no"| FE["proponer_fecha: la del documento, o la de hoy"]
+FE --> GB["guardar_borrador: operación en etapa borrador"]
+GB --> CF{{"confirmar_antes_de_escribir: pieza compartida"}}
+CF -->|"confirmó"| EO["escribir_operacion: una transacción, con sus documentos"]
+EO --> TD["transcribir_documentos: en segundo plano, sin bloquear"]
+EO --> SG["programar_seguimiento: solo si es cotización"]
+R -->|"3 convertir"| BC["buscar_cotizacion: por cliente o destino"]
+BC -->|"varias"| PC{{"pedir_dato: ¿cuál?"}}
+PC -.-> FV
+BC -->|"una"| FV["calcular_faltantes_de_venta: reglas de una venta"]
+FV -->|"falta un dato"| PF
+FV -->|"completo"| CF2{{"confirmar_antes_de_escribir: pieza compartida"}}
+CF2 -->|"confirmó"| CV["convertir_en_venta: mismo registro, fecha de venta, conserva el precio cotizado"]
+CV --> AS["apagar_seguimiento de esa cotización"]
+classDef llm fill:#fdba74,stroke:#9a3412,color:#1c1917
+classDef rec fill:#bfdbfe,stroke:#1e40af,color:#1c1917
+classDef cod fill:#e7e5e4,stroke:#57534e,color:#1c1917
+classDef acc fill:#bbf7d0,stroke:#166534,color:#1c1917
+classDef usr fill:#fde68a,stroke:#92400e,color:#1c1917
+class LM,CB,TD llm
+class PM,CL,PV,BC rec
+class R,VE,RT,DU,FE,FU,FV cod
+class GB,EO,SG,CV,AS acc
+class PA,PF,PD,PC,CF,CF2 usr
+</pre>
+<figcaption>Los rombos son decisiones en código. Las pausas amarillas comparten la misma pieza de confirmación y el mismo nodo de "pedir dato" que el resto del grafo; aquí se repiten dibujadas solo para leer el flujo. Los tres nodos naranjas son los únicos donde decide el modelo.</figcaption>
+</figure>
+
+<h2>Qué hace cada nodo</h2>
+<div class="wrap">
+<table>
+<tr><th>Nodo</th><th>Tipo</th><th>Qué hace</th><th>Regla que aplica</th></tr>
+<tr><td><code>preparar_material</code></td><td>Recuperación</td><td>Baja los archivos, abre la liga, descomprime el chat exportado; si hay audio, ya llega transcrito y marcado como tal</td><td>Solicitud 1 y 2: acepta PDF, captura, liga, chat, texto y audio dictado</td></tr>
+<tr><td><code>leer_material</code></td><td><strong>Modelo</strong></td><td>Lee el material y devuelve, por cada dato, su valor, si tuvo duda y el fragmento del documento de donde lo sacó; lo que no aparece queda vacío</td><td>Nunca inventa un dato. Los dudosos se marcan en el resumen</td></tr>
+<tr><td><code>validar_extraccion</code></td><td>Código</td><td>Comprueba la forma y la coherencia entre datos (regreso posterior a la salida, comisión menor que el precio); si falla, un reintento con el error</td><td>Buena práctica: validar entre pasos</td></tr>
+<tr><td><code>buscar_o_crear_cliente</code></td><td>Recuperación</td><td>Busca por teléfono y, si no hay, por nombre; crea si no existe</td><td>Cliente identificado por teléfono o nombre</td></tr>
+<tr><td><code>resolver_proveedor</code></td><td>Recuperación</td><td>Busca el proveedor en el directorio</td><td>Venta: proveedor obligatorio y del directorio</td></tr>
+<tr><td><code>aplicar_reglas_del_tipo</code></td><td>Código</td><td>Calcula qué falta: cotización pide titular con apellido, destino, fechas y precio; venta pide además comisión, proveedor y fecha límite</td><td>Obligatorios por tipo; solo una pregunta de precio queda fuera</td></tr>
+<tr><td><code>pedir_dato</code></td><td>Pausa</td><td>Pregunta lo que falta, en una sola frase, y guarda la pregunta pendiente</td><td>Solicitud 13: nombra el borrador y no adivina</td></tr>
+<tr><td><code>completar_borrador</code></td><td><strong>Modelo</strong></td><td>Interpreta la respuesta corta ("2 mil") contra la pregunta pendiente</td><td>Un "no" o "espera" nunca confirma</td></tr>
+<tr><td><code>revisar_duplicado</code></td><td>Código</td><td>Busca una operación con el mismo cliente, destino y fecha de salida</td><td>Avisa una sola vez</td></tr>
+<tr><td><code>proponer_fecha</code></td><td>Código</td><td>Propone la fecha de la venta o cotización: la del documento o la de hoy; se muestra en el resumen</td><td>Se corrige ahí mismo</td></tr>
+<tr><td><code>guardar_borrador</code></td><td>Acción</td><td>Guarda la operación en etapa borrador, en la base de datos</td><td>Varios borradores a la vez; duran días</td></tr>
+<tr><td><code>confirmar_antes_de_escribir</code></td><td>Pausa</td><td>Pieza compartida: rejas en código, resumen, botón de confirmar</td><td>Dinero y plazos siempre piden confirmación</td></tr>
+<tr><td><code>escribir_operacion</code></td><td>Acción</td><td>Registra la operación y sus documentos en una sola transacción, con clave de idempotencia</td><td>Nunca datos a medias</td></tr>
+<tr><td><code>transcribir_documentos</code></td><td><strong>Modelo</strong></td><td>Transcribe los PDFs para poder contestar sobre ellos; se hace después de registrar y sin bloquear</td><td>Identificación y pasaporte nunca se transcriben</td></tr>
+<tr><td><code>programar_seguimiento</code></td><td>Acción</td><td>Fija el seguimiento de la cotización (propuesta: 3 días, máximo 3 avisos)</td><td>Seguimiento automático de cotizaciones</td></tr>
+<tr><td><code>buscar_cotizacion</code></td><td>Recuperación</td><td>Localiza la cotización que se acepta ("Javier aceptó"); con varias, pregunta cuál</td><td>Solicitud 3</td></tr>
+<tr><td><code>calcular_faltantes_de_venta</code></td><td>Código</td><td>Compara lo que ya tiene la cotización contra lo que exige una venta y pide solo lo que falta</td><td>Convertir pide solo los datos que faltan</td></tr>
+<tr><td><code>convertir_en_venta</code></td><td>Acción</td><td>Cambia el mismo registro a venta, guarda la fecha de venta y conserva el precio cotizado</td><td>Mismo registro, dos fechas</td></tr>
+<tr><td><code>apagar_seguimiento</code></td><td>Acción</td><td>Cancela los avisos de seguimiento de esa cotización</td><td>Al convertir se apagan los seguimientos</td></tr>
+</table>
+</div>
