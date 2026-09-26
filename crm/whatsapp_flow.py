@@ -997,6 +997,24 @@ def _texto_del_archivo(arch, client=None):
         return None
 
 
+def _textos_de_archivos(archivos, client=None):
+    """El texto de cada archivo, por ruta — para guardarlo junto con la
+    venta que ese mismo archivo acaba de crear.
+
+    Hace falta porque `confirmar_extraccion` inserta los documentos por SQL
+    directo, sin pasar por el modelo: `db.py` no habla con el modelo, a
+    propósito. Así que el texto se saca AQUÍ, antes de confirmar, y se le
+    pasa ya calculado. Sin esto, el PDF que ORIGINÓ una venta quedaba sin
+    texto — mismo bug que el de adjuntar, en la tercera puerta por la que
+    puede entrar un documento.
+    """
+    return {
+        arch["path"]: _texto_del_archivo(arch, client=client)
+        for arch in (archivos or [])
+        if arch.get("path")
+    }
+
+
 def _transcribir_pdf(datos, client=None):
     """El texto de un PDF, para guardarlo y poder contestar sobre él después.
 
@@ -1271,7 +1289,9 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
             traza.paso("reja", cual="faltantes", resultado="insiste",
                        campos=[d[0] for d in faltan])
 
-        db.confirmar_extraccion(pendiente["id"], tenant_id, vigente)
+        textos = _textos_de_archivos(pendiente.get("archivos"), client=client)
+        db.confirmar_extraccion(pendiente["id"], tenant_id, vigente,
+                                textos_por_ruta=textos)
         # El folio se sigue asignando y se ve en el panel, pero aquí no se
         # dice: el usuario acaba de registrar una venta, no de sacar un
         # turno.

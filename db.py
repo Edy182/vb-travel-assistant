@@ -1145,15 +1145,23 @@ def _upsert_cliente(cur, tenant_id, nombre, telefono, email=""):
     return cur.fetchone()[0]
 
 
-def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
+def confirmar_extraccion(extraccion_id, tenant_id, confirmado,
+                         textos_por_ruta=None):
     """El usuario revisó la propuesta y la dio por buena, con o sin
     correcciones. Crea el cliente y la venta, y deja registrado si hubo que
     corregir algo — esa bandera es la métrica de calidad de la extracción.
+
+    `textos_por_ruta` es {ruta: texto}, calculado por quien llama —este
+    módulo no habla con el modelo, a propósito— para que el PDF que
+    ORIGINÓ la venta quede con su texto desde el día uno, en vez de
+    guardarse mudo como pasaba antes: se podía preguntar sobre un
+    documento adjuntado después, pero no sobre el que creó la venta.
 
     Devuelve {"id", "folio"}. El `id` es la llave de la base; el `folio` es
     el número que cuenta desde 1 para esta franquicia y es el que se le
     enseña al usuario.
     """
+    textos_por_ruta = textos_por_ruta or {}
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
@@ -1258,11 +1266,13 @@ def confirmar_extraccion(extraccion_id, tenant_id, confirmado):
                                 or arch.get("tipo") or "otro")
                 cur.execute("""
                     INSERT INTO documentos
-                        (venta_id, tipo, nombre_archivo, url, subido_por)
-                    VALUES (%s, %s, %s, %s, %s)
+                        (venta_id, tipo, nombre_archivo, url, subido_por, texto)
+                    VALUES (%s, %s, %s, %s, %s, %s)
                 """, (venta_id, arch.get("tipo") or "otro",
                       arch.get("nombre") or "documento", arch["path"],
-                      vendedor_id))
+                      vendedor_id,
+                      (textos_por_ruta.get(arch["path"]) or "")[:200000]
+                      or None))
 
             cur.execute("""
                 UPDATE extracciones
