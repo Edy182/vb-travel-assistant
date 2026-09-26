@@ -246,3 +246,6 @@ Al bajar al detalle cambiaron cosas de las secciones 10 y 12; esto las corrige.
    cambia y borra. `entender` debe clasificar así (documento 12).
 8. **`entender` es un subgrafo, no un solo modelo** (documento 13): `leer_contexto`, atajos y compuerta en código, y
    un único nodo de modelo, `clasificar_solicitud`. Corrige la sección 10, que lo describía como un modelo.
+9. **`confirmar_antes_de_escribir` es una pieza de siete nodos sin modelo** (documento 14). Las dos primeras
+   pausas de esta lista de contradicciones se resuelven allí: la pausa va en su propio nodo, después del que guarda
+   la propuesta, y el botón vencido se rechaza en el servidor.
