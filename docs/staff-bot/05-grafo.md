@@ -13,8 +13,8 @@ Paso 4 del rediseño. Se construye sobre `04-taxonomia.md`. Edgar corrige.
   estado se queda chico; encaja con que el borrador es una etapa de la operación.
 - Costo: la regla de "¿de cuál borrador es esta respuesta?" la escribimos nosotros dentro del
   grafo, leyendo la pregunta pendiente.
-- Este es un patrón común y defendible, no una regla universal. Verificar contra la documentación
-  vigente de LangGraph al construir.
+- Este es un patrón común y defendible, no una regla universal. Verificado contra la documentación
+  de LangGraph el 26-sep-2026 (ver sección 4).
 
 ## 2. Estado del grafo (borrador)
 
@@ -38,3 +38,147 @@ borradores, clientes, documentos, pagos, proveedores, recordatorios, historial.
    estado solo guarda el puntero.
 2. **Ráfagas:** varios mensajes seguidos se juntan en una sola entrada. ¿Se juntan antes de entrar al
    grafo (como hoy) o dentro?
+
+## 4. Verificado contra la documentación de LangGraph (26-sep-2026)
+
+**Confirmado:**
+- Un hilo se identifica con `thread_id`. El checkpointer guarda instantáneas del estado por hilo y es la
+  memoria de corto plazo de ese hilo. Usar un guardado durable (Postgres) en producción, no el de
+  memoria.
+- Las interrupciones necesitan un checkpointer durable y el mismo `thread_id`; se reanudan con
+  `Command(resume=...)`.
+- Para datos entre hilos y de largo plazo, LangGraph tiene el **Store**, que es distinto a nuestros
+  datos del negocio. Nuestras tablas de Postgres accedidas con herramientas no lo contradicen, pero no
+  son el Store.
+- La documentación recomienda políticas de retención para que los checkpoints no crezcan sin límite.
+  Eso apoya no guardar borradores de varios días dentro del checkpoint.
+- Corrección: la documentación NO dice literalmente "mantén el estado chico"; eso era inferencia mía.
+
+**Cambia el diseño:**
+- Al reanudar, el nodo se vuelve a ejecutar **desde el principio**. Todo lo que esté antes del
+  `interrupt` se repite. Lo que escriba en la base, llame al modelo o mande un mensaje antes de la
+  pausa debe ser idempotente o ir en otro nodo. Por eso el nodo que pregunta debe ser aparte y sin
+  efectos antes de preguntar.
+- No envolver `interrupt()` en un `try/except` sin cuidado: atrapa la pausa.
+
+**Corrección a lo que dije antes:** dije que LangGraph no trae reloj. Sí trae cron jobs, pero en el
+LangGraph Platform (el servicio de LangChain), no en la librería sola. Con la librería solos,
+el disparo de avisos lo hacemos nosotros.
+
+**Nuevo y relevante para las ráfagas:** el Platform ofrece estrategias para varios mensajes en un mismo
+hilo: encolar (esperar a que termine el primero), interrumpir, rechazar y revertir. "Encolar" encaja
+con nuestra ráfaga. Igual, solo en el Platform; con la librería sola lo resolvemos nosotros.
+
+**No verificado:** precio y hosting del Platform, y cómo se integra con Postgres y Twilio.
+
+Fuentes: docs.langchain.com/oss/python/langgraph/persistence, .../interrupts,
+docs.langchain.com/langgraph-platform/enqueue-concurrent, docs.langchain.com/langsmith/cron-jobs.
+
+## 5. Costo del LangGraph Platform (LangSmith Deployment), verificado el 26-sep-2026
+
+Fuente oficial: langchain.com/pricing. Los números de blogs de terceros se dejan fuera: hubo un
+cambio de precios en julio de 2026 y no coinciden entre sí.
+- **Developer:** $0 por asiento al mes, hasta 5 mil trazas.
+- **Plus:** $39 por asiento al mes, hasta 10 mil trazas, y **un** deployment pequeño incluido. Los demás
+  se cobran por recursos consumidos (cómputo y memoria del servidor y de su base de datos).
+- **Autohospedar el servidor del Platform:** solo en el plan Enterprise (precio a la medida).
+- La **librería de LangGraph** es de código abierto y corre en cualquier servidor sin costo de licencia.
+  Eso no es lo mismo que el Platform.
+
+Consideraciones para Voyage:
+- $39 por asiento al mes más el cómputo pesa frente a un costo total proyectado de unos $225 al mes con
+  20 franquicias.
+- El Platform en la nube aloja el estado de las conversaciones en infraestructura de LangChain: habría
+  que revisar el contrato de tratamiento de datos, dado que hay datos personales de clientes.
+
+**Recomendación:** empezar con la librería sola en Railway. El reloj de avisos y las ráfagas los
+resolvemos nosotros (ya existe una cola con reclamo atómico). Reevaluar el Platform si mantener eso
+se vuelve una carga.
+
+## 6. Opciones de despliegue según la documentación oficial (26-sep-2026)
+
+Fuente: docs.langchain.com/langsmith/deployment y /langsmith/self-hosted. Son cuatro formas de
+desplegar el **servidor de agentes** de LangSmith:
+1. **Nube:** LangChain lo administra en AWS y GCP. Requiere plan Plus o superior.
+2. **Híbrida:** LangChain administra el plano de control; tú alojas el servidor y los datos.
+3. **Autoalojada con plano de control:** todo en tu Kubernetes. Requiere plan Enterprise.
+4. **Servidor independiente:** Docker, Compose o Kubernetes. Tú pones PostgreSQL, Redis y una licencia
+   de LangSmith; no hace falta plano de control.
+
+La documentación asigna cada una a una necesidad (administrado: nube; datos en tu red: híbrida;
+residencia total o sin internet: autoalojada; solo el servidor de agentes: independiente).
+
+**Lo que la documentación NO dice:** qué plan exige la licencia del servidor independiente; costos;
+cuál elegir para un equipo pequeño; qué trae el servidor que no traiga la librería (cron, ráfagas,
+autenticación).
+
+**Ojo:** correr la librería dentro de nuestro propio servicio no es una de esas cuatro opciones: son
+formas de desplegar el servidor de LangSmith. La librería sola queda fuera de esta lista.
+
+**Consecuencia:** la documentación no contesta cuál conviene a Voyage. La decisión queda por criterio
+propio (ver sección 5). Para resolver la duda de la licencia del servidor independiente habría que
+preguntarle a LangChain.
+
+## 7. Qué trae el servidor y qué no la librería (documentación oficial, 26-sep-2026)
+
+- **La librería** de LangGraph tiene licencia **MIT**. El README no dice si se debe o no correr en
+  producción sin LangSmith, pero tampoco lo restringe: presenta LangSmith Deployment como un
+  complemento opcional.
+- **El servidor de agentes** (parte de LangSmith Deployment) agrega: persistencia en PostgreSQL con el
+  checkpointer inyectado, cola de tareas con Redis para ejecuciones en segundo plano, cron jobs,
+  transmisión de eventos, y el Store de memoria de largo plazo.
+- **Cron jobs:** confirmado que son una función de LangSmith Deployment, no de la librería sola. Se
+  definen en UTC.
+- **No dicen:** qué hay que construir a mano si se usa solo la librería, qué plan o licencia exige el
+  servidor independiente, ni si la librería sola es recomendable en producción. Doble mensaje y
+  autenticación tampoco se tratan en esas páginas.
+
+**Consecuencia:** con la librería sola, el reloj de avisos, la cola de segundo plano y las ráfagas los
+construimos nosotros. La documentación no dice que la librería sola sea inadecuada para producción,
+pero tampoco lo recomienda: eso queda como riesgo a probar.
+
+## 8. Decisiones sobre el framework (26-sep-2026)
+
+- Se construye con **LangGraph** (la librería, en nuestro propio servidor) y **LangChain** como piezas
+  opcionales. No se usa Deep Agents (pensado para agentes autónomos de tareas abiertas, lo contrario de
+  un flujo con reglas fijas). No se usa el Platform ni LangSmith por ahora.
+- Qué dice la documentación: LangGraph para control fino, ejecución durable, intervención humana y
+  persistencia; LangChain para personalizar un agente; quien apenas empieza con agentes suele arrancar por
+  las abstracciones de LangChain. Son independientes: "no necesitas LangChain para usar LangGraph".
+- Criterio de Claude: construir el grafo con LangGraph y añadir piezas de LangChain solo donde ahorren
+  trabajo.
+- Prueba de concepto: rama `spike/langgraph-solicitud-7`. 9 de 9 comprobaciones de la solicitud 7 pasaron
+  con SQLite, incluida una reanudación en otro proceso. Sin cubrir: Postgres, varios borradores a la vez,
+  mensajes simultáneos, PDFs, avisos.
+
+## 9. Puntos abiertos resueltos (26-sep-2026, confirmados por Edgar)
+
+1. **Archivos en espera de dueño:** el archivo vive en el almacén y en la base de datos como documento
+   sin operación, marcado pendiente. El estado del grafo guarda solo su identificador. Apoyo: varias
+   fuentes de terceros coinciden en no meter archivos en el estado, porque el estado se escribe en el
+   checkpoint después de cada nodo (no es una regla oficial).
+2. **Ráfagas:** se juntan **antes** de entrar al grafo, con la cola que ya existe. La documentación de
+   LangGraph solo encola mensajes y los procesa uno por uno (no los junta); quien necesita agruparlos
+   lo hace por fuera.
+
+## 10. Pasos del grafo (confirmados por Edgar)
+
+Entrada: el mensaje ya con la ráfaga junta, o el reloj. Diagrama: artefacto "Grafo del staff bot v2".
+
+- **Entender:** un modelo con salida estructurada clasifica la solicitud (patrón *routing* de la
+  documentación oficial). Tiene una salida "no está claro" que pregunta en vez de adivinar.
+- **Un paso por grupo de solicitudes**, cada uno con sus herramientas (ninguno ve más de cinco):
+  registrar y convertir (1, 2, 3); consultar y preguntas generales (4, 12); cambiar y cancelar (5, 6);
+  documentos (7, 8); pagos (9); recordatorios (10); proveedores (11).
+- **Confirmar antes de escribir:** una sola pieza reutilizable (rejas en código, pausa para confirmar,
+  escribir) conectada a todo paso que escribe. Lo que solo lee va directo a responder. Documentos se
+  guardan sin pausa.
+- **Responder:** arma mensaje, botones y adjuntos y guarda el contexto inmediato.
+- **Avisar:** entrada del reloj (avisos, recordatorios, seguimiento), con plantillas de WhatsApp.
+- En los pasos que escriben se desactivan las llamadas paralelas de herramientas.
+- Apoyo: la documentación oficial respalda el patrón routing y la pausa humana antes de acciones; los
+  subgrafos por dominio y confirmar solo lo que escribe vienen de guías de terceros. Cuántas herramientas
+  por paso es criterio propio.
+
+## 11. Siguiente
+Diseñar cada paso con detalle: sus nodos internos y cómo aplica las reglas de sus solicitudes.
