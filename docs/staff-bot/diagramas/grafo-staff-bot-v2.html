@@ -34,11 +34,11 @@ code{color:var(--code);font-size:.85em}
 <pre class="mermaid">
 flowchart TD
 RAF["Fuera del grafo: transcribir el audio a texto, guardar el mensaje y juntar la ráfaga (cola con reclamo atómico)"] -->|"mensaje completo"| S
-RELOJ["Fuera del grafo: reloj, proceso programado a las 9 am de México"] -->|"aviso pendiente"| S
+RELOJ["Fuera del grafo: reloj cada 5 minutos (doc 17)"] --> AV["Avisar: proceso aparte, no entra al grafo; revisa vigencia y arma la plantilla"]
+AV --> OB[("Bandeja de salida: la misma de Responder")]
 subgraph HILO["hilo: franquicia:vendedor"]
-S(["START"]) --> E{"¿Mensaje o reloj?"}
-E -->|"reloj"| AV["Avisar: revisa que siga vigente y envía con plantilla"]
-E -->|"mensaje"| EN["Entender (doc 13): atajos y compuerta en código, un solo modelo que clasifica"]
+S(["START"]) --> EN
+EN["Entender (doc 13): atajos y compuerta en código, un solo modelo que clasifica"]
 EN -->|"1, 2, 3"| G1["Registrar y convertir (doc 06)"]
 EN -->|"4, 12, y 11 si solo consulta"| G2["Consultar y preguntas generales (doc 07)"]
 EN -->|"5, 6"| G3["Cambiar y cancelar (doc 08)"]
@@ -58,7 +58,6 @@ CONF{{"CHECKPOINT: confirmar antes de escribir · rejas en código, pausa, escri
 G2 --> RESP
 G4 --> RESP
 RESP["Responder: mensaje, botones, adjuntos; guarda el contexto"] --> FIN(["END"])
-AV --> FIN
 end
 HILO -.->|"falla inesperada"| FL["Falla inesperada: traza, cola de fallidos, alerta, mensaje breve"]
 classDef llm fill:#fdba74,stroke:#9a3412,color:#1c1917
@@ -66,7 +65,7 @@ classDef cod fill:#bfdbfe,stroke:#1e40af,color:#1c1917
 classDef grp fill:#bbf7d0,stroke:#166534,color:#1c1917
 classDef ck fill:#fde68a,stroke:#92400e,color:#1c1917
 class EN llm
-class E,AV,RESP,RAF,RELOJ,FL cod
+class AV,RESP,RAF,RELOJ,FL cod
 class G1,G2,G3,G4,G5,G6,G7 grp
 class PREG,CONF ck
 </pre>
@@ -85,7 +84,7 @@ class PREG,CONF ck
 <tr><td>Pagos</td><td>9</td><td><code>interpretar_pago</code> (doc 10)</td></tr>
 <tr><td>Recordatorios</td><td>10</td><td><code>interpretar_recordatorio</code> (doc 11)</td></tr>
 <tr><td>Proveedores</td><td>11</td><td><code>interpretar_proveedor</code> (doc 12)</td></tr>
-<tr><td>Preguntar y avisar</td><td>13, 14</td><td>Ninguno: la pausa pregunta y el reloj dispara los avisos</td></tr>
+<tr><td>Preguntar y avisar</td><td>13, 14</td><td>Ninguno: la pausa pregunta (doc 15) y el reloj dispara los avisos fuera del grafo (doc 17)</td></tr>
 </table>
 </div>
 <p class="lead" style="margin-top:12px">Al bajar al detalle, casi todo lo que la lista de 19 herramientas trataba como "herramienta que el modelo elige" resultó ser un nodo de código con reglas fijas. Solo en consultar el modelo elige qué herramienta usar.</p>
