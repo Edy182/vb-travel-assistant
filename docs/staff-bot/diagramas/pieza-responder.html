@@ -1,0 +1,63 @@
+<title>Pieza responder</title>
+<style>
+:root{--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#d6d3d1;--code:#9a3412}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55;padding-inline:16px;padding-block:24px;max-width:1040px;margin-inline:auto}
+h1{font-size:1.6rem;margin:0 0 4px}
+h2{font-size:1.2rem;margin:36px 0 6px}
+p.lead{color:var(--muted);margin:0 0 14px;max-width:72ch}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0;font-size:.85rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid #0006;display:inline-block}
+figure{margin:12px 0;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;color:#1c1917}
+figcaption{color:#57534e;font-size:.85rem;margin-top:8px;max-width:78ch}
+table{border-collapse:collapse;width:100%;font-size:.86rem}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:7px 9px}
+th{color:var(--muted);font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+code{color:var(--code);font-size:.85em}
+.wrap{overflow-x:auto}
+</style>
+
+<h1>Pieza compartida: responder</h1>
+<p class="lead">Es la salida del grafo: convierte el resultado de un subgrafo en mensajes de WhatsApp, guarda el contexto inmediato y deja los mensajes en una bandeja de salida. El envío lo hace un proceso aparte, para que un reintento del grafo nunca mande un mensaje dos veces por accidente ni pierda uno. No usa modelo. Borrador de diseño.</p>
+
+<div class="legend">
+  <span><i class="sw" style="background:#e7e5e4"></i>Regla o control en código</span>
+  <span><i class="sw" style="background:#bbf7d0"></i>Acción (escribe en la base o envía)</span>
+</div>
+
+<figure>
+<pre class="mermaid">
+flowchart TD
+IN(["llega el resultado de un subgrafo: datos crudos, botones, adjuntos y la cola de solicitudes"]) --> AM["armar_mensaje: una plantilla por tipo de resultado; el texto de consultar y de preguntas generales ya viene verificado"]
+AM -->|"quedó vacío"| FS["falla_segura: nunca se manda un mensaje vacío"]
+AM --> AL["aplicar_limites: parte por párrafos, adjuntos en mensajes aparte, liga si pesa más de 16 MB"]
+AL --> RC["retomar_cola: si terminó y hay otra solicitud esperando, pregunta si sigue con ella"]
+RC --> GC["guardar_contexto: últimas frases y operación activa; limpia lo resuelto"]
+GC --> EO["escribir_outbox: los mensajes, con clave única por entrada y orden"]
+EO --> FIN(["fin del turno del grafo"])
+EO -.->|"fuera del grafo"| EV["enviar: reclama con SKIP LOCKED, manda por el proveedor y marca enviado"]
+EV -->|"falla tras 3 intentos"| DL["cola de fallidos y alerta"]
+EV --> TR["registrar_traza: ruta, latencia, costo y resultado"]
+classDef cod fill:#e7e5e4,stroke:#57534e,color:#1c1917
+classDef acc fill:#bbf7d0,stroke:#166534,color:#1c1917
+class AM,FS,AL,RC cod
+class GC,EO,EV,DL,TR acc
+</pre>
+<figcaption>Los avisos del reloj (<em>avisar</em>) usan la misma bandeja y el mismo proceso de envío. El proveedor (Twilio hoy, Meta directo después) queda aislado en <em>enviar</em>, así que la migración toca un solo nodo.</figcaption>
+</figure>
+
+<h2>Qué hace cada nodo</h2>
+<div class="wrap">
+<table>
+<tr><th>Nodo</th><th>Tipo</th><th>Qué hace</th><th>Regla que aplica</th></tr>
+<tr><td><code>armar_mensaje</code></td><td>Código</td><td>Con una plantilla por tipo de resultado (registrado, cambiado, cancelado, pago apuntado, no encontrado, etc.) arma el texto con los datos crudos, con montos y fechas formateados por el código. El texto de consultar y de preguntas generales llega ya redactado y verificado</td><td>El estado guarda datos crudos y el texto se arma aquí (documento 05)</td></tr>
+<tr><td><code>aplicar_limites</code></td><td>Código</td><td>Respeta los límites del canal: parte los textos largos por párrafos, manda los adjuntos como mensajes aparte y, si el archivo pesa más de 16 MB, manda una liga firmada</td><td>Límites de WhatsApp; entrega de archivos del documento 09</td></tr>
+<tr><td><code>retomar_cola</code></td><td>Código</td><td>Si terminó la solicitud y había otra esperando, pregunta con botones si sigue con ella; no la ejecuta sola</td><td>Una sola pregunta por turno; si la solicitud terminó pidiendo un dato, la cola espera</td></tr>
+<tr><td><code>guardar_contexto</code></td><td>Acción</td><td>Guarda las últimas frases (pocas) y la operación activa, y limpia la pregunta ya resuelta</td><td>Estado del documento 05</td></tr>
+<tr><td><code>escribir_outbox</code></td><td>Acción</td><td>Guarda los mensajes en la bandeja con una clave única por entrada y orden; repetir el nodo no duplica</td><td>Los nodos pueden volver a ejecutarse; ninguno manda directo</td></tr>
+<tr><td><code>enviar</code></td><td>Acción</td><td>Fuera del grafo. Reclama las filas con <code>FOR UPDATE SKIP LOCKED</code>, manda por el proveedor, en orden por conversación, y marca enviado. Reintenta con espera creciente, máximo tres veces</td><td>Cola con reclamo atómico que ya existe; fallidos y alerta según el documento 05</td></tr>
+<tr><td><code>registrar_traza</code></td><td>Acción</td><td>Anota la ruta que siguió el mensaje, la latencia, el costo y el resultado</td><td>Vigilar reintentos, latencia, costo por mensaje y respuestas vacías (documento 05)</td></tr>
+</table>
+</div>
