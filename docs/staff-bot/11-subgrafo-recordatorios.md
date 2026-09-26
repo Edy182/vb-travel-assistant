@@ -17,12 +17,18 @@ desde el último mensaje de la persona, WhatsApp solo deja mandar con una planti
 falta una plantilla de recordatorio (el texto como variable, botones "Hecho" y "Posponer"). Se decide al
 diseñar `avisar`.
 
-**Costo, verificado en la página oficial de Meta (developers.facebook.com/docs/whatsapp/pricing, 26-sep-2026):**
-los mensajes que no son plantilla y las plantillas de utilidad dentro de una ventana de servicio abierta son
-gratis. Un blog de terceros (Sleekflow) decía que dejaban de serlo el 1 de octubre de 2026; la página oficial
-no lo dice, y sus cambios de esa fecha son de otros países, no de México. La tabla de
-`memory/project_v1_costs.md` no cambia. Una plantilla fuera de la ventana sí se cobra; la tarifa en pesos está
-en el archivo de tarifas de Meta, que no revisé.
+**Costo de WhatsApp (26-sep-2026). Oficial, según la página de precios de Meta
+(developers.facebook.com/documentation/business-messaging/whatsapp/pricing):** los mensajes que no son
+plantilla y las plantillas de utilidad dentro de una ventana de servicio abierta son gratis; una plantilla
+fuera de la ventana se cobra. La tarifa vigente es la del 1 de julio de 2026, y solo viene en archivos
+descargables (uno por moneda), que no abrí. La misma página dice que Meta anunciaría las tarifas del 1 de
+octubre de 2026 a más tardar el 1 de septiembre, y la parte que pude leer no dice que México cambie.
+**De terceros, no oficial:** blogs (FormBeep, go4whatsup, EngageLab) dan 0.0080 USD por plantilla de utilidad
+en México y, algunos, que desde el 1 de octubre de 2026 las respuestas dentro de la ventana dejan de ser
+gratis. Esto último contradice la página oficial tal como la pude leer y **queda sin resolver**: no encontré
+la página oficial de "cambios de precios", que devolvió solo el menú del sitio. Antes de fijar costos hay que
+abrir el archivo de tarifas de MXN y esa página. Orden de magnitud, con la cifra de terceros: mil plantillas
+al mes serían unos 8 USD.
 
 ## Decisiones (propuesta)
 1. **La fecha se calcula dos veces y se comparan.** El modelo devuelve el "cuándo" tal como se dijo y una
@@ -46,6 +52,13 @@ en el archivo de tarifas de Meta, que no revisé.
 6. **Cambiar, posponer y quitar se aplican y se dicen**, sin pausa de confirmación (son propios y reversibles);
    crear siempre confirma (regla 1). Al cancelar una venta se apagan sus recordatorios (documento 08).
 
+## Reloj: qué dice LangGraph
+Documentación oficial (docs.langchain.com/langsmith/cron-jobs): los cron jobs de LangGraph son una función del
+servicio de LangSmith Deployment, con dos modos (un hilo nuevo por disparo, o un hilo existente). No hay un
+patrón oficial de recordatorios para la librería sola. Con la librería sola, el reloj es nuestro: filas de
+recordatorios en Postgres y un proceso que las reclama (decisión 3). Esto coincide con el documento 05, secciones
+5 y 7.
+
 ## Reglas de la solicitud 10 que aplica
 1 confirma cómo entendió el cuándo; 2 hora por defecto 9:00 am de México; 3 si la fecha ya pasó o es ambigua,
 pregunta; 4 con venta, el aviso la incluye; 5 solo para quien lo pide; 6 ver, cambiar y quitar por WhatsApp;
@@ -57,5 +70,5 @@ la confirmación ya verificadas en los documentos 05 y 10. Documentación oficia
 colas en Postgres, plantillas de WhatsApp. Criterio propio: el doble cálculo de la fecha, enviar los
 atrasados, y qué se confirma y qué no.
 
-**No verificado:** la tarifa en pesos de una plantilla fuera de la ventana; que el doble cálculo de la fecha acierte
+**No verificado:** la tarifa en pesos (solo tengo la de USD, de terceros) y si el 1 de octubre cambia el cobro dentro de la ventana; que el doble cálculo de la fecha acierte
 en un conjunto real de expresiones en español.
