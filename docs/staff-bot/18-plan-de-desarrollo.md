@@ -116,6 +116,53 @@ Reevaluar si el conjunto de evaluación crece a miles de casos.
 **Efecto en el presupuesto:** la estimación de $40 a $70 suponía regrabar casos completos. Con grabación por llamada, mi
 estimación sin medir es de unos $25 a $45. Es una estimación, no una medición; se mide en el primer corte.
 
+## Latencia (26-sep-2026)
+Los nodos de código tardan milisegundos; lo que domina es cada llamada al modelo y la red. Un turno típico cruza una llamada
+de enrutamiento (Haiku) y, según el subgrafo, una más; el bot actual ya hace un clasificador y un turno con un modelo
+mayor, así que no debería empeorar, pero **no lo he medido**. Lo que dice la documentación oficial de LangGraph: cada paso
+del grafo escribe un punto de guardado y "cambia latencia por durabilidad", con tres modos (`sync`, `async`, `exit`); `exit`
+omite los intermedios y sacrifica durabilidad si el servidor se reinicia a media ejecución. La documentación no da cifras
+de sobrecarga por nodo. Medidas propuestas, todas criterio mío:
+1. En la prueba con Postgres de la fase 0, medir la latencia de un turno completo con cada modo de durabilidad y decidir con datos
+   (y comprobar que una pausa guarda su punto también en `exit`, que no verifiqué).
+2. Tras escribir en la bandeja de salida, despertar el proceso de envío en el acto y dejar el sondeo solo como respaldo,
+   para que el reclamo periódico no sume segundos.
+3. Presupuesto de latencia por tipo de camino y medido en la traza (propuesta: enrutar en 2 s o menos en el percentil 95; la
+   extracción de un PDF será más lenta y se acompañará de un mensaje de recibido). Los números están por medir.
+
+## ¿Es desarrollo guiado por especificaciones (SDD)?
+Hoy es **spec-first**: hay especificación escrita antes del código. Fuentes de terceros (Thoughtworks, Microsoft, IBM,
+GitHub Spec Kit, Allegro) coinciden en que la especificación es la fuente de verdad, se mantiene viva y se actualiza en cada
+cambio, e incluye entradas y salidas, esquemas de datos, casos límite y criterios de éxito verificables. Faltan cuatro cosas
+para que sea **spec-anchored** (la especificación queda anclada a pruebas y se mantiene):
+1. **Criterios de aceptación verificables por regla.** Las reglas del documento 02 están en prosa; cada una debe tener al menos un
+   caso de evaluación, con una tabla regla-caso que muestre las que no tienen ninguno.
+2. **Contratos:** esquema del estado, esquemas de entrada y salida de cada nodo de modelo, plantillas de mensaje y modelo de datos.
+3. **Plan y tareas por corte**, derivados de la especificación (el documento 18 tiene fases, no tareas por corte).
+4. **Proceso:** revisión de la especificación antes del corte y actualización de diagrama y documento como parte de "terminado" (ya
+   está en la definición de terminado). Un principio corto de ingeniería (determinismo primero, evaluaciones primero) queda en
+   el CLAUDE.md.
+Advertencia de las mismas fuentes: hay críticas de que SDD puede volverse un diseño total previo (BDUF); se mitiga con la
+especificación ligera y por cortes. Ya llevamos 18 documentos sin código, y más especificación previa rinde poco: falta
+el modelo de datos y de ahí a construir.
+
+## API de Anthropic para las franquicias
+Documentación oficial de Anthropic (Rate limits y Workspaces): los límites de velocidad se aplican a nivel de organización y
+según un nivel de uso (Start, Build, Scale) que sube con el uso; dentro de la organización se pueden crear **workspaces**, cada
+uno con sus propios límites de gasto y de velocidad. La API de límites de gasto solo es para organizaciones Enterprise; los
+límites por workspace en la consola de una organización normal no los verifiqué.
+Propuesta (criterio propio):
+1. **Una sola llave de producción de Voyage, no una por franquicia.** Las franquicias pagan una suscripción y no tienen cuenta
+   de Anthropic. Una llave por franquicia multiplicaría la gestión sin ventaja, salvo que una franquicia exija facturación aparte.
+2. **Tres workspaces: desarrollo y pruebas, preparación y producción**, cada uno con su llave y su tope. El de pruebas con un tope
+   igual al presupuesto de desarrollo.
+3. **El tope por franquicia lo pone nuestro código**, no Anthropic: registrar tokens y costo de cada llamada por franquicia y aplicar
+   un presupuesto diario y mensual por franquicia, con degradación ordenada y alerta al dueño. Ya existe algo parecido en `worker/safety.py`
+   ($5 diarios). Coherente con el gasto por franquicia del CLAUDE.md (unos $2 al mes en producción).
+4. **Límite de velocidad por franquicia también en nuestro código**, porque el límite de Anthropic es de toda la organización y
+   una franquicia ruidosa podría dejar sin servicio a las demás.
+5. Revisar el nivel de uso y los límites reales en la consola antes de lanzar; no los verifiqué con nuestras cifras.
+
 ## Hecho de cada corte (definición de terminado)
 Pruebas unitarias, casos en el conjunto de evaluación con su grabación, `verificar` de nombres y puntos ciegos
 verdes, costo por turno medido, diagrama y documento actualizados y el PR revisado.
