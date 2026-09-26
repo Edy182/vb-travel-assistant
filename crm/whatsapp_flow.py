@@ -694,13 +694,14 @@ def _buscar_venta_para_adjuntar(db, tenant_id, texto_cliente):
     return encontradas[0], None
 
 
-def _guardar_archivos_en_venta(db, tenant_id, vendedor, venta, archivos, tipo):
+def _guardar_archivos_en_venta(db, tenant_id, vendedor, venta, archivos, tipo,
+                               client=None):
     """Pega ya los archivos a una venta que se sabe cuál es."""
     for arch in archivos:
         db.guardar_documento(
             venta["id"], tenant_id, arch.get("nombre") or "documento",
             arch["path"], tipo=tipo, subido_por=vendedor.get("id"),
-            texto=_texto_del_archivo(arch))
+            texto=_texto_del_archivo(arch, client=client))
 
     cuantos = ("El archivo" if len(archivos) == 1
                else f"Los {len(archivos)} archivos")
@@ -713,7 +714,7 @@ def _guardar_archivos_en_venta(db, tenant_id, vendedor, venta, archivos, tipo):
     )
 
 
-def _adjuntar_a_venta(db, tenant, vendedor, pendiente, datos):
+def _adjuntar_a_venta(db, tenant, vendedor, pendiente, datos, client=None):
     """El archivo no era una venta nueva: es un documento de otra que ya
     existe.
 
@@ -745,7 +746,8 @@ def _adjuntar_a_venta(db, tenant, vendedor, pendiente, datos):
         liga = _primera_liga(pendiente.get("texto_original") or "")
         if liga:
             return _adjuntar_liga(db, tenant, vendedor, pendiente, venta,
-                                  liga, datos.get("tipo") or "otro")
+                                  liga, datos.get("tipo") or "otro",
+                                  client=client)
 
     if not archivos:
         return Respuesta(
@@ -755,7 +757,7 @@ def _adjuntar_a_venta(db, tenant, vendedor, pendiente, datos):
 
     tipo = datos.get("tipo") or "otro"
     respuesta = _guardar_archivos_en_venta(db, tenant_id, vendedor, venta,
-                                           archivos, tipo)
+                                           archivos, tipo, client=client)
     db.descartar_extraccion(pendiente["id"], tenant_id)
     # `documento_tipo`, no `tipo`: `traza.paso(tipo, **detalle)` ya usa
     # `tipo` para el nombre del paso ("adjuntar"). Pasarlo también como
@@ -864,7 +866,8 @@ def _clasificar_archivo_caption(texto, client=None):
     return None
 
 
-def _adjuntar_archivo_suelto(db, tenant, vendedor, datos, archivos_meta):
+def _adjuntar_archivo_suelto(db, tenant, vendedor, datos, archivos_meta,
+                             client=None):
     """El archivo llegó solo —sin venta pendiente de confirmar— y el
     mensaje que lo acompañaba dijo, o insinuó, que es de una venta que ya
     existe. Es el caso normal: la venta ya se registró hace días y ahora
@@ -882,7 +885,16 @@ def _adjuntar_archivo_suelto(db, tenant, vendedor, datos, archivos_meta):
     # sin nombrar a nadie—. Adivinar es peor que preguntar: es exactamente
     # el error que esto se construyó para evitar, solo que aquí en vez de
     # inventar una venta nueva se inventaría a qué cliente pertenece.
+    #
+    # La pregunta sola no basta: se guarda como pendiente para que la
+    # respuesta corta que sigue —"Duarte", un nombre suelto— tenga dónde
+    # colgarse. Sin esto pasó en producción: el bot preguntó, Edgar
+    # contestó el apellido, y esa respuesta se perdía porque nada la
+    # esperaba — tuvo que reenviar el archivo desde cero.
     if not texto:
+        db.crear_extraccion(
+            tenant_id, datos.get("cliente") or "", "archivo_sin_dueno", {},
+            "", vendedor_id=vendedor.get("id"), archivos=archivos_meta)
         return Respuesta(
             "Ese archivo suena a que es de una venta que ya tienes "
             "registrada, pero no supe de cuál. Dime el nombre del cliente, "
@@ -895,9 +907,52 @@ def _adjuntar_archivo_suelto(db, tenant, vendedor, datos, archivos_meta):
 
     tipo = datos.get("tipo") or "otro"
     respuesta = _guardar_archivos_en_venta(db, tenant_id, vendedor, venta,
-                                           archivos_meta, tipo)
+                                           archivos_meta, tipo, client=client)
     traza.paso("adjuntar", venta=venta["id"], cuantos=len(archivos_meta),
               documento_tipo=tipo, origen="archivo_suelto")
+    return respuesta
+
+
+def _resolver_archivo_sin_dueno(db, tenant, vendedor, pendiente, texto,
+                                client=None):
+    """El bot ya preguntó de quién es un archivo y está esperando el nombre.
+
+    Determinista, sin llamar al modelo: lo único que hace falta es usar lo
+    que conteste como término de búsqueda. No hay intención que interpretar
+    —ya sabemos que quiere adjuntarlo, solo falta saber a cuál venta—, así
+    que meter un modelo aquí sería pagar por una decisión que no existe.
+
+    Si no encuentra nada, NO se descarta lo pendiente: se sigue esperando,
+    para que pueda intentar con otro dato sin tener que volver a mandar el
+    archivo. Descartar aquí reproduciría el bug que esto arregla.
+    """
+    from crm import traza
+
+    tenant_id = tenant["id"]
+    texto = (texto or "").strip()
+    if not texto:
+        return Respuesta("Dime el nombre del cliente, el destino o el "
+                         "número de reserva y ahí lo guardo.")
+
+    archivos = [a for a in (pendiente.get("archivos") or []) if a.get("path")]
+    if not archivos:
+        # No debería pasar —se creó con archivos—, pero si el archivo ya no
+        # está, no tiene caso seguir preguntando por una venta a la que ya
+        # no hay nada que pegarle.
+        db.descartar_extraccion(pendiente["id"], tenant_id)
+        return Respuesta("Ese archivo ya no lo tengo a la mano. Mándamelo "
+                         "otra vez con el nombre del cliente.")
+
+    venta, error = _buscar_venta_para_adjuntar(db, tenant_id, texto)
+    if error:
+        return error
+
+    tipo = archivos[0].get("tipo") or "otro"
+    respuesta = _guardar_archivos_en_venta(db, tenant_id, vendedor, venta,
+                                           archivos, tipo, client=client)
+    db.descartar_extraccion(pendiente["id"], tenant_id)
+    traza.paso("adjuntar", venta=venta["id"], cuantos=len(archivos),
+              documento_tipo=tipo, origen="archivo_sin_dueno_resuelto")
     return respuesta
 
 
@@ -906,7 +961,7 @@ def _primera_liga(texto):
     return m.group(0) if m else None
 
 
-def _texto_del_archivo(arch):
+def _texto_del_archivo(arch, client=None):
     """Lo que dice un archivo ya guardado, si se puede sacar.
 
     Nunca rompe el adjuntado: que no se pueda leer un PDF no es razón para
@@ -933,7 +988,7 @@ def _texto_del_archivo(arch):
         return None
 
     if media.es_pdf(arch.get("content_type") or "", datos):
-        return _transcribir_pdf(datos)
+        return _transcribir_pdf(datos, client=client)
 
     try:
         return media.texto_desde_bytes(datos, arch.get("content_type") or "")
@@ -993,8 +1048,15 @@ def _transcribir_pdf(datos, client=None):
     return texto or None
 
 
-def _adjuntar_liga(db, tenant, vendedor, pendiente, venta, liga, tipo):
-    """Guarda una liga como documento de la venta, con lo que decía."""
+def _adjuntar_liga(db, tenant, vendedor, pendiente, venta, liga, tipo,
+                   client=None):
+    """Guarda una liga como documento de la venta, con lo que decía.
+
+    `client` no se usa aquí —`leer_pagina` no habla con el modelo— pero se
+    acepta para que la firma sea la misma que la de `_adjuntar_a_venta`, que
+    sí lo necesita para el otro camino (archivo vs. liga) de la misma
+    decisión.
+    """
     from crm import traza
 
     texto = None
@@ -1077,6 +1139,14 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
 
     pendiente = _pendiente_vigente(db, tenant_id, vendedor_id)
 
+    # ── Lo pendiente no es una venta por revisar: es un archivo esperando
+    # a que le digan de quién es. Va antes que todo lo demás porque no
+    # comparte nada con el flujo de revisar una venta —ni modelo, ni
+    # botones—, solo necesita el texto como término de búsqueda.
+    if pendiente and pendiente.get("origen") == "archivo_sin_dueno" and not boton:
+        return _resolver_archivo_sin_dueno(db, tenant, vendedor, pendiente,
+                                           texto, client=client)
+
     # ── Hay algo esperando confirmación: esto es una respuesta ──
     if pendiente:
         por_decidir = next(
@@ -1138,7 +1208,7 @@ def manejar_mensaje(tenant, vendedor, texto, origen="export", db=None,
 
             if accion == "adjuntar":
                 return _adjuntar_a_venta(db, tenant, vendedor, pendiente,
-                                         cambios)
+                                         cambios, client=client)
 
             if accion == "corregir":
                 nueva = dict(vigente)
@@ -1655,7 +1725,8 @@ def manejar_lote(tenant, vendedor, mensajes, db=None, client=None, boton=""):
         datos_adjunto = _clasificar_archivo_caption("\n".join(textos), client=client)
         if datos_adjunto:
             return _adjuntar_archivo_suelto(db, tenant, vendedor,
-                                            datos_adjunto, archivos_meta)
+                                            datos_adjunto, archivos_meta,
+                                            client=client)
 
     origen = "pdf" if pdfs else ("imagen" if imagenes else "export")
     etiqueta = ("[Documentos de una misma venta]" if len(documentales) > 1

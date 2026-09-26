@@ -1,0 +1,19 @@
+{
+  "349f919564595342e42bc840": {
+    "content": [
+      {
+        "id": "toolu_01WUndRYLFsCxUyhEGyiiNnf",
+        "input": {
+          "cliente": "",
+          "tipo": "itinerario"
+        },
+        "name": "es_de_venta_existente",
+        "type": "tool_use"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1149,
+      "output_tokens": 77
+    }
+  }
+}
