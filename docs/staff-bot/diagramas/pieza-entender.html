@@ -1,0 +1,78 @@
+<title>Pieza entender</title>
+<style>
+:root{--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#d6d3d1;--code:#9a3412}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55;padding-inline:16px;padding-block:24px;max-width:1040px;margin-inline:auto}
+h1{font-size:1.6rem;margin:0 0 4px}
+h2{font-size:1.2rem;margin:36px 0 6px}
+p.lead{color:var(--muted);margin:0 0 14px;max-width:72ch}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0;font-size:.85rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid #0006;display:inline-block}
+figure{margin:12px 0;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;color:#1c1917}
+figcaption{color:#57534e;font-size:.85rem;margin-top:8px;max-width:78ch}
+table{border-collapse:collapse;width:100%;font-size:.86rem}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:7px 9px}
+th{color:var(--muted);font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+code{color:var(--code);font-size:.85em}
+.wrap{overflow-x:auto}
+</style>
+
+<h1>Pieza compartida: entender</h1>
+<p class="lead">Es la puerta del grafo: decide qué quiere la persona y a qué paso mandarla. Es el único modelo del nivel superior, así que se diseña como un enrutador con un tramo previo en código (atajos) y una compuerta en código después. El modelo propone; el código decide. Borrador de diseño.</p>
+
+<div class="legend">
+  <span><i class="sw" style="background:#fdba74"></i>Modelo</span>
+  <span><i class="sw" style="background:#bfdbfe"></i>Recuperación de datos</span>
+  <span><i class="sw" style="background:#e7e5e4"></i>Regla o control en código</span>
+  <span><i class="sw" style="background:#bbf7d0"></i>Acción</span>
+  <span><i class="sw" style="background:#fde68a"></i>Pausa: espera al usuario</span>
+</div>
+
+<figure>
+<pre class="mermaid">
+flowchart TD
+IN(["entra un mensaje: ráfaga junta, audio ya transcrito"]) --> LC["leer_contexto: quién es, qué pregunta está pendiente, borradores abiertos y últimas frases"]
+LC --> AT{"atajos: ¿es un botón con identificador?"}
+AT -->|"Confirmar o Cancelar de una pausa"| RE(["reanuda esa pausa"])
+AT -->|"Hecho o Posponer"| RC(["recordatorios"])
+AT -->|"Registrar pago"| RP(["pagos"])
+AT -->|"sin atajo"| CS["clasificar_solicitud: el modelo propone las solicitudes, y si el mensaje responde a la pregunta pendiente"]
+CS -->|"el modelo falla o devuelve algo inválido"| FS["falla_segura: pregunta y no adivina"]
+CS --> CP{"compuerta: reglas en código"}
+CP -->|"responde a la pregunta pendiente"| RN(["reanuda en el paso que preguntó"])
+CP -->|"puede ser respuesta o algo nuevo"| PA{{"pedir_dato: ¿es respuesta a X o es otra cosa?"}}
+CP -->|"no está claro"| PN{{"pedir_dato: opciones para elegir"}}
+CP -->|"fuera de alcance"| FA["fuera_de_alcance: respuesta corta y amable"]
+CP -->|"una solicitud"| EN["enrutar: al paso que corresponde"]
+CP -->|"dos solicitudes"| GQ["guardar_cola: la segunda espera; se dice cuál va primero"]
+GQ --> EN
+EN --> G(["uno de los siete pasos"])
+classDef llm fill:#fdba74,stroke:#9a3412,color:#1c1917
+classDef rec fill:#bfdbfe,stroke:#1e40af,color:#1c1917
+classDef cod fill:#e7e5e4,stroke:#57534e,color:#1c1917
+classDef acc fill:#bbf7d0,stroke:#166534,color:#1c1917
+classDef usr fill:#fde68a,stroke:#92400e,color:#1c1917
+class CS llm
+class LC rec
+class AT,CP,FS,FA,EN,GQ cod
+class PA,PN usr
+</pre>
+<figcaption>Un botón con identificador nunca pasa por el modelo. El modelo no da un número de confianza: ofrece una salida "no está claro" y la compuerta actúa según las reglas. La cola de la segunda solicitud la retoma <em>responder</em> al terminar la primera.</figcaption>
+</figure>
+
+<h2>Qué hace cada nodo</h2>
+<div class="wrap">
+<table>
+<tr><th>Nodo</th><th>Tipo</th><th>Qué hace</th><th>Regla que aplica</th></tr>
+<tr><td><code>leer_contexto</code></td><td>Recuperación</td><td>Carga quién escribe, su rol y franquicia (de la sesión, nunca del mensaje), las preguntas pendientes, un resumen corto de los borradores abiertos y las últimas frases</td><td>La identidad y la franquicia no las decide el modelo</td></tr>
+<tr><td><code>atajos</code></td><td>Código</td><td>Un botón con su identificador va directo a su destino, sin modelo</td><td>Reglas en código antes que el modelo; confirmar exige un botón o un sí claro</td></tr>
+<tr><td><code>clasificar_solicitud</code></td><td><strong>Modelo</strong></td><td>Devuelve, con un esquema estricto: hasta dos solicitudes en orden (una de las 14, más "no está claro" y "fuera de alcance"), qué operación menciona (tal como la dijo), y si el mensaje responde a la pregunta pendiente (sí, no o dudoso)</td><td>Salida estructurada; no da porcentaje de confianza</td></tr>
+<tr><td><code>compuerta</code></td><td>Código</td><td>Decide con reglas: reanudar la pregunta pendiente, preguntar si es respuesta o algo nuevo, pedir aclaración, rechazar, o enrutar una o dos solicitudes</td><td>Solicitud 13: la respuesta corta se lee contra la última pregunta; con duda, se pregunta cuál en vez de adivinar; si cambia de tema, el borrador espera</td></tr>
+<tr><td><code>pedir_dato</code></td><td>Pausa</td><td>Pieza compartida; una sola pregunta por turno, con opciones a elegir</td><td>Solicitud 13, reglas 4 y 8</td></tr>
+<tr><td><code>guardar_cola</code></td><td>Código</td><td>Guarda la segunda solicitud en el estado y avisa: "Entendí dos cosas; empiezo con X"</td><td>Una cosa a la vez, sin perder la otra</td></tr>
+<tr><td><code>fuera_de_alcance</code></td><td>Código</td><td>Rechaza con amabilidad lo ajeno al trabajo, sin conversación libre</td><td>Solicitud 12, regla 6; política de WhatsApp contra asistentes generales</td></tr>
+<tr><td><code>falla_segura</code></td><td>Código</td><td>Si el modelo falla o su salida no cumple el esquema, reintenta una vez y, si no, pregunta al usuario; nunca elige un paso por defecto</td><td>Estrategia de errores del documento 05</td></tr>
+</table>
+</div>

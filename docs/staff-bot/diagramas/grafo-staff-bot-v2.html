@@ -38,7 +38,7 @@ RELOJ["Fuera del grafo: reloj, proceso programado a las 9 am de México"] -->|"a
 subgraph HILO["hilo: franquicia:vendedor"]
 S(["START"]) --> E{"¿Mensaje o reloj?"}
 E -->|"reloj"| AV["Avisar: revisa que siga vigente y envía con plantilla"]
-E -->|"mensaje"| EN["Entender: modelo con salida estructurada"]
+E -->|"mensaje"| EN["Entender (doc 13): atajos y compuerta en código, un solo modelo que clasifica"]
 EN -->|"1, 2, 3"| G1["Registrar y convertir (doc 06)"]
 EN -->|"4, 12, y 11 si solo consulta"| G2["Consultar y preguntas generales (doc 07)"]
 EN -->|"5, 6"| G3["Cambiar y cancelar (doc 08)"]
@@ -77,7 +77,7 @@ class PREG,CONF ck
 <div class="wrap">
 <table>
 <tr><th>Paso</th><th>Solicitudes</th><th>Nodos donde decide el modelo</th></tr>
-<tr><td>Entender</td><td>todas</td><td>Clasifica la solicitud (una salida estructurada)</td></tr>
+<tr><td>Entender</td><td>todas</td><td><code>clasificar_solicitud</code> (doc 13)</td></tr>
 <tr><td>Registrar y convertir</td><td>1, 2, 3</td><td><code>leer_material</code>, <code>completar_borrador</code>, <code>transcribir_documentos</code></td></tr>
 <tr><td>Consultar y preguntas generales</td><td>4, 12 y consultas del directorio (11)</td><td><code>agente_consulta</code> (elige entre 4 herramientas de solo lectura, con tope de 5 vueltas) y <code>responder_general</code></td></tr>
 <tr><td>Cambiar y cancelar</td><td>5, 6</td><td><code>interpretar_cambio</code>, <code>interpretar_motivo</code></td></tr>
