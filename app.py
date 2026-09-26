@@ -2511,7 +2511,15 @@ def crm_confirmar(extraccion_id):
     if not isinstance(confirmado, dict):
         return jsonify({"error": "confirmado requerido"}), 400
     try:
-        venta = confirmar_extraccion(extraccion_id, tenant.get("id"), confirmado)
+        # El texto se saca aquí y no en confirmar_extraccion: db.py no habla
+        # con el modelo, a propósito. Sin esto, el PDF que confirma esta
+        # venta se guardaba mudo — se podía preguntar sobre un documento
+        # adjuntado después, pero no sobre el que la creó.
+        from crm.whatsapp_flow import _textos_de_archivos
+        previa = get_extraccion(extraccion_id, tenant.get("id")) or {}
+        textos = _textos_de_archivos(previa.get("archivos"))
+        venta = confirmar_extraccion(extraccion_id, tenant.get("id"),
+                                     confirmado, textos_por_ruta=textos)
     except ValueError as e:
         return jsonify({"error": str(e)}), 404
     except Exception as e:

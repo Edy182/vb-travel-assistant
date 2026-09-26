@@ -1778,6 +1778,53 @@
           }
         }
       ]
+    },
+    {
+      "id": "el_apellido_suelto_no_se_pierde",
+      "origen": "real",
+      "descripcion": "Pasó de verdad: mandó el itinerario sin decir de quién, el bot preguntó de quién era, contestó solo el apellido y esa respuesta se perdía —no había nada esperándola— así que había que reenviar el archivo desde cero.",
+      "ventas_previas": [
+        {
+          "cliente": "Javier Duarte Carmona",
+          "telefono": "5518542255",
+          "destino": "Japón",
+          "fecha_ida": "2027-03-15",
+          "fecha_vuelta": "2027-03-26",
+          "adultos": 4,
+          "precio_venta": 15988,
+          "comision": 2000,
+          "moneda": "USD",
+          "proveedor": "Mega Travel",
+          "numero_reserva": "30208-85RFI0R",
+          "estatus": "vendida",
+          "folio": 1
+        }
+      ],
+      "turnos": [
+        {
+          "vendedor": "Es su itinerario",
+          "archivo": {
+            "nombre": "itinerario_javier.pdf",
+            "content_type": "application/pdf"
+          },
+          "espera": {
+            "dice": [
+              "no supe de cuál"
+            ]
+          }
+        },
+        {
+          "vendedor": "Duarte",
+          "espera": {
+            "dice": [
+              "Javier Duarte Carmona"
+            ],
+            "documentos": {
+              "Javier Duarte Carmona": 1
+            }
+          }
+        }
+      ]
     }
   ]
 }

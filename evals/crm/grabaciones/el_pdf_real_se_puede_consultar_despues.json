@@ -2,7 +2,7 @@
   "062a7adec32afe36af1db169": {
     "content": [
       {
-        "id": "toolu_01Kn816sNtY9Sve9VdCg2Cze",
+        "id": "toolu_01FxDSu6J9XtDVhdD7Gsyxb7",
         "input": {},
         "name": "consultar_ventas",
         "type": "tool_use"
@@ -13,68 +13,28 @@
       "output_tokens": 30
     }
   },
-  "0eb87bf3f2e3e097e141fbb0": {
+  "19fef172da00d75ae7c797cb": {
     "content": [
       {
-        "text": "No voy a llamar a la función. El mensaje dice \"es la cotización de Lorena\", lo que indica que se trata de **información de un viaje nuevo por cotizar**, no de una venta que ya existe.\n\nSi fuera una venta existente, el mensaje sería algo como \"es el itinerario de Lorena\", \"el voucher de Lorena\", \"guárdalo en la venta de Lorena\", etc. Una cotización es justamente lo opuesto: un presupuesto o propuesta para un viaje que aún no se ha confirmado como venta.",
+        "text": "Lorena se hospeda en el *Bahia Principe Grand Coba* (5 estrellas), en plan todo incluido con habitación superior. Ese dato viene de la cotización, porque en la venta el hotel no está anotado.\n\nAdemás, la cotización marca un precio de $74,350 y una comisión de $8,550, pero en la venta tienes $42,500 y $3,500. Revisa cuál es el correcto.",
         "type": "text"
       }
     ],
     "usage": {
-      "input_tokens": 988,
-      "output_tokens": 141
+      "input_tokens": 5707,
+      "output_tokens": 290
     }
   },
-  "8b475861346d2bdcc673461a": {
+  "7a473ab48ec3f5286145de4d": {
     "content": [
       {
-        "text": "Lorena se hospeda en el *Bahia Principe Grand Coba*, un 5 estrellas en Riviera Maya, con plan todo incluido y habitación superior.\n\nRevisa que la cotización de Mega Travel no cuadra con lo que tienes registrado: marca un total de $74,350 y una comisión de $8,550, y en la venta tienes $42,500 y $3,500.",
+        "text": "MEGA TRAVEL - COTIZACION\n\nFolio: MT-2026-08841 Fecha: 18 de septiembre de 2026\n\nPASAJERO\n\nNombre: Lorena Gutierrez Mena\nTelefono: 55 2841 7730\n\nITINERARIO\n\nDestino: Riviera Maya, Quintana Roo\nSalida: 12 de febrero de 2027 desde AICM\nRegreso: 18 de febrero de 2027\nHotel: Bahia Principe Grand Coba - 5 estrellas\nPlan: Todo Incluido, habitacion superior\nOcupacion: 2 adultos y 2 menores (7 y 11 anos)\nVuelos: redondo Aeromexico, equipaje documentado incluido\n\nDESGLOSE\n\nPrecio publico total $ 74,350.00 MXN\nCosto neto agencia $ 65,800.00 MXN\nComision de agencia $ 8,550.00 MXN\n\nCotizacion sujeta a disponibilidad al momento de la reserva. Precios vigentes 72 horas.",
         "type": "text"
       }
     ],
     "usage": {
-      "input_tokens": 5699,
-      "output_tokens": 134
-    }
-  },
-  "b302b013f688bb46dc4212b3": {
-    "content": [
-      {
-        "text": "{\"nombre_cliente\":\"Lorena Gutierrez Mena\",\"telefono_cliente\":\"55 2841 7730\",\"destino\":\"Riviera Maya\",\"fecha_ida\":\"2027-02-12\",\"fecha_vuelta\":\"2027-02-18\",\"fecha_limite_pago\":\"\",\"adultos\":2,\"ninos\":2,\"edades_ninos\":[7,11],\"categoria_hotel\":\"5 estrellas\",\"hotel\":\"Bahia Principe Grand Coba\",\"tipo\":\"todo incluido + vuelo\",\"ciudad_salida\":\"Ciudad de México\",\"precio_venta\":74350,\"costo\":65800,\"comision\":8550,\"moneda\":\"MXN\",\"proveedor\":\"Mega Travel\",\"tipo_documento\":\"cotizacion\",\"numero_reserva\":\"\",\"estatus\":\"cotizada\",\"notas\":\"Habitación superior. Vuelos redondos Aeromexico, equipaje documentado incluido. Folio MT-2026-08841.\",\"campos_inciertos\":[]}",
-        "type": "text"
-      }
-    ],
-    "parsed": {
-      "adultos": 2,
-      "campos_inciertos": [],
-      "categoria_hotel": "5 estrellas",
-      "ciudad_salida": "Ciudad de México",
-      "comision": 8550.0,
-      "costo": 65800.0,
-      "destino": "Riviera Maya",
-      "edades_ninos": [
-        7,
-        11
-      ],
-      "estatus": "cotizada",
-      "fecha_ida": "2027-02-12",
-      "fecha_limite_pago": "",
-      "fecha_vuelta": "2027-02-18",
-      "hotel": "Bahia Principe Grand Coba",
-      "moneda": "MXN",
-      "ninos": 2,
-      "nombre_cliente": "Lorena Gutierrez Mena",
-      "notas": "Habitación superior. Vuelos redondos Aeromexico, equipaje documentado incluido. Folio MT-2026-08841.",
-      "numero_reserva": "",
-      "precio_venta": 74350.0,
-      "proveedor": "Mega Travel",
-      "telefono_cliente": "55 2841 7730",
-      "tipo": "todo incluido + vuelo",
-      "tipo_documento": "cotizacion"
-    },
-    "usage": {
-      "input_tokens": 7110,
-      "output_tokens": 335
+      "input_tokens": 2072,
+      "output_tokens": 368
     }
   },
   "cc014bebeb2481aba534123b": {
@@ -84,7 +44,7 @@
         "type": "text"
       },
       {
-        "id": "toolu_01UZTBu2R2Jn4fbXPCoop1i2",
+        "id": "toolu_01SZGBAvv34LNVWyZbhv2iYo",
         "input": {
           "venta_id": 900000
         },
@@ -97,22 +57,10 @@
       "output_tokens": 67
     }
   },
-  "db9224f6614c6f3bc6ff5f3c": {
-    "content": [
-      {
-        "text": "Lorena se hospeda en el Bahia Principe Grand Coba, en Riviera Maya. ¿Registro la venta así?",
-        "type": "text"
-      }
-    ],
-    "usage": {
-      "input_tokens": 4804,
-      "output_tokens": 47
-    }
-  },
   "f3a2b92d2d0d0e5b619569ab": {
     "content": [
       {
-        "id": "toolu_01AithH4MTMZ2mTzKH7fsway",
+        "id": "toolu_01XdMywcKCw1gowpophzn7D4",
         "input": {
           "cliente": "Lorena",
           "tipo": "comprobante"
@@ -129,7 +77,7 @@
   "f3a69c13f4f51ae29783178e": {
     "content": [
       {
-        "id": "toolu_011SF7A45L5ooJUEdY7tLjWH",
+        "id": "toolu_01GqKLPEJnRextpP2cEgZb3o",
         "input": {
           "texto": "Lorena"
         },
