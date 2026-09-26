@@ -33,7 +33,15 @@ horas reales del primer corte darán la medida para las siguientes.
   de la conversación: de 40 a 70 estimados, con margen).
 - **Meta Cloud API en paralelo, desde ya:** es tiempo de calendario, no de programación (verificación del negocio y
   aprobación de las seis plantillas). Criterio mío; no verifiqué cuánto tarda la verificación del negocio.
-- **Compuerta:** modelo de datos aprobado, 40 casos etiquetados, la prueba con Postgres pasa las tres pruebas.
+- **Especificación anclada (spec-anchored), ver la sección de SDD:** (1) tabla regla-caso: cada regla de los documentos 02 a 17
+  con al menos un caso de evaluación y la lista de las que no tienen ninguno; (2) contratos escritos: esquema del estado, esquema
+  de entrada y salida de cada nodo de modelo, plantillas de mensaje y el modelo de datos; (3) plan y tareas por corte, derivados
+  de la especificación; (4) actualizar documento y diagrama en cada cambio, ya incluido en "terminado". Los puntos sin resolver de
+  la especificación se marcan con `[NEEDS CLARIFICATION]`, como en Spec Kit.
+- **Cuentas de Anthropic (las hace Edgar en la consola, ver la sección de API):** espacio de trabajo de desarrollo con su llave y
+  tope, antes del primer gasto de pruebas nuevo.
+- **Compuerta:** modelo de datos aprobado, 40 casos etiquetados, tabla regla-caso y contratos escritos, la prueba con Postgres pasa las
+  tres pruebas y el espacio de trabajo de desarrollo tiene su tope.
 
 ## Fase 1: esqueleto caminante y primer corte (documentos, solicitudes 7 y 8)
 Carpeta `staff_bot_v2/`, ramas cortas a master, un PR por pieza.
@@ -119,12 +127,12 @@ estimación sin medir es de unos $25 a $45. Es una estimación, no una medición
 ## Latencia (26-sep-2026)
 Los nodos de código tardan milisegundos; lo que domina es cada llamada al modelo y la red. Un turno típico cruza una llamada
 de enrutamiento (Haiku) y, según el subgrafo, una más; el bot actual ya hace un clasificador y un turno con un modelo
-mayor, así que no debería empeorar, pero **no lo he medido**. Lo que dice la documentación oficial de LangGraph: cada paso
+mayor, así que no debería empeorar, pero **no lo he medido**. Lo que dice la documentación oficial de LangGraph (referencia del tipo `Durability`, verificada el 26-sep-2026): hay tres modos, `sync` (los cambios se guardan antes de empezar el siguiente paso), `async` (se guardan mientras corre el siguiente) y `exit` (solo al salir el grafo). La frase de que cada paso "cambia latencia por durabilidad" la vi en un resumen de búsqueda y no en esa página. Lo demás: cada paso
 del grafo escribe un punto de guardado y "cambia latencia por durabilidad", con tres modos (`sync`, `async`, `exit`); `exit`
 omite los intermedios y sacrifica durabilidad si el servidor se reinicia a media ejecución. La documentación no da cifras
 de sobrecarga por nodo. Medidas propuestas, todas criterio mío:
 1. En la prueba con Postgres de la fase 0, medir la latencia de un turno completo con cada modo de durabilidad y decidir con datos
-   (y comprobar que una pausa guarda su punto también en `exit`, que no verifiqué).
+   (y comprobar que una pausa guarda su punto también en `exit`: la página oficial que leí no dice cómo interactúan las pausas con el modo, así que sigue sin verificar). La página de persistencia menciona que los puntos de guardado crecen sin límite si no se podan, lo que confirma la necesidad de una política de retención.
 2. Tras escribir en la bandeja de salida, despertar el proceso de envío en el acto y dejar el sondeo solo como respaldo,
    para que el reclamo periódico no sume segundos.
 3. Presupuesto de latencia por tipo de camino y medido en la traza (propuesta: enrutar en 2 s o menos en el percentil 95; la
@@ -142,26 +150,46 @@ para que sea **spec-anchored** (la especificación queda anclada a pruebas y se 
 4. **Proceso:** revisión de la especificación antes del corte y actualización de diagrama y documento como parte de "terminado" (ya
    está en la definición de terminado). Un principio corto de ingeniería (determinismo primero, evaluaciones primero) queda en
    el CLAUDE.md.
+**Verificado en el README oficial de GitHub Spec Kit (26-sep-2026):** su flujo son cinco etapas (principios o "constitución", especificación,
+plan, tareas, implementación); la especificación lleva historias con criterios de aceptación, requisitos no funcionales, marcas
+`[NEEDS CLARIFICATION]` para lo ambiguo y criterios de éxito comprobables; los criterios de aceptación y las pruebas son el mismo artefacto;
+las tareas se derivan del plan; y lo aprendido en producción vuelve a la especificación. Eso respalda los puntos 1, 3 y 4. No verifiqué en
+ese texto que el plan incluya contratos y modelo de datos (punto 2): es práctica corriente, pero no la cité de ahí. Lo que adoptamos
+de Spec Kit: la marca de aclaración, las tareas derivadas del plan y un archivo corto de principios. Lo que no: generar el código
+enteramente desde la especificación, porque Spec Kit describe el código como salida regenerable y nosotros la mantenemos anclada, no como fuente única.
 Advertencia de las mismas fuentes: hay críticas de que SDD puede volverse un diseño total previo (BDUF); se mitiga con la
 especificación ligera y por cortes. Ya llevamos 18 documentos sin código, y más especificación previa rinde poco: falta
 el modelo de datos y de ahí a construir.
 
-## API de Anthropic para las franquicias
-Documentación oficial de Anthropic (Rate limits y Workspaces): los límites de velocidad se aplican a nivel de organización y
-según un nivel de uso (Start, Build, Scale) que sube con el uso; dentro de la organización se pueden crear **workspaces**, cada
-uno con sus propios límites de gasto y de velocidad. La API de límites de gasto solo es para organizaciones Enterprise; los
-límites por workspace en la consola de una organización normal no los verifiqué.
-Propuesta (criterio propio):
-1. **Una sola llave de producción de Voyage, no una por franquicia.** Las franquicias pagan una suscripción y no tienen cuenta
-   de Anthropic. Una llave por franquicia multiplicaría la gestión sin ventaja, salvo que una franquicia exija facturación aparte.
-2. **Tres workspaces: desarrollo y pruebas, preparación y producción**, cada uno con su llave y su tope. El de pruebas con un tope
-   igual al presupuesto de desarrollo.
-3. **El tope por franquicia lo pone nuestro código**, no Anthropic: registrar tokens y costo de cada llamada por franquicia y aplicar
-   un presupuesto diario y mensual por franquicia, con degradación ordenada y alerta al dueño. Ya existe algo parecido en `worker/safety.py`
-   ($5 diarios). Coherente con el gasto por franquicia del CLAUDE.md (unos $2 al mes en producción).
-4. **Límite de velocidad por franquicia también en nuestro código**, porque el límite de Anthropic es de toda la organización y
-   una franquicia ruidosa podría dejar sin servicio a las demás.
-5. Revisar el nivel de uso y los límites reales en la consola antes de lanzar; no los verifiqué con nuestras cifras.
+## API de Anthropic para las franquicias (verificado en la documentación oficial, 26-sep-2026)
+Fuentes: platform.claude.com/docs/en/manage-claude/workspaces y /api/rate-limits.
+- **Límites de velocidad y de gasto** son de toda la organización y dependen del nivel de uso: Start (tope de gasto mensual de 500 USD),
+  Build (1,000 USD) y Scale (200,000 USD). Una organización nueva puede empezar en un nivel de evaluación con límites menores. En Start,
+  Haiku 4.5 admite 1,000 solicitudes por minuto y 2 millones de tokens de entrada por minuto; para 20 o 100 franquicias sobra, pero
+  hay que confirmar en la consola el nivel real. Los tokens leídos de la caché no cuentan para el límite de entrada en la mayoría de los modelos.
+- **Al llegar al tope del nivel, todo el uso de la organización se detiene hasta el día 1 del mes siguiente.** La respuesta es un 429 sin
+  encabezado `retry-after`, con el código `enforced_spend_limit_reached`, y reintentar falla. Si el tope lo puso uno mismo, la respuesta es
+  un 400 con "You have reached your specified API usage limits" o, si es de un workspace, "...workspace API usage limits". **Consecuencia
+  para el diseño:** esos errores no se reintentan; se detectan por su código, se alerta al dueño y el bot responde con un mensaje de
+  servicio no disponible. Se suma al manejo de errores del documento 05. Además hay límites de aceleración: subir el tráfico gradualmente.
+- **Workspaces:** cada organización tiene un Default Workspace que **no admite límites**; los demás sí, y solo un administrador de la
+  organización los crea. Cada uno tiene su llave, su pestaña de límites de velocidad y su pestaña de límites de gasto mensual con alertas,
+  y no pueden superar los de la organización. Máximo 100 por organización. La documentación da como uso corriente separar desarrollo,
+  preparación y producción. Los usos y costos se consultan por workspace con la API de uso y costos, y las cachés de prompts están
+  aisladas por workspace.
+
+Decisiones (propuesta, criterio mío apoyado en lo anterior):
+1. **Una sola llave de producción de Voyage, no una por franquicia.** Un workspace por franquicia toparía con el máximo de 100 workspaces
+   con nuestra meta de más de 100 franquicias, y no hay ventaja. Tampoco existe atribución por cliente en la API de uso: llega por
+   workspace y llave, así que **el gasto por franquicia se mide y se limita en nuestro código**, con un registro de tokens y costo por
+   llamada, presupuesto diario y mensual por franquicia, degradación ordenada y alerta al dueño (algo similar hay en `worker/safety.py`).
+2. **Dos workspaces: desarrollo y producción.** La documentación menciona también preparación; sin clientes reales no hace falta por ahora.
+   Cada uno con su llave y su tope de gasto. El de desarrollo con un tope igual al presupuesto de desarrollo (unos 100 USD, alerta a la mitad).
+3. **Un tope de gasto de la organización más bajo que el del nivel** en la página de facturación, como última defensa mientras el uso es bajo.
+4. **Límite de velocidad por franquicia también en nuestro código:** el de Anthropic es de toda la organización y una franquicia ruidosa
+   podría dejar sin servicio a las demás.
+5. La llave que usa hoy el bot probablemente pertenece al Default Workspace, que no admite límites; no lo verifiqué. Hay que crear el workspace y
+   cambiar la llave.
 
 ## Hecho de cada corte (definición de terminado)
 Pruebas unitarias, casos en el conjunto de evaluación con su grabación, `verificar` de nombres y puntos ciegos
