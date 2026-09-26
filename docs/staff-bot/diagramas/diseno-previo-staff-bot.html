@@ -1,0 +1,141 @@
+<title>Diseño previo del staff bot</title>
+<style>
+:root{--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#d6d3d1;--card:#ffffff;--code:#9a3412}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--card:#e7e5e4;--code:#fdba74;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--card:#e7e5e4;--code:#fdba74;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55;padding-inline:16px;padding-block:24px;max-width:1040px;margin-inline:auto}
+h1{font-size:1.6rem;margin:0 0 4px;text-wrap:balance}
+h2{font-size:1.2rem;margin:40px 0 6px}
+p.lead{color:var(--muted);margin:0 0 14px;max-width:72ch}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0;font-size:.85rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid #0006;display:inline-block}
+figure{margin:12px 0;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;color:#1c1917}
+figcaption{color:#57534e;font-size:.85rem;margin-top:8px;max-width:78ch}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:7px 9px}
+th{color:var(--muted);font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+code{color:var(--code);font-size:.85em}
+.wrap{overflow-x:auto}
+</style>
+
+<h1>Diseño previo del staff bot</h1>
+<p class="lead">Los cuatro productos que un ingeniero prepara antes de programar un grafo en LangGraph, según el proceso de su documentación ("Thinking in LangGraph"): el diagrama de flujo con los nodos clasificados por tipo, el esquema del estado, la estrategia de errores y, como ayuda para entenderlo, un diagrama de secuencia de un caso real.</p>
+
+<h2>1. Diagrama de flujo, con los nodos por tipo</h2>
+<div class="legend">
+  <span><i class="sw" style="background:#fdba74"></i>Modelo</span>
+  <span><i class="sw" style="background:#bfdbfe"></i>Recuperación de datos</span>
+  <span><i class="sw" style="background:#bbf7d0"></i>Acción (escribe o envía)</span>
+  <span><i class="sw" style="background:#fde68a"></i>Entrada del usuario (pausa)</span>
+  <span><i class="sw" style="background:#e9d5ff"></i>Subgrafo: mezcla tipos, se detalla por dentro</span>
+</div>
+<figure>
+<pre class="mermaid">
+flowchart TD
+RAF["Fuera del grafo: guardar el mensaje y juntar la ráfaga"] -->|"mensaje completo"| S
+RELOJ["Fuera del grafo: reloj de avisos, 9 am de México"] -->|"aviso pendiente"| S
+subgraph HILO["hilo: franquicia:vendedor"]
+S(["START"]) --> E{"¿Mensaje o reloj?"}
+E -->|"reloj"| AV["14 · avisar: revisa que siga vigente, luego envía"]
+E -->|"mensaje"| EN["entender: clasifica la solicitud"]
+EN -->|"1, 2, 3"| G1["registrar_convertir"]
+EN -->|"4, 12"| G2["consultar"]
+EN -->|"5, 6"| G3["cambiar_cancelar"]
+EN -->|"7, 8"| G4["documentos"]
+EN -->|"9"| G5["pagos"]
+EN -->|"10"| G6["recordatorios"]
+EN -->|"11"| G7["proveedores"]
+EN -->|"no claro"| PD["13 · pedir_dato"]
+PD -.-> EN
+G1 --> CF
+G3 --> CF
+G5 --> CF
+G6 --> CF
+G7 --> CF
+CF["confirmar_antes_de_escribir: rejas en código, pausa, escribir"] --> RP
+G2 --> RP
+G4 --> RP
+RP["responder: arma mensaje, botones y adjuntos"] --> FIN(["END"])
+AV --> FIN
+end
+HILO -.->|"falla inesperada"| FL["falla_inesperada: traza, cola de fallidos, alerta, mensaje breve"]
+classDef llm fill:#fdba74,stroke:#9a3412,color:#1c1917
+classDef rec fill:#bfdbfe,stroke:#1e40af,color:#1c1917
+classDef acc fill:#bbf7d0,stroke:#166534,color:#1c1917
+classDef usr fill:#fde68a,stroke:#92400e,color:#1c1917
+classDef sub fill:#e9d5ff,stroke:#6b21a8,color:#1c1917
+class EN llm
+class E,RAF,RELOJ rec
+class RP,FL acc
+class PD,CF usr
+class AV,G1,G2,G3,G4,G5,G6,G7 sub
+</pre>
+<figcaption>La flecha punteada de pedir_dato a entender es la respuesta del usuario, que vuelve a pasar por entender. Un nodo hace una sola cosa; por eso los siete grupos son subgrafos y se detallan por dentro en el siguiente paso. Cualquier falla inesperada sale por la línea punteada a un nodo propio, en lugar de perderse.</figcaption>
+</figure>
+
+<h2>2. Esquema del estado</h2>
+<p class="lead">Regla de la documentación: el estado guarda <strong>datos crudos, no texto ya formateado</strong>, y solo lo que hace falta en pasos posteriores; lo que se puede recalcular no se guarda.</p>
+<div class="wrap">
+<table>
+<tr><th>Campo</th><th>Ejemplo</th><th>¿Persiste?</th><th>Por qué</th></tr>
+<tr><td><code>mensaje</code></td><td>texto, botón, archivos (solo id, nombre y tipo)</td><td>Solo en la ejecución</td><td>Es la entrada. Los archivos van por referencia, nunca su contenido</td></tr>
+<tr><td><code>usuario</code></td><td>id de la persona, id de la franquicia, rol</td><td>Sí</td><td>Todos los pasos lo necesitan para permisos. El nombre se consulta, no se guarda</td></tr>
+<tr><td><code>pregunta_pendiente</code></td><td>operación 12, dato "comisión", opciones ofrecidas</td><td>Sí</td><td>Es lo que permite entender "2 mil". Se guarda el dato crudo, no la frase que se le dijo al usuario</td></tr>
+<tr><td><code>ultimas_frases</code></td><td>lista corta de quién dijo qué</td><td>Sí</td><td>Contexto inmediato, pocas entradas</td></tr>
+<tr><td><code>operacion_activa</code></td><td>id</td><td>Sí</td><td>Puntero al borrador con el que se está hablando</td></tr>
+<tr><td><code>solicitud</code>, <code>operacion_objetivo</code></td><td>"pagos", operación 12</td><td>Solo en la ejecución</td><td>Lo decide <em>entender</em> y lo usan los pasos siguientes</td></tr>
+<tr><td><code>resultado</code></td><td>datos devueltos por una herramienta</td><td>Solo en la ejecución</td><td>Crudo. <em>responder</em> lo convierte en texto</td></tr>
+<tr><td><code>error</code></td><td>tipo, intentos</td><td>Solo en la ejecución</td><td>Para reintentar o pedir ayuda al usuario</td></tr>
+</table>
+</div>
+<p class="lead" style="margin-top:10px"><strong>No va en el estado:</strong> operaciones, borradores, clientes, documentos, pagos, proveedores, recordatorios e historial (viven en la base de datos). Tampoco el texto ya armado de una respuesta: se arma en <em>responder</em>. La salida hacia el usuario se declara aparte, con su propio esquema de salida.</p>
+
+<h2>3. Estrategia de errores</h2>
+<div class="wrap">
+<table>
+<tr><th>Tipo de error</th><th>Qué se hace</th></tr>
+<tr><td>Pasajero (WhatsApp, modelo o base de datos tardan)</td><td>Reintentar con espera creciente y aleatoriedad, máximo 3 intentos, solo en pasos seguros de repetir. Sin avisar al usuario</td></tr>
+<tr><td>El modelo se equivoca en un argumento</td><td>Guardar el error en el estado y reintentar una vez; si persiste, preguntar al usuario</td></tr>
+<tr><td>El usuario debe arreglar algo (falta un dato, hay ambigüedad)</td><td>Pausar y preguntar</td></tr>
+<tr><td>Inesperado (un error de programación)</td><td>No se reintenta. Traza, cola de fallidos, mensaje breve al usuario; alerta al dueño si ocurre al escribir o si pasan 3 en 10 minutos</td></tr>
+<tr><td>Nunca datos a medias</td><td>Una transacción por escritura y una clave de idempotencia por mensaje (el identificador de Twilio), para que un reintento no registre dos veces</td></tr>
+<tr><td>Mensaje que falla tras los reintentos</td><td>Queda guardado en una cola de fallidos para revisarlo a mano; no desaparece</td></tr>
+</table>
+</div>
+
+<h2>4. Un caso de punta a punta: Javier y Norma</h2>
+<figure>
+<pre class="mermaid">
+sequenceDiagram
+autonumber
+participant V as Vendedor (WhatsApp)
+participant R as Recepción (fuera del grafo)
+participant G as Grafo (hilo del vendedor)
+participant B as Base de datos
+V->>R: PDF de la venta de Javier (falta la comisión)
+R->>B: guarda mensaje y archivo (una sola vez, por su identificador)
+R->>G: mensaje completo, con la ráfaga junta
+G->>B: entender y crear el borrador de Javier
+G-->>V: "Javier, Japón: ¿cuánto te quedó de comisión?"
+Note over G: el turno termina; queda guardada la pregunta pendiente
+V->>R: PDF de la venta de Norma (falta el precio)
+R->>G: mensaje
+Note over G: entender lee la pregunta pendiente y ve que esto es material nuevo
+G->>B: crea el borrador de Norma
+G-->>V: "Norma, Cancún: ¿en cuánto la vendiste?"
+V->>R: "2 mil"
+R->>G: mensaje
+Note over G: entender lee la pregunta pendiente: es el precio de Norma
+G->>B: completa el borrador de Norma
+V->>R: "y lo de Javier fue 500"
+R->>G: mensaje
+G->>B: completa el borrador de Javier; las rejas lo dan por completo
+G-->>V: "¿Registro la venta de Javier a Japón así?" con botones
+V->>R: toca Registrar
+R->>G: botón
+G->>B: escribe la venta y sus documentos, en una transacción
+G-->>V: "Registrada."
+</pre>
+<figcaption>Los dos borradores (Javier y Norma) viven en la base de datos, así que no se pierden aunque pasen días. El hilo solo recuerda la última pregunta. Este dibujo asume que <em>entender</em> lee la pregunta pendiente en cada mensaje; falta verificar en una prueba cómo se comporta LangGraph si llega un mensaje nuevo mientras hay una pausa abierta.</figcaption>
+</figure>

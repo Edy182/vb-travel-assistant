@@ -1,0 +1,107 @@
+<title>Flujo del staff bot</title>
+<style>
+:root{--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#d6d3d1;--card:#ffffff;--code:#9a3412}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--card:#211d1a;--code:#fdba74;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--card:#211d1a;--code:#fdba74;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55;padding-inline:16px;padding-block:24px;max-width:1000px;margin-inline:auto}
+h1{font-size:1.6rem;margin:0 0 4px;text-wrap:balance}
+h2{font-size:1.15rem;margin:36px 0 8px}
+p.lead{color:var(--muted);margin:0 0 16px;max-width:70ch}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:12px 0 8px;font-size:.85rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid #0006;display:inline-block}
+figure{margin:12px 0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto}
+figcaption{color:var(--muted);font-size:.85rem;margin-top:8px;max-width:75ch}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:8px 10px}
+th{color:var(--muted);font-weight:600;font-size:.8rem;text-transform:uppercase;letter-spacing:.04em}
+code{color:var(--code);font-size:.85em}
+.wrap{overflow-x:auto}
+</style>
+
+<h1>Flujo del staff bot como grafo</h1>
+<p class="lead">El flujo actual dibujado como lo modelaría LangGraph: un estado compartido, nodos, aristas condicionales, un hilo por vendedor y checkpoints en cada punto donde el bot espera una respuesta. Es el mismo comportamiento que hoy está en <code>whatsapp_flow.py</code>, <code>turno.py</code> y <code>consulta.py</code>, solo nombrado como grafo. Hoy no hay framework: el checkpoint lo escribe a mano <code>crear_extraccion</code> y el enrutador de reanudación es el <code>if pendiente</code> de <code>manejar_mensaje</code>.</p>
+
+<div class="legend">
+  <span><i class="sw" style="background:#fdba74"></i>Nodo que llama al modelo</span>
+  <span><i class="sw" style="background:#bfdbfe"></i>Nodo de código</span>
+  <span><i class="sw" style="background:#bbf7d0"></i>Nodo que escribe la venta o el documento</span>
+  <span><i class="sw" style="background:#fde68a"></i>Checkpoint: el grafo se pausa y espera al usuario</span>
+  <span>Línea punteada: reanudar desde un checkpoint</span>
+</div>
+
+<figure>
+<pre class="mermaid">
+flowchart TD
+subgraph HILO["hilo: thread_id = tenant_id:vendedor_id"]
+S(["START"]) --> R{"reanudar: ¿hay checkpoint en este hilo?"}
+R -.->|"origen = archivo_sin_dueno"| DUENO["resolver_dueno"]
+R -.->|"origen = propuesta"| TURNO["resolver_turno: botón, o Opus con 4 herramientas"]
+R -.->|"archivo nuevo marcado pendiente"| MISMA["resolver_misma_o_otra"]
+R -->|"archivo, sin checkpoint"| CLA["clasificar_archivo: Haiku, texto + nombre"]
+R -->|"texto, sin checkpoint"| ENR["enrutador: Sonnet"]
+
+CLA -->|"nombra cliente"| BUS["buscar_venta"]
+CLA -->|"existente, sin cliente"| PDQ{{"CHECKPOINT 1: preguntar de quién es"}}
+CLA -->|"sin pista"| EXT["extraer_venta: Sonnet lee el PDF"]
+BUS -->|"una sola"| ADJ["adjuntar_documento: Sonnet transcribe el PDF"]
+BUS -->|"ninguna o varias"| PDQ
+DUENO -->|"una sola"| ADJ
+DUENO -->|"ninguna o varias"| PDQ
+
+ENR -->|"venta nueva"| EXT
+ENR -->|"pregunta o cambio"| CON["consultar: Opus, 6 herramientas"]
+EXT --> CONF{{"CHECKPOINT 2: propuesta, ¿lo registro así?"}}
+MISMA -->|"la misma, o es otra"| EXT
+
+TURNO -->|"corregir"| CONF
+TURNO -->|"adjuntar"| BUS
+TURNO -->|"registrar"| REJ["rejas: dinero, duplicado, fecha límite"]
+REJ -->|"falta algo: pregunta"| CONF
+REJ -->|"pasa"| REG["registrar_venta: transcribe PDFs y crea la venta"]
+
+ADJ --> E(["END"])
+REG --> E
+CON --> E
+TURNO -->|"descartar o hablar"| E
+PDQ -->|"guarda checkpoint"| E
+CONF -->|"guarda checkpoint"| E
+end
+classDef llm fill:#fdba74,stroke:#9a3412,color:#1c1917
+classDef cod fill:#bfdbfe,stroke:#1e40af,color:#1c1917
+classDef db fill:#bbf7d0,stroke:#166534,color:#1c1917
+classDef ck fill:#fde68a,stroke:#92400e,color:#1c1917
+class CLA,ENR,EXT,CON llm
+class R,BUS,DUENO,MISMA,REJ cod
+class TURNO llm
+class ADJ,REG db
+class PDQ,CONF ck
+</pre>
+<figcaption>Un mensaje entra por START. Si el hilo tiene un checkpoint, el flujo salta al nodo que lo esperaba. Si no, entra por el clasificador (archivos) o el enrutador (texto). Los dos checkpoints amarillos son los dos lugares donde el bot deja una pregunta abierta. Además, cuando llega un archivo con una propuesta ya abierta, el archivo queda marcado como pendiente dentro de esa misma propuesta, y la respuesta "misma" o "es otra" lo resuelve.</figcaption>
+</figure>
+
+<h2>Estado compartido (State)</h2>
+<div class="wrap">
+<table>
+<tr><th>Campo</th><th>Qué contiene</th><th>Dónde vive hoy</th></tr>
+<tr><td><code>thread_id</code></td><td>Vendedor dentro de su franquicia</td><td>Se deriva de <code>tenant_id</code> y <code>vendedor_id</code></td></tr>
+<tr><td><code>texto</code>, <code>boton</code>, <code>archivos[]</code></td><td>Lo que entró en esta ráfaga</td><td>Cola <code>mensajes_entrantes</code></td></tr>
+<tr><td><code>pendiente.origen</code></td><td>En qué checkpoint quedó el hilo: <code>archivo_sin_dueno</code> o una propuesta de venta (con un archivo marcado pendiente si falta decidir "misma o es otra")</td><td><code>extracciones.origen</code></td></tr>
+<tr><td><code>pendiente.propuesta</code>, <code>confirmado</code></td><td>La venta a medio revisar</td><td><code>extracciones.propuesta</code>, <code>confirmado</code></td></tr>
+<tr><td><code>pendiente.archivos</code></td><td>Archivos en espera de dueño o de confirmación</td><td><code>extracciones.archivos</code></td></tr>
+<tr><td><code>preguntado</code></td><td>Qué reja ya preguntó: precio, fecha límite, duplicado</td><td>Tres banderas en <code>extracciones</code></td></tr>
+<tr><td><code>ultima_conversacion</code></td><td>Las dos últimas frases, para leer "Sí" o "Duarte"</td><td><code>vendedores.ultima_conversacion</code></td></tr>
+</table>
+</div>
+
+<h2>Lo que difiere de un grafo de LangGraph</h2>
+<div class="wrap">
+<table>
+<tr><th>En LangGraph</th><th>Aquí hoy</th></tr>
+<tr><td>Checkpoint automático después de cada nodo, con historial de versiones</td><td>Un solo checkpoint, escrito a mano solo en los puntos de espera. No hay historial ni volver a un paso anterior.</td></tr>
+<tr><td>Varios hilos activos por usuario</td><td>Un pendiente por vendedor (<code>limite=1</code>). Si llega algo nuevo, se pregunta si es de la misma o es otra.</td></tr>
+<tr><td>Reanudar con <code>Command(resume=...)</code></td><td>El siguiente mensaje llega a <code>manejar_mensaje</code>, que lee el pendiente y despacha por <code>origen</code>.</td></tr>
+<tr><td>Caducidad configurable del hilo</td><td>El pendiente se descarta solo pasadas <code>VIGENCIA_PENDIENTE_HORAS</code>.</td></tr>
+<tr><td>Grafo declarado en un solo lugar</td><td>Las aristas están repartidas en <code>if</code> de tres archivos. Este dibujo es la única vista unificada.</td></tr>
+</table>
+</div>
