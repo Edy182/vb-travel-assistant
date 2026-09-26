@@ -1,0 +1,87 @@
+<title>Subgrafo recordatorios</title>
+<style>
+:root{--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#d6d3d1;--code:#9a3412}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55;padding-inline:16px;padding-block:24px;max-width:1040px;margin-inline:auto}
+h1{font-size:1.6rem;margin:0 0 4px}
+h2{font-size:1.2rem;margin:36px 0 6px}
+p.lead{color:var(--muted);margin:0 0 14px;max-width:72ch}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0;font-size:.85rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid #0006;display:inline-block}
+figure{margin:12px 0;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;color:#1c1917}
+figcaption{color:#57534e;font-size:.85rem;margin-top:8px;max-width:78ch}
+table{border-collapse:collapse;width:100%;font-size:.86rem}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:7px 9px}
+th{color:var(--muted);font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+code{color:var(--code);font-size:.85em}
+.wrap{overflow-x:auto}
+</style>
+
+<h1>Subgrafo: recordatorios</h1>
+<p class="lead">Solicitud 10: poner, ver, cambiar, posponer y quitar recordatorios, con o sin venta. Crear uno exige entender bien el "cuándo", que es donde se equivocan los modelos y las personas. El envío no está aquí: lo hace el reloj (solicitud 14). Borrador de diseño.</p>
+
+<div class="legend">
+  <span><i class="sw" style="background:#fdba74"></i>Modelo</span>
+  <span><i class="sw" style="background:#bfdbfe"></i>Recuperación de datos</span>
+  <span><i class="sw" style="background:#e7e5e4"></i>Regla o control en código</span>
+  <span><i class="sw" style="background:#bbf7d0"></i>Acción (escribe en la base)</span>
+  <span><i class="sw" style="background:#fde68a"></i>Pausa: espera al usuario</span>
+</div>
+
+<figure>
+<pre class="mermaid">
+flowchart TD
+IN(["entra desde entender: 10, o un botón Hecho o Posponer de un aviso"]) --> R{"¿qué quiere?"}
+R -->|"botón Hecho"| HE["marcar_hecho: cierra ese recordatorio"]
+R -->|"botón Posponer"| PP{{"pedir_dato: ¿para cuándo? con opciones a un toque"}}
+PP -.-> RC
+R -->|"ver"| LI["listar_recordatorios: solo los propios"]
+R -->|"crear o cambiar"| IR["interpretar_recordatorio: qué, cuándo (tal como lo dijo) y venta mencionada"]
+R -->|"quitar"| ID
+IR --> RC["resolver_cuando: fecha calculada en código y comparada con la del modelo; hora 9:00 por defecto; ajuste nocturno"]
+RC -->|"ya pasó, ambigua o no coinciden"| PA{{"pedir_dato: ¿cuándo exactamente?"}}
+PA -.-> RC
+RC -->|"nuevo"| BV["buscar_venta: solo si nombra una venta"]
+BV -->|"nombra una y no existe"| PS{{"pedir_dato: ¿lo dejo suelto?"}}
+PS -.-> CF
+BV -->|"varias"| PV{{"pedir_dato: ¿cuál?"}}
+PV -.-> CF
+BV --> CF{{"confirmar_antes_de_escribir: cómo entendí el cuándo, la hora real del aviso y la venta"}}
+CF -->|"confirmó"| GR["guardar_recordatorio: hora en UTC y zona de México, con clave única"]
+RC -->|"cambio de uno existente"| ID["identificar_recordatorio: solo los propios; con varios, cuál"]
+ID -->|"varios"| PW{{"pedir_dato: ¿cuál?"}}
+PW -.-> ID
+ID -->|"cambiar o posponer"| AC["aplicar_cambio: guarda la hora nueva y lo dice"]
+ID -->|"quitar"| QU["quitar_recordatorio: lo apaga y lo dice"]
+classDef llm fill:#fdba74,stroke:#9a3412,color:#1c1917
+classDef rec fill:#bfdbfe,stroke:#1e40af,color:#1c1917
+classDef cod fill:#e7e5e4,stroke:#57534e,color:#1c1917
+classDef acc fill:#bbf7d0,stroke:#166534,color:#1c1917
+classDef usr fill:#fde68a,stroke:#92400e,color:#1c1917
+class IR llm
+class LI,BV,ID rec
+class R,RC cod
+class HE,GR,AC,QU acc
+class PP,PA,PS,PV,PW,CF usr
+</pre>
+<figcaption>Un recordatorio nuevo siempre pide confirmación mostrando la hora real a la que avisará (regla 1). Cambiar, posponer y quitar se aplican y se dicen, porque son de la propia persona y se pueden deshacer. El recordatorio ya guardado lo envía el reloj: reclama la fila, manda la plantilla y lo marca como enviado.</figcaption>
+</figure>
+
+<h2>Qué hace cada nodo</h2>
+<div class="wrap">
+<table>
+<tr><th>Nodo</th><th>Tipo</th><th>Qué hace</th><th>Regla que aplica</th></tr>
+<tr><td><code>interpretar_recordatorio</code></td><td><strong>Modelo</strong></td><td>Del mensaje saca el texto del recordatorio, el "cuándo" tal como se dijo y una propuesta de fecha, y el nombre de la venta si la hay. Recibe la fecha y el día de la semana de hoy</td><td>Nunca inventa un cuándo; sin él, se pregunta</td></tr>
+<tr><td><code>resolver_cuando</code></td><td>Código</td><td>Calcula la fecha con una biblioteca de fechas, en la zona de México, y la compara con la del modelo. Sin hora usa 9:00. Si la hora cae entre las 10 pm y las 7 am, la mueve a las 8 am y lo dice</td><td>Reglas 2, 3 y 7. Si la fecha ya pasó, es ambigua ("el 20") o no coinciden las dos, pregunta</td></tr>
+<tr><td><code>buscar_venta</code></td><td>Recuperación</td><td>Solo si el mensaje nombra una venta; con varias, pregunta cuál. Si no existe, ofrece dejarlo suelto</td><td>Regla 4: con venta, el aviso la incluye</td></tr>
+<tr><td><code>confirmar_antes_de_escribir</code></td><td>Pausa</td><td>Pieza compartida; dice "te aviso el viernes 3 de octubre a las 9:00 am: cobrarle a Javier"</td><td>Regla 1: siempre confirma cómo entendió el cuándo</td></tr>
+<tr><td><code>guardar_recordatorio</code></td><td>Acción</td><td>Guarda el momento en UTC junto con la zona horaria de México, y una clave única por mensaje</td><td>Un reintento no crea dos recordatorios</td></tr>
+<tr><td><code>listar_recordatorios</code></td><td>Recuperación</td><td>Muestra los recordatorios pendientes de esa persona</td><td>Regla 5: solo los propios</td></tr>
+<tr><td><code>identificar_recordatorio</code></td><td>Recuperación</td><td>Localiza el recordatorio a cambiar o quitar; con varios, pregunta cuál</td><td>Reglas 5 y 6</td></tr>
+<tr><td><code>aplicar_cambio</code>, <code>quitar_recordatorio</code></td><td>Acción</td><td>Cambia la hora o lo apaga, y lo dice en la respuesta</td><td>Regla 6</td></tr>
+<tr><td><code>marcar_hecho</code></td><td>Acción</td><td>Cierra el recordatorio cuando se toca "Hecho"</td><td>Regla 8</td></tr>
+<tr><td>Posponer con botón</td><td>Pausa</td><td>Ofrece opciones a un toque (mañana 9 am, en 3 días, otra fecha) y pasa por <code>resolver_cuando</code></td><td>Regla 8</td></tr>
+</table>
+</div>
