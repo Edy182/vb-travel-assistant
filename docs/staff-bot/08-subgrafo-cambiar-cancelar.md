@@ -37,3 +37,15 @@ lo dice) y después se separan.
 - Al cambiar datos del cliente, el bot pregunta si aplica a todas sus ventas o solo a esa.
 - Al cancelar, se apagan los recordatorios y seguimientos y se conservan los documentos. Una cotización
   que se cae queda como "perdida", con motivo. "Error de captura" no cuenta en reportes.
+
+## Ajustes del 26-sep-2026 tras los casos reales (propuesta; revertibles)
+Vienen de leer 4 días de mensajes reales al armar el conjunto de evaluación (`evals/staff_v2/`).
+1. **El motivo de una cancelación se puede corregir** aunque la operación esté cancelada; es la única excepción a "una operación
+   cancelada no se edita". Queda en el historial. `validar_cambio` permite ese campo en operaciones canceladas. Cambiarlo a o desde
+   "error de captura" pasa por `confirmar_antes_de_escribir`, porque cambia lo que cuenta en los reportes.
+2. **Pedir "borrar" o "eliminar" una operación** entra por `identificar_operacion` como cancelar. Se añade el nodo `explicar_no_se_borra`
+   (código, sin escritura): dice que no se borra para que quede el historial y pasa a `pedir_motivo`.
+3. **Pedir reactivar** no tiene solicitud propia: entra por cancelar y `verificar_cancelable` lo detecta. Se mantiene la regla de que solo
+   el dueño reactiva desde el panel; por WhatsApp se añade `explicar_reactivar` (código, sin escritura), que lo dice y ofrece avisar al dueño.
+   Hubo tres peticiones en 4 días: se revisa tras el uso.
+El diagrama de este subgrafo (`docs/staff-bot/diagramas/subgrafo-cambiar-cancelar.html`) se actualiza con estos nodos antes de fusionar.

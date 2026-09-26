@@ -83,13 +83,18 @@ el bot hace por su cuenta. Se acordó con Edgar; los detalles de cada punto se v
   y los demás se aplican y se avisa; (2) los obligatorios no se pueden dejar vacíos, solo cambiar;
   (3) solo el folio y la etapa son fijos, la fecha de venta sí se cambia; (4) todo cambio queda en un
   historial con quién, cuándo y valor anterior; (5) cada quien cambia lo suyo y el dueño de la
-  franquicia cualquiera; (6) una venta cancelada no se edita; (7) al cambiar datos del cliente el bot
-  pregunta si aplica a todas sus ventas o solo a esta.
+  franquicia cualquiera; (6) una venta cancelada no se edita, **salvo el motivo de la cancelación**, que se puede corregir y
+  queda en el historial; cambiarlo a o desde "error de captura" pide confirmación porque cambia los reportes
+  (decisión del 26-sep tras ver tres correcciones de motivo en 4 días de uso real); (7) al cambiar datos del
+  cliente el bot pregunta si aplica a todas sus ventas o solo a esta.
 
 - Cancelar (solicitud 6): (1) el motivo es obligatorio y se elige de una lista numerada; (2) el bot
   pide confirmación con botones antes de cancelar; (3) si hay abonos, los menciona y solo registra, no
   calcula reembolsos; (4) cada quien cancela lo suyo y el dueño de la franquicia cualquiera;
-  (5) reactivar solo lo hace el dueño desde el panel, no por WhatsApp; (6) al cancelar se apagan los
+  (5) reactivar solo lo hace el dueño desde el panel, no por WhatsApp: si alguien lo pide por WhatsApp el bot
+  lo explica y ofrece avisar al dueño (hubo tres peticiones así en 4 días; revisar tras el uso si conviene dejar
+  que el dueño lo haga por WhatsApp con confirmación); pedir "borrar" o "eliminar" una operación se trata como
+  cancelar: el bot explica que no se borra para que quede el historial y sigue con el motivo; (6) al cancelar se apagan los
   recordatorios y seguimientos y se conservan los documentos. "Error de captura" sigue como hoy: no
   cuenta en reportes y la venta sigue visible en la lista.
 
@@ -155,7 +160,8 @@ el bot hace por su cuenta. Se acordó con Edgar; los detalles de cada punto se v
   "no" o un "espera" nunca confirma, confirmar exige un sí claro o el botón; (6) si el usuario cambia
   de tema, se atiende lo nuevo y el borrador queda esperando; (7) borradores sin respuesta: recordatorio
   a 1 día y a 3 días, y a los 7 días aviso de que se descarta (números propuestos por Claude, por
-  confirmar en uso); (8) cuando no entiende, lo dice y ofrece opciones en vez de repetir el resumen.
+  confirmar en uso); (8) cuando no entiende, lo dice y ofrece opciones en vez de repetir el resumen; (9) un saludo no es una
+  solicitud: recibe una presentación corta con tres ejemplos de lo que puede hacer (decisión del 26-sep).
 
 - Avisos del bot por su cuenta (solicitud 14), ocho reglas: (1) avisa de pagos por vencer, salida
   próxima y seguimiento de cotizaciones; (2) fecha límite de pago: 7 días, 3 días y 1 día antes; viaje:
