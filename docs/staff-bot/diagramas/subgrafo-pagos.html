@@ -1,0 +1,91 @@
+<title>Subgrafo pagos</title>
+<style>
+:root{--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#d6d3d1;--code:#9a3412}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55;padding-inline:16px;padding-block:24px;max-width:1040px;margin-inline:auto}
+h1{font-size:1.6rem;margin:0 0 4px}
+h2{font-size:1.2rem;margin:36px 0 6px}
+p.lead{color:var(--muted);margin:0 0 14px;max-width:72ch}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0;font-size:.85rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid #0006;display:inline-block}
+figure{margin:12px 0;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;color:#1c1917}
+figcaption{color:#57534e;font-size:.85rem;margin-top:8px;max-width:78ch}
+table{border-collapse:collapse;width:100%;font-size:.86rem}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:7px 9px}
+th{color:var(--muted);font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+code{color:var(--code);font-size:.85em}
+.wrap{overflow-x:auto}
+</style>
+
+<h1>Subgrafo: pagos</h1>
+<p class="lead">Solicitud 9: apuntar un pago ("Javier abonó 5 mil") y corregirlo. El bot solo registra, no cobra. Es la solicitud donde un error cuesta dinero, así que el modelo interviene en un solo nodo y todo lo demás son reglas en código. Borrador de diseño.</p>
+
+<div class="legend">
+  <span><i class="sw" style="background:#fdba74"></i>Modelo</span>
+  <span><i class="sw" style="background:#bfdbfe"></i>Recuperación de datos</span>
+  <span><i class="sw" style="background:#e7e5e4"></i>Regla o control en código</span>
+  <span><i class="sw" style="background:#bbf7d0"></i>Acción (escribe en la base)</span>
+  <span><i class="sw" style="background:#fde68a"></i>Pausa: espera al usuario</span>
+</div>
+
+<figure>
+<pre class="mermaid">
+flowchart TD
+IN(["entra desde entender: 9"]) --> ID["identificar_venta: por cliente, destino o folio"]
+ID -->|"varias"| PC{{"pedir_dato: ¿cuál?"}}
+PC -.-> ID
+ID -->|"ninguna"| NE["no_encontrada: lo dice"]
+ID -->|"una"| VV["validar_venta: solo ventas; una cotización se convierte primero; una cancelada no recibe pagos"]
+VV -->|"cotización"| CQ["responder: primero se convierte en venta"]
+VV --> R{"¿pago nuevo o corrección?"}
+R -->|"nuevo"| IP["interpretar_pago: monto, moneda y fecha del mensaje"]
+IP --> VP["validar_pago: monto positivo, moneda, fecha, saldo y duplicado"]
+VP -->|"falta el monto"| PM{{"pedir_dato: ¿de cuánto?"}}
+PM -.-> IP
+VP -->|"otra moneda"| PE{{"pedir_dato: ¿cuál es el equivalente?"}}
+PE -.-> VP
+VP -->|"mismo monto, fecha y venta"| PD{{"pedir_dato: ¿es otro abono?"}}
+PD -.-> VP
+VP --> LC["ligar_comprobante: si vino un archivo, lo prepara como comprobante de pago de este abono"]
+LC --> CF{{"confirmar_antes_de_escribir: monto, venta, fecha y saldo que quedaría; avisa si pasa del saldo"}}
+CF -->|"confirmó"| RP["registrar_pago: una transacción, con el comprobante y el historial"]
+RP --> SL["calcular_saldo: se calcula de los pagos, no se guarda"]
+R -->|"corregir"| IA["identificar_abono: los pagos de esa venta; con varios, cuál"]
+IA --> IC["interpretar_pago: el dato nuevo"]
+IC --> CF2{{"confirmar_antes_de_escribir: antes y después"}}
+CF2 -->|"confirmó"| CP["corregir_pago: el original queda marcado como corregido y se agrega el nuevo, con historial"]
+CP --> SL
+RP -->|"clave de idempotencia repetida"| YA["ya_registrado: devuelve el mismo pago"]
+CP -->|"la versión cambió"| CO["conflicto: relee y vuelve a preguntar"]
+classDef llm fill:#fdba74,stroke:#9a3412,color:#1c1917
+classDef rec fill:#bfdbfe,stroke:#1e40af,color:#1c1917
+classDef cod fill:#e7e5e4,stroke:#57534e,color:#1c1917
+classDef acc fill:#bbf7d0,stroke:#166534,color:#1c1917
+classDef usr fill:#fde68a,stroke:#92400e,color:#1c1917
+class IP,IC llm
+class ID,IA rec
+class VV,R,VP,LC,NE,CQ,SL,YA,CO cod
+class RP,CP acc
+class PC,PM,PE,PD,CF,CF2 usr
+</pre>
+<figcaption>Un pago nuevo siempre pide confirmación (regla 1). Borrar un pago no entra por WhatsApp. Un pago mayor al saldo no se bloquea: la confirmación lo avisa y se decide ahí.</figcaption>
+</figure>
+
+<h2>Qué hace cada nodo</h2>
+<div class="wrap">
+<table>
+<tr><th>Nodo</th><th>Tipo</th><th>Qué hace</th><th>Regla que aplica</th></tr>
+<tr><td><code>identificar_venta</code></td><td>Recuperación</td><td>Localiza la venta; con varias, pregunta cuál</td><td>Solicitud 9; la franquicia la pone el código</td></tr>
+<tr><td><code>validar_venta</code></td><td>Código</td><td>Deja pasar solo ventas no canceladas</td><td>Regla 5: a una cotización responde que primero se convierta; una cancelada no recibe pagos</td></tr>
+<tr><td><code>interpretar_pago</code></td><td><strong>Modelo</strong></td><td>Saca monto, moneda y fecha del mensaje ("5 mil", "abonó Javier ayer"), en un esquema; lo que no aparece queda vacío. Se usa también para el dato nuevo de una corrección</td><td>Nunca inventa un monto; si falta, se pregunta</td></tr>
+<tr><td><code>validar_pago</code></td><td>Código</td><td>Monto positivo; moneda; fecha (propone hoy en hora de México y se corrige en el resumen); calcula el saldo; busca un abono igual (propuesta: también un comprobante con la misma huella). Con otra moneda guarda el monto original, su moneda y el equivalente</td><td>Reglas 2, 3, 6 y 7</td></tr>
+<tr><td><code>ligar_comprobante</code></td><td>Código</td><td>Si llegó un archivo junto con el abono, lo prepara como documento tipo comprobante de pago ligado a este abono; se guarda al registrar</td><td>Regla 4; no se guarda si el abono no se confirma</td></tr>
+<tr><td><code>confirmar_antes_de_escribir</code></td><td>Pausa</td><td>Pieza compartida; muestra monto, venta, fecha y el saldo que quedaría, y avisa si el pago pasa del saldo</td><td>Regla 1: siempre confirma</td></tr>
+<tr><td><code>registrar_pago</code></td><td>Acción</td><td>Guarda el pago, su comprobante y el historial en una transacción, con clave de idempotencia por mensaje</td><td>Nunca datos a medias; un reintento no registra dos veces</td></tr>
+<tr><td><code>calcular_saldo</code></td><td>Código</td><td>Suma los pagos vigentes y resta del precio de la venta; si el saldo queda negativo se muestra como "a favor" del cliente</td><td>El saldo no se guarda: se calcula, para que no se desfase</td></tr>
+<tr><td><code>identificar_abono</code></td><td>Recuperación</td><td>Lista los pagos de la venta y pregunta cuál corregir si hay varios</td><td>Regla 8</td></tr>
+<tr><td><code>corregir_pago</code></td><td>Acción</td><td>Marca el original como corregido, agrega el nuevo y anota el historial con el antes y el después</td><td>Regla 8; borrar no se hace por WhatsApp. Si la versión cambió mientras se esperaba, no se escribe</td></tr>
+</table>
+</div>
