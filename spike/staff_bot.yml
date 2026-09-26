@@ -1,0 +1,53 @@
+name: StaffBot
+nodes:
+  - name: entender
+  - name: registrar_convertir
+  - name: consultar
+  - name: cambiar_cancelar
+  - name: documentos
+  - name: pagos
+  - name: recordatorios
+  - name: proveedores
+  - name: pedir_dato
+  - name: confirmar_antes_de_escribir
+  - name: responder
+  - name: avisar
+edges:
+  - from: __start__
+    condition: tipo_de_entrada
+    paths:
+      mensaje: entender
+      reloj: avisar
+  - from: entender
+    condition: cual_solicitud
+    paths:
+      registrar: registrar_convertir
+      consultar: consultar
+      cambiar: cambiar_cancelar
+      documentos: documentos
+      pagos: pagos
+      recordatorios: recordatorios
+      proveedores: proveedores
+      no_claro: pedir_dato
+  - from: pedir_dato
+    to: entender
+  - from: registrar_convertir
+    to: confirmar_antes_de_escribir
+  - from: cambiar_cancelar
+    to: confirmar_antes_de_escribir
+  - from: pagos
+    to: confirmar_antes_de_escribir
+  - from: recordatorios
+    to: confirmar_antes_de_escribir
+  - from: proveedores
+    to: confirmar_antes_de_escribir
+  - from: consultar
+    to: responder
+  - from: documentos
+    to: responder
+  - from: confirmar_antes_de_escribir
+    to: responder
+  - from: responder
+    to: __end__
+  - from: avisar
+    to: __end__

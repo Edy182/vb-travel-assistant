@@ -1,0 +1,45 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	entender(entender)
+	registrar_convertir(registrar_convertir)
+	consultar(consultar)
+	cambiar_cancelar(cambiar_cancelar)
+	documentos(documentos)
+	pagos(pagos)
+	recordatorios(recordatorios)
+	proveedores(proveedores)
+	pedir_dato(pedir_dato)
+	confirmar_antes_de_escribir(confirmar_antes_de_escribir)
+	responder(responder)
+	avisar(avisar)
+	__end__([<p>__end__</p>]):::last
+	__start__ -. &nbsp;reloj&nbsp; .-> avisar;
+	__start__ -. &nbsp;mensaje&nbsp; .-> entender;
+	cambiar_cancelar --> confirmar_antes_de_escribir;
+	confirmar_antes_de_escribir --> responder;
+	consultar --> responder;
+	documentos --> responder;
+	entender -. &nbsp;cambiar&nbsp; .-> cambiar_cancelar;
+	entender -.-> consultar;
+	entender -.-> documentos;
+	entender -.-> pagos;
+	entender -. &nbsp;no_claro&nbsp; .-> pedir_dato;
+	entender -.-> proveedores;
+	entender -.-> recordatorios;
+	entender -. &nbsp;registrar&nbsp; .-> registrar_convertir;
+	pagos --> confirmar_antes_de_escribir;
+	pedir_dato --> entender;
+	proveedores --> confirmar_antes_de_escribir;
+	recordatorios --> confirmar_antes_de_escribir;
+	registrar_convertir --> confirmar_antes_de_escribir;
+	avisar --> __end__;
+	responder --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+
