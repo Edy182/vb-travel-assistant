@@ -56,9 +56,7 @@ deshacer, D toca dinero o plazos, X destruye. "Confirma": si el bot pide confirm
 | `adjuntar_documento` | Crear un documento (deduce el tipo, lo transcribe salvo identificación y pasaporte) | R | no |
 | `registrar_pago` | Crear un pago | D | sí |
 | `corregir_pago` | Modificar un pago | D | sí |
-| `gestionar_pasajero` | Crear, modificar o anular pasajeros de una operación | R | no |
-| `gestionar_vuelo` | Crear, modificar o anular vuelos de una operación | R | no |
-| `gestionar_servicio` | Crear, modificar o anular servicios de una operación | R | no |
+| `gestionar_componente` | Crear, modificar o anular pasajeros, vuelos y servicios de una operación (mismas reglas para los tres) | R | no |
 | `crear_recordatorio` | Crear un recordatorio | R | sí (confirma el cuándo) |
 | `gestionar_recordatorio` | Ver, cambiar, posponer o quitar | R | no |
 | `gestionar_proveedor` | Agregar, cambiar o borrar proveedores y contactos | R o X | sí al borrar |
@@ -99,5 +97,10 @@ Salen de las 14 solicitudes y se aplican en código, no en el criterio del model
 2. Pasajero, vuelo y servicio (un solo objeto para hotel, traslado y tour) son objetos; "viaje" no
    (destino, fechas y hotel son atributos de la operación).
 
-## 7. Para confirmar con Edgar
-1. El tamaño de las herramientas (ver la propuesta de Claude en la conversación).
+3. Son **19 herramientas**, separadas por riesgo, y cada paso del grafo verá solo las que le tocan
+   (por ejemplo, el paso de consultar ve solo las de lectura). Pasajero, vuelo y servicio comparten
+   una sola herramienta, `gestionar_componente`.
+
+## 7. Siguiente paso
+Diseñar el grafo: los pasos, qué herramientas ve cada uno, cómo se decide a dónde ir y dónde se
+guarda cada estado.
