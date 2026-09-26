@@ -27,7 +27,7 @@ Lo que viaja de paso en paso dentro del hilo:
 | **Conversación** | Pregunta pendiente (sobre qué operación, qué dato o decisión, qué opciones se dieron); últimas frases; operación activa (puntero) | Entender respuestas cortas |
 | **Decisión** | Qué solicitud detectó el paso de entender (una de las 14) y sobre qué operación | Lo que el siguiente paso necesita para actuar |
 | **Salida** | Texto a enviar, botones, adjuntos | Lo que se le responde al usuario |
-| **Control** | Identificador de traza, errores, número de reintentos | Observabilidad y fallas |
+| **Control** | Identificador de traza, errores, número de reintentos; contador de vueltas de consultar; versión de la operación leída (cambiar y cancelar); puntero al documento pendiente | Observabilidad, fallas y lo que piden los subgrafos 06 a 09 |
 
 **No va en el estado** (vive en la base de datos y se consulta con herramientas): operaciones,
 borradores, clientes, documentos, pagos, proveedores, recordatorios, historial.
@@ -181,7 +181,9 @@ Entrada: el mensaje ya con la ráfaga junta, o el reloj. Diagrama: artefacto "Gr
   por paso es criterio propio.
 
 ## 11. Siguiente
-Diseñar cada paso con detalle: sus nodos internos y cómo aplica las reglas de sus solicitudes.
+Diseñar cada paso con detalle. Hechos: registrar y convertir (06), consultar (07), cambiar y cancelar (08) y
+documentos (09). Faltan pagos, recordatorios y proveedores, y las piezas compartidas (`entender`,
+`pedir_dato`, `confirmar_antes_de_escribir`, `responder`, `avisar`).
 
 ## 12. Diseño previo (26-sep-2026, confirmado por Edgar)
 
@@ -216,5 +218,24 @@ vigilar reintentos, fallas de herramientas, latencia, costo por mensaje y respue
    verificarlo en una prueba, con Postgres.
 2. Límites de tiempo del webhook de Twilio y diseño de responder rápido y procesar después.
 3. Compatibilidad de conversaciones pausadas cuando cambia el grafo (la documentación no lo cubre).
-4. Detalle interior de cada uno de los siete subgrafos (empezar por registrar_convertir).
+4. Detalle interior de los subgrafos que faltan: pagos, recordatorios y proveedores.
 5. Modelo de datos de los objetos nuevos; reloj de avisos y plantillas; plan de pruebas y transición.
+
+## 14. Ajustes tras diseñar los subgrafos 06 a 09 (26-sep-2026)
+Al bajar al detalle cambiaron cosas de las secciones 10 y 12; esto las corrige.
+1. **Audio:** se transcribe a texto **antes** de entrar al grafo, junto con guardar el mensaje y juntar la
+   ráfaga (decisión del documento 06). El grafo nunca ve audio.
+2. **Herramientas frente a nodos:** la lista de 19 herramientas y el criterio "ningún paso ve más de cinco"
+   ya no describen el diseño. Casi todo resultó ser un nodo de código con reglas fijas; solo en consultar
+   el modelo elige entre herramientas (4, de solo lectura, con tope de 5 vueltas). Los nodos donde decide
+   el modelo están listados por paso en el diagrama "Grafo del staff bot v2". La lista de 19 en `04-taxonomia.md`
+   queda como inventario de operaciones, no como lo que ve el modelo; no la he reescrito.
+3. **Confirmación:** la pieza es compartida pero no todo lo que escribe pasa por ella: los documentos se
+   guardan sin pausa y un cambio que no toca dinero ni plazos se aplica y se avisa (documento 08).
+4. **Estado:** se añaden el contador de vueltas de consultar, la versión leída de la operación y el puntero
+   al documento pendiente (sección 2).
+5. **Falla inesperada** se dibuja también en el grafo v2.
+6. **Contradicción abierta:** el documento 06 y el diagrama v2 reanudan la respuesta en el paso que preguntó;
+   el diagrama de secuencia de Javier y Norma (sección 12) supone que cada respuesta pasa antes por `entender`,
+   que es lo que detectaría "material nuevo" mientras hay una pregunta abierta. No se puede decidir sin la
+   prueba del punto 13.1. Mientras tanto, los subgrafos suponen la primera.
