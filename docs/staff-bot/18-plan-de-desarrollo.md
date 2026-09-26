@@ -96,6 +96,18 @@ Ordenadas de más a menos ahorro. La regla de fondo ya es la del CLAUDE.md: repr
     entrada (5 % en Opus 5.5) y el ahorro se apila con otros descuentos; sirve al prompt largo y fijo del enrutador. La caché
     dura 5 minutos por omisión y no verifiqué el mínimo de tokens para que un prompt se pueda cachear.
 
+11. **Lo que dice LangGraph, documentación oficial** (docs.langchain.com/oss/python/langgraph/test y la referencia de
+    `langchain-core`): cada nodo del grafo compilado se puede invocar solo, con `graph.nodes["nombre"].invoke(...)`, y
+    así se salta el guardado de estado; para probar nodos con modelo sin llamar a la API existe `GenericFakeChatModel`,
+    un modelo de mentira con respuestas fijas. Respalda los puntos 1 y 2. Como llamamos al SDK de Anthropic directo y no a
+    los modelos de LangChain, ese modelo de mentira no se usa tal cual: hace falta un doble propio con el mismo guion.
+12. **Caché de nodos de LangGraph (`CachePolicy`)**, oficial: salta un nodo si sus entradas no cambiaron, con una función
+    de clave y una vida útil. No la usaría para las pruebas: es una función del grafo que también correría en producción, y
+    nuestra grabación por llamada es más fina y no depende del marco. Criterio propio.
+13. **LangSmith** trae un almacenamiento en caché de llamadas al modelo para sus pruebas con pytest; un mensaje del foro de
+    LangChain dice que el costo del modelo en las pruebas "se volvía doloroso" y que eso lo resolvió. Confirma que el patrón de
+    grabar y reproducir es el corriente, pero es del servicio que decidimos no usar.
+
 **Lo que no haría por ahora: la Batch API.** Es oficial que da 50 % de descuento y que se recomienda para evaluaciones
 sin prisa, pero con las cifras de esta conversación (una corrida del enrutador vale unos $0.30) ahorraría centavos y añade un
 ejecutor asíncrono que mantener. Los diálogos de varios turnos tampoco caben en lote, porque cada respuesta depende de la anterior.
