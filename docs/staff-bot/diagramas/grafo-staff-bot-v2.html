@@ -40,12 +40,12 @@ S(["START"]) --> E{"¿Mensaje o reloj?"}
 E -->|"reloj"| AV["Avisar: revisa que siga vigente y envía con plantilla"]
 E -->|"mensaje"| EN["Entender: modelo con salida estructurada"]
 EN -->|"1, 2, 3"| G1["Registrar y convertir (doc 06)"]
-EN -->|"4, 12"| G2["Consultar y preguntas generales (doc 07)"]
+EN -->|"4, 12, y 11 si solo consulta"| G2["Consultar y preguntas generales (doc 07)"]
 EN -->|"5, 6"| G3["Cambiar y cancelar (doc 08)"]
 EN -->|"7, 8"| G4["Documentos (doc 09)"]
-EN -->|"9"| G5["Pagos (por diseñar)"]
-EN -->|"10"| G6["Recordatorios (por diseñar)"]
-EN -->|"11"| G7["Proveedores (por diseñar)"]
+EN -->|"9"| G5["Pagos (doc 10)"]
+EN -->|"10"| G6["Recordatorios (doc 11)"]
+EN -->|"11 agregar, cambiar o borrar"| G7["Proveedores (doc 12)"]
 EN -->|"no está claro"| PREG{{"CHECKPOINT: pedir un dato o aclarar"}}
 G1 -.->|"falta un dato"| PREG
 PREG -.->|"con la respuesta, vuelve al paso que preguntó"| EN
@@ -79,10 +79,12 @@ class PREG,CONF ck
 <tr><th>Paso</th><th>Solicitudes</th><th>Nodos donde decide el modelo</th></tr>
 <tr><td>Entender</td><td>todas</td><td>Clasifica la solicitud (una salida estructurada)</td></tr>
 <tr><td>Registrar y convertir</td><td>1, 2, 3</td><td><code>leer_material</code>, <code>completar_borrador</code>, <code>transcribir_documentos</code></td></tr>
-<tr><td>Consultar y preguntas generales</td><td>4, 12</td><td><code>agente_consulta</code> (elige entre 4 herramientas de solo lectura, con tope de 5 vueltas) y <code>responder_general</code></td></tr>
+<tr><td>Consultar y preguntas generales</td><td>4, 12 y consultas del directorio (11)</td><td><code>agente_consulta</code> (elige entre 4 herramientas de solo lectura, con tope de 5 vueltas) y <code>responder_general</code></td></tr>
 <tr><td>Cambiar y cancelar</td><td>5, 6</td><td><code>interpretar_cambio</code>, <code>interpretar_motivo</code></td></tr>
 <tr><td>Documentos</td><td>7, 8</td><td><code>clasificar_archivo</code>, <code>interpretar_pedido</code>, <code>transcribir_documento</code></td></tr>
-<tr><td>Pagos, recordatorios, proveedores</td><td>9, 10, 11</td><td>Por diseñar</td></tr>
+<tr><td>Pagos</td><td>9</td><td><code>interpretar_pago</code> (doc 10)</td></tr>
+<tr><td>Recordatorios</td><td>10</td><td><code>interpretar_recordatorio</code> (doc 11)</td></tr>
+<tr><td>Proveedores</td><td>11</td><td><code>interpretar_proveedor</code> (doc 12)</td></tr>
 <tr><td>Preguntar y avisar</td><td>13, 14</td><td>Ninguno: la pausa pregunta y el reloj dispara los avisos</td></tr>
 </table>
 </div>

@@ -1,0 +1,89 @@
+<title>Subgrafo proveedores</title>
+<style>
+:root{--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#d6d3d1;--code:#9a3412}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171412;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3532;--code:#fdba74;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55;padding-inline:16px;padding-block:24px;max-width:1040px;margin-inline:auto}
+h1{font-size:1.6rem;margin:0 0 4px}
+h2{font-size:1.2rem;margin:36px 0 6px}
+p.lead{color:var(--muted);margin:0 0 14px;max-width:72ch}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0;font-size:.85rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid #0006;display:inline-block}
+figure{margin:12px 0;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;color:#1c1917}
+figcaption{color:#57534e;font-size:.85rem;margin-top:8px;max-width:78ch}
+table{border-collapse:collapse;width:100%;font-size:.86rem}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:7px 9px}
+th{color:var(--muted);font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+code{color:var(--code);font-size:.85em}
+.wrap{overflow-x:auto}
+</style>
+
+<h1>Subgrafo: proveedores</h1>
+<p class="lead">Solicitud 11: agregar, cambiar y borrar proveedores y sus personas de contacto. Consultar el directorio se resuelve en el subgrafo de consultar, que ya tiene esa herramienta de solo lectura. Aquí pesan los duplicados, los permisos y no perder el nombre en las ventas ya registradas. Borrador de diseño.</p>
+
+<div class="legend">
+  <span><i class="sw" style="background:#fdba74"></i>Modelo</span>
+  <span><i class="sw" style="background:#bfdbfe"></i>Recuperación de datos</span>
+  <span><i class="sw" style="background:#e7e5e4"></i>Regla o control en código</span>
+  <span><i class="sw" style="background:#bbf7d0"></i>Acción (escribe en la base)</span>
+  <span><i class="sw" style="background:#fde68a"></i>Pausa: espera al usuario</span>
+</div>
+
+<figure>
+<pre class="mermaid">
+flowchart TD
+IN(["entra desde entender: 11 agregar, cambiar o borrar; o desde registrar cuando falta el proveedor"]) --> R{"¿qué quiere?"}
+R -->|"agregar"| IP["interpretar_proveedor: nombre y contactos, cada uno con nombre, teléfono y correo"]
+IP --> VC["validar_contactos: teléfono normalizado, correo con forma válida, al menos un medio por persona"]
+VC -->|"falta un medio"| PM{{"pedir_dato: ¿teléfono o correo de esa persona?"}}
+PM -.-> VC
+VC --> BP["buscar_parecidos: mismo nombre o nombre parecido en el directorio de la franquicia"]
+BP -->|"igual"| YE["ya_existe: ofrece agregar el contacto al que ya está"]
+BP -->|"parecido"| PS{{"pedir_dato: ¿es el mismo proveedor?"}}
+PS -.->|"no, es otro"| GP
+PS -.->|"sí"| YE
+BP -->|"ninguno"| GP["guardar_proveedor: con clave única por nombre normalizado"]
+YE --> GC["guardar_contacto: revisa que el teléfono no esté ya en ese proveedor"]
+R -->|"cambiar o borrar"| VP["verificar_permiso: solo el dueño de la franquicia"]
+VP -->|"no es el dueño"| NP["sin_permiso: lo dice y ofrece avisar al dueño"]
+VP --> ID["identificar_proveedor: proveedor o persona; con varios, cuál"]
+ID -->|"varios"| PW{{"pedir_dato: ¿cuál?"}}
+PW -.-> ID
+ID -->|"cambiar"| IC["interpretar_proveedor: qué dato y qué valor nuevo"]
+IC --> VC2["validar_contactos: mismas reglas"]
+VC2 --> AC["aplicar_cambio: compara la versión, guarda y anota el historial"]
+ID -->|"borrar"| RU["revisar_uso: cuántas ventas lo mencionan"]
+RU --> CF{{"confirmar_antes_de_escribir: botones; dice cuántas ventas lo tienen"}}
+CF -->|"confirmó"| BO["borrar: lo marca como borrado y lo saca del directorio; las ventas conservan el nombre"]
+AC -->|"la versión cambió"| CO["conflicto: relee y vuelve a preguntar"]
+classDef llm fill:#fdba74,stroke:#9a3412,color:#1c1917
+classDef rec fill:#bfdbfe,stroke:#1e40af,color:#1c1917
+classDef cod fill:#e7e5e4,stroke:#57534e,color:#1c1917
+classDef acc fill:#bbf7d0,stroke:#166534,color:#1c1917
+classDef usr fill:#fde68a,stroke:#92400e,color:#1c1917
+class IP,IC llm
+class BP,ID,RU rec
+class R,VC,VC2,VP,NP,YE,CO cod
+class GP,GC,AC,BO acc
+class PM,PS,PW,CF usr
+</pre>
+<figcaption>Todos consultan y agregan; cambiar y borrar es solo del dueño de la franquicia, y se comprueba antes de preguntar nada. Agregar no pide confirmación, salvo el aviso de parecido. Borrar siempre la pide, con botones. La carga inicial se hace una sola vez, fuera del chat.</figcaption>
+</figure>
+
+<h2>Qué hace cada nodo</h2>
+<div class="wrap">
+<table>
+<tr><th>Nodo</th><th>Tipo</th><th>Qué hace</th><th>Regla que aplica</th></tr>
+<tr><td><code>interpretar_proveedor</code></td><td><strong>Modelo</strong></td><td>Del mensaje saca el nombre del proveedor y sus contactos (nombre, teléfono, correo), o qué dato cambia y su valor nuevo, en un esquema con lista cerrada de datos editables</td><td>Nunca inventa un teléfono ni un correo</td></tr>
+<tr><td><code>validar_contactos</code></td><td>Código</td><td>Normaliza el teléfono a formato internacional con México por defecto, revisa la forma del correo y exige al menos un medio por persona</td><td>Regla 2. Un proveedor puede quedar sin contactos (regla 3)</td></tr>
+<tr><td><code>buscar_parecidos</code></td><td>Recuperación</td><td>Busca el mismo nombre o uno parecido, ignorando mayúsculas y acentos, dentro de la franquicia</td><td>Regla 1: si ya existe uno igual o parecido, avisa y pregunta si es el mismo</td></tr>
+<tr><td><code>guardar_proveedor</code>, <code>guardar_contacto</code></td><td>Acción</td><td>Guardan con una clave única por nombre normalizado y franquicia; un contacto no se repite por teléfono dentro de su proveedor</td><td>Regla 1; dos mensajes iguales no crean dos proveedores</td></tr>
+<tr><td><code>verificar_permiso</code></td><td>Código</td><td>Comprueba que quien cambia o borra es el dueño de la franquicia, antes de preguntar nada</td><td>Regla 6</td></tr>
+<tr><td><code>identificar_proveedor</code></td><td>Recuperación</td><td>Localiza el proveedor o la persona; con varios, pregunta cuál</td><td>Regla 4</td></tr>
+<tr><td><code>aplicar_cambio</code></td><td>Acción</td><td>Guarda el cambio si la versión no cambió desde que se leyó, y anota el historial</td><td>Igual que el documento 08</td></tr>
+<tr><td><code>revisar_uso</code></td><td>Recuperación</td><td>Cuenta cuántas ventas mencionan al proveedor, para decirlo en la confirmación</td><td>Regla 5</td></tr>
+<tr><td><code>confirmar_antes_de_escribir</code></td><td>Pausa</td><td>Pieza compartida; botones de confirmar o cancelar</td><td>Regla 5: borrar siempre confirma</td></tr>
+<tr><td><code>borrar</code></td><td>Acción</td><td>Marca el proveedor o la persona como borrado y lo saca del directorio y de las búsquedas, sin quitarlo de la base; anota el historial</td><td>Regla 5: las ventas conservan el nombre del proveedor y de su contacto</td></tr>
+</table>
+</div>
