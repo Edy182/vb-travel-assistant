@@ -14,7 +14,7 @@ marcadas como propuesta esperan la confirmación de Edgar.
 1. **Un pago nuevo siempre pide confirmación** (regla 1), mostrando monto, venta, fecha y el saldo que
    quedaría. Un pago mayor al saldo no se bloquea: la confirmación lo avisa.
 2. **El saldo se calcula, no se guarda:** suma de pagos vigentes contra el precio de la venta. Así no se
-   desfasa si se corrige un pago. Apoyo: guías de terceros sobre libros de pagos.
+   desfasa si se corrige un pago. Apoyo: varias guías de terceros sobre libros contables (Formance, Blnk, AxonOps) recomiendan derivar el saldo de los movimientos y no guardarlo; no es fuente oficial y PostgreSQL suma sin problema a este volumen.
 3. **Corregir no edita el pago:** el original queda marcado como corregido y se agrega uno nuevo, con
    historial del antes y el después. Apoyo: guías de terceros sobre libros contables (corregir con asiento
    nuevo en lugar de sobrescribir), no una fuente oficial. Borrar un pago no entra por WhatsApp.
@@ -36,3 +36,20 @@ historial, borrar no.
    definen; propuesta: solo lo dice, sin cambiar la etapa.
 2. Si el pago viene en otra moneda, ¿el equivalente que se pregunta queda guardado junto con el monto
    original? Propuesta: sí, los dos, para poder revisar el tipo de cambio que se usó.
+
+## De dónde sale cada decisión (búsquedas del 26-sep-2026)
+**Documentación oficial de LangChain** (docs.langchain.com/oss/python/langchain/human-in-the-loop): la pausa antes
+de una escritura sensible, con decisiones de aprobar, editar o rechazar, y el checkpointer durable. Respalda que
+un pago nuevo pida confirmación. Al reanudar, el nodo se repite desde el principio, y por eso `registrar_pago`
+va aparte del nodo que pregunta y con clave de idempotencia (ya verificado en el documento 05, sección 4).
+
+**Guías de terceros, no oficiales:**
+- Los importes y las reglas se validan en código y no con el modelo, y ante un error de validación se falla
+  hacia el lado seguro (CircleCI, Dotzlaw). Respalda `validar_pago` en código y que el modelo solo lea el monto.
+- Libros contables: no editar ni borrar, corregir con un movimiento nuevo, y evitar duplicados con una
+  restricción única (varios blogs y repos de ejemplo). Respalda la corrección y la idempotencia.
+
+**Criterio propio, sin fuente:** un solo nodo de modelo; que un pago mayor al saldo avise y no bloquee (es tu
+regla 6); dejar la etapa sin cambiar cuando el saldo llega a cero.
+
+**No verificado:** cómo se guarda y audita una segunda moneda con su equivalente (pregunta 2). No pude buscarlo.
