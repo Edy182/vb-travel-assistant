@@ -94,9 +94,10 @@ Salen de las 14 solicitudes y se aplican en código, no en el criterio del model
    aprobada.
 8. **Historial:** todo cambio, seguimiento y entrega deja registro.
 
-## 6. Para confirmar con Edgar
-1. ¿"Operación" es un buen nombre para lo que abarca cotización y venta, o prefieres otro?
-2. Decidido: pasajero y vuelo son objetos; "viaje" no (destino, fechas y hotel son atributos de la
-   operación). Propuesto por Claude, por confirmar: un solo objeto "servicio" para hotel, traslado y tour.
-3. ¿Las herramientas te parecen del tamaño correcto? Son 21; podrían ser menos y más grandes, o más y
-   más pequeñas.
+## 6. Decisiones de Edgar
+1. "Operación" es el nombre del objeto que abarca cotización y venta.
+2. Pasajero, vuelo y servicio (un solo objeto para hotel, traslado y tour) son objetos; "viaje" no
+   (destino, fechas y hotel son atributos de la operación).
+
+## 7. Para confirmar con Edgar
+1. El tamaño de las herramientas (ver la propuesta de Claude en la conversación).
