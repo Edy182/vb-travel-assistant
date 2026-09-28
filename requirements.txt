@@ -18,3 +18,9 @@ slack-sdk
 # version and the python package version must agree or playwright will refuse
 # to launch.
 playwright==1.47.0
+
+# staff_bot_v2 (rediseno con LangGraph, docs/staff-bot/). pydantic ya lo usaba
+# crm/*.py como dependencia transitiva de otra libreria, sin estar declarado
+# aqui; se declara ahora porque staff_bot_v2 depende de el directamente.
+pydantic>=2.12
+pytest>=9.1
