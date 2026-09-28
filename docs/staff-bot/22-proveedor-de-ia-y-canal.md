@@ -90,3 +90,28 @@ Contra un precio de 999 pesos (unos 50 dólares al mes, con el tipo de cambio im
 ## Cambios a otros documentos por estas decisiones
 - Documento 18 (fase 0) y 21 (corte 0 y corte 6): "Meta Cloud API en paralelo" pasa a "registrar el remitente en Twilio y las plantillas"; se añade la comparación de proveedores al corte 0.
 - Documento 20: cada ficha de modelo de partida se lee como "proveedor de partida Anthropic, por comparar".
+
+## C. LangGraph, LangChain y el SDK de Anthropic (26-sep-2026)
+**Qué usa cada cosa hoy.** El bot actual llama al SDK de Anthropic directo (`import anthropic` en `crm/consulta.py`, `crm/turno.py`, `crm/whatsapp_flow.py` y `crm/extraction.py`). El spike del rediseño
+(`spike/langgraph-solicitud-7`) usó LangGraph para el grafo y el SDK de Anthropic para el modelo; no usó LangChain.
+
+**Qué está decidido.** LangGraph, la biblioteca, para el grafo: estado, nodos, aristas, pausas y puntos de guardado (documento 05, sección 8). LangChain quedó como "piezas opcionales donde ahorren trabajo". Las dos cosas se pueden combinar: LangGraph no exige LangChain.
+
+**Qué hay que decidir: cómo se llama al modelo dentro de cada nodo.**
+| Opción | A favor | En contra |
+|---|---|---|
+| SDK de Anthropic directo, detrás de la interfaz mínima del punto A.4 | Acceso completo a lo propio del proveedor; la grabadora de `evals/crm/` ya envuelve el cliente del SDK, y de ahí sale el ahorro en pruebas | Un adaptador propio por cada proveedor que se compare |
+| Modelos de LangChain (`ChatAnthropic` y equivalentes) | Un mismo formato para varios proveedores; modelos de mentira listos para pruebas | Otra capa entre nosotros y la API; la grabadora habría que reescribirla |
+Según la página oficial de `ChatAnthropic` (docs.langchain.com), soporta salida estricta con herramientas, `tool_choice` forzado, `cache_control`, PDF e imágenes como bloques, y el conteo de tokens con lecturas de caché.
+**La misma página no dice si se puede pasar un cliente propio**, y de eso depende que la grabadora de pruebas siga funcionando; tampoco documenta `init_chat_model`. Es un punto por verificar, no un impedimento.
+
+**Propuesta (criterio mío, revertible):** el SDK de Anthropic directo dentro de los nodos, con la interfaz mínima del punto A.4, y LangChain solo si la comparación de proveedores del corte 0 muestra que sus adaptadores ahorran trabajo de verdad
+(para OpenAI y Google). Se reevalúa con datos y no por costumbre. Si Edgar quiere LangChain en la capa de modelos por otra razón (por ejemplo LangSmith más adelante), es un cambio acotado a esa interfaz.
+
+**Mejores prácticas consultadas (26-sep-2026):**
+- **Anthropic, oficial ("Building effective agents"):** los marcos "a menudo crean capas extra de abstracción que pueden ocultar los prompts y las respuestas, y hacen más difícil depurar"; recomienda empezar llamando a la API directamente,
+  porque muchos patrones caben en pocas líneas, y, si se usa un marco, entender el código de abajo. Respalda el SDK directo dentro de los nodos.
+- **LangChain, oficial (visión general de LangGraph):** "no necesitas LangChain para usar LangGraph". LangGraph es el entorno de ejecución de la orquestación (ejecución durable, pausas, persistencia) y LangChain es el marco de agentes
+  con abstracciones e integraciones de modelos, herramientas y bucles. Son capas independientes; lo que LangChain añade en los modelos es portabilidad entre proveedores, no algo que LangGraph necesite.
+- **LangSmith, oficial:** funciona también con el SDK de Anthropic directo (envoltorio `wrap_anthropic` y el decorador `@traceable`). Si algún día se usa LangSmith no obliga a los modelos de LangChain. No lo usamos hoy (documento 18).
+Conclusión: la propuesta de arriba coincide con lo que recomiendan las dos partes; no hay un incentivo oficial para meter LangChain en la capa de modelos. Sigue por verificar solo la comparación de proveedores del corte 0.
