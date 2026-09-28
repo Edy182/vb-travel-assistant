@@ -47,7 +47,11 @@ Las decisiones marcadas como propuesta las resolvió Claude por delegación de E
 6. Traza y `gasto_llm` por franquicia, con topes diario y mensual; manejo de los errores de tope de Anthropic (no se reintentan).
 7. Doble de modelo con guion, grabación por llamada en `evals/crm/grabadora.py` y ejecutor del conjunto del enrutador con tope de gasto por corrida.
 7b. Envolver el cliente de cada proveedor con su envoltorio de LangSmith (`wrap_anthropic` y equivalentes), detrás de una bandera apagada por defecto (`LANGSMITH_TRACING=false`), para poder prender la observabilidad sin tocar los nodos el día que se cumpla el umbral del documento 23.
-8. Interfaz mínima para llamar al modelo (entrada de nodo, esquema, salida validada) con un adaptador por proveedor, y **comparación de tres proveedores** (Anthropic, un modelo pequeño de Google y uno de OpenAI) sobre el enrutador, el clasificador de archivos, el motivo, el pago y la extracción de PDF, midiendo exactitud, latencia y costo (documento 22). Un nodo cambia de proveedor solo si gana con datos.
+8. **Parcial (28-sep-2026, `staff_bot_v2/modelo.py`, documento 29):** interfaz mínima + adaptador por proveedor
+   (Anthropic, OpenAI, Google), los tres verificados con llamadas reales. **Sigue pendiente y bloqueada:** la
+   comparación de los tres proveedores sobre el enrutador, el clasificador de archivos, el motivo, el pago y la
+   extracción de PDF — esos
+   nodos no existen todavía (corte 1 en adelante), no hay con qué comparar sin inventar datos.
 9. ~~Verificar en la documentación de Twilio los límites de botones y listas...~~ **Hecho (28-sep-2026,
    documento 28):** 3 botones en sesión (no 10, ese es el límite de plantilla), título≤20, id≤200; lista hasta
    10 filas, título≤24, descripción≤72, id≤200. Corrigió un error real en `contratos.py`
