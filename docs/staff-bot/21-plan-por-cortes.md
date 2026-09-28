@@ -30,7 +30,10 @@ Las decisiones marcadas como propuesta las resolvió Claude por delegación de E
 1. Prueba con Postgres en Docker (documento 18): pausa dentro de un subgrafo, mensaje con la pausa abierta, reanudar tras reiniciar el proceso; medir la latencia de un turno con cada modo de durabilidad; probar el `search_path` propio, el método de poda y `LANGGRAPH_STRICT_MSGPACK`.
 2. Script `crear_esquema` con el modelo de datos completo (documento 19), la vista `pagos_vigentes` y las extensiones `pg_trgm` y `unaccent`; corrido contra la base local desechable.
 3. `staff_bot_v2/contratos.py`: enums, estado, mensajes y resultados (documento 20, secciones 0 a 2).
-4. Recepción: idempotencia por `sid`, ráfaga sobre `bandeja_entrada` y cola de fallidos.
+4. ~~Recepción: idempotencia por `sid`, ráfaga sobre `bandeja_entrada` y cola de fallidos.~~ **Hecho
+   (28-sep-2026, `staff_bot_v2/recepcion.py`, documento 25):** ventana de cola con `rafagas_pendientes` y
+   `NOTIFY`/`LISTEN` con respaldo de sondeo, no la ventana fija que se había asumido aquí. 6 pruebas contra
+   Postgres real.
 5. Bandeja de salida y proceso `enviar`: reclamo con `FOR UPDATE SKIP LOCKED`, despertar inmediato, reintentos, orden por conversación y adaptador de Twilio.
 6. Traza y `gasto_llm` por franquicia, con topes diario y mensual; manejo de los errores de tope de Anthropic (no se reintentan).
 7. Doble de modelo con guion, grabación por llamada en `evals/crm/grabadora.py` y ejecutor del conjunto del enrutador con tope de gasto por corrida.

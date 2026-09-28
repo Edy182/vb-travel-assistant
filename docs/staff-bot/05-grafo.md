@@ -225,7 +225,9 @@ vigilar reintentos, fallas de herramientas, latencia, costo por mensaje y respue
 ## 14. Ajustes tras diseñar los subgrafos 06 a 09 (26-sep-2026)
 Al bajar al detalle cambiaron cosas de las secciones 10 y 12; esto las corrige.
 1. **Audio:** se transcribe a texto **antes** de entrar al grafo, junto con guardar el mensaje y juntar la
-   ráfaga (decisión del documento 06). El grafo nunca ve audio.
+   ráfaga (decisión del documento 06). El grafo nunca ve audio. **Actualizado el 28-sep-2026:** juntar la
+   ráfaga ya no es "la cola que ya existe" del bot viejo (ventana fija desde el primer mensaje); se construyó
+   con una ventana de cola que se reinicia con cada mensaje nuevo (documento 25).
 2. **Herramientas frente a nodos:** la lista de 19 herramientas y el criterio "ningún paso ve más de cinco"
    ya no describen el diseño. Casi todo resultó ser un nodo de código con reglas fijas; solo en consultar
    el modelo elige entre herramientas (4, de solo lectura, con tope de 5 vueltas). Los nodos donde decide

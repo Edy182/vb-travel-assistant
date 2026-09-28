@@ -11,7 +11,7 @@ Para correrlas:
 
 import os
 
-import psycopg2
+import psycopg
 import pytest
 
 DSN = os.environ.get("STAFF_BOT_DEV_DATABASE_URL")
@@ -61,7 +61,7 @@ def test_una_venta_sin_comision_no_se_puede_guardar(conn, tenant_y_vendedor):
     tenant_id, vendedor_id = tenant_y_vendedor
     cliente_id = _crear_cliente(conn, tenant_id, "5215500000001")
     with conn.cursor() as cur:
-        with pytest.raises(psycopg2.errors.CheckViolation):
+        with pytest.raises(psycopg.errors.CheckViolation):
             cur.execute(
                 "INSERT INTO operaciones (tenant_id, tipo, cliente_id, vendedor_id, destino) "
                 "VALUES (%s, 'venta', %s, %s, 'Cancún')",
@@ -88,7 +88,7 @@ def test_una_cotizacion_no_puede_quedar_cancelada_ni_una_venta_perdida(conn, ten
     tenant_id, vendedor_id = tenant_y_vendedor
     cliente_id = _crear_cliente(conn, tenant_id, "5215500000003")
     with conn.cursor() as cur:
-        with pytest.raises(psycopg2.errors.CheckViolation):
+        with pytest.raises(psycopg.errors.CheckViolation):
             cur.execute(
                 "INSERT INTO operaciones (tenant_id, tipo, estado, cliente_id, vendedor_id, destino) "
                 "VALUES (%s, 'cotizacion', 'cancelada', %s, %s, 'Cancún')",
@@ -101,7 +101,7 @@ def test_el_regreso_no_puede_ser_antes_que_la_salida(conn, tenant_y_vendedor):
     tenant_id, vendedor_id = tenant_y_vendedor
     cliente_id = _crear_cliente(conn, tenant_id, "5215500000004")
     with conn.cursor() as cur:
-        with pytest.raises(psycopg2.errors.CheckViolation):
+        with pytest.raises(psycopg.errors.CheckViolation):
             cur.execute(
                 "INSERT INTO operaciones (tenant_id, tipo, cliente_id, vendedor_id, destino, fecha_salida, fecha_regreso) "
                 "VALUES (%s, 'cotizacion', %s, %s, 'Cancún', '2026-10-10', '2026-10-05')",
@@ -156,7 +156,7 @@ def test_el_saldo_se_calcula_de_pagos_vigentes_y_no_cuenta_lo_corregido(conn, te
 def test_un_documento_sin_operacion_solo_se_permite_pendiente(conn, tenant_y_vendedor):
     tenant_id, _ = tenant_y_vendedor
     with conn.cursor() as cur:
-        with pytest.raises(psycopg2.errors.CheckViolation):
+        with pytest.raises(psycopg.errors.CheckViolation):
             cur.execute(
                 "INSERT INTO documentos (tenant_id, estado, nombre_archivo) VALUES (%s, 'adjunto', 'x.pdf')",
                 (tenant_id,),
