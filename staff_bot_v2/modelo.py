@@ -34,6 +34,22 @@ de una version anterior -- documento 29):
   conocido, no se resuelve aqui (corte 1, cuando haya un esquema real que lo
   necesite).
 
+Los tres clientes se envuelven con LangSmith (`wrap_anthropic`/`wrap_openai`/
+`wrap_gemini`, documento 21 tarea 7b, documento 23) SIEMPRE, en codigo -- lo
+que se prende o apaga con la variable de entorno `LANGSMITH_TRACING` es si
+esos envoltorios de verdad mandan algo, no si existen (verificado el
+28-sep-2026: `langsmith.utils.tracing_is_enabled()` da `False` sin esa
+variable, y con eso el envoltorio no hace ninguna llamada de red -- se
+comporta identico al cliente sin envolver). Asi que el dia que se quiera
+prender la observabilidad, es la variable, no tocar este archivo.
+
+Bug real encontrado al envolver de verdad, no en la documentacion:
+`langsmith` 0.14.1 envuelve `client.completions.create` sin comprobar que
+exista, y `anthropic` 1.8.0 ya no trae esa API vieja ("Text Completions"):
+truena con `AttributeError` al construir. Se le pone un `completions` de
+mentiras antes de envolver (nunca se llama: nada en este proyecto usa esa
+API) -- ver `_SinCompletions`.
+
 Nada de este archivo importa `langgraph` ni `langchain`.
 """
 from __future__ import annotations
@@ -127,12 +143,26 @@ def llamar_modelo(adaptador: AdaptadorProveedor, *, sistema: str, usuario: str,
     raise ErrorSalidaInvalida(f"salida invalida tras {reintentos + 1} intento(s): {ultimo_error}")
 
 
+class _SinCompletions:
+    """Ver docstring del modulo: parche minimo para que `wrap_anthropic` de
+    langsmith 0.14.1 no truene contra `anthropic` 1.8.0, que ya no trae la
+    API de Completions. Nunca se llama de verdad."""
+
+    def create(self, *args, **kwargs):
+        raise NotImplementedError("la API de Completions de Anthropic no existe en este SDK")
+
+
 class AdaptadorAnthropic:
     proveedor = "anthropic"
 
     def __init__(self, api_key: str, modelo: str = "claude-haiku-4-5-20251001"):
         import anthropic
-        self._cliente = anthropic.Anthropic(api_key=api_key)
+        from langsmith.wrappers import wrap_anthropic
+
+        cliente = anthropic.Anthropic(api_key=api_key)
+        if not hasattr(cliente, "completions"):
+            cliente.completions = _SinCompletions()  # ver _SinCompletions
+        self._cliente = wrap_anthropic(cliente)
         self.modelo = modelo
 
     def llamar(self, *, sistema, usuario, esquema, temperatura=0.0, max_tokens=1024) -> ResultadoLlamada:
@@ -165,7 +195,8 @@ class AdaptadorOpenAI:
 
     def __init__(self, api_key: str, modelo: str = "gpt-5-nano"):
         import openai
-        self._cliente = openai.OpenAI(api_key=api_key)
+        from langsmith.wrappers import wrap_openai
+        self._cliente = wrap_openai(openai.OpenAI(api_key=api_key))
         self.modelo = modelo
 
     def llamar(self, *, sistema, usuario, esquema, temperatura=0.0, max_tokens=1024) -> ResultadoLlamada:
@@ -207,7 +238,11 @@ class AdaptadorGoogle:
 
     def __init__(self, api_key: str, modelo: str = "gemini-3.1-flash-lite"):
         from google import genai
-        self._cliente = genai.Client(api_key=api_key)
+        from langsmith.wrappers import wrap_gemini
+        # wrap_gemini esta en beta segun la propia libreria (langsmith 0.14.1
+        # lo marca con LangSmithBetaWarning) -- se usa igual, es lo unico que
+        # ofrece la documentacion oficial para este proveedor.
+        self._cliente = wrap_gemini(genai.Client(api_key=api_key))
         self.modelo = modelo
 
     def llamar(self, *, sistema, usuario, esquema, temperatura=0.0, max_tokens=1024) -> ResultadoLlamada:

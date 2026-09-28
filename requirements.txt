@@ -46,3 +46,12 @@ langgraph-checkpoint-postgres>=3.0.0
 # la version probada con llamadas reales contra las tres APIs.
 openai>=2.16.0
 google-genai>=1.65.0
+
+# langsmith (corte 0, tarea 7b, 28-sep-2026): modelo.py envuelve los tres
+# clientes con wrap_anthropic/wrap_openai/wrap_gemini, siempre -- ya estaba
+# instalado como dependencia transitiva de langgraph, sin declararse. Fijado
+# a 0.14.1: es la version con el bug de wrap_anthropic vs anthropic 1.8.0
+# (documento 31), asi que el parche (_SinCompletions en modelo.py) tiene que
+# quedarse mientras esta version siga siendo la instalada -- no quitarlo al
+# bumpear langsmith sin antes confirmar que el bug ya no existe.
+langsmith>=0.14.1

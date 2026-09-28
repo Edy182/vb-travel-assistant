@@ -50,7 +50,11 @@ Las decisiones marcadas como propuesta las resolvió Claude por delegación de E
    identificados por la jerarquía tipada del SDK (`ErrorTopeDelProveedor`) — ya no se reintentaban desde
    `modelo.py`, esto solo los distingue de un bug nuestro. 7 pruebas, ninguna gasta dinero real.
 7. Doble de modelo con guion, grabación por llamada en `evals/crm/grabadora.py` y ejecutor del conjunto del enrutador con tope de gasto por corrida.
-7b. Envolver el cliente de cada proveedor con su envoltorio de LangSmith (`wrap_anthropic` y equivalentes), detrás de una bandera apagada por defecto (`LANGSMITH_TRACING=false`), para poder prender la observabilidad sin tocar los nodos el día que se cumpla el umbral del documento 23.
+7b. ~~Envolver el cliente de cada proveedor con su envoltorio de LangSmith...~~ **Hecho (28-sep-2026,
+    `staff_bot_v2/modelo.py`, documento 31):** los tres clientes van envueltos siempre; `LANGSMITH_TRACING`
+    decide si mandan algo, sin tocar el código. Bug real encontrado y parchado: `wrap_anthropic` de langsmith
+    0.14.1 truena contra `anthropic` 1.8.0 (ya no trae la API de Completions que ese envoltorio asume que
+    existe). Verificado con las mismas 3 llamadas reales del documento 29: resultado idéntico, envuelto o no.
 8. **Parcial (28-sep-2026, `staff_bot_v2/modelo.py`, documento 29):** interfaz mínima + adaptador por proveedor
    (Anthropic, OpenAI, Google), los tres verificados con llamadas reales. **Sigue pendiente y bloqueada:** la
    comparación de los tres proveedores sobre el enrutador, el clasificador de archivos, el motivo, el pago y la
