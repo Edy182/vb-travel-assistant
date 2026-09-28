@@ -96,6 +96,12 @@ entrega con liga firmada; `clasificar_solicitud` con el conjunto de 89 casos; `p
 ## Cambio final
 Cambio de webhook en un solo PR cuando el corte 5 esté terminado y se cumpla la compuerta del documento 18 (paridad con el bot actual en las solicitudes 1 a 8, una corrida real igual o mejor y cinco días de uso real sin pérdida de datos). Ese día: copia de respaldo y `reiniciar_base_v2.py` (revisar antes con la opción sin borrar), y se borra el código viejo. Los cortes 6 a 8 pueden llegar después.
 
+**Antes de que exista el primer servicio de `staff_bot_v2` en Railway** (no solo antes del cambio de webhook):
+`LANGGRAPH_STRICT_MSGPACK=true` como variable de entorno de ESE servicio, no fijada dentro del código de la app
+(documento 26: se lee una sola vez, a nivel de módulo, así que fijarla desde Python después de que algo más ya
+importó el módulo no sirve de nada — issue abierto `langchain-ai/langgraph#7847`). Mitiga una vulnerabilidad
+real (CVE-2026-28277), no es una preferencia de configuración.
+
 ## Riesgos de este plan
 1. Los cortes 6 y 7 dependen de terceros (Meta y Twilio para las plantillas, la carga de proveedores); el cargo de Twilio por mensaje puede pesar mucho en el margen (documento 22); si se atrasan, el cambio final espera solo hasta el corte 5.
 2. El corte 2 es el más grande (registrar, confirmar, borradores, datos del directorio); se puede partir en dos PRs.
