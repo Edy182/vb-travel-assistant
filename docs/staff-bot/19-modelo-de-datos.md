@@ -74,6 +74,12 @@ identificación o pasaporte), `subido_por`. `CHECK (operacion_id IS NOT NULL OR 
 **`contactos_proveedor`**: `proveedor_id`, `nombre`, `telefono_e164`, `correo`, `borrado_at`; `CHECK (telefono_e164 IS NOT NULL OR correo IS NOT NULL)`; único parcial por `(proveedor_id, telefono_e164)`.
 
 ### Conversación y control
+**`rafagas_pendientes`** (agregada el 28-sep-2026 al construir recepción, documento 21 corte 0; no estaba en la versión original de este documento):
+una fila por `(tenant_id, vendedor_id)` con un solo `vence_at`, que cada mensaje nuevo empuja hacia adelante (`ON CONFLICT ... DO UPDATE`). Reemplaza la
+ventana fija que usaba `db.py::encolar_mensaje` (dormir un tiempo fijo desde el primer mensaje) por una ventana de cola: el reloj se reinicia con cada
+mensaje, así que una ráfaga larga no se parte en dos entregas. Se reclama con `DELETE ... WHERE vence_at <= now() ... FOR UPDATE SKIP LOCKED`, el mismo
+patrón de reclamo atómico que ya usan `avisos` y `bandeja_salida`. Índice `(vence_at)`. Ver `staff_bot_v2/recepcion.py` y el documento 25 (de dónde sale
+el patrón y las fuentes).
 **`avisos`**: `vendedor_id`, `tipo` (recordatorio_pedido, pago_por_vencer, pago_vencido, viaje_proximo, seguimiento_cotizacion, borrador_sin_respuesta), `texto`, `operacion_id`,
 `borrador_id`, `vence_at` (UTC), `vence_local` (hora de pared, ver más abajo), `zona`, `etapa`, `estado` (pendiente, reclamado, enviado, hecho, apagado, pospuesto), `reclamado_at`,
 `enviado_at`, `intentos`, `clave` (única por franquicia). Índice `(vence_at) WHERE estado = 'pendiente'`.

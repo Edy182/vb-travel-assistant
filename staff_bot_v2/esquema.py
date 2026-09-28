@@ -329,6 +329,24 @@ def _crear_nucleo(cur) -> None:
 
 
 def _crear_conversacion_y_control(cur) -> None:
+    # rafagas_pendientes: NO estaba en el documento 19 original. Se agrego al
+    # disenar recepcion (corte 0): una fila por vendedor con UN solo `vence_at`,
+    # que cada mensaje nuevo empuja hacia adelante (ON CONFLICT ... UPDATE), en
+    # vez de la ventana fija que usaba el bot viejo (dormir un tiempo fijo desde
+    # el primer mensaje). Patron verificado contra un articulo de terceros sobre
+    # debounce con Postgres (sin Redis); el indice unico es lo que garantiza una
+    # sola ventana pendiente por vendedor a la vez, igual que ese patron.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS rafagas_pendientes (
+            tenant_id    INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id  INTEGER NOT NULL REFERENCES vendedores(id),
+            vence_at     TIMESTAMPTZ NOT NULL,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (tenant_id, vendedor_id)
+        )
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_rafagas_vencidas ON rafagas_pendientes (vence_at)")
+
     # avisos: recordatorios pedidos y avisos automaticos, una sola tabla
     # (documentos 11 y 17). `vence_local` es hora de pared SIN zona a
     # proposito (documento 19, "Hora futura local"): un instante futuro en
