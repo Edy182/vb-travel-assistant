@@ -96,14 +96,14 @@ def init_db():
                 EXCEPTION WHEN duplicate_column THEN NULL;
                 END $$
             """)
-            # Migration: add tenant_id to error_log if missing
-            cur.execute("""
-                DO $$ BEGIN
-                    ALTER TABLE error_log ADD COLUMN tenant_id INTEGER;
-                EXCEPTION WHEN duplicate_column THEN NULL;
-                END $$
-            """)
             # Error log
+            #
+            # Antes de esta tabla existir aqui iba un DO-block que le agregaba
+            # `tenant_id` con ALTER, dejado de una migracion vieja. En una base
+            # que ya tenia `error_log` era un no-op (la columna ya existia). En
+            # una base nueva truena: intenta alterar una tabla que el CREATE
+            # TABLE de abajo, que ya declara `tenant_id`, todavia no ha creado.
+            # Se quita: es redundante desde que la columna vive en el CREATE.
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS error_log (
                     id          SERIAL PRIMARY KEY,
