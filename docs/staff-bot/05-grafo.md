@@ -214,10 +214,8 @@ vigilar reintentos, fallas de herramientas, latencia, costo por mensaje y respue
 **Estado:** datos crudos, no texto formateado; los archivos por referencia; la salida con esquema propio.
 
 ## 13. Puntos por verificar o decidir
-1. Qué hace LangGraph si llega un mensaje nuevo mientras hay una pausa (`interrupt`) abierta. El diseño
-   asume que `entender` lee la pregunta pendiente en cada mensaje y que el turno termina tras preguntar;
-   verificarlo en una prueba, con Postgres. La misma prueba debe cubrir una pausa dentro de un subgrafo: la
-   documentación dice que las pausas suben al grafo principal, pero no lo hemos probado con nuestros subgrafos.
+1. ~~Qué hace LangGraph si llega un mensaje nuevo mientras hay una pausa abierta~~ **Resuelto con la prueba de la
+   sección 15 (27-sep-2026).**
 2. Límites de tiempo del webhook de Twilio y diseño de responder rápido y procesar después.
 3. Compatibilidad de conversaciones pausadas cuando cambia el grafo (la documentación no lo cubre).
 4. Detalle interior de las piezas compartidas: `entender`, `pedir_dato`, `confirmar_antes_de_escribir`, `responder`
@@ -238,10 +236,11 @@ Al bajar al detalle cambiaron cosas de las secciones 10 y 12; esto las corrige.
 4. **Estado:** se añaden el contador de vueltas de consultar, la versión leída de la operación y el puntero
    al documento pendiente (sección 2).
 5. **Falla inesperada** se dibuja también en el grafo v2.
-6. **Contradicción abierta:** el documento 06 y el diagrama v2 reanudan la respuesta en el paso que preguntó;
-   el diagrama de secuencia de Javier y Norma (sección 12) supone que cada respuesta pasa antes por `entender`,
-   que es lo que detectaría "material nuevo" mientras hay una pregunta abierta. No se puede decidir sin la
-   prueba del punto 13.1. Mientras tanto, los subgrafos suponen la primera.
+6. ~~Contradicción abierta~~ **Resuelta por la prueba de la sección 15:** una respuesta a una pregunta pendiente
+   **debe** pasar por `entender` y reanudarse con `Command(resume=...)`. Un `invoke()` normal sobre un hilo pausado
+   no la retoma: arranca un turno nuevo desde `START` y **abandona la pausa anterior sin ningún error**. El
+   diagrama de secuencia de Javier y Norma (sección 12) queda correcto tal como está; lo que había que corregir
+   era la suposición del documento 06, ya alineada con el 13.
 7. **Consultar el directorio de proveedores (solicitud 11) se enruta a consultar (paso 4, 12), no a proveedores:**
    la herramienta `consultar_proveedor` es de solo lectura y ya vive ahí. El paso de proveedores solo agrega,
    cambia y borra. `entender` debe clasificar así (documento 12).
@@ -259,3 +258,49 @@ Al bajar al detalle cambiaron cosas de las secciones 10 y 12; esto las corrige.
 11. **Errores de tope de gasto de Anthropic no se reintentan** (documento 18): el 429 `enforced_spend_limit_reached` no trae
     `retry-after` y el 400 de "specified API usage limits" es un límite propio; se detectan por su código, se alerta al dueño y el bot
     responde con un mensaje de servicio no disponible. Se suman a la estrategia de errores de la sección 12.
+
+## 15. Prueba con Postgres (27-sep-2026, Edgar arrancó Docker)
+
+Hecha con la biblioteca real (`langgraph` 1.2.12, `langgraph-checkpoint-postgres` 3.1.2) contra un Postgres 16 desechable en Docker,
+con un grafo mínimo sin modelo (grafo principal con `entender`, un subgrafo con una pausa real). Código y resultados no se
+guardan en el repo; quedan aquí resumidos. Cinco resultados:
+
+1. **Una pausa dentro de un subgrafo sí sube al grafo principal**, tal como dice la documentación: se puede leer y reanudar
+   desde fuera sin ningún trato especial. **Pero mientras la pausa está abierta, el estado del grafo principal no incluye lo
+   que el subgrafo ya calculó** (en la prueba, un campo que un nodo anterior a la pausa había escrito dentro del subgrafo no
+   aparecía al consultar el estado de arriba; solo aparece pidiendo el estado anidado, `get_state(config, subgraphs=True)`).
+   **Confirma** la decisión de que borradores, propuestas y preguntas pendientes vivan en tablas de Postgres (documento 19)
+   y no en el estado del grafo: si dependiéramos del estado de arriba para armar un resumen mientras hay una pausa dentro de
+   un subgrafo, ese dato no estaría ahí.
+2. **Reanudar tras reiniciar el proceso funciona**, incluso con una conexión y una instancia nuevas del todo (se probó en
+   dos procesos de Python separados). Y es más seguro de lo que asumíamos: **solo se repite el nodo exacto que tiene la
+   pausa**, no los nodos anteriores que ya habían terminado y quedado guardados. Eso hace innecesario, no solo seguro,
+   que `guardar_propuesta` y `guardar_pregunta_pendiente` (documentos 14 y 15) sean idempotentes contra un reintento: como
+   son nodos aparte, antes de la pausa, ni siquiera se vuelven a ejecutar.
+3. **Un mensaje nuevo con la pausa abierta: encontrado el comportamiento real, y es un riesgo si no se maneja bien.** Un
+   `invoke()` normal (no `Command(resume=...)`) sobre un hilo pausado **no lanza ningún error**: arranca un turno nuevo
+   desde `START` con los datos del mensaje nuevo, y la pausa anterior **se pierde sin aviso** (ni el mensaje de error, ni
+   una marca en el estado; solo se ve comparando el identificador de la pausa antes y después). Al reanudar después, se
+   resuelve el turno más reciente, nunca el abandonado. **Consecuencia obligatoria para el diseño:** el código de recepción
+   nunca puede llamar a `invoke()` a ciegas; primero debe consultar `get_state()` y decidir con `entender` si lo que llegó
+   es la respuesta a la pausa (y entonces usar `Command(resume=...)`) o si de verdad es un tema nuevo (y entonces sí abrir
+   un turno nuevo, sabiendo que la pausa vieja se abandona). Esto ya era el diseño del documento 13; la prueba muestra que
+   no es una preferencia de estilo, sino la única forma de no perder conversaciones en silencio.
+4. **Latencia por modo de durabilidad**, turno de 3 pasos sin modelo, 20 corridas, contra Postgres local:
+   `sync` p50 418 ms / p95 445 ms; `async` p50 402 ms / p95 429 ms (parecido a `sync` porque los nodos de la prueba no
+   tardan nada; la ventaja de `async` se nota cuando el paso siguiente tarda, como al llamar a un modelo, porque el guardado
+   se solapa con esa espera); `exit` p50 48 ms / p95 52 ms, de 8 a 9 veces más rápido, porque escribe un solo punto de
+   guardado al final del turno en vez de uno por paso. **Se verificó que una pausa sí sobrevive con `durability="exit"`**
+   (una interrupción cuenta como "el grafo devolvió el control", igual que llegar a `END`). **Costo de `exit`:** si el
+   proceso se cae a medias de un turno, entre dos nodos que no son la pausa, se pierde ese avance y el turno se reintenta
+   completo desde el principio; exige que todos los nodos de un turno toleren repetirse, no solo el nodo con la pausa.
+   **Propuesta:** empezar con `durability="exit"` como default, porque nuestros nodos ya se diseñan para ser repetibles
+   (documentos 14 y 15), y medir de nuevo con nodos reales de modelo antes de confirmarlo.
+5. **Detalles técnicos del documento 19, confirmados:** un esquema propio para las tablas de LangGraph sí funciona,
+   abriendo la conexión con `search_path=langgraph,public` antes de llamar a `.setup()` (es una solución de PostgreSQL, la
+   biblioteca no tiene parámetro de esquema). `LANGGRAPH_STRICT_MSGPACK` existe y está implementado en el código instalado,
+   tal como dice su documentación. **Sigue sin probar:** el método y la columna para podar puntos de guardado viejos; no
+   hay uno propio en la biblioteca, así que el trabajo de retención (documento 19) hay que escribirlo nosotros.
+
+**No cubierto por esta prueba:** nodos de modelo reales (se hizo sin llamar a Claude, a propósito, para no gastar), el
+comportamiento con varios subgrafos anidados a la vez, y el volumen real de puntos de guardado con uso de producción.
