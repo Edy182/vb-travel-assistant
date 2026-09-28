@@ -44,6 +44,17 @@ class _AdaptadorFalso:
         )
 
 
+def test_adaptadores_se_construyen_con_langsmith_envuelto_sin_llamar_a_nadie():
+    """$0: no llama a ningun proveedor, solo construye. Existe porque
+    `wrap_anthropic` de langsmith 0.14.1 truena de verdad contra `anthropic`
+    1.8.0 si no se le pone el parche de `_SinCompletions` (documento 31) --
+    esta prueba es la que atrapa si una version futura de cualquiera de los
+    dos vuelve a romper esa combinacion."""
+    modelo.AdaptadorAnthropic(api_key="clave-de-prueba-no-se-usa")
+    modelo.AdaptadorOpenAI(api_key="clave-de-prueba-no-se-usa")
+    modelo.AdaptadorGoogle(api_key="clave-de-prueba-no-se-usa")
+
+
 def test_costo_usd_calcula_por_millon_de_tokens():
     # Haiku 4.5: $1/$5 por millon (documento 29). 1000 tokens de entrada y
     # 1000 de salida -> (1000*1 + 1000*5) / 1_000_000 = 0.006

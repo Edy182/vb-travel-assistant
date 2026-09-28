@@ -36,6 +36,7 @@ taxonomía, el grafo, cada subgrafo y pieza compartida, el modelo de datos, los 
 | 28 | `28-limites-de-twilio.md` | Límites reales de botones/lista de Twilio, corrección de un error en `contratos.py`, cómo llega un botón al webhook |
 | 29 | `29-interfaz-de-modelo.md` | Adaptador por proveedor (Anthropic/OpenAI/Google), verificado con llamadas reales; comparación de 3 proveedores bloqueada hasta corte 1 |
 | 30 | `30-gasto-llm.md` | Traza por llamada, topes diario/mensual por franquicia, errores de tope de Anthropic identificados |
+| 31 | `31-langsmith-apagado.md` | Clientes envueltos con LangSmith siempre, `LANGSMITH_TRACING` decide; bug real de compatibilidad encontrado y parchado |
 
 `staff_bot_v2/` tiene el código del corte 0: `contratos.py`, `esquema.py`, `recepcion.py`, `envio.py`,
 `modelo.py`, `gasto.py`, `dev.py` (bases de pruebas locales) y sus pruebas en `staff_bot_v2/tests/`.
