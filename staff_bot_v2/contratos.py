@@ -195,7 +195,7 @@ class Estado(TypedDict, total=False):
 
 
 class BotonMensaje(BaseModel):
-    id: str = Field(max_length=256)
+    id: str = Field(max_length=200)  # verificado 28-sep-2026 contra la doc de Twilio: era 256, el limite real es 200
     titulo: str = Field(max_length=20)
 
 
