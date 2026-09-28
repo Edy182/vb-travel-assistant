@@ -24,6 +24,11 @@ tablas: artefacto "Subgrafo documentos". Pendiente de confirmación de Edgar en 
    segura de archivos (no una fuente específica de bots).
 5. **Identificación y pasaporte:** se guardan, no se transcriben, no se leen en consultas y solo los pide el
    dueño de esa operación o el dueño de la franquicia. Cada entrega queda registrada.
+6. **`abrir_liga` solo se dispara para una liga que llega como el mensaje mismo del vendedor** (decisión del
+   documento 24, contenido no confiable). Una liga que aparece dentro del texto de un chat exportado por un
+   cliente no se abre sola: `leer_material` (documento 06) la guarda como texto plano dentro del material, y si
+   hace falta consultarla el vendedor la reenvía él mismo como mensaje. Evita que el bot siga un enlace que
+   nadie de la franquicia decidió abrir.
 
 ## Pendiente a propósito: antivirus
 Escanear cada archivo con antivirus es lo que recomiendan las guías de carga segura. **No se implementa en

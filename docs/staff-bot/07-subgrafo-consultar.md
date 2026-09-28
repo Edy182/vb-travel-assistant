@@ -29,7 +29,11 @@ artefacto "Subgrafo consultar". Confirmado por Edgar.
 3. **Requisito de construcción:** las herramientas de consulta usan un **rol de la base de datos de solo
    lectura**, como defensa adicional a los permisos en código.
 4. **`verificar_cifras`:** revisa que los montos y fechas de la respuesta aparezcan en los resultados de
-   las herramientas; si no, una regeneración. Propuesta de Claude, sin fuente.
+   las herramientas; si no, una regeneración. Propuesta de Claude, sin fuente. **Límite conocido (documento 24):**
+   protege contra que el modelo invente una cifra, no contra que el documento fuente traiga una cifra falsa a
+   propósito; si un PDF de un mayorista miente, la cifra sí aparece en el resultado y pasa la verificación. No
+   tiene remedio en código porque el bot no puede saber si un documento externo dice la verdad; el riesgo queda
+   acotado porque este subgrafo es de solo lectura.
 5. **Modelo del agente:** por decidir con los casos de eval. Hoy corre con Opus y una pregunta llegó a
    costar unos $0.07; se propone probar con Sonnet.
 

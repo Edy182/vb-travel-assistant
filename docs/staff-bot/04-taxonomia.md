@@ -91,6 +91,9 @@ Salen de las 14 solicitudes y se aplican en código, no en el criterio del model
 7. **Plantillas de WhatsApp:** todo mensaje que inicia el bot fuera de las 24 horas usa una plantilla
    aprobada.
 8. **Historial:** todo cambio, seguimiento y entrega deja registro.
+9. **Contenido de terceros como dato, nunca como instrucción:** lo que dice un cliente, un documento o una página
+   se extrae con un esquema fijo y nunca se concatena al prompt de `entender`; una liga solo se abre si el
+   vendedor la manda directo (documento 24).
 
 ## 6. Decisiones de Edgar
 1. "Operación" es el nombre del objeto que abarca cotización y venta.
