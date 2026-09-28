@@ -57,13 +57,15 @@ cuadran con la factura real de cada proveedor.
 - Con los tres proveedores reales — cuestan centavos de verdad, se saltan solas salvo
   `STAFF_BOT_PROBAR_MODELOS=1`, y cada una se salta aparte si le falta su clave.
 
-Corridas el 28-sep-2026, una vez, con las tres claves puestas:
+Corridas el 28-sep-2026: Anthropic y Google, una vez, con las tres claves puestas. OpenAI, dos veces — la
+primera falló por falta de saldo en la cuenta (`RateLimitError 429 insufficient_quota /
+credit_balance_exhausted`, no el código); tras cargar saldo, la segunda corrida **pasó**.
 - **Anthropic: OK.** Salida validada, tokens y costo reales.
+- **OpenAI: OK** (tras cargar saldo). Salida validada, tokens y costo reales.
 - **Google: OK.** Salida validada, tokens y costo reales.
-- **OpenAI: falló, pero no es el código.** `RateLimitError 429 insufficient_quota / credit_balance_exhausted`
-  — la cuenta no tiene saldo todavía (el prepago de $5 no se refleja). El adaptador queda escrito con el mismo
-  patrón que los otros dos, ya corregido el problema de `temperature`; falta confirmar el saldo en
-  platform.openai.com/settings/organization/billing y volver a correr esta prueba una vez.
+
+Los tres adaptadores quedan verificados de punta a punta con llamadas reales, no solo con el esquema de prueba
+leído.
 
 ## Lo que queda pendiente, con dueño claro
 - **La comparación de los 3 proveedores sobre nodos reales** (documento 22): bloqueada hasta que existan el
