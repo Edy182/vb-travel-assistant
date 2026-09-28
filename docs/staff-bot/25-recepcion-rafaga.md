@@ -34,7 +34,10 @@ recomendada es una ventana de cola (*trailing debounce*): cada mensaje nuevo rei
    sin procesar, no un adorno.
 4. **Conexión dedicada para escuchar.** La documentación de `psycopg2` advierte que PgBouncer en modo
    transacción rompe `LISTEN`; por eso `escuchar_y_reclamar` abre su propia conexión para eso, aparte del pool
-   compartido. `[NEEDS CLARIFICATION]` si Railway usa PgBouncer en ese modo; se confirma al desplegar.
+   compartido. **Confirmado el 28-sep-2026** (variables reales del servicio Postgres en Railway, no
+   documentación general): no hay PgBouncer. `DATABASE_URL` apunta directo a `postgres.railway.internal:5432`
+   (puerto estándar, sin pooler) y no existe una `DATABASE_UNPOOLED_URL` — la que Railway agrega cuando sí hay
+   pooling. Ya no aplicaba de todos modos: esta conexión es propia y dedicada, nunca del pool compartido.
 5. **Reconexión con espera creciente, hasta 15 s.** Una fuente de terceros sobre este mismo problema en
    producción lo nombra así: "el error más común de LISTEN/NOTIFY en producción es no reconectar", porque la
    suscripción vive en la sesión y una conexión caída la olvida; hay que volver a pedir `LISTEN` desde cero, no
@@ -79,4 +82,5 @@ el artículo de Inngest sobre debounce con Postgres, y la guía sobre reconexió
 Criterio propio: los valores de ventana (4s/12s, heredados del bot actual, ya probados en producción),
 `MAX_INTENTOS=3`, el respaldo de sondeo en 5s, y el tope de reconexión en 15s.
 
-**No verificado:** el modo de PgBouncer en Railway (punto 4).
+**Verificado el 28-sep-2026** (ya no queda como pendiente): el punto 4, no hay PgBouncer en el Postgres de
+Railway de este proyecto.
