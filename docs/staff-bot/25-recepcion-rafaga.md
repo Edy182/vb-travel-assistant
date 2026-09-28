@@ -35,8 +35,20 @@ recomendada es una ventana de cola (*trailing debounce*): cada mensaje nuevo rei
 4. **Conexión dedicada para escuchar.** La documentación de `psycopg2` advierte que PgBouncer en modo
    transacción rompe `LISTEN`; por eso `escuchar_y_reclamar` abre su propia conexión para eso, aparte del pool
    compartido. `[NEEDS CLARIFICATION]` si Railway usa PgBouncer en ese modo; se confirma al desplegar.
-5. **Vaciar todos los avisos pendientes, no solo el primero.** Un aviso de `select()` puede traer varias
-   notificaciones de golpe (gotcha documentado de `psycopg2`); el código las vacía todas antes de seguir.
+5. **Reconexión con espera creciente, hasta 15 s.** Una fuente de terceros sobre este mismo problema en
+   producción lo nombra así: "el error más común de LISTEN/NOTIFY en producción es no reconectar", porque la
+   suscripción vive en la sesión y una conexión caída la olvida; hay que volver a pedir `LISTEN` desde cero, no
+   solo reabrir la conexión. Un error que no sea de conexión (un bug real) se deja propagar, para no esconder la
+   causa real detrás de un reintento infinito.
+6. **`psycopg` v3, no `psycopg2`, para las dos conexiones dedicadas de `escuchar_y_reclamar`** (verificado el
+   28-sep-2026, quote de la documentación oficial: "polling with SELECT 1 is out of fashion"). v3 trae
+   `Connection.notifies(timeout=...)`, un generador nativo, en vez de armar el `select()` y vaciar
+   `conn.notifies` a mano. Fijado a `>=3.2.10`: la 3.2.4 corrigió que se perdieran avisos llegados entre el
+   `LISTEN` y el primer `notifies()`, pero esa corrección trajo una fuga de memoria, arreglada hasta la 3.2.10
+   (ambas cosas confirmadas en el propio repositorio de `psycopg`). El resto de `staff_bot_v2` (`esquema.py`,
+   `dev.py`, y las demás funciones de este archivo) se queda en `psycopg2`, porque reciben la conexión de quien
+   las llama y, mientras el bot viejo siga vivo, esa conexión sigue viniendo del `pool` de `db.py`. No es
+   inconsistencia: es que solo esta parte abre conexiones propias, independientes de ese `pool`.
 
 ## Cola de fallidos
 `marcar_fallido` suma un intento por mensaje y, al llegar a `MAX_INTENTOS` (3, mismo criterio que el resto del
@@ -51,11 +63,16 @@ Al construir esto se encontraron dos bugs reales, ninguno del diseño:
    llama, para que las pruebas locales sean repetibles sin pasos manuales.
 2. **Un hilo de escucha de una prueba anterior seguía vivo y competía por los mensajes de la prueba siguiente**,
    porque `escuchar_y_reclamar` no tenía forma de detenerse. Se agregó el parámetro `detener`.
+3. **La primera versión no se reconectaba si la conexión se caía**, y despertaba con el aviso pero podía volver a
+   dormirse el respaldo completo en vez de la ventana pendiente (medido con tiempos reales, no supuesto). Las
+   pruebas de `escuchar_y_reclamar` tumban una conexión de verdad con `pg_terminate_backend` desde otra sesión, no
+   solo revisan que el código "se vea" resiliente.
 
 ## De dónde sale
-Oficial: `NOTIFY`/`LISTEN` de PostgreSQL (documentación oficial), gotchas de `psycopg2` (su propia
-documentación y su rastreador de issues). Terceros: el patrón de ventana de cola y el artículo de Inngest sobre
-debounce con Postgres. Criterio propio: los valores de ventana (4s/12s, heredados del bot actual, ya probados en
-producción), `MAX_INTENTOS=3`, y el respaldo de sondeo en 5s.
+Oficial: `NOTIFY`/`LISTEN` de PostgreSQL (documentación oficial), documentación oficial de `psycopg` v3
+(`Connection.notifies()`) y de `psycopg2` (gotchas del `select()` manual). Terceros: el patrón de ventana de cola,
+el artículo de Inngest sobre debounce con Postgres, y la guía sobre reconexión de LISTEN/NOTIFY en producción.
+Criterio propio: los valores de ventana (4s/12s, heredados del bot actual, ya probados en producción),
+`MAX_INTENTOS=3`, el respaldo de sondeo en 5s, y el tope de reconexión en 15s.
 
 **No verificado:** el modo de PgBouncer en Railway (punto 4).

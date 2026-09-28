@@ -161,3 +161,50 @@ def test_escuchar_y_reclamar_junta_dos_mensajes_dentro_de_la_ventana(conn, tenan
     finally:
         detener.set()
         hilo.join(timeout=2)
+
+
+def test_escuchar_y_reclamar_se_reconecta_si_la_conexion_se_cae(conn, tenant_id):
+    # No basta con que el codigo "se vea" resiliente: se tumba la conexion de
+    # verdad desde fuera (pg_terminate_backend, simulando un corte de red) y
+    # se confirma que el proceso vuelve a escuchar solo, sin reiniciarlo a mano.
+    vendedor_id = _nuevo_vendedor(conn, tenant_id, "5211000007")
+    recibidos = []
+    senal = threading.Event()
+    detener = threading.Event()
+    hilo = threading.Thread(
+        target=recepcion.escuchar_y_reclamar,
+        args=(DSN, lambda t, v, l: recibidos.append((time.perf_counter(), v, [m["texto"] for m in l]))),
+        kwargs={"poll_fallback_seg": 3, "una_vez": False, "senal_listo": senal, "detener": detener},
+        daemon=True,
+    )
+    hilo.start()
+    try:
+        assert senal.wait(timeout=10)
+        time.sleep(0.3)
+
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE state = 'idle' AND query ILIKE %s AND pid <> pg_backend_pid()",
+                (f"LISTEN {recepcion.CANAL_NOTIFY}",),
+            )
+            tumbadas = cur.rowcount
+        conn.commit()
+        assert tumbadas >= 1, "no se encontro la conexion de escucha para tumbarla"
+
+        time.sleep(2.0)  # el backoff de reconexion arranca en 1s
+
+        conn_msg = psycopg2.connect(DSN)
+        recepcion.recibir_mensaje(conn_msg, tenant_id, vendedor_id, sid="R1", texto="tras la caida", ventana_segundos=1)
+
+        mio = None
+        for _ in range(100):
+            mio = next((r for r in recibidos if r[1] == vendedor_id), None)
+            if mio:
+                break
+            time.sleep(0.1)
+        assert mio, "no se reconecto ni proceso el mensaje despues de la caida"
+        assert mio[2] == ["tras la caida"]
+    finally:
+        detener.set()
+        hilo.join(timeout=3)

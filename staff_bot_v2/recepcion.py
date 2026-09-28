@@ -14,12 +14,12 @@ cola (el reloj se reinicia con cada mensaje), no la ventana fija que usaba
 puede partir una rafaga larga en dos entregas). Patron verificado el 28-sep-2026
 contra un articulo de terceros sobre debounce con Postgres sin Redis.
 """
-import select
 import threading
+import time
 from typing import Callable, Optional
 
+import psycopg  # psycopg3: solo para las conexiones dedicadas de escuchar_y_reclamar
 import psycopg2
-import psycopg2.extensions
 import psycopg2.extras
 
 VENTANA_TEXTO_SEG = 4  # mismos valores que ya probo el bot actual (app.py)
@@ -188,38 +188,61 @@ def escuchar_y_reclamar(
     siempre y compite por reclamar los mensajes de la prueba SIGUIENTE (paso
     en la primera version de este archivo: un mensaje de una prueba vieja
     aparecio mezclado en la prueba de despues).
+
+    Se reconecta solo si la conexion se cae (`OperationalError`: se pierde
+    la red, Postgres se reinicia), con espera creciente hasta 15s -- fuente:
+    "el error mas comun de LISTEN/NOTIFY en produccion es no reconectar", y
+    hay que volver a pedir LISTEN desde cero porque la suscripcion vive en
+    esa sesion y se olvida sola. Un error que NO sea de conexion (un bug real
+    en `procesar_lote`, por ejemplo) se deja propagar: reconectar para
+    siempre esconderia el error real (constitucion, "sintoma vs causa").
+    `una_vez=True` tampoco reconecta -- en una prueba, un error de conexion
+    debe fallar la prueba, no reintentar en silencio.
+
+    Usa `psycopg` (v3), no `psycopg2`: es la unica parte de este archivo con
+    conexiones propias, dedicadas (no las del pool de `db.py`, que sigue en
+    psycopg2 -- documento 25 explica por que solo esta parte cambio). v3 trae
+    `Connection.notifies()`, un generador nativo, en vez del `select()` manual
+    de psycopg2. Version fijada a `>=3.2.10`: la 3.2.4 corrigio que se
+    perdieran avisos llegados entre el LISTEN y el primer `notifies()`, pero
+    esa correccion trajo una fuga de memoria, arreglada hasta la 3.2.10.
     """
-    conn_escucha = psycopg2.connect(dsn)
-    conn_escucha.set_isolation_level(psycopg2.extensions.ISOLATION_LEVEL_AUTOCOMMIT)
-    with conn_escucha.cursor() as cur:
-        cur.execute(f"LISTEN {CANAL_NOTIFY}")
-    if senal_listo is not None:
-        senal_listo.set()
+    espera_reconexion = 1.0
+    TOPE_RECONEXION_SEG = 15.0
 
-    conn_trabajo = psycopg2.connect(dsn)
-    try:
-        while True:
-            espera = _segundos_hasta_la_proxima_vencida(conn_trabajo, poll_fallback_seg)
-            if detener is not None:
-                espera = min(espera, 0.5)  # revisar `detener` seguido, no hasta el respaldo
-            listo = select.select([conn_escucha], [], [], espera)
-            if detener is not None and detener.is_set():
-                return
-            if listo[0]:
-                conn_escucha.poll()
-                # Un solo wakeup de select() puede traer varios avisos a la
-                # vez (gotcha conocido de psycopg2); se vacian todos antes de
-                # seguir, si no, el proximo select() los deja esperando.
-                while conn_escucha.notifies:
-                    conn_escucha.notifies.pop()
+    while True:
+        if detener is not None and detener.is_set():
+            return
+        try:
+            with psycopg.connect(dsn, autocommit=True) as conn_escucha, \
+                 psycopg.connect(dsn, autocommit=True) as conn_trabajo:
+                conn_escucha.execute(f"LISTEN {CANAL_NOTIFY}")
+                if senal_listo is not None:
+                    senal_listo.set()
+                espera_reconexion = 1.0  # la conexion sano: se reinicia el backoff
 
-            for tenant_id, vendedor_id in reclamar_rafagas_vencidas(conn_trabajo):
-                lote = reclamar_lote(conn_trabajo, tenant_id, vendedor_id)
-                if lote:  # pudo vaciarse si otro proceso ya se lo llevo
-                    procesar_lote(tenant_id, vendedor_id, lote)
+                while True:
+                    espera = _segundos_hasta_la_proxima_vencida(conn_trabajo, poll_fallback_seg)
+                    if detener is not None:
+                        espera = min(espera, 0.5)  # revisar `detener` seguido, no hasta el respaldo
 
+                    # Se toma como maximo UNA notificacion por vuelta -- no
+                    # importa cuantas hayan llegado, cualquiera dispara el
+                    # mismo barrido de `reclamar_rafagas_vencidas` de abajo.
+                    next(conn_escucha.notifies(timeout=espera), None)
+
+                    if detener is not None and detener.is_set():
+                        return
+
+                    for tenant_id, vendedor_id in reclamar_rafagas_vencidas(conn_trabajo):
+                        lote = reclamar_lote(conn_trabajo, tenant_id, vendedor_id)
+                        if lote:  # pudo vaciarse si otro proceso ya se lo llevo
+                            procesar_lote(tenant_id, vendedor_id, lote)
+
+                    if una_vez:
+                        return
+        except psycopg.OperationalError:
             if una_vez:
-                return
-    finally:
-        conn_escucha.close()
-        conn_trabajo.close()
+                raise
+            time.sleep(espera_reconexion)
+            espera_reconexion = min(espera_reconexion * 2, TOPE_RECONEXION_SEG)
