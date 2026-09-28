@@ -80,12 +80,14 @@ vía es `options=-c search_path=...` en el DSN. Probado
 quedan solo en el schema dedicado, nada se cuela a `public`.
 
 Funciona **porque `PostgresSaver.from_conn_string` abre su propia conexión dedicada, sin pool**.
-`[NEEDS CLARIFICATION]`, el mismo punto sin resolver del documento 25 (punto 4): si Railway pone
-PgBouncer en modo transacción delante de la base, un parámetro de arranque como `options` puede
-no llegar, o no sobrevivir un cambio de conexión física entre transacciones — no verificado en
-Railway todavía. **Decisión (propuesta):** los checkpoints se quedan en `public`, junto con todo
-lo demás, hasta confirmar el modo de PgBouncer. No hay necesidad demostrada de aislarlos
-(constitución, principio 1) — la prueba queda para el día que sí la haya.
+**Confirmado el 28-sep-2026** (mismo punto del documento 25, ya cerrado): no hay PgBouncer en el
+Postgres de Railway de este proyecto (`DATABASE_URL` apunta directo a `postgres.railway.internal:5432`,
+sin `DATABASE_UNPOOLED_URL`), así que el riesgo que motivaba esperar no existe. Aun así, **la decisión
+no cambia**: los checkpoints se quedan en `public`, junto con todo lo demás. No hay necesidad
+demostrada de aislarlos (constitución, principio 1) — antes era "no lo hacemos porque no sabemos si es
+seguro", ahora es "no lo hacemos porque no hace falta". La prueba (`test_schema_dedicado_via_search_path_en_el_dsn`)
+queda para el día que sí haga falta, y con Railway sin PgBouncer confirmado, en ese día `options=` en el
+DSN basta — no habría que resolver nada más antes.
 
 ## Método de poda
 `delete_thread(thread_id)` / `adelete_thread(thread_id)` (oficial, `BaseCheckpointSaver`): borra
@@ -109,4 +111,5 @@ issue abierto #7345 (falta de `schema=` en el paquete de Python), ambos de
 `langchain-ai/langgraph`. Criterio propio: qué modo de durabilidad usar por default, los 80ms
 simulados por nodo en el benchmark, y la decisión de no aislar el schema todavía.
 
-**No verificado:** el modo de PgBouncer en Railway (mismo punto que documento 25).
+**Verificado el 28-sep-2026** (ya no queda como pendiente): no hay PgBouncer en Railway (mismo punto
+que documento 25, ya cerrado ahí).
