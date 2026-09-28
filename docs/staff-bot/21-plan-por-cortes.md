@@ -27,7 +27,11 @@ Las decisiones marcadas como propuesta las resolvió Claude por delegación de E
 ## Corte 0: cimientos (sin subgrafos)
 **Reglas:** `TRA-01` a `TRA-08`.
 **Tareas**
-1. Prueba con Postgres en Docker (documento 18): pausa dentro de un subgrafo, mensaje con la pausa abierta, reanudar tras reiniciar el proceso; medir la latencia de un turno con cada modo de durabilidad; probar el `search_path` propio, el método de poda y `LANGGRAPH_STRICT_MSGPACK`.
+1. ~~Prueba con Postgres en Docker...~~ **Hecho (28-sep-2026, `staff_bot_v2/tests/test_durabilidad_postgres.py`,
+   documento 26):** pausa dentro de subgrafo + reanudar tras reinicio simulado, `LANGGRAPH_STRICT_MSGPACK`
+   (incluye un CVE real, CVE-2026-28277, y su gotcha de orden de import), `search_path` propio (funciona,
+   no se usa todavía por PgBouncer sin confirmar), `delete_thread` y latencia medida por modo de
+   durabilidad (`async` por default). 6 pruebas, primer uso real de `langgraph` en el repo.
 2. Script `crear_esquema` con el modelo de datos completo (documento 19), la vista `pagos_vigentes` y las extensiones `pg_trgm` y `unaccent`; corrido contra la base local desechable.
 3. `staff_bot_v2/contratos.py`: enums, estado, mensajes y resultados (documento 20, secciones 0 a 2).
 4. ~~Recepción: idempotencia por `sid`, ráfaga sobre `bandeja_entrada` y cola de fallidos.~~ **Hecho
