@@ -38,7 +38,12 @@ Las decisiones marcadas como propuesta las resolvió Claude por delegación de E
    (28-sep-2026, `staff_bot_v2/recepcion.py`, documento 25):** ventana de cola con `rafagas_pendientes` y
    `NOTIFY`/`LISTEN` con respaldo de sondeo, no la ventana fija que se había asumido aquí. 6 pruebas contra
    Postgres real.
-5. Bandeja de salida y proceso `enviar`: reclamo con `FOR UPDATE SKIP LOCKED`, despertar inmediato, reintentos, orden por conversación y adaptador de Twilio.
+5. ~~Bandeja de salida y proceso `enviar`...~~ **Hecho (28-sep-2026, `staff_bot_v2/envio.py`, documento 27):**
+   reclamo con `FOR UPDATE SKIP LOCKED`, aviso instantáneo con respaldo (mismo patrón que la recepción), orden
+   por conversación (si un mensaje falla, los que le siguen en el lote no se mandan fuera de orden), retroceso en
+   reintentos y adaptador de Twilio para `'texto'`/`'adjunto'` (verificado contra `app.py`, ya en producción).
+   `'botones'`/`'lista'`/`'plantilla'` quedan sin implementar, explícitamente, hasta la tarea 9. 6 pruebas contra
+   Postgres real, con un proveedor falso (nunca Twilio real en pruebas automatizadas).
 6. Traza y `gasto_llm` por franquicia, con topes diario y mensual; manejo de los errores de tope de Anthropic (no se reintentan).
 7. Doble de modelo con guion, grabación por llamada en `evals/crm/grabadora.py` y ejecutor del conjunto del enrutador con tope de gasto por corrida.
 7b. Envolver el cliente de cada proveedor con su envoltorio de LangSmith (`wrap_anthropic` y equivalentes), detrás de una bandera apagada por defecto (`LANGSMITH_TRACING=false`), para poder prender la observabilidad sin tocar los nodos el día que se cumpla el umbral del documento 23.

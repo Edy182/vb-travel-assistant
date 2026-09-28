@@ -477,6 +477,11 @@ def _crear_conversacion_y_control(cur) -> None:
             estado         TEXT NOT NULL DEFAULT 'pendiente'
                                CHECK (estado IN ('pendiente', 'enviando', 'enviado', 'fallido')),
             intentos       INTEGER NOT NULL DEFAULT 0,
+            -- NULL = listo para mandarse ya. Con retroceso (2s, 4s...) tras un
+            -- fallo, para no reintentar en el mismo instante (staff_bot_v2/envio.py,
+            -- agregado al construir la tarea 5 del corte 0, no estaba en el
+            -- documento 19 original -- mismo patron que `rafagas_pendientes`).
+            disponible_en  TIMESTAMPTZ,
             reclamado_at   TIMESTAMPTZ,
             enviado_at     TIMESTAMPTZ,
             sid_proveedor  TEXT,
@@ -490,7 +495,7 @@ def _crear_conversacion_y_control(cur) -> None:
     """)
     cur.execute("""
         CREATE INDEX IF NOT EXISTS idx_bandeja_salida_pendientes
-        ON bandeja_salida (tenant_id) WHERE estado = 'pendiente'
+        ON bandeja_salida (tenant_id, vendedor_id) WHERE estado = 'pendiente'
     """)
 
     # historial: una sola tabla para todas las entidades, con el estado de
