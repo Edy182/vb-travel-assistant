@@ -34,6 +34,7 @@ Las decisiones marcadas como propuesta las resolvió Claude por delegación de E
 5. Bandeja de salida y proceso `enviar`: reclamo con `FOR UPDATE SKIP LOCKED`, despertar inmediato, reintentos, orden por conversación y adaptador de Twilio.
 6. Traza y `gasto_llm` por franquicia, con topes diario y mensual; manejo de los errores de tope de Anthropic (no se reintentan).
 7. Doble de modelo con guion, grabación por llamada en `evals/crm/grabadora.py` y ejecutor del conjunto del enrutador con tope de gasto por corrida.
+7b. Envolver el cliente de cada proveedor con su envoltorio de LangSmith (`wrap_anthropic` y equivalentes), detrás de una bandera apagada por defecto (`LANGSMITH_TRACING=false`), para poder prender la observabilidad sin tocar los nodos el día que se cumpla el umbral del documento 23.
 8. Interfaz mínima para llamar al modelo (entrada de nodo, esquema, salida validada) con un adaptador por proveedor, y **comparación de tres proveedores** (Anthropic, un modelo pequeño de Google y uno de OpenAI) sobre el enrutador, el clasificador de archivos, el motivo, el pago y la extracción de PDF, midiendo exactitud, latencia y costo (documento 22). Un nodo cambia de proveedor solo si gana con datos.
 9. Verificar en la documentación de Twilio los límites de botones y listas y cómo llega un botón tocado al webhook, antes de empezar el corte 1.
 10. Contar mensajes y el cargo de Twilio por franquicia desde el primer día, junto con `gasto_llm`.

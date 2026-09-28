@@ -17,9 +17,10 @@ horas reales del primer corte darán la medida para las siguientes.
    pasar meses sin nada que probar. Aquí no hay clientes reales, así que **no se necesita el bot viejo en
    paralelo ni interruptores por franquicia**; se conserva solo hasta la paridad, como punto de comparación en las
    evaluaciones, no como sistema en servicio.
-4. **Sin LangSmith.** LangChain ofrece integración con pytest y evaluación de trayectorias en LangSmith
-   (documentación oficial). Decidimos no usarlo; el equivalente son nuestras grabaciones (`evals/crm/`) más la
-   ruta que sigue cada mensaje escrita en la traza. Criterio propio.
+4. **Sin LangSmith por ahora, con la puerta abierta.** LangChain ofrece integración con pytest y evaluación de
+   trayectorias en LangSmith (documentación oficial). Decidimos no usarlo hoy; el equivalente son nuestras
+   grabaciones (`evals/crm/`) más la ruta que sigue cada mensaje escrita en la traza. Se revisa con un umbral
+   numérico (documento 23) y se deja preparado desde el corte 0 para prenderlo sin rehacer código.
 
 ## Fase 0: antes de programar
 - **Modelo de datos** de los objetos nuevos, en un documento (pasajero, vuelo, servicio, historial, recordatorio,

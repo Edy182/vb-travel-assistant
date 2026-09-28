@@ -141,7 +141,8 @@ pero tampoco lo recomienda: eso queda como riesgo a probar.
 
 - Se construye con **LangGraph** (la librería, en nuestro propio servidor) y **LangChain** como piezas
   opcionales. No se usa Deep Agents (pensado para agentes autónomos de tareas abiertas, lo contrario de
-  un flujo con reglas fijas). No se usa el Platform ni LangSmith por ahora.
+  un flujo con reglas fijas). No se usa el Platform ni LangSmith por ahora, con un umbral de revisión y un diseño para
+  prenderlo sin rehacer código (documento 23).
 - Qué dice la documentación: LangGraph para control fino, ejecución durable, intervención humana y
   persistencia; LangChain para personalizar un agente; quien apenas empieza con agentes suele arrancar por
   las abstracciones de LangChain. Son independientes: "no necesitas LangChain para usar LangGraph".
