@@ -48,7 +48,11 @@ Las decisiones marcadas como propuesta las resolvió Claude por delegación de E
 7. Doble de modelo con guion, grabación por llamada en `evals/crm/grabadora.py` y ejecutor del conjunto del enrutador con tope de gasto por corrida.
 7b. Envolver el cliente de cada proveedor con su envoltorio de LangSmith (`wrap_anthropic` y equivalentes), detrás de una bandera apagada por defecto (`LANGSMITH_TRACING=false`), para poder prender la observabilidad sin tocar los nodos el día que se cumpla el umbral del documento 23.
 8. Interfaz mínima para llamar al modelo (entrada de nodo, esquema, salida validada) con un adaptador por proveedor, y **comparación de tres proveedores** (Anthropic, un modelo pequeño de Google y uno de OpenAI) sobre el enrutador, el clasificador de archivos, el motivo, el pago y la extracción de PDF, midiendo exactitud, latencia y costo (documento 22). Un nodo cambia de proveedor solo si gana con datos.
-9. Verificar en la documentación de Twilio los límites de botones y listas y cómo llega un botón tocado al webhook, antes de empezar el corte 1.
+9. ~~Verificar en la documentación de Twilio los límites de botones y listas...~~ **Hecho (28-sep-2026,
+   documento 28):** 3 botones en sesión (no 10, ese es el límite de plantilla), título≤20, id≤200; lista hasta
+   10 filas, título≤24, descripción≤72, id≤200. Corrigió un error real en `contratos.py`
+   (`BotonMensaje.id` permitía 256, el límite real es 200). El botón tocado llega al webhook en
+   `ButtonPayload` (el id) y `ButtonText` (el texto, solo para mostrar).
 10. Contar mensajes y el cargo de Twilio por franquicia desde el primer día, junto con `gasto_llm`.
 **Terminado:** los escenarios sin modelo pasan (mensaje duplicado, envío reintentado, pausa reanudada tras reinicio con Postgres); Edgar creó el workspace de desarrollo con su tope.
 

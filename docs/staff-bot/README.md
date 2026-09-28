@@ -33,6 +33,7 @@ taxonomía, el grafo, cada subgrafo y pieza compartida, el modelo de datos, los 
 | 25 | `25-recepcion-rafaga.md` | Recepción: idempotencia por sid, ráfaga con ventana de cola (sin Redis), cola de fallidos |
 | 26 | `26-durabilidad-postgres.md` | Checkpointer de LangGraph: modo de durabilidad, `LANGGRAPH_STRICT_MSGPACK` (CVE real), `search_path`, poda |
 | 27 | `27-bandeja-de-salida.md` | Envío: reclamo con SKIP LOCKED, orden por conversación, retroceso en reintentos, adaptador de Twilio |
+| 28 | `28-limites-de-twilio.md` | Límites reales de botones/lista de Twilio, corrección de un error en `contratos.py`, cómo llega un botón al webhook |
 
 `staff_bot_v2/` tiene el código del corte 0: `contratos.py`, `esquema.py`, `recepcion.py`, `envio.py`, `dev.py`
 (bases de pruebas locales) y sus pruebas en `staff_bot_v2/tests/`.
