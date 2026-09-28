@@ -24,9 +24,9 @@ playwright==1.47.0
 # aqui; se declara ahora porque staff_bot_v2 depende de el directamente.
 pydantic>=2.12
 pytest>=9.1
-# psycopg (v3, no psycopg2): solo para las conexiones dedicadas de LISTEN/NOTIFY
-# en staff_bot_v2/recepcion.py. Fijado a 3.2.10+: la 3.2.4 corrigio que se
-# perdieran avisos llegados antes del primer notifies(), pero esa correccion
-# trajo una fuga de memoria, arreglada hasta la 3.2.10. El resto de staff_bot_v2
-# sigue en psycopg2, porque comparte el pool de conexiones de db.py.
+# psycopg (v3, no psycopg2): todo staff_bot_v2 (28-sep-2026: dejo de compartir
+# pool/driver con db.py -- "no me importa el bot viejo"). Fijado a 3.2.10+: la
+# 3.2.4 corrigio que se perdieran avisos de LISTEN/NOTIFY llegados antes del
+# primer notifies(), pero esa correccion trajo una fuga de memoria, arreglada
+# hasta la 3.2.10. psycopg2-binary (abajo) se queda solo para db.py, el bot viejo.
 psycopg[binary]>=3.2.10

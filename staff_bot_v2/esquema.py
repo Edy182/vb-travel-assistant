@@ -8,9 +8,11 @@ tuvo ese bug real: "Worker failed to boot" con gunicorn).
 
 No crea `tenants` ni `vendedores`: el documento 19 dice que a esas dos solo se les
 agregan columnas, porque son identidad y facturacion de las franquicias, fuera del
-alcance del bot (`db.py::init_db` ya las crea). En una base de pruebas nueva, se
-corre primero `db.init_db()` y despues `migrar()` de este archivo, igual que en
-produccion correria primero el `init_db` que ya existe.
+alcance del bot (`db.py::init_db` ya las crea). Esta es la unica conexion que
+staff_bot_v2 sigue teniendo con `db.py` (28-sep-2026, "no me importa el bot
+viejo"): no es compatibilidad con el bot viejo, es que esa tabla es compartida y
+`db.py` ya la crea. `migrar(conn)` recibe una conexion `psycopg` v3 propia, no
+del `pool` de `db.py` (ver `staff_bot_v2/dev.py`).
 
 `pagos` no expone su saldo como columna: se calcula (documento 19, decision 6).
 `sensible` en `documentos` es una columna generada, no una que el codigo escriba

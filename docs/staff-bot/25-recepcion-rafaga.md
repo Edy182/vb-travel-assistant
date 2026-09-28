@@ -40,15 +40,19 @@ recomendada es una ventana de cola (*trailing debounce*): cada mensaje nuevo rei
    suscripción vive en la sesión y una conexión caída la olvida; hay que volver a pedir `LISTEN` desde cero, no
    solo reabrir la conexión. Un error que no sea de conexión (un bug real) se deja propagar, para no esconder la
    causa real detrás de un reintento infinito.
-6. **`psycopg` v3, no `psycopg2`, para las dos conexiones dedicadas de `escuchar_y_reclamar`** (verificado el
-   28-sep-2026, quote de la documentación oficial: "polling with SELECT 1 is out of fashion"). v3 trae
-   `Connection.notifies(timeout=...)`, un generador nativo, en vez de armar el `select()` y vaciar
-   `conn.notifies` a mano. Fijado a `>=3.2.10`: la 3.2.4 corrigió que se perdieran avisos llegados entre el
-   `LISTEN` y el primer `notifies()`, pero esa corrección trajo una fuga de memoria, arreglada hasta la 3.2.10
-   (ambas cosas confirmadas en el propio repositorio de `psycopg`). El resto de `staff_bot_v2` (`esquema.py`,
-   `dev.py`, y las demás funciones de este archivo) se queda en `psycopg2`, porque reciben la conexión de quien
-   las llama y, mientras el bot viejo siga vivo, esa conexión sigue viniendo del `pool` de `db.py`. No es
-   inconsistencia: es que solo esta parte abre conexiones propias, independientes de ese `pool`.
+6. **`psycopg` v3 en todo `staff_bot_v2`, no solo en `escuchar_y_reclamar`** (verificado el 28-sep-2026, quote de
+   la documentación oficial: "polling with SELECT 1 is out of fashion"). v3 trae `Connection.notifies(timeout=...)`,
+   un generador nativo, en vez de armar el `select()` y vaciar `conn.notifies` a mano. Fijado a `>=3.2.10`: la
+   3.2.4 corrigió que se perdieran avisos llegados entre el `LISTEN` y el primer `notifies()`, pero esa corrección
+   trajo una fuga de memoria, arreglada hasta la 3.2.10 (ambas cosas confirmadas en el propio repositorio de
+   `psycopg`). Decisión revisada el 28-sep-2026: la primera versión dejaba `esquema.py`/`dev.py`/el resto de este
+   archivo en `psycopg2` "porque comparte el pool de conexiones de `db.py`, mientras el bot viejo siga vivo" — esa
+   razón dejó de aplicar (Edgar: "no me importa el bot viejo, haz de cuenta que no existe"). `staff_bot_v2` ya no
+   pide prestadas conexiones del `pool` de `db.py` en ninguna parte: `staff_bot_v2/dev.py` abre su propia conexión
+   psycopg3 para todo excepto una sola llamada a `db.init_db()`, que sigue ahí no por compatibilidad con el bot
+   viejo, sino porque esa función crea `tenants`/`vendedores` — identidad y facturación de la franquicia
+   (documento 19, alcance), una tabla que el bot nuevo también necesita y que ya existe. Ese pool de `db.py` se
+   cierra apenas se usa; no se conserva.
 
 ## Cola de fallidos
 `marcar_fallido` suma un intento por mensaje y, al llegar a `MAX_INTENTOS` (3, mismo criterio que el resto del

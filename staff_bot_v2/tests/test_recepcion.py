@@ -7,7 +7,7 @@ import os
 import threading
 import time
 
-import psycopg2
+import psycopg
 import pytest
 
 from staff_bot_v2 import recepcion
@@ -106,7 +106,7 @@ def test_escuchar_y_reclamar_procesa_por_notify_no_por_el_respaldo(conn, tenant_
     try:
         assert senal.wait(timeout=10), "el LISTEN no se armo a tiempo"
 
-        conn_msg = psycopg2.connect(DSN)
+        conn_msg = psycopg.connect(DSN)
         t_envio = time.perf_counter()
         recepcion.recibir_mensaje(conn_msg, tenant_id, vendedor_id, sid="N1", texto="ping", ventana_segundos=1)
 
@@ -143,7 +143,7 @@ def test_escuchar_y_reclamar_junta_dos_mensajes_dentro_de_la_ventana(conn, tenan
     try:
         assert senal.wait(timeout=10)
 
-        conn_msg = psycopg2.connect(DSN)
+        conn_msg = psycopg.connect(DSN)
         t0 = time.perf_counter()
         recepcion.recibir_mensaje(conn_msg, tenant_id, vendedor_id, sid="D1", texto="primero", ventana_segundos=2)
         time.sleep(1.0)
@@ -194,7 +194,7 @@ def test_escuchar_y_reclamar_se_reconecta_si_la_conexion_se_cae(conn, tenant_id)
 
         time.sleep(2.0)  # el backoff de reconexion arranca en 1s
 
-        conn_msg = psycopg2.connect(DSN)
+        conn_msg = psycopg.connect(DSN)
         recepcion.recibir_mensaje(conn_msg, tenant_id, vendedor_id, sid="R1", texto="tras la caida", ventana_segundos=1)
 
         mio = None

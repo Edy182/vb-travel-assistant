@@ -4,14 +4,22 @@ para eso esta `scripts/reiniciar_base_v2.py`, con respaldo y confirmacion.
 
 `preparar_base_de_pruebas(dsn)` deja una base VACIA de verdad, siempre, cada vez
 que se llama: borra el esquema `public` entero (asi que es segura de llamar dos
-veces seguidas, algo que la primera version de este archivo no era -- `db.init_db()`
-tronaba la segunda vez porque sus ALTER TABLE esperan las formas viejas de las
-tablas, que ya no existen despues de que `esquema.migrar()` puso las nuevas), y
-reconstruye desde cero: `db.init_db()` (tenants/vendedores) y despues
-`esquema.migrar()` (el esquema nuevo). Se usa para levantar una base de pruebas
-de un solo golpe, sin pasos manuales antes.
+veces seguidas) y reconstruye desde cero.
+
+staff_bot_v2 no comparte pool ni driver con el bot viejo (28-sep-2026: "no me
+importa el bot viejo, haz de cuenta que no existe" -- de aqui en adelante su
+codigo no se justifica por seguir compatible con `db.py`). La UNICA llamada
+que queda a `db.py` es `init_db()`, y no es una excepcion a esa regla: crea
+`tenants`/`vendedores`, que no es logica del bot viejo, es la identidad y
+facturacion de la franquicia (documento 19, alcance) -- una tabla que el bot
+nuevo tambien necesita y que ya existe. Se usa una vez, con su propio pool
+psycopg2, que se cierra de inmediato: staff_bot_v2 no lo conserva. Todo lo
+demas (borrar tablas viejas, `esquema.migrar()`, y la conexion que se
+devuelve para usar) es una conexion PROPIA en `psycopg` v3.
 """
 import os
+
+import psycopg
 
 import db
 from staff_bot_v2 import esquema
@@ -26,25 +34,24 @@ TABLAS_DEL_BOT_VIEJO = (
 )
 
 
-def preparar_base_de_pruebas(dsn: str):
+def preparar_base_de_pruebas(dsn: str) -> psycopg.Connection:
     os.environ["DATABASE_URL"] = dsn
 
-    # Conexion aparte, solo para borrar y recrear el esquema; no pasa por el
-    # pool de `db` porque ese pool, si ya existia de una llamada anterior en
-    # el mismo proceso, sigue apuntando a conexiones que hay que cerrar antes.
-    import psycopg2
-    conn_temporal = psycopg2.connect(dsn)
-    conn_temporal.autocommit = True
-    with conn_temporal.cursor() as cur:
-        cur.execute("DROP SCHEMA public CASCADE")
-        cur.execute("CREATE SCHEMA public")
+    conn_temporal = psycopg.connect(dsn, autocommit=True)
+    conn_temporal.execute("DROP SCHEMA public CASCADE")
+    conn_temporal.execute("CREATE SCHEMA public")
     conn_temporal.close()
 
+    # Unica llamada a `db.py` (ver docstring). Se cierra su pool apenas
+    # termina: staff_bot_v2 no lo reutiliza para nada mas.
     if db._pool is not None:
         db._pool.closeall()
         db._pool = None
     db.init_db()
-    conn = db._pool.getconn()
+    db._pool.closeall()
+    db._pool = None
+
+    conn = psycopg.connect(dsn)
     with conn.cursor() as cur:
         for tabla in TABLAS_DEL_BOT_VIEJO:
             cur.execute(f"DROP TABLE IF EXISTS {tabla} CASCADE")

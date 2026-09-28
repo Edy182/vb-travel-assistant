@@ -13,14 +13,18 @@ cola (el reloj se reinicia con cada mensaje), no la ventana fija que usaba
 `db.py::encolar_mensaje` (dormia un tiempo fijo desde el primer mensaje, lo que
 puede partir una rafaga larga en dos entregas). Patron verificado el 28-sep-2026
 contra un articulo de terceros sobre debounce con Postgres sin Redis.
+
+Todo este archivo usa `psycopg` (v3), no `psycopg2` (28-sep-2026: staff_bot_v2
+ya no se justifica por seguir compatible con las conexiones del bot viejo --
+ver `staff_bot_v2/dev.py`). Las funciones que reciben `conn` de quien las llama
+no abren conexion propia, pero SI asumen que esa conexion es psycopg3.
 """
 import threading
 import time
 from typing import Callable, Optional
 
-import psycopg  # psycopg3: solo para las conexiones dedicadas de escuchar_y_reclamar
-import psycopg2
-import psycopg2.extras
+import psycopg
+from psycopg.types.json import Jsonb
 
 VENTANA_TEXTO_SEG = 4  # mismos valores que ya probo el bot actual (app.py)
 VENTANA_ARCHIVO_SEG = 12
@@ -62,7 +66,7 @@ def recibir_mensaje(
             RETURNING id
             """,
             (tenant_id, vendedor_id, sid, origen, texto, stt_confianza,
-             psycopg2.extras.Json(archivo) if archivo else None),
+             Jsonb(archivo) if archivo else None),
         )
         fila = cur.fetchone()
         if fila is None:
@@ -199,13 +203,13 @@ def escuchar_y_reclamar(
     `una_vez=True` tampoco reconecta -- en una prueba, un error de conexion
     debe fallar la prueba, no reintentar en silencio.
 
-    Usa `psycopg` (v3), no `psycopg2`: es la unica parte de este archivo con
-    conexiones propias, dedicadas (no las del pool de `db.py`, que sigue en
-    psycopg2 -- documento 25 explica por que solo esta parte cambio). v3 trae
-    `Connection.notifies()`, un generador nativo, en vez del `select()` manual
-    de psycopg2. Version fijada a `>=3.2.10`: la 3.2.4 corrigio que se
-    perdieran avisos llegados entre el LISTEN y el primer `notifies()`, pero
-    esa correccion trajo una fuga de memoria, arreglada hasta la 3.2.10.
+    Abre dos conexiones PROPIAS (`conn_escucha`, `conn_trabajo`), dedicadas,
+    no un pool compartido -- documentacion de psycopg2 (aplica igual en v3):
+    PgBouncer en modo transaccion rompe LISTEN. Usa `Connection.notifies()`,
+    el generador nativo de v3, en vez del `select()` manual que exige v2.
+    Version fijada a `>=3.2.10`: la 3.2.4 corrigio que se perdieran avisos
+    llegados entre el LISTEN y el primer `notifies()`, pero esa correccion
+    trajo una fuga de memoria, arreglada hasta la 3.2.10.
     """
     espera_reconexion = 1.0
     TOPE_RECONEXION_SEG = 15.0
