@@ -31,15 +31,18 @@ taxonomía, el grafo, cada subgrafo y pieza compartida, el modelo de datos, los 
 | 23 | `23-observabilidad-langsmith.md` | Cuándo integrar LangSmith, con umbral numérico |
 | 24 | `24-contenido-no-confiable.md` | Guardrail 9: contenido de terceros como dato, no como instrucción |
 | 25 | `25-recepcion-rafaga.md` | Recepción: idempotencia por sid, ráfaga con ventana de cola (sin Redis), cola de fallidos |
+| 26 | `26-durabilidad-postgres.md` | Checkpointer de LangGraph: modo de durabilidad, `LANGGRAPH_STRICT_MSGPACK` (CVE real), `search_path`, poda |
+| 27 | `27-bandeja-de-salida.md` | Envío: reclamo con SKIP LOCKED, orden por conversación, retroceso en reintentos, adaptador de Twilio |
 
-`staff_bot_v2/` tiene el código del corte 0: `contratos.py`, `esquema.py`, `recepcion.py`, `dev.py` (bases de
-pruebas locales) y sus pruebas en `staff_bot_v2/tests/`.
+`staff_bot_v2/` tiene el código del corte 0: `contratos.py`, `esquema.py`, `recepcion.py`, `envio.py`, `dev.py`
+(bases de pruebas locales) y sus pruebas en `staff_bot_v2/tests/`.
 `diagramas/` tiene el HTML fuente de cada artefacto publicado, con su URL en `diagramas/README.md`.
 `evals/staff_v2/` tiene el conjunto de evaluación del enrutador y la tabla regla-caso (`reglas.json`), con dos
 validadores gratuitos: `validar_casos.py` y `validar_reglas.py`.
 
 ## Estado (28-sep-2026)
-Diseño completo. Corte 0 (documento 21) en curso: esquema de base de datos, contratos y recepción (idempotencia,
-ráfaga, cola de fallidos) ya tienen código y pruebas. Pendiente del corte 0: bandeja de salida, gasto por
-franquicia, interfaz para llamar al modelo. Pendiente de Edgar: workspace de desarrollo en la consola de
-Anthropic, remitente de WhatsApp en Twilio con las seis plantillas.
+Diseño completo. Corte 0 (documento 21) en curso: esquema de base de datos, contratos, recepción (idempotencia,
+ráfaga, cola de fallidos), durabilidad con Postgres (documento 26 -- primer uso real de `langgraph` en el repo) y
+bandeja de salida (documento 27) ya tienen código y pruebas. Pendiente del corte 0: gasto por franquicia, interfaz para llamar
+al modelo. Pendiente de Edgar: workspace de desarrollo en la consola de Anthropic, remitente de WhatsApp en
+Twilio con las seis plantillas.

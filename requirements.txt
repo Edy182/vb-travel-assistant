@@ -30,3 +30,11 @@ pytest>=9.1
 # primer notifies(), pero esa correccion trajo una fuga de memoria, arreglada
 # hasta la 3.2.10. psycopg2-binary (abajo) se queda solo para db.py, el bot viejo.
 psycopg[binary]>=3.2.10
+
+# LangGraph (corte 0, tarea 1, 28-sep-2026). Fijado a 1.0.10+ NO por estilo:
+# CVE-2026-28277 (GHSA-g48c-2wqr-h844, deserializacion insegura de msgpack en
+# checkpoints) se corrigio ahi. La proteccion (LANGGRAPH_STRICT_MSGPACK) sigue
+# apagada por defecto aun en la version corregida -- staff_bot_v2 la prende
+# explicitamente, ver docs/staff-bot/26-durabilidad-postgres.md.
+langgraph>=1.0.10
+langgraph-checkpoint-postgres>=3.0.0
