@@ -46,6 +46,7 @@ def migrar(conn) -> None:
         _crear_directorio(cur)
         _crear_nucleo(cur)
         _crear_conversacion_y_control(cur)
+        _crear_gasto(cur)
 
 
 def _crear_directorio(cur) -> None:
@@ -519,4 +520,33 @@ def _crear_conversacion_y_control(cur) -> None:
     cur.execute("""
         CREATE INDEX IF NOT EXISTS idx_historial_entidad
         ON historial (entidad, entidad_id, created_at DESC)
+    """)
+
+
+def _crear_gasto(cur) -> None:
+    # trazas_llm: documento 21, corte 0, tarea 6. Una fila por llamada al
+    # modelo que paso por staff_bot_v2/modelo.py -- de aqui lee gasto.py para
+    # sumar el gasto de hoy y del mes por franquicia. No estaba en el
+    # documento 19 original (igual que rafagas_pendientes y disponible_en):
+    # se agrego al construir la tarea 6, cuando modelo.py (tarea 8) ya
+    # devolvia costo/tokens/latencia y hacia falta donde guardarlos.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS trazas_llm (
+            id             BIGSERIAL PRIMARY KEY,
+            tenant_id      INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id    INTEGER REFERENCES vendedores(id),
+            nodo           TEXT NOT NULL,  -- que nodo hizo la llamada, p.ej. 'clasificar_solicitud'
+            proveedor      TEXT NOT NULL,
+            modelo         TEXT NOT NULL,
+            tokens_entrada INTEGER NOT NULL,
+            tokens_salida  INTEGER NOT NULL,
+            costo_usd      NUMERIC(10,6) NOT NULL,
+            latencia_seg   NUMERIC(8,3) NOT NULL,
+            intentos       INTEGER NOT NULL DEFAULT 1,
+            created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trazas_llm_tenant_fecha
+        ON trazas_llm (tenant_id, created_at)
     """)

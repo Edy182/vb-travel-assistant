@@ -44,7 +44,11 @@ Las decisiones marcadas como propuesta las resolvió Claude por delegación de E
    reintentos y adaptador de Twilio para `'texto'`/`'adjunto'` (verificado contra `app.py`, ya en producción).
    `'botones'`/`'lista'`/`'plantilla'` quedan sin implementar, explícitamente, hasta la tarea 9. 6 pruebas contra
    Postgres real, con un proveedor falso (nunca Twilio real en pruebas automatizadas).
-6. Traza y `gasto_llm` por franquicia, con topes diario y mensual; manejo de los errores de tope de Anthropic (no se reintentan).
+6. ~~Traza y `gasto_llm` por franquicia...~~ **Hecho (28-sep-2026, `staff_bot_v2/gasto.py`, documento 30):**
+   `llamar_modelo_con_gasto` chequea presupuesto antes, registra en `trazas_llm` (tabla nueva) después. Tope
+   diario/mensual leído de `tenants` (ya existía desde el documento 19). Errores de tope de Anthropic
+   identificados por la jerarquía tipada del SDK (`ErrorTopeDelProveedor`) — ya no se reintentaban desde
+   `modelo.py`, esto solo los distingue de un bug nuestro. 7 pruebas, ninguna gasta dinero real.
 7. Doble de modelo con guion, grabación por llamada en `evals/crm/grabadora.py` y ejecutor del conjunto del enrutador con tope de gasto por corrida.
 7b. Envolver el cliente de cada proveedor con su envoltorio de LangSmith (`wrap_anthropic` y equivalentes), detrás de una bandera apagada por defecto (`LANGSMITH_TRACING=false`), para poder prender la observabilidad sin tocar los nodos el día que se cumpla el umbral del documento 23.
 8. **Parcial (28-sep-2026, `staff_bot_v2/modelo.py`, documento 29):** interfaz mínima + adaptador por proveedor
