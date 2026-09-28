@@ -65,7 +65,10 @@ Las decisiones marcadas como propuesta las resolvió Claude por delegación de E
    10 filas, título≤24, descripción≤72, id≤200. Corrigió un error real en `contratos.py`
    (`BotonMensaje.id` permitía 256, el límite real es 200). El botón tocado llega al webhook en
    `ButtonPayload` (el id) y `ButtonText` (el texto, solo para mostrar).
-10. Contar mensajes y el cargo de Twilio por franquicia desde el primer día, junto con `gasto_llm`.
+10. ~~Contar mensajes y el cargo de Twilio por franquicia...~~ **Hecho (28-sep-2026,
+    `staff_bot_v2/costo_mensajes.py`, documento 32):** cuenta filas de `bandeja_entrada`/`bandeja_salida`
+    (solo lo enviado de verdad) en vez de guardar costo por fila — el cargo de Twilio es fijo por mensaje, no
+    varía como el de un modelo. `resumen_gasto_hoy`/`_mes` juntan esto con `gasto_llm`.
 **Terminado:** los escenarios sin modelo pasan (mensaje duplicado, envío reintentado, pausa reanudada tras reinicio con Postgres); Edgar creó el workspace de desarrollo con su tope.
 
 ## Corte 1: `entender`, `pedir_dato`, `responder` y documentos (solicitudes 7 y 8)
