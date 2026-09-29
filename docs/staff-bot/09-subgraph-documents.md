@@ -130,12 +130,23 @@ have tests for their decision half; the wording of replies and the dialogues (pi
   included.
 - **`record_delivery.py`** (DOC-15): a `history` row (`document`, `delivered`) with who asked and when; refuses a
   document of another tenant.
+- **Diagram to update:** `diagramas/subgrafo-documentos.html` still shows `verificar_permiso` after `elegir_documento`
+  (the deviation above) and doesn't show how the model nodes get their list of operations
+  (`list_candidate_operations`). Update it, and republish the artifact, when the subgraph is wired.
 - **Not built: `prepare_delivery`.** Sending a file over the limit as a signed, expiring download link needs a storage
   service that isn't decided yet, and so does knowing whether a document is a file or a link.
 - **Test tooling found on the way:** a failing test could hang the whole run, because a failed test's traceback keeps
   its connection open inside a transaction and the next module's `DROP SCHEMA ... CASCADE` waited for it forever.
   `prepare_test_database` now terminates the other sessions on the (disposable) test database first and tolerates a
   missing `public` schema; `test_dev.py` proves it, and fails in 60 s instead of hanging if it regresses.
+
+## Open decision: how ID documents and passports are delivered (asked 2026-09-28, not decided)
+The specification sends any file that fits in 16 MB as a WhatsApp attachment, whatever its type. What the bot
+delivers is always a COPY (the original stays stored, unmodified, in the operation), but an attachment already
+delivered stays in the recipient's chat and can't be revoked. For ID documents and passports that is the most
+sensitive case. Option to decide when `prepare_delivery` is built: send those two types always as a signed link
+that expires, so no copy stays in the chat, at the cost of a step for the person receiving it. Permission
+(DOC-14) and the delivery record (DOC-15) apply either way. Depends on the storage decision, which is also open.
 
 ## Deliberately pending: Word, Excel and PowerPoint (decided 2026-09-28: written down, not built)
 Edgar thinks they may need to be accepted later. Nothing is built now: the real base rate is N=4 (the old bot's
