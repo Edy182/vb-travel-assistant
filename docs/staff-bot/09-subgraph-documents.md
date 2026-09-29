@@ -345,3 +345,5 @@ wrote the prompts: it finds problems, it does not certify anything.**
   touching the prompt.
 - Not yet re-measured after the matcher fix: `send_no_name_asks_then_delivers` and `save_unknown_asks_type_then_owner`
   passed in the run that followed it, but only once. Needs `--runs 3` when there is credit.
+
+**Diagram updated (2026-09-29):** `diagramas/subgrafo-documentos.html` now shows `verificar_permiso` BEFORE `elegir_documento`, `listar_operaciones_candidatas`, questions stored in the database instead of pauses, the pending-file path with its fixed list of seven types, and marks `abrir_liga`, the antivirus and the transcription as not connected yet. `diagramas/grafo-staff-bot-v2.html` shows the parent graph as it runs (question resumption through `understand`, the `not_built` scaffold, what already runs).
