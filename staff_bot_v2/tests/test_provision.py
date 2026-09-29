@@ -108,3 +108,27 @@ def test_the_service_commands_do_the_same_from_the_command_line(scratch_dsn):
     assert seeded.returncode == 0 and "owner" in seeded.stdout, seeded.stdout + seeded.stderr
     again = run("init-db")
     assert again.returncode != 0 and "already has" in again.stderr
+
+
+def test_sample_operations_make_documents_usable_and_are_only_added_when_asked(scratch_dsn):
+    from staff_bot_v2.nodes.find_operation import list_candidate_operations
+    provision.initialize_empty_database(scratch_dsn)
+    with psycopg.connect(scratch_dsn) as conn:
+        tenant, person = provision.seed_franchise(conn, franchise="Polaris Prueba", salesperson="Edgar", whatsapp="+5215512345678")
+        assert list_candidate_operations(conn, tenant, "itinerario de Julián") == []  # not added by default
+        provision.seed_sample_operations(conn, tenant, person)
+        found = list_candidate_operations(conn, tenant, "itinerario de Julián")
+        assert [o.client for o in found][0] == "Julián Rivas Carmona" and len(found) == 3
+
+
+def test_the_service_flag_adds_the_samples(scratch_dsn):
+    env = dict(os.environ, DATABASE_URL=scratch_dsn, PYTHONIOENCODING="utf-8")
+    def run(*args):
+        return subprocess.run([sys.executable, "-m", "staff_bot_v2.service", *args], cwd=ROOT, env=env,
+                              capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert run("init-db").returncode == 0
+    done = run("seed-franchise", "--franchise", "Polaris Prueba", "--salesperson", "Edgar", "--whatsapp", "+5215512345678",
+               "--sample-operations")
+    assert done.returncode == 0 and "3 sample quotes" in done.stdout, done.stdout + done.stderr
+    with psycopg.connect(scratch_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM operations").fetchone() == (3,)

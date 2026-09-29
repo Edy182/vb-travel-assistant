@@ -85,3 +85,23 @@ def seed_franchise(conn, *, franchise: str, salesperson: str, whatsapp: str) -> 
         (salesperson_id,) = cur.fetchone()
     conn.commit()
     return tenant_id, salesperson_id
+
+
+SAMPLE_OPERATIONS = (("Julián Rivas Carmona", "Japón"), ("Marisol Ruiz", "Cancún"), ("Fernando Zapata Burgos", "Punta Cana"))
+
+
+def seed_sample_operations(conn, tenant_id: int, salesperson_id: int) -> list[int]:
+    """Three quotes with invented clients, so documents can be tried before registering exists. They are plain quotes,
+    not marked as samples, so a real franchise must never get them: only the command's explicit flag adds them."""
+    ids = []
+    with conn.cursor() as cur:
+        for client, destination in SAMPLE_OPERATIONS:
+            cur.execute("INSERT INTO clients (tenant_id, name) VALUES (%s, %s) RETURNING id", (tenant_id, client))
+            (client_id,) = cur.fetchone()
+            cur.execute(
+                "INSERT INTO operations (tenant_id, type, status, client_id, vendedor_id, destination) "
+                "VALUES (%s, 'quote', 'active', %s, %s, %s) RETURNING id",
+                (tenant_id, client_id, salesperson_id, destination))
+            ids.append(cur.fetchone()[0])
+    conn.commit()
+    return ids

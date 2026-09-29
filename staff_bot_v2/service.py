@@ -140,6 +140,8 @@ def main(argv: list[str]) -> int:
     seed.add_argument("--franchise", required=True)
     seed.add_argument("--salesperson", required=True)
     seed.add_argument("--whatsapp", required=True, help="with country code, e.g. +521551234567")
+    seed.add_argument("--sample-operations", action="store_true",
+                      help="also add three invented quotes (Julián/Japón, Marisol/Cancún, Fernando/Punta Cana) to try documents")
     args = parser.parse_args(argv[1:])
 
     if args.command == "init-db":
@@ -150,7 +152,9 @@ def main(argv: list[str]) -> int:
         with psycopg.connect(database_url()) as conn:
             tenant_id, salesperson_id = provision.seed_franchise(
                 conn, franchise=args.franchise, salesperson=args.salesperson, whatsapp=args.whatsapp)
-        print(f"franchise {tenant_id}, owner {salesperson_id}")
+            if args.sample_operations:
+                provision.seed_sample_operations(conn, tenant_id, salesperson_id)
+        print(f"franchise {tenant_id}, owner {salesperson_id}" + (", 3 sample quotes" if args.sample_operations else ""))
         return 0
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())

@@ -71,7 +71,7 @@ webhook switch (document 19), and the new schema collides with some of them. So 
 - `python -m staff_bot_v2.service init-db` builds the schema. It **refuses any database that already has a table** (proved
   against a real one: it raises and leaves everything as it was), so pointing it at production by mistake does nothing.
 - `python -m staff_bot_v2.service seed-franchise --franchise "..." --salesperson "..." --whatsapp "+52..."` inserts one franchise and
-  its owner (insert only; a repeat fails on the unique keys). The webhook only answers numbers of an ACTIVE salesperson.
+  its owner (insert only; a repeat fails on the unique keys); `--sample-operations` also adds three invented quotes (Julián/Japón, Marisol/Cancún, Fernando/Punta Cana), because registering does not exist yet and there would be nothing to attach a document to. The webhook only answers numbers of an ACTIVE salesperson.
 
 **One image**, `Dockerfile.staff_bot_v2` (not the old bot's Playwright image), built and smoke-tested locally: no role or missing
 variables stop it with a clear message, the web role answers `/health` and refuses an unsigned webhook (403). Two Railway services from
