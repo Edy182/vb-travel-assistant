@@ -58,3 +58,44 @@ two requests and the reply going through `understand`.
 
 **Not verified:** how LangGraph behaves if a message arrives with a pause open (point 13.1; resolved in section 15 of document 05); Haiku's
 performance as a router with our real messages.
+
+## Built: `classify_request` and its evaluation (2026-09-28, `staff_bot_v2/nodes/classify_request.py`)
+The model node of `understand`. It sees the text, the file NAMES, the channel, the pending question, the bot's last
+message and up to 5 open drafts, and returns `answers_pending`, up to two `requests`, `special` (unclear or
+out_of_scope) and the `operation_reference`. Not yet wired into a graph: the context reader (`read_context`), the
+button shortcuts and the routing come next.
+- **Rules in code, not in the prompt** (the model proposes, the code decides): `answers_pending` is `not_applicable`
+  exactly when there is no pending question and no last bot message, so the code sets it (a model that says "yes"
+  with nothing to answer is corrected); at most two requests in the order said; unclear and out_of_scope go alone; if the
+  message answers the pending question the requests are ignored; an `operation_reference` that isn't in the message
+  is dropped; a turn with nothing to route to becomes `unclear`. Every correction is recorded in `notes`.
+- **Evaluation** (`evals/staff_v2/router_cases.json`, 115 cases: 45 real from the traces, 70 written; labels are Claude's
+  proposal for Edgar and Gisela to review). Errors are counted by cost: **ACTS** (treats a message as a request when it
+  should do nothing), **ASKS** (says "unclear" when there was a route: one extra question), **ROUTE** (a different
+  subgraph), **PENDING FLIP** (a reply taken for a new request or the reverse: serious, a "Marisol" answering a question
+  would become a new sale) and PENDING OFF (a mismatch involving "unsure").
+
+| Run | Prompt | Cases | Haiku 4.5 | Sonnet 5.5 |
+|---|---|---|---|---|
+| 1 | first | 89 | 75/89 (84%): 8 PENDING FLIP, 3 ACTS, 9 ROUTE | 85/89 (95.5%): 0 FLIP, 2 ACTS, 2 ASKS |
+| 2 | after ONE iteration | 89 | 84/89 (94%): 1 FLIP, 4 ACTS | not rerun |
+| 3 | after ONE iteration | 26 written afterwards | 24/26 (92%): 1 FLIP, 1 ACTS | 26/26 (100%) |
+
+- **The one iteration** added general rules the first run showed both models lacked: a bot message that only confirms
+  ("Listo, cambié...") asks nothing, so what follows is a new request (this was 8 of Haiku's 14 first-run misses); a
+  change needs a field that can be told from the words; correcting a payment is 9, never 5; another franchise's data is
+  out of scope even worded as a query; tax and legal questions are still 12. **The score of run 2 is inflated**, because
+  those rules came from the same 89 cases. Run 3 (26 cases written after) is the honest check: Haiku's 92% is close to
+  its 94%, so it was not just fitting the set. The 26 are now part of the set.
+- **Cost** (measured): Haiku about 0.002 USD per message, Sonnet 5.5 about 0.0056. At the ~1,000 inbound messages a month per
+  franchise seen in the traces (an estimate from 4 days of test data), that is about **2 USD (Haiku) or 5.6 USD (Sonnet)
+  per franchise per month** just for routing, against a price of about 50 USD. Prompt caching could cut it (the static
+  system prompt is ~1,100 tokens); `[NEEDS CLARIFICATION]` whether that is above the minimum size Anthropic caches.
+- **DECIDED by Edgar (2026-09-28): Sonnet 5.5 for the router.** Reasons: It made no PENDING FLIP in 115 cases, Haiku about one in 26,
+  and a flip is the costly error. The extra ~3.5 USD per franchise per month is about 7% of the price. The evidence is
+  thin: single runs, labels written by the same author, run-to-run variance not measured (Haiku's misses moved
+  between runs in `classify_file`). To revisit when there are real messages from the first franchises: re-measure both
+  on them, run each 3 times (about 2.4 USD), and check prompt caching, which could bring Sonnet's cost down.
+- Residual errors are the same in both models: a follow-up question after a bot statement ("¿y cuánto es de comisión?"
+  after "El precio es $40,000") read as an answer, and a change whose field can't be told ("ponle 10 mil").
+- Total spent on this evaluation: about 1.0 USD.
