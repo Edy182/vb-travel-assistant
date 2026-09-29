@@ -196,6 +196,7 @@ def test_another_salespersons_drafts_are_invisible(conn, who):
 
 @pytest.mark.parametrize("goal, payload, expected", [
     ("quote", {}, "Cotización en curso"), ("sale", {"client_name": "Julián"}, "Venta en curso: Julián"),
+    ("quote", {"primary_passenger": "Julián Rivas", "destination": "Cancún"}, "Cotización en curso: Julián Rivas, Cancún"),  # what the register flow saves
     ("conversion", {"client": "Marisol", "destination": "Cancún"}, "Conversión a venta en curso: Marisol, Cancún"),
     ("other", {}, "Borrador en curso"),
 ])
@@ -207,3 +208,22 @@ def test_the_draft_summary_can_be_replaced(conn, who):
     _draft(conn, who, "sale", {"client_name": "Julián"})
     drafts = _read(conn, who, summarize_draft=lambda goal, payload: f"{goal}!{payload['client_name']}").router.open_drafts
     assert drafts == ("sale!Julián",)
+
+
+# --- the open proposal ---
+
+def test_the_open_proposal_is_reported_until_it_is_no_longer_pending(conn, who):
+    from staff_bot_v2 import confirm
+    tenant, person = who
+    assert _read(conn, who).open_proposal is None
+    proposal = confirm.create_proposal(conn, tenant, person, "register_operation", {"a": 1})
+    assert _read(conn, who).open_proposal == proposal.id
+    confirm.discard(conn, tenant, person, proposal.id)
+    assert _read(conn, who).open_proposal is None
+
+
+def test_another_salespersons_proposal_is_invisible(conn, who):
+    from staff_bot_v2 import confirm
+    tenant, _ = who
+    confirm.create_proposal(conn, tenant, make_salesperson(conn, tenant), "register_operation", {"a": 2})
+    assert _read(conn, who).open_proposal is None

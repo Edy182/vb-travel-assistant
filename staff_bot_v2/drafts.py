@@ -91,7 +91,9 @@ def update_draft(conn, tenant_id: int, salesperson_id: int, draft_id: int, data:
     return done
 
 
-def close_draft(conn, tenant_id: int, salesperson_id: int, draft_id: int, status: str, *, operation_id: int | None = None) -> bool:
+def close_draft(conn, tenant_id: int, salesperson_id: int, draft_id: int, status: str, *, operation_id: int | None = None,
+                commit: bool = True) -> bool:
+    """`commit=False` for the confirmation, which closes the draft in the SAME transaction that writes the operation."""
     if status not in ("confirmed", "discarded", "expired"):
         raise ValueError(f"a draft is closed as confirmed, discarded or expired, not {status!r}")
     with conn.cursor() as cur:
@@ -100,5 +102,6 @@ def close_draft(conn, tenant_id: int, salesperson_id: int, draft_id: int, status
             "WHERE id = %s AND tenant_id = %s AND vendedor_id = %s AND status = 'open'",
             (status, operation_id, status, draft_id, tenant_id, salesperson_id))
         done = cur.rowcount == 1
-    conn.commit()
+    if commit:
+        conn.commit()
     return done

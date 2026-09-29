@@ -1,0 +1,425 @@
+# -*- coding: utf-8 -*-
+"""Whole conversations of REGISTERING a quote or a sale through the parent graph, with a real Postgres and a FAKE model that plays back
+scripted answers (it counts its calls: that is how "this step needs no model" is proved). What the real model does is measured
+separately (`evals/staff_v2`, `evals/staff_v2/conversations_real.py`).
+
+Each `say(...)` is one turn: a message in, what landed in the outbox out."""
+import os
+from decimal import Decimal
+
+import pytest
+
+from staff_bot_v2 import spend
+from staff_bot_v2.contracts import AnswersPending as AP
+from staff_bot_v2.nodes.read_material import MaterialOutput, Read
+from staff_bot_v2.nodes.resolve_supplier import normalize_supplier_name
+from staff_bot_v2.tests.test_turn import Scene, bodies, route
+
+DSN = os.environ.get("STAFF_BOT_DEV_DATABASE_URL")
+NONE = Read(value=None, quote=None, unsure=False)
+MESSAGE = ("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026 y regresa el 27 de diciembre de 2026. "
+           "Precio total $48,000 MXN. Mayorista: Mayoreo Sol.")
+
+
+def got(value, quote=None, unsure=False):
+    return Read(value=value, quote=quote if quote is not None else value, unsure=unsure)
+
+
+def reading(**kw):
+    base = {name: NONE for name in MaterialOutput.model_fields if name != "price_basis"}
+    return MaterialOutput(**{**base, "price_basis": "unknown", **kw})
+
+
+FULL = dict(client_name=got("Julián Rivas Carmona"), destination=got("Cancún"),
+            departure_date=got("2026-12-20", "sale el 20 de diciembre de 2026"), return_date=got("2026-12-27", "regresa el 27 de diciembre de 2026"),
+            price=got("48000", "$48,000 MXN"), price_basis="total", supplier=got("Mayoreo Sol"))
+
+
+@pytest.fixture(scope="module")
+def conn():
+    if not DSN:
+        pytest.skip("STAFF_BOT_DEV_DATABASE_URL not configured")
+    from staff_bot_v2.dev import prepare_test_database
+    return prepare_test_database(DSN)
+
+
+@pytest.fixture(autouse=True)
+def link_secret(monkeypatch):
+    from staff_bot_v2 import download_links
+    monkeypatch.setenv(download_links.SECRET_ENV, "s" * 32)
+
+
+@pytest.fixture()
+def scene(conn, tmp_path):
+    return Scene(conn, tmp_path)
+
+
+def supplier(scene, name):
+    with scene.conn.cursor() as cur:
+        cur.execute("INSERT INTO suppliers (tenant_id, name, normalized_name) VALUES (%s, %s, %s) RETURNING id",
+                    (scene.tenant, name, normalize_supplier_name(name)))
+        (supplier_id,) = cur.fetchone()
+    scene.conn.commit()
+    return supplier_id
+
+
+def proposal_button(sent, decision):
+    """The id of the proposal's button (`c:<id>:ok|fix|no`) in what was just sent."""
+    for kind, body in sent:
+        for button in body.get("buttons", []):
+            if button["id"].endswith(f":{decision}") and button["id"].startswith("c:"):
+                return button["id"]
+    raise AssertionError(f"no {decision!r} button in {sent}")
+
+
+def operations(scene):
+    return scene.rows("SELECT type, status, destination, COALESCE(sale_price, quoted_price), currency, supplier_id, folio_number, client_id FROM operations WHERE tenant_id = %s ORDER BY id")
+
+
+def draft_status(scene):
+    return [row[0] for row in scene.rows("SELECT status FROM drafts WHERE tenant_id = %s ORDER BY id")]
+
+
+def proposal_status(scene):
+    return [row[0] for row in scene.rows("SELECT status FROM proposals WHERE tenant_id = %s ORDER BY id")]
+
+
+# --- a complete message: propose, then confirm ---
+
+def test_a_complete_quote_is_proposed_and_confirming_writes_it_once_and_closes_the_draft(scene):
+    supplier_id = supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**FULL))
+    sent = scene.say(MESSAGE)
+    assert [kind for kind, _ in sent] == ["buttons"] and "Julián Rivas Carmona" in sent[0][1]["body"]
+    assert "Mayoreo Sol" in sent[0][1]["body"] and "(con duda)" not in sent[0][1]["body"]
+    assert operations(scene) == []  # nothing is written before the yes
+
+    confirmed = scene.say(button=proposal_button(sent, "ok"))
+    assert scene.model.calls == 2  # the router and the reading: the confirmation itself needs no model
+    assert bodies(confirmed)[0].startswith("Listo, registré la cotización de Julián Rivas Carmona a Cancún. Folio ")
+    [(kind, status, destination, price, currency, supplier_written, folio, client_id)] = operations(scene)
+    assert (kind, status, destination, price, supplier_written) == ("quote", "active", "Cancún", Decimal("48000.00"), supplier_id)
+    assert draft_status(scene) == ["confirmed"] and proposal_status(scene) == ["executed"]
+
+    again = scene.say(button=proposal_button(sent, "ok"))  # the same button tapped again
+    assert "Ya estaba registrada la cotización" in bodies(again)[0] and len(operations(scene)) == 1
+
+
+def test_a_typed_yes_confirms_an_open_proposal_without_the_model(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**FULL))
+    scene.say(MESSAGE)
+    calls = scene.model.calls
+    sent = scene.say("sí")
+    assert scene.model.calls == calls and "Listo, registré la cotización" in bodies(sent)[0] and len(operations(scene)) == 1
+
+
+def test_a_yes_with_no_open_proposal_is_not_a_confirmation(scene):
+    scene.model.will(route(answers=AP.NOT_APPLICABLE))  # the router reads it: nothing to confirm
+    scene.say("sí")
+    assert operations(scene) == []
+
+
+def test_discarding_writes_nothing_and_closes_the_draft(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**FULL))
+    sent = scene.say(MESSAGE)
+    discarded = scene.say(button=proposal_button(sent, "no"))
+    assert "la descarté" in bodies(discarded)[0]
+    assert operations(scene) == [] and draft_status(scene) == ["discarded"] and proposal_status(scene) == ["discarded"]
+    late = scene.say(button=proposal_button(sent, "ok"))  # the old Confirmar button, tapped afterwards
+    assert "ya no está vigente" in bodies(late)[0] and operations(scene) == []
+
+
+# --- asking for what is missing ---
+
+def test_a_missing_price_is_asked_read_as_a_total_and_then_the_supplier_is_picked_from_a_list(scene):
+    first, second = supplier(scene, "Mayoreo Sol"), supplier(scene, "Viajes Rivas Mayorista")
+    partial = dict(FULL, price=NONE, price_basis="unknown", supplier=NONE)
+    scene.model.will(route(1), reading(**partial))
+    asked = scene.say(MESSAGE.replace("Precio total $48,000 MXN. Mayorista: Mayoreo Sol.", ""))
+    assert "precio total" in bodies(asked)[0] and "Ya tengo la cotización de Julián Rivas Carmona a Cancún" in bodies(asked)[0]
+
+    scene.model.will(route(answers=AP.YES), reading(price=got("48000", "48 mil en total"), price_basis="total"))
+    picked = scene.say("48 mil en total")
+    assert [kind for kind, _ in picked] == ["buttons"] and "proveedor" in picked[0][1]["body"]
+    assert [b["label"] for b in picked[0][1]["buttons"]] == ["Mayoreo Sol", "Viajes Rivas Mayori…"]  # alphabetical; the label is cut to 20
+
+    calls = scene.model.calls
+    proposed = scene.say(button=picked[0][1]["buttons"][0]["id"])  # a tap on an option: no model
+    assert scene.model.calls == calls and "Mayoreo Sol" in proposed[0][1]["body"]
+    registered = scene.say(button=proposal_button(proposed, "ok"))
+    assert "Listo, registré" in bodies(registered)[0]
+    assert operations(scene)[0][3] == Decimal("48000.00") and operations(scene)[0][5] == first and second != first
+
+
+def test_a_percentage_is_not_taken_as_the_commission_amount(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**dict(FULL, currency=got("MXN", "$48,000 MXN"))))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
+    assert "comisión" in bodies(asked)[0]
+    scene.model.will(route(answers=AP.YES), reading(commission=got("10", "10%")))
+    again = scene.say("10%")
+    assert "monto" in bodies(again)[0] and "no el porcentaje" in bodies(again)[0]
+    assert operations(scene) == []
+
+
+def test_a_whole_sale_is_completed_field_by_field_and_registered(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**FULL))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
+    assert "moneda" in bodies(asked)[0]
+    calls = scene.model.calls
+    asked = scene.say(button=asked[0][1]["buttons"][1]["id"])  # Dólares (USD): a tap
+    assert scene.model.calls == calls and "comisión" in bodies(asked)[0]
+
+    scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
+    asked = scene.say("3,000")
+    assert "fecha límite de pago" in bodies(asked)[0]
+    scene.model.will(route(answers=AP.YES), reading(payment_due_date=got("2026-11-30", "30 de noviembre")))
+    proposed = scene.say("30 de noviembre")
+    assert "Confirmar" in str(proposed[0][1]["buttons"]) and "USD" in proposed[0][1]["body"]
+
+    scene.say(button=proposal_button(proposed, "ok"))
+    [(kind, status, destination, price, currency, supplier_id, folio, client_id)] = operations(scene)
+    assert (kind, currency) == ("sale", "USD") and price == Decimal("48000.00")
+
+
+def test_a_return_before_the_departure_is_emptied_and_asked_again_with_the_reason(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**dict(FULL, return_date=got("2026-12-10", "regresa el 27 de diciembre de 2026"))))
+    asked = scene.say(MESSAGE)
+    assert "regreso quedó antes de la de salida" in bodies(asked)[0] and "¿Qué día regresan?" in bodies(asked)[0]
+    assert "Quité ese dato" not in bodies(asked)[0]  # a required value is asked again, not silently dropped
+    assert operations(scene) == []
+
+
+def test_an_answer_that_cannot_be_read_asks_the_same_field_again_with_a_note(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**dict(FULL, price=NONE, price_basis="unknown")))
+    scene.say(MESSAGE)
+    scene.model.will(route(answers=AP.YES), reading())  # nothing readable in "no sé"
+    again = scene.say("no sé")
+    assert "No pude leer ese dato" in bodies(again)[0] and "precio total" in bodies(again)[0]
+
+
+def test_a_name_with_no_last_name_is_asked_again_and_needs_no_model(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**dict(FULL, client_name=NONE)))
+    scene.say(MESSAGE)
+    scene.model.will(route(answers=AP.YES))
+    calls = scene.model.calls
+    again = scene.say("Julián")
+    assert scene.model.calls == calls + 1  # only the router: the name is checked by code
+    assert bodies(again)[0].startswith("Necesito nombre y apellido del pasajero principal.")  # the note, not just the base question
+    scene.model.will(route(answers=AP.YES))
+    proposed = scene.say("Julián Rivas")
+    assert "Julián Rivas" in proposed[0][1]["body"]
+
+
+# --- the supplier is always one of the directory ---
+
+def test_a_supplier_that_is_not_in_the_directory_is_asked_among_the_ones_that_are(scene):
+    supplier(scene, "Mayoreo Sol")
+    supplier(scene, "Turismo Azteca")
+    scene.model.will(route(1), reading(**dict(FULL, supplier=got("Mundo Maya"))))
+    asked = scene.say(MESSAGE.replace("Mayoreo Sol", "Mundo Maya"))
+    assert "«Mundo Maya» no está en tu directorio" in bodies(asked)[0]
+    assert {b["label"] for b in asked[0][1]["buttons"]} == {"Mayoreo Sol", "Turismo Azteca"}
+
+
+def test_with_an_empty_directory_the_registration_is_blocked_and_the_reason_said(scene):
+    scene.model.will(route(1), reading(**FULL))
+    said = scene.say(MESSAGE)
+    assert "no tienes proveedores" in bodies(said)[0] and operations(scene) == []
+    assert draft_status(scene) == ["open"]  # kept: adding the supplier and asking again is not starting over
+
+
+def test_a_similar_supplier_is_taken_but_marked_as_a_doubt(scene):
+    supplier(scene, "Mayoreo Sol Vacaciones")
+    scene.model.will(route(1), reading(**dict(FULL, supplier=got("Mayoreo Sol"))))
+    sent = scene.say(MESSAGE)
+    assert "Mayoreo Sol Vacaciones" in sent[0][1]["body"] and "(con duda)" in sent[0][1]["body"]
+
+
+# --- Corregir ---
+
+def test_correcting_sets_the_proposal_aside_takes_the_new_value_and_proposes_again(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**FULL))
+    sent = scene.say(MESSAGE)
+    asked = scene.say(button=proposal_button(sent, "fix"))
+    assert "¿Qué quieres corregir?" in bodies(asked)[0] and proposal_status(scene) == ["discarded"]
+
+    scene.model.will(route(answers=AP.YES), reading(price=got("52000", "52,000"), price_basis="total"))
+    proposed = scene.say("el precio total es 52,000")
+    assert "52,000" in proposed[0][1]["body"] and proposal_status(scene) == ["discarded", "pending"]
+    scene.say(button=proposal_button(proposed, "ok"))
+    assert operations(scene)[0][3] == Decimal("52000.00") and len(operations(scene)) == 1
+    assert draft_status(scene) == ["confirmed"]  # one draft all along
+
+
+def test_a_typed_fix_and_a_correction_that_says_nothing_readable(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**FULL))
+    scene.say(MESSAGE)
+    asked = scene.say("corregir")
+    assert "¿Qué quieres corregir?" in bodies(asked)[0]
+    scene.model.will(route(answers=AP.YES), reading())
+    again = scene.say("no sé, algo está mal")
+    assert "No pude entender qué cambiar" in bodies(again)[0] and operations(scene) == []
+
+
+def test_a_correction_that_gives_a_price_without_saying_it_is_the_total_asks_for_the_total(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**FULL))
+    sent = scene.say(MESSAGE)
+    scene.say(button=proposal_button(sent, "fix"))
+    scene.model.will(route(answers=AP.YES), reading(price=got("52000", "52,000"), price_basis="unknown"))
+    asked = scene.say("52,000")
+    assert "no me dice si es el total" in bodies(asked)[0] and operations(scene) == []
+
+
+# --- what is not the message's text ---
+
+def test_a_pdf_alone_is_said_not_to_be_read_yet_and_an_exported_chat_is_read(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading())  # the words alone say nothing about a trip: the data was in the file
+    said = scene.say("registra esta cotización", files=[("cotizacion.pdf", "application/pdf", b"%PDF-1.4\n%%EOF\n")])
+    assert "todavía no leo PDF" in bodies(said)[0] and draft_status(scene) == []
+
+    scene.model.will(route(1), reading(**FULL))
+    proposed = scene.say("registra esta cotización", files=[("chat.txt", "text/plain", MESSAGE.encode())])
+    assert "Julián Rivas Carmona" in proposed[0][1]["body"]
+
+
+def test_a_message_with_no_trip_data_creates_no_draft(scene):
+    scene.model.will(route(1), reading())
+    said = scene.say("registra una cotización")
+    assert "no vi datos de un viaje" in bodies(said)[0] and draft_status(scene) == []
+
+
+def test_converting_a_quote_is_said_not_to_be_built_yet(scene):
+    scene.model.will(route(3))
+    said = scene.say("convierte la cotización de Julián en venta")
+    assert "convertir una cotización en venta todavía no" in bodies(said)[0]
+
+
+# --- failures ---
+
+def test_a_spend_limit_while_reading_the_first_message_is_said_and_nothing_is_created(scene):
+    scene.model.will(route(1), spend.BudgetExceeded("daily cap"))
+    said = scene.say(MESSAGE)
+    assert "Algo falló de mi lado" in bodies(said)[0] and draft_status(scene) == []
+
+
+def test_a_spend_limit_while_reading_an_answer_asks_the_same_question_again(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**dict(FULL, price=NONE, price_basis="unknown")))
+    scene.say(MESSAGE)
+    scene.model.will(route(answers=AP.YES), spend.BudgetExceeded("daily cap"))
+    again = scene.say("48 mil en total")
+    assert "no pude leer tu respuesta" in bodies(again)[0] and "precio total" in bodies(again)[0]
+    assert scene.question_id() is not None  # the question is open again: the person's answer is not lost silently
+
+
+def test_a_reading_that_is_invalid_twice_asks_the_field_again(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**dict(FULL, price=NONE, price_basis="unknown")))
+    scene.say(MESSAGE)
+    from staff_bot_v2.tests.test_turn import TWICE
+    scene.model.will(route(answers=AP.YES), *TWICE)
+    again = scene.say("48 mil en total")
+    assert "No pude leer eso" in bodies(again)[0] and "precio total" in bodies(again)[0]
+
+
+# --- the two people of one franchise, and two franchises ---
+
+def test_someone_elses_proposal_cannot_be_confirmed(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**FULL))
+    sent = scene.say(MESSAGE)
+    from staff_bot_v2.tests._factories import make_salesperson
+    intruder = make_salesperson(scene.conn, scene.tenant)
+    tapped = scene.say(button=proposal_button(sent, "ok"), person=intruder)
+    assert "ya no está vigente" in bodies(tapped)[0] and operations(scene) == []
+
+
+def test_the_folio_counts_up_per_franchise_and_a_repeat_is_said_once_but_still_confirmable(scene):
+    supplier(scene, "Mayoreo Sol")
+    summaries = []
+    for _ in range(2):
+        scene.model.will(route(1), reading(**FULL))
+        sent = scene.say(MESSAGE)
+        summaries.append(sent[0][1]["body"])
+        scene.say(button=proposal_button(sent, "ok"))
+    folios = [row[6] for row in operations(scene)]
+    assert folios == [folios[0], folios[0] + 1]
+    assert "Ojo: ya hay" not in summaries[0] and "Ojo: ya hay una cotización de Julián Rivas Carmona a Cancún" in summaries[1]
+
+
+# --- pieces of the flow that a conversation cannot reach one by one ---
+
+def test_the_local_day_is_the_franchises_not_the_servers():
+    from datetime import date
+    from staff_bot_v2 import register_flow
+    at_night = {"user": {"timezone": "America/Mexico_City"}, "input": {"received_at": "2026-09-30T03:00:00Z"}}
+    assert register_flow.local_today(at_night) == date(2026, 9, 29)  # 21:00 on the 29th there, already the 30th in UTC
+    unknown_zone = {"user": {"timezone": "Nowhere/Land"}, "input": {"received_at": "2026-09-30T03:00:00Z"}}
+    assert register_flow.local_today(unknown_zone) == date(2026, 9, 29)  # falls back to Mexico City's offset
+
+
+def test_every_problem_the_rules_can_report_has_a_way_to_be_settled():
+    """`_settle_problems` looks each problem's field up in `CLEARED_BY`: a code with no entry would crash a turn (or loop asking)."""
+    from datetime import date
+    from staff_bot_v2 import register_flow
+    from staff_bot_v2.operation_data import Kind, OperationData, problems
+    day = date(2026, 12, 20)
+    bad = [dict(departure_date=day, return_date=date(2026, 12, 1)), dict(price=Decimal("0")), dict(commission=Decimal("-1")),
+           dict(price=Decimal("10"), commission=Decimal("10")), dict(currency="XXX"), dict(departure_date=day, payment_due_date=date(2027, 1, 1)),
+           dict(adults=-1), dict(children=-1), dict(children=2, children_ages=(1,)), dict(children=1, children_ages=(30,))]
+    codes = set()
+    for fields in bad:
+        found = problems(OperationData(kind=Kind.SALE, **fields))
+        assert found, fields
+        for problem in found:
+            codes.add(problem.code)
+            assert problem.field in register_flow.CLEARED_BY, problem
+            assert problem.code in register_flow.PROBLEM_NOTE, problem
+    assert codes == set(register_flow.PROBLEM_NOTE)  # and no note is left over for a code that no longer exists
+
+
+def test_a_wrong_value_the_operation_does_not_require_is_removed_and_said_not_asked(scene):
+    supplier(scene, "Mayoreo Sol")
+    late = dict(FULL, payment_due_date=got("2027-01-05", "pagar antes del 5 de enero de 2027"))
+    scene.model.will(route(1), reading(**late))
+    sent = scene.say(MESSAGE + " Pagar antes del 5 de enero de 2027.")
+    assert [kind for kind, _ in sent] == ["text", "buttons"]
+    assert "quedó después de la salida. Quité ese dato." in sent[0][1]["body"]
+    scene.say(button=proposal_button(sent, "ok"))
+    assert scene.rows("SELECT payment_due_date FROM operations WHERE tenant_id = %s") == [(None,)]
+
+
+def test_a_supplier_removed_between_the_summary_and_the_tap_is_a_conflict_nothing_is_written(scene):
+    supplier_id = supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**FULL))
+    sent = scene.say(MESSAGE)
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE suppliers SET deleted_at = now() WHERE id = %s", (supplier_id,))
+    scene.conn.commit()
+    tapped = scene.say(button=proposal_button(sent, "ok"))
+    assert "algo cambió mientras confirmabas" in bodies(tapped)[0]
+    assert operations(scene) == [] and proposal_status(scene) == ["discarded"]
+
+
+def test_a_supplier_deleted_while_its_options_were_shown_is_asked_again_not_taken(scene):
+    supplier(scene, "Mayoreo Sol")
+    gone = supplier(scene, "Turismo Azteca")
+    scene.model.will(route(1), reading(**dict(FULL, supplier=got("Mundo Maya"))))
+    asked = scene.say(MESSAGE.replace("Mayoreo Sol", "Mundo Maya"))
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE suppliers SET deleted_at = now() WHERE id = %s", (gone,))
+    scene.conn.commit()
+    button = next(b["id"] for b in asked[0][1]["buttons"] if b["label"] == "Turismo Azteca")
+    again = scene.say(button=button)
+    assert "Ese proveedor ya no está en tu directorio" in bodies(again)[0] and operations(scene) == []

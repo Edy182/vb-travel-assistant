@@ -145,3 +145,37 @@ def test_the_typed_answer_needs_something_waiting_and_no_open_question_and_no_fi
     assert _resolve(text="sí", queue=[]) is None
     assert _resolve(text="sí", queue=QUEUE, files=True) is None
     assert _resolve(text="2", queue=QUEUE, pending=PENDING).data["reply"]["text"] == "2"  # an open question wins: it is option 2
+
+
+# --- a typed yes / fix / discard to an open proposal ---
+
+def _with_proposal(text, **kw):
+    return resolve_shortcut(text=text, button_id=None, pending=kw.get("pending"), queue=list(kw.get("queue", ())),
+                            has_files=kw.get("files", False), open_proposal=kw.get("proposal", 42))
+
+
+@pytest.mark.parametrize("text, route", [("sí", "confirm_proposal"), ("Dale", "confirm_proposal"), ("1", "confirm_proposal"),
+                                         ("corregir", "correct_proposal"), ("2", "correct_proposal"),
+                                         ("descartar", "discard_proposal"), ("3", "discard_proposal")])
+def test_a_typed_reply_to_an_open_proposal_is_its_button(text, route):
+    assert _with_proposal(text) == Shortcut(route, {"proposal_id": 42})
+
+
+@pytest.mark.parametrize("text", ["ok", "no", "no, está mal el precio", "sí, pero cámbiale el destino", ""])
+def test_an_ambiguous_or_longer_message_is_left_to_the_model(text):
+    assert _with_proposal(text) is None
+
+
+def test_a_greeting_is_still_a_greeting_with_a_proposal_open():
+    assert _with_proposal("hola") == Shortcut("greeting")
+
+
+def test_a_yes_is_not_a_confirmation_when_a_question_is_open_a_request_waits_or_a_file_came():
+    assert _with_proposal("sí", pending=FREE_TEXT) is None                       # the model reads it, with the question in front
+    assert _with_proposal("1", pending=PENDING) == Shortcut("resume_pending", {"reply": {"text": "1", "button_id": None}})  # an option wins
+    assert _with_proposal("sí", queue=[{"request": 8, "group": "documents", "text": "x"}]).route == "queue_go"
+    assert _with_proposal("sí", files=True) is None
+
+
+def test_with_no_open_proposal_a_yes_is_left_to_the_model():
+    assert _with_proposal("sí", proposal=None) is None

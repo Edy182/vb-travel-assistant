@@ -2,6 +2,8 @@
 """The parent graph: one turn of the staff bot, from a message to the outbox.
 
     START -> understand --(route)--> documents ---------+
+                              |----> register ----------+
+                              |----> proposal ----------+  (Confirmar / Corregir / Descartar)
                               |----> resume_pending ----+--> respond -> END
                               |----> not_built ---------+
                               +----> respond (a greeting, unclear, a stale button...)
@@ -15,22 +17,23 @@ database row (`ask_for_data.answer_question`), not from a paused graph: a live p
 when a new message arrives on its thread (document 05, section 15), the row is not. A NEW topic while
 a question is open is routed by `understand` like any request and leaves the question open.
 
-`not_built`: the subgraphs that do not exist yet (register, query, change/cancel, payments,
-reminders, suppliers) and the confirmation piece answer honestly that they can't do it yet, instead
+`not_built`: the subgraphs that do not exist yet (query, change/cancel, payments,
+reminders, suppliers) answer honestly that they can't do it yet, instead
 of failing or pretending. Each one is replaced by its real subgraph as it is built.
 
 Uses `langgraph`.
 """
 from __future__ import annotations
 
-from staff_bot_v2 import documents_flow, llm
+from staff_bot_v2 import documents_flow, llm, register_flow
 from staff_bot_v2.contracts import ResultType, State
 from staff_bot_v2.nodes.ask_for_data import AnswerStatus, Reply, answer_question
 from staff_bot_v2.respond import make_respond
 from staff_bot_v2.understand import make_understand
 
 # The pieces `understand` may hand the turn to, and the node each one runs in.
-BUILT_ROUTES = {"documents": "documents", "resume_pending": "resume_pending", "respond": "respond"}
+BUILT_ROUTES = {"documents": "documents", "register_convert": "register", "resume_pending": "resume_pending", "respond": "respond",
+                "confirm_proposal": "proposal", "correct_proposal": "proposal", "discard_proposal": "proposal"}
 
 
 def _result(kind: ResultType, **data) -> dict:
@@ -38,16 +41,20 @@ def _result(kind: ResultType, **data) -> dict:
 
 
 def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url: str,
-                    router_adapter: llm.ProviderAdapter | None = None):
+                    router_adapter: llm.ProviderAdapter | None = None, register_adapter: llm.ProviderAdapter | None = None):
     """The (uncompiled) `StateGraph` of a turn. `get_conn` gives a database connection (never in the
     state); `adapter` is the model of the document nodes; `router_adapter` the one of `understand`'s
-    classifier (it defaults to `adapter`; production gives it the stronger model, document 13);
+    classifier (it defaults to `adapter`; production gives it the stronger model, document 13); `register_adapter` the one that
+    reads the material of a quote or sale (defaults to the router's: production gives it `read_material.READ_MATERIAL_MODEL`);
     `storage` keeps the files; `base_url` is the public address the signed download links are built on."""
     from langgraph.graph import END, START, StateGraph
 
     # Registry of who answers a question, by the `flow` the asking piece wrote in the question's subject.
-    answerers = {documents_flow.FLOW: lambda conn, user, outcome: documents_flow.answer(
-        conn, storage, user, outcome, base_url)}
+    register_model = register_adapter or router_adapter or adapter
+    answerers = {
+        documents_flow.FLOW: lambda conn, user, outcome, state: documents_flow.answer(conn, storage, user, outcome, base_url),
+        register_flow.FLOW: lambda conn, user, outcome, state: register_flow.answer_turn(state, conn, register_model, outcome),
+    }
 
     def resume_pending(state: State) -> dict:
         user, pending = state["user"], state["pending_question"]
@@ -63,7 +70,11 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
             control = dict(state.get("control") or {})
             control["errors"] = [*control.get("errors", []), f"resume_pending: no answerer for flow {flow!r}"]
             return {"result": _result(ResultType.NOT_AVAILABLE), "control": control}
-        return answerers[flow](conn, user, outcome)  # already a state update: {"result": ...} or {"output": ...}
+        return answerers[flow](conn, user, outcome, state)  # already a state update: {"result": ...} or {"output": ...}
+
+    def proposal(state: State) -> dict:
+        proposal_id = state["context"]["shortcut_data"]["proposal_id"]
+        return register_flow.handle_proposal(get_conn(), state["user"], state["route"], proposal_id, today=register_flow.local_today(state))
 
     def not_built(state: State) -> dict:
         return {"result": _result(ResultType.NOT_DONE, reason="eso todavía no lo sé hacer por aquí.")}
@@ -74,12 +85,14 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph = StateGraph(State)
     graph.add_node("understand", make_understand(get_conn, router_adapter or adapter).compile())
     graph.add_node("documents", documents_flow.make_documents(get_conn, adapter, storage, base_url=base_url).compile())
+    graph.add_node("register", register_flow.make_register(get_conn, register_model).compile())
+    graph.add_node("proposal", proposal)
     graph.add_node("resume_pending", resume_pending)
     graph.add_node("not_built", not_built)
     graph.add_node("respond", make_respond(get_conn))
     graph.add_edge(START, "understand")
-    graph.add_conditional_edges("understand", by_route, ["documents", "resume_pending", "respond", "not_built"])
-    for node in ("documents", "resume_pending", "not_built"):
+    graph.add_conditional_edges("understand", by_route, ["documents", "register", "proposal", "resume_pending", "respond", "not_built"])
+    for node in ("documents", "register", "proposal", "resume_pending", "not_built"):
         graph.add_edge(node, "respond")
     graph.add_edge("respond", END)
     return graph

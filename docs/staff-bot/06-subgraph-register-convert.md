@@ -148,3 +148,31 @@ Nothing found CONTRADICTS a decision; two were wrong on their own terms (the loc
 | Twilio webhook | third-party sources: incoming-message webhooks are NOT retried by Twilio; 15 s response limit | if the web service is down when a message arrives it is lost; ours answers in ~100 ms | **risk noted, not fixed**: a Fallback URL on the sender would need its own endpoint |
 | Database connections in the web process | psycopg recommends pooling | one connection per request | **not changed**: at a few messages a minute it costs nothing; revisit if it grows |
 
+
+## Built: the register flow, wired into the parent graph (2026-09-29, `register_flow.py`)
+Requests 1 and 2 now work end to end on text: the message is read (`read_material`, Sonnet 5.5), saved as a DRAFT, what is missing is asked one field at a time,
+the summary is proposed with its three buttons, and `Confirmar` writes the operation once. Request 3 (convert) answers that it isn't built.
+- **Routes.** `register_convert` -> the `register` node (a subgraph: `register` | `convert`); the three proposal shortcuts (`confirm_proposal`, `correct_proposal`,
+  `discard_proposal`) -> the `proposal` node; a reply to a draft's question comes back through `resume_pending` (`answerers["register"]`).
+- **One field per question** (`COMPLETE_DRAFT`, free text). Names and destinations are taken as typed (code checks that a name has a last name); currency and supplier
+  are asked with options (no model); dates, price, commission and children go through `read_material` on the labelled reply ("Precio total del viaje: 48 mil"), so they keep
+  every check of the reading. ~0.010 USD per such answer (Sonnet 5.5); a deterministic date parser would make dates free and is a later optimisation.
+- **The draft lives across the proposal**: `proposals.draft_id` (new column, added by `migrate`) links them. `Confirmar` closes the draft in the SAME transaction that
+  writes the operation; `Corregir` sets the proposal aside and asks what to change on the same draft (`FIX_WHAT`; the new value OVERWRITES, unlike an answer, which only fills);
+  `Descartar` closes both.
+- **Wrong values** (`operation_data.problems`): a REQUIRED one is emptied and asked again with the reason ("La fecha de regreso quedó antes de la de salida."); an optional
+  one (a payment date on a quote) is removed and the person is told ("Quité ese dato."), because asking for something optional leaves no way to say "there is none".
+- **Supplier**: an exact name is taken; a single similar one is taken and marked "(con duda)"; several or none are asked as options from the directory (more than 10: by name);
+  an EMPTY directory blocks the registration and says why (adding a supplier from the chat is slice 7). A supplier deleted between the options and the tap is asked again.
+- **A typed "sí" / "corregir" / "descartar"** (the short lists of `confirm.read_reply`, whole message) is routed without a model, but ONLY when no question is open, nothing waits in
+  the queue and no file came: there "1", "2" and "sí" mean something else and the model reads the message with the question in front. A write is never done on an ambiguous word.
+- **Failures never lose the answer**: the question row is already closed when its answer arrives, so a spend limit or a reading that is invalid twice asks the SAME question again with a note.
+- **The day** is the franchise's (`tenants.zona_horaria`), from the message's instant, not the server's UTC: at 21:00 in Mexico City it is already tomorrow in UTC, and "sale el 20 de diciembre" is
+  resolved against today. `tzdata` was added to the service's requirements (a slim image has no zone data).
+- **Material is text**: the message, or an attached `.txt` (an exported chat). A PDF, image or zip is said not to be read yet (the adapters take text only).
+- **Tests**: 26 conversations through the parent graph (real Postgres, fake model that counts its calls) plus unit tests; 21 mutations of the flow, the shortcut and the confirmation, all
+  caught after adding four tests they asked for (the required-versus-optional note, the conflict path, a supplier deleted while its options were shown, the fingerprint including the draft).
+  Two real defects came out of writing them: `_say(kind, **data)` collided with a result's own `kind`, and the "what to fix" question ignored its note.
+- **Not measured with the real model yet**: the conversations here use a fake model, so they prove the plumbing, not the reading. `evals/staff_v2/conversations_real.py` is the place for that.
+- **Known limits**: a proposal that expires (24 h) leaves its draft open until the draft's own 7 days; a node that re-runs after a crash may create a second draft; typed "sí" doesn't confirm while an
+  unrelated question is open (says nothing wrong, just goes through the model); `Corregir` applies only the first thing it can read when the price is unclear; nothing yet reads PDFs or images.

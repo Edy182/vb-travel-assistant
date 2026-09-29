@@ -17,3 +17,5 @@ psycopg[binary]>=3.2.10
 psycopg2-binary
 itsdangerous>=2.2.0
 boto3>=1.35
+# zoneinfo (the salesperson's local date) needs the time-zone data, which a slim image doesn't carry.
+tzdata

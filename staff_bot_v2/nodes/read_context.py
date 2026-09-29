@@ -33,6 +33,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
+from staff_bot_v2.confirm import open_proposal
 from staff_bot_v2.nodes.ask_for_data import Option, QuestionKind, build_question
 from staff_bot_v2.nodes.classify_request import MAX_DRAFTS_SHOWN, RouterContext
 
@@ -59,13 +60,14 @@ class UnderstandContext:
     router: RouterContext
     pending: PendingQuestionInfo | None
     open_questions: int
+    open_proposal: int | None = None   # the id of the person's pending proposal: a typed "sí" may be their answer to it
 
 
 def default_draft_summary(goal: str, payload: dict) -> str:
     """One line for the router. Uses only what is certain: the goal, and a client and a
     destination if the payload has them under these names."""
     label = GOAL_LABEL.get(goal, "Borrador")
-    who = payload.get("client_name") or payload.get("client")
+    who = payload.get("primary_passenger") or payload.get("client_name") or payload.get("client")
     where = payload.get("destination")
     details = ", ".join(str(x) for x in (who, where) if x)
     return f"{label} en curso" + (f": {details}" if details else "")
@@ -140,4 +142,5 @@ def read_context(
         channel_source=channel_source,
         file_names=tuple(file_names),
     )
-    return UnderstandContext(router_context, pending, len(questions))
+    proposal = open_proposal(conn, tenant_id, salesperson_id)
+    return UnderstandContext(router_context, pending, len(questions), proposal.id if proposal else None)

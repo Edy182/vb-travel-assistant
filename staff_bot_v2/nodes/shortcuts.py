@@ -17,7 +17,10 @@ that costs ~0.0056 USD (Sonnet 5.5) and removes a way for the model to be wrong.
    DECLARED ADDITION, not in document 13: if a question with options is open and the
    text is just one of its options, the model has nothing to add. (`match_option`
    only accepts a text that is wholly one option, so "Julián aceptó" is not "Julián".)
-3. A GREETING with nothing pending: rule PED-09, a hello is not a request. Not with a
+3. A TYPED YES / CORRECT / DISCARD to an open proposal (`confirm.read_reply`: a short list, whole message only). Only when no question is
+   open and nothing waits in the queue, because "1", "2" and "sí" mean something else there. Otherwise the model reads the message with
+   the question in front of it, which is the safe side: a write is never done on an ambiguous word.
+4. A GREETING with nothing pending: rule PED-09, a hello is not a request. Not with a
    file, and not with a question open (there it might be an answer, so the model decides).
 
 Anything else returns None and goes to the model.
@@ -29,6 +32,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from staff_bot_v2.confirm import Reply as ProposalReply
+from staff_bot_v2.confirm import read_reply
 from staff_bot_v2.nodes.ask_for_data import Reply, match_option, normalize
 from staff_bot_v2.nodes.read_context import PendingQuestionInfo
 
@@ -80,14 +85,21 @@ def _button(button_id: str, pending: PendingQuestionInfo | None, queue: list[dic
     return Shortcut("stale_button")  # a queue button with nothing waiting, or an id we don't know
 
 
+_PROPOSAL_ROUTE = {ProposalReply.YES: "confirm_proposal", ProposalReply.FIX: "correct_proposal", ProposalReply.DISCARD: "discard_proposal"}
+
+
 def resolve_shortcut(*, text: str, button_id: str | None, pending: PendingQuestionInfo | None,
-                     queue: list[dict], has_files: bool) -> Shortcut | None:
+                     queue: list[dict], has_files: bool, open_proposal: int | None = None) -> Shortcut | None:
     """A shortcut, or None: then the model decides."""
     if button_id:
         return _button(button_id, pending, queue)
     if pending and pending.options and text.strip() and not has_files:
         if match_option(Reply(text=text), list(pending.options), pending.id):
             return Shortcut("resume_pending", {"reply": {"text": text, "button_id": None}})
+    if open_proposal is not None and pending is None and not queue and not has_files:
+        route = _PROPOSAL_ROUTE.get(read_reply(text))
+        if route:
+            return Shortcut(route, {"proposal_id": open_proposal})
     if pending is None and queue and not has_files:
         typed = normalize(text)
         if typed in QUEUE_GO_WORDS:
