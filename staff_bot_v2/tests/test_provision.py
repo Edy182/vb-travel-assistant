@@ -132,3 +132,103 @@ def test_the_service_flag_adds_the_samples(scratch_dsn):
     assert done.returncode == 0 and "3 sample quotes" in done.stdout, done.stdout + done.stderr
     with psycopg.connect(scratch_dsn) as conn:
         assert conn.execute("SELECT count(*) FROM operations").fetchone() == (3,)
+
+
+# --- copying the real franchises from the old database ---
+
+@pytest.fixture()
+def old_and_new(scratch_dsn):
+    """An 'old' database with two franchises (one salesperson without a number, one inactive) and a fresh 'new' one."""
+    name = f"provision_old_{uuid.uuid4().hex[:8]}"
+    with psycopg.connect(DSN, autocommit=True) as admin:
+        admin.execute(f'CREATE DATABASE "{name}"')
+    old_dsn = make_conninfo(DSN, dbname=name)
+    try:
+        provision.initialize_empty_database(old_dsn)
+        with psycopg.connect(old_dsn) as conn:
+            polaris, edgar = provision.seed_franchise(conn, franchise="Polaris", salesperson="Edgar", whatsapp="+5215511110001")
+            conn.execute("INSERT INTO vendedores (tenant_id, nombre, whatsapp) VALUES (%s, 'Gisela', '+5215511110002')", (polaris,))
+            conn.execute("INSERT INTO vendedores (tenant_id, nombre) VALUES (%s, 'Sin numero')", (polaris,))
+            conn.execute("INSERT INTO vendedores (tenant_id, nombre, whatsapp, activo) VALUES (%s, 'Baja', '+5215511110003', FALSE)", (polaris,))
+            other, _ = provision.seed_franchise(conn, franchise="Otra Agencia", salesperson="Ana", whatsapp="+5215522220001")
+            conn.execute("UPDATE tenants SET travelinn_user = 'secret-user', twilio_auth_token = 'secret-token' WHERE id = %s", (polaris,))
+            conn.commit()
+        provision.initialize_empty_database(scratch_dsn)
+        yield old_dsn, scratch_dsn, polaris, other
+    finally:
+        with psycopg.connect(DSN, autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+def _rows(dsn, sql):
+    with psycopg.connect(dsn) as conn:
+        return conn.execute(sql).fetchall()
+
+
+def test_the_franchises_and_salespeople_are_copied_with_their_ids_and_the_admin_seed_is_replaced(old_and_new):
+    old, new, polaris, other = old_and_new
+    with psycopg.connect(new) as conn:
+        result = provision.copy_franchises(old, conn, owner_whatsapps=("+52 1 55 1111 0001",))
+    assert result == {"tenants": 3, "salespeople": 5, "without_whatsapp": 1, "inactive": 1}  # the old one had its own admin too
+    assert _rows(new, "SELECT id, slug FROM tenants ORDER BY id") == _rows(old, "SELECT id, slug FROM tenants ORDER BY id")
+    assert _rows(new, "SELECT id, nombre, whatsapp, activo FROM vendedores ORDER BY id") == \
+        _rows(old, "SELECT id, nombre, whatsapp, activo FROM vendedores ORDER BY id")
+
+
+def test_only_the_named_numbers_become_owners(old_and_new):
+    old, new, *_ = old_and_new
+    with psycopg.connect(new) as conn:
+        provision.copy_franchises(old, conn, owner_whatsapps=("+5215511110001", "+5215511110002"))
+    assert _rows(new, "SELECT nombre FROM vendedores WHERE es_dueno AND nombre IN ('Edgar', 'Gisela', 'Sin numero', 'Baja') ORDER BY nombre") == [("Edgar",), ("Gisela",)]
+    assert _rows(new, "SELECT count(*) FROM vendedores WHERE es_dueno AND nombre IN ('Sin numero', 'Baja')") == [(0,)]
+
+
+def test_scraper_and_twilio_account_credentials_are_not_spread_into_the_new_database(old_and_new):
+    old, new, polaris, _ = old_and_new
+    with psycopg.connect(new) as conn:
+        provision.copy_franchises(old, conn)
+    assert _rows(new, f"SELECT travelinn_user, twilio_auth_token FROM tenants WHERE id = {polaris}") == [("", "")]
+    assert _rows(old, f"SELECT travelinn_user, twilio_auth_token FROM tenants WHERE id = {polaris}") == [("secret-user", "secret-token")]
+
+
+def test_the_source_is_never_changed(old_and_new):
+    old, new, *_ = old_and_new
+    before = (_rows(old, "SELECT * FROM tenants ORDER BY id"), _rows(old, "SELECT * FROM vendedores ORDER BY id"))
+    with psycopg.connect(new) as conn:
+        provision.copy_franchises(old, conn, owner_whatsapps=("+5215511110001",))
+    assert (_rows(old, "SELECT * FROM tenants ORDER BY id"), _rows(old, "SELECT * FROM vendedores ORDER BY id")) == before
+
+
+def test_new_rows_after_the_copy_do_not_collide_with_the_copied_ids(old_and_new):
+    old, new, *_ = old_and_new
+    with psycopg.connect(new) as conn:
+        provision.copy_franchises(old, conn)
+        top = conn.execute("SELECT max(id) FROM tenants").fetchone()[0]
+        tenant, person = provision.seed_franchise(conn, franchise="Nueva", salesperson="Luis", whatsapp="+5215533330001")
+    assert tenant > top
+
+
+def test_an_owner_number_that_matches_nobody_stops_everything_and_copies_nothing(old_and_new):
+    old, new, *_ = old_and_new
+    with psycopg.connect(new) as conn, pytest.raises(provision.ProvisionError, match="matched 0"):
+        provision.copy_franchises(old, conn, owner_whatsapps=("+5215599999999",))
+    assert _rows(new, "SELECT count(*) FROM vendedores") == [(0,)]
+
+
+def test_it_refuses_a_target_that_already_has_franchises(old_and_new):
+    old, new, *_ = old_and_new
+    with psycopg.connect(new) as conn:
+        provision.seed_franchise(conn, franchise="Ya existe", salesperson="X", whatsapp="+5215544440001")
+        with pytest.raises(provision.ProvisionError, match="already has"):
+            provision.copy_franchises(old, conn)
+
+
+def test_the_command_reads_the_old_url_from_an_environment_variable_and_refuses_the_same_database(old_and_new):
+    old, new, *_ = old_and_new
+    env = dict(os.environ, DATABASE_URL=new, OLD_URL=old, PYTHONIOENCODING="utf-8")
+    run = lambda *args, **over: subprocess.run([sys.executable, "-m", "staff_bot_v2.service", *args], cwd=ROOT,
+                                               env={**env, **over}, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    same = run("copy-franchises", "--from-env", "DATABASE_URL")
+    assert same.returncode != 0 and "same database" in same.stderr
+    done = run("copy-franchises", "--from-env", "OLD_URL", "--owner-whatsapp", "+5215511110001")
+    assert done.returncode == 0 and "copied 3 franchises and 5 salespeople" in done.stdout, done.stdout + done.stderr

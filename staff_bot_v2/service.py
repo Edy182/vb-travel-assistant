@@ -142,11 +142,29 @@ def main(argv: list[str]) -> int:
     seed.add_argument("--whatsapp", required=True, help="with country code, e.g. +521551234567")
     seed.add_argument("--sample-operations", action="store_true",
                       help="also add three invented quotes (Julián/Japón, Marisol/Cancún, Fernando/Punta Cana) to try documents")
+    copy = commands.add_parser("copy-franchises", help="copy franchises and salespeople from the OLD database (read only) "
+                                                       "into this freshly initialized one")
+    copy.add_argument("--from-env", required=True,
+                      help="NAME of the environment variable holding the old database's URL (a URL on the command line "
+                           "would end up in the shell history)")
+    copy.add_argument("--owner-whatsapp", action="append", default=[],
+                      help="a salesperson to mark as owner of their franchise (repeat for each one)")
     args = parser.parse_args(argv[1:])
 
     if args.command == "init-db":
         provision.initialize_empty_database(database_url())
         print("schema built")
+        return 0
+    if args.command == "copy-franchises":
+        source = os.environ.get(args.from_env)
+        if not source:
+            raise RuntimeError(f"the environment variable {args.from_env} is empty or missing")
+        if source == database_url():
+            raise RuntimeError("the source and the target are the same database")
+        with psycopg.connect(database_url()) as conn:
+            result = provision.copy_franchises(source, conn, owner_whatsapps=tuple(args.owner_whatsapp))
+        print(f"copied {result['tenants']} franchises and {result['salespeople']} salespeople "
+              f"({result['without_whatsapp']} without a WhatsApp number, {result['inactive']} inactive)")
         return 0
     if args.command == "seed-franchise":
         with psycopg.connect(database_url()) as conn:

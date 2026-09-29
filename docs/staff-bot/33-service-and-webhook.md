@@ -93,3 +93,21 @@ Then, in this order (what the person doing it has to decide is in the last two):
 - The alert to the owner when a failure happens while writing (there is no write path yet).
 - A burst that reaches manual review after crashes tells the person nothing (only the failed queue and the log).
 - No rate limit on the webhook or the downloads (the signature and the token are the controls today).
+
+## Cutover to production, reversible (2026-09-29, decided with Edgar: the old bot no longer matters)
+Document 18's gate (parity, five days of real use) was Edgar's own, and he lifted it. What is NOT thrown away is the way back:
+**the new service gets its OWN database and the old one is never touched**, so the switch is a single setting in Twilio and undoing it
+is the same setting. The plan in document 19 (reset the production database in place) is replaced by this one; it costs one small
+extra Postgres and buys a rollback that takes a minute.
+1. New Postgres, new bucket, two services (above), the production Twilio credentials copied from the old service's variables.
+2. `init-db` on the new database, then `copy-franchises --from-env OLD_DATABASE_URL --owner-whatsapp +52... --owner-whatsapp +52...`.
+   It copies the franchises and their salespeople with their ids from the old database through a READ-ONLY connection (nothing
+   there changes), replaces the seeded `admin` tenant, marks the named numbers as owners (the old database has no such column; a number
+   that matches nobody stops everything), and leaves out the scraper credentials and the per-tenant Twilio account credentials.
+   Refuses a target that already has franchises. 8 tests.
+3. In Twilio, the production WhatsApp sender's incoming-message webhook goes to `PUBLIC_BASE_URL/webhook/whatsapp`. **Write down the old
+   URL first: that is the rollback.**
+4. Write from a real phone. If anything is wrong: put the old URL back. The old bot, its database and the panel are as they were.
+5. What stops working while the new URL is set: the old bot's conversations and the panel's live data (the new service doesn't write
+   the old tables). Registering, querying, changing, payments, reminders and suppliers don't exist in the new bot yet and answer "eso todavía
+   no lo sé hacer": **the salespeople lose those functions until their slices are built.** That is the real cost of switching now.
