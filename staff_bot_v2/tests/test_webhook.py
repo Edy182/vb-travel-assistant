@@ -463,3 +463,30 @@ def test_it_never_shows_a_colleagues_messages_of_the_same_franchise(conn, debug_
     site.post({"Body": "mi mensaje"})
     seen = [m["content"] for m in _view(site).get_json()["messages"]]
     assert seen == [{"text": "mi mensaje", "attachment": None}]
+
+
+# --- the file's name at the end of the address (what WhatsApp shows) ---
+
+def test_the_address_can_end_with_the_files_name_and_serves_the_same_file(site):
+    document_id = _stored_document(site)
+    token = download_links.create_token(document_id, site.tenant, 600)
+    plain = site.client.get(f"/d/{token}")
+    named = site.client.get(f"/d/{token}/itinerario_japon.pdf")
+    assert named.status_code == 200 and named.data == plain.data == PDF
+
+
+def test_the_name_in_the_address_never_changes_what_is_served_or_skips_the_token_check(site):
+    document_id = _stored_document(site)
+    token = download_links.create_token(document_id, site.tenant, 600)
+    assert site.client.get(f"/d/{token}/cualquier_cosa.exe").data == PDF  # cosmetic only
+    assert site.client.get("/d/not-a-token/itinerario.pdf").status_code == 404
+    expired = download_links.create_token(document_id, site.tenant, 60, now=1)
+    assert site.client.get(f"/d/{expired}/itinerario.pdf").status_code == 410
+
+
+def test_the_built_address_ends_with_a_safe_name_and_the_old_form_still_works():
+    url = download_links.download_url("TOKEN", "https://x.test/", "Itinerario Japón 2026.pdf")
+    assert url == "https://x.test/d/TOKEN/Itinerario_Japon_2026.pdf"
+    assert download_links.download_url("TOKEN", "https://x.test") == "https://x.test/d/TOKEN"
+    assert download_links.download_url("TOKEN", "https://x.test", "../../etc/passwd").endswith("/etc_passwd") or \
+        "/../" not in download_links.download_url("TOKEN", "https://x.test", "../../etc/passwd")

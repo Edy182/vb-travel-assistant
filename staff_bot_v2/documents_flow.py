@@ -100,7 +100,7 @@ def send_document(conn, user: User, operation_id: int, document_id: int, *, has_
         delivery = {"mode": plan.mode.value, "url": web_url, "valid_seconds": None}
     else:
         token = download_links.create_token(document_id, tenant_id, plan.link_valid_seconds)
-        delivery = {"mode": plan.mode.value, "url": download_links.download_url(token, base_url),
+        delivery = {"mode": plan.mode.value, "url": download_links.download_url(token, base_url, file_name),
                     "valid_seconds": plan.link_valid_seconds}
     record_delivery(conn, tenant_id, user["salesperson_id"], document_id)
     return _say(ResultType.DOCUMENT_DELIVERED, document_type=doc_type.value, client=op.client,

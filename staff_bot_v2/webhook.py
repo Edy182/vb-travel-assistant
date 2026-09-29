@@ -156,7 +156,8 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
         return _empty()
 
     @app.get("/d/<token>")
-    def download(token: str):
+    @app.get("/d/<token>/<path:_name>")  # the name is cosmetic (see `download_links.download_url`): the token decides
+    def download(token: str, _name: str = ""):
         try:
             target = download_links.read_token(token)
         except download_links.LinkError as error:

@@ -148,8 +148,8 @@ def test_asking_for_a_file_hands_over_a_signed_link_that_points_at_that_document
     assert [kind for kind, _ in sent] == ["text", "attachment"]
     assert "itinerario de Julián Rivas a Japón" in sent[0][1]["body"]
     url = sent[1][1]["url"]
-    assert url.startswith(f"{BASE}/d/")
-    target = download_links.read_token(url.rsplit("/", 1)[1])
+    assert url.startswith(f"{BASE}/d/") and url.endswith("/itinerario.pdf")  # WhatsApp shows the end of the address
+    target = download_links.read_token(url.split("/d/")[1].split("/")[0])
     assert (target.document_id, target.tenant_id) == (doc, scene.tenant)
     assert scene.rows("SELECT count(*) FROM history WHERE tenant_id = %s AND entity = 'document' AND action = 'delivered'")[0][0] == 1
 
@@ -201,7 +201,7 @@ def test_several_vouchers_ask_which_and_the_tap_delivers_that_one_without_the_mo
     sent = scene.say(button=f"p:{qid}:1")  # the second button: the older one, hotel.pdf
     assert scene.model.calls == calls
     url = sent[-1][1]["url"] if sent[-1][0] == "attachment" else sent[-1][1]["body"]
-    assert download_links.read_token(url.split("/d/")[1].split()[0].strip()).document_id == older
+    assert download_links.read_token(url.split("/d/")[1].split()[0].split("/")[0]).document_id == older
     assert scene.question_id() is None
 
 
