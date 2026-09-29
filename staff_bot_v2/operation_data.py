@@ -10,8 +10,8 @@ Two functions decide everything that happens BEFORE writing:
 - `problems(data)`: values that are wrong whatever else is present (a return date before the departure, a commission larger
   than the price, a negative amount...). Never guessed away: the person is told and asked.
 - `missing(data)`: what is still needed for its kind, in the order the bot asks, each with a stable key. A quote needs a primary passenger with a
-  last name, a destination, both dates and a price (REG-01); a sale also needs currency, commission, a supplier from the
-  directory and a payment due date (REG-02). Nothing is invented to fill a gap (Edgar's rule: what doesn't appear stays empty).
+  last name, a destination, both dates, a price and a supplier from the directory (REG-01, supplier added by Edgar on 2026-09-29);
+  a sale also needs currency, commission and a payment due date (REG-02). Nothing is invented to fill a gap (Edgar's rule: what doesn't appear stays empty).
 
 `display_name` and `has_last_name` exist because "a primary passenger with only a first name" left orphaned sales that were
 never found again (document 03, real history): a single word is not enough.
@@ -19,7 +19,7 @@ never found again (document 03, real history): a single word is not enough.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
@@ -48,8 +48,10 @@ class Field(StrEnum):
 CURRENCIES = ("MXN", "USD", "EUR")
 
 # What a quote needs (REG-01) and what a sale adds (REG-02), in the order the person is asked.
-QUOTE_REQUIRED = (Field.PRIMARY_PASSENGER, Field.DESTINATION, Field.DEPARTURE_DATE, Field.RETURN_DATE, Field.PRICE)
-SALE_EXTRA = (Field.CURRENCY, Field.COMMISSION, Field.SUPPLIER, Field.PAYMENT_DUE_DATE)
+# Decided by Edgar (2026-09-29): a quote ALSO needs its supplier, from the directory.
+QUOTE_REQUIRED = (Field.PRIMARY_PASSENGER, Field.DESTINATION, Field.DEPARTURE_DATE, Field.RETURN_DATE, Field.PRICE,
+                  Field.SUPPLIER)
+SALE_EXTRA = (Field.CURRENCY, Field.COMMISSION, Field.PAYMENT_DUE_DATE)
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,38 @@ class OperationData:
 
     def with_(self, **changes) -> "OperationData":
         return replace(self, **changes)
+
+    def to_dict(self) -> dict:
+        """JSON-safe (dates as ISO text, money as text): what a proposal stores and the graph state may hold."""
+        out = {}
+        for key, value in asdict(self).items():
+            if isinstance(value, (date, Decimal)):
+                value = value.isoformat() if isinstance(value, date) else str(value)
+            elif isinstance(value, tuple):
+                value = list(value)
+            elif isinstance(value, Kind):
+                value = value.value
+            out[key] = value
+        return out
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> "OperationData":
+        """The inverse of `to_dict`. Unknown keys are refused: a stored proposal must mean exactly what it said."""
+        known = {f.name for f in fields(cls)}
+        extra = set(raw) - known
+        if extra:
+            raise ValueError(f"unknown fields in a stored operation: {sorted(extra)}")
+        values = dict(raw)
+        values["kind"] = Kind(values["kind"])
+        for key in ("departure_date", "return_date", "payment_due_date", "operation_date"):
+            if values.get(key):
+                values[key] = date.fromisoformat(values[key])
+        for key in ("price", "commission"):
+            if values.get(key) is not None:
+                values[key] = Decimal(values[key])
+        for key in ("children_ages", "extra_passengers"):
+            values[key] = tuple(values.get(key) or ())
+        return cls(**values)
 
 
 @dataclass(frozen=True)

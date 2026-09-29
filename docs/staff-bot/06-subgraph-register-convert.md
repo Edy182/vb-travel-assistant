@@ -64,4 +64,6 @@ First step of slice 2 (document 21). What a quote or a sale IS before it is writ
 - 37 tests of the rules (pure) and 27 against Postgres; 24 mutations, all caught after adding the three tests they asked for. One defensive line
   (the early exit of `find_repeat` when there is no destination or date) is redundant with the SQL and can't be told apart by a test.
 - **Not built yet:** the confirmation piece, `read_material` (the model), the questions for missing fields, the wiring into the graph, converting a quote (CNV) and the supplier directory lookup.
-
+- **Decided by Edgar (2026-09-29): a quote needs its supplier too**, from the directory (an id, not a name); a sale then adds currency, commission and the payment due date.
+  `write_operation` also checks that the supplier is an active one of the SAME franchise (the foreign key doesn't tie it to the franchise): each franchise keeps its own
+  entry of a wholesaler even when several work with the same one. A single catalog shared by all franchises would be a different design of the directory (document 12), not decided.
