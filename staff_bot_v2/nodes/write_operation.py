@@ -24,6 +24,11 @@ from datetime import date
 from staff_bot_v2.operation_data import Kind, OperationData, clean_name, missing, problems
 
 
+# The two-integer form of `pg_advisory_xact_lock` has its own key space (PostgreSQL docs, "Advisory Lock Functions": the 64-bit and the two 32-bit key spaces do not
+# overlap), so the folio lock can't collide with any future use of the single-key form. First key: a fixed namespace ("foli"); second: the franchise.
+FOLIO_LOCK_NAMESPACE = 0x666F6C69
+
+
 class NotReadyError(ValueError):
     """The data isn't complete or valid; the message lists why."""
 
@@ -111,7 +116,7 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
     when = data.operation_date or today
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT pg_advisory_xact_lock(%s)", (tenant_id,))  # one folio at a time per franchise
+            cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (FOLIO_LOCK_NAMESPACE, tenant_id))  # one folio at a time per franchise
             if data.supplier_id is not None:  # the foreign key doesn't tie a supplier to the franchise: this does
                 cur.execute("SELECT 1 FROM suppliers WHERE id = %s AND tenant_id = %s AND deleted_at IS NULL",
                             (data.supplier_id, tenant_id))

@@ -296,6 +296,18 @@ def test_a_deleted_supplier_is_refused(conn, who):
         write_operation(conn, tenant, person, quote(), today=TODAY)
 
 
+# --- the folio lock lives in its own key space ---
+
+def test_the_folio_lock_is_taken_in_its_own_namespace_and_released_with_the_transaction(conn, who):
+    from staff_bot_v2.nodes.write_operation import FOLIO_LOCK_NAMESPACE
+    tenant, person = who
+    write_operation(conn, tenant, person, quote(), today=TODAY, commit=False)
+    held = _row(conn, "SELECT classid, objid FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()")
+    assert held == [(FOLIO_LOCK_NAMESPACE, tenant)]
+    conn.commit()
+    assert _row(conn, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()") == [(0,)]
+
+
 # --- commit=False: the confirmation owns the transaction ---
 
 def test_without_commit_nothing_is_visible_to_others_until_the_caller_commits(conn, who):

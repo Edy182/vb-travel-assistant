@@ -1,0 +1,104 @@
+# -*- coding: utf-8 -*-
+"""Drafts: what the bot is building while it still lacks something (rules REG-03 and REG-04; documents 05, 06 and 19).
+
+A DRAFT is not a half-written operation: a real operation never has missing data (the table's constraints require it). It lives in `drafts`, in the database, not in the graph
+state: a paused graph is abandoned when a new message arrives, and the person may take days to answer (document 05, section 15). It holds the typed data (`OperationData`, as JSON),
+the fields the reader was unsure of (`doubts`), and where it came from (`material`).
+
+- One person may have several open drafts (REG-04); each one is found by its id, which the pending question carries.
+- A draft lives `DRAFT_LIFETIME_DAYS` days (7, the same as a pending question) since its last change; every change renews it (sliding expiry, as Shopify's 1 year of
+  inactivity for draft orders; carts elsewhere expire in absolute terms, 7 days by default).
+- All reads and writes are scoped to the franchise AND the salesperson: another person's draft is simply not found.
+- `merge_reading` adds what a new reading found to the data the draft already has. By default it only FILLS EMPTY fields: an answer to "¿cuál es el precio?" must never
+  overwrite the client's name it read a moment ago. A CORRECTION ("Corregir") may overwrite: it says so.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, fields, replace
+
+from psycopg.types.json import Jsonb
+
+from staff_bot_v2.nodes.ask_for_data import QUESTION_LIFETIME_DAYS
+from staff_bot_v2.operation_data import Kind, OperationData
+
+# The SAME as a pending question's (7 days, rule PED-07; also the default cart retention of e-commerce platforms such as Optimizely). It must never be shorter: a question
+# about a draft that is answered on day 5 would find the draft already expired (found by reviewing the numbers against documentation, 2026-09-29).
+DRAFT_LIFETIME_DAYS = QUESTION_LIFETIME_DAYS
+_EMPTY = (None, ())
+_NOT_MERGED = {"kind"}
+
+
+@dataclass(frozen=True)
+class Draft:
+    id: int
+    goal: str
+    data: OperationData
+    doubts: dict
+
+
+def merge_reading(current: OperationData, found: OperationData, *, overwrite: bool = False) -> OperationData:
+    """`current` plus what `found` has. Without `overwrite` only the fields that are still empty in `current` are taken."""
+    changes = {}
+    for f in fields(OperationData):
+        if f.name in _NOT_MERGED:
+            continue
+        new, old = getattr(found, f.name), getattr(current, f.name)
+        if new in _EMPTY:
+            continue
+        if old in _EMPTY or overwrite:
+            changes[f.name] = new
+    return replace(current, **changes)
+
+
+def _row_to_draft(row) -> Draft:
+    draft_id, goal, payload, doubts = row
+    return Draft(draft_id, goal, OperationData.from_dict(payload), doubts or {})
+
+
+def create_draft(conn, tenant_id: int, salesperson_id: int, data: OperationData, *, doubts: dict | None = None, material: str = "",
+                 model: str = "") -> Draft:
+    goal = "sale" if data.kind == Kind.SALE else "quote"
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO drafts (tenant_id, vendedor_id, goal, payload, doubts, material, model, expires_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, now() + make_interval(days => %s)) RETURNING id",
+            (tenant_id, salesperson_id, goal, Jsonb(data.to_dict()), Jsonb(doubts or {}), Jsonb({"text": material[-20000:]}), model, DRAFT_LIFETIME_DAYS))
+        (draft_id,) = cur.fetchone()
+    conn.commit()
+    return Draft(draft_id, goal, data, doubts or {})
+
+
+def load_draft(conn, tenant_id: int, salesperson_id: int, draft_id: int) -> Draft | None:
+    """An OPEN, unexpired draft of this person, or None (closed, expired, someone else's, another franchise's)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, goal, payload, doubts FROM drafts WHERE id = %s AND tenant_id = %s AND vendedor_id = %s "
+            "AND status = 'open' AND (expires_at IS NULL OR expires_at > now())", (draft_id, tenant_id, salesperson_id))
+        row = cur.fetchone()
+    conn.commit()
+    return _row_to_draft(row) if row else None
+
+
+def update_draft(conn, tenant_id: int, salesperson_id: int, draft_id: int, data: OperationData, doubts: dict) -> bool:
+    """Saves the new data and renews the draft. False if it isn't an open draft of this person (nothing is changed)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE drafts SET payload = %s, doubts = %s, updated_at = now(), expires_at = now() + make_interval(days => %s) "
+            "WHERE id = %s AND tenant_id = %s AND vendedor_id = %s AND status = 'open' AND (expires_at IS NULL OR expires_at > now())",
+            (Jsonb(data.to_dict()), Jsonb(doubts), DRAFT_LIFETIME_DAYS, draft_id, tenant_id, salesperson_id))
+        done = cur.rowcount == 1
+    conn.commit()
+    return done
+
+
+def close_draft(conn, tenant_id: int, salesperson_id: int, draft_id: int, status: str, *, operation_id: int | None = None) -> bool:
+    if status not in ("confirmed", "discarded", "expired"):
+        raise ValueError(f"a draft is closed as confirmed, discarded or expired, not {status!r}")
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE drafts SET status = %s, resulting_operation_id = %s, confirmed_at = CASE WHEN %s = 'confirmed' THEN now() END, updated_at = now() "
+            "WHERE id = %s AND tenant_id = %s AND vendedor_id = %s AND status = 'open'",
+            (status, operation_id, status, draft_id, tenant_id, salesperson_id))
+        done = cur.rowcount == 1
+    conn.commit()
+    return done
