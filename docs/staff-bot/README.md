@@ -39,7 +39,7 @@ taxonomy, the graph, each subgraph and shared piece, the data model, the contrac
 | 31 | `31-langsmith-off.md` | Clients always wrapped with LangSmith, `LANGSMITH_TRACING` decides; a real compatibility bug found and patched |
 | 32 | `32-message-count.md` | Counts inbound/outbound messages and Twilio's charge per franchise, alongside `llm_spend` |
 
-`staff_bot_v2/` holds the code (slice 0 plumbing and, from slice 1, `documents.py`): `contracts.py`, `schema.py`, `inbound.py`, `outbound.py`,
+`staff_bot_v2/` holds the code (slice 0 plumbing and, from slice 1, `documents.py` and `nodes/classify_file.py`): `contracts.py`, `schema.py`, `inbound.py`, `outbound.py`,
 `llm.py`, `spend.py`, `message_cost.py`, `dev.py` (local test databases) and its tests in
 `staff_bot_v2/tests/`.
 `diagramas/` holds each published artifact's source HTML, with its URL in `diagramas/README.md`.

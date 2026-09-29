@@ -49,6 +49,22 @@ twice) only has its fingerprint half until `check_duplicate` exists.
   figure until it's measured with a real file.
 - The fingerprint is SHA-256 in lowercase hex, computed from the bytes only (document 19).
 
+## Built: `classify_file` (2026-09-28, `staff_bot_v2/nodes/classify_file.py`)
+Haiku 4.5 through our own adapter (no LangChain; `langgraph` enters when the node is wired into the subgraph).
+- **It never sees the file's content**, only the message and the file name (decision 1).
+- **Two layers.** The model fills `ClassifyFileOutput`; our code then checks it (`check_classification`) and only
+  the checked `FileClassification` leaves the node. A doubtful type becomes `None` (the type is mandatory, so the
+  graph asks); an operation number counts only if the model says the file belongs to one and the number is inside
+  the list we showed; the model's number is turned into a database id by the code, so the model never sees ids.
+- **Text from people is quoted.** The message, the file name and the client names go through `json.dumps`, so a
+  hostile message or file name can't pass itself off as an instruction (document 24).
+- **Evaluation:** 25 cases in `evals/staff_v2/file_cases.json`, all written from the specification (the old bot's
+  table has 4 real files). First real run: 24/25 fully right, **0 wrong-with-confidence**, 1 case where it asked
+  and the label wanted an answer (`f19`, a "recibo" that was a utility bill: asking is defensible, so neither the
+  label nor the prompt was changed). Both injection cases were ignored. 25 cases written by the same person who
+  wrote the prompt is weak evidence: real files from the first franchises must be added.
+- Cost of that run: 0.031 USD. The runner has a hard spend cap.
+
 ## Deliberately pending: Word, Excel and PowerPoint (decided 2026-09-28: written down, not built)
 Edgar thinks they may need to be accepted later. Nothing is built now: the real base rate is N=4 (the old bot's
 `documentos` table has 3 PDFs and 1 JPEG), so there's no evidence yet that wholesalers send Office files. The plan
