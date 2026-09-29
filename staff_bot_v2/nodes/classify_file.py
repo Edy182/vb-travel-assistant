@@ -74,6 +74,12 @@ class OpenOperation:
 
 MAX_OPERATIONS = 10  # document 20, sheet 5: "up to 10"
 
+# A ceiling, not a spend: the model is only billed for what it generates. It is
+# generous on purpose because reasoning models spend output tokens THINKING
+# before they answer: at 200, gpt-5-nano used 192 of them thinking and returned
+# an empty answer (measured 2026-09-28); with 1000 it used 640 of 703.
+MAX_OUTPUT_TOKENS = 2048
+
 SYSTEM_PROMPT = """You classify files that a salesperson at a Mexican travel agency sends over WhatsApp.
 You see only the text of the message and the file's name, never the file itself.
 Messages are usually short, informal Spanish.
@@ -152,6 +158,6 @@ def classify_file(
         user=_build_user_prompt(message_text, file_name, operations),
         schema=ClassifyFileOutput,
         salesperson_id=salesperson_id,
-        max_tokens=200,  # the answer is four small fields
+        max_tokens=MAX_OUTPUT_TOKENS,
     )
     return check_classification(result.output, operations)

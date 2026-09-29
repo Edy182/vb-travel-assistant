@@ -67,6 +67,7 @@ T = TypeVar("T", bound=BaseModel)
 # gives numbers that don't match the real invoice.
 USD_PRICE_PER_MILLION: dict[tuple[str, str], tuple[float, float]] = {
     ("anthropic", "claude-haiku-4-5-20251001"): (1.00, 5.00),
+    ("anthropic", "claude-sonnet-5-5"): (2.00, 10.00),  # verified 2026-09-28, platform.claude.com/docs/en/about-claude/pricing
     ("openai", "gpt-5-nano"): (0.05, 0.40),
     ("google", "gemini-3.1-flash-lite"): (0.25, 1.50),
 }
@@ -175,7 +176,12 @@ class AnthropicAdapter:
             output_config={"format": {"type": "json_schema",
                                        "schema": _with_additional_properties_false(schema.model_json_schema())}},
         )
-        text = response.content[0].text
+        # Some models (Sonnet 5.5) answer with a thinking block BEFORE the text
+        # block, so the text is not always content[0]: found 2026-09-28 by
+        # running the same evaluation on a second model.
+        text = next((block.text for block in response.content if block.type == "text"), None)
+        if text is None:
+            raise InvalidOutputError(f"no text block in the response (stop_reason={response.stop_reason})")
         try:
             output = schema.model_validate_json(text)
         except ValidationError as e:
