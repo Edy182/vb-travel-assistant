@@ -40,6 +40,34 @@ def test_up_to_three_options_are_buttons_whose_ids_carry_the_question():
     assert all(len(b.label) <= 20 for b in message.buttons)
 
 
+def test_buttons_carry_the_full_names_in_the_message_because_a_label_holds_only_20_characters():
+    [message] = build_question(KIND, SUBJECT, OPS, question_id=1)
+    assert "3. Fernando Zapata Burgos — Punta Cana" in message.body      # whole name, numbered
+    assert "1. Marisol Ruiz — Cancún" in message.body and "2. Julián Rivas Carmona — Japón" in message.body
+    assert message.buttons[2].label == "Fernando Zapata Bur…"           # the button itself is still cut
+
+
+def test_a_list_row_whose_label_is_cut_carries_the_full_name_in_its_description():
+    options = [Option(str(i), f"Cliente número {i}", f"Destino {i}") for i in range(3)]
+    options.append(Option("9", "Fernando Zapata Burgos de la Vega", "Punta Cana"))
+    row = build_question(KIND, SUBJECT, options, question_id=1)[0].rows[3]
+    assert row.label.endswith("…") and row.description == "Fernando Zapata Burgos de la Vega — Punta Cana"
+    assert build_question(KIND, SUBJECT, options, question_id=1)[0].rows[0].description == "Destino 0"  # not cut: unchanged
+
+
+def test_a_list_reask_asks_for_the_name_because_a_list_shows_no_numbers():
+    options = [Option(str(i), f"Cliente {i}", "") for i in range(5)]
+    body = build_question(KIND, SUBJECT, options, question_id=1, attempt=1)[0].body
+    assert "escribe el nombre" in body and "número" not in body
+    assert "escribe su número" in build_question(KIND, SUBJECT, OPS, question_id=1, attempt=1)[0].body
+
+
+def test_the_message_body_never_exceeds_whatsapps_limit_however_long_the_names():
+    huge = [Option(str(i), "Nombre larguísimo " * 20, "Destino larguísimo " * 20) for i in range(3)]
+    [message] = build_question(KIND, {"file_name": "x" * 5000}, huge, question_id=1)
+    assert len(message.body) <= 1024
+
+
 def test_four_to_ten_options_are_a_list():
     options = [Option(str(i), f"Cliente {i}", f"Destino {i}") for i in range(10)]
     [message] = build_question(KIND, SUBJECT, options, question_id=5)
