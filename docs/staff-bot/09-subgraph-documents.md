@@ -133,20 +133,61 @@ have tests for their decision half; the wording of replies and the dialogues (pi
 - **Diagram to update:** `diagramas/subgrafo-documentos.html` still shows `verificar_permiso` after `elegir_documento`
   (the deviation above) and doesn't show how the model nodes get their list of operations
   (`list_candidate_operations`). Update it, and republish the artifact, when the subgraph is wired.
-- **Not built: `prepare_delivery`.** Sending a file over the limit as a signed, expiring download link needs a storage
-  service that isn't decided yet, and so does knowing whether a document is a file or a link.
+- **`prepare_delivery` and the signed links: see "Storage and delivery" below.**
 - **Test tooling found on the way:** a failing test could hang the whole run, because a failed test's traceback keeps
   its connection open inside a transaction and the next module's `DROP SCHEMA ... CASCADE` waited for it forever.
   `prepare_test_database` now terminates the other sessions on the (disposable) test database first and tolerates a
   missing `public` schema; `test_dev.py` proves it, and fails in 60 s instead of hanging if it regresses.
 
-## Open decision: how ID documents and passports are delivered (asked 2026-09-28, not decided)
-The specification sends any file that fits in 16 MB as a WhatsApp attachment, whatever its type. What the bot
-delivers is always a COPY (the original stays stored, unmodified, in the operation), but an attachment already
-delivered stays in the recipient's chat and can't be revoked. For ID documents and passports that is the most
-sensitive case. Option to decide when `prepare_delivery` is built: send those two types always as a signed link
-that expires, so no copy stays in the chat, at the cost of a step for the person receiving it. Permission
-(DOC-14) and the delivery record (DOC-15) apply either way. Depends on the storage decision, which is also open.
+## Storage and delivery (decided 2026-09-28)
+**Where files live: a private Railway Bucket.** S3-compatible, no public URLs, USD 0.015 per GB-month, operations
+and egress free, and shared by every service in the workspace, so the old bot and the new one see the same files
+during the transition ([Railway docs](https://docs.railway.com/storage-buckets)). The old bot keeps files on a Railway
+volume (`crm/almacen.py`), but a volume can be mounted on only ONE service
+([Railway docs](https://docs.railway.com/reference/volumes)) and the old bot goes away at parity, so those files would
+have to move anyway. Estimate (ours, unmeasured: the old table has 4 documents): 20 franchises x 200 files a month
+x ~1 MB is ~4 GB a month, about USD 0.72 a month after a year.
+**The address stays short and ours.** A pre-signed bucket URL is long and Twilio recommends short, stable media URLs
+([Twilio](https://www.twilio.com/docs/api/errors/90041)), so our service serves `/d/<token>` and reads the file
+behind it, as the old bot already does. The bucket stays private and we control expiry.
+`[NEEDS CLARIFICATION]` encryption at rest (not found in Railway's docs; it matters most for ID documents and
+passports) and the real size limit (`almacen.py` allows 25 MB, the design says 16, Twilio says 20 in general).
+
+**What is delivered is always a COPY.** The original stays stored, untouched, in the operation.
+
+**`prepare_delivery` (built, `nodes/prepare_delivery.py`)**, first match wins:
+WEB_LINK (the document is a link to another site: its address is sent as text, nothing of ours is signed) >
+ID document or passport: ALWAYS a signed link, valid 1 hour (decided by Edgar: an attachment already delivered
+stays in the recipient's chat and can't be taken back) > types WhatsApp can't attach (only PDF, JPEG and PNG can:
+plain text, zip and WebP go as a link) > over the limit (16 MB; 5 MB for images) or size unknown: a link valid 24
+hours > otherwise an attachment, whose address only has to live 10 minutes (Twilio fetches it at once).
+The three lifetimes are proposals with no source, kept as constants. The old bot used 7 days for everything.
+
+**Signed links (built, `download_links.py`).** The token carries document, tenant and its own expiry, all signed:
+swapping the document number, stretching the expiry or using another secret gets "not valid". **No fallback secret:**
+without `DOWNLOAD_LINK_SECRET` (16+ characters) it refuses to work. The old bot's `crm/descarga.py` falls back to a
+value written in the repository, which in production would let anyone forge a valid link; worth fixing there too.
+
+**Not built yet:** the storage module over the bucket (put, get, delete; a `storage_key` column in `documents`),
+and the `/d/<token>` route, which come with the service that receives the webhook.
+
+## Acceptance test for the panel (asked 2026-09-28)
+Documents must show up in the panel AND really open from it: a PDF once refused to open ("Failed to load PDF
+document") although the file was fine; the cause was a response header (`attachment`), not the file. Unit tests
+can't see that, so `scripts/check_panel_documents.py` drives a real Chromium against a throwaway local stack
+(database, Flask, panel) and checks what the browser received. It is the check to re-run whenever the panel or the
+document route changes, and it must be pointed at the new `documents` table when the panel reads it.
+
+**What it found (2026-09-28): the real cause of "the PDF never opens".** The panel's proxy
+(`frontend/src/app/api/[...path]/route.ts`) read every response with `.text()`, which decodes the body as UTF-8:
+any byte that isn't valid text becomes another character, so a real PDF arrived corrupted (a 630-byte test file
+came out as 668) and the browser said "Failed to load PDF document". It also dropped `Content-Disposition`. The
+fix of 2026-09-25 (serving inline instead of as an attachment) could not have been the cause, since that header
+never reached the browser. It went unseen because the first test PDF was all ASCII, which survives the text
+round trip; the fixture now has a binary header comment and a compressed stream, like a real PDF. Fixed by reading
+the body as bytes and forwarding `Content-Disposition`. With the fix, the check passes in a real Chromium: 200,
+`application/pdf`, `inline`, byte-identical, and the PDF viewer shows the page. It also checks that no session and
+another franchise get nothing, and that the signed link works, expires and refuses a forged token.
 
 ## Deliberately pending: Word, Excel and PowerPoint (decided 2026-09-28: written down, not built)
 Edgar thinks they may need to be accepted later. Nothing is built now: the real base rate is N=4 (the old bot's

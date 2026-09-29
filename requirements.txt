@@ -56,3 +56,7 @@ google-genai>=1.65.0
 # stay while this version remains the installed one -- don't remove it when
 # bumping langsmith without first confirming the bug no longer exists.
 langsmith>=0.14.1
+
+# itsdangerous (slice 1): signs the expiring download links (staff_bot_v2/download_links.py).
+# Flask already brings it in as a transitive dependency; declared because staff_bot_v2 uses it directly.
+itsdangerous>=2.2.0
