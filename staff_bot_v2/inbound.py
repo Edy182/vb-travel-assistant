@@ -36,11 +36,13 @@ TEXT_WINDOW_SECONDS = 4  # same values the current bot already proved out (app.p
 FILE_WINDOW_SECONDS = 12
 POLL_FALLBACK_SECONDS = 5  # backup in case the Postgres notification is lost
 MAX_ATTEMPTS = 3
-# How long a claimed burst may stay unfinished before its process is presumed dead. A turn is a few model calls
-# (seconds) plus a file upload; two minutes is a proposal with no source, measured against nothing yet.
-# Too short: a slow turn is handled twice (the outbox keys stop a double SEND, not a double model call).
+# How long a claimed burst may stay unfinished before its process is presumed dead. Queue systems say to set it from the MAXIMUM processing time, not the average
+# (Amazon SQS visibility timeout: "do not set the timeout equal to average handler latency"), and pg-boss defaults to 15 minutes, River to 1 hour.
+# Ours is DERIVED: a turn makes at most 4 model calls (the router and a node, each with one retry for an invalid answer) and each call is bounded by
+# `llm.CALL_TIMEOUT_SECONDS * (1 + llm.CALL_MAX_RETRIES)` = 60 s, so 240 s is the longest a turn can take on the model; 300 s adds the database and the file.
+# (A test keeps the two in step.) Too short: a slow turn is handled twice (the outbox keys stop a double SEND, not a double model call).
 # Too long: after a crash the person waits this long for an answer.
-LEASE_SECONDS = 120
+LEASE_SECONDS = 300
 NOTIFY_CHANNEL = "burst_ready"
 
 

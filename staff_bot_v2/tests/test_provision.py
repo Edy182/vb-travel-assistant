@@ -265,3 +265,24 @@ def test_samples_never_go_on_top_of_real_operations(scratch_dsn):
         with pytest.raises(provision.ProvisionError):
             provision.seed_sample_operations_for(conn, "+5215511110001")
         assert conn.execute("SELECT count(*) FROM clients").fetchone() == (1,)
+
+
+# --- migrate: the schema of an EXISTING database brought up to date without touching what is there ---
+
+def test_migrate_creates_what_is_missing_and_keeps_every_row(scratch_dsn):
+    provision.initialize_empty_database(scratch_dsn)
+    with psycopg.connect(scratch_dsn) as conn:
+        tenant, person = provision.seed_franchise(conn, franchise="Polaris Prueba", salesperson="Edgar", whatsapp="+5215512345678")
+        provision.seed_sample_operations(conn, tenant, person)
+        conn.execute("DROP TABLE folio_counters")             # a database deployed before the counter existed
+        conn.commit()
+        assert "folio_counters" not in _tables(scratch_dsn)
+    env = dict(os.environ, DATABASE_URL=scratch_dsn, PYTHONIOENCODING="utf-8")
+    run = lambda: subprocess.run([sys.executable, "-m", "staff_bot_v2.service", "migrate"], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    first, again = run(), run()
+    assert first.returncode == 0 and "schema up to date" in first.stdout, first.stdout + first.stderr
+    assert again.returncode == 0                              # safe to repeat: it runs on every deploy
+    assert "folio_counters" in _tables(scratch_dsn)
+    with psycopg.connect(scratch_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM operations").fetchone() == (3,)      # nothing was touched
+        assert conn.execute("SELECT count(*) FROM tenants WHERE slug = 'polaris-prueba'").fetchone() == (1,)

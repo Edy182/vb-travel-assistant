@@ -250,6 +250,9 @@ def test_a_valid_link_serves_the_exact_bytes_inline_with_safe_headers(site):
     assert response.status_code == 200 and response.data == PDF and response.mimetype == "application/pdf"
     assert response.headers["Content-Disposition"].startswith("inline;")
     assert "itinerario%20jap%C3%B3n.pdf" in response.headers["Content-Disposition"]
+    # RFC 6266: a plain `filename` fallback FIRST, then the UTF-8 `filename*`
+    assert response.headers["Content-Disposition"] == (
+        "inline; filename=\"itinerario_japon.pdf\"; filename*=UTF-8''itinerario%20jap%C3%B3n.pdf")
     assert response.headers["X-Content-Type-Options"] == "nosniff" and response.headers["Cache-Control"] == "private, no-store"
 
 

@@ -9,7 +9,7 @@ quote or sale. No model. Rules REG-01/02 (only complete data is written), REG-07
   operations that are still alive (REG-07). It only INFORMS: warning once is the confirmation piece's job.
 - **Nothing the person said is thrown away**: a quote that mentions a commission, a supplier or a payment date keeps them (the
   table allows it; only a SALE requires them). What is never invented is what wasn't said.
-- `write_operation`: inside ONE transaction and under a per-franchise advisory lock: the next folio, the operation, the
+- `write_operation`: inside ONE transaction, holding the franchise's folio counter row: the next folio, the operation, the
   passengers and a `history` row. The data must already be complete and valid (`operation_data.ready_to_confirm`): it raises
   otherwise, because "half-written data" is exactly what the design forbids (document 05), and the table's own CHECK
   constraints are a second wall behind this one. The caller (the confirmation) makes it idempotent by proposal.
@@ -22,11 +22,6 @@ from dataclasses import dataclass
 from datetime import date
 
 from staff_bot_v2.operation_data import Kind, OperationData, clean_name, missing, problems
-
-
-# The two-integer form of `pg_advisory_xact_lock` has its own key space (PostgreSQL docs, "Advisory Lock Functions": the 64-bit and the two 32-bit key spaces do not
-# overlap), so the folio lock can't collide with any future use of the single-key form. First key: a fixed namespace ("foli"); second: the franchise.
-FOLIO_LOCK_NAMESPACE = 0x666F6C69
 
 
 class NotReadyError(ValueError):
@@ -49,6 +44,20 @@ class RepeatOperation:
     destination: str
     kind: str
     status: str
+
+
+def next_folio(cur, tenant_id: int) -> int:
+    """The franchise's next folio, from its counter row (`folio_counters`): sequential, no gaps (the increment is undone with the transaction) and never reused.
+    The row is created on first use starting from the highest folio that already exists (0 if none), so a franchise that had operations before the counter keeps counting.
+
+    It is taken at the START of the registration, although the community advice is to take it as late as possible (throughput): here it also serialises the client
+    lookup-or-create, so two registrations of the same new client can't create it twice. At a few registrations a day that costs nothing."""
+    cur.execute(
+        "INSERT INTO folio_counters (tenant_id, last_number) "
+        "SELECT %s, COALESCE(max(folio_number), 0) FROM operations WHERE tenant_id = %s ON CONFLICT (tenant_id) DO NOTHING",
+        (tenant_id, tenant_id))
+    cur.execute("UPDATE folio_counters SET last_number = last_number + 1 WHERE tenant_id = %s RETURNING last_number", (tenant_id,))
+    return cur.fetchone()[0]
 
 
 def find_or_create_client(cur, tenant_id: int, name: str, phone: str | None) -> tuple[int, bool]:
@@ -116,15 +125,13 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
     when = data.operation_date or today
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (FOLIO_LOCK_NAMESPACE, tenant_id))  # one folio at a time per franchise
+            folio = next_folio(cur, tenant_id)  # FIRST, on purpose: its row lock serialises the whole registration of this franchise until the commit
             if data.supplier_id is not None:  # the foreign key doesn't tie a supplier to the franchise: this does
                 cur.execute("SELECT 1 FROM suppliers WHERE id = %s AND tenant_id = %s AND deleted_at IS NULL",
                             (data.supplier_id, tenant_id))
                 if cur.fetchone() is None:
                     raise NotReadyError(f"supplier {data.supplier_id} is not an active supplier of this franchise")
             client_id, created_client = find_or_create_client(cur, tenant_id, data.primary_passenger, data.client_phone)
-            cur.execute("SELECT COALESCE(max(folio_number), 0) + 1 FROM operations WHERE tenant_id = %s", (tenant_id,))
-            (folio,) = cur.fetchone()
             cur.execute(
                 """
                 INSERT INTO operations (

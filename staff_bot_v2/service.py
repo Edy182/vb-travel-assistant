@@ -136,6 +136,7 @@ def main(argv: list[str]) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("worker", help="claim bursts, run the graph, send the outbox")
     commands.add_parser("init-db", help="build the schema on a completely EMPTY database (refuses any other)")
+    commands.add_parser("migrate", help="apply the schema changes to an EXISTING database: only CREATE ... IF NOT EXISTS and ADD COLUMN IF NOT EXISTS, safe to repeat")
     seed = commands.add_parser("seed-franchise", help="insert one franchise and its owner, to test with")
     seed.add_argument("--franchise", required=True)
     seed.add_argument("--salesperson", required=True)
@@ -154,6 +155,13 @@ def main(argv: list[str]) -> int:
     samples.add_argument("--whatsapp", required=True)
     args = parser.parse_args(argv[1:])
 
+    if args.command == "migrate":
+        from staff_bot_v2 import schema
+        with psycopg.connect(database_url()) as conn:
+            schema.migrate(conn)
+            conn.commit()
+        print("schema up to date")
+        return 0
     if args.command == "init-db":
         provision.initialize_empty_database(database_url())
         print("schema built")
