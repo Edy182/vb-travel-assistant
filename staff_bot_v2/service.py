@@ -126,11 +126,36 @@ def run_worker(stop: threading.Event | None = None) -> None:
 
 
 def main(argv: list[str]) -> int:
+    import argparse
+    from staff_bot_v2 import provision
+
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    if argv[1:] != ["worker"]:
-        print("usage: python -m staff_bot_v2.service worker   (the web process is started by gunicorn, see the docstring)")
-        return 2
+    parser = argparse.ArgumentParser(prog="python -m staff_bot_v2.service",
+                                     description="The web process is started by gunicorn (see the module docstring).")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("worker", help="claim bursts, run the graph, send the outbox")
+    commands.add_parser("init-db", help="build the schema on a completely EMPTY database (refuses any other)")
+    seed = commands.add_parser("seed-franchise", help="insert one franchise and its owner, to test with")
+    seed.add_argument("--franchise", required=True)
+    seed.add_argument("--salesperson", required=True)
+    seed.add_argument("--whatsapp", required=True, help="with country code, e.g. +521551234567")
+    seed.add_argument("--sample-operations", action="store_true",
+                      help="also add three invented quotes (Julián/Japón, Marisol/Cancún, Fernando/Punta Cana) to try documents")
+    args = parser.parse_args(argv[1:])
+
+    if args.command == "init-db":
+        provision.initialize_empty_database(database_url())
+        print("schema built")
+        return 0
+    if args.command == "seed-franchise":
+        with psycopg.connect(database_url()) as conn:
+            tenant_id, salesperson_id = provision.seed_franchise(
+                conn, franchise=args.franchise, salesperson=args.salesperson, whatsapp=args.whatsapp)
+            if args.sample_operations:
+                provision.seed_sample_operations(conn, tenant_id, salesperson_id)
+        print(f"franchise {tenant_id}, owner {salesperson_id}" + (", 3 sample quotes" if args.sample_operations else ""))
+        return 0
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     run_worker(stop)

@@ -379,3 +379,10 @@ def test_a_pending_document_is_not_served_even_when_its_file_exists_in_the_bucke
         key = cur.fetchone()[0]
     site.storage.put(site.tenant, key, PDF, content_type="application/pdf")
     assert site.client.get(_link(site, pending)).status_code == 404
+
+
+def test_a_deactivated_salesperson_writing_to_the_webhook_is_ignored(site):
+    with site.conn.cursor() as cur:
+        cur.execute("UPDATE vendedores SET activo = FALSE WHERE id = %s", (site.person,))
+    site.conn.commit()
+    assert site.post({"Body": "Hola"}).status_code == 200 and site.inbox() == []
