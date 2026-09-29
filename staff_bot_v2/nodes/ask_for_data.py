@@ -96,28 +96,46 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
     raise ValueError(kind)
 
 
-def _reask_line(attempt: int) -> str:
+def _reask_line(attempt: int, *, is_list: bool) -> str:
     """Different wording from the first time (rule: a re-ask that repeats
-    itself gets the same non-answer), and it never repeats the summary (PED-08)."""
+    itself gets the same non-answer), and it never repeats the summary (PED-08).
+    Numbers are only visible when the options are buttons: a WhatsApp list
+    doesn't show them, so for a list it asks for the name instead."""
     lead = "No te entendí." if attempt == 1 else "Sigo sin poder ubicarlo."
-    return f"{lead} Toca una opción o escribe su número."
+    how = "Toca una opción de la lista o escribe el nombre." if is_list else "Toca una opción o escribe su número."
+    return f"{lead} {how}"
+
+
+def _numbered(options: list[Option]) -> str:
+    """The options in full, one per line. A button label is capped at 20 characters
+    (Twilio, document 28), so the message body is where the whole name fits."""
+    return "\n".join(
+        fit(f"{i}. {o.label}" + (f" — {o.description}" if o.description else ""), 150)
+        for i, o in enumerate(options, start=1))
 
 
 def build_question(kind: QuestionKind, subject: dict, options: list[Option], *,
                    question_id: int, attempt: int = 0) -> list[OutputMessage]:
     """The messages for one question. `attempt` 0 is the first ask, 1 and 2 the re-asks."""
-    body = fit(_first_line(kind, subject) if attempt == 0 else _reask_line(attempt), 1024)
+    is_list = MAX_BUTTONS < len(options) <= MAX_LIST_ROWS
+    lead = _first_line(kind, subject) if attempt == 0 else _reask_line(attempt, is_list=is_list)
     if not options:
-        return [TextMessage(body=body)]
+        return [TextMessage(body=fit(lead, 1024))]
     if len(options) > MAX_LIST_ROWS:
         # Too many to list: ask to narrow down instead of showing a truncated, misleading list.
-        return [TextMessage(body=fit(body + f" Son {len(options)} opciones: dime el nombre o parte del nombre.", 1024))]
-    if len(options) <= MAX_BUTTONS:
+        return [TextMessage(body=fit(lead + f" Son {len(options)} opciones: dime el nombre o parte del nombre.", 1024))]
+    if not is_list:
         buttons = [MessageButton(id=f"p:{question_id}:{i}", label=fit(o.label, 20)) for i, o in enumerate(options)]
-        return [ButtonsMessage(body=body, buttons=buttons)]
-    rows = [ListRow(id=f"l:{question_id}:{i}", label=fit(o.label, 24), description=fit(o.description, 72))
-            for i, o in enumerate(options)]
-    return [ListMessage(body=body, button="Ver opciones", rows=rows)]
+        # No `fit` over the whole body: it would collapse the line breaks into spaces. The size is
+        # guaranteed by construction instead: the question is at most 500 characters and each of the
+        # (at most 3) option lines at most 150, so the body is at most 500 + 2 + 3*150 + 2 = 954 < 1024.
+        return [ButtonsMessage(body=f"{fit(lead, 500)}\n\n{_numbered(options)}", buttons=buttons)]
+    rows = []
+    for i, o in enumerate(options):
+        cut = len(" ".join(o.label.split())) > 24  # the label doesn't fit the row: the description carries it whole
+        detail = f"{o.label} — {o.description}" if cut and o.description else (o.label if cut else o.description)
+        rows.append(ListRow(id=f"l:{question_id}:{i}", label=fit(o.label, 24), description=fit(detail, 72)))
+    return [ListMessage(body=fit(lead, 1024), button="Ver opciones", rows=rows)]
 
 
 def hold_message(subject: dict) -> TextMessage:

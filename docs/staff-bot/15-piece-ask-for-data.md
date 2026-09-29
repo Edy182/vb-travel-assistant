@@ -74,3 +74,11 @@ at the end. It is built with `langgraph`; the model is not involved.
   document to send (`which_document`). The Spanish wording is a first draft for Edgar and Gisela to correct.
 - Not built: the questions of the other subgraphs (missing fields of a draft, payments...), combining up to three
   missing fields in one question (PED-04), and the runner that sends the payload and resumes the graph.
+
+### Full names (2026-09-28, asked by Edgar)
+A button label holds 20 characters and a list row 24 (Twilio, document 28), so "Fernando Zapata Burgos" showed as
+"Fernando Zapata Bur…". The message body now lists the options in full, numbered, each with its destination
+("3. Fernando Zapata Burgos — Punta Cana"), and the buttons stay as a shortcut; typing the number works and is now
+visible. In a list, a row whose label is cut carries the whole name in its description. A list doesn't show numbers, so
+a re-ask over a list says "escribe el nombre" instead of "escribe su número". Each line is capped at 150 characters
+and the body at 1024 (WhatsApp's limit), however long the names.
