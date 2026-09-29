@@ -21,21 +21,7 @@ import os
 
 import psycopg
 
-import db
-from staff_bot_v2 import schema
-
-# Same list as document 19, "What it costs to change": the old bot's tables
-# that collide with the new schema or became superseded (`clientes` changed
-# columns, `documentos`/`pagos`/`extracciones`/etc. changed shape). Dropped
-# after `db.init_db()` creates them, before `schema.migrate()`.
-#
-# These are literal table names from the OLD bot's own database (created by
-# `db.py::init_db()`) -- kept in Spanish on purpose, because they name real
-# existing tables, not something of ours to rename.
-OLD_BOT_TABLES = (
-    "ventas", "clientes", "pagos", "documentos", "extracciones",
-    "cambios_venta", "mensajes_entrantes", "cache_extraccion",
-)
+from staff_bot_v2.provision import build_schema  # the construction, shared with the service's `init-db`
 
 
 def prepare_test_database(dsn: str) -> psycopg.Connection:
@@ -56,20 +42,7 @@ def prepare_test_database(dsn: str) -> psycopg.Connection:
     temp_conn.execute("CREATE SCHEMA public")
     temp_conn.close()
 
-    # Only call to `db.py` (see module docstring). Its pool is closed as soon
-    # as it's done: staff_bot_v2 does not reuse it for anything else.
-    if db._pool is not None:
-        db._pool.closeall()
-        db._pool = None
-    db.init_db()
-    db._pool.closeall()
-    db._pool = None
+    build_schema(dsn)  # the same construction the service's `init-db` uses, on an empty database
 
     conn = psycopg.connect(dsn)
-    with conn.cursor() as cur:
-        for table in OLD_BOT_TABLES:
-            cur.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
-    conn.commit()
-    schema.migrate(conn)
-    conn.commit()
     return conn

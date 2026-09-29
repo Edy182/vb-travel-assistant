@@ -65,7 +65,8 @@ def find_salesperson(conn, from_number: str) -> tuple[int, int] | None:
         return None
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT tenant_id, id FROM vendedores WHERE right(regexp_replace(whatsapp, '\\D', '', 'g'), 10) = %s",
+            "SELECT tenant_id, id FROM vendedores "
+            "WHERE right(regexp_replace(whatsapp, '\\D', '', 'g'), 10) = %s AND activo",
             (tail,))
         rows = cur.fetchall()
     return rows[0] if len(rows) == 1 else None

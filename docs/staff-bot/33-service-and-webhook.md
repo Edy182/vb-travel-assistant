@@ -65,15 +65,28 @@ does not crash on a non-plain value: it logs and degrades it, so the log is the 
 `tests/test_webhook.py`: 50 tests, 22 mutations of the webhook and the downloader, all caught except two redundant layers
 (tenant filter behind the bucket's own tenant check; the body-size cap behind Werkzeug's default).
 
-## Before the first deploy (a checklist, not done)
-1. Railway service `staff-bot-v2` from this repo with the two start commands above (web and worker as two services); the bucket
-   attached; the variables above. **`LANGGRAPH_STRICT_MSGPACK=true` first.**
-2. `DOWNLOAD_LINK_SECRET` generated (`python -c "import secrets; print(secrets.token_urlsafe(32))"`), never the old bot's.
-3. Point a **Twilio sandbox / test number** (not the production one) at `PUBLIC_BASE_URL/webhook/whatsapp` and write to it from a
-   real phone: this settles the media CDN host, what a phone shows for the text questions, and how long a turn really takes (the
-   lease is 120 s, a guess).
-4. Check the bucket's encryption at rest and a real signed link opened from a phone (both still `[NEEDS CLARIFICATION]`).
-5. The production reset and the webhook switch stay behind document 18's gate.
+## Deploying it (2026-09-29): its own database, one image, two services
+**The first service must NOT use the production Postgres.** The old bot and the panel keep using the production tables until the
+webhook switch (document 19), and the new schema collides with some of them. So a NEW Postgres service, empty, and:
+- `python -m staff_bot_v2.service init-db` builds the schema. It **refuses any database that already has a table** (proved
+  against a real one: it raises and leaves everything as it was), so pointing it at production by mistake does nothing.
+- `python -m staff_bot_v2.service seed-franchise --franchise "..." --salesperson "..." --whatsapp "+52..."` inserts one franchise and
+  its owner (insert only; a repeat fails on the unique keys). The webhook only answers numbers of an ACTIVE salesperson.
+
+**One image**, `Dockerfile.staff_bot_v2` (not the old bot's Playwright image), built and smoke-tested locally: no role or missing
+variables stop it with a clear message, the web role answers `/health` and refuses an unsigned webhook (403). Two Railway services from
+the same repo, each with `RAILWAY_DOCKERFILE_PATH=Dockerfile.staff_bot_v2` and `SERVICE_ROLE=web` or `SERVICE_ROLE=worker`. The web
+service gets a public domain (that is `PUBLIC_BASE_URL`); the worker needs none and must run as exactly one replica.
+
+Then, in this order (what the person doing it has to decide is in the last two):
+1. New Postgres, and a bucket, in the project. `LANGGRAPH_STRICT_MSGPACK=true` on both services **first**.
+2. Variables (above). `DOWNLOAD_LINK_SECRET`: `python -c "import secrets; print(secrets.token_urlsafe(32))"`, never the old bot's.
+3. `init-db`, then `seed-franchise` with the phone of whoever will test (a shell on the worker, e.g. `railway run`).
+4. Twilio: a **sandbox or a separate test number, never the production one**, with its incoming-message webhook set to
+   `PUBLIC_BASE_URL/webhook/whatsapp` (HTTP POST). `PUBLIC_BASE_URL` must equal it exactly: the signature covers the URL.
+5. Write to it from the real phone. This settles what nothing local can: the media CDN host, what a phone shows for the text questions,
+   how long a turn takes (the lease is 120 s, a guess), and that a signed link opens on a phone. Check the bucket's encryption at rest.
+6. The production reset and the webhook switch stay behind document 18's gate.
 
 ## Still open
 - Twilio Content API buttons and lists (above). Real audio transcription (slice 8).

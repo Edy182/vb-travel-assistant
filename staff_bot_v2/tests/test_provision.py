@@ -1,0 +1,110 @@
+# -*- coding: utf-8 -*-
+"""Tests for provision.py: giving a NEW, EMPTY database the schema and one franchise. Each test works in its own
+scratch database (created and dropped here) so the refusal to touch a non-empty database is proved against a real one."""
+import os
+import subprocess
+import sys
+import uuid
+
+import psycopg
+import pytest
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+from staff_bot_v2 import provision, runner
+from staff_bot_v2.webhook import find_salesperson
+
+DSN = os.environ.get("STAFF_BOT_DEV_DATABASE_URL")
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+pytestmark = pytest.mark.skipif(not DSN, reason="STAFF_BOT_DEV_DATABASE_URL not configured")
+
+
+@pytest.fixture()
+def scratch_dsn():
+    name = f"provision_{uuid.uuid4().hex[:10]}"
+    with psycopg.connect(DSN, autocommit=True) as admin:
+        admin.execute(f'CREATE DATABASE "{name}"')
+    dsn = make_conninfo(DSN, dbname=name)
+    yield dsn
+    with psycopg.connect(DSN, autocommit=True) as admin:
+        admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+def _tables(dsn):
+    with psycopg.connect(dsn) as conn:
+        return {r[0] for r in conn.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")}
+
+
+def test_an_empty_database_gets_the_whole_schema_and_none_of_the_old_bots_superseded_tables(scratch_dsn):
+    provision.initialize_empty_database(scratch_dsn)
+    tables = _tables(scratch_dsn)
+    assert {"tenants", "vendedores", "operations", "documents", "inbox", "outbox", "pending_questions", "history",
+            "pending_bursts"} <= tables
+    assert not set(provision.OLD_BOT_TABLES) & tables
+
+
+@pytest.mark.parametrize("leftover", ["CREATE TABLE something (id int)", "CREATE TABLE tenants (id int)"])
+def test_a_database_that_already_has_any_table_is_refused_and_left_exactly_as_it_was(scratch_dsn, leftover):
+    with psycopg.connect(scratch_dsn, autocommit=True) as conn:
+        conn.execute(leftover)
+        conn.execute(f"INSERT INTO {leftover.split()[2]} (id) VALUES (7)")
+    before = _tables(scratch_dsn)
+    with pytest.raises(provision.ProvisionError, match="already has"):
+        provision.initialize_empty_database(scratch_dsn)
+    assert _tables(scratch_dsn) == before
+    with psycopg.connect(scratch_dsn) as conn:
+        assert conn.execute(f"SELECT id FROM {leftover.split()[2]}").fetchall() == [(7,)]
+
+
+def test_running_it_twice_is_refused_the_second_time(scratch_dsn):
+    provision.initialize_empty_database(scratch_dsn)
+    with pytest.raises(provision.ProvisionError):
+        provision.initialize_empty_database(scratch_dsn)
+
+
+def test_a_seeded_franchise_can_be_found_by_its_number_and_its_owner_is_the_owner(scratch_dsn):
+    provision.initialize_empty_database(scratch_dsn)
+    with psycopg.connect(scratch_dsn) as conn:
+        tenant, person = provision.seed_franchise(conn, franchise="Polaris Prueba", salesperson="Edgar",
+                                                  whatsapp="+52 1 55 1234 5678")
+        assert find_salesperson(conn, "whatsapp:+5215512345678") == (tenant, person)
+        assert find_salesperson(conn, "5512345678") == (tenant, person)  # however Twilio writes it
+        user = runner.load_user(conn, tenant, person)
+        assert user["role"] == "owner" and user["name"] == "Edgar"
+
+
+def test_seeding_never_overwrites_the_same_franchise_or_number_twice(scratch_dsn):
+    provision.initialize_empty_database(scratch_dsn)
+    with psycopg.connect(scratch_dsn) as conn:
+        provision.seed_franchise(conn, franchise="Polaris Prueba", salesperson="Edgar", whatsapp="+5215512345678")
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            provision.seed_franchise(conn, franchise="Polaris Prueba", salesperson="Gisela", whatsapp="+5215500000000")
+        conn.rollback()
+        assert conn.execute("SELECT count(*) FROM vendedores WHERE nombre = 'Gisela'").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("number", ["5512345678", "+52155", "", "abc"])
+def test_a_number_without_a_country_code_is_refused(scratch_dsn, number):
+    provision.initialize_empty_database(scratch_dsn)
+    with psycopg.connect(scratch_dsn) as conn, pytest.raises(provision.ProvisionError, match="phone number"):
+        provision.seed_franchise(conn, franchise="X", salesperson="Y", whatsapp=number)
+
+
+def test_a_deactivated_salesperson_is_not_found_so_their_messages_are_ignored(scratch_dsn):
+    provision.initialize_empty_database(scratch_dsn)
+    with psycopg.connect(scratch_dsn) as conn:
+        tenant, person = provision.seed_franchise(conn, franchise="Polaris Prueba", salesperson="Edgar", whatsapp="+5215512345678")
+        conn.execute("UPDATE vendedores SET activo = FALSE WHERE id = %s", (person,))
+        conn.commit()
+        assert find_salesperson(conn, "+5215512345678") is None
+
+
+def test_the_service_commands_do_the_same_from_the_command_line(scratch_dsn):
+    env = dict(os.environ, DATABASE_URL=scratch_dsn, PYTHONIOENCODING="utf-8")
+    run = lambda *args: subprocess.run([sys.executable, "-m", "staff_bot_v2.service", *args], cwd=ROOT, env=env,
+                                       capture_output=True, text=True, encoding="utf-8", timeout=120)
+    first = run("init-db")
+    assert first.returncode == 0 and "schema built" in first.stdout, first.stdout + first.stderr
+    seeded = run("seed-franchise", "--franchise", "Polaris Prueba", "--salesperson", "Edgar", "--whatsapp", "+5215512345678")
+    assert seeded.returncode == 0 and "owner" in seeded.stdout, seeded.stdout + seeded.stderr
+    again = run("init-db")
+    assert again.returncode != 0 and "already has" in again.stderr
