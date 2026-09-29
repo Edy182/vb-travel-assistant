@@ -358,3 +358,9 @@ the cost-of-one-extra-question kind:
   Arguably a fair reading (it IS a question about what exists), so the expectation may be the wrong one, not the router.
 Next for these two: add both kinds of message to `router_cases.json` (with the label decided first), measure the router on
 them, and only then touch its prompt. Still 3 runs of self-written scenarios: it finds problems, it doesn't certify.
+
+**Third measurement (2026-09-29, after the router prompt change for verbless file requests): 3 runs x 18 = 54/54, $0.428 for 105 calls.**
+`send_by_destination` and `send_whole_folder_lists` now pass in every run. The router change and its evidence (baseline 7-8 of 10,
+tuned 10/10, hold-out 6/6, no regression on the two `unsure` cases) are in document 13. Same caveat as before: the scenarios
+are ours, and the ones that failed are the ones the prompt was tuned for, so 54/54 says the fix works on them, not that
+the whole flow is certified.

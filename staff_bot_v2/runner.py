@@ -1,0 +1,144 @@
+# -*- coding: utf-8 -*-
+"""The turn runner: from a claimed burst of messages to the graph and the outbox
+(documents 05 "error strategy", 25 and 27).
+
+    listen_and_claim (inbound.py)  ->  process_batch  ->  run_turn
+        joins the burst, gets the user from the database, puts the files on disk,
+        runs the graph, and, if anything unexpected breaks, leaves a trace, a
+        dead-letter entry per message and a brief message to the person (TRA-03)
+
+This is PLUMBING around the graph, like `inbound.py`: it decides nothing about what a message
+means. The graph (`turn.py`) does.
+
+- **One turn per burst.** The messages of a burst become ONE input: texts joined in order, the
+  files as a list, the last button tapped. The turn's key is the `sid` of the FIRST message, so
+  running the same burst twice writes the same outbox keys and nothing is sent twice (document 27).
+- **The user comes from the database, never from the message** (constitution, principle 6): the
+  salesperson and the franchise are the ones the burst was claimed for.
+- **Files are put on disk here** (the graph's `InputFile.path`; the state never holds bytes) by a
+  `fetch` function given by the caller, so the runner doesn't know how Twilio serves media. The
+  staged files are deleted when the turn ends, whatever happens.
+- **Failure (TRA-03):** an unexpected exception is logged with its trace, every message of the burst
+  gets one more attempt in the dead-letter queue (`inbound.mark_failed`, which sets `failed_at` for
+  manual review after three), and the person gets one short message instead of silence. It never
+  retries on its own (document 05). `KeyboardInterrupt` and the like are not caught.
+- **The graph needs a checkpointer** (in production Postgres, `LANGGRAPH_STRICT_MSGPACK=true`,
+  document 26): what waits between turns (`request_queue`) lives in the thread `tenant:salesperson`.
+
+KNOWN GAP, declared: `inbound.claim_batch` marks messages processed when it claims them, so a process
+that is KILLED (not an exception) between the claim and `respond` loses that burst silently. A lease
+(claimed, then processed only after the answer is queued) closes it; not built yet.
+
+Not built here: the webhook that calls `inbound.receive_message`, the Twilio media download, and the
+alert to the owner when a failure happens while writing (there is no write path yet).
+
+Nothing in this file imports `langgraph` or `langchain`.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+import tempfile
+from typing import Callable
+
+from staff_bot_v2 import inbound, wording
+from staff_bot_v2.contracts import Result, ResultType, Role
+from staff_bot_v2.respond import lookup_destination, write_outbox
+from staff_bot_v2.storage import safe_name
+
+log = logging.getLogger(__name__)
+
+# `fetch(attachment)` returns the file's bytes; `attachment` is the dict stored in `inbox.attachment`.
+Fetch = Callable[[dict], bytes]
+
+
+def load_user(conn, tenant_id: int, salesperson_id: int) -> dict:
+    """Who is writing, from the database. A salesperson who doesn't belong to that franchise is an error."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT v.nombre, v.es_dueno, t.zona_horaria FROM vendedores v JOIN tenants t ON t.id = v.tenant_id "
+            "WHERE v.id = %s AND v.tenant_id = %s", (salesperson_id, tenant_id))
+        row = cur.fetchone()
+    if row is None:
+        raise ValueError(f"salesperson {salesperson_id} does not belong to tenant {tenant_id}")
+    name, is_owner, timezone = row
+    return {"tenant_id": tenant_id, "salesperson_id": salesperson_id, "name": name,
+            "role": (Role.OWNER if is_owner else Role.SALESPERSON).value, "timezone": timezone}
+
+
+def turn_key(batch: list[dict]) -> str:
+    """The same burst always has the same key: the `sid` of its first message."""
+    first = batch[0]
+    return first["sid"] or f"inbox-{first['id']}"
+
+
+def build_input(batch: list[dict], fetch: Fetch, staging_dir: str) -> dict:
+    """One graph input from a burst. `attachment` is either a tapped button (`{"button": {"id", "label"}}`)
+    or a file (`{"url", "mime", "name"}`); the webhook decides which when it stores the message."""
+    texts, files, button = [], [], None
+    for message in batch:
+        if (message.get("text") or "").strip():
+            texts.append(message["text"].strip())
+        attachment = message.get("attachment")
+        if not attachment:
+            continue
+        if "button" in attachment:
+            button = attachment["button"]  # the last tap wins
+            continue
+        content = fetch(attachment)
+        name = safe_name(attachment.get("name"))
+        path = os.path.join(staging_dir, f"{message['id']}-{name}")
+        with open(path, "wb") as f:
+            f.write(content)
+        files.append({"name": attachment.get("name") or name, "mime": attachment.get("mime") or "",
+                      "size_bytes": len(content), "path": path})
+    confidences = [m["stt_confidence"] for m in batch if m.get("stt_confidence") is not None]
+    built = {"sid": turn_key(batch), "text": "\n".join(texts),
+             "channel_source": "audio" if any(m.get("source") == "audio" for m in batch) else "text",
+             "received_at": max(m["created_at"] for m in batch).isoformat()}
+    if button:
+        built["button"] = button
+    if files:
+        built["files"] = files
+    if confidences:
+        built["stt_confidence"] = min(confidences)
+    return built
+
+
+def _fail(conn, user: dict, batch: list[dict], error: Exception) -> None:
+    """TRA-03: a trace, a dead-letter entry per message, and one brief message. Never silence."""
+    log.exception("turn failed for salesperson %s of tenant %s (first message %s)",
+                  user["salesperson_id"], user["tenant_id"], turn_key(batch))
+    for message in batch:
+        inbound.mark_failed(conn, message["id"], f"{type(error).__name__}: {error}"[:500])
+    brief = wording.result_messages(Result(type=ResultType.NOT_AVAILABLE))
+    destination = lookup_destination(conn, user["tenant_id"], user["salesperson_id"])
+    write_outbox(conn, user["tenant_id"], user["salesperson_id"], destination, brief, f"{turn_key(batch)}:error")
+
+
+def run_turn(conn, graph, tenant_id: int, salesperson_id: int, batch: list[dict], *, fetch: Fetch,
+             staging_root: str | None = None) -> str:
+    """Runs one turn for one claimed burst. Returns "ok" or "failed"; only a bug in the failure path
+    itself propagates."""
+    user = load_user(conn, tenant_id, salesperson_id)
+    staging_dir = tempfile.mkdtemp(prefix="turn-", dir=staging_root)
+    try:
+        state = {"user": user, "input": build_input(batch, fetch, staging_dir),
+                 "control": {"trace_id": turn_key(batch), "errors": [], "retries": 0}}
+        graph.invoke(state, config={"configurable": {"thread_id": f"{tenant_id}:{salesperson_id}"}})
+        return "ok"
+    except Exception as error:
+        _fail(conn, user, batch, error)
+        return "failed"
+    finally:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+
+
+def make_process_batch(get_conn, graph, *, fetch: Fetch, staging_root: str | None = None):
+    """The `process_batch` that `inbound.listen_and_claim` calls for every claimed burst."""
+
+    def process_batch(tenant_id: int, salesperson_id: int, batch: list[dict]) -> None:
+        run_turn(get_conn(), graph, tenant_id, salesperson_id, batch, fetch=fetch, staging_root=staging_root)
+
+    return process_batch

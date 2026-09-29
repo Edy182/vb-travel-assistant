@@ -84,3 +84,30 @@ My own judgment: the window values (4s/12s, inherited from the current bot, alre
 
 **Verified 2026-09-28** (no longer pending): point 4, there's no PgBouncer in this project's Railway
 Postgres.
+
+## Built: the turn runner (2026-09-29, `staff_bot_v2/runner.py`)
+What sits between `listen_and_claim` and the graph. `make_process_batch(...)` is the `process_batch` the listener calls
+for every claimed burst; `run_turn` does the work. 16 tests against a real Postgres, the real intake and the real graph
+with a checkpointer; every mutation of the runner (11) is caught.
+- **One turn per burst:** texts joined in order, files as a list, the last button tapped, `audio` if any message was
+  audio, the lowest speech-to-text confidence. The turn's key is the `sid` of the FIRST message, so a replayed burst
+  writes the same outbox keys and nothing is sent twice.
+- **The user comes from the database:** `load_user` reads the name, the role (owner or salesperson) and the franchise's
+  time zone for the (franchise, salesperson) pair the burst was claimed for; a mismatched pair is an error.
+- **Files:** a `fetch(attachment)` function given by the caller returns the bytes; the runner writes them to a
+  temporary folder (name sanitised, so a hostile file name can't leave it), puts the path in `InputFile.path`, and
+  deletes the folder when the turn ends, also when it fails. How Twilio serves media is not the runner's business.
+- **Convention the webhook must follow:** `inbox.attachment` is either `{"button": {"id", "label"}}` for a tap, or
+  `{"url", "mime", "name"}` for a file. Nothing decided this before.
+- **Failure (TRA-03):** an unexpected exception is logged with its trace, each message of the burst gets one more
+  attempt in the dead-letter queue (after three, `failed_at` for manual review), and the person gets ONE short message
+  ("algo falló"), once even if the burst is replayed. It never retries on its own. `KeyboardInterrupt` isn't caught.
+  The alert to the owner when it happens while writing waits for a write path to exist.
+- **What lives between turns:** the graph thread is `tenant:salesperson`; with a checkpointer, the second request
+  waiting from a message survives to the next turn (proved: the "Sí, sigue" tap hands it on, with no model call) and
+  one salesperson's queue is never another's.
+- **KNOWN GAP, not closed:** `claim_batch` marks messages processed when it claims them, so a process KILLED between
+  the claim and `respond` loses that burst without a trace (an exception is handled; a kill is not). A lease (claimed,
+  then processed only after the answer is queued, with a timeout to take it back) closes it.
+- **Not built:** the webhook that calls `receive_message` and validates Twilio's signature, the Twilio media download,
+  the production checkpointer wiring (Postgres, `LANGGRAPH_STRICT_MSGPACK=true`) and the service that runs it all.
