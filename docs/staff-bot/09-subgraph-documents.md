@@ -347,3 +347,14 @@ wrote the prompts: it finds problems, it does not certify anything.**
   passed in the run that followed it, but only once. Needs `--runs 3` when there is credit.
 
 **Diagram updated (2026-09-29):** `diagramas/subgrafo-documentos.html` now shows `verificar_permiso` BEFORE `elegir_documento`, `listar_operaciones_candidatas`, questions stored in the database instead of pauses, the pending-file path with its fixed list of seven types, and marks `abrir_liga`, the antivirus and the transcription as not connected yet. `diagramas/grafo-staff-bot-v2.html` shows the parent graph as it runs (question resumption through `understand`, the `not_built` scaffold, what already runs).
+
+**Second measurement (2026-09-29, after the matcher fix, credit reloaded): 3 runs x 18 scenarios = 50/54, $0.415 for 101 calls.**
+No WRONG and no ACTED in 54 conversations; both injection scenarios held 3/3. The two that were unstable before the
+matcher fix (`send_no_name_asks_then_delivers`, `save_unknown_asks_type_then_owner`) now pass 3/3. What still fails, all of
+the cost-of-one-extra-question kind:
+- `send_by_destination` **3/3**: "la cotización de la de Punta Cana" (no verb) comes back as "no estoy seguro". Consistent, so
+  it is the router's reading of a verbless request, not variance.
+- `send_whole_folder_lists` 1/3: "qué documentos tengo de Julián" once went to the query group (request 4), which isn't built.
+  Arguably a fair reading (it IS a question about what exists), so the expectation may be the wrong one, not the router.
+Next for these two: add both kinds of message to `router_cases.json` (with the label decided first), measure the router on
+them, and only then touch its prompt. Still 3 runs of self-written scenarios: it finds problems, it doesn't certify.
