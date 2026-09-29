@@ -64,3 +64,6 @@ scripts/_*.json
 
 # Copias de respaldo de la base (datos reales de clientes)
 respaldo_*/
+
+# Screenshot written by scripts/check_panel_documents.py
+panel_check_pdf_tab.png

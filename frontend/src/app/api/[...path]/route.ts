@@ -31,11 +31,23 @@ async function proxyToFlask(request: NextRequest) {
   }
 
   const flaskRes = await fetch(url, fetchOptions);
-  const data = await flaskRes.text();
+  // Bytes, not text: reading the body with `.text()` decodes it as UTF-8, and any byte that is not
+  // valid text (every real PDF has some) comes out replaced by U+FFFD, so the file grows and no
+  // longer opens ("Failed to load PDF document"). scripts/check_panel_documents.py checks this.
+  const data = await flaskRes.arrayBuffer();
+
+  const responseHeaders: Record<string, string> = {
+    "Content-Type": flaskRes.headers.get("content-type") || "application/json",
+  };
+  // Without this the browser never learns whether a file is meant to open or to download.
+  const disposition = flaskRes.headers.get("content-disposition");
+  if (disposition) {
+    responseHeaders["Content-Disposition"] = disposition;
+  }
 
   const res = new NextResponse(data, {
     status: flaskRes.status,
-    headers: { "Content-Type": flaskRes.headers.get("content-type") || "application/json" },
+    headers: responseHeaders,
   });
 
   // Forward any Set-Cookie from Flask
