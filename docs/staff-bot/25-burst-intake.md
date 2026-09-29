@@ -106,8 +106,26 @@ with a checkpointer; every mutation of the runner (11) is caught.
 - **What lives between turns:** the graph thread is `tenant:salesperson`; with a checkpointer, the second request
   waiting from a message survives to the next turn (proved: the "Sí, sigue" tap hands it on, with no model call) and
   one salesperson's queue is never another's.
-- **KNOWN GAP, not closed:** `claim_batch` marks messages processed when it claims them, so a process KILLED between
-  the claim and `respond` loses that burst without a trace (an exception is handled; a kill is not). A lease (claimed,
-  then processed only after the answer is queued, with a timeout to take it back) closes it.
+- **The gap declared here earlier is closed (see "Built: the lease" below).**
 - **Not built:** the webhook that calls `receive_message` and validates Twilio's signature, the Twilio media download,
   the production checkpointer wiring (Postgres, `LANGGRAPH_STRICT_MSGPACK=true`) and the service that runs it all.
+
+## Built: the lease, so a burst is never lost when its process dies (2026-09-29, `inbound.py`)
+The first version of `claim_batch` marked messages processed at the moment it claimed them, so a process killed between
+the claim and the answer lost that burst with no trace: an exception was handled by the runner, a kill was not.
+- **`claim_batch` takes a lease** (`inbox.claimed_at`) and no longer sets `processed_at`. **`mark_processed`** does, and
+  `listen_and_claim` calls it only after `process_batch` returned (the runner has then answered, or failed and sent its
+  brief message). Idempotent.
+- **`requeue_stale_claims`** runs on every listener cycle: a message claimed more than `LEASE_SECONDS` (120, a proposal
+  with no source: a turn is a few model calls) ago and never finished goes back, with an attempt counted and a window
+  that is already expired, so the listener claims it on its next sweep with no new message from the person. At
+  `MAX_ATTEMPTS` (3) it goes to the dead-letter queue (`failed_at`, logged as an error) instead of looping: a message that
+  KILLS the process every time can't be retried forever.
+- **Proved** with the real listener: `process_batch` raising (which stops the listener the way a kill does) leaves the
+  burst claimed and unprocessed; a later listener handles it. 10 tests; 10 mutations caught (mark processed at claim,
+  attempts not counted, no dead-letter, no window for the requeued, no `mark_processed`, no sweep, a lease that never
+  expires, claiming what is already claimed, marking processed twice, requeueing what is already processed).
+- **Trade-off, stated:** the lease can hand a SLOW turn to a second process while the first still runs. The outbox keys
+  stop a double SEND, not a double model call. Too short a lease costs money, too long makes the person wait after a crash.
+- **Still open:** a burst that reaches manual review after crashes gets no message to the person (the graph never
+  answered); it shows in the failed queue and the error log only.

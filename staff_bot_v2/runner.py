@@ -25,9 +25,11 @@ means. The graph (`turn.py`) does.
 - **The graph needs a checkpointer** (in production Postgres, `LANGGRAPH_STRICT_MSGPACK=true`,
   document 26): what waits between turns (`request_queue`) lives in the thread `tenant:salesperson`.
 
-KNOWN GAP, declared: `inbound.claim_batch` marks messages processed when it claims them, so a process
-that is KILLED (not an exception) between the claim and `respond` loses that burst silently. A lease
-(claimed, then processed only after the answer is queued) closes it; not built yet.
+A process that DIES (a kill, not an exception) between the claim and the answer loses nothing:
+`inbound.claim_batch` takes a lease, `listen_and_claim` marks the burst processed only after this
+runner returned, and `requeue_stale_claims` gives a burst back after `LEASE_SECONDS`, counting an attempt
+(three and it goes to manual review). What can still happen: the turn ran twice (the model was called
+twice; the outbox keys stop a double send).
 
 Not built here: the webhook that calls `inbound.receive_message`, the Twilio media download, and the
 alert to the owner when a failure happens while writing (there is no write path yet).

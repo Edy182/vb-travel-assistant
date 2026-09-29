@@ -240,3 +240,142 @@ def test_two_simultaneous_deliveries_of_the_same_sid_store_one_message(conn, ten
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM inbox WHERE tenant_id=%s AND vendedor_id=%s", (tenant_id, salesperson_id))
         assert cur.fetchone()[0] == 1
+
+
+# --- the lease: a burst is only "processed" when its turn ended (closes the gap declared in runner.py) ---
+
+def _row(conn, message_id):
+    with conn.cursor() as cur:
+        cur.execute("SELECT claimed_at IS NOT NULL, processed_at IS NOT NULL, attempts, failed_at IS NOT NULL "
+                    "FROM inbox WHERE id = %s", (message_id,))
+        return cur.fetchone()  # (claimed, processed, attempts, failed)
+
+
+def _age_the_claim(conn, message_id, seconds=inbound.LEASE_SECONDS + 5):
+    with conn.cursor() as cur:
+        cur.execute("UPDATE inbox SET claimed_at = now() - make_interval(secs => %s) WHERE id = %s",
+                    (seconds, message_id))
+    conn.commit()
+
+
+def _drain(conn):
+    """The listener claims EVERY expired burst in the database, so a test that counts what it handled starts from
+    nothing else waiting (earlier tests in this module leave unfinished messages on purpose)."""
+    with conn.cursor() as cur:
+        cur.execute("UPDATE inbox SET processed_at = now() WHERE processed_at IS NULL")
+        cur.execute("DELETE FROM pending_bursts")
+    conn.commit()
+
+
+def _one_claimed_message(conn, tenant_id, whatsapp, sid, text="hi"):
+    salesperson_id = _new_salesperson(conn, tenant_id, whatsapp)
+    inbound.receive_message(conn, tenant_id, salesperson_id, sid=sid, text=text, window_seconds=-1)
+    [message] = inbound.claim_batch(conn, tenant_id, salesperson_id)
+    return salesperson_id, message["id"]
+
+
+def test_claiming_takes_a_lease_and_does_not_mark_the_message_processed(conn, tenant_id):
+    _, message_id = _one_claimed_message(conn, tenant_id, "5211000020", "L1")
+    assert _row(conn, message_id) == (True, False, 0, False)
+
+
+def test_mark_processed_ends_it_and_is_idempotent(conn, tenant_id):
+    _, message_id = _one_claimed_message(conn, tenant_id, "5211000021", "L2")
+    inbound.mark_processed(conn, [message_id])
+    with conn.cursor() as cur:
+        cur.execute("SELECT processed_at FROM inbox WHERE id = %s", (message_id,))
+        first = cur.fetchone()[0]
+    inbound.mark_processed(conn, [message_id])
+    with conn.cursor() as cur:
+        cur.execute("SELECT processed_at FROM inbox WHERE id = %s", (message_id,))
+        assert cur.fetchone()[0] == first  # keeps its first time
+    assert _row(conn, message_id)[1] is True
+
+
+def test_a_fresh_claim_is_left_alone_and_nobody_else_can_claim_it(conn, tenant_id):
+    salesperson_id, message_id = _one_claimed_message(conn, tenant_id, "5211000022", "L3")
+    assert (tenant_id, salesperson_id) not in inbound.requeue_stale_claims(conn)
+    assert inbound.claim_batch(conn, tenant_id, salesperson_id) == []
+    assert _row(conn, message_id) == (True, False, 0, False)
+
+
+def test_a_claim_older_than_the_lease_comes_back_with_an_attempt_counted(conn, tenant_id):
+    salesperson_id, message_id = _one_claimed_message(conn, tenant_id, "5211000023", "L4", text="lost")
+    _age_the_claim(conn, message_id)
+    assert (tenant_id, salesperson_id) in inbound.requeue_stale_claims(conn)
+    assert _row(conn, message_id) == (False, False, 1, False)
+    with conn.cursor() as cur:  # and its window is already expired, so the listener claims it at once
+        cur.execute("SELECT expires_at <= now() FROM pending_bursts WHERE tenant_id = %s AND vendedor_id = %s",
+                    (tenant_id, salesperson_id))
+        assert cur.fetchone()[0] is True
+    assert [m["text"] for m in inbound.claim_batch(conn, tenant_id, salesperson_id)] == ["lost"]
+
+
+def test_a_processed_message_is_never_requeued(conn, tenant_id):
+    salesperson_id, message_id = _one_claimed_message(conn, tenant_id, "5211000024", "L5")
+    inbound.mark_processed(conn, [message_id])
+    _age_the_claim(conn, message_id)
+    assert (tenant_id, salesperson_id) not in inbound.requeue_stale_claims(conn)
+    assert _row(conn, message_id) == (True, True, 0, False)
+
+
+def test_a_message_that_keeps_killing_its_process_goes_to_manual_review_not_a_loop(conn, tenant_id):
+    salesperson_id, message_id = _one_claimed_message(conn, tenant_id, "5211000025", "L6")
+    for round_number in range(1, inbound.MAX_ATTEMPTS + 1):
+        _age_the_claim(conn, message_id)
+        requeued = inbound.requeue_stale_claims(conn)
+        if round_number < inbound.MAX_ATTEMPTS:
+            assert (tenant_id, salesperson_id) in requeued
+            inbound.claim_batch(conn, tenant_id, salesperson_id)  # taken again, and the process dies again
+    assert _row(conn, message_id)[2:] == (inbound.MAX_ATTEMPTS, True)
+    assert (tenant_id, salesperson_id) not in requeued
+    assert inbound.claim_batch(conn, tenant_id, salesperson_id) == []
+
+
+def test_requeueing_one_person_does_not_touch_anothers_claims(conn, tenant_id):
+    stale_person, stale_id = _one_claimed_message(conn, tenant_id, "5211000026", "L7")
+    other_person, other_id = _one_claimed_message(conn, tenant_id, "5211000027", "L8")
+    _age_the_claim(conn, stale_id)
+    inbound.requeue_stale_claims(conn)
+    assert _row(conn, stale_id)[0] is False and _row(conn, other_id) == (True, False, 0, False)
+
+
+def test_the_listener_marks_the_burst_processed_only_after_the_work_returned(conn, tenant_id):
+    _drain(conn)
+    salesperson_id = _new_salesperson(conn, tenant_id, "5211000028")
+    inbound.receive_message(conn, tenant_id, salesperson_id, sid="L9", text="hi", window_seconds=-1)
+    seen = []
+
+    def process(tenant, person, batch):
+        seen.append([_row(conn, m["id"]) for m in batch])  # what the row says WHILE the work runs
+
+    inbound.listen_and_claim(DSN, process, once=True, poll_fallback_seconds=1)
+    assert seen == [[(True, False, 0, False)]]  # claimed, not processed yet
+    with conn.cursor() as cur:
+        cur.execute("SELECT processed_at IS NOT NULL FROM inbox WHERE sid = 'L9'")
+        assert cur.fetchone()[0] is True
+
+
+def test_a_crash_while_working_leaves_the_burst_to_be_handled_again_by_the_next_listener(conn, tenant_id):
+    """The whole point: the process dies mid-turn (here: process_batch raises, which stops the listener just as a
+    kill would), nothing is lost, and a later listener finishes the job with no new message from the person."""
+    _drain(conn)
+    salesperson_id = _new_salesperson(conn, tenant_id, "5211000029")
+    inbound.receive_message(conn, tenant_id, salesperson_id, sid="L10", text="do not lose me", window_seconds=-1)
+
+    def dies(tenant, person, batch):
+        raise RuntimeError("the process died")
+
+    with pytest.raises(RuntimeError):
+        inbound.listen_and_claim(DSN, dies, once=True, poll_fallback_seconds=1)
+    with conn.cursor() as cur:
+        cur.execute("SELECT id FROM inbox WHERE sid = 'L10'")
+        message_id = cur.fetchone()[0]
+    assert _row(conn, message_id) == (True, False, 0, False)  # claimed, unfinished, and the burst row is gone
+    _age_the_claim(conn, message_id)
+
+    handled = []
+    inbound.listen_and_claim(DSN, lambda t, p, batch: handled.append([m["text"] for m in batch]), once=True,
+                             poll_fallback_seconds=1)
+    assert handled == [["do not lose me"]]
+    assert _row(conn, message_id) == (True, True, 1, False)  # done (its second lease), one attempt counted

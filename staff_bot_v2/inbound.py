@@ -22,6 +22,7 @@ connections -- see `staff_bot_v2/dev.py`). Functions that take a `conn` from
 their caller don't open their own connection, but DO assume that connection
 is psycopg3.
 """
+import logging
 import threading
 import time
 from typing import Callable, Optional
@@ -29,10 +30,17 @@ from typing import Callable, Optional
 import psycopg
 from psycopg.types.json import Jsonb
 
+log = logging.getLogger(__name__)
+
 TEXT_WINDOW_SECONDS = 4  # same values the current bot already proved out (app.py)
 FILE_WINDOW_SECONDS = 12
 POLL_FALLBACK_SECONDS = 5  # backup in case the Postgres notification is lost
 MAX_ATTEMPTS = 3
+# How long a claimed burst may stay unfinished before its process is presumed dead. A turn is a few model calls
+# (seconds) plus a file upload; two minutes is a proposal with no source, measured against nothing yet.
+# Too short: a slow turn is handled twice (the outbox keys stop a double SEND, not a double model call).
+# Too long: after a crash the person waits this long for an answer.
+LEASE_SECONDS = 120
 NOTIFY_CHANNEL = "burst_ready"
 
 
@@ -121,15 +129,20 @@ def claim_expired_bursts(conn) -> list[tuple[int, int]]:
 
 
 def claim_batch(conn, tenant_id: int, salesperson_id: int) -> list[dict]:
-    """Takes all of that salesperson's unprocessed messages, in order. Same
-    pattern as `db.py::reclamar_lote`, over `inbox`."""
+    """Takes all of that salesperson's messages nobody has claimed, in order. Same
+    pattern as `db.py::reclamar_lote`, over `inbox`.
+
+    It takes a LEASE (`claimed_at`), not the message: `processed_at` is set by `mark_processed` only
+    once the turn is over. A process that dies in between leaves the message claimed and unprocessed,
+    and `requeue_stale_claims` gives it back after `LEASE_SECONDS`."""
     with conn.cursor() as cur:
         cur.execute("""
             UPDATE inbox
-            SET processed_at = now()
+            SET claimed_at = now()
             WHERE id IN (
                 SELECT id FROM inbox
-                WHERE tenant_id = %s AND vendedor_id = %s AND processed_at IS NULL
+                WHERE tenant_id = %s AND vendedor_id = %s
+                  AND processed_at IS NULL AND failed_at IS NULL AND claimed_at IS NULL
                 ORDER BY created_at
                 FOR UPDATE SKIP LOCKED
             )
@@ -139,6 +152,53 @@ def claim_batch(conn, tenant_id: int, salesperson_id: int) -> list[dict]:
         rows = [dict(zip(columns, row)) for row in cur.fetchall()]
     conn.commit()
     return sorted(rows, key=lambda r: r["created_at"])
+
+
+def mark_processed(conn, message_ids: list[int]) -> None:
+    """The turn for these messages is over (answered, or failed and answered with the brief message).
+    Idempotent: a message already processed keeps its first time."""
+    with conn.cursor() as cur:
+        cur.execute("UPDATE inbox SET processed_at = now() WHERE id = ANY(%s) AND processed_at IS NULL",
+                    (list(message_ids),))
+    conn.commit()
+
+
+def requeue_stale_claims(conn, lease_seconds: int = LEASE_SECONDS, max_attempts: int = MAX_ATTEMPTS) -> list[tuple[int, int]]:
+    """Gives back messages whose process died: claimed more than `lease_seconds` ago and never finished.
+    Each one counts an attempt; at `max_attempts` it goes to the dead-letter queue (`failed_at`, for
+    manual review) instead of being retried forever, so a message that KILLS the process can't loop.
+    The others get a window that is already expired, so the listener claims them on its next sweep.
+    Returns [(tenant_id, salesperson_id), ...] with something requeued."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            WITH stale AS (
+                SELECT id FROM inbox
+                WHERE processed_at IS NULL AND failed_at IS NULL
+                  AND claimed_at < now() - make_interval(secs => %(lease)s)
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE inbox i
+            SET attempts = i.attempts + 1,
+                claimed_at = NULL,
+                error = 'claimed but never finished: the process handling it died or hung',
+                failed_at = CASE WHEN i.attempts + 1 >= %(max)s THEN now() END
+            FROM stale
+            WHERE i.id = stale.id
+            RETURNING i.tenant_id, i.vendedor_id, i.failed_at IS NOT NULL
+        """, {"lease": lease_seconds, "max": max_attempts})
+        rows = cur.fetchall()
+        requeued = sorted({(tenant, person) for tenant, person, dead in rows if not dead})
+        for tenant, person in requeued:
+            cur.execute(
+                """
+                INSERT INTO pending_bursts (tenant_id, vendedor_id, expires_at) VALUES (%s, %s, now())
+                ON CONFLICT (tenant_id, vendedor_id) DO UPDATE SET expires_at = LEAST(pending_bursts.expires_at, now())
+                """, (tenant, person))
+    conn.commit()
+    dead = sum(1 for _, _, is_dead in rows if is_dead)
+    if dead:
+        log.error("%d message(s) went to manual review: claimed %d times and never finished", dead, max_attempts)
+    return requeued
 
 
 def mark_failed(conn, message_id: int, error: str, max_attempts: int = MAX_ATTEMPTS) -> None:
@@ -243,10 +303,15 @@ def listen_and_claim(
                     if stop is not None and stop.is_set():
                         return
 
+                    requeue_stale_claims(work_conn)  # bursts whose process died come back before we claim
                     for tenant_id, salesperson_id in claim_expired_bursts(work_conn):
                         batch = claim_batch(work_conn, tenant_id, salesperson_id)
                         if batch:  # could be empty if another process already took it
                             process_batch(tenant_id, salesperson_id, batch)
+                            # Only now is the turn over. If `process_batch` raised, the messages stay claimed
+                            # and `requeue_stale_claims` hands them back after the lease (a bug is retried,
+                            # counted, and after MAX_ATTEMPTS goes to manual review).
+                            mark_processed(work_conn, [m["id"] for m in batch])
 
                     if once:
                         return
