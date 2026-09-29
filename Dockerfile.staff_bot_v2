@@ -31,5 +31,6 @@ USER bot
 
 EXPOSE 8080
 
-# Web: 2 workers x 4 threads. Worker: exactly ONE process (it claims bursts one at a time; two would only race).
-CMD ["sh", "-c", "if [ \"$SERVICE_ROLE\" = \"worker\" ]; then exec python -m staff_bot_v2.service worker; elif [ \"$SERVICE_ROLE\" = \"web\" ]; then exec gunicorn \"staff_bot_v2.service:make_web_app()\" --bind \"0.0.0.0:${PORT:-8080}\" --workers 2 --threads 4 --timeout 60 --access-logfile -; else echo \"SERVICE_ROLE must be web or worker (got '$SERVICE_ROLE')\" >&2; exit 2; fi"]
+# Web: 2 workers x 4 threads. --worker-tmp-dir /dev/shm because in a container /tmp is disk-backed and gunicorn's heartbeat file there can block a worker
+# (gunicorn docs, FAQ). Worker: exactly ONE process (it claims bursts one at a time; two would only race).
+CMD ["sh", "-c", "if [ \"$SERVICE_ROLE\" = \"worker\" ]; then exec python -m staff_bot_v2.service worker; elif [ \"$SERVICE_ROLE\" = \"web\" ]; then exec gunicorn \"staff_bot_v2.service:make_web_app()\" --bind \"0.0.0.0:${PORT:-8080}\" --workers 2 --threads 4 --timeout 60 --worker-tmp-dir /dev/shm --access-logfile -; else echo \"SERVICE_ROLE must be web or worker (got '$SERVICE_ROLE')\" >&2; exit 2; fi"]

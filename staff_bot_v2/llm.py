@@ -153,6 +153,13 @@ class _NoCompletions:
         raise NotImplementedError("Anthropic's Completions API doesn't exist in this SDK")
 
 
+# The SDK's defaults are a 10 minute timeout and 2 automatic retries, retrying timeouts too (Anthropic SDK docs): one hung call could hold the
+# single worker for up to 30 minutes, and nobody else would be answered. A reading takes ~3.5 s (12 s worst measured), so 30 s is generous; one retry.
+# Worst case per call: CALL_TIMEOUT_SECONDS * (1 + CALL_MAX_RETRIES) = 60 s. `inbound.LEASE_SECONDS` is derived from this (see there).
+CALL_TIMEOUT_SECONDS = 30.0
+CALL_MAX_RETRIES = 1
+
+
 class AnthropicAdapter:
     provider = "anthropic"
 
@@ -160,7 +167,7 @@ class AnthropicAdapter:
         import anthropic
         from langsmith.wrappers import wrap_anthropic
 
-        client = anthropic.Anthropic(api_key=api_key)
+        client = anthropic.Anthropic(api_key=api_key, timeout=CALL_TIMEOUT_SECONDS, max_retries=CALL_MAX_RETRIES)
         if not hasattr(client, "completions"):
             client.completions = _NoCompletions()  # see _NoCompletions
         self._client = wrap_anthropic(client)

@@ -43,7 +43,7 @@ from flask import Flask, Response, abort, g, request
 
 from staff_bot_v2 import download_links, inbound, outbound
 from staff_bot_v2.respond import lookup_destination
-from staff_bot_v2.storage import ObjectNotFound, StorageError
+from staff_bot_v2.storage import ObjectNotFound, StorageError, safe_name
 
 log = logging.getLogger(__name__)
 
@@ -179,8 +179,10 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
             abort(404)
         disposition = "inline" if mime in INLINE_TYPES else "attachment"
         response = Response(content, mimetype=mime or "application/octet-stream")
-        response.headers["Content-Disposition"] = (
-            f"{disposition}; filename*=UTF-8''{quote(file_name or 'documento', safe='')}")
+        # RFC 6266, section 4.3 and Appendix D: send `filename*` (UTF-8) AND a plain `filename` as a fallback for user agents that don't know `filename*`, the plain one first.
+        shown = file_name or "documento"
+        fallback = safe_name(shown)
+        response.headers["Content-Disposition"] = f"{disposition}; filename=\"{fallback}\"; filename*=UTF-8''{quote(shown, safe='')}"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "private, no-store"
         return response

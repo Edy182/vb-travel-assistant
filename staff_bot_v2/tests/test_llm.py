@@ -151,3 +151,16 @@ def test_anthropic_adapter_raises_invalid_output_if_there_is_no_text_block():
     adapter.model = "claude-haiku-4-5-20251001"
     with pytest.raises(llm.InvalidOutputError):
         adapter.call(system="s", user="u", schema=_TestResponse)
+
+
+# --- the SDK's defaults are 10 minutes and 2 retries: one hung call would hold the single worker for up to 30 minutes ---
+
+def test_the_anthropic_client_has_an_explicit_timeout_and_one_retry_not_the_sdks_defaults():
+    adapter = llm.AnthropicAdapter(api_key="test-key-not-used")
+    client = adapter._client
+    assert client.max_retries == llm.CALL_MAX_RETRIES == 1
+    assert float(client.timeout) == llm.CALL_TIMEOUT_SECONDS == 30.0
+
+
+def test_the_worst_a_single_call_can_take_is_a_minute():
+    assert llm.CALL_TIMEOUT_SECONDS * (1 + llm.CALL_MAX_RETRIES) == 60

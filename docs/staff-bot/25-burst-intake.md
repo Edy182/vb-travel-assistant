@@ -116,7 +116,7 @@ the claim and the answer lost that burst with no trace: an exception was handled
 - **`claim_batch` takes a lease** (`inbox.claimed_at`) and no longer sets `processed_at`. **`mark_processed`** does, and
   `listen_and_claim` calls it only after `process_batch` returned (the runner has then answered, or failed and sent its
   brief message). Idempotent.
-- **`requeue_stale_claims`** runs on every listener cycle: a message claimed more than `LEASE_SECONDS` (120, a proposal
+- **`requeue_stale_claims`** runs on every listener cycle: a message claimed more than `LEASE_SECONDS` (**300 since 2026-09-29, derived; it was 120, a proposal
   with no source: a turn is a few model calls) ago and never finished goes back, with an attempt counted and a window
   that is already expired, so the listener claims it on its next sweep with no new message from the person. At
   `MAX_ATTEMPTS` (3) it goes to the dead-letter queue (`failed_at`, logged as an error) instead of looping: a message that

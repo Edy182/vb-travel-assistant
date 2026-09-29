@@ -296,16 +296,56 @@ def test_a_deleted_supplier_is_refused(conn, who):
         write_operation(conn, tenant, person, quote(), today=TODAY)
 
 
-# --- the folio lock lives in its own key space ---
+# --- the folio comes from a counter row ---
 
-def test_the_folio_lock_is_taken_in_its_own_namespace_and_released_with_the_transaction(conn, who):
-    from staff_bot_v2.nodes.write_operation import FOLIO_LOCK_NAMESPACE
+def _counter(conn, tenant):
+    return _row(conn, "SELECT last_number FROM folio_counters WHERE tenant_id = %s", (tenant,))
+
+
+def test_a_rolled_back_registration_does_not_burn_a_folio(conn, who):
     tenant, person = who
     write_operation(conn, tenant, person, quote(), today=TODAY, commit=False)
-    held = _row(conn, "SELECT classid, objid FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()")
-    assert held == [(FOLIO_LOCK_NAMESPACE, tenant)]
+    conn.rollback()
+    assert _counter(conn, tenant) == []
+    assert write_operation(conn, tenant, person, quote(), today=TODAY).folio_number == 1
+    assert _counter(conn, tenant) == [(1,)]
+
+
+def test_a_deleted_operation_never_gives_its_folio_to_the_next_one(conn, who):
+    """The bug of `max(folio) + 1`: delete the last operation and its number comes back."""
+    tenant, person = who
+    first = write_operation(conn, tenant, person, quote(primary_passenger="Ana Duarte"), today=TODAY)
+    second = write_operation(conn, tenant, person, quote(primary_passenger="Luis Duarte"), today=TODAY)
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM passengers WHERE operation_id = %s", (second.operation_id,))
+        cur.execute("DELETE FROM history WHERE entity = 'operation' AND entity_id = %s", (second.operation_id,))
+        cur.execute("DELETE FROM operations WHERE id = %s", (second.operation_id,))
     conn.commit()
-    assert _row(conn, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()") == [(0,)]
+    assert (first.folio_number, second.folio_number) == (1, 2)
+    assert write_operation(conn, tenant, person, quote(primary_passenger="Marta Duarte"), today=TODAY).folio_number == 3
+
+
+def test_a_franchise_that_had_operations_before_the_counter_keeps_counting_from_its_highest_folio(conn, who):
+    tenant, person = who
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO clients (tenant_id, name) VALUES (%s, 'Antiguo Cliente') RETURNING id", (tenant,))
+        (client_id,) = cur.fetchone()
+        cur.execute("INSERT INTO operations (tenant_id, folio_number, type, client_id, vendedor_id, destination) VALUES (%s, 41, 'quote', %s, %s, 'X')",
+                    (tenant, client_id, person))
+    conn.commit()
+    assert _counter(conn, tenant) == []          # no counter row yet: it is created on first use
+    assert write_operation(conn, tenant, person, quote(), today=TODAY).folio_number == 42
+    assert _counter(conn, tenant) == [(42,)]
+
+
+def test_the_counter_of_one_franchise_never_moves_another(conn, who):
+    tenant, person = who
+    other = make_tenant(conn)
+    other_person = make_salesperson(conn, other)
+    write_operation(conn, tenant, person, quote(), today=TODAY)
+    write_operation(conn, tenant, person, quote(primary_passenger="Luis Duarte"), today=TODAY)
+    write_operation(conn, other, other_person, quote(supplier_id=_supplier(conn, other)), today=TODAY)
+    assert (_counter(conn, tenant), _counter(conn, other)) == ([(2,)], [(1,)])
 
 
 # --- commit=False: the confirmation owns the transaction ---
@@ -329,3 +369,26 @@ def test_without_commit_a_rollback_by_the_caller_removes_everything(conn, who):
     assert _row(conn, "SELECT count(*) FROM operations WHERE tenant_id = %s", (tenant,)) == [(0,)]
     assert _row(conn, "SELECT count(*) FROM clients WHERE tenant_id = %s", (tenant,)) == [(0,)]
     assert _row(conn, "SELECT count(*) FROM passengers WHERE tenant_id = %s", (tenant,)) == [(0,)]
+
+
+def test_two_registrations_of_the_same_new_client_at_once_create_one_client(conn, who):
+    """The reason the counter is taken FIRST: without it both threads look for the client, find nothing and create it."""
+    tenant, person = who
+    barrier, errors = threading.Barrier(2), []
+
+    def register(destination):
+        c = psycopg.connect(DSN)
+        try:
+            barrier.wait(timeout=5)
+            write_operation(c, tenant, person, quote(primary_passenger="Cliente Nuevo Repetido", destination=destination), today=TODAY)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+        finally:
+            c.close()
+
+    threads = [threading.Thread(target=register, args=(d,)) for d in ("Cancún", "Oaxaca")]
+    [t.start() for t in threads]
+    [t.join(timeout=15) for t in threads]
+    assert not errors
+    assert _row(conn, "SELECT count(*) FROM clients WHERE tenant_id = %s", (tenant,)) == [(1,)]
+    assert _row(conn, "SELECT count(*) FROM operations WHERE tenant_id = %s", (tenant,)) == [(2,)]

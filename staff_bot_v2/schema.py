@@ -183,6 +183,15 @@ def _create_core(cur) -> None:
         CREATE UNIQUE INDEX IF NOT EXISTS idx_operations_folio
         ON operations (tenant_id, folio_number) WHERE folio_number IS NOT NULL
     """)
+    # One counter row per franchise: the folio is taken with `UPDATE ... RETURNING` inside the transaction that writes the operation. It serialises
+    # registrations per franchise, is rolled back with the transaction (no gaps) and never goes down (a deleted operation can't have its folio reused).
+    # It is the community recommendation for per-tenant gapless numbers; `max(folio) + 1` is unsafe under concurrency without a lock and reuses numbers.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS folio_counters (
+            tenant_id    INTEGER PRIMARY KEY REFERENCES tenants(id),
+            last_number  INTEGER NOT NULL DEFAULT 0 CHECK (last_number >= 0)
+        )
+    """)
     for idx, cols in [
         ("idx_operations_tenant", "tenant_id"),
         ("idx_operations_client", "client_id"),

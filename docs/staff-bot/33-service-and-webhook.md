@@ -85,7 +85,7 @@ Then, in this order (what the person doing it has to decide is in the last two):
 4. Twilio: a **sandbox or a separate test number, never the production one**, with its incoming-message webhook set to
    `PUBLIC_BASE_URL/webhook/whatsapp` (HTTP POST). `PUBLIC_BASE_URL` must equal it exactly: the signature covers the URL.
 5. Write to it from the real phone. This settles what nothing local can: the media CDN host, what a phone shows for the text questions,
-   how long a turn takes (the lease is 120 s, a guess), and that a signed link opens on a phone. Check the bucket's encryption at rest.
+   how long a turn takes (the lease is 300 s, derived from the model call bounds, see document 06), and that a signed link opens on a phone. Check the bucket's encryption at rest.
 6. The production reset and the webhook switch stay behind document 18's gate.
 
 ## Still open
