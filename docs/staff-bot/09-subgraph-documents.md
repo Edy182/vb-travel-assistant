@@ -198,6 +198,37 @@ addressing). MinIO could not be used: its image is no longer downloadable from D
 - Not built: `open_link` (opening a link safely and getting its text) and the graph nodes that ask "whose is it?".
 - Mutation-checked: removing the race cleanup, the sensitive-text rule or the re-validation each fails tests.
 
+## Built: `open_link` (2026-09-28, `nodes/open_link.py`), the SSRF-sensitive one
+Opens a link the salesperson sent and returns the page's title and visible text, so the link is saved with what it
+says (rule DOC-07). The danger is SSRF: the address is chosen by someone else and OUR server opens it, so a link
+pointed at an internal address could read what only our infrastructure reaches (a cloud metadata service, a private
+network). Defences, following [OWASP's SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html):
+- Only `http`/`https`, only ports 80 and 443, no `user:password@`.
+- The name is resolved here and **every** address it resolves to (IPv4 and IPv6) must be publicly routable: one
+  private address in the answer refuses the link. It is a positive rule, not a list of bad ranges (lists get bypassed),
+  and it runs on the RESOLVED address, so the many spellings of 127.0.0.1 (`2130706433`, `127.1`, `0x7f.1`: Linux
+  resolves them, Windows doesn't) end up refused the same way.
+- **`ipaddress.is_global` alone is not enough (measured):** it calls multicast (`224.0.0.1`) global, and calls NAT64
+  addresses such as `64:ff9b::7f00:1` (which reaches 127.0.0.1 on a NAT64 network) global. Both are refused
+  explicitly; addresses that embed an IPv4 (mapped, 6to4, Teredo) are checked through it.
+- **DNS rebinding:** after validating, the connection goes to the validated address, not to the name again; the
+  certificate is still checked against the name. A test records the address `connect` was asked for.
+- **DEVIATION, declared:** OWASP suggests disabling redirects. Wholesalers' short links and portals redirect
+  constantly, so up to 3 are followed and EVERY hop goes through all the checks again (proved: a redirect to
+  `169.254.169.254`, `localhost`, `[::1]` or a private host is refused at that hop and never connected).
+- Limits: 8 s per operation, 15 s in total, 2 MB read, only HTML or plain text, no compressed responses.
+- Failures are RETURNED as a refusal, not raised: the link is still worth saving when the page can't be read or says
+  nothing. A JavaScript-built portal opens but brings no data (an old real problem): `useful_text` is false below
+  200 characters (`[NEEDS CLARIFICATION]` a proposal, no source), and the graph should say so.
+- What comes back is data, never an instruction (document 24).
+- 99 tests (a local server plays the website; a fake resolver and a recording `connect` prove where it connects) plus
+  one against the real `https://example.com` (real DNS, real TLS through the pinned connection), marked `slow`.
+  Mutation-checked: removing the pinning, checking only the first address, or skipping validation on redirected hops
+  each fails tests. The all-addresses mutation first passed unnoticed: the private address always sorted first in my
+  cases, so a check of only the first answer sufficed; cases with the private one after the public one were added.
+- Not built: the graph node that decides WHEN to open a link (only for a link that arrives as the salesperson's own
+  message, decision 6) and the model-facing wording.
+
 ## Acceptance test for the panel (asked 2026-09-28)
 Documents must show up in the panel AND really open from it: a PDF once refused to open ("Failed to load PDF
 document") although the file was fine; the cause was a response header (`attachment`), not the file. Unit tests
