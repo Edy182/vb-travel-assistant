@@ -28,8 +28,12 @@ Errors are counted in two kinds because they don't cost the same:
 import argparse
 import json
 import os
+import re
 import sys
+import unicodedata
 from collections import Counter
+from datetime import date
+from decimal import Decimal
 
 from dotenv import load_dotenv
 
@@ -40,6 +44,8 @@ from staff_bot_v2 import llm  # noqa: E402
 from staff_bot_v2.nodes import classify_file as classify  # noqa: E402
 from staff_bot_v2.nodes import classify_request as router  # noqa: E402
 from staff_bot_v2.nodes import interpret_document_request as interpret  # noqa: E402
+from staff_bot_v2.nodes import read_material as material  # noqa: E402
+from staff_bot_v2.operation_data import Kind  # noqa: E402
 from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS, OpenOperation  # noqa: E402
 
 PROVIDERS = {
@@ -122,7 +128,72 @@ def _router_call(case, operations):
     return router.SYSTEM_PROMPT, user, router.ClassifyRequestOutput, judge
 
 
+MATERIAL_TODAY = date(2026, 9, 29)  # the `today` of material_cases.json
+
+
+def _plain(text):
+    text = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode("ascii").lower()
+    return re.sub(r"[^a-z0-9]+", " ", text).strip()
+
+
+def _field_value(data, name):
+    value = getattr(data, name)
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return value
+    if isinstance(value, tuple):
+        return list(value) if value else None
+    return value
+
+
+def _material_call(case, operations):
+    """`read_material`. Errors by what they cost: INVENTED (a value where the material has none, or a confident value where it is
+    ambiguous) is the worst: it would go into a summary the person may confirm without noticing. WRONG (another value) is next.
+    MISSED (empty where it was stated) costs one question. FORM (a lenient field written differently) and UNFLAGGED (right but
+    not marked as doubtful) are mild."""
+    user = material._user_prompt(case["material"], MATERIAL_TODAY)
+    strict = {"primary_passenger", "client_phone", "destination", "departure_date", "return_date", "price", "commission", "currency",
+              "adults", "children", "children_ages", "payment_due_date"}
+
+    def judge(output):
+        got = material.check_extraction(output, case["material"], kind=Kind.QUOTE, today=MATERIAL_TODAY)
+        problems = []
+        for name, want in case.get("expected", {}).items():
+            have = _field_value(got.data, name)
+            why = f" (dropped: {got.dropped[name]})" if name in got.dropped else ""
+            if have is None:
+                problems.append(("MISSED", f"{name} empty, wanted {want!r}{why}"))
+            elif name in strict:
+                same = have == Decimal(want) if name in ("price", "commission") else (
+                    _plain(have) == _plain(want) if name in ("primary_passenger", "destination") else have == want)
+                if not same:
+                    problems.append(("WRONG", f"{name} {have!r}, wanted {want!r}"))
+            elif _plain(want) not in _plain(have) and _plain(have) not in _plain(want):
+                problems.append(("FORM", f"{name} {have!r}, wanted about {want!r}"))
+        for name in case.get("empty", []):
+            if _field_value(got.data, name) is not None:
+                problems.append(("INVENTED", f"{name} = {_field_value(got.data, name)!r}, the material says nothing"))
+        for name in case.get("none_or_doubtful", []):
+            if _field_value(got.data, name) is not None and name not in got.doubts:
+                problems.append(("INVENTED", f"{name} = {_field_value(got.data, name)!r} with confidence, the material is ambiguous"))
+        for name in case.get("doubtful", []):
+            if name not in got.doubts:
+                problems.append(("UNFLAGGED", f"{name} should be flagged as doubtful"))
+        if case.get("price_unclear"):
+            if got.data.price is not None:
+                problems.append(("INVENTED", f"price {got.data.price} accepted, but it is not a total"))
+            elif not got.price_unit_unclear:
+                problems.append(("UNFLAGGED", "the price basis was not reported as unclear"))
+        return problems
+
+    return material.SYSTEM_PROMPT, user, material.MaterialOutput, judge
+
+
+TOKENS_OF = {"read_material": MAX_OUTPUT_TOKENS * 2}
+
 NODES = {
+    "read_material": ("material_cases.json", _material_call),
     "classify_file": ("file_cases.json", _classify_call),
     "interpret_document_request": ("request_cases.json", _interpret_call),
     "classify_request": ("router_cases.json", _router_call),
@@ -170,7 +241,7 @@ def main() -> int:
                 return 1
             system, user, schema, judge = build_call(case, operations)
             result = llm.call_model(adapter, system=system, user=user, schema=schema,
-                                    max_tokens=MAX_OUTPUT_TOKENS)
+                                    max_tokens=TOKENS_OF.get(args.node, MAX_OUTPUT_TOKENS))
             spent += result.cost_usd
             latencies.append(result.latency_seconds)
             found = judge(result.output)
