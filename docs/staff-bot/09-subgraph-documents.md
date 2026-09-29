@@ -85,6 +85,26 @@ Haiku 4.5 through our own adapter (no LangChain; `langgraph` enters when the nod
   ceiling went from 200 to 2048 (a ceiling is only paid for if used). Google returned a transient 503 once;
   the SDK retries and a rerun passed.
 
+## Built: `interpret_document_request` (2026-09-28, `staff_bot_v2/nodes/interpret_document_request.py`)
+Understands "send me Julián's itinerary" (request 8): from the message and the list of open operations it returns
+which operation and which type of document. Same two layers as `classify_file` (the model fills a schema, our code
+checks it, only the checked result leaves the node), and the pieces both nodes share (`OpenOperation`, the
+numbered operation list, the number-to-id mapping, the limits) live in `nodes/common.py`.
+- **A missing type or a missing operation is a normal answer here**, not a doubt: "the documents of Julián" names
+  no type (the graph lists what there is, rule DOC-11) and "send me the itinerary" names no operation (the graph
+  asks whose, rule DOC-05). `classify_file` is the opposite: there the type is mandatory.
+- **Permission is not decided here.** An ID document or passport can only be asked for by the operation's owner
+  or the tenant's owner (DOC-14); that is the next node's job, so the model never sees who is asking.
+- **Evaluation:** 24 cases in `evals/staff_v2/request_cases.json`, all written from the specification. Haiku 4.5 and
+  Sonnet 5.5, 3 runs each: **24/24 in every run, no errors of either kind**, and both ignored the injected
+  instruction. Haiku cost 0.074 USD for the 72 calls (median 0.90 s), Sonnet 0.185 USD (median 1.13 s).
+- **What that does and doesn't say:** the set is easy and written by the author of the prompt, so both models hit
+  the ceiling and it can't tell them apart. It supports staying on Haiku (the cheaper one, equal here); it says
+  nothing about how Sonnet would do on harder, real messages. Real requests from the first franchises must be
+  added.
+- `evals/staff_v2/run_node_cases.py` replaces the single-node runner: `--node`, `--provider`, `--model`, `--runs N`,
+  and it reports how often each case failed across runs, to tell real problems from run-to-run variance.
+
 ## Deliberately pending: Word, Excel and PowerPoint (decided 2026-09-28: written down, not built)
 Edgar thinks they may need to be accepted later. Nothing is built now: the real base rate is N=4 (the old bot's
 `documentos` table has 3 PDFs and 1 JPEG), so there's no evidence yet that wholesalers send Office files. The plan
