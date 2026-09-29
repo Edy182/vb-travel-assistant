@@ -1,0 +1,311 @@
+# -*- coding: utf-8 -*-
+"""`ask_for_data`, the shared piece that asks the salesperson for something the
+bot needs and waits for the answer (document 15). No model: questions come from
+templates and answers are matched by rules. THE FIRST REAL USE OF `langgraph`
+IN THIS PROJECT's graph code (the pause).
+
+How a question travels (rules PED-01 to PED-04, PED-08, PED-11):
+
+    build_question -> save_pending_question -> ask (PAUSE) -> read_reply
+                                                  ^              |
+                                                  +-- re_ask <---+ (not understood, at most twice)
+                                                                 |
+                                                            put_on_hold (after the second re-ask)
+
+- `ask` calls `interrupt()`: the graph stops, its state is saved by the
+  checkpointer, and the value handed to `interrupt` goes out to whoever ran the
+  graph. Here that value is the messages to send, so the runner writes them to
+  the outbox (`respond`, document 16). When the answer arrives the graph is
+  resumed with `Command(resume=...)` and `interrupt()` returns that answer.
+- On resuming, LangGraph re-runs ONLY the node that paused (verified 2026-09-27,
+  document 05, section 15), never the ones before it. That is why saving the
+  question is its own node BEFORE `ask`.
+- Re-asking is an edge back to `ask`, not a loop inside it: a loop with the pause
+  inside would repeat every earlier iteration on resume (document 15, decision 3).
+- The state holds only plain dicts, lists, strings and numbers: with
+  `LANGGRAPH_STRICT_MSGPACK` on (document 26) a custom type in the state is
+  refused when it is restored. The database connection never travels in the
+  state either: nodes get it from `get_conn`, given to `make_ask_for_data`.
+
+Options: up to 3 become buttons, 4 to 10 a list, more than 10 a plain question
+that asks to narrow down (WhatsApp's limits, document 28). The salesperson can
+tap, write the number, or write (part of) the label; anything else is "not
+understood". Free-text questions (no options, like "how much was the
+commission?") come back as the raw text: interpreting it belongs to the model
+node of the subgraph that asked (document 15).
+
+This piece is entered only when `understand` decided the message is the reply to
+the pending question; a new topic never reaches it (document 13).
+
+`[NEEDS CLARIFICATION]` the Spanish wording below is a first draft for Edgar and
+Gisela to correct.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Optional, TypedDict
+
+from staff_bot_v2.contracts import (
+    ButtonsMessage, ListMessage, ListRow, MessageButton, OutputMessage, TextMessage,
+)
+
+MAX_BUTTONS = 3
+MAX_LIST_ROWS = 10
+MAX_REASKS = 2  # rule PED-11: after two re-asks the question is put on hold
+QUESTION_LIFETIME_DAYS = 7  # rule PED-07: discard notice at 7 days (numbers proposed, to confirm in use)
+
+
+class QuestionKind(StrEnum):
+    WHICH_OPERATION = "which_operation"    # whose is this file?
+    DOCUMENT_TYPE = "document_type"        # what kind of document is it?
+    WHICH_DOCUMENT = "which_document"      # which of several documents to send
+
+
+@dataclass(frozen=True)
+class Option:
+    value: str        # what the asking subgraph gets back (an id, a type name...)
+    label: str        # what the person sees (shortened to fit WhatsApp)
+    description: str = ""
+
+
+def fit(text: str, limit: int) -> str:
+    """Shortens to WhatsApp's limit with an ellipsis, never above it."""
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def normalize(text: str) -> str:
+    """Lower case, no accents, punctuation as spaces, single spaces."""
+    plain = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode("ascii").lower()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", plain).split())
+
+
+# --- the questions (Spanish: the salesperson reads these) ---
+
+def _first_line(kind: QuestionKind, subject: dict) -> str:
+    if kind == QuestionKind.WHICH_OPERATION:
+        return f"¿De quién es este archivo? Lo tengo guardado sin dueño: {subject.get('file_name', 'el archivo')}."
+    if kind == QuestionKind.DOCUMENT_TYPE:
+        return f"¿Qué tipo de documento es {subject.get('file_name', 'este archivo')}?"
+    if kind == QuestionKind.WHICH_DOCUMENT:
+        return (f"Tengo varios {subject.get('type_label', 'documentos')} de {subject.get('client', 'esa venta')}. "
+                "¿Cuál te mando?")
+    raise ValueError(kind)
+
+
+def _reask_line(attempt: int) -> str:
+    """Different wording from the first time (rule: a re-ask that repeats
+    itself gets the same non-answer), and it never repeats the summary (PED-08)."""
+    lead = "No te entendí." if attempt == 1 else "Sigo sin poder ubicarlo."
+    return f"{lead} Toca una opción o escribe su número."
+
+
+def build_question(kind: QuestionKind, subject: dict, options: list[Option], *,
+                   question_id: int, attempt: int = 0) -> list[OutputMessage]:
+    """The messages for one question. `attempt` 0 is the first ask, 1 and 2 the re-asks."""
+    body = fit(_first_line(kind, subject) if attempt == 0 else _reask_line(attempt), 1024)
+    if not options:
+        return [TextMessage(body=body)]
+    if len(options) > MAX_LIST_ROWS:
+        # Too many to list: ask to narrow down instead of showing a truncated, misleading list.
+        return [TextMessage(body=fit(body + f" Son {len(options)} opciones: dime el nombre o parte del nombre.", 1024))]
+    if len(options) <= MAX_BUTTONS:
+        buttons = [MessageButton(id=f"p:{question_id}:{i}", label=fit(o.label, 20)) for i, o in enumerate(options)]
+        return [ButtonsMessage(body=body, buttons=buttons)]
+    rows = [ListRow(id=f"l:{question_id}:{i}", label=fit(o.label, 24), description=fit(o.description, 72))
+            for i, o in enumerate(options)]
+    return [ListMessage(body=body, button="Ver opciones", rows=rows)]
+
+
+def hold_message(subject: dict) -> TextMessage:
+    what = subject.get("file_name") or subject.get("client") or "esto"
+    return TextMessage(body=fit(f"Lo dejo pendiente ({what}). Cuando quieras retomarlo, dímelo y seguimos.", 1024))
+
+
+# --- reading the answer ---
+
+@dataclass(frozen=True)
+class Reply:
+    """What arrived while a question was open. `button_id` is the id of a tapped
+    button or list row (`p:<question>:<n>` or `l:<question>:<n>`)."""
+    text: str = ""
+    button_id: str | None = None
+
+
+def match_option(reply: Reply, options: list[Option], question_id: int) -> Option | None:
+    """The option the person chose, or None if that can't be told (then: not understood).
+
+    In order: a tap on a button or list row of THIS question; a number ("2");
+    the exact label or value; a part of exactly one label. A tap from another
+    (older) question never matches: the ids carry the question they belong to.
+    """
+    if reply.button_id:
+        match = re.fullmatch(r"[pl]:(\d+):(\d+)", reply.button_id)
+        if match and int(match.group(1)) == question_id and int(match.group(2)) < len(options):
+            return options[int(match.group(2))]
+        return None
+    typed = normalize(reply.text)
+    if not typed:
+        return None
+    if typed.isdigit():
+        n = int(typed)
+        return options[n - 1] if 1 <= n <= len(options) else None
+    exact = [o for o in options if typed in (normalize(o.label), normalize(o.value))]
+    if len(exact) == 1:
+        return exact[0]
+    if len(typed) >= 3:
+        contained = [o for o in options if typed in normalize(o.label) or typed in normalize(o.description)]
+        if len(contained) == 1:
+            return contained[0]
+    return None
+
+
+# --- the pending question in the database (document 19, `pending_questions`) ---
+
+def save_pending_question(conn, tenant_id: int, salesperson_id: int, kind: QuestionKind, subject: dict,
+                          options: list[Option], *, draft_id: int | None = None,
+                          operation_id: int | None = None) -> int:
+    """Every question stays tied to what it is about (rule PED-01), so a short
+    reply can be read against it later, even after days or a restart."""
+    import psycopg.types.json as pj
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO pending_questions (tenant_id, vendedor_id, draft_id, operation_id, data, options,
+                                           expires_at, status)
+            VALUES (%s, %s, %s, %s, %s, %s, now() + make_interval(days => %s), 'open') RETURNING id
+            """,
+            (tenant_id, salesperson_id, draft_id, operation_id,
+             pj.Jsonb({"kind": kind.value, "subject": subject}),
+             pj.Jsonb([o.__dict__ for o in options]), QUESTION_LIFETIME_DAYS),
+        )
+        question_id = cur.fetchone()[0]
+    conn.commit()
+    return question_id
+
+
+def _set_status(conn, tenant_id: int, question_id: int, status: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute("UPDATE pending_questions SET status = %s WHERE id = %s AND tenant_id = %s",
+                    (status, question_id, tenant_id))
+        found = cur.rowcount == 1
+    if not found:  # a wrong id must fail loudly, never quietly do nothing
+        conn.rollback()
+        raise ValueError(f"pending question {question_id} does not exist for tenant {tenant_id}")
+    conn.commit()
+
+
+def resolve_question(conn, tenant_id: int, question_id: int) -> None:
+    _set_status(conn, tenant_id, question_id, "resolved")
+
+
+def put_question_on_hold(conn, tenant_id: int, question_id: int) -> None:
+    """Not discarded: the clock (`notify`) reminds at 1 and 3 days and warns of the
+    discard at 7 (rule PED-07)."""
+    _set_status(conn, tenant_id, question_id, "waiting")
+
+
+def record_attempt(conn, tenant_id: int, question_id: int) -> int:
+    with conn.cursor() as cur:
+        cur.execute("UPDATE pending_questions SET attempts = attempts + 1 WHERE id = %s AND tenant_id = %s "
+                    "RETURNING attempts", (question_id, tenant_id))
+        row = cur.fetchone()
+    if row is None:
+        conn.rollback()
+        raise ValueError(f"pending question {question_id} does not exist for tenant {tenant_id}")
+    conn.commit()
+    return row[0]
+
+
+# --- the piece as a LangGraph subgraph ---
+
+class AskState(TypedDict, total=False):
+    """The state of this piece. Only plain values (dicts, lists, strings, numbers): see the
+    module docstring. Defined at module level, with its imports at the top, because LangGraph
+    resolves the annotations by name in this module."""
+    tenant_id: int
+    salesperson_id: int
+    kind: str
+    subject: dict
+    options: list           # [{"value", "label", "description"}]
+    draft_id: Optional[int]
+    operation_id: Optional[int]
+    question_id: int
+    attempt: int
+    messages: list          # what to send: the pause's payload, or the last messages when it ends
+    reply: dict             # {"text", "button_id"}
+    outcome: str            # "answered" or "on_hold"
+    answer: Optional[dict]  # the chosen option, or {"text": ...} for a free-text question
+
+
+def make_ask_for_data(get_conn):
+    """Returns the (uncompiled) `StateGraph` of this piece. `get_conn` gives a
+    database connection when a node needs one. The caller compiles it, with a
+    checkpointer, or adds it to a parent graph as a node."""
+    from langgraph.graph import END, START, StateGraph
+    from langgraph.types import interrupt
+
+    def _options(state) -> list[Option]:
+        return [Option(**o) for o in state.get("options", [])]
+
+    def save_question(state: AskState) -> dict:
+        kind = QuestionKind(state["kind"])
+        options = _options(state)
+        question_id = save_pending_question(
+            get_conn(), state["tenant_id"], state["salesperson_id"], kind, state.get("subject", {}), options,
+            draft_id=state.get("draft_id"), operation_id=state.get("operation_id"))
+        messages = build_question(kind, state.get("subject", {}), options, question_id=question_id, attempt=0)
+        return {"question_id": question_id, "attempt": 0, "messages": [m.model_dump() for m in messages]}
+
+    def ask(state: AskState) -> dict:
+        # The ONLY pause of this piece, alone in its node, with nothing before it that has an effect:
+        # on resuming, LangGraph runs this node again from its first line.
+        reply = interrupt({"question_id": state["question_id"], "messages": state["messages"]})
+        return {"reply": reply}
+
+    def read_reply(state: AskState) -> dict:
+        reply = Reply(text=(state.get("reply") or {}).get("text") or "",
+                      button_id=(state.get("reply") or {}).get("button_id"))
+        options = _options(state)
+        if options:
+            chosen = match_option(reply, options, state["question_id"])
+            answer = chosen.__dict__ if chosen else None
+        else:
+            answer = {"text": reply.text.strip()} if reply.text.strip() else None
+        if answer is None:
+            return {"outcome": "unclear", "answer": None}
+        resolve_question(get_conn(), state["tenant_id"], state["question_id"])
+        return {"outcome": "answered", "answer": answer}
+
+    def route_after_reply(state: AskState) -> str:
+        if state["outcome"] == "answered":
+            return END
+        return "re_ask" if state["attempt"] < MAX_REASKS else "put_on_hold"
+
+    def re_ask(state: AskState) -> dict:
+        attempt = record_attempt(get_conn(), state["tenant_id"], state["question_id"])
+        messages = build_question(QuestionKind(state["kind"]), state.get("subject", {}), _options(state),
+                                  question_id=state["question_id"], attempt=attempt)
+        return {"attempt": attempt, "messages": [m.model_dump() for m in messages]}
+
+    def put_on_hold(state: AskState) -> dict:
+        put_question_on_hold(get_conn(), state["tenant_id"], state["question_id"])
+        message = hold_message(state.get("subject", {}))
+        return {"outcome": "on_hold", "answer": None, "messages": [message.model_dump()]}
+
+    graph = StateGraph(AskState)
+    graph.add_node("save_question", save_question)
+    graph.add_node("ask", ask)
+    graph.add_node("read_reply", read_reply)
+    graph.add_node("re_ask", re_ask)
+    graph.add_node("put_on_hold", put_on_hold)
+    graph.add_edge(START, "save_question")
+    graph.add_edge("save_question", "ask")
+    graph.add_edge("ask", "read_reply")
+    graph.add_conditional_edges("read_reply", route_after_reply, ["re_ask", "put_on_hold", END])
+    graph.add_edge("re_ask", "ask")       # re-asking is an edge back, not a loop inside `ask`
+    graph.add_edge("put_on_hold", END)
+    return graph
