@@ -50,13 +50,18 @@ def make_operation(conn, tenant_id: int, client: str, destination: str, *,
 
 def make_document(conn, tenant_id: int, operation_id: int | None, doc_type: str, *,
                   file_name: str | None = None, status: str = "attached",
-                  created_at: str | None = None) -> int:
+                  created_at: str | None = None, web_link: str | None = None) -> int:
+    """A document row. It points at a stored file by default (a made-up key: the
+    bytes are not stored, these tests only look at the row) or, with `web_link`,
+    at another site."""
     n = next(_counter)
+    storage_key = None if web_link else f"{tenant_id}/2026-09/{n:012x}-{doc_type}.pdf"
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO documents (tenant_id, operation_id, status, type, file_name, created_at) "
-            "VALUES (%s, %s, %s, %s, %s, COALESCE(%s::timestamptz, now())) RETURNING id",
-            (tenant_id, operation_id, status, doc_type, file_name or f"{doc_type}-{n}.pdf", created_at),
+            "INSERT INTO documents (tenant_id, operation_id, status, type, file_name, url, storage_key, created_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, COALESCE(%s::timestamptz, now())) RETURNING id",
+            (tenant_id, operation_id, status, doc_type, file_name or f"{doc_type}-{n}.pdf",
+             web_link, storage_key, created_at),
         )
         document_id = cur.fetchone()[0]
     conn.commit()

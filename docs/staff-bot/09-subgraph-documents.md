@@ -168,8 +168,18 @@ swapping the document number, stretching the expiry or using another secret gets
 without `DOWNLOAD_LINK_SECRET` (16+ characters) it refuses to work. The old bot's `crm/descarga.py` falls back to a
 value written in the repository, which in production would let anyone forge a valid link; worth fixing there too.
 
-**Not built yet:** the storage module over the bucket (put, get, delete; a `storage_key` column in `documents`),
-and the `/d/<token>` route, which come with the service that receives the webhook.
+**Storage module (built, `storage.py`).** One `Storage` interface with two implementations, `BucketStorage`
+(any S3-compatible bucket through `boto3`, configured with the variables Railway gives a bucket: `BUCKET`,
+`ENDPOINT`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `REGION`; virtual-hosted addressing, `BUCKET_ADDRESSING=path`
+for older buckets) and `LocalDiskStorage` (tests and development). The same 45 tests run against both. Keys are
+made only by `make_key` in one fixed shape, `<tenant>/<YYYY-MM>/<12 hex>-<safe name>`; any other shape is refused,
+and every operation takes the `tenant_id` and refuses another franchise's key. `documents` got a `storage_key`
+column and a rule enforced by the database: exactly one of `url` (a link to another site) or `storage_key` (a
+stored file). Tested against `moto`, an in-process server that speaks the real S3 protocol; it is an approximation
+of Railway, so `[NEEDS CLARIFICATION]` a check against a real bucket at deploy time (encryption at rest,
+addressing). MinIO could not be used: its image is no longer downloadable from Docker Hub or quay.io.
+
+**Not built yet:** the `/d/<token>` route, which comes with the service that receives the webhook.
 
 ## Acceptance test for the panel (asked 2026-09-28)
 Documents must show up in the panel AND really open from it: a PDF once refused to open ("Failed to load PDF

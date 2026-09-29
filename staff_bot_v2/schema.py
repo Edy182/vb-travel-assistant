@@ -268,7 +268,8 @@ def _create_core(cur) -> None:
                 'id_document', 'passport', 'other'
             )),
             file_name       TEXT NOT NULL,
-            url             TEXT,
+            url             TEXT,  -- a web link to another site (a wholesaler's page); NULL for a stored file
+            storage_key     TEXT,  -- the file's key in the bucket (storage.py); NULL for a web link
             mime            TEXT,
             size_bytes      INTEGER,
             fingerprint     TEXT,  -- SHA-256 of the content, for "already had it"
@@ -276,9 +277,13 @@ def _create_core(cur) -> None:
             sensitive       BOOLEAN GENERATED ALWAYS AS (type IN ('id_document', 'passport')) STORED,
             uploaded_by     INTEGER REFERENCES vendedores(id),
             created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-            CONSTRAINT documents_pending_has_no_owner CHECK (operation_id IS NOT NULL OR status = 'pending')
+            CONSTRAINT documents_pending_has_no_owner CHECK (operation_id IS NOT NULL OR status = 'pending'),
+            -- exactly ONE location: a web link or a stored file, never neither and never both
+            CONSTRAINT documents_one_location CHECK (num_nonnulls(url, storage_key) = 1)
         )
     """)
+    # For a database created before `storage_key` existed (CREATE TABLE IF NOT EXISTS leaves it alone).
+    cur.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS storage_key TEXT")
     cur.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_fingerprint
         ON documents (operation_id, fingerprint) WHERE fingerprint IS NOT NULL AND operation_id IS NOT NULL
