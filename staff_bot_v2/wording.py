@@ -26,6 +26,8 @@ fill exactly this):
 - no_permission      {who="el dueño de la franquicia"}
 - not_available      {}
 - not_done           {reason}   (already written in Spanish by whoever returns it)
+- query, general_answer {text}  (already checked by whoever produced it)
+- greeting, out_of_scope, unclear {}
 
 A result type with no template yet raises `NotImplementedError` on purpose: each
 one is added together with the subgraph that produces it, never guessed.
@@ -180,6 +182,17 @@ def result_messages(result: Result) -> list[OutputMessage]:
         return _text("Algo falló de mi lado. Intenta de nuevo en un momento.")
     if kind == ResultType.NOT_DONE:
         return _text(f"No lo hice: {data['reason']}")
+    if kind in (ResultType.QUERY, ResultType.GENERAL_ANSWER):
+        return _text(data["text"])  # already checked by whoever produced it
+    if kind == ResultType.GREETING:
+        return _text("Hola, soy Voyage. Puedo registrar una venta, consultar una operación o apuntar un abono. "
+                     "¿Qué necesitas?")
+    if kind == ResultType.OUT_OF_SCOPE:
+        return _text("Con eso no te puedo ayudar; me encargo de tus ventas y cotizaciones.")
+    if kind == ResultType.UNCLEAR:
+        return _text("No estoy seguro de lo que necesitas. Puedo registrar una venta o cotización, consultar una "
+                     "operación, apuntar un abono, guardar o mandarte un archivo, o poner un recordatorio. "
+                     "¿Cuál de esas?")
     raise NotImplementedError(f"no message template yet for the result type '{kind}'")
 
 

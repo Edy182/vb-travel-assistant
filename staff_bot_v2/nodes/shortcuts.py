@@ -1,0 +1,87 @@
+# -*- coding: utf-8 -*-
+"""`shortcuts`, the second step of `understand` (document 13, decision 1): what
+never needs the model. Pure code: no database, no network. Each one saves a call
+that costs ~0.0056 USD (Sonnet 5.5) and removes a way for the model to be wrong.
+
+1. A TAPPED BUTTON. Its id says everything (document 20):
+   `c:<proposal>:ok|fix|no`         confirm, correct or discard a proposal
+   `notice:<id>:done|postpone`      a reminder's buttons (request 10)
+   `notice:<id>:log_payment`        a notice's "log payment" (request 9)
+   `notice:<id>:understood`         close the notice
+   `p:<question>:<n>` / `l:<question>:<n>`  an option of a pending question
+   `q:<turn>:go|drop`               the waiting request's "Sí, sigue" / "Ya no"
+   A tap whose id doesn't belong to something still open (an old question, an empty
+   queue, an id we don't know) is STALE: the person is told it no longer applies. A
+   stale button never answers today's question.
+2. A TYPED ANSWER TO A QUESTION WITH OPTIONS ("2", "rivas") that matches one of them.
+   DECLARED ADDITION, not in document 13: if a question with options is open and the
+   text is just one of its options, the model has nothing to add. (`match_option`
+   only accepts a text that is wholly one option, so "Julián aceptó" is not "Julián".)
+3. A GREETING with nothing pending: rule PED-09, a hello is not a request. Not with a
+   file, and not with a question open (there it might be an answer, so the model decides).
+
+Anything else returns None and goes to the model.
+
+Nothing in this file imports `langgraph` or `langchain`.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from staff_bot_v2.nodes.ask_for_data import Reply, match_option, normalize
+from staff_bot_v2.nodes.read_context import PendingQuestionInfo
+
+GREETING_WORDS = frozenset({"hola", "holi", "hey", "buenas", "buenos", "buen", "dias", "dia", "tardes", "noches",
+                            "que", "tal", "saludos"})
+MAX_GREETING_WORDS = 5
+
+_CONFIRM = {"ok": "confirm_proposal", "fix": "correct_proposal", "no": "discard_proposal"}
+
+
+@dataclass(frozen=True)
+class Shortcut:
+    route: str
+    data: dict = field(default_factory=dict)
+
+
+def is_greeting(text: str) -> bool:
+    words = normalize(text).split()
+    return 0 < len(words) <= MAX_GREETING_WORDS and all(w in GREETING_WORDS for w in words)
+
+
+def _button(button_id: str, pending: PendingQuestionInfo | None, queue: list[dict]) -> Shortcut:
+    match = re.fullmatch(r"c:(\d+):(ok|fix|no)", button_id)
+    if match:
+        return Shortcut(_CONFIRM[match.group(2)], {"proposal_id": int(match.group(1))})
+
+    match = re.fullmatch(r"notice:(\d+):(done|postpone|log_payment|understood)", button_id)
+    if match:
+        notice_id, action = int(match.group(1)), match.group(2)
+        route = {"done": "reminders", "postpone": "reminders", "log_payment": "payments",
+                 "understood": "close_notice"}[action]
+        return Shortcut(route, {"notice_id": notice_id, "action": action})
+
+    match = re.fullmatch(r"[pl]:(\d+):(\d+)", button_id)
+    if match:
+        if pending and pending.id == int(match.group(1)) and int(match.group(2)) < len(pending.options):
+            return Shortcut("resume_pending", {"reply": {"text": "", "button_id": button_id}})
+        return Shortcut("stale_button")
+
+    match = re.fullmatch(r"q:[^:]+:(go|drop)", button_id)
+    if match and queue:
+        return Shortcut("queue_go" if match.group(1) == "go" else "queue_drop")
+    return Shortcut("stale_button")  # a queue button with nothing waiting, or an id we don't know
+
+
+def resolve_shortcut(*, text: str, button_id: str | None, pending: PendingQuestionInfo | None,
+                     queue: list[dict], has_files: bool) -> Shortcut | None:
+    """A shortcut, or None: then the model decides."""
+    if button_id:
+        return _button(button_id, pending, queue)
+    if pending and pending.options and text.strip() and not has_files:
+        if match_option(Reply(text=text), list(pending.options), pending.id):
+            return Shortcut("resume_pending", {"reply": {"text": text, "button_id": None}})
+    if pending is None and not has_files and is_greeting(text):
+        return Shortcut("greeting")
+    return None

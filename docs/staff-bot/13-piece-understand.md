@@ -99,3 +99,35 @@ button shortcuts and the routing come next.
 - Residual errors are the same in both models: a follow-up question after a bot statement ("¿y cuánto es de comisión?"
   after "El precio es $40,000") read as an answer, and a change whose field can't be told ("ponle 10 mil").
 - Total spent on this evaluation: about 1.0 USD.
+
+## Built: the rest of `understand` (2026-09-29, `understand.py` and `nodes/read_context.py`, `shortcuts.py`, `gate.py`)
+All four steps exist and run as one LangGraph subgraph, `read_context` -> `shortcuts` -> `classify` (the model) -> `gate`, with
+early exits: a shortcut ends it before the model, and a model failure ends it before the gate. It leaves `route` in the
+state; the PARENT graph does the routing (this piece never runs another one). Three fields were added to `State`
+(`context`, `classification`, `route`) and `respond` clears them at the end of the turn.
+- **`read_context`** (Postgres, always within the salesperson's own franchise): the most recent OPEN pending question that
+  hasn't expired, rendered again with the builder that asked it (so the router sees what the person saw); the bot's last
+  message if it is recent (30 minutes, a proposal), not shown twice when it IS the pending question; up to 5 open
+  drafts. A question put on hold never captures a reply.
+  `[NEEDS CLARIFICATION]` the draft summary: the register subgraph hasn't defined `payload`, so it uses only the goal
+  and, if present, a client and a destination. DEVIATION: the router is not shown "the last 5 operations" (sheet 1),
+  because the measured prompt never had them; add them together with a new measurement.
+- **`shortcuts`** (no model): a tapped button by its id (confirm/correct/discard a proposal, a notice's buttons, an option
+  of the pending question, the waiting request's "Sí, sigue" / "Ya no"); a tap that belongs to nothing open is STALE and the
+  person is told it no longer applies; a greeting with nothing pending (PED-09). **Declared addition:** a typed answer that
+  is wholly one option of an open question ("2", "rivas") resumes it without the model (saves ~0.0056 USD and a way to be
+  wrong). The 7 button cases of the evaluation set are used as tests.
+- **`gate`**: the rules of request 13. It answers the pending question, or asks which if unsure, or says what it can do
+  (unclear), or refuses politely (out of scope), or routes one request, or runs the first of two and QUEUES the second with
+  its text (PED-10). A new request while a question is pending is routed and the question stays open (PED-06). **An
+  inconsistency is not papered over:** if the model says the message answers a pending question and none is open, the bot
+  asks what the person means. A request that waited from before is offered once; if the person writes something else the
+  waiting request is dropped (a declared choice).
+- **When the model fails:** an invalid answer twice in a row asks the person, never a default step; a spend cap or budget error
+  answers "algo falló" and records it in `control.errors`; any other error is a real bug and propagates.
+- 125 tests for these four files (22 read_context, 53 shortcuts, 22 gate, 28 understand) with real Postgres and a fake
+  model that counts its calls (how "no model needed" is proved). Seven mutations each fail tests: a stale tap accepted, the
+  model still called after a shortcut, a second request not queued, a "yes" with nothing open pretending to resume, questions
+  on hold capturing replies, the last message never expiring, a spend cap error not caught.
+- Not built: the `ask_which_pending` question, resuming a queued request over the real subgraphs, and the parent graph that
+  reads `route`.

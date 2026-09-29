@@ -182,6 +182,11 @@ class State(TypedDict, total=False):
     result: Optional[dict]  # tagged union with `type`, section 2.3 below
     output: "list[OutputMessage]"  # section 2.2 below
     control: Control
+    # Written by `understand`, not kept between turns (like `requests`): what it read, what the
+    # model said, and where the turn goes next. Plain values only (strict msgpack, document 26).
+    context: dict         # pending_text, last_bot, open_drafts, open_questions: what `read_context` found
+    classification: dict  # the checked router answer (`classify_request`), for the gate and the trace
+    route: str            # where the turn goes: a subgraph, "resume_pending", "respond", a shortcut...
 
 
 # --------------------------------------------------------------------------------
@@ -282,6 +287,9 @@ class ResultType(StrEnum):
     NO_PERMISSION = "no_permission"
     NOT_AVAILABLE = "not_available"  # quota or failure (document 18, spend cap)
     NOT_DONE = "not_done"  # with `reason`
+    GREETING = "greeting"          # a hello is not a request (rule PED-09)
+    OUT_OF_SCOPE = "out_of_scope"  # not about the agency's sales and quotes
+    UNCLEAR = "unclear"            # what is wanted can't be told: the bot says what it can do
 
 
 class Result(BaseModel):
