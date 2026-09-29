@@ -30,6 +30,25 @@ tables: artifact "Documents subgraph". Edgar's confirmation is pending on what's
    it needs to be looked up the salesperson forwards it themselves as a message. This prevents the bot from following a link
    nobody at the franchise decided to open.
 
+## Built: `validate_file` and `compute_fingerprint` (2026-09-28, `staff_bot_v2/documents.py`)
+Pure functions, no model or database. Rule DOC-09 (validation) is fully covered by tests; DOC-08 (the same file
+twice) only has its fingerprint half until `check_duplicate` exists.
+- **The first bytes must match the declared type.** Neither the declared MIME type nor the file name is trusted:
+  a "PDF" that starts like an executable is rejected, and so is content that is a different allowed type than
+  the one declared. Signatures come from the Wikipedia "List of file signatures" (third party, but the byte
+  values are standard): PDF `%PDF-`, JPEG `FF D8 FF`, PNG `89 50 4E 47 0D 0A 1A 0A`, WebP `RIFF....WEBP`
+  (marker at offset 8), ZIP `PK 03 04`. Plain text is checked as UTF-8 with no NUL bytes.
+- **Allowlist (our decision, reversible):** PDF, JPEG, PNG, WebP, and exported chats (.txt, .zip). Office
+  files (doc, docx, xlsx, pptx) stay out even though WhatsApp allows them: a docx is a zip, and letting one in
+  needs inspecting the archive. A wholesaler sending Word or Excel gets a "not supported" reply for now.
+- **Zip contents are not inspected here.** Whoever reads an exported chat must bound how much it
+  decompresses. No number is set: no source backs one.
+- **`[NEEDS CLARIFICATION]` size limit.** The design says 16 MB. Twilio's media guidance
+  (`twilio.com/docs/whatsapp/guidance-whatsapp-media-messages`, read 2026-09-28) says 20 MB in general and 5 MB
+  for images, and doesn't say which applies to files the bot receives. 16 MB is kept as the lower, safe
+  figure until it's measured with a real file.
+- The fingerprint is SHA-256 in lowercase hex, computed from the bytes only (document 19).
+
 ## Deliberately pending: antivirus
 Scanning every file with antivirus is what secure-upload guides recommend. **It isn't implemented in
 the first version.** Reason: every file is sent by the franchise's own staff, not the public, and
