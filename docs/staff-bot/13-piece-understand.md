@@ -100,6 +100,27 @@ button shortcuts and the routing come next.
   after "El precio es $40,000") read as an answer, and a change whose field can't be told ("ponle 10 mil").
 - Total spent on this evaluation: about 1.0 USD.
 
+### Second prompt iteration: file requests with no verb (2026-09-29)
+Whole conversations on the real models (document 09, "First run of whole conversations") showed two misses with
+a cost of one extra question: "la cotización de la de Punta Cana" (no verb) came back `unclear` 3/3, and "qué documentos
+tengo de Julián" went to the query group 3/3 in the router alone (1/3 in the whole flow). Before touching the prompt,
+10 cases were written (`w01`-`w10`: 7 file requests without a verb, 3 contrasts that name a quote but ask a
+number or a date, so they must stay queries). **Baseline, Sonnet 5.5, 3 runs, prompt unchanged: 7, 8, 7 of 10**;
+`w01` and `w05` failed 3/3, `w06` and `w07` 1/3, the contrasts passed.
+- **The change** (request 8 line and one rule): asking for a file needs no verb (a document type or the words
+  documentos/archivos next to a client or destination, with nothing else, is 8); asking WHICH files a sale has is 8;
+  asking about a sale's data or numbers is 4 even when "cotización" appears. Its examples use other names than the cases.
+- **After: 10/10 in all 3 runs.** That is the tuned set, so it proves nothing about generalizing. **Hold-out:** 6 cases
+  written AFTER the change with different wording (`h01`-`h06`: "el itinerario de la de Cancún", "pasaporte de Ana",
+  "los papeles de Julián", "qué tengo guardado de Fernando", and two contrasts): **6/6**, one run.
+- **Regression check, whole set once (131 cases, 0.78 USD): 129/131.** The two misses, `r13` and `e36`, are the only two
+  `unsure` cases (a reply the router should call "unsure", it said "no" or read it as a new request). **Not a
+  regression, measured:** the same two cases, 3 runs each on the OLD prompt (from `master`) and on the new one, fail 3/3 on
+  both. The model answers "unclear, not an answer" where the label says "unsure", which the gate handles by asking, the
+  safe direction. The 129/131 is therefore 129/131 for the old prompt too on these two.
+- The router's set is now 131 cases (45 real, 86 written). The `w` cases are tuning cases and the `h` cases are the only
+  hold-out; a third iteration needs new hold-out cases.
+
 ## Built: the rest of `understand` (2026-09-29, `understand.py` and `nodes/read_context.py`, `shortcuts.py`, `gate.py`)
 All four steps exist and run as one LangGraph subgraph, `read_context` -> `shortcuts` -> `classify` (the model) -> `gate`, with
 early exits: a shortcut ends it before the model, and a model failure ends it before the gate. It leaves `route` in the

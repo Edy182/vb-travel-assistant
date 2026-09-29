@@ -114,7 +114,7 @@ The requests, by number:
 5  CHANGE a field of a sale or quote (name, price, commission, dates, destination, a cancellation reason)
 6  CANCEL a sale, including "delete" or "erase" it, or reactivate a cancelled one
 7  SAVE a file or link to an existing sale or quote (itinerary, voucher, payment proof, ID, passport, link)
-8  ASK FOR A FILE BACK ("send me Julián's itinerary")
+8  ASK FOR A FILE BACK ("send me Julián's itinerary"), or ask WHICH FILES a sale has ("what files are there for Luis")
 9  LOG or correct a PAYMENT ("Julián paid 5 thousand")
 10 REMINDERS: set, view, change, postpone or remove ("remind me Friday to charge Julián")
 11 SUPPLIER DIRECTORY: add, change or delete a supplier or a contact
@@ -124,6 +124,10 @@ Rules:
 - A message can carry TWO requests ("Julián accepted and already paid 5 thousand"): list both, in the order said.
   Never more than two.
 - Looking something up in the supplier directory is request 4, not 11. Viewing reminders is 10.
+- Asking for a file needs no verb: a kind of document (itinerario, voucher, cotización, comprobante, pasaporte) or the
+  words documentos or archivos next to a client or destination, with nothing else, is 8 ("el comprobante de Ana",
+  "los archivos de la de Oaxaca"). Asking WHICH files a sale has is 8; asking about a sale's data or numbers (its
+  price, dates, balance) is 4, even when the word cotización appears in it ("cuánto costó la cotización").
 - A question about a specific sale is 4; a general question about travel or selling is 12. Questions about taxes,
   the law or a supplier's rules are still 12 (the assistant will say it does not know them by heart): they are
   not out of scope.
