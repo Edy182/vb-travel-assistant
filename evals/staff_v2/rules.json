@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Rule-to-case table for the staff bot v2. Each confirmed rule from docs/staff-bot/02 (and from documents 05 to 17) with the evaluation cases that exercise it. 'conv:' = a case from evals/crm/casos_conversacion.json (the previous bot's, to be ported); 'router:' = a case from evals/staff_v2/router_cases.json. A rule with no cases shows up as NO CASE in validate_rules.py. 'partial' means there is a case but it doesn't cover the whole rule. Rule ids are opaque labels (kept from the original numbering; the prefix is not a word).",
+  "description": "Rule-to-case table for the staff bot v2. Each confirmed rule from docs/staff-bot/02 (and from documents 05 to 17) with the evaluation cases that exercise it. 'conv:' = a case from evals/crm/casos_conversacion.json (the previous bot's, to be ported); 'router:' = a case from evals/staff_v2/router_cases.json; 'test:<file>::<function>' = a pytest test. A rule with no cases shows up as NO CASE in validate_rules.py. 'partial' means there is a case but it doesn't cover the whole rule. Rule ids are opaque labels (kept from the original numbering; the prefix is not a word).",
   "rules": [
     {"id": "REG-01", "doc": "02", "text": "A quote requires a primary passenger with last name, destination, departure and return dates, and price", "cases": ["conv:el_apellido_suelto_no_se_pierde", "conv:recuerda_el_titular", "conv:sin_precio_pregunta_una_vez"], "partial": "no case for the required dates"},
     {"id": "REG-02", "doc": "02", "text": "A sale additionally requires currency, commission, supplier from the directory and payment due date", "cases": ["conv:comision_sin_nombrar", "conv:comision_nombrada", "conv:comision_en_pesos", "conv:estatus_y_fecha_limite"], "partial": "no case for the supplier from the directory"},
@@ -114,14 +114,14 @@
     {"id": "AVI-07", "doc": "02", "text": "Never at night; automatic sending is at 9 am Mexico time", "cases": []},
     {"id": "AVI-08", "doc": "02", "text": "If the deadline passed without payment, it notifies every day for three days and then asks whether to cancel", "cases": []},
     {"id": "AVI-09", "doc": "17", "text": "After an outage only today's stage of periodic notices is sent; requested reminders go out late with a delay notice", "cases": []},
-    {"id": "TRA-01", "doc": "05", "text": "A message repeated by the provider (same sid) isn't processed twice", "cases": []},
-    {"id": "TRA-02", "doc": "05", "text": "A burst of consecutive messages is merged into a single input", "cases": ["conv:venta_repetida"], "partial": "to be confirmed that it covers bursts"},
-    {"id": "TRA-03", "doc": "05", "text": "An unexpected failure leaves a trace, a failed-message queue entry and a brief message; it alerts the owner if it happens while writing", "cases": []},
-    {"id": "TRA-04", "doc": "14", "text": "An expired, already-executed or version-changed confirmation isn't executed", "cases": []},
-    {"id": "TRA-05", "doc": "14", "text": "Tapping Confirm twice doesn't write twice", "cases": []},
-    {"id": "TRA-06", "doc": "16", "text": "Messages go out through the outbox, without duplicating on retry", "cases": []},
-    {"id": "TRA-07", "doc": "18", "text": "API spend-cap errors aren't retried and alert the owner", "cases": []},
-    {"id": "TRA-08", "doc": "07", "text": "A franchise never sees another's data; the franchise comes from the session, not from the message", "cases": ["router:e44"], "partial": "routing only"}
+    {"id": "TRA-01", "doc": "05", "text": "A message repeated by the provider (same sid) isn't processed twice", "cases": ["test:staff_bot_v2/tests/test_inbound.py::test_receive_message_is_idempotent_by_sid", "test:staff_bot_v2/tests/test_inbound.py::test_two_simultaneous_deliveries_of_the_same_sid_store_one_message"]},
+    {"id": "TRA-02", "doc": "05", "text": "A burst of consecutive messages is merged into a single input", "cases": ["test:staff_bot_v2/tests/test_inbound.py::test_listen_and_claim_joins_two_messages_within_the_window", "test:staff_bot_v2/tests/test_inbound.py::test_claim_batch_takes_everything_in_order_and_does_not_repeat_it"]},
+    {"id": "TRA-03", "doc": "05", "text": "An unexpected failure leaves a trace, a failed-message queue entry and a brief message; it alerts the owner if it happens while writing", "cases": [], "blocked_by": "slice 1 (the graph and its failure node don't exist yet)"},
+    {"id": "TRA-04", "doc": "14", "text": "An expired, already-executed or version-changed confirmation isn't executed", "cases": [], "blocked_by": "slice 1 (the confirm piece, document 14)"},
+    {"id": "TRA-05", "doc": "14", "text": "Tapping Confirm twice doesn't write twice", "cases": [], "blocked_by": "slice 1 (the confirm piece, document 14)"},
+    {"id": "TRA-06", "doc": "16", "text": "Messages go out through the outbox, without duplicating on retry", "cases": ["test:staff_bot_v2/tests/test_outbound.py::test_enqueue_message_is_idempotent_by_key", "test:staff_bot_v2/tests/test_outbound.py::test_a_failed_send_is_retried_and_reaches_the_provider_exactly_once", "test:staff_bot_v2/tests/test_outbound.py::test_process_outbound_batch_does_not_send_out_of_order_if_one_fails"]},
+    {"id": "TRA-07", "doc": "18", "text": "API spend-cap errors aren't retried and alert the owner", "cases": ["test:staff_bot_v2/tests/test_spend.py::test_a_provider_cap_error_is_not_retried", "test:staff_bot_v2/tests/test_spend.py::test_call_model_with_spend_reraises_as_provider_cap_error"], "partial": "the alert to the owner isn't built yet (slice 1)"},
+    {"id": "TRA-08", "doc": "07", "text": "A franchise never sees another's data; the franchise comes from the session, not from the message", "cases": ["router:e44"], "partial": "routing only", "blocked_by": "slice 1 (tools that read the session don't exist yet)"}
   ],
   "conflicts": [
     {"case": "conv:sint_insiste_sin_dinero", "rule": "REG-02", "text": "The case says that if the person insists, it registers with no amount. The new specification doesn't allow incomplete operations: a sale without commission stays a draft. The case has to be changed or withdrawn."}

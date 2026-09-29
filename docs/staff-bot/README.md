@@ -50,7 +50,7 @@ validators: `validate_cases.py` and `validate_rules.py`.
 Design complete. The 10 plumbing tasks of slice 0 (document 21) have code and tests: database schema,
 contracts, intake, durability with Postgres (the first real use of `langgraph` in the repo), outbox,
 Twilio limits, model interface with the 3 providers, spend per franchise, LangSmith off and
-message count. **The conversation cases for rules `TRA-01` to `TRA-08` still have to be written** so that
-slice 0 meets its full "Done" (document 21): plumbing isn't the same as rules with a case.
+message count. Rules `TRA-01`, `TRA-02` and `TRA-06` have complete cases and `TRA-07` all but the owner alert;
+`TRA-03`, `TRA-04`, `TRA-05` and `TRA-08` are blocked on slice 1 (document 21).
 Pending from Edgar: a development workspace in Anthropic's console (the OpenAI/Gemini balance is already loaded
 for future comparison tests), the WhatsApp sender in Twilio with the six templates.

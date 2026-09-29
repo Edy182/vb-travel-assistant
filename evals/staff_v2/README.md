@@ -23,5 +23,6 @@ python evals/staff_v2/validate_rules.py
 - Message texts and the bot's own past messages inside the cases stay in Spanish: they are test data (what
   salespeople write and what the bot says to them).
 - Rule ids (`REG-01`, `PAG-09`...) are opaque labels kept from the original numbering; the prefix isn't a word.
+- `test:<file>::<function>` references point to a pytest test in the repo (used for rules that need no conversation, like idempotency); `validate_rules.py` checks that the function exists. A rule with `blocked_by` says which slice it waits for.
 - `conv:` cases are from `evals/crm/casos_conversacion.json` (the previous bot) and get ported to the new bot. The
   `sint_insiste_sin_dinero` one contradicts the new specification and has to be changed or withdrawn.

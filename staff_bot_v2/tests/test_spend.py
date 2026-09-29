@@ -135,3 +135,26 @@ def test_call_model_with_spend_reraises_as_provider_cap_error(conn, tenant_id):
         spend.call_model_with_spend(conn, tenant_id, "test_node", _AdapterThatRejectsForCap(),
                                      system="s", user="u", schema=_TestResponse)
     assert exc_info.value.original is real_error
+
+
+def test_a_provider_cap_error_is_not_retried(conn, tenant_id):
+    # TRA-07: a spend cap doesn't lift by asking again, so the adapter must be
+    # called exactly once even though `retries` allows more attempts.
+    import httpx2
+    import anthropic
+
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    cap_error = anthropic.RateLimitError("cap reached", response=httpx2.Response(429, request=request), body=None)
+
+    class _CountingAdapter(_FakeAdapter):
+        provider = "anthropic"
+        calls = 0
+
+        def call(self, **kwargs):
+            type(self).calls += 1
+            raise cap_error
+
+    with pytest.raises(spend.ProviderCapError):
+        spend.call_model_with_spend(conn, tenant_id, "test_node", _CountingAdapter(),
+                                     system="s", user="u", schema=_TestResponse, retries=3)
+    assert _CountingAdapter.calls == 1

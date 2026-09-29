@@ -209,3 +209,31 @@ def test_listen_and_claim_reconnects_if_the_connection_drops(conn, tenant_id):
     finally:
         stop.set()
         thread.join(timeout=3)
+
+
+def test_two_simultaneous_deliveries_of_the_same_sid_store_one_message(conn, tenant_id):
+    # TRA-01 under a race: the provider retries while the first delivery is
+    # still in flight, so both inserts run at the same time on separate
+    # connections. The unique key on `sid` -- not a prior SELECT -- must decide.
+    salesperson_id = _new_salesperson(conn, tenant_id, "5211000010")
+    barrier = threading.Barrier(2)
+    results = []
+
+    def deliver():
+        c = psycopg.connect(DSN)
+        try:
+            barrier.wait(timeout=5)
+            results.append(inbound.receive_message(c, tenant_id, salesperson_id, sid="RACE1", text="hi"))
+        finally:
+            c.close()
+
+    threads = [threading.Thread(target=deliver) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10)
+
+    assert sorted(r["already_received"] for r in results) == [False, True]
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM inbox WHERE tenant_id=%s AND vendedor_id=%s", (tenant_id, salesperson_id))
+        assert cur.fetchone()[0] == 1

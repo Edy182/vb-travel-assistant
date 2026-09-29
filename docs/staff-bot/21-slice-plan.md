@@ -71,6 +71,7 @@ Terminology: a "slice" (Spanish "corte") is a vertical slice in Alistair Cockbur
     (only what was really sent) instead of storing a cost per row -- Twilio's charge is fixed per message, it doesn't
     vary like a model's. `spend_summary_today`/`_this_month` combine this with `llm_spend`.
 **Done:** the no-model scenarios pass (duplicate message, retried send, pause resumed after restart with Postgres); Edgar created the development workspace with its cap.
+**Rule cases for slice 0 (2026-09-28):** `TRA-01`, `TRA-02` and `TRA-06` have complete cases and `TRA-07` has its cases except the owner alert. They are pytest tests against real Postgres, referenced from `evals/staff_v2/rules.json` as `test:<file>::<function>` (checked by `validate_rules.py`). Three tests were added for them: two simultaneous deliveries of the same `sid` store one message; a failed send is retried and reaches the provider exactly once; a provider cap error isn't retried (adapter called once even with `retries=3`). `TRA-03`, `TRA-04`, `TRA-05` and `TRA-08` are marked `blocked_by: slice 1` in `rules.json`: they need the graph's failure node, the confirm piece and the session-reading tools.
 
 ## Slice 1: `understand`, `ask_for_data`, `respond` and documents (requests 7 and 8)
 **Pieces:** document 13 (`read_context`, shortcuts, `classify_request`, gate, `queue_request`, `out_of_scope`, `safe_failure`), 15, 16 and document 09's subgraph.
