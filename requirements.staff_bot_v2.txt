@@ -1,0 +1,19 @@
+# What the staff bot (`staff_bot_v2`, image `Dockerfile.staff_bot_v2`) needs to RUN. The root requirements.txt also carries
+# the old bot (Playwright, Stripe, Slack, fpdf2...), the tests (pytest, moto) and the other model providers (openai,
+# google-genai: `llm.py` imports them lazily and production uses Anthropic only), which made every build install ~130
+# packages and take ~4 minutes. Keep the pins here in step with requirements.txt.
+# If the service fails at start with "No module named X", X belongs here.
+flask
+gunicorn
+requests
+twilio
+anthropic==1.8.0
+langsmith>=0.14.1
+pydantic>=2.12
+langgraph>=1.0.10
+langgraph-checkpoint-postgres>=3.0.0
+psycopg[binary]>=3.2.10
+# db.py (the old bot's module) still creates the franchise tables for `init-db`, with its own psycopg2 pool.
+psycopg2-binary
+itsdangerous>=2.2.0
+boto3>=1.35
