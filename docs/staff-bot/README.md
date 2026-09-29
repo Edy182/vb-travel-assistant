@@ -37,16 +37,20 @@ taxonomía, el grafo, cada subgrafo y pieza compartida, el modelo de datos, los 
 | 29 | `29-interfaz-de-modelo.md` | Adaptador por proveedor (Anthropic/OpenAI/Google), verificado con llamadas reales; comparación de 3 proveedores bloqueada hasta corte 1 |
 | 30 | `30-gasto-llm.md` | Traza por llamada, topes diario/mensual por franquicia, errores de tope de Anthropic identificados |
 | 31 | `31-langsmith-apagado.md` | Clientes envueltos con LangSmith siempre, `LANGSMITH_TRACING` decide; bug real de compatibilidad encontrado y parchado |
+| 32 | `32-conteo-de-mensajes.md` | Cuenta mensajes entrantes/salientes y el cargo de Twilio por franquicia, junto con `gasto_llm` |
 
 `staff_bot_v2/` tiene el código del corte 0: `contratos.py`, `esquema.py`, `recepcion.py`, `envio.py`,
-`modelo.py`, `gasto.py`, `dev.py` (bases de pruebas locales) y sus pruebas en `staff_bot_v2/tests/`.
+`modelo.py`, `gasto.py`, `costo_mensajes.py`, `dev.py` (bases de pruebas locales) y sus pruebas en
+`staff_bot_v2/tests/`.
 `diagramas/` tiene el HTML fuente de cada artefacto publicado, con su URL en `diagramas/README.md`.
 `evals/staff_v2/` tiene el conjunto de evaluación del enrutador y la tabla regla-caso (`reglas.json`), con dos
 validadores gratuitos: `validar_casos.py` y `validar_reglas.py`.
 
 ## Estado (28-sep-2026)
-Diseño completo. Corte 0 (documento 21) en curso: esquema de base de datos, contratos, recepción (idempotencia,
-ráfaga, cola de fallidos), durabilidad con Postgres (documento 26 -- primer uso real de `langgraph` en el repo) y
-bandeja de salida (documento 27) ya tienen código y pruebas. Pendiente del corte 0: gasto por franquicia, interfaz para llamar
-al modelo. Pendiente de Edgar: workspace de desarrollo en la consola de Anthropic, remitente de WhatsApp en
-Twilio con las seis plantillas.
+Diseño completo. Las 10 tareas de plomería del corte 0 (documento 21) tienen código y pruebas: esquema de base
+de datos, contratos, recepción, durabilidad con Postgres (primer uso real de `langgraph` en el repo), bandeja de
+salida, límites de Twilio, interfaz de modelo con los 3 proveedores, gasto por franquicia, LangSmith apagado y
+conteo de mensajes. **Falta escribir los casos de conversación de las reglas `TRA-01` a `TRA-08`** para que el
+corte 0 cumpla su "Terminado" completo (documento 21) — la plomería no es lo mismo que las reglas con caso.
+Pendiente de Edgar: workspace de desarrollo en la consola de Anthropic (ya con saldo cargado en OpenAI/Gemini
+para pruebas de comparación futuras), remitente de WhatsApp en Twilio con las seis plantillas.
