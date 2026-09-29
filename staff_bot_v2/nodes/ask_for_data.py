@@ -238,6 +238,63 @@ def record_attempt(conn, tenant_id: int, question_id: int) -> int:
     return row[0]
 
 
+# --- the same piece with no pause: the answer applied from the database row ---
+
+class AnswerStatus(StrEnum):
+    ANSWERED = "answered"
+    NOT_UNDERSTOOD = "not_understood"   # asked again, with the question rebuilt
+    ON_HOLD = "on_hold"                 # asked twice already: left pending, nothing is lost
+    GONE = "gone"                       # closed, expired or never existed: nothing to answer
+
+
+@dataclass(frozen=True)
+class AnswerOutcome:
+    status: AnswerStatus
+    question_id: int
+    kind: QuestionKind | None = None
+    subject: dict | None = None
+    operation_id: int | None = None
+    draft_id: int | None = None
+    answer: dict | None = None          # the chosen option, or {"text": ...} for a free-text question
+    messages: tuple[OutputMessage, ...] = ()
+
+
+def answer_question(conn, tenant_id: int, salesperson_id: int, question_id: int, reply: Reply) -> AnswerOutcome:
+    """Applies a reply to an open question using ONLY the database row (document 05, section 15: a
+    live `interrupt` is abandoned when a new message arrives on its thread, but this row is not).
+    Same rules as the graph piece: tap, number, label or part of one; at most MAX_REASKS re-asks,
+    then on hold. Tenant AND salesperson scoped: another person's question is `GONE`, never answered."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT draft_id, operation_id, data, options, attempts FROM pending_questions
+               WHERE id = %s AND tenant_id = %s AND vendedor_id = %s AND status = 'open'
+                 AND (expires_at IS NULL OR expires_at > now())""",
+            (question_id, tenant_id, salesperson_id))
+        row = cur.fetchone()
+    if row is None:
+        return AnswerOutcome(AnswerStatus.GONE, question_id)
+    draft_id, operation_id, data, raw_options, attempts = row
+    kind, subject = QuestionKind(data["kind"]), data.get("subject", {})
+    options = [Option(**o) for o in (raw_options or [])]
+    known = dict(question_id=question_id, kind=kind, subject=subject, operation_id=operation_id, draft_id=draft_id)
+
+    if options:
+        chosen = match_option(reply, options, question_id)
+        answer = chosen.__dict__ if chosen else None
+    else:
+        answer = {"text": reply.text.strip()} if reply.text.strip() else None
+    if answer is not None:
+        resolve_question(conn, tenant_id, question_id)
+        return AnswerOutcome(AnswerStatus.ANSWERED, answer=answer, **known)
+    if attempts >= MAX_REASKS:
+        put_question_on_hold(conn, tenant_id, question_id)
+        return AnswerOutcome(AnswerStatus.ON_HOLD, messages=(hold_message(subject),), **known)
+    attempt = record_attempt(conn, tenant_id, question_id)
+    return AnswerOutcome(AnswerStatus.NOT_UNDERSTOOD,
+                         messages=tuple(build_question(kind, subject, options, question_id=question_id, attempt=attempt)),
+                         **known)
+
+
 # --- the piece as a LangGraph subgraph ---
 
 class AskState(TypedDict, total=False):
