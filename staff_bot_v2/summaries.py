@@ -1,0 +1,77 @@
+# -*- coding: utf-8 -*-
+"""The summary the salesperson reads before anything is written (document 14, decision 8: numbers and names are set by code).
+No model: a template per kind of operation, with money and dates formatted here. Spanish, because that is what the
+salesperson reads (`[NEEDS CLARIFICATION]` the wording is a first draft for Edgar and Gisela to correct).
+
+Every free-text value is cut to a fixed size, so the whole summary always fits WhatsApp's 1024 characters for a message
+with buttons, however long a name or a note is: `ButtonsMessage` refuses a longer body, so a summary that didn't fit would
+be a crash at the worst moment (`MAX_SUMMARY_CHARS` and a test with absurd inputs guard it).
+"""
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from staff_bot_v2.operation_data import Kind, OperationData
+
+MONTHS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+MAX_SUMMARY_CHARS = 1000  # below the 1024 of a message with buttons
+CAPS = {"name": 80, "place": 60, "notes": 120}
+
+
+def format_date(value: date) -> str:
+    return f"{value.day} {MONTHS[value.month - 1]} {value.year}"
+
+
+def format_money(amount: Decimal, currency: str | None) -> str:
+    text = f"{amount:,.2f}"
+    if text.endswith(".00"):
+        text = text[:-3]
+    return f"${text} {currency or 'MXN'}"
+
+
+def _cut(text: str | None, limit: int) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _travellers(data: OperationData) -> str | None:
+    parts = []
+    if data.adults:
+        parts.append(f"{data.adults} adulto" + ("s" if data.adults != 1 else ""))
+    if data.children:
+        ages = f" ({', '.join(str(a) for a in data.children_ages)} años)" if data.children_ages else ""
+        parts.append(f"{data.children} menor" + ("es" if data.children != 1 else "") + ages)
+    return ", ".join(parts) or None
+
+
+def operation_summary(data: OperationData, *, today: date, repeat: dict | None = None) -> str:
+    """`repeat` is what `find_repeat` found (`client`, `destination`, `folio_number`, `kind`, `departure`): shown once, as a warning."""
+    is_sale = data.kind == Kind.SALE
+    lines = [f"Esto entendí de la {'venta' if is_sale else 'cotización'}:"]
+    supplier = _cut(data.supplier_name, CAPS["place"]) or (f"proveedor #{data.supplier_id}" if data.supplier_id else None)
+    rows = [
+        ("Cliente", _cut(data.primary_passenger, CAPS["name"])),
+        ("Destino", _cut(data.destination, CAPS["place"])),
+        ("Salida", format_date(data.departure_date) if data.departure_date else None),
+        ("Regreso", format_date(data.return_date) if data.return_date else None),
+        ("Viajan", _travellers(data)),
+        ("Precio", format_money(data.price, data.currency) if data.price is not None else None),
+        ("Comisión", format_money(data.commission, data.currency) if data.commission is not None else None),
+        ("Proveedor", supplier),
+        ("Pago límite", format_date(data.payment_due_date) if data.payment_due_date else None),
+        ("Hotel", _cut(" ".join(x for x in (data.hotel, data.hotel_category) if x), CAPS["place"]) or None),
+        ("Notas", _cut(data.notes, CAPS["notes"]) or None),
+        ("Fecha", format_date(data.operation_date or today)),
+    ]
+    lines += [f"• {label}: {value}" for label, value in rows if value]
+    if repeat:
+        what = "una venta" if repeat.get("kind") == "sale" else "una cotización"
+        folio = f" (folio {repeat['folio_number']})" if repeat.get("folio_number") else ""
+        lines.append(f"Ojo: ya hay {what} de {_cut(repeat.get('client'), CAPS['name'])} a "
+                     f"{_cut(repeat.get('destination'), CAPS['place'])} con esa salida{folio}.")
+    lines.append("¿La registro así?")
+    text = "\n".join(lines)
+    if len(text) > MAX_SUMMARY_CHARS:  # cannot happen with the caps; if it does it is a bug to see, not to hide
+        raise ValueError(f"the summary has {len(text)} characters; the limit is {MAX_SUMMARY_CHARS}")
+    return text
