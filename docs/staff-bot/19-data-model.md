@@ -70,7 +70,7 @@ expired), `resulting_operation_id`, `confirmed_payload JSONB` (what the person l
 
 **`documents`**
 `operation_id` (null while it waits for an owner), `draft_id`, `payment_id` (proof of a payment), `status` (pending or attached), `type` (itinerary, quote, voucher,
-payment_proof, id_document, passport, other), `file_name`, `url`, `mime`, `size_bytes`, `fingerprint` (SHA-256), `text`, `sensitive` (generated column:
+payment_proof, id_document, passport, other), `file_name`, `url` (a web link to another site), `storage_key` (the file's key in the bucket; exactly one of the two is set, enforced by a CHECK), `mime`, `size_bytes`, `fingerprint` (SHA-256), `text`, `sensitive` (generated column:
 id document or passport), `uploaded_by`. `CHECK (operation_id IS NOT NULL OR status = 'pending')` and unique `(operation_id, fingerprint)` when there's a fingerprint.
 
 **`passengers`** (`operation_id`, `name`, `type`, `age`, `is_primary`; no ID numbers), **`flights`** (`operation_id`, `leg`, `airline`, `number`,

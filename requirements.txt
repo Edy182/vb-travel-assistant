@@ -60,3 +60,8 @@ langsmith>=0.14.1
 # itsdangerous (slice 1): signs the expiring download links (staff_bot_v2/download_links.py).
 # Flask already brings it in as a transitive dependency; declared because staff_bot_v2 uses it directly.
 itsdangerous>=2.2.0
+
+# boto3 (slice 1): talks to the S3-compatible Railway Bucket (staff_bot_v2/storage.py). moto is only for
+# tests: an in-process S3 server that speaks the real S3 HTTP protocol.
+boto3>=1.35
+moto[server]>=5

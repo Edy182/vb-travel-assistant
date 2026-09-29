@@ -159,18 +159,36 @@ def test_a_document_without_an_operation_is_only_allowed_pending(conn, tenant_an
     with conn.cursor() as cur:
         with pytest.raises(psycopg.errors.CheckViolation):
             cur.execute(
-                "INSERT INTO documents (tenant_id, status, file_name) VALUES (%s, 'attached', 'x.pdf')",
+                "INSERT INTO documents (tenant_id, status, file_name, storage_key) VALUES (%s, 'attached', 'x.pdf', 'k')",
                 (tenant_id,),
             )
     conn.rollback()
 
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO documents (tenant_id, status, file_name, type) VALUES (%s, 'pending', 'x.pdf', 'id_document') RETURNING sensitive",
+            "INSERT INTO documents (tenant_id, status, file_name, type, storage_key) "
+            "VALUES (%s, 'pending', 'x.pdf', 'id_document', 'k') RETURNING sensitive",
             (tenant_id,),
         )
         assert cur.fetchone()[0] is True  # the generated column, not something the code wrote
     conn.commit()
+
+
+def test_a_document_has_exactly_one_location(conn, tenant_and_salesperson):
+    # Rule: a document is a stored file (storage_key) OR a link to another site
+    # (url), never neither and never both.
+    tenant_id, _ = tenant_and_salesperson
+    insert = ("INSERT INTO documents (tenant_id, status, file_name, url, storage_key) "
+              "VALUES (%s, 'pending', 'x', %s, %s)")
+    for url, key in [(None, None), ("https://example.test/x", "1/2026-09/abcdef123456-x.pdf")]:
+        with conn.cursor() as cur:
+            with pytest.raises(psycopg.errors.CheckViolation):
+                cur.execute(insert, (tenant_id, url, key))
+        conn.rollback()
+    for url, key in [("https://example.test/x", None), (None, "1/2026-09/abcdef123456-x.pdf")]:
+        with conn.cursor() as cur:
+            cur.execute(insert, (tenant_id, url, key))
+        conn.commit()
 
 
 def test_similar_suppliers_by_trigram(conn, tenant_and_salesperson):
