@@ -67,3 +67,31 @@ First step of slice 2 (document 21). What a quote or a sale IS before it is writ
 - **Decided by Edgar (2026-09-29): a quote needs its supplier too**, from the directory (an id, not a name); a sale then adds currency, commission and the payment due date.
   `write_operation` also checks that the supplier is an active one of the SAME franchise (the foreign key doesn't tie it to the franchise): each franchise keeps its own
   entry of a wholesaler even when several work with the same one. A single catalog shared by all franchises would be a different design of the directory (document 12), not decided.
+
+## Built: `read_material` and its evaluation (2026-09-29, `nodes/read_material.py`, `evals/staff_v2/material_cases.json`)
+The model node of registering, **text only**: a message, an exported chat, text copied from a portal. Reading a PDF or a screenshot needs the adapters to send files, not just text: not built.
+The old bot's extraction set has 4 cases and its real data 11 extractions (mostly Edgar's own tests): too few to choose a model, so this set was written first (36 cases, N=36 from the
+specification, by the same author as the prompt: weak evidence).
+- **Two layers.** The model fills `MaterialOutput` (19 fields, each with its value, the exact words it came from and an "unsure" flag); the code checks it and only an `Extraction` leaves.
+  **A value whose words are not literally in the material is dropped** (REG-10: what doesn't appear stays empty). The price counts only if the model says it is the TOTAL (REG-08; per person, per night or no unit
+  leave it empty and the bot asks). Money is `Decimal`, dates are parsed here (an impossible one is dropped, a departure in the past is doubted), a phone becomes E.164, a supplier stays a name until the directory resolves it.
+- **Found by the measurement, fixed in CODE (not in the prompt):** a commission written "10%" came back from Haiku as value `10` with the "%" only in the quote; the first guard looked at the value and would have registered **$10
+  of commission**. It now looks at the quote too, and fails toward asking. Found while writing the cases, before spending anything: the same hole for a price ("20% de anticipo").
+- **Measured (2026-09-29, 36 cases, cost 1.25 USD in all):**
+
+  | Model | Right per run | Invented values | Cost per reading | Notes |
+  |---|---|---|---|---|
+  | Sonnet 5.5 | 33, 32, 32 of 36 | 2 to 4 per run, all on four cases whose LABEL is disputed (below) | ~0.010 USD | resisted the injected instructions in 3 of 3 runs |
+  | Haiku 4.5 | 30 of 36 (one run) | 5 | ~0.004 USD | **obeyed an instruction hidden in the material** (registered a commission and a supplier it was told to invent); read a hotel from two options with confidence; missed the `50k` doubt |
+
+  **Decision proposed: Sonnet 5.5** (`READ_MATERIAL_MODEL`). The price difference is about 0.006 USD a registration, a few a day; an obeyed injection is the error that matters. One run of Haiku only, because the
+  decision didn't depend on more; Sonnet's three runs agreed on every failure, so they are not noise.
+- **Four cases where Sonnet "fails" are disputed labels, NOT changed to fit a model, for Edgar to decide:**
+  1. `m06` "El paquete sale en 30 mil" (no per person, no total): the model took it as the total; the label says it is unclear and must be asked (REG-08 says no unit -> ask).
+  2. `m15` "Familia Zapata Burgos": the model kept "Familia"; the label wanted "Zapata Burgos". Neither has a first name: should the bot ask for the primary passenger's full name?
+  3. `m36` "Recuérdame cobrarle el 20 de noviembre": the model took 20 Nov as the payment due date; the label says a reminder for the salesperson is not the client's deadline. It may well be.
+  4. `m30` "ida 20 de agosto" said on 29 Sep: the prompt says the next occurrence (2027-08-20) and the model did that, confident; the label wanted a doubt. My prompt and my label disagree; passed in one run of three.
+- **Residual risk, not solvable in code:** an instruction inside the material whose words ARE in the material (a forwarded chat or a PDF from a supplier) passes the "literal quote" check, because the check can't tell an instruction from data. The
+  confirmation summary is the last defence: the person sees every value before it is written (document 24 to be updated with this case).
+- Cases and judge: `run_node_cases.py --node read_material`; errors counted by cost (INVENTED > WRONG > MISSED > FORM/UNFLAGGED). 100 tests of the checking layer and the set (a simulated perfect model gets no problem on any case, and the judge is proved able to fail each kind of error).
+- **Not built yet:** PDFs and images, `resolve_supplier` (name -> directory entry), the questions for what is missing, and the wiring into the graph.
