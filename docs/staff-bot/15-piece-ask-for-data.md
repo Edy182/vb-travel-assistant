@@ -82,3 +82,13 @@ A button label holds 20 characters and a list row 24 (Twilio, document 28), so "
 visible. In a list, a row whose label is cut carries the whole name in its description. A list doesn't show numbers, so
 a re-ask over a list says "escribe el nombre" instead of "escribe su número". Each line is capped at 150 characters
 and the body at 1024 (WhatsApp's limit), however long the names.
+
+## Built: the same piece with no pause, `answer_question` (2026-09-29)
+`ask_for_data.answer_question(conn, tenant, salesperson, question_id, reply)` applies a reply using only the
+`pending_questions` row: same matching (tap, number, label, part of one), same limit of two re-asks, then on hold.
+It answers `ANSWERED`, `NOT_UNDERSTOOD` (with the question rebuilt in new words), `ON_HOLD` or `GONE` (closed,
+expired, not the person's, another franchise's: never answered). Why: a live `interrupt` is abandoned when a new
+message arrives on its thread (document 05, section 15), and the row is not. The documents subgraph uses this
+one; the LangGraph piece above stays for a flow that needs a real pause. `open_question` saves the row and returns
+the messages, and a question whose `subject` says `purpose: "send"` asks "¿De cuál venta quieres el itinerario?"
+instead of "¿De quién es este archivo?".

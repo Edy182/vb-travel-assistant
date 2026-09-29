@@ -1,0 +1,83 @@
+# -*- coding: utf-8 -*-
+"""The parent graph: one turn of the staff bot, from a message to the outbox.
+
+    START -> understand --(route)--> documents ---------+
+                              |----> resume_pending ----+--> respond -> END
+                              |----> not_built ---------+
+                              +----> respond (a greeting, unclear, a stale button...)
+
+`understand` (document 13) leaves `route` in the state and this graph does the routing, so no piece
+ever runs another one. `respond` (document 16) is the only exit: every path ends there, and
+nothing but `respond` writes to the outbox.
+
+`resume_pending` is where a reply to an open question lands. It reads the question from its
+database row (`ask_for_data.answer_question`), not from a paused graph: a live pause is abandoned
+when a new message arrives on its thread (document 05, section 15), the row is not. A NEW topic while
+a question is open is routed by `understand` like any request and leaves the question open.
+
+`not_built`: the subgraphs that do not exist yet (register, query, change/cancel, payments,
+reminders, suppliers) and the confirmation piece answer honestly that they can't do it yet, instead
+of failing or pretending. Each one is replaced by its real subgraph as it is built.
+
+Uses `langgraph`.
+"""
+from __future__ import annotations
+
+from staff_bot_v2 import documents_flow, llm
+from staff_bot_v2.contracts import ResultType, State
+from staff_bot_v2.nodes.ask_for_data import AnswerStatus, Reply, answer_question
+from staff_bot_v2.respond import make_respond
+from staff_bot_v2.understand import make_understand
+
+# The pieces `understand` may hand the turn to, and the node each one runs in.
+BUILT_ROUTES = {"documents": "documents", "resume_pending": "resume_pending", "respond": "respond"}
+
+
+def _result(kind: ResultType, **data) -> dict:
+    return {"type": kind.value, "data": data}
+
+
+def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url: str):
+    """The (uncompiled) `StateGraph` of a turn. `get_conn` gives a database connection (never in the
+    state); `adapter` is the model; `storage` keeps the files; `base_url` is the public address the
+    signed download links are built on."""
+    from langgraph.graph import END, START, StateGraph
+
+    # Registry of who answers a question, by the `flow` the asking piece wrote in the question's subject.
+    answerers = {documents_flow.FLOW: lambda conn, user, outcome: documents_flow.answer(
+        conn, storage, user, outcome, base_url)}
+
+    def resume_pending(state: State) -> dict:
+        user, pending = state["user"], state["pending_question"]
+        reply = Reply(**state["context"]["reply"])
+        conn = get_conn()
+        outcome = answer_question(conn, user["tenant_id"], user["salesperson_id"], pending["id"], reply)
+        if outcome.status == AnswerStatus.GONE:
+            return {"result": _result(ResultType.NOT_DONE, reason="esa pregunta ya no está vigente. Dime qué necesitas.")}
+        if outcome.status != AnswerStatus.ANSWERED:  # asked again, or left on hold: the outcome carries what to say
+            return {"output": [m.model_dump() for m in outcome.messages]}
+        flow = outcome.subject.get("flow")
+        if flow not in answerers:
+            control = dict(state.get("control") or {})
+            control["errors"] = [*control.get("errors", []), f"resume_pending: no answerer for flow {flow!r}"]
+            return {"result": _result(ResultType.NOT_AVAILABLE), "control": control}
+        return answerers[flow](conn, user, outcome)  # already a state update: {"result": ...} or {"output": ...}
+
+    def not_built(state: State) -> dict:
+        return {"result": _result(ResultType.NOT_DONE, reason="eso todavía no lo sé hacer por aquí.")}
+
+    def by_route(state: State) -> str:
+        return BUILT_ROUTES.get(state["route"], "not_built")
+
+    graph = StateGraph(State)
+    graph.add_node("understand", make_understand(get_conn, adapter).compile())
+    graph.add_node("documents", documents_flow.make_documents(get_conn, adapter, storage, base_url=base_url).compile())
+    graph.add_node("resume_pending", resume_pending)
+    graph.add_node("not_built", not_built)
+    graph.add_node("respond", make_respond(get_conn))
+    graph.add_edge(START, "understand")
+    graph.add_conditional_edges("understand", by_route, ["documents", "resume_pending", "respond", "not_built"])
+    for node in ("documents", "resume_pending", "not_built"):
+        graph.add_edge(node, "respond")
+    graph.add_edge("respond", END)
+    return graph

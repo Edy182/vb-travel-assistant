@@ -86,6 +86,8 @@ def normalize(text: str) -> str:
 # --- the questions (Spanish: the salesperson reads these) ---
 
 def _first_line(kind: QuestionKind, subject: dict) -> str:
+    if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "send":
+        return f"¿De cuál venta quieres {subject.get('type_label') or 'el documento'}?"
     if kind == QuestionKind.WHICH_OPERATION:
         return f"¿De quién es este archivo? Lo tengo guardado sin dueño: {subject.get('file_name', 'el archivo')}."
     if kind == QuestionKind.DOCUMENT_TYPE:
@@ -203,6 +205,17 @@ def save_pending_question(conn, tenant_id: int, salesperson_id: int, kind: Quest
         question_id = cur.fetchone()[0]
     conn.commit()
     return question_id
+
+
+def open_question(conn, tenant_id: int, salesperson_id: int, kind: QuestionKind, subject: dict,
+                  options: list[Option], *, draft_id: int | None = None,
+                  operation_id: int | None = None) -> tuple[int, list[dict]]:
+    """Saves the question and returns it with the messages that ask it: what a node needs to
+    ask WITHOUT a pause (the answer comes back through `answer_question`, from the row)."""
+    question_id = save_pending_question(conn, tenant_id, salesperson_id, kind, subject, options,
+                                        draft_id=draft_id, operation_id=operation_id)
+    messages = build_question(kind, subject, options, question_id=question_id, attempt=0)
+    return question_id, [m.model_dump() for m in messages]
 
 
 def _set_status(conn, tenant_id: int, question_id: int, status: str) -> None:

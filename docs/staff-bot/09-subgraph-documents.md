@@ -287,3 +287,37 @@ then the mitigation is type and size validation and storing outside any public p
 - Request 8: it's sent as a file or a link; if there's none of that type it says so; with several vouchers it asks
   which; for the itinerary it sends the most recent and notes it.
 - Deleting documents doesn't go through WhatsApp.
+
+## Built: the subgraph wired, and the parent graph (2026-09-29, `documents_flow.py`, `turn.py`)
+Both paths run end to end through the parent graph in conversation tests (real Postgres, disk store, scripted
+model): `tests/test_turn.py`, 30 tests. What they prove: a file that names its owner and type is saved at once; one
+with no owner is kept `pending` and the short reply ("marisol", a tap, "2") attaches it with no model call; one
+whose type is unclear (or whose classification failed twice) is kept and asks the type from a fixed list of the seven
+types, then the owner; the same file twice is "already had it" and stored once; a bad file is refused and nothing is
+stored; asking for a file hands over a signed link (an attachment, a one-hour link for an ID or passport, the web link
+as it is); several vouchers ask which; no operation named asks whose; a person without permission never gets a
+passport, and nothing is recorded; a new topic while a question is open leaves the question open and it can still be
+answered afterwards; a franchise never sees another's operations or documents.
+- **DECISION (reversible): questions are answered from the database row, not from a paused graph.** A live
+  `interrupt` is abandoned when a new message arrives on its thread (document 05, section 15), and on WhatsApp people
+  change topic constantly; the `pending_questions` row survives. `ask_for_data.open_question` writes the row and
+  builds the messages; `ask_for_data.answer_question` reads it back and applies the reply with the same matching
+  rules, the same two re-asks, then on hold. What the answer needs (which file, which operation) travels in the
+  row's `subject`, written by code. The LangGraph version of the piece (`make_ask_for_data`) stays, tested, and is
+  the one to use if a flow ever needs a pause that nothing can interrupt.
+- **Two nodes, not ten** (`send`, `save`): the steps are plain functions chained inside one node per path, because
+  none of them pauses and each extra node is a checkpoint write (document 26). Same declared deviation as `respond`.
+- **One file per message.** The first is saved and the reply says the rest weren't. Reversible.
+- **A file is never lost to a model failure:** if `classify_file` fails twice the file is kept `pending` and the
+  person picks the type. If `interpret_document_request` fails twice the person is asked what they need instead.
+- **Re-checked where the answer lands:** `send_document` checks permission, tenant, operation and status again,
+  because an answered question is not a permission.
+- The file's bytes are read from `input.files[i].path`, put there by intake; the state never holds bytes.
+- Mutation-checked (each removal fails a test): the permission check, the operation, tenant and status filters of
+  `send_document`, the delivery record, the type change, the several-files note, both model-failure fallbacks, the
+  spend-cap answer, the routing, and the "question closed meanwhile" answer. Three survived at first (the tenant
+  filter, redundant behind `find_operation`; the closed-question race; a status filter) and got their own tests.
+- **Not built:** links (`open_link` isn't called yet) and the transcription of a PDF's text; the `/d/<token>` route;
+  intake putting the bytes on disk; "which of these pending files?" (`ask_which_pending`) when two questions are
+  open and the reply is ambiguous; the diagram `subgrafo-documentos.html` still shows the old order. After
+  "De X tengo: ... ¿Cuál te mando?" nothing is stored, so the reply is a new request that asks whose it is.

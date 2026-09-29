@@ -129,3 +129,21 @@ def test_an_empty_free_text_reply_is_reasked(conn, who):
     qid = _ask(conn, who, QuestionKind.DOCUMENT_TYPE, [])
     out = _answer(conn, who, qid, "   ")
     assert out.status == AnswerStatus.NOT_UNDERSTOOD and isinstance(out.messages[0], TextMessage)
+
+
+# --- open_question: the question and its messages, with no pause ---
+
+def test_open_question_saves_the_row_and_returns_the_messages_that_ask_it(conn, who):
+    tenant, person = who
+    qid, messages = afd.open_question(conn, tenant, person, QuestionKind.WHICH_OPERATION, SUBJECT, OPS)
+    assert _row(conn, qid) == ("open", 0)
+    assert messages[0]["type"] == "buttons" and messages[0]["buttons"][0]["id"] == f"p:{qid}:0"
+
+
+def test_a_question_to_pick_the_sale_of_a_file_to_send_does_not_talk_about_a_file_without_owner(conn, who):
+    tenant, person = who
+    _, [message] = afd.open_question(conn, tenant, person, QuestionKind.WHICH_OPERATION,
+                                     {"purpose": "send", "type_label": "el itinerario"}, OPS)
+    assert "¿De cuál venta quieres el itinerario?" in message["body"] and "sin dueño" not in message["body"]
+    _, [message] = afd.open_question(conn, tenant, person, QuestionKind.WHICH_OPERATION, {"purpose": "send"}, OPS)
+    assert "el documento" in message["body"]
