@@ -64,6 +64,26 @@ Haiku 4.5 through our own adapter (no LangChain; `langgraph` enters when the nod
   label nor the prompt was changed). Both injection cases were ignored. 25 cases written by the same person who
   wrote the prompt is weak evidence: real files from the first franchises must be added.
 - Cost of that run: 0.031 USD. The runner has a hard spend cap.
+- **Same 25 cases on four models (2026-09-28, one run each):**
+
+  | Model | Right | Wrong with confidence | Asked too much | Cost of the 25 calls |
+  |---|---|---|---|---|
+  | Claude Haiku 4.5 (current) | 24/25 | 0 | 1 (`f20`) | 0.031 USD |
+  | Claude Sonnet 5.5 | 25/25 | 0 | 0 | 0.084 USD |
+  | OpenAI gpt-5-nano | 24/25 | 1 (`f19`: filed the utility bill as a payment proof) | 0 | 0.009 USD |
+  | Google gemini-3.1-flash-lite | 25/25 | 0 | 0 | 0.004 USD |
+
+  **Not enough to switch models.** One run of 25 self-written cases: the differences are a single case each.
+  Haiku's own miss moved between runs (`f19` in the first run, `f20` in the second), so there is run-to-run
+  variance: the Anthropic adapter doesn't set a temperature (the 1.x SDK removed the parameter), so the model
+  samples at its default. To compare fairly it needs 3 or more runs per model and real files. What the table does
+  show: at this volume the price differences are cents per month, so quality decides, not cost; and
+  gpt-5-nano's confident mistake is the kind of error that matters most here.
+- **Bugs found only by running a second model:** Sonnet 5.5 answers with a thinking block before the text
+  (the Anthropic adapter read `content[0].text` and crashed; fixed, with a regression test), and reasoning models
+  spend output tokens thinking (gpt-5-nano used 192 of a 200-token ceiling and returned nothing), so the node's
+  ceiling went from 200 to 2048 (a ceiling is only paid for if used). Google returned a transient 503 once;
+  the SDK retries and a rerun passed.
 
 ## Deliberately pending: Word, Excel and PowerPoint (decided 2026-09-28: written down, not built)
 Edgar thinks they may need to be accepted later. Nothing is built now: the real base rate is N=4 (the old bot's

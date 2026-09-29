@@ -11,7 +11,8 @@ import pytest
 from staff_bot_v2 import llm
 from staff_bot_v2.contracts import DocumentType
 from staff_bot_v2.nodes.classify_file import (
-    ClassifyFileOutput, OpenOperation, check_classification, classify_file, _build_user_prompt,
+    MAX_OUTPUT_TOKENS, ClassifyFileOutput, OpenOperation, check_classification, classify_file,
+    _build_user_prompt,
 )
 
 DSN = os.environ.get("STAFF_BOT_DEV_DATABASE_URL")
@@ -129,7 +130,7 @@ def test_classify_file_calls_the_model_once_and_logs_the_spend(conn, tenant_id):
 
     assert result.operation_id == 205 and result.document_type == DocumentType.ITINERARY
     assert len(adapter.received) == 1
-    assert adapter.received[0]["max_tokens"] == 200
+    assert adapter.received[0]["max_tokens"] == MAX_OUTPUT_TOKENS
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM llm_traces WHERE node='classify_file'")
         assert cur.fetchone()[0] == before + 1

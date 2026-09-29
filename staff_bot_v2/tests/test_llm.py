@@ -115,3 +115,38 @@ def test_google_adapter_real_call():
     adapter = llm.GoogleAdapter(api_key=os.environ["GOOGLE_API_KEY"])
     result = llm.call_model(adapter, system=_TEST_SYSTEM, user=_TEST_USER, schema=_TestResponse)
     _validate_real_call(result)
+
+
+def test_anthropic_adapter_skips_a_thinking_block_before_the_text():
+    # Regression: Sonnet 5.5 answers with a thinking block first, and the
+    # adapter used to read content[0].text (AttributeError on ThinkingBlock).
+    from types import SimpleNamespace
+
+    class _Messages:
+        def create(self, **kwargs):
+            return SimpleNamespace(
+                content=[SimpleNamespace(type="thinking", thinking="hmm"),
+                         SimpleNamespace(type="text", text='{"number": 42, "text": "done"}')],
+                usage=SimpleNamespace(input_tokens=10, output_tokens=5), stop_reason="end_turn")
+
+    adapter = object.__new__(llm.AnthropicAdapter)  # skip __init__: no key, no network
+    adapter._client = SimpleNamespace(messages=_Messages())
+    adapter.model = "claude-haiku-4-5-20251001"
+    result = adapter.call(system="s", user="u", schema=_TestResponse)
+    assert result.output.number == 42
+
+
+def test_anthropic_adapter_raises_invalid_output_if_there_is_no_text_block():
+    from types import SimpleNamespace
+
+    class _Messages:
+        def create(self, **kwargs):
+            return SimpleNamespace(content=[SimpleNamespace(type="thinking", thinking="...")],
+                                   usage=SimpleNamespace(input_tokens=10, output_tokens=200),
+                                   stop_reason="max_tokens")
+
+    adapter = object.__new__(llm.AnthropicAdapter)
+    adapter._client = SimpleNamespace(messages=_Messages())
+    adapter.model = "claude-haiku-4-5-20251001"
+    with pytest.raises(llm.InvalidOutputError):
+        adapter.call(system="s", user="u", schema=_TestResponse)
