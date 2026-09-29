@@ -1,0 +1,137 @@
+# -*- coding: utf-8 -*-
+"""Tests for spend.py. Like test_schema.py, they need a real Postgres and
+skip themselves without STAFF_BOT_DEV_DATABASE_URL. None of them calls a real
+model -- not even the provider-cap ones, which build the SDK's real exception
+by hand instead of spending money to trigger it."""
+import os
+
+import pytest
+from pydantic import BaseModel
+
+from staff_bot_v2 import spend, llm
+
+DSN = os.environ.get("STAFF_BOT_DEV_DATABASE_URL")
+pytestmark = pytest.mark.skipif(not DSN, reason="STAFF_BOT_DEV_DATABASE_URL not configured")
+
+
+class _TestResponse(BaseModel):
+    number: int
+
+
+class _FakeAdapter:
+    provider = "fake"
+    model = "fake-1"
+
+    def __init__(self, cost_usd=0.01, raise_error=None):
+        self._cost_usd = cost_usd
+        self._raise_error = raise_error
+
+    def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024):
+        if self._raise_error is not None:
+            raise self._raise_error
+        return llm.CallResult(
+            output=_TestResponse(number=1), provider=self.provider, model=self.model,
+            input_tokens=100, output_tokens=50, cost_usd=self._cost_usd,
+            latency_seconds=0.01, attempts=1,
+        )
+
+
+@pytest.fixture(scope="module")
+def conn():
+    from staff_bot_v2.dev import prepare_test_database
+    c = prepare_test_database(DSN)
+    yield c
+
+
+@pytest.fixture(scope="module")
+def tenant_id(conn):
+    with conn.cursor() as cur:
+        cur.execute("SELECT id FROM tenants ORDER BY id LIMIT 1")
+        return cur.fetchone()[0]
+
+
+def test_log_call_and_spend_today_add_up_the_same(conn, tenant_id):
+    adapter = _FakeAdapter(cost_usd=0.05)
+    result = llm.call_model(adapter, system="s", user="u", schema=_TestResponse)
+    before = spend.spend_today(conn, tenant_id)
+    spend.log_call(conn, tenant_id, "test_node", result)
+    after = spend.spend_today(conn, tenant_id)
+    assert after == pytest.approx(before + 0.05)
+
+
+def test_check_budget_does_not_raise_without_a_cap_set(conn, tenant_id):
+    with conn.cursor() as cur:
+        cur.execute("UPDATE tenants SET presupuesto_diario_usd = NULL, presupuesto_mensual_usd = NULL WHERE id = %s", (tenant_id,))
+    conn.commit()
+    spend.check_budget(conn, tenant_id)  # should raise nothing
+
+
+def test_check_budget_raises_once_the_daily_cap_is_reached(conn, tenant_id):
+    with conn.cursor() as cur:
+        cur.execute("UPDATE tenants SET presupuesto_diario_usd = 0.01, presupuesto_mensual_usd = NULL WHERE id = %s", (tenant_id,))
+    conn.commit()
+    # more than $0.01 was already spent today by the previous test in this file
+    with pytest.raises(spend.BudgetExceeded):
+        spend.check_budget(conn, tenant_id)
+    with conn.cursor() as cur:
+        cur.execute("UPDATE tenants SET presupuesto_diario_usd = NULL WHERE id = %s", (tenant_id,))  # clean up for the rest of the file
+    conn.commit()
+
+
+def test_call_model_with_spend_does_not_call_if_the_budget_is_already_reached(conn, tenant_id):
+    with conn.cursor() as cur:
+        cur.execute("UPDATE tenants SET presupuesto_diario_usd = 0.0000001 WHERE id = %s", (tenant_id,))
+    conn.commit()
+    adapter = _FakeAdapter()
+    with pytest.raises(spend.BudgetExceeded):
+        spend.call_model_with_spend(conn, tenant_id, "test_node", adapter,
+                                     system="s", user="u", schema=_TestResponse)
+    with conn.cursor() as cur:
+        cur.execute("UPDATE tenants SET presupuesto_diario_usd = NULL WHERE id = %s", (tenant_id,))
+    conn.commit()
+
+
+def test_call_model_with_spend_logs_the_trace_when_it_passes(conn, tenant_id):
+    adapter = _FakeAdapter(cost_usd=0.02)
+    before = spend.spend_today(conn, tenant_id)
+    spend.call_model_with_spend(conn, tenant_id, "test_node", adapter,
+                                 system="s", user="u", schema=_TestResponse)
+    after = spend.spend_today(conn, tenant_id)
+    assert after == pytest.approx(before + 0.02)
+
+
+def test_is_provider_cap_tells_anthropic_rate_limit_apart_from_other_errors():
+    # The REAL SDK exception is built by hand (the same class a real call
+    # would raise), not a generic mock -- to test the real typed hierarchy
+    # without spending money to trigger a genuine 429/400.
+    import httpx2
+    import anthropic
+
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    response_429 = httpx2.Response(429, request=request)
+    cap_error = anthropic.RateLimitError("cap reached", response=response_429, body=None)
+    assert spend._is_provider_cap("anthropic", cap_error) is True
+
+    assert spend._is_provider_cap("anthropic", ValueError("something else")) is False
+    assert spend._is_provider_cap("openai", cap_error) is False  # not verified yet, document 30
+
+
+def test_call_model_with_spend_reraises_as_provider_cap_error(conn, tenant_id):
+    import httpx2
+    import anthropic
+
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    response_400 = httpx2.Response(400, request=request)
+    real_error = anthropic.BadRequestError("You have reached your specified workspace API usage limits.",
+                                            response=response_400, body=None)
+
+    class _AdapterThatRejectsForCap(_FakeAdapter):
+        provider = "anthropic"
+
+        def call(self, **kwargs):
+            raise real_error
+
+    with pytest.raises(spend.ProviderCapError) as exc_info:
+        spend.call_model_with_spend(conn, tenant_id, "test_node", _AdapterThatRejectsForCap(),
+                                     system="s", user="u", schema=_TestResponse)
+    assert exc_info.value.original is real_error

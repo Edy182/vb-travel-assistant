@@ -1,0 +1,52 @@
+# Shared piece: confirm before writing (draft, 2026-09-26)
+
+Diagram and tables: artifact "Confirm before writing piece". The decisions marked as a proposal were
+resolved by Claude on Edgar's delegation; they can be reverted. It's used by register and convert (06), cancel and
+changes to money or deadlines (08), payments (10), new reminders (11) and deleting suppliers (12). It isn't used by
+documents (09), adding suppliers (12) or risk-free changes.
+
+## Structure
+`check_gates` → `save_proposal` → `show_and_wait` (the pause) → `interpret_reply` →
+`revalidate` → `write`. Exits: `discard`, `expired`, `already_executed`, `conflict`, or going back to the subgraph that
+asked. **No model:** the summary is built by code from raw data and a template per action.
+
+## Decisions (proposal)
+1. **A single pause per node, in its own node, with what comes before it repeatable.** Official LangGraph source
+   (docs.langchain.com/oss/python/langgraph/interrupts): the node re-runs from the start on
+   resuming; effects before the pause must be idempotent; the order of several pauses matters; the pause isn't
+   wrapped in `try/except`; and you don't make a loop with the pause inside, but a conditional edge that
+   goes back to the node. That's why `save_proposal` goes before and apart, and re-asking is done through edges.
+2. **Approve or reject as the resume value:** official pattern (`Command(resume=...)` deciding the
+   path), extended to three outputs: confirm, correct, discard.
+3. **WhatsApp buttons: at most three, title up to 20 characters, body up to 1024 and id up to 256**
+   (official Meta source, developers.facebook.com, "Interactive reply buttons"). "Confirm", "Correct"
+   and "Discard" fit. The id carries the proposal and the decision, for example `c:<id>:ok`, and on tapping it arrives in the
+   `button_reply` object. This is from Meta's direct API; today the bot goes through Twilio and I didn't verify that its
+   limits are the same. (Later verified for Twilio, document 28: id up to 200 characters.)
+4. **Expiry on the server, not on the button.** A WhatsApp button stays tappable forever;
+   the proposal stores its expiry and, on confirming, `revalidate` rejects what's expired with a message and offers to
+   prepare it again. An expired proposal isn't reopened. Third-party support (Agno's documentation and
+   agent repositories): fail toward the safe side (don't execute) on expiry, and an expired one can't be
+   acted on. **The period (proposal: 24 hours) is my own judgment.** Drafts last days (document 05); what
+   expires is the summary shown, not the draft.
+5. **Revalidate before writing:** expiry, already executed, the operation's version and permission. It's the same
+   version check as in documents 08 and 10, done in a single piece. Our own judgment.
+6. **Idempotency by proposal id:** tapping Confirm twice, or retrying after a failure, returns the
+   first-time result and doesn't write another.
+7. **Only a button or a clear yes confirms.** Text that isn't a clear yes doesn't confirm: it goes through `understand`
+   with the confirmation pending (document 13). The list of "clear yeses" is short and in code; it has to be
+   written with real eval cases ("dale", "sí, regístrala", "confirmo").
+8. **Numbers and names are set by the code.** The summary is built with templates and money and
+   date formatting in code; the model doesn't take part. Our own judgment, consistent with `verify_figures` in document 07.
+
+## Rules it applies
+Money and deadlines always ask for confirmation; registering and cancelling too; confirming requires a clear yes or the button
+(request 13, rule 5); changes show the before and after (document 08); never half-done data
+(document 05).
+
+## Where each decision comes from
+Official: pauses and resuming (LangGraph), buttons (Meta). Third parties: expiry and failing closed. Our own
+judgment: the 24-hour period, revalidating in a single piece, the list of "clear yeses" and the template-based summary.
+
+**Not verified:** button limits on Twilio (later verified, document 28); the right expiry period in real use; how a
+button tapped after the graph changed version behaves (point 13.3 of document 05).

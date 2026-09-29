@@ -1,24 +1,27 @@
-# Evaluaciones del staff bot v2
+# Staff bot v2 evaluations
 
-Todo lo de esta carpeta corre **gratis** (no llama al modelo) salvo que se diga lo contrario.
+Everything in this folder runs **for free** (it doesn't call the model) unless stated otherwise.
 
-| Archivo | Qué es |
+| File | What it is |
 |---|---|
-| `casos_enrutador.json` | 89 casos del enrutador (`entender`): 45 reales de las trazas del 23 al 26 de septiembre de 2026, con nombres cambiados, y 44 escritos desde la especificación. Más 7 casos de atajos (botones) para pruebas de código |
-| `validar_casos.py` | Comprueba la forma de cada caso y muestra la cobertura por solicitud y por grupo |
-| `reglas.json` | Tabla regla-caso: cada regla confirmada de `docs/staff-bot/` con los casos que la ejercen |
-| `validar_reglas.py` | Comprueba que cada caso citado exista y lista las reglas SIN CASO, las parciales y los conflictos |
+| `router_cases.json` | 89 router (`understand`) cases: 45 real ones from the traces of 2026-09-23 to 26, with names changed, and 44 written from the specification. Plus 7 shortcut (button) cases for code tests |
+| `validate_cases.py` | Checks the shape of each case and shows coverage per request and per group |
+| `rules.json` | Rule-to-case table: each confirmed rule from `docs/staff-bot/` with the cases that exercise it |
+| `validate_rules.py` | Checks that every cited case exists and lists the rules with NO CASE, the partial ones and the conflicts |
 
 ```
-python evals/staff_v2/validar_casos.py
-python evals/staff_v2/validar_reglas.py
+python evals/staff_v2/validate_cases.py
+python evals/staff_v2/validate_rules.py
 ```
 
-## Reglas del conjunto
-- **Los casos reales se anonimizan** antes de entrar: nombres de clientes, teléfonos, ligas y nombres de archivo. Los datos originales
-  viven solo en `respaldo_*/`, que git ignora (contienen datos reales de clientes; no se suben ni se pegan en chats).
-- **Un caso nuevo cita su regla** en `reglas.json`. Una regla nueva o cambiada sin caso aparece como SIN CASO.
-- **Las etiquetas de los casos escritos son propuesta de Claude;** las de los reales, también. Las revisan Edgar y Gisela.
-- `decision` en un caso registra una decisión de especificación tomada al verlo; `parcial` en una regla dice qué le falta.
-- Los casos `conv:` son de `evals/crm/casos_conversacion.json` (bot anterior) y se portan al bot nuevo. El de
-  `sint_insiste_sin_dinero` contradice la especificación nueva y hay que cambiarlo o retirarlo.
+## Rules of the set
+- **Real cases are anonymized** before they go in: client names, phone numbers, links and file names. The original data
+  lives only in `respaldo_*/`, which git ignores (it contains real client data; it is not pushed or pasted into chats).
+- **A new case cites its rule** in `rules.json`. A new or changed rule without a case shows up as NO CASE.
+- **The labels of the written cases are Claude's proposal;** so are the real ones'. Edgar and Gisela review them.
+- `decision` in a case records a specification decision made on seeing it; `partial` in a rule says what it lacks.
+- Message texts and the bot's own past messages inside the cases stay in Spanish: they are test data (what
+  salespeople write and what the bot says to them).
+- Rule ids (`REG-01`, `PAG-09`...) are opaque labels kept from the original numbering; the prefix isn't a word.
+- `conv:` cases are from `evals/crm/casos_conversacion.json` (the previous bot) and get ported to the new bot. The
+  `sint_insiste_sin_dinero` one contradicts the new specification and has to be changed or withdrawn.

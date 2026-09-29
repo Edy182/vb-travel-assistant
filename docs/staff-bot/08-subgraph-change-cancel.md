@@ -1,0 +1,51 @@
+# Subgraph: change and cancel (draft, 2026-09-26)
+
+Requests 5 (change a field of a sale or quote) and 6 (cancel). Diagram and tables: artifact
+"Change and cancel subgraph". Confirmed by Edgar.
+
+## Structure
+Both paths start with `identify_operation` (with several matches it asks which; if there are none,
+it says so) and then split.
+- **Change (5):** `interpret_change` (model: which field and which new value, from a closed list of
+  editable fields), `validate_change` (permission, editable field, sale not cancelled, coherence, ambiguous value),
+  `classify_risk` (money or deadlines ask for confirmation; the rest is applied and reported),
+  `confirm_before_writing` (shared piece) and `apply_change`.
+- **Cancel (6):** `check_cancellable`, `ask_for_reason`, `interpret_reason` (model), `review_payments`,
+  mandatory confirmation, `cancel` and `turn_off_reminders`.
+- Two model nodes: `interpret_change` and `interpret_reason`. The rest is code, reads or pauses.
+
+## Decisions
+1. **Version check on write** (optimistic locking): `apply_change` and `cancel` compare the operation's
+   version with the one that was read; if someone else changed it while waiting for confirmation, nothing
+   is written, it's re-read, the person is told what changed and asked again. Support: general references on
+   concurrency control, not a bot-specific source.
+2. **The confirmation shows before and after** ("from 15,988 to 16,500").
+3. **History before and after executing:** the intent (with its arguments) is recorded before and the
+   result after. A recommended practice for agent actions.
+4. **Cancellation reason as free text:** `interpret_reason` maps a number or free text to a
+   reason from the fixed list, with an output that only admits those values. If it doesn't understand, it shows the
+   list again. "Data entry error" is only chosen if the person says it in those words, and the confirmation
+   shows the chosen reason.
+5. Risk levels (support: third-party guides): reading is approved automatically; writing is approved and logged;
+   destructive actions are stopped. Cancelling always stops; changing depends on the field.
+
+## Rules from the requests that it applies
+- Money and deadlines (price, commission, currency, departure date, due date) ask for confirmation.
+- Required fields can't be left empty. Folio and stage don't change; the sale date does.
+- Each person changes and cancels their own; the franchise owner anyone's.
+- A cancelled operation isn't edited; only the owner reactivates it, from the panel.
+- When changing client data, the bot asks whether it applies to all their sales or just this one.
+- On cancelling, reminders and followups get turned off and documents are kept. A quote
+  that falls through is left as "lost", with a reason. "Data entry error" doesn't count in reports.
+
+## Adjustments of 2026-09-26 after the real cases (proposal; reversible)
+They come from reading 4 days of real messages while building the evaluation set (`evals/staff_v2/`).
+1. **The cancellation reason can be corrected** even though the operation is cancelled; it's the only exception to "a cancelled
+   operation isn't edited". It stays in the history. `validate_change` allows that field on cancelled operations. Changing it to or from
+   "data entry error" goes through `confirm_before_writing`, because it changes what counts in reports.
+2. **Asking to "delete" or "erase" an operation** enters through `identify_operation` as cancel. The node `explain_no_deletion` is added
+   (code, no writes): it says it isn't deleted so the history stays and moves on to `ask_for_reason`.
+3. **Asking to reactivate** has no request of its own: it enters through cancel and `check_cancellable` detects it. The rule that only
+   the owner reactivates from the panel is kept; over WhatsApp `explain_reactivation` is added (code, no writes), which says so and offers to notify the owner.
+   There were three such requests in 4 days: to be reviewed after use.
+This subgraph's diagram (`docs/staff-bot/diagramas/subgrafo-cambiar-cancelar.html`) gets updated with these nodes before merging.

@@ -73,7 +73,7 @@ $1,499-1,999 MXN if economics demand it. Target scale: 20 franchisees this year,
 - **WhatsApp**: **Twilio** para el desarrollo y las primeras franquicias (decisión de Edgar, 2026-09-26). Twilio cobra
   $0.005 por mensaje además de Meta, incluso dentro de la ventana de 24 h. El envío va detrás de un adaptador, así que
   pasar a Meta Cloud API directo es cambiar un solo nodo; se hace cuando el cargo de Twilio por franquicia pase del 10 %
-  de la suscripción o al llegar a 5 franquicias (ver `docs/staff-bot/22-proveedor-de-ia-y-canal.md`).
+  de la suscripción o al llegar a 5 franquicias (ver `docs/staff-bot/22-ai-provider-and-channel.md`).
 - **Chat bot LLM**: migrating Opus 4.7 → Haiku 4.5 for WhatsApp turns. Sonnet +
   Computer Use only for the scraper-agent brain.
 - **Memory**: persistent notes at `.claude/projects/.../memory/` — read `MEMORY.md`
@@ -83,7 +83,7 @@ $1,499-1,999 MXN if economics demand it. Target scale: 20 franchisees this year,
 
 ~$225 USD / ~4,500 MXN per month total (Steel.dev + LLMs + Railway + Meta WA). **Esa cifra contaba Meta directo.** Con
 Twilio hay que sumar $0.005 por mensaje (entrante y saliente): con el volumen de las pruebas serían entre $7.50 y $25 al
-mes por franquicia (`docs/staff-bot/22-proveedor-de-ia-y-canal.md`); el volumen real se mide con las primeras franquicias.
+mes por franquicia (`docs/staff-bot/22-ai-provider-and-channel.md`); el volumen real se mide con las primeras franquicias.
 Per-tenant ~$11. Gross margin at $999 MXN ≈ 78%, at $1,499 MXN ≈ 85%. See
 `memory/project_v1_costs.md` for the full table — update it when lines change, don't
 refigure from scratch.
@@ -91,7 +91,7 @@ refigure from scratch.
 ## Things not to do
 
 - Twilio es el canal de WhatsApp por ahora (decisión de Edgar, 2026-09-26): no propongas migrar a Meta directo salvo
-  que se cumpla la regla de cambio de `docs/staff-bot/22-proveedor-de-ia-y-canal.md`. Sí avisa cuando el cargo por
+  que se cumpla la regla de cambio de `docs/staff-bot/22-ai-provider-and-channel.md`. Sí avisa cuando el cargo por
   mensaje de Twilio pese en el margen.
 - Don't build persistent-Chrome-on-laptop infra. The whole direction is out of it.
 - Don't add `puppeteer-extra-stealth` or other patches to Playwright's Chromium. Dead

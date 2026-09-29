@@ -1,0 +1,117 @@
+# -*- coding: utf-8 -*-
+"""Tests for llm.py. Two groups:
+
+- With a FAKE adapter (always, $0, testing `call_model` itself: the retry and
+  the final error).
+- With the REAL providers (Anthropic, OpenAI, Google) -- these DO cost real
+  cents, and skip themselves unless explicitly requested with
+  STAFF_BOT_RUN_REAL_MODEL_TESTS=1 (spend discipline: not run on every
+  routine `pytest`, same as `--real` in evals/crm). Each one skips separately
+  if that specific key's environment variable is missing.
+"""
+import os
+
+import pytest
+from pydantic import BaseModel
+
+from staff_bot_v2 import llm
+
+RUN_REAL_MODEL_TESTS = os.environ.get("STAFF_BOT_RUN_REAL_MODEL_TESTS") == "1"
+
+
+class _TestResponse(BaseModel):
+    number: int
+    text: str
+
+
+class _FakeAdapter:
+    """Fulfills `llm.ProviderAdapter`. `responses` is an ordered list of
+    BaseModel instances (success) or exceptions (to simulate a validation
+    failure) returned one per call to `call`."""
+    provider = "fake"
+    model = "fake-1"
+
+    def __init__(self, responses):
+        self._responses = iter(responses)
+
+    def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024):
+        item = next(self._responses)
+        if isinstance(item, Exception):
+            raise item
+        return llm.CallResult(
+            output=item, provider=self.provider, model=self.model,
+            input_tokens=10, output_tokens=5, cost_usd=0.0, latency_seconds=0.001, attempts=1,
+        )
+
+
+def test_adapters_build_with_langsmith_wrapped_without_calling_anyone():
+    """$0: calls no provider, only builds. Exists because `wrap_anthropic`
+    from langsmith 0.14.1 really blows up against `anthropic` 1.8.0 without
+    the `_NoCompletions` patch (document 31) -- this test is what catches it
+    if a future version of either one breaks that combination again."""
+    llm.AnthropicAdapter(api_key="test-key-not-used")
+    llm.OpenAIAdapter(api_key="test-key-not-used")
+    llm.GoogleAdapter(api_key="test-key-not-used")
+
+
+def test_cost_usd_computes_per_million_tokens():
+    # Haiku 4.5: $1/$5 per million (document 29). 1000 input tokens and 1000
+    # output tokens -> (1000*1 + 1000*5) / 1_000_000 = 0.006
+    cost = llm._cost_usd("anthropic", "claude-haiku-4-5-20251001", 1000, 1000)
+    assert cost == pytest.approx(0.006)
+
+
+def test_call_model_retries_once_if_the_output_does_not_meet_the_schema():
+    ok = _TestResponse(number=1, text="fine")
+    adapter = _FakeAdapter([llm.InvalidOutputError("wrong the first time"), ok])
+    result = llm.call_model(adapter, system="s", user="u", schema=_TestResponse)
+    assert result.output == ok
+    assert result.attempts == 2  # failed once, worked on the retry
+
+
+def test_call_model_raises_after_exhausting_retries():
+    adapter = _FakeAdapter([
+        llm.InvalidOutputError("wrong"), llm.InvalidOutputError("wrong again"),
+    ])
+    with pytest.raises(llm.InvalidOutputError):
+        llm.call_model(adapter, system="s", user="u", schema=_TestResponse, retries=1)
+
+
+# ---------------------------------------------------------------------------
+# Real providers. STAFF_BOT_RUN_REAL_MODEL_TESTS=1, and each one's key.
+# ---------------------------------------------------------------------------
+
+_TEST_SYSTEM = "You respond only with the requested JSON, nothing else."
+_TEST_USER = "Respond with number=42 and text='done'."
+
+
+def _validate_real_call(result: llm.CallResult):
+    assert isinstance(result.output, _TestResponse)
+    assert result.output.number == 42
+    assert result.input_tokens > 0 and result.output_tokens > 0
+    assert result.cost_usd > 0
+    assert result.latency_seconds > 0
+
+
+@pytest.mark.skipif(not RUN_REAL_MODEL_TESTS, reason="STAFF_BOT_RUN_REAL_MODEL_TESTS=1 not set (costs real money)")
+@pytest.mark.skipif(not os.environ.get("ANTHROPIC_API_KEY"), reason="ANTHROPIC_API_KEY not configured")
+def test_anthropic_adapter_real_call():
+    adapter = llm.AnthropicAdapter(api_key=os.environ["ANTHROPIC_API_KEY"])
+    result = llm.call_model(adapter, system=_TEST_SYSTEM, user=_TEST_USER, schema=_TestResponse)
+    _validate_real_call(result)
+
+
+@pytest.mark.skipif(not RUN_REAL_MODEL_TESTS, reason="STAFF_BOT_RUN_REAL_MODEL_TESTS=1 not set (costs real money)")
+@pytest.mark.skipif(not os.environ.get("OPENAI_API_KEY"), reason="OPENAI_API_KEY not configured")
+def test_openai_adapter_real_call():
+    adapter = llm.OpenAIAdapter(api_key=os.environ["OPENAI_API_KEY"])
+    result = llm.call_model(adapter, system=_TEST_SYSTEM, user=_TEST_USER, schema=_TestResponse)
+    _validate_real_call(result)
+
+
+@pytest.mark.skipif(not RUN_REAL_MODEL_TESTS, reason="STAFF_BOT_RUN_REAL_MODEL_TESTS=1 not set (costs real money)")
+@pytest.mark.skipif(not os.environ.get("GOOGLE_API_KEY"), reason="GOOGLE_API_KEY not configured")
+def test_google_adapter_real_call():
+    adapter = llm.GoogleAdapter(api_key=os.environ["GOOGLE_API_KEY"])
+    result = llm.call_model(adapter, system=_TEST_SYSTEM, user=_TEST_USER, schema=_TestResponse)
+    _validate_real_call(result)

@@ -1,0 +1,557 @@
+# -*- coding: utf-8 -*-
+"""Database schema for staff bot v2 (document 19).
+
+`migrate(conn)` creates whatever is missing and does not touch what already
+exists: same pattern as `db.py::init_db` (CREATE TABLE / ADD COLUMN IF NOT
+EXISTS), with the same PostgreSQL lock so several processes starting at once
+don't step on each other (`db.py` already had that real bug: "Worker failed
+to boot" with gunicorn).
+
+Does not create `tenants` or `vendedores` (the old bot's salespeople table):
+document 19 says those two only get columns added, because they are franchise
+identity and billing, out of the bot's scope (`db.py::init_db` already
+creates them). This is the only connection staff_bot_v2 still has to `db.py`
+(2026-09-28, "I don't care about the old bot"): it is not compatibility with
+the old bot, it is that this table is shared and `db.py` already creates it.
+`migrate(conn)` receives its own `psycopg` v3 connection, not one from
+`db.py`'s pool (see `staff_bot_v2/dev.py`).
+
+`payments` does not expose its balance as a column: it is computed (document
+19, decision 6). `sensitive` in `documents` is a generated column, not one
+the code writes (document 09).
+"""
+
+MIGRATION_LOCK = 911_002  # different from the 911_001 that db.py already uses, so they don't collide
+
+
+def migrate(conn) -> None:
+    with conn.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", (MIGRATION_LOCK,))
+
+        # Extensions: confirmed available on Railway (document 19, section
+        # "Verified on the web"). CREATE EXTENSION requires a privilege; if the
+        # database user does not have it, this is the first thing to fail, and
+        # it should fail here, not halfway through creating `suppliers`.
+        cur.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+        cur.execute("CREATE EXTENSION IF NOT EXISTS unaccent")
+
+        # tenants: only columns get added (document 19, scope). `vendedores`
+        # (salespeople) is not touched: the document does not add any to it.
+        for column, sql_type in [
+            ("zona_horaria", "TEXT NOT NULL DEFAULT 'America/Mexico_City'"),
+            ("presupuesto_diario_usd", "NUMERIC(8,2)"),
+            ("presupuesto_mensual_usd", "NUMERIC(8,2)"),
+            ("dias_seguimiento_cotizacion", "INTEGER NOT NULL DEFAULT 3"),
+        ]:
+            cur.execute(f"ALTER TABLE tenants ADD COLUMN IF NOT EXISTS {column} {sql_type}")
+
+        _create_directory(cur)
+        _create_core(cur)
+        _create_conversation_and_control(cur)
+        _create_spend(cur)
+
+
+def _create_directory(cur) -> None:
+    # Suppliers and contacts: soft delete (`deleted_at`), not DELETE, because
+    # an already-registered operation keeps the supplier's name even after it
+    # gets deleted later (document 12).
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS suppliers (
+            id                  SERIAL PRIMARY KEY,
+            tenant_id           INTEGER NOT NULL REFERENCES tenants(id),
+            name                TEXT NOT NULL,
+            normalized_name     TEXT NOT NULL,
+            version             INTEGER NOT NULL DEFAULT 1,
+            deleted_at          TIMESTAMPTZ,
+            created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_suppliers_active_name
+        ON suppliers (tenant_id, normalized_name) WHERE deleted_at IS NULL
+    """)
+    # Trigram index for "find_similar" (document 12, decision 2): pg_trgm
+    # allows searching by similarity, not just exact match.
+    cur.execute("""
+        CREATE INDEX IF NOT EXISTS idx_suppliers_trgm
+        ON suppliers USING GIN (normalized_name gin_trgm_ops)
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS supplier_contacts (
+            id              SERIAL PRIMARY KEY,
+            tenant_id       INTEGER NOT NULL REFERENCES tenants(id),
+            supplier_id     INTEGER NOT NULL REFERENCES suppliers(id),
+            name            TEXT NOT NULL,
+            phone_e164      TEXT,
+            email           TEXT,
+            deleted_at      TIMESTAMPTZ,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+            CONSTRAINT supplier_contacts_contact_method
+                CHECK (phone_e164 IS NOT NULL OR email IS NOT NULL)
+        )
+    """)
+    cur.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_supplier_contacts_active_phone
+        ON supplier_contacts (supplier_id, phone_e164)
+        WHERE deleted_at IS NULL AND phone_e164 IS NOT NULL
+    """)
+
+
+def _create_core(cur) -> None:
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS clients (
+            id              SERIAL PRIMARY KEY,
+            tenant_id       INTEGER NOT NULL REFERENCES tenants(id),
+            name            TEXT NOT NULL,
+            phone_e164      TEXT,
+            email           TEXT,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_phone
+        ON clients (tenant_id, phone_e164) WHERE phone_e164 IS NOT NULL
+    """)
+
+    # operations: a quote and a sale are THE SAME record (document 02); `type`
+    # and `status` kept separate instead of the free-text `estatus` that the
+    # old bot mixed together (document 19, decision revisited 2).
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS operations (
+            id                  SERIAL PRIMARY KEY,
+            tenant_id           INTEGER NOT NULL REFERENCES tenants(id),
+            folio_number        INTEGER,
+            type                TEXT NOT NULL CHECK (type IN ('quote', 'sale')),
+            status              TEXT NOT NULL DEFAULT 'active'
+                                    CHECK (status IN ('active', 'cancelled', 'lost')),
+            client_id           INTEGER NOT NULL REFERENCES clients(id),
+            vendedor_id         INTEGER REFERENCES vendedores(id),
+            destination         TEXT NOT NULL DEFAULT '',
+            departure_city      TEXT DEFAULT '',
+            hotel               TEXT DEFAULT '',
+            hotel_category      TEXT DEFAULT '',
+            quote_date          DATE,
+            sale_date           DATE,  -- BOOKING date; drives the reports (document 19)
+            departure_date      DATE,
+            return_date         DATE,
+            payment_due_date    DATE,
+            adults              INTEGER NOT NULL DEFAULT 0,
+            children            INTEGER NOT NULL DEFAULT 0,
+            children_ages       INTEGER[] NOT NULL DEFAULT '{}',
+            quoted_price        NUMERIC(12,2),
+            sale_price          NUMERIC(12,2),
+            cost                NUMERIC(12,2),
+            commission          NUMERIC(12,2),
+            currency            TEXT NOT NULL DEFAULT 'MXN',
+            supplier_id         INTEGER REFERENCES suppliers(id),
+            contact_id          INTEGER REFERENCES supplier_contacts(id),
+            supplier_name       TEXT DEFAULT '',  -- copy taken at the time of registration
+            contact_name        TEXT DEFAULT '',  -- (document 12: survives if the supplier gets deleted)
+            booking_number      TEXT DEFAULT '',
+            notes               TEXT DEFAULT '',
+            closure_reason      TEXT CHECK (closure_reason IN (
+                'Desistió', 'Sin respuesta', 'Sin disponibilidad', 'Falta de pago',
+                'Mejor precio afuera', 'Pospuesto', 'Error de captura', 'Otro'
+            )),
+            closure_detail      TEXT DEFAULT '',
+            version             INTEGER NOT NULL DEFAULT 1,
+            created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+            -- A sale requires commission, supplier and a due date; a quote does
+            -- not (document 02, rule REG-02). Possible because only confirmed
+            -- records land here: an incomplete draft lives in `drafts`, not here.
+            CONSTRAINT operations_sale_required_fields CHECK (
+                type = 'quote'
+                OR (commission IS NOT NULL AND supplier_id IS NOT NULL AND payment_due_date IS NOT NULL)
+            ),
+            CONSTRAINT operations_return_not_before_departure CHECK (
+                return_date IS NULL OR departure_date IS NULL OR return_date >= departure_date
+            ),
+            -- "lost" only for a quote, "cancelled" only for a sale.
+            CONSTRAINT operations_status_matches_type CHECK (
+                (status <> 'lost' OR type = 'quote')
+                AND (status <> 'cancelled' OR type = 'sale')
+            )
+        )
+    """)
+    cur.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_operations_folio
+        ON operations (tenant_id, folio_number) WHERE folio_number IS NOT NULL
+    """)
+    for idx, cols in [
+        ("idx_operations_tenant", "tenant_id"),
+        ("idx_operations_client", "client_id"),
+        ("idx_operations_salesperson", "vendedor_id"),
+        ("idx_operations_sale_date", "sale_date"),  # for booking-based reports
+    ]:
+        cur.execute(f"CREATE INDEX IF NOT EXISTS {idx} ON operations ({cols})")
+
+    # drafts: what the bot builds before confirming. NOT a half-finished
+    # operation (document 19, decision revisited 1): a real operation never
+    # has missing data, which is why the constraints above CAN require it.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS drafts (
+            id                      SERIAL PRIMARY KEY,
+            tenant_id               INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id             INTEGER NOT NULL REFERENCES vendedores(id),
+            goal                    TEXT NOT NULL CHECK (goal IN ('quote', 'sale', 'conversion')),
+            operation_id            INTEGER REFERENCES operations(id),  -- if it's a conversion
+            payload                 JSONB NOT NULL DEFAULT '{}',
+            doubts                  JSONB NOT NULL DEFAULT '{}',
+            material                JSONB NOT NULL DEFAULT '{}',
+            status                  TEXT NOT NULL DEFAULT 'open'
+                                        CHECK (status IN ('open', 'confirmed', 'discarded', 'expired')),
+            resulting_operation_id  INTEGER REFERENCES operations(id),
+            confirmed_payload       JSONB,
+            model                   TEXT DEFAULT '',
+            prompt_hash             TEXT,
+            expires_at              TIMESTAMPTZ,
+            confirmed_at            TIMESTAMPTZ,
+            created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at              TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("""
+        CREATE INDEX IF NOT EXISTS idx_drafts_open
+        ON drafts (tenant_id, vendedor_id) WHERE status = 'open'
+    """)
+
+    # payments: never edited, only corrected (document 10). The balance is NOT
+    # a column: it is computed by summing `active_payments` (document 19,
+    # decision 6).
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS payments (
+            id              SERIAL PRIMARY KEY,
+            tenant_id       INTEGER NOT NULL REFERENCES tenants(id),
+            operation_id    INTEGER NOT NULL REFERENCES operations(id),
+            amount          NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+            currency        TEXT NOT NULL DEFAULT 'MXN',
+            original_amount NUMERIC(12,2),
+            original_currency TEXT,
+            date            DATE NOT NULL,
+            status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'corrected')),
+            corrects_payment_id INTEGER REFERENCES payments(id),
+            note            TEXT DEFAULT '',
+            recorded_by     INTEGER REFERENCES vendedores(id),
+            idempotency_key TEXT,  -- the sid of the message that caused it
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_idempotency_key
+        ON payments (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_payments_operation ON payments (operation_id)")
+    # View, not a column: anything that sums payments must read from here,
+    # never from `payments` directly, or it would count a corrected payment
+    # together with its replacement (document 19, "What it costs to change":
+    # regression point found).
+    cur.execute("CREATE OR REPLACE VIEW active_payments AS SELECT * FROM payments WHERE status = 'active'")
+
+    # documents: `operation_id` allows null (unlike the old bot) so a file
+    # with no owner yet can exist (document 09, decision 2).
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS documents (
+            id              SERIAL PRIMARY KEY,
+            tenant_id       INTEGER NOT NULL REFERENCES tenants(id),
+            operation_id    INTEGER REFERENCES operations(id),
+            draft_id        INTEGER REFERENCES drafts(id),
+            payment_id      INTEGER REFERENCES payments(id),
+            status          TEXT NOT NULL DEFAULT 'attached' CHECK (status IN ('pending', 'attached')),
+            type            TEXT NOT NULL DEFAULT 'other' CHECK (type IN (
+                'itinerary', 'quote', 'voucher', 'payment_proof',
+                'id_document', 'passport', 'other'
+            )),
+            file_name       TEXT NOT NULL,
+            url             TEXT,
+            mime            TEXT,
+            size_bytes      INTEGER,
+            fingerprint     TEXT,  -- SHA-256 of the content, for "already had it"
+            text            TEXT,
+            sensitive       BOOLEAN GENERATED ALWAYS AS (type IN ('id_document', 'passport')) STORED,
+            uploaded_by     INTEGER REFERENCES vendedores(id),
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+            CONSTRAINT documents_pending_has_no_owner CHECK (operation_id IS NOT NULL OR status = 'pending')
+        )
+    """)
+    cur.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_fingerprint
+        ON documents (operation_id, fingerprint) WHERE fingerprint IS NOT NULL AND operation_id IS NOT NULL
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_documents_operation ON documents (operation_id)")
+    cur.execute("""
+        CREATE INDEX IF NOT EXISTS idx_documents_pending
+        ON documents (tenant_id) WHERE status = 'pending'
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS passengers (
+            id           SERIAL PRIMARY KEY,
+            tenant_id    INTEGER NOT NULL REFERENCES tenants(id),
+            operation_id INTEGER NOT NULL REFERENCES operations(id),
+            name         TEXT NOT NULL,
+            type         TEXT NOT NULL DEFAULT 'adult' CHECK (type IN ('adult', 'child')),
+            age          INTEGER,
+            is_primary   BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS flights (
+            id           SERIAL PRIMARY KEY,
+            tenant_id    INTEGER NOT NULL REFERENCES tenants(id),
+            operation_id INTEGER NOT NULL REFERENCES operations(id),
+            leg          TEXT NOT NULL DEFAULT 'other' CHECK (leg IN ('outbound', 'return', 'other')),
+            airline      TEXT DEFAULT '',
+            number       TEXT DEFAULT '',
+            origin       TEXT DEFAULT '',
+            destination  TEXT DEFAULT '',
+            departs_at   TIMESTAMPTZ,
+            arrives_at   TIMESTAMPTZ,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS services (
+            id           SERIAL PRIMARY KEY,
+            tenant_id    INTEGER NOT NULL REFERENCES tenants(id),
+            operation_id INTEGER NOT NULL REFERENCES operations(id),
+            type         TEXT NOT NULL DEFAULT 'other' CHECK (type IN ('hotel', 'transfer', 'tour', 'other')),
+            name         TEXT DEFAULT '',
+            from_date    DATE,
+            to_date      DATE,
+            supplier_id  INTEGER REFERENCES suppliers(id),
+            notes        TEXT DEFAULT '',
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    for table in ("passengers", "flights", "services"):
+        cur.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_operation ON {table} (operation_id)")
+
+
+def _create_conversation_and_control(cur) -> None:
+    # pending_bursts: was NOT in the original document 19. Added while
+    # designing inbound message handling (slice 0): one row per salesperson
+    # with a SINGLE `expires_at`, pushed forward by every new message
+    # (ON CONFLICT ... UPDATE), instead of the fixed window the old bot used
+    # (sleep a fixed time from the first message). Pattern verified against a
+    # third-party article about debounce with Postgres (no Redis); the unique
+    # index is what guarantees only one pending window per salesperson at a
+    # time.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS pending_bursts (
+            tenant_id    INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id  INTEGER NOT NULL REFERENCES vendedores(id),
+            expires_at   TIMESTAMPTZ NOT NULL,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (tenant_id, vendedor_id)
+        )
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_pending_bursts_expired ON pending_bursts (expires_at)")
+
+    # notifications: requested reminders and automatic notices, a single table
+    # (documents 11 and 17). `expires_local` is wall-clock time WITHOUT a zone
+    # on purpose (document 19, "Local future time"): a future UTC instant
+    # shifts if daylight-saving rules change.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS notifications (
+            id           SERIAL PRIMARY KEY,
+            tenant_id    INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id  INTEGER NOT NULL REFERENCES vendedores(id),
+            type         TEXT NOT NULL CHECK (type IN (
+                'requested_reminder', 'payment_due_soon', 'payment_overdue',
+                'upcoming_trip', 'quote_followup', 'draft_no_response'
+            )),
+            text         TEXT DEFAULT '',
+            operation_id INTEGER REFERENCES operations(id),
+            draft_id     INTEGER REFERENCES drafts(id),
+            expires_at   TIMESTAMPTZ NOT NULL,
+            expires_local TIMESTAMP,
+            timezone     TEXT DEFAULT 'America/Mexico_City',
+            stage        INTEGER NOT NULL DEFAULT 0,
+            status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN (
+                'pending', 'claimed', 'sent', 'done', 'dismissed', 'postponed'
+            )),
+            claimed_at   TIMESTAMPTZ,
+            sent_at      TIMESTAMPTZ,
+            attempts     INTEGER NOT NULL DEFAULT 0,
+            idempotency_key TEXT,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_idempotency_key
+        ON notifications (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL
+    """)
+    cur.execute("""
+        CREATE INDEX IF NOT EXISTS idx_notifications_pending
+        ON notifications (expires_at) WHERE status = 'pending'
+    """)
+
+    # proposals: the confirm-before-writing piece (document 14). The row's id
+    # goes into the button's identifier (c:<id>:ok).
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS proposals (
+            id             SERIAL PRIMARY KEY,
+            tenant_id      INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id    INTEGER NOT NULL REFERENCES vendedores(id),
+            action         TEXT NOT NULL,
+            data           JSONB NOT NULL DEFAULT '{}',
+            before         JSONB,
+            version_read   INTEGER,
+            fingerprint    TEXT,
+            status         TEXT NOT NULL DEFAULT 'pending'
+                               CHECK (status IN ('pending', 'executed', 'discarded', 'expired')),
+            expires_at     TIMESTAMPTZ NOT NULL,
+            result         JSONB,
+            executed_at    TIMESTAMPTZ,
+            created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+
+    # pending_questions: the ask-for-data piece (document 15).
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS pending_questions (
+            id             SERIAL PRIMARY KEY,
+            tenant_id      INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id    INTEGER NOT NULL REFERENCES vendedores(id),
+            draft_id       INTEGER REFERENCES drafts(id),
+            operation_id   INTEGER REFERENCES operations(id),
+            data           JSONB NOT NULL DEFAULT '{}',
+            options        JSONB,
+            attempts       INTEGER NOT NULL DEFAULT 0,
+            expires_at     TIMESTAMPTZ,
+            status         TEXT NOT NULL DEFAULT 'open'
+                               CHECK (status IN ('open', 'waiting', 'resolved', 'discarded')),
+            created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("""
+        CREATE INDEX IF NOT EXISTS idx_pending_questions_open
+        ON pending_questions (tenant_id, vendedor_id) WHERE status IN ('open', 'waiting')
+    """)
+
+    # inbox / outbox: two separate queues, same shape (document 19, decision
+    # revisited 5). `sid` on the inbox and `idempotency_key` on the outbox are
+    # the real idempotency, with a unique constraint, not just the intent to
+    # avoid duplicates (constitution, principle 4).
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS inbox (
+            id             SERIAL PRIMARY KEY,
+            tenant_id      INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id    INTEGER REFERENCES vendedores(id),
+            sid            TEXT,
+            source         TEXT NOT NULL DEFAULT 'text' CHECK (source IN ('text', 'audio')),
+            text           TEXT DEFAULT '',
+            stt_confidence NUMERIC(4,3),
+            attachment     JSONB,
+            status         TEXT NOT NULL DEFAULT 'pending',
+            attempts       INTEGER NOT NULL DEFAULT 0,
+            error          TEXT,
+            processed_at   TIMESTAMPTZ,
+            failed_at      TIMESTAMPTZ,
+            created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_inbox_sid
+        ON inbox (tenant_id, sid) WHERE sid IS NOT NULL
+    """)
+    cur.execute("""
+        CREATE INDEX IF NOT EXISTS idx_inbox_unprocessed
+        ON inbox (tenant_id, vendedor_id, created_at) WHERE processed_at IS NULL
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS outbox (
+            id             SERIAL PRIMARY KEY,
+            tenant_id      INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id    INTEGER NOT NULL REFERENCES vendedores(id),
+            destination    TEXT NOT NULL,  -- phone number, international format
+            type           TEXT NOT NULL CHECK (type IN ('text', 'buttons', 'list', 'attachment', 'template')),
+            body           JSONB NOT NULL DEFAULT '{}',
+            template       TEXT,
+            variables      JSONB,
+            sort_order     INTEGER NOT NULL DEFAULT 0,
+            idempotency_key TEXT,  -- source entry + sort_order: unique per tenant
+            status         TEXT NOT NULL DEFAULT 'pending'
+                               CHECK (status IN ('pending', 'sending', 'sent', 'failed')),
+            attempts       INTEGER NOT NULL DEFAULT 0,
+            -- NULL = ready to send now. Backed off (2s, 4s...) after a
+            -- failure, so it is not retried in the same instant
+            -- (staff_bot_v2/outbound.py, added while building slice 0 task 5,
+            -- not in the original document 19 -- same pattern as
+            -- `pending_bursts`).
+            available_at   TIMESTAMPTZ,
+            claimed_at     TIMESTAMPTZ,
+            sent_at        TIMESTAMPTZ,
+            provider_sid   TEXT,
+            error          TEXT,
+            created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_outbox_idempotency_key
+        ON outbox (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL
+    """)
+    cur.execute("""
+        CREATE INDEX IF NOT EXISTS idx_outbox_pending
+        ON outbox (tenant_id, vendedor_id) WHERE status = 'pending'
+    """)
+
+    # history: a single table for every entity, with the state of the intent
+    # before writing and the result after (document 14).
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS history (
+            id            BIGSERIAL PRIMARY KEY,
+            tenant_id     INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id   INTEGER REFERENCES vendedores(id),
+            entity        TEXT NOT NULL,  -- operation, payment, supplier, contact, notification, ...
+            entity_id     INTEGER NOT NULL,
+            action        TEXT NOT NULL,  -- includes 'followup' for replies to notifications
+            field         TEXT,
+            before        TEXT,
+            after         TEXT,
+            proposal_id   INTEGER REFERENCES proposals(id),
+            status        TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('intent', 'ok', 'failure')),
+            created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("""
+        CREATE INDEX IF NOT EXISTS idx_history_entity
+        ON history (entity, entity_id, created_at DESC)
+    """)
+
+
+def _create_spend(cur) -> None:
+    # llm_traces: document 21, slice 0, task 6. One row per call to the model
+    # that went through staff_bot_v2/llm.py -- `spend.py` reads from here to
+    # add up today's and this month's spend per tenant. Was not in the
+    # original document 19 (same as `pending_bursts` and `available_at`):
+    # added while building task 6, once `llm.py` (task 8) already returned
+    # cost/tokens/latency and there was nowhere to store them.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS llm_traces (
+            id             BIGSERIAL PRIMARY KEY,
+            tenant_id      INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id    INTEGER REFERENCES vendedores(id),
+            node           TEXT NOT NULL,  -- which node made the call, e.g. 'classify_request'
+            provider       TEXT NOT NULL,
+            model          TEXT NOT NULL,
+            input_tokens   INTEGER NOT NULL,
+            output_tokens  INTEGER NOT NULL,
+            cost_usd       NUMERIC(10,6) NOT NULL,
+            latency_seconds NUMERIC(8,3) NOT NULL,
+            attempts       INTEGER NOT NULL DEFAULT 1,
+            created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("""
+        CREATE INDEX IF NOT EXISTS idx_llm_traces_tenant_date
+        ON llm_traces (tenant_id, created_at)
+    """)

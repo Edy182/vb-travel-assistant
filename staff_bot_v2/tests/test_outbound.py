@@ -1,0 +1,202 @@
+# -*- coding: utf-8 -*-
+"""Tests for outbound.py. Like test_inbound.py, they need a real Postgres and
+skip themselves without STAFF_BOT_DEV_DATABASE_URL. They use a FAKE provider,
+never real Twilio: automated, they must not cost money or depend on
+credentials for a test franchise that doesn't exist."""
+import os
+import threading
+import time
+
+import psycopg
+import pytest
+
+from staff_bot_v2 import outbound
+
+DSN = os.environ.get("STAFF_BOT_DEV_DATABASE_URL")
+pytestmark = pytest.mark.skipif(not DSN, reason="STAFF_BOT_DEV_DATABASE_URL not configured")
+
+
+class FakeProvider:
+    """Fulfills `outbound.SendProvider`. `fail_on` are texts that, if they
+    appear in the message body, make `send` raise an exception -- to test the
+    dead-letter queue without touching Twilio."""
+
+    def __init__(self, fail_on=()):
+        self.sent = []
+        self.fail_on = set(fail_on)
+
+    def send(self, message: dict) -> str:
+        text = (message["body"] or {}).get("text", "")
+        if text in self.fail_on:
+            raise RuntimeError(f"simulated failure for: {text}")
+        self.sent.append(text)
+        return f"FAKE-{message['id']}"
+
+
+@pytest.fixture(scope="module")
+def conn():
+    from staff_bot_v2.dev import prepare_test_database
+    c = prepare_test_database(DSN)
+    yield c
+
+
+@pytest.fixture(scope="module")
+def tenant_id(conn):
+    with conn.cursor() as cur:
+        cur.execute("SELECT id FROM tenants ORDER BY id LIMIT 1")
+        return cur.fetchone()[0]
+
+
+def _new_salesperson(conn, tenant_id, whatsapp) -> int:
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO vendedores (tenant_id, nombre, whatsapp) VALUES (%s, 'Test salesperson', %s) RETURNING id",
+            (tenant_id, whatsapp),
+        )
+        salesperson_id = cur.fetchone()[0]
+    conn.commit()
+    return salesperson_id
+
+
+def test_enqueue_message_is_idempotent_by_key(conn, tenant_id):
+    salesperson_id = _new_salesperson(conn, tenant_id, "5212000001")
+    r1 = outbound.enqueue_message(conn, tenant_id, salesperson_id, "+5215500000000", "text",
+                                   {"text": "hi"}, idempotency_key="E1")
+    r2 = outbound.enqueue_message(conn, tenant_id, salesperson_id, "+5215500000000", "text",
+                                   {"text": "hi"}, idempotency_key="E1")  # retry from whoever wrote it
+    assert r1["already_queued"] is False and r1["id"] is not None
+    assert r2["already_queued"] is True and r2["id"] is None
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM outbox WHERE tenant_id=%s AND vendedor_id=%s", (tenant_id, salesperson_id))
+        assert cur.fetchone()[0] == 1
+
+
+def test_claim_outbound_batch_takes_everything_in_order_and_does_not_repeat_it(conn, tenant_id):
+    salesperson_id = _new_salesperson(conn, tenant_id, "5212000002")
+    outbound.enqueue_message(conn, tenant_id, salesperson_id, "+5215500000000", "text", {"text": "second"}, sort_order=2, idempotency_key="O2")
+    outbound.enqueue_message(conn, tenant_id, salesperson_id, "+5215500000000", "text", {"text": "first"}, sort_order=1, idempotency_key="O1")
+    batch = outbound.claim_outbound_batch(conn, tenant_id, salesperson_id)
+    assert [m["body"]["text"] for m in batch] == ["first", "second"]  # by `sort_order`, not arrival
+    assert outbound.claim_outbound_batch(conn, tenant_id, salesperson_id) == []  # already moved to 'sending'
+
+
+def test_mark_send_failed_backs_off_and_marks_failed_past_the_cap(conn, tenant_id):
+    salesperson_id = _new_salesperson(conn, tenant_id, "5212000003")
+    r = outbound.enqueue_message(conn, tenant_id, salesperson_id, "+5215500000000", "text", {"text": "x"}, idempotency_key="F1")
+    message_id = r["id"]
+    outbound.claim_outbound_batch(conn, tenant_id, salesperson_id)  # moves to 'sending', as listen_and_send would
+
+    outbound.mark_send_failed(conn, message_id, "test failure")
+    with conn.cursor() as cur:
+        cur.execute("SELECT status, attempts, available_at > now() AS in_the_future FROM outbox WHERE id=%s", (message_id,))
+        status, attempts, in_the_future = cur.fetchone()
+    assert (status, attempts, in_the_future) == ("pending", 1, True)  # will be retried, but not right now
+
+    # Global, not just this salesperson -- other tests in this file leave
+    # their own pending messages on purpose. What's tested is that THIS pair
+    # does not show up as ready while the backoff hasn't expired.
+    assert (tenant_id, salesperson_id) not in outbound.destinations_with_pending(conn)
+
+    for _ in range(outbound.MAX_ATTEMPTS - 1):
+        outbound.mark_send_failed(conn, message_id, "test failure")
+    with conn.cursor() as cur:
+        cur.execute("SELECT status, attempts FROM outbox WHERE id=%s", (message_id,))
+        status, attempts = cur.fetchone()
+    assert status == "failed" and attempts == outbound.MAX_ATTEMPTS
+
+
+def test_process_outbound_batch_does_not_send_out_of_order_if_one_fails(conn, tenant_id):
+    salesperson_id = _new_salesperson(conn, tenant_id, "5212000004")
+    outbound.enqueue_message(conn, tenant_id, salesperson_id, "+5215500000000", "text", {"text": "one"}, sort_order=1, idempotency_key="P1")
+    outbound.enqueue_message(conn, tenant_id, salesperson_id, "+5215500000000", "text", {"text": "two"}, sort_order=2, idempotency_key="P2")
+    outbound.enqueue_message(conn, tenant_id, salesperson_id, "+5215500000000", "text", {"text": "three"}, sort_order=3, idempotency_key="P3")
+    batch = outbound.claim_outbound_batch(conn, tenant_id, salesperson_id)
+
+    provider = FakeProvider(fail_on={"two"})
+    outbound.process_outbound_batch(tenant_id, salesperson_id, batch, provider, conn)
+
+    assert provider.sent == ["one"]  # "three" is NEVER sent before "two" is resolved
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT body->>'text', status FROM outbox WHERE tenant_id=%s AND vendedor_id=%s ORDER BY sort_order",
+            (tenant_id, salesperson_id),
+        )
+        rows = dict(cur.fetchall())
+    assert rows["one"] == "sent"
+    assert rows["two"] == "pending"  # backed off, will be retried
+    assert rows["three"] == "pending"  # did NOT stay stuck in 'sending'
+
+
+def test_listen_and_send_processes_via_notify_not_the_backup(conn, tenant_id):
+    salesperson_id = _new_salesperson(conn, tenant_id, "5212000005")
+    provider = FakeProvider()
+    ready = threading.Event()
+    stop = threading.Event()
+    thread = threading.Thread(
+        target=outbound.listen_and_send,
+        args=(DSN, provider),
+        kwargs={"poll_fallback_seconds": 30, "once": False, "ready_signal": ready, "stop": stop},
+        daemon=True,
+    )
+    thread.start()
+    try:
+        assert ready.wait(timeout=10), "LISTEN did not arm in time"
+
+        msg_conn = psycopg.connect(DSN)
+        t0 = time.perf_counter()
+        outbound.enqueue_message(msg_conn, tenant_id, salesperson_id, "+5215500000000", "text",
+                                  {"text": "ping-outbound"}, idempotency_key="N1")
+
+        for _ in range(100):
+            if "ping-outbound" in provider.sent:
+                break
+            time.sleep(0.05)
+
+        assert "ping-outbound" in provider.sent, "not processed within 5s"
+        elapsed = time.perf_counter() - t0
+        assert elapsed < 3, f"took {elapsed:.2f}s -- suspiciously close to the 30s backup, maybe it fell back to polling"
+    finally:
+        stop.set()
+        thread.join(timeout=2)
+
+
+def test_listen_and_send_reconnects_if_the_connection_drops(conn, tenant_id):
+    salesperson_id = _new_salesperson(conn, tenant_id, "5212000006")
+    provider = FakeProvider()
+    ready = threading.Event()
+    stop = threading.Event()
+    thread = threading.Thread(
+        target=outbound.listen_and_send,
+        args=(DSN, provider),
+        kwargs={"poll_fallback_seconds": 3, "once": False, "ready_signal": ready, "stop": stop},
+        daemon=True,
+    )
+    thread.start()
+    try:
+        assert ready.wait(timeout=10)
+        time.sleep(0.3)
+
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE state = 'idle' AND query ILIKE %s AND pid <> pg_backend_pid()",
+                (f"LISTEN {outbound.NOTIFY_CHANNEL}",),
+            )
+            killed = cur.rowcount
+        conn.commit()
+        assert killed >= 1, "could not find the listening connection to kill"
+
+        time.sleep(2.0)
+
+        msg_conn = psycopg.connect(DSN)
+        outbound.enqueue_message(msg_conn, tenant_id, salesperson_id, "+5215500000000", "text",
+                                  {"text": "after-the-drop"}, idempotency_key="R1")
+
+        for _ in range(100):
+            if "after-the-drop" in provider.sent:
+                break
+            time.sleep(0.1)
+        assert "after-the-drop" in provider.sent, "did not reconnect or process it after the drop"
+    finally:
+        stop.set()
+        thread.join(timeout=3)

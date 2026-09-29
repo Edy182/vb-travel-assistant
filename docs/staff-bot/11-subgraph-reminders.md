@@ -1,0 +1,74 @@
+# Subgraph: reminders (draft, 2026-09-26)
+
+Request 10 (set, view, change, postpone and remove reminders, with or without a sale). Diagram and tables:
+artifact "Reminders subgraph". The decisions marked as a proposal were resolved by Claude on
+Edgar's delegation; they can be reverted.
+
+## Structure
+- **Create or change:** `interpret_reminder` (model), `resolve_when` (code), `find_sale`,
+  `confirm_before_writing` (shared piece), `save_reminder`.
+- **View, remove, postpone, done:** `list_reminders`, `identify_reminder`, `apply_change`,
+  `remove_reminder`, `mark_done` and a pause with one-tap options to postpone.
+- A single model node. **Sending isn't here:** the clock does it (request 14, node `notify`).
+
+## Dependence on WhatsApp templates
+This subgraph only stores rows and doesn't depend on templates. **Sending** does: when more than 24 hours pass
+since the person's last message, WhatsApp only allows sending with a template approved by Meta. A
+reminder template is needed (the text as a variable, "Done" and "Postpone" buttons). It's decided when
+designing `notify`.
+
+**WhatsApp cost (2026-09-26). Official, according to Meta's pricing page
+(developers.facebook.com/documentation/business-messaging/whatsapp/pricing):** non-template messages
+and utility templates inside an open service window are free; a template
+outside the window is charged. The current rate is the one from 2026-07-01, and it only comes in
+downloadable files (one per currency), which I didn't open. The same page says Meta would announce the rates for
+2026-10-01 by 2026-09-01 at the latest, and the part I could read doesn't say Mexico changes.
+**Third-party, unofficial:** blogs (FormBeep, go4whatsup, EngageLab) give 0.0080 USD per utility template in
+Mexico and, some of them, that from 2026-10-01 replies inside the window stop being
+free. That last claim contradicts the official page as I could read it and **remains unresolved**: I didn't find
+the official "pricing changes" page, which returned only the site's menu. Before fixing costs, the
+MXN rates file and that page have to be opened. Order of magnitude, with the third-party figure: a thousand templates
+a month would be about 8 USD.
+
+## Decisions (proposal)
+1. **The date is computed twice and compared.** The model returns the "when" as it was said and a proposed
+   date; the code computes it separately with a date library (`dateparser`, with the
+   America/Mexico_City zone). If they don't match, it already passed or it's ambiguous ("the 20th"), it asks. It's our own judgment,
+   backed by the principle of rules in code before the model; the library and its time zone handling
+   are in its official documentation. It has to be validated with a set of real expressions in
+   Spanish before relying on it.
+2. **Stored in UTC plus Mexico's time zone by name**, not a fixed offset. Support: third-party
+   guides on schedulers and daylight saving time. That Mexico no longer changes its clocks is my own knowledge,
+   not verified here.
+3. **At-least-once sending, with a unique key:** the clock claims the row with `FOR UPDATE SKIP LOCKED`, sends,
+   and marks it sent with a unique constraint; a rescuer releases claimed rows that were left
+   hanging. It's the queue with atomic claiming that already exists (document 05). Support: third-party guides on queues
+   in Postgres.
+4. **An overdue reminder is still sent.** The guides say a scheduler that was down must not replay sixty
+   missed runs of a periodic job; a reminder requested by a person is one-time and
+   isn't lost. On recovery, it's sent in the next allowed hour and says it's late.
+5. **Night hours:** if someone asks for "at 11 pm", the bot says so in the confirmation ("I'll notify you at 8:00
+   am, I don't notify at night") so it's not a surprise (rule 7).
+6. **Change, postpone and remove are applied and reported**, with no confirmation pause (they're the person's own and reversible);
+   creating always confirms (rule 1). When cancelling a sale its reminders are turned off (document 08).
+
+## Clock: what LangGraph says
+Official documentation (docs.langchain.com/langsmith/cron-jobs): LangGraph's cron jobs are a feature of the
+LangSmith Deployment service, with two modes (a new thread per firing, or an existing thread). There is no
+official reminders pattern for the library alone. With the library alone, the clock is ours: reminder rows
+in Postgres and a process that claims them (decision 3). This matches document 05, sections
+5 and 7.
+
+## Rules of request 10 that it applies
+1 confirms how it understood the when; 2 default time 9:00 am Mexico time; 3 if the date already passed or is ambiguous,
+it asks; 4 with a sale, the notice includes it; 5 only for whoever asks for it; 6 view, change and remove over WhatsApp;
+7 never notifies between 10 pm and 7 am, it waits until 8 am; 8 "Done" and "Postpone" buttons.
+
+## Where each decision comes from
+Official documentation: the `dateparser` library (relative dates, time zone); pauses inside subgraphs and
+confirmation already verified in documents 05 and 10. Meta's official documentation: message pricing. Third-party guides: time zones and schedulers,
+queues in Postgres, WhatsApp templates. Our own judgment: the double computation of the date, sending
+overdue ones, and what gets confirmed and what doesn't.
+
+**Not verified:** the rate in pesos (I only have the USD one, from third parties) and whether 2026-10-01 changes the charge inside the window; that the double computation of the date gets it right
+on a real set of Spanish expressions.

@@ -1,0 +1,73 @@
+# Subgraph: payments (draft, 2026-09-26)
+
+Request 9 (log a payment and correct it). Diagram and tables: artifact "Payments subgraph". The decisions
+marked as a proposal were resolved by Claude on Edgar's delegation; they can be reverted.
+
+## Structure
+- **New payment:** `identify_sale`, `validate_sale`, `interpret_payment` (model), `validate_payment`,
+  `link_proof`, `confirm_before_writing` (shared piece), `record_payment`, `compute_balance`.
+- **Correct:** `identify_payment`, `interpret_payment` (the new value), confirmation with before and after,
+  `correct_payment`, `compute_balance`.
+- A single model node. The bot only records; it doesn't collect.
+
+## Decisions (proposal)
+1. **A new payment always asks for confirmation** (rule 1), showing amount, sale, date and the balance that
+   would remain. A payment larger than the balance isn't blocked: the confirmation warns about it.
+2. **The balance is computed, not stored:** the sum of current payments against the sale's price. That way it
+   doesn't drift if a payment is corrected. Support: several third-party guides on accounting ledgers (Formance, Blnk, AxonOps) recommend deriving the balance from the movements instead of storing it; not an official source, and PostgreSQL sums it without trouble at this volume.
+3. **Correcting doesn't edit the payment:** the original is marked as corrected and a new one is added, with
+   a before-and-after history. Support: third-party guides on accounting ledgers (correct with a new
+   entry instead of overwriting), not an official source. Deleting a payment doesn't go through WhatsApp.
+4. **Idempotency** with a unique constraint in the database per message (Twilio's identifier): two simultaneous
+   retries don't record two payments, and the second returns the first.
+5. **The proof is saved with the payment, not before:** if the payment isn't confirmed, the file doesn't stay
+   linked. It's saved as a document of the payment proof type.
+6. **Version check when correcting:** same as in document 08.
+7. **Different currency (proposal, backed by third-party accounting guides: Zoho, QuickBooks, Sage):** the payment
+   stores the original amount with its currency, the equivalent in the sale's currency given by the person and, from those,
+   the implied exchange rate. Exchange gains and losses aren't computed: the bot only records.
+8. **Payment larger than the balance (proposal, backed by third-party accounts-receivable guides: NetSuite, Sage Intacct):**
+   the excess is left as a credit balance for the client; the bot shows it as "in favor" and doesn't compute refunds.
+   That's what rule 6 already says (it warns and asks for confirmation).
+9. **Two pauses never in the same node:** the official documentation resumes a node's pauses in order, so
+   each question (`ask_for_data`) is its own node.
+
+## Rules of request 9 that it applies
+Rule 1 always confirms; 2 the sale's currency and, if the payment comes in another, it asks for the equivalent;
+3 proposes today's date and it's corrected in the summary; 4 proof linked to the payment; 5 only for sales (for a
+quote it replies that it should be converted first; a cancelled one gets no payments); 6 a payment larger than the balance warns
+and asks for confirmation; 7 an identical payment (amount, date and sale) asks whether it's another one; 8 correct with confirmation and
+history, delete doesn't.
+
+## Resolved questions (Edgar delegated the answer to Claude, 2026-09-26)
+1. **Zero balance: the bot only says so, it doesn't change the stage or mark the sale as paid.** Same principle
+   as the derived balance (decision 2): a state that's deduced from payments isn't stored separately, because it
+   drifts if a payment is corrected. If the panel wants to show "paid", it computes it from the balance. Support: the
+   third-party guides on deriving the balance; the reasoning of extending it to the state is our own judgment.
+2. **The original amount, its currency and the equivalent are stored** (decision 7).
+3. **The same proof fingerprint already linked to another payment of that sale is added to the repeat warning.** It's still
+   a question ("is it another payment?", with that reason up front) and not a block: a warning that stops
+   work ends up being avoided, and duplicate-payment guides warn about exactly that (third-party sources).
+
+## Where each decision comes from (searches of 2026-09-26)
+**LangChain's official documentation** (docs.langchain.com/oss/python/langchain/human-in-the-loop): the pause before
+a sensitive write, with approve, edit or reject decisions, and the durable checkpointer. It supports a new
+payment asking for confirmation. On resuming, the node repeats from the start, which is why `record_payment`
+goes apart from the node that asks and with an idempotency key (already verified in document 05, section 4).
+
+**Third-party guides, not official:**
+- Amounts and rules are validated in code and not with the model, and on a validation error it fails
+  toward the safe side (CircleCI, Dotzlaw). Supports `validate_payment` in code and the model only reading the amount.
+- Accounting ledgers: don't edit or delete, correct with a new movement, and avoid duplicates with a
+  unique constraint (several blogs and example repos). Supports the correction and the idempotency.
+
+**Our own judgment, no source:** a single model node; a payment larger than the balance warning and not blocking (it's your
+rule 6); leaving the stage unchanged when the balance reaches zero.
+
+**LangGraph's official documentation** (docs.langchain.com/oss/python/langgraph/use-subgraphs): pauses inside
+a subgraph bubble up to the main graph, and the subgraph inherits the checkpointer. When the subgraph's
+state differs from the main one, it's invoked inside a node function. Supports subgraphs 06 to 10
+asking from inside.
+
+**Not verified:** that resuming a pause inside a subgraph works well in our case (several
+subgraphs, Postgres); it goes with the test of point 13.1 of document 05 (later done, section 15 of document 05).

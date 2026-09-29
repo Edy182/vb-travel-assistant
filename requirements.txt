@@ -19,39 +19,40 @@ slack-sdk
 # to launch.
 playwright==1.47.0
 
-# staff_bot_v2 (rediseno con LangGraph, docs/staff-bot/). pydantic ya lo usaba
-# crm/*.py como dependencia transitiva de otra libreria, sin estar declarado
-# aqui; se declara ahora porque staff_bot_v2 depende de el directamente.
+# staff_bot_v2 (LangGraph redesign, docs/staff-bot/). crm/*.py already used
+# pydantic as a transitive dependency of another library without declaring it;
+# it is declared now because staff_bot_v2 depends on it directly.
 pydantic>=2.12
 pytest>=9.1
-# psycopg (v3, no psycopg2): todo staff_bot_v2 (28-sep-2026: dejo de compartir
-# pool/driver con db.py -- "no me importa el bot viejo"). Fijado a 3.2.10+: la
-# 3.2.4 corrigio que se perdieran avisos de LISTEN/NOTIFY llegados antes del
-# primer notifies(), pero esa correccion trajo una fuga de memoria, arreglada
-# hasta la 3.2.10. psycopg2-binary (abajo) se queda solo para db.py, el bot viejo.
+# psycopg (v3, not psycopg2): all of staff_bot_v2 (2026-09-28: it stopped sharing
+# the pool/driver with db.py). Pinned to 3.2.10+: 3.2.4 fixed LISTEN/NOTIFY
+# notices being lost when they arrived before the first notifies(), but that
+# fix introduced a memory leak, fixed as of 3.2.10. psycopg2-binary (below)
+# stays only for db.py, the old bot.
 psycopg[binary]>=3.2.10
 
-# LangGraph (corte 0, tarea 1, 28-sep-2026). Fijado a 1.0.10+ NO por estilo:
-# CVE-2026-28277 (GHSA-g48c-2wqr-h844, deserializacion insegura de msgpack en
-# checkpoints) se corrigio ahi. La proteccion (LANGGRAPH_STRICT_MSGPACK) sigue
-# apagada por defecto aun en la version corregida -- staff_bot_v2 la prende
-# explicitamente, ver docs/staff-bot/26-durabilidad-postgres.md.
+# LangGraph (slice 0, task 1, 2026-09-28). Pinned to 1.0.10+ NOT for style:
+# CVE-2026-28277 (GHSA-g48c-2wqr-h844, unsafe msgpack deserialization in
+# checkpoints) was fixed there. The protection (LANGGRAPH_STRICT_MSGPACK) is
+# still off by default even in the fixed version -- it must be turned on
+# explicitly as a service environment variable, see
+# docs/staff-bot/26-postgres-durability.md.
 langgraph>=1.0.10
 langgraph-checkpoint-postgres>=3.0.0
 
-# staff_bot_v2/modelo.py (corte 0, tarea 8, 28-sep-2026): adaptadores de
-# OpenAI y Google. Ya estaban instalados como dependencia transitiva de
-# browser-use, sin declararse -- se declaran ahora porque staff_bot_v2
-# depende de ellos directamente (mismo caso que pydantic, arriba). Fijados a
-# la version probada con llamadas reales contra las tres APIs.
+# staff_bot_v2/llm.py (slice 0, task 8, 2026-09-28): OpenAI and Google
+# adapters. They were already installed as a transitive dependency of
+# browser-use, without being declared -- they are declared now because
+# staff_bot_v2 depends on them directly (same case as pydantic, above). Pinned
+# to the version tested with real calls against all three APIs.
 openai>=2.16.0
 google-genai>=1.65.0
 
-# langsmith (corte 0, tarea 7b, 28-sep-2026): modelo.py envuelve los tres
-# clientes con wrap_anthropic/wrap_openai/wrap_gemini, siempre -- ya estaba
-# instalado como dependencia transitiva de langgraph, sin declararse. Fijado
-# a 0.14.1: es la version con el bug de wrap_anthropic vs anthropic 1.8.0
-# (documento 31), asi que el parche (_SinCompletions en modelo.py) tiene que
-# quedarse mientras esta version siga siendo la instalada -- no quitarlo al
-# bumpear langsmith sin antes confirmar que el bug ya no existe.
+# langsmith (slice 0, task 7b, 2026-09-28): llm.py always wraps the three
+# clients with wrap_anthropic/wrap_openai/wrap_gemini -- it was already
+# installed as a transitive dependency of langgraph, without being declared.
+# Pinned to 0.14.1: it is the version with the wrap_anthropic vs anthropic
+# 1.8.0 bug (document 31), so the patch (_NoCompletions in llm.py) has to
+# stay while this version remains the installed one -- don't remove it when
+# bumping langsmith without first confirming the bug no longer exists.
 langsmith>=0.14.1
