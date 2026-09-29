@@ -82,5 +82,12 @@ def read_token(token: str, *, secret: str | None = None, now: float | None = Non
     return LinkTarget(document_id=document_id, tenant_id=tenant_id)
 
 
-def download_url(token: str, base_url: str) -> str:
-    return f"{base_url.rstrip('/')}/d/{token}"
+def download_url(token: str, base_url: str, file_name: str | None = None) -> str:
+    """`/d/<token>`, or `/d/<token>/<name>` when the file's name is given. The name changes nothing about what is
+    served (the token decides that); it is there because WhatsApp shows the LAST part of the address as the name of
+    the attachment, so without it the person sees the token."""
+    url = f"{base_url.rstrip('/')}/d/{token}"
+    if file_name:
+        from staff_bot_v2.storage import safe_name
+        url += f"/{safe_name(file_name)}"
+    return url
