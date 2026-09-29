@@ -458,11 +458,14 @@ def _create_conversation_and_control(cur) -> None:
             status         TEXT NOT NULL DEFAULT 'pending',
             attempts       INTEGER NOT NULL DEFAULT 0,
             error          TEXT,
+            claimed_at     TIMESTAMPTZ,  -- taken by a process (a lease); `processed_at` is set only when the turn ended
             processed_at   TIMESTAMPTZ,
             failed_at      TIMESTAMPTZ,
             created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
         )
     """)
+    # For a database created before the lease existed (CREATE TABLE IF NOT EXISTS leaves it alone).
+    cur.execute("ALTER TABLE inbox ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ")
     cur.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS idx_inbox_sid
         ON inbox (tenant_id, sid) WHERE sid IS NOT NULL
