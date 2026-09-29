@@ -92,7 +92,7 @@ def make_web_app():
     dsn = database_url()
     return create_app(get_conn=lambda: psycopg.connect(dsn), storage=storage_module.from_env(),
                       auth_token=env["TWILIO_AUTH_TOKEN"], public_base_url=env["PUBLIC_BASE_URL"],
-                      close_connections=True)
+                      close_connections=True, debug_token=os.environ.get("DEBUG_TOKEN", ""))
 
 
 def run_worker(stop: threading.Event | None = None) -> None:
