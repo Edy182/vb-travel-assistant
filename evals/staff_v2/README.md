@@ -4,11 +4,11 @@ Everything in this folder runs **for free** (it doesn't call the model) unless s
 
 | File | What it is |
 |---|---|
-| `router_cases.json` | 89 router (`understand`) cases: 45 real ones from the traces of 2026-09-23 to 26, with names changed, and 44 written from the specification. Plus 7 shortcut (button) cases for code tests |
+| `router_cases.json` | 115 router (`understand`) cases: 45 real ones from the traces of 2026-09-23 to 26, with names changed, and 70 written from the specification (26 of them, ids `n01`-`n26`, written after the first prompt iteration to check it wasn't just fitting the first 89). Plus 7 shortcut (button) cases for code tests |
 | `validate_cases.py` | Checks the shape of each case and shows coverage per request and per group |
 | `file_cases.json` | 25 `classify_file` cases (document 09): what the node receives (message, file name, open operations) and the expected type and operation. All written from the specification; the old bot has only 4 real files |
 | `request_cases.json` | 24 `interpret_document_request` cases (request 8): what the node receives (message, open operations) and the expected type and operation. All written from the specification |
-| `run_node_cases.py` | Runs a node's cases against a REAL model (`--node`, `--provider`, `--model`, `--runs N`) with a hard spend cap; reports serious errors (WRONG) apart from asking too much (ASKED), and how often each case failed across runs |
+| `run_node_cases.py` | Runs a node's cases against a REAL model (`--node`, `--provider`, `--model`, `--runs N`, `--only <id prefixes>`) with a hard spend cap; reports serious errors (WRONG) apart from asking too much (ASKED), and how often each case failed across runs |
 | `rules.json` | Rule-to-case table: each confirmed rule from `docs/staff-bot/` with the cases that exercise it |
 | `validate_rules.py` | Checks that every cited case exists and lists the rules with NO CASE, the partial ones and the conflicts |
 

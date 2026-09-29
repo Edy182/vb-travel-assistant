@@ -5,8 +5,8 @@
     python evals/staff_v2/run_node_cases.py --node classify_file --model claude-sonnet-5-5
     python evals/staff_v2/run_node_cases.py --node classify_file --provider google
 
-Nodes: `classify_file` (file_cases.json) and `interpret_document_request`
-(request_cases.json). Each run is ~25 short calls, a few cents. `--runs N`
+Nodes: `classify_file` (file_cases.json), `interpret_document_request`
+(request_cases.json) and `classify_request`, the router (router_cases.json). Each run is ~25 short calls, a few cents. `--runs N`
 repeats the whole set N times and reports how often each case failed: a case
 that fails every time is a real problem, one that fails once in three is
 run-to-run variance (the models sample; the Anthropic adapter sets no temperature).
@@ -38,6 +38,7 @@ sys.path.insert(0, ROOT)
 
 from staff_bot_v2 import llm  # noqa: E402
 from staff_bot_v2.nodes import classify_file as classify  # noqa: E402
+from staff_bot_v2.nodes import classify_request as router  # noqa: E402
 from staff_bot_v2.nodes import interpret_document_request as interpret  # noqa: E402
 from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS, OpenOperation  # noqa: E402
 
@@ -48,29 +49,83 @@ PROVIDERS = {
 }
 
 
+def _judge_type_and_operation(case, got_type, got_op):
+    """Shared by the two document nodes: a wrong answer is worse than asking."""
+    got_type = got_type.value if got_type else None
+    want_type, want_op = case["expected"]["document_type"], case["expected"]["operation"]
+    problems = []
+    if got_type != want_type:
+        problems.append(("type ASKED" if got_type is None else "type WRONG", f"type {got_type!r} (wanted {want_type!r})"))
+    if got_op != want_op:
+        problems.append(("operation ASKED" if got_op is None else "operation WRONG",
+                         f"operation {got_op!r} (wanted {want_op!r})"))
+    return problems
+
+
 def _classify_call(case, operations):
     user = classify._build_user_prompt(case["message"], case["file_name"], operations)
 
-    def check(output):
+    def judge(output):
         got = classify.check_classification(output, operations)
-        return got.document_type, got.operation_id
+        return _judge_type_and_operation(case, got.document_type, got.operation_id - 1000 if got.operation_id else None)
 
-    return classify.SYSTEM_PROMPT, user, classify.ClassifyFileOutput, check
+    return classify.SYSTEM_PROMPT, user, classify.ClassifyFileOutput, judge
 
 
 def _interpret_call(case, operations):
     user = interpret._build_user_prompt(case["message"], operations)
 
-    def check(output):
+    def judge(output):
         got = interpret.check_request(output, operations)
-        return got.document_type, got.operation_id
+        return _judge_type_and_operation(case, got.document_type, got.operation_id - 1000 if got.operation_id else None)
 
-    return interpret.SYSTEM_PROMPT, user, interpret.InterpretRequestOutput, check
+    return interpret.SYSTEM_PROMPT, user, interpret.InterpretRequestOutput, judge
+
+
+def _router_call(case, operations):
+    """The router (`classify_request`). Three kinds of error, because they cost differently:
+    ACTS = it treats a message as a request when it should do nothing (unclear or out of
+    scope); ASKS = it says "unclear" when there was a clear route (one extra question);
+    ROUTE = it picks a different subgraph. And for whether the message answers a pending
+    question: FLIP = yes against no (a reply taken for a new request, or the reverse) is
+    serious; a mismatch involving "unsure" is mild."""
+    message, context = case["message"], case["context"]
+    router_context = router.RouterContext(
+        pending_question=context.get("pending_question"), last_bot=context.get("last_bot"),
+        open_drafts=tuple(context.get("open_drafts", ())), channel_source=message.get("channel_source", "text"),
+        file_names=tuple(message.get("files", ())))
+    user = router.build_user_prompt(message["text"], router_context)
+    expected = case["expected"]
+
+    def judge(output):
+        got = router.check_classification(output, message["text"], router_context)
+        problems = []
+        want_groups, got_groups = list(expected["groups"]), list(got.groups)
+        quiet = {"unclear", "out_of_scope"}
+        if got_groups != want_groups:
+            if want_groups and got_groups and set(got_groups) <= quiet:
+                problems.append(("ASKS", f"said {got_groups} (wanted {want_groups})"))
+            elif set(want_groups) <= quiet and got_groups and not set(got_groups) <= quiet:
+                problems.append(("ACTS", f"routed to {got_groups} (wanted {want_groups or 'nothing: a reply'})"))
+            elif not want_groups and got_groups:
+                problems.append(("ACTS", f"treated a reply as {got_groups}"))
+            else:
+                problems.append(("ROUTE", f"{got_groups} (wanted {want_groups})"))
+        elif list(got.requests) != list(expected["requests"]):
+            problems.append(("REQUEST NUMBER", f"{list(got.requests)} (wanted {expected['requests']}), same subgraph"))
+        if got.answers_pending.value != expected["answers_pending"]:
+            pair = {got.answers_pending.value, expected["answers_pending"]}
+            kind = "PENDING FLIP" if pair == {"yes", "no"} else "PENDING OFF"
+            problems.append((kind, f"answers_pending {got.answers_pending.value!r} (wanted {expected['answers_pending']!r})"))
+        return problems
+
+    return router.SYSTEM_PROMPT, user, router.ClassifyRequestOutput, judge
 
 
 NODES = {
     "classify_file": ("file_cases.json", _classify_call),
     "interpret_document_request": ("request_cases.json", _interpret_call),
+    "classify_request": ("router_cases.json", _router_call),
 }
 
 
@@ -81,6 +136,8 @@ def main() -> int:
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--provider", choices=sorted(PROVIDERS), default="anthropic")
     parser.add_argument("--model", default=None, help="defaults to the adapter's own default")
+    parser.add_argument("--only", default=None, help="run only the cases whose id starts with one of these "
+                        "comma-separated prefixes (e.g. 'n' for the cases written after the prompt was tuned)")
     args = parser.parse_args()
 
     load_dotenv(os.path.join(ROOT, ".env"))
@@ -93,8 +150,11 @@ def main() -> int:
     cases_file, build_call = NODES[args.node]
     with open(os.path.join(os.path.dirname(__file__), cases_file), encoding="utf-8") as f:
         data = json.load(f)
-    operations = [OpenOperation(id=1000 + i, client=o["client"], destination=o["destination"])
-                  for i, o in enumerate(data["operations"], start=1)]
+    if args.only:
+        prefixes = tuple(args.only.split(","))
+        data["cases"] = [c for c in data["cases"] if c["id"].startswith(prefixes)]
+    operations =[OpenOperation(id=1000 + i, client=o["client"], destination=o["destination"])
+                  for i, o in enumerate(data.get("operations", []), start=1)]
     adapter = adapter_class(api_key=api_key, **({"model": args.model} if args.model else {}))
     print(f"node={args.node} provider={adapter.provider} model={adapter.model} runs={args.runs}")
 
@@ -108,23 +168,15 @@ def main() -> int:
             if spent >= args.cap:
                 print(f"ABORTED: spend cap of {args.cap} USD reached after {spent:.4f} USD")
                 return 1
-            system, user, schema, check = build_call(case, operations)
+            system, user, schema, judge = build_call(case, operations)
             result = llm.call_model(adapter, system=system, user=user, schema=schema,
                                     max_tokens=MAX_OUTPUT_TOKENS)
             spent += result.cost_usd
             latencies.append(result.latency_seconds)
-            got_type, got_op_id = check(result.output)
-            got_type = got_type.value if got_type else None
-            got_op = got_op_id - 1000 if got_op_id else None
-            want_type, want_op = case["expected"]["document_type"], case["expected"]["operation"]
-
-            problems = []
-            if got_type != want_type:
-                kinds["type ASKED" if got_type is None else "type WRONG"] += 1
-                problems.append(f"type {got_type!r} (wanted {want_type!r})")
-            if got_op != want_op:
-                kinds["operation ASKED" if got_op is None else "operation WRONG"] += 1
-                problems.append(f"operation {got_op!r} (wanted {want_op!r})")
+            found = judge(result.output)
+            for kind, _ in found:
+                kinds[kind] += 1
+            problems = [text for _, text in found]
             if problems:
                 misses[case["id"]] += 1
                 print(f"run {run} {case['id']} MISS {'; '.join(problems)}")
