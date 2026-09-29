@@ -129,8 +129,11 @@ def clean_name(name: str | None) -> str | None:
 
 
 def has_last_name(name: str | None) -> bool:
-    """At least two words made of letters: 'Julián Rivas' yes, 'Julián' no, 'J.' no, '1234' no."""
+    """At least two words made of letters: 'Julián Rivas' yes, 'Julián' no, 'J.' no, '1234' no. **'Familia Zapata Burgos' is not a passenger**
+    (Edgar, 2026-09-29: the bot asks for the full name of the primary passenger): a family has no first name to file the sale under."""
     words = [w for w in (clean_name(name) or "").split() if re.search(r"[^\W\d_]{2,}", w)]
+    if words and words[0].lower().rstrip(".") in ("familia", "fam"):
+        return False
     return len(words) >= 2
 
 

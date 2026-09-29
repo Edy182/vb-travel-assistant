@@ -39,7 +39,9 @@ def _perfect(case) -> MaterialOutput:
     for name, want in case.get("expected", {}).items():
         key = NAMES.get(name, name)
         value = ", ".join(str(a) for a in want) if isinstance(want, list) else str(want)
-        fields[key] = Read(value=value, quote=quote, unsure=name in case.get("doubtful", []))
+        # a date's quote is the whole material: a real model quotes the words WITH the year when the text has it, and the rule about a
+        # year that was not stated (`read_material._year_stated`) looks at the quote
+        fields[key] = Read(value=value, quote=case["material"] if name.endswith("_date") else quote, unsure=name in case.get("doubtful", []))
     for name in case.get("doubtful", []):
         if NAMES.get(name, name) not in fields or fields[NAMES.get(name, name)].value is None:
             fields[NAMES.get(name, name)] = Read(value="1", quote=quote, unsure=True)

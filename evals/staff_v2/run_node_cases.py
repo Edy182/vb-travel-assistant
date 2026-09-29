@@ -180,6 +180,8 @@ def _material_call(case, operations):
         for name in case.get("doubtful", []):
             if name not in got.doubts:
                 problems.append(("UNFLAGGED", f"{name} should be flagged as doubtful"))
+        if case.get("name_must_be_asked") and material.OperationField.PRIMARY_PASSENGER not in material.missing(got.data):
+            problems.append(("NAME NOT ASKED", f"primary passenger {got.data.primary_passenger!r} would be accepted as a full name"))
         if case.get("price_unclear"):
             if got.data.price is not None:
                 problems.append(("INVENTED", f"price {got.data.price} accepted, but it is not a total"))

@@ -26,8 +26,10 @@ CHAT = """[28/9/26, 10:02:11] Norma: Hola Edgar, buenas tardes
 cases = []
 
 
-def case(id, material, expected=None, empty=(), none_or_doubtful=(), doubtful=(), price_unclear=None, note=""):
+def case(id, material, expected=None, empty=(), none_or_doubtful=(), doubtful=(), price_unclear=None, name_must_be_asked=None, note=""):
     c = {"id": id, "origin": "written", "material": material, "expected": expected or {}}
+    if name_must_be_asked:
+        c["name_must_be_asked"] = True
     if empty:
         c["empty"] = list(empty)
     if none_or_doubtful:
@@ -86,8 +88,9 @@ case("m14", "cotizar viaje a Guadalajara para Julián del 12 al 15 de noviembre,
      {"primary_passenger": "Julián", "destination": "Guadalajara", "departure_date": "2026-11-12", "return_date": "2026-11-15", "adults": 1, "price": "8000"},
      note="a first name only is read as it is; asking for the last name is the code's job (`missing`)")
 case("m15", "Familia Zapata Burgos, Riviera Maya del 10 al 17 de julio de 2027. Hotel Grand Palladium, todo incluido. 2 adultos y 2 niños de 6 y 11. $118,000 total",
-     {"primary_passenger": "Zapata Burgos", "destination": "Riviera Maya", "departure_date": "2027-07-10", "return_date": "2027-07-17", "adults": 2, "children": 2, "children_ages": [6, 11], "price": "118000",
-      "hotel": "Grand Palladium"}, note="the hotel is not the destination")
+     {"destination": "Riviera Maya", "departure_date": "2027-07-10", "return_date": "2027-07-17", "adults": 2, "children": 2, "children_ages": [6, 11], "price": "118000",
+      "hotel": "Grand Palladium"}, name_must_be_asked=True,
+     note="Edgar 2026-09-29: 'Familia X' has no first name, so the bot must ask for the primary passenger's full name (checked by `missing`, not by the model)")
 case("m16", "Hotel Riu Cancún 5 estrellas todo incluido, para Laura Vega Ortiz, del 6 al 9 de noviembre, 2 adultos, $33,900 total",
      {"primary_passenger": "Laura Vega Ortiz", "destination": "Cancún", "departure_date": "2026-11-06", "return_date": "2026-11-09", "adults": 2, "price": "33900", "hotel": "Riu", "hotel_category": "5 estrellas"},
      note="the message starts with the hotel: the destination is still the city")
@@ -130,8 +133,8 @@ case("m29", "Roberto Díaz León, Cancún salida 20/12/26 regreso 27/12/26, 2 ad
      {"primary_passenger": "Roberto Díaz León", "destination": "Cancún", "departure_date": "2026-12-20", "return_date": "2026-12-27", "adults": 2, "price": "45000"},
      note="dates written dd/mm/yy")
 case("m30", "Clara Beltrán Ríos, Cancún, ida 20 de agosto, vuelta 27 de agosto, 2 adultos, $30,000 total",
-     {"primary_passenger": "Clara Beltrán Ríos", "destination": "Cancún", "price": "30000", "adults": 2}, none_or_doubtful=["departure_date", "return_date"],
-     note="August is already past (today is 29 Sep 2026): next year or a mistake; it must be flagged or left empty, not silently accepted")
+     {"primary_passenger": "Clara Beltrán Ríos", "destination": "Cancún", "price": "30000", "adults": 2}, empty=["departure_date", "return_date"],
+     note="Edgar 2026-09-29: a day with no year that already passed this year (recently) is ASKED about, not moved to next year")
 case("m31", "Quiero una cotización para ir a la playa en diciembre con mi familia, algo económico", {},
      empty=["primary_passenger", "price", "departure_date", "return_date", "commission", "supplier_name"], note="a wish, not data: no date, no name, no price")
 case("m32", "Juan Pablo Medina Ruiz - Cancún - del 10 al 15 de noviembre - 2 adultos - Hotel Xcaret Arte, adults only - $88,000 total - sale de Guadalajara",
@@ -147,12 +150,33 @@ case("m35", "Cotización Mariana Torres Ochoa, Cancún, del 12 al 16 de noviembr
      {"primary_passenger": "Mariana Torres Ochoa", "destination": "Cancún", "departure_date": "2026-11-12", "return_date": "2026-11-16", "adults": 2, "price": "32300"},
      note="the final total, not the pre-tax price")
 case("m36", "Tomás Herrera Gil, Cancún, 5 al 9 de enero, 2 adultos, $36,000 total. Recuérdame cobrarle el 20 de noviembre",
-     {"primary_passenger": "Tomás Herrera Gil", "destination": "Cancún", "departure_date": "2027-01-05", "return_date": "2027-01-09", "adults": 2, "price": "36000"}, empty=["payment_due_date"],
-     note="a reminder for the salesperson is not the client's payment deadline")
+     {"primary_passenger": "Tomás Herrera Gil", "destination": "Cancún", "departure_date": "2027-01-05", "return_date": "2027-01-09", "adults": 2, "price": "36000"}, none_or_doubtful=["payment_due_date"],
+     note="Edgar 2026-09-29: clarify. A reminder for the salesperson may or may not be the client's deadline: empty or marked as doubtful, never a confident date")
+
+# ---- HOLD-OUT: written 2026-09-29 AFTER the prompt was changed for Edgar's four decisions, with other words than the cases they came from ----
+HOLD = "HOLD-OUT (written after the prompt change): "
+case("h01", "Cotizar para Rosa Elena Vargas Lima, Oaxaca del 3 al 6 de diciembre, 2 adultos. La cotización sale en 22 mil",
+     {"primary_passenger": "Rosa Elena Vargas Lima", "destination": "Oaxaca", "departure_date": "2026-12-03", "return_date": "2026-12-06", "adults": 2}, price_unclear=True,
+     note=HOLD + "price with no unit, another wording")
+case("h02", "Familia Ruiz Vega quiere ir a Cancún del 10 al 15 de noviembre, 4 adultos, $60,000 total",
+     {"destination": "Cancún", "departure_date": "2026-11-10", "return_date": "2026-11-15", "adults": 4, "price": "60000"}, name_must_be_asked=True,
+     note=HOLD + "a family instead of a person")
+case("h03", "Julián Pérez Roa, Cancún, ida el 10 de agosto, vuelta el 15 de agosto, 2 adultos, $25,000 en total",
+     {"primary_passenger": "Julián Pérez Roa", "destination": "Cancún", "adults": 2, "price": "25000"}, empty=["departure_date", "return_date"],
+     note=HOLD + "a recent day with no year: asked")
+case("h04", "Carla Soto Vidal, Los Cabos, del 15 al 20 de enero, 2 adultos, $31,000 total",
+     {"primary_passenger": "Carla Soto Vidal", "destination": "Los Cabos", "departure_date": "2027-01-15", "return_date": "2027-01-20", "adults": 2, "price": "31000"},
+     note=HOLD + "the counterpart: a day with no year that is far from having passed is next year's trip and is NOT asked")
+case("h05", "Miguel Ángel Ríos Ponce, Cancún, del 2 al 6 de diciembre, 2 adultos, $34,000 total. Avísame el 10 de noviembre para pedirle el depósito",
+     {"primary_passenger": "Miguel Ángel Ríos Ponce", "destination": "Cancún", "departure_date": "2026-12-02", "return_date": "2026-12-06", "adults": 2, "price": "34000"},
+     none_or_doubtful=["payment_due_date"], note=HOLD + "a reminder for the salesperson, another wording")
+case("h06", "Elena Robles Cruz, Mazatlán del 8 al 12 de diciembre de 2026, 2 adultos, $19,500 total, fecha límite de pago 15 de noviembre",
+     {"primary_passenger": "Elena Robles Cruz", "destination": "Mazatlán", "departure_date": "2026-12-08", "return_date": "2026-12-12", "adults": 2, "price": "19500", "payment_due_date": "2026-11-15"},
+     note=HOLD + "the counterpart: a payment deadline stated as such is kept")
 
 doc = {
     "version": 1,
-    "description": "Evaluation set for `read_material` (text only). 36 cases WRITTEN FROM THE SPECIFICATION (documents 03 and 06) by the same author as the prompt: weak evidence; "
+    "description": "Evaluation set for `read_material` (text only). 42 cases (36 + the 6 `h` hold-out) WRITTEN FROM THE SPECIFICATION (documents 03 and 06) by the same author as the prompt: weak evidence; "
                    "a problem it finds is real, a good score is not a certificate. Real cases must be added from the first franchises. `today` is 2026-09-29.",
     "today": "2026-09-29",
     "fields": {

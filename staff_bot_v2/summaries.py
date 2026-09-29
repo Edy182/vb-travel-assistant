@@ -16,7 +16,12 @@ from staff_bot_v2.operation_data import Kind, OperationData
 
 MONTHS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 MAX_SUMMARY_CHARS = 1000  # below the 1024 of a message with buttons
-CAPS = {"name": 80, "place": 60, "notes": 120}
+DOUBT_MARK = " (con duda)"
+# which fields of `read_material` (its `doubts` keys) each row of the summary depends on
+DOUBT_KEYS = {"Cliente": ("client_name",), "Destino": ("destination",), "Salida": ("departure_date",), "Regreso": ("return_date",),
+              "Viajan": ("adults", "children", "children_ages"), "Precio": ("price", "currency"), "Comisión": ("commission",),
+              "Proveedor": ("supplier",), "Pago límite": ("payment_due_date",), "Hotel": ("hotel", "hotel_category")}
+CAPS = {"name": 70, "place": 50, "notes": 100}
 
 
 def format_date(value: date) -> str:
@@ -45,8 +50,10 @@ def _travellers(data: OperationData) -> str | None:
     return ", ".join(parts) or None
 
 
-def operation_summary(data: OperationData, *, today: date, repeat: dict | None = None) -> str:
-    """`repeat` is what `find_repeat` found (`client`, `destination`, `folio_number`, `kind`, `departure`): shown once, as a warning."""
+def operation_summary(data: OperationData, *, today: date, repeat: dict | None = None, doubts: dict | None = None) -> str:
+    """`repeat` is what `find_repeat` found (`client`, `destination`, `folio_number`, `kind`, `departure`): shown once, as a warning.
+    `doubts` are the fields `read_material` was unsure of (REG-10): each such row is marked, and a line says to check them."""
+    doubts = doubts or {}
     is_sale = data.kind == Kind.SALE
     lines = [f"Esto entendí de la {'venta' if is_sale else 'cotización'}:"]
     supplier = _cut(data.supplier_name, CAPS["place"]) or (f"proveedor #{data.supplier_id}" if data.supplier_id else None)
@@ -64,7 +71,15 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
         ("Notas", _cut(data.notes, CAPS["notes"]) or None),
         ("Fecha", format_date(data.operation_date or today)),
     ]
-    lines += [f"• {label}: {value}" for label, value in rows if value]
+    marked = 0
+    for label, value in rows:
+        if not value:
+            continue
+        doubtful = any(key in doubts for key in DOUBT_KEYS.get(label, ()))
+        marked += doubtful
+        lines.append(f"• {label}: {value}{DOUBT_MARK if doubtful else ''}")
+    if marked:
+        lines.append("Revisa lo marcado con duda.")
     if repeat:
         what = "una venta" if repeat.get("kind") == "sale" else "una cotización"
         folio = f" (folio {repeat['folio_number']})" if repeat.get("folio_number") else ""

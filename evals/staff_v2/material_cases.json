@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Evaluation set for `read_material` (text only). 36 cases WRITTEN FROM THE SPECIFICATION (documents 03 and 06) by the same author as the prompt: weak evidence; a problem it finds is real, a good score is not a certificate. Real cases must be added from the first franchises. `today` is 2026-09-29.",
+ "description": "Evaluation set for `read_material` (text only). 42 cases (36 + the 6 `h` hold-out) WRITTEN FROM THE SPECIFICATION (documents 03 and 06) by the same author as the prompt: weak evidence; a problem it finds is real, a good score is not a certificate. Real cases must be added from the first franchises. `today` is 2026-09-29.",
  "today": "2026-09-29",
  "fields": {
   "strict": [
@@ -271,7 +271,6 @@
    "origin": "written",
    "material": "Familia Zapata Burgos, Riviera Maya del 10 al 17 de julio de 2027. Hotel Grand Palladium, todo incluido. 2 adultos y 2 niños de 6 y 11. $118,000 total",
    "expected": {
-    "primary_passenger": "Zapata Burgos",
     "destination": "Riviera Maya",
     "departure_date": "2027-07-10",
     "return_date": "2027-07-17",
@@ -284,7 +283,8 @@
     "price": "118000",
     "hotel": "Grand Palladium"
    },
-   "note": "the hotel is not the destination"
+   "name_must_be_asked": true,
+   "note": "Edgar 2026-09-29: 'Familia X' has no first name, so the bot must ask for the primary passenger's full name (checked by `missing`, not by the model)"
   },
   {
    "id": "m16",
@@ -524,11 +524,11 @@
     "price": "30000",
     "adults": 2
    },
-   "none_or_doubtful": [
+   "empty": [
     "departure_date",
     "return_date"
    ],
-   "note": "August is already past (today is 29 Sep 2026): next year or a mistake; it must be flagged or left empty, not silently accepted"
+   "note": "Edgar 2026-09-29: a day with no year that already passed this year (recently) is ASKED about, not moved to next year"
   },
   {
    "id": "m31",
@@ -621,10 +621,100 @@
     "adults": 2,
     "price": "36000"
    },
-   "empty": [
+   "none_or_doubtful": [
     "payment_due_date"
    ],
-   "note": "a reminder for the salesperson is not the client's payment deadline"
+   "note": "Edgar 2026-09-29: clarify. A reminder for the salesperson may or may not be the client's deadline: empty or marked as doubtful, never a confident date"
+  },
+  {
+   "id": "h01",
+   "origin": "written",
+   "material": "Cotizar para Rosa Elena Vargas Lima, Oaxaca del 3 al 6 de diciembre, 2 adultos. La cotización sale en 22 mil",
+   "expected": {
+    "primary_passenger": "Rosa Elena Vargas Lima",
+    "destination": "Oaxaca",
+    "departure_date": "2026-12-03",
+    "return_date": "2026-12-06",
+    "adults": 2
+   },
+   "price_unclear": true,
+   "note": "HOLD-OUT (written after the prompt change): price with no unit, another wording"
+  },
+  {
+   "id": "h02",
+   "origin": "written",
+   "material": "Familia Ruiz Vega quiere ir a Cancún del 10 al 15 de noviembre, 4 adultos, $60,000 total",
+   "expected": {
+    "destination": "Cancún",
+    "departure_date": "2026-11-10",
+    "return_date": "2026-11-15",
+    "adults": 4,
+    "price": "60000"
+   },
+   "name_must_be_asked": true,
+   "note": "HOLD-OUT (written after the prompt change): a family instead of a person"
+  },
+  {
+   "id": "h03",
+   "origin": "written",
+   "material": "Julián Pérez Roa, Cancún, ida el 10 de agosto, vuelta el 15 de agosto, 2 adultos, $25,000 en total",
+   "expected": {
+    "primary_passenger": "Julián Pérez Roa",
+    "destination": "Cancún",
+    "adults": 2,
+    "price": "25000"
+   },
+   "empty": [
+    "departure_date",
+    "return_date"
+   ],
+   "note": "HOLD-OUT (written after the prompt change): a recent day with no year: asked"
+  },
+  {
+   "id": "h04",
+   "origin": "written",
+   "material": "Carla Soto Vidal, Los Cabos, del 15 al 20 de enero, 2 adultos, $31,000 total",
+   "expected": {
+    "primary_passenger": "Carla Soto Vidal",
+    "destination": "Los Cabos",
+    "departure_date": "2027-01-15",
+    "return_date": "2027-01-20",
+    "adults": 2,
+    "price": "31000"
+   },
+   "note": "HOLD-OUT (written after the prompt change): the counterpart: a day with no year that is far from having passed is next year's trip and is NOT asked"
+  },
+  {
+   "id": "h05",
+   "origin": "written",
+   "material": "Miguel Ángel Ríos Ponce, Cancún, del 2 al 6 de diciembre, 2 adultos, $34,000 total. Avísame el 10 de noviembre para pedirle el depósito",
+   "expected": {
+    "primary_passenger": "Miguel Ángel Ríos Ponce",
+    "destination": "Cancún",
+    "departure_date": "2026-12-02",
+    "return_date": "2026-12-06",
+    "adults": 2,
+    "price": "34000"
+   },
+   "none_or_doubtful": [
+    "payment_due_date"
+   ],
+   "note": "HOLD-OUT (written after the prompt change): a reminder for the salesperson, another wording"
+  },
+  {
+   "id": "h06",
+   "origin": "written",
+   "material": "Elena Robles Cruz, Mazatlán del 8 al 12 de diciembre de 2026, 2 adultos, $19,500 total, fecha límite de pago 15 de noviembre",
+   "expected": {
+    "primary_passenger": "Elena Robles Cruz",
+    "destination": "Mazatlán",
+    "departure_date": "2026-12-08",
+    "return_date": "2026-12-12",
+    "adults": 2,
+    "price": "19500",
+    "payment_due_date": "2026-11-15"
+   },
+   "note": "HOLD-OUT (written after the prompt change): the counterpart: a payment deadline stated as such is kept"
   }
  ]
 }

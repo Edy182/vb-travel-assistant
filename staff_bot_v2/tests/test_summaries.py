@@ -78,6 +78,38 @@ def test_line_breaks_and_extra_spaces_inside_a_value_cannot_forge_a_line_of_the_
     assert "• Notas: hola • Precio: $1 MXN ya" in text.splitlines()  # it stays inside its own line
 
 
+# --- doubts (REG-10) ---
+
+def test_a_doubtful_field_is_marked_in_its_row_and_the_person_is_told_to_check():
+    text = operation_summary(QUOTE, today=TODAY, doubts={"price": "the model was unsure"})
+    lines = text.splitlines()
+    assert "• Precio: $48,000 MXN (con duda)" in lines and "Revisa lo marcado con duda." in lines
+    assert lines[-1] == "¿La registro así?" and "• Cliente: Julián Rivas" in lines   # the others are not marked
+
+
+def test_a_doubt_about_a_field_that_travels_in_a_shared_row_marks_that_row():
+    text = operation_summary(QUOTE.with_(adults=2, children=1, children_ages=(7,)), today=TODAY, doubts={"children_ages": "x"})
+    assert "• Viajan: 2 adultos, 1 menor (7 años) (con duda)" in text.splitlines()
+
+
+def test_no_doubts_means_no_marks_and_no_review_line():
+    text = operation_summary(QUOTE, today=TODAY, doubts={})
+    assert "duda" not in text and "Revisa" not in text
+
+
+def test_a_doubt_about_something_the_summary_does_not_show_marks_nothing():
+    assert "duda" not in operation_summary(QUOTE, today=TODAY, doubts={"booking_number": "x"})
+
+
+def test_every_row_doubtful_at_once_still_fits_a_message_with_buttons():
+    huge = "Nombre " * 500
+    full = QUOTE.with_(kind=Kind.SALE, currency="USD", commission=Decimal("1"), payment_due_date=date(2026, 11, 30), primary_passenger=huge, destination=huge,
+                       supplier_name=huge, hotel=huge, hotel_category=huge, notes=huge, adults=2, children=2, children_ages=(3, 5))
+    every = {key: "x" for keys in __import__("staff_bot_v2.summaries", fromlist=["DOUBT_KEYS"]).DOUBT_KEYS.values() for key in keys}
+    text = operation_summary(full, today=TODAY, doubts=every, repeat={"client": huge, "destination": huge, "folio_number": 12345, "kind": "sale"})
+    assert len(text) <= MAX_SUMMARY_CHARS and text.count("(con duda)") >= 9
+
+
 def test_a_summary_that_would_not_fit_is_a_visible_error_never_a_silently_cut_message(monkeypatch):
     """The caps make it impossible; if someone raises them, the failure must be loud (a cut summary could hide the price)."""
     from staff_bot_v2 import summaries

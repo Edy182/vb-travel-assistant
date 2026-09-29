@@ -47,7 +47,8 @@ def test_each_required_field_alone_makes_a_quote_not_ready(field, value):
 @pytest.mark.parametrize("name, ok", [
     ("Julián Rivas", True), ("Julián Rivas Carmona", True), ("María de los Ángeles Ruiz", True),
     ("Julián", False), ("J. R.", False), ("1234 5678", False), ("", False), (None, False), ("  Ana   Duarte ", True),
-    ("Ana X", False)])
+    ("Ana X", False), ("Familia Zapata Burgos", False), ("familia Zapata", False), ("Fam. Zapata Burgos", False),
+    ("Familiar Ruiz", True), ("Julián Familia", True)])
 def test_a_primary_passenger_needs_a_first_and_a_last_name(name, ok):
     assert has_last_name(name) is ok
     assert (Field.PRIMARY_PASSENGER not in missing(quote(primary_passenger=name))) is ok

@@ -24,15 +24,15 @@ from staff_bot_v2.operation_data import OperationData, ready_to_confirm
 ACTION = "register_operation"
 
 
-def propose_registration(conn, tenant_id: int, salesperson_id: int, data: OperationData, *,
-                         today: date) -> tuple[confirm.Proposal, list[ButtonsMessage]]:
+def propose_registration(conn, tenant_id: int, salesperson_id: int, data: OperationData, *, today: date,
+                         doubts: dict | None = None) -> tuple[confirm.Proposal, list[ButtonsMessage]]:
     if not ready_to_confirm(data):
         raise ValueError("only complete, valid data is proposed: ask for what is missing first (`operation_data.missing`)")
     repeat = find_repeat(conn, tenant_id, client_name=data.primary_passenger, client_phone=data.client_phone,
                          destination=data.destination, departure_date=data.departure_date)
     proposal = confirm.create_proposal(conn, tenant_id, salesperson_id, ACTION, data.to_dict())
     summary = summaries.operation_summary(
-        data, today=today, repeat=None if repeat is None else {
+        data, today=today, doubts=doubts, repeat=None if repeat is None else {
             "client": repeat.client, "destination": repeat.destination, "folio_number": repeat.folio_number, "kind": repeat.kind})
     return proposal, confirm.proposal_messages(proposal.id, summary)
 

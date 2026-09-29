@@ -129,9 +129,49 @@ def test_a_date_far_in_the_future_or_long_past_is_a_misread_year_and_is_dropped(
     assert check(output(departure_date=got("2019-12-20", "20 de diciembre")), "20 de diciembre").data.departure_date is None
 
 
-def test_a_departure_in_the_past_is_kept_but_doubted():
-    result = check(output(departure_date=got("2026-08-20", "20 de agosto")), "salida 20 de agosto")
+def test_a_departure_in_the_past_with_the_year_stated_is_kept_but_doubted():
+    result = check(output(departure_date=got("2026-08-20", "20 de agosto de 2026")), "salida 20 de agosto de 2026")
     assert result.data.departure_date == date(2026, 8, 20) and "departure_date" in result.doubts
+
+
+# --- Edgar, 2026-09-29: a day with no year that just passed is asked about, not moved to next year ---
+
+@pytest.mark.parametrize("value, quote", [("2027-08-20", "ida 20 de agosto"), ("2026-08-20", "ida 20 de agosto"), ("2027-07-15", "el 15 de julio")])
+def test_a_day_with_no_year_that_passed_this_year_recently_is_left_empty_so_the_bot_asks(value, quote):
+    result = check(output(departure_date=got(value, quote)), quote)
+    assert result.data.departure_date is None and "already passed this year" in result.dropped["departure_date"]
+
+
+@pytest.mark.parametrize("value, quote", [("2027-01-05", "del 5 al 12 de enero"), ("2027-04-08", "8 de abril"), ("2026-10-15", "el 15 de octubre")])
+def test_a_day_with_no_year_that_is_ahead_or_long_past_is_read_as_the_next_one(value, quote):
+    assert check(output(departure_date=got(value, quote)), quote).data.departure_date == date.fromisoformat(value)
+
+
+@pytest.mark.parametrize("quote", ["20 de agosto de 2027", "20/08/27", "20-08-2027", "agosto 20, 2027", "ida 20.8.27"])
+def test_when_the_year_is_in_the_words_the_recent_past_rule_does_not_apply(quote):
+    assert check(output(departure_date=got("2027-08-20", quote)), quote).data.departure_date == date(2027, 8, 20)
+
+
+def test_the_recent_past_rule_covers_the_return_date_too_but_not_the_payment_deadline():
+    result = check(output(return_date=got("2027-08-27", "vuelta 27 de agosto"), payment_due_date=got("2026-09-01", "pagar antes del 1 de septiembre")),
+                   "vuelta 27 de agosto, pagar antes del 1 de septiembre")
+    assert result.data.return_date is None and result.data.payment_due_date == date(2026, 9, 1)
+
+
+def test_the_ninety_day_line():
+    from staff_bot_v2.nodes.read_material import RECENT_PAST_DAYS
+    just_inside = date(2026, 9, 29).replace(month=7, day=1)   # 90 days before today
+    assert (date(2026, 9, 29) - just_inside).days == RECENT_PAST_DAYS
+    q = "el 1 de julio"
+    assert check(output(departure_date=got("2027-07-01", q)), q).data.departure_date is None
+    q = "el 30 de junio"                                       # 91 days before: next year's trip
+    assert check(output(departure_date=got("2027-06-30", q)), q).data.departure_date == date(2027, 6, 30)
+
+
+def test_the_prompt_says_what_makes_a_price_a_total_and_what_a_payment_deadline_is():
+    from staff_bot_v2.nodes.read_material import SYSTEM_PROMPT
+    assert "ONLY if the text says the price covers the whole trip" in SYSTEM_PROMPT and "sale en 30 mil" in SYSTEM_PROMPT
+    assert "recuérdame cobrarle" in SYSTEM_PROMPT
 
 
 def test_a_payment_deadline_in_the_past_is_not_doubted_as_a_departure_is():
