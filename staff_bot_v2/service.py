@@ -149,6 +149,9 @@ def main(argv: list[str]) -> int:
                            "would end up in the shell history)")
     copy.add_argument("--owner-whatsapp", action="append", default=[],
                       help="a salesperson to mark as owner of their franchise (repeat for each one)")
+    samples = commands.add_parser("seed-samples", help="add three invented quotes to the franchise of an existing salesperson "
+                                                       "(refuses a franchise that already has operations)")
+    samples.add_argument("--whatsapp", required=True)
     args = parser.parse_args(argv[1:])
 
     if args.command == "init-db":
@@ -165,6 +168,11 @@ def main(argv: list[str]) -> int:
             result = provision.copy_franchises(source, conn, owner_whatsapps=tuple(args.owner_whatsapp))
         print(f"copied {result['tenants']} franchises and {result['salespeople']} salespeople "
               f"({result['without_whatsapp']} without a WhatsApp number, {result['inactive']} inactive)")
+        return 0
+    if args.command == "seed-samples":
+        with psycopg.connect(database_url()) as conn:
+            ids = provision.seed_sample_operations_for(conn, args.whatsapp)
+        print(f"added {len(ids)} sample quotes")
         return 0
     if args.command == "seed-franchise":
         with psycopg.connect(database_url()) as conn:
