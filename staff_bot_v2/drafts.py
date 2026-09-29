@@ -6,7 +6,8 @@ state: a paused graph is abandoned when a new message arrives, and the person ma
 the fields the reader was unsure of (`doubts`), and where it came from (`material`).
 
 - One person may have several open drafts (REG-04); each one is found by its id, which the pending question carries.
-- A draft lives `DRAFT_LIFETIME_DAYS` days without being touched (proposal, "valid for days", no source); every change renews it.
+- A draft lives `DRAFT_LIFETIME_DAYS` days (7, the same as a pending question) since its last change; every change renews it (sliding expiry, as Shopify's 1 year of
+  inactivity for draft orders; carts elsewhere expire in absolute terms, 7 days by default).
 - All reads and writes are scoped to the franchise AND the salesperson: another person's draft is simply not found.
 - `merge_reading` adds what a new reading found to the data the draft already has. By default it only FILLS EMPTY fields: an answer to "¿cuál es el precio?" must never
   overwrite the client's name it read a moment ago. A CORRECTION ("Corregir") may overwrite: it says so.
@@ -17,9 +18,12 @@ from dataclasses import dataclass, fields, replace
 
 from psycopg.types.json import Jsonb
 
+from staff_bot_v2.nodes.ask_for_data import QUESTION_LIFETIME_DAYS
 from staff_bot_v2.operation_data import Kind, OperationData
 
-DRAFT_LIFETIME_DAYS = 3
+# The SAME as a pending question's (7 days, rule PED-07; also the default cart retention of e-commerce platforms such as Optimizely). It must never be shorter: a question
+# about a draft that is answered on day 5 would find the draft already expired (found by reviewing the numbers against documentation, 2026-09-29).
+DRAFT_LIFETIME_DAYS = QUESTION_LIFETIME_DAYS
 _EMPTY = (None, ())
 _NOT_MERGED = {"kind"}
 

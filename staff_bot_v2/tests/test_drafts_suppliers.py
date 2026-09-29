@@ -141,6 +141,20 @@ def test_the_kind_is_never_changed_by_a_reading_and_empty_tuples_are_not_data():
     assert merged.kind is Kind.SALE and merged.children_ages == (4, 9)
 
 
+def test_a_draft_lives_at_least_as_long_as_a_question_about_it():
+    """Found by checking the numbers against documentation: with 3 days a draft died before the 7-day question that asks for its missing data."""
+    from staff_bot_v2.nodes.ask_for_data import QUESTION_LIFETIME_DAYS
+    assert drafts.DRAFT_LIFETIME_DAYS >= QUESTION_LIFETIME_DAYS == 7
+
+
+def test_a_saved_draft_really_lasts_that_long(conn, who):
+    tenant, person = who
+    draft = drafts.create_draft(conn, tenant, person, data(primary_passenger="Ana Duarte"))
+    with conn.cursor() as cur:
+        cur.execute("SELECT expires_at > now() + interval '6 days 23 hours', expires_at < now() + interval '7 days 1 hour' FROM drafts WHERE id = %s", (draft.id,))
+        assert cur.fetchone() == (True, True)
+
+
 # --- the draft in the database ---
 
 def test_a_draft_is_saved_loaded_updated_and_closed(conn, who):
@@ -193,7 +207,7 @@ def test_an_expired_draft_is_not_loaded_and_a_change_renews_a_live_one(conn, who
     conn.commit()
     drafts.update_draft(conn, tenant, person, live.id, data(primary_passenger="Luis Duarte", destination="Oaxaca"), {})
     with conn.cursor() as cur:
-        cur.execute("SELECT expires_at > now() + interval '2 days' FROM drafts WHERE id = %s", (live.id,))
+        cur.execute("SELECT expires_at > now() + interval '6 days' FROM drafts WHERE id = %s", (live.id,))
         assert cur.fetchone()[0] is True
 
 
