@@ -40,7 +40,7 @@ twice) only has its fingerprint half until `check_duplicate` exists.
   (marker at offset 8), ZIP `PK 03 04`. Plain text is checked as UTF-8 with no NUL bytes.
 - **Allowlist (our decision, reversible):** PDF, JPEG, PNG, WebP, and exported chats (.txt, .zip). Office
   files (doc, docx, xlsx, pptx) stay out even though WhatsApp allows them: a docx is a zip, and letting one in
-  needs inspecting the archive. A wholesaler sending Word or Excel gets a "not supported" reply for now.
+  needs inspecting the archive. A wholesaler sending Word or Excel gets a "not supported" reply for now (the plan to accept them is in "Deliberately pending: Word, Excel and PowerPoint" below).
 - **Zip contents are not inspected here.** Whoever reads an exported chat must bound how much it
   decompresses. No number is set: no source backs one.
 - **`[NEEDS CLARIFICATION]` size limit.** The design says 16 MB. Twilio's media guidance
@@ -48,6 +48,27 @@ twice) only has its fingerprint half until `check_duplicate` exists.
   for images, and doesn't say which applies to files the bot receives. 16 MB is kept as the lower, safe
   figure until it's measured with a real file.
 - The fingerprint is SHA-256 in lowercase hex, computed from the bytes only (document 19).
+
+## Deliberately pending: Word, Excel and PowerPoint (decided 2026-09-28: written down, not built)
+Edgar thinks they may need to be accepted later. Nothing is built now: the real base rate is N=4 (the old bot's
+`documentos` table has 3 PDFs and 1 JPEG), so there's no evidence yet that wholesalers send Office files. The plan
+for the day it's needed:
+1. **Accept docx, xlsx and pptx only to store and hand back.** WhatsApp lists DOC, DOCX, PPTX and XLSX as
+   supported (Twilio's media guidance, read 2026-09-28); the old binary `.doc` stays out.
+2. **Validate by content, not by label.** These formats are zips: the archive must contain `[Content_Types].xml`
+   and the folder of its kind (`word/`, `xl/` or `ppt/`). A zip without that structure is rejected, and the
+   declared MIME type must match the folder found.
+3. **Reject anything with macros:** macro-enabled types (`.docm`, `.xlsm`, `.pptm`) and any archive that contains
+   `vbaProject.bin`. It's the classic attack path through Office documents, and a legitimate wholesaler
+   doesn't need macros to send a quote.
+4. **Don't transcribe them in the first version.** They're saved and delivered, but the bot doesn't answer
+   questions about their content. Reading them needs new libraries and opens another untrusted-content path
+   (document 24). Add it only if real use asks for it.
+5. Bound how much an archive decompresses when it's opened (same open point as the exported-chat zip above).
+6. Tests for it: a real docx and xlsx built in the test, a zip that lacks the structure, one with a fake
+   `vbaProject.bin`, and each declared type against the wrong folder.
+Cost of doing it: a new branch in `validate_file`, the tests above, and no new dependency (the standard
+`zipfile` module is enough to look at the archive's file list).
 
 ## Deliberately pending: antivirus
 Scanning every file with antivirus is what secure-upload guides recommend. **It isn't implemented in
