@@ -80,7 +80,7 @@ Terminology: a "slice" (Spanish "corte") is a vertical slice in Alistair Cockbur
 **Tasks:** conversation cases for those rules; `validate_file` and `compute_fingerprint`; `classify_file` and `interpret_document_request`; `transcribe_document` (and the privacy-risk decision from document 20);
 delivery with a signed link; `classify_request` with the 89-case set; `ask_for_data` with buttons and lists; `respond` with channel limits.
 **Progress (2026-09-28):** `validate_file` and `compute_fingerprint` built (`staff_bot_v2/documents.py`, document 09): rule `DOC-09` complete, `DOC-08` partial. 23 tests, no database, no model.
-**Progress (2026-09-28, second):** `classify_file` built (`staff_bot_v2/nodes/classify_file.py`, document 09) with its 25-case evaluation set: 24/25, no wrong answers stated with confidence. `interpret_document_request` is next.
+**Progress (2026-09-28, second):** `classify_file` built (`staff_bot_v2/nodes/classify_file.py`, document 09) with its 25-case evaluation set: 24/25, no wrong answers stated with confidence. `interpret_document_request` built too (24/24 on Haiku 4.5 and Sonnet 5.5, 3 runs each, no errors). Next: the code nodes of the documents subgraph (`find_operation`, `check_permission`, `choose_document`, `prepare_delivery`, `record_delivery`) and then wiring the subgraph with `langgraph`.
 **Done:** in addition to the general criteria, the router beats the current classifier on the evaluation set (baseline to be measured), and the document cases from `evals/crm/casos_conversacion.json`, ported, pass.
 
 ## Slice 2: register and convert (requests 1, 2 and 3)

@@ -28,6 +28,9 @@ from pydantic import BaseModel, Field
 
 from staff_bot_v2 import llm, spend
 from staff_bot_v2.contracts import DocumentType
+from staff_bot_v2.nodes.common import (
+    MAX_OPERATIONS, MAX_OUTPUT_TOKENS, OpenOperation, format_operations, operation_id_for,
+)
 
 
 class ClassifyFileOutput(BaseModel):
@@ -63,23 +66,6 @@ class FileClassification:
     operation_id: int | None
 
 
-@dataclass(frozen=True)
-class OpenOperation:
-    """One open operation, as the node shows it to the model: just enough to
-    recognize it by client name or destination. `id` never goes to the model."""
-    id: int
-    client: str
-    destination: str
-
-
-MAX_OPERATIONS = 10  # document 20, sheet 5: "up to 10"
-
-# A ceiling, not a spend: the model is only billed for what it generates. It is
-# generous on purpose because reasoning models spend output tokens THINKING
-# before they answer: at 200, gpt-5-nano used 192 of them thinking and returned
-# an empty answer (measured 2026-09-28); with 1000 it used 640 of 703.
-MAX_OUTPUT_TOKENS = 2048
-
 SYSTEM_PROMPT = """You classify files that a salesperson at a Mexican travel agency sends over WhatsApp.
 You see only the text of the message and the file's name, never the file itself.
 Messages are usually short, informal Spanish.
@@ -109,14 +95,7 @@ def _build_user_prompt(message_text: str, file_name: str, operations: list[OpenO
     or from the database goes through `json.dumps`, which puts it inside
     quotes and escapes quotes and newlines: it can't break out and pass
     itself off as an instruction."""
-    if operations:
-        listed = "\n".join(
-            f"{i}. client: {json.dumps(op.client, ensure_ascii=False)}, "
-            f"destination: {json.dumps(op.destination, ensure_ascii=False)}"
-            for i, op in enumerate(operations, start=1)
-        )
-    else:
-        listed = "(none)"
+    listed = format_operations(operations)
     return (
         f"Open operations:\n{listed}\n\n"
         f"Message: {json.dumps(message_text, ensure_ascii=False)}\n"
@@ -130,12 +109,10 @@ def check_classification(output: ClassifyFileOutput, operations: list[OpenOperat
     document_type = None if output.type_doubt else output.document_type
 
     # The operation counts only if the model says the file belongs to one AND
-    # its number points at a real entry of the list we showed. A number out of
-    # range is ignored, not trusted and not turned into an error.
+    # its number points at a real entry of the list we showed.
     operation_id = None
-    ref = output.operation_ref
-    if output.belongs_to_existing_operation and ref is not None and 1 <= ref <= len(operations):
-        operation_id = operations[ref - 1].id
+    if output.belongs_to_existing_operation:
+        operation_id = operation_id_for(output.operation_ref, operations)
 
     return FileClassification(document_type=document_type, operation_id=operation_id)
 

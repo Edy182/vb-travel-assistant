@@ -1,6 +1,6 @@
 """Rule-to-case table: checks that every cited case exists and shows which rules have no case.
-A case reference is `router:<id>`, `file:<id>` (a `classify_file` case), `conv:<id>` or
-`test:<file>::<function>` (a pytest test).
+A case reference is `router:<id>`, `file:<id>` (a `classify_file` case), `request:<id>` (an
+`interpret_document_request` case), `conv:<id>` or `test:<file>::<function>` (a pytest test).
 
     python evals/staff_v2/validate_rules.py
 
@@ -26,6 +26,7 @@ def main() -> int:
     rules = load(os.path.join(HERE, "rules.json"))
     router = load(os.path.join(HERE, "router_cases.json"))
     file_ids = {c["id"] for c in load(os.path.join(HERE, "file_cases.json"))["cases"]}
+    request_ids = {c["id"] for c in load(os.path.join(HERE, "request_cases.json"))["cases"]}
     conv = load(os.path.join(ROOT, "evals", "crm", "casos_conversacion.json"))
 
     router_ids = {c["id"] for c in router["cases"]} | {s["id"] for s in router.get("shortcuts", [])}
@@ -47,6 +48,9 @@ def main() -> int:
                     errors.append(f"{r['id']}: nonexistent case {ref}")
             elif kind == "file":
                 if case_id not in file_ids:
+                    errors.append(f"{r['id']}: nonexistent case {ref}")
+            elif kind == "request":
+                if case_id not in request_ids:
                     errors.append(f"{r['id']}: nonexistent case {ref}")
             elif kind == "test":
                 # test:<path>::<function> -- a pytest test in the repo

@@ -7,7 +7,8 @@ Everything in this folder runs **for free** (it doesn't call the model) unless s
 | `router_cases.json` | 89 router (`understand`) cases: 45 real ones from the traces of 2026-09-23 to 26, with names changed, and 44 written from the specification. Plus 7 shortcut (button) cases for code tests |
 | `validate_cases.py` | Checks the shape of each case and shows coverage per request and per group |
 | `file_cases.json` | 25 `classify_file` cases (document 09): what the node receives (message, file name, open operations) and the expected type and operation. All written from the specification; the old bot has only 4 real files |
-| `run_file_cases.py` | Runs those cases against the REAL model (Haiku 4.5, about 3 cents) with a hard spend cap; reports serious errors (WRONG) apart from asking too much (ASKED) |
+| `request_cases.json` | 24 `interpret_document_request` cases (request 8): what the node receives (message, open operations) and the expected type and operation. All written from the specification |
+| `run_node_cases.py` | Runs a node's cases against a REAL model (`--node`, `--provider`, `--model`, `--runs N`) with a hard spend cap; reports serious errors (WRONG) apart from asking too much (ASKED), and how often each case failed across runs |
 | `rules.json` | Rule-to-case table: each confirmed rule from `docs/staff-bot/` with the cases that exercise it |
 | `validate_rules.py` | Checks that every cited case exists and lists the rules with NO CASE, the partial ones and the conflicts |
 
@@ -25,7 +26,7 @@ python evals/staff_v2/validate_rules.py
 - Message texts and the bot's own past messages inside the cases stay in Spanish: they are test data (what
   salespeople write and what the bot says to them).
 - Rule ids (`REG-01`, `PAG-09`...) are opaque labels kept from the original numbering; the prefix isn't a word.
-- `file:<id>` references point to a case in `file_cases.json`.
+- `file:<id>` and `request:<id>` references point to a case in `file_cases.json` and `request_cases.json`.
 - `test:<file>::<function>` references point to a pytest test in the repo (used for rules that need no conversation, like idempotency); `validate_rules.py` checks that the function exists. A rule with `blocked_by` says which slice it waits for.
 - `conv:` cases are from `evals/crm/casos_conversacion.json` (the previous bot) and get ported to the new bot. The
   `sint_insiste_sin_dinero` one contradicts the new specification and has to be changed or withdrawn.
