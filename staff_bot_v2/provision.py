@@ -105,3 +105,70 @@ def seed_sample_operations(conn, tenant_id: int, salesperson_id: int) -> list[in
             ids.append(cur.fetchone()[0])
     conn.commit()
     return ids
+
+
+# What is copied from the old database. An allowlist, on purpose: the old scraper credentials (`travelinn_*`) and the
+# per-tenant Twilio account credentials aren't needed (this service reads its Twilio credentials from its own environment)
+# and there is no reason to spread secrets into a second database.
+COPIED_TENANT_COLUMNS = (
+    "id", "slug", "name", "email", "password_hash", "twilio_phone", "notify_numbers", "stripe_customer_id",
+    "stripe_subscription_id", "subscription_status", "subscription_plan", "is_admin", "active", "created_at",
+)
+COPIED_SALESPERSON_COLUMNS = ("id", "tenant_id", "nombre", "email", "whatsapp", "activo", "created_at")
+
+
+def _columns(conn, table: str) -> set[str]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = %s",
+                    (table,))
+        return {r[0] for r in cur.fetchall()}
+
+
+def _copy_rows(source, target_cur, table: str, wanted: tuple[str, ...], target_columns: set[str]) -> int:
+    with source.cursor() as cur:
+        columns = [c for c in wanted if c in _columns(source, table) and c in target_columns]
+        cur.execute(f"SELECT {', '.join(columns)} FROM {table} ORDER BY id")
+        rows = cur.fetchall()
+    placeholders = ", ".join(["%s"] * len(columns))
+    for row in rows:
+        target_cur.execute(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({placeholders})", row)
+    return len(rows)
+
+
+def copy_franchises(source_dsn: str, target_conn, *, owner_whatsapps: tuple[str, ...] = ()) -> dict:
+    """Copies the franchises (`tenants`) and their salespeople (`vendedores`) from an existing database into a freshly
+    initialized one, keeping their ids. The SOURCE is only read (a read-only connection): nothing in it changes, which is
+    what makes switching to the new service reversible. The target must hold no franchise yet (the `admin` tenant that
+    `init_db` seeds doesn't count, and is replaced by the source's). `owner_whatsapps` are marked as owners of their
+    franchise (`es_dueno`), because the old database didn't have that column; a number that matches nobody is an error."""
+    with target_conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM vendedores")
+        (people,) = cur.fetchone()
+        cur.execute("SELECT count(*) FROM tenants WHERE slug <> 'admin'")
+        (franchises,) = cur.fetchone()
+    if people or franchises:
+        raise ProvisionError("the target already has franchises or salespeople; refusing to copy into it")
+
+    tenant_columns, person_columns = _columns(target_conn, "tenants"), _columns(target_conn, "vendedores")
+    with psycopg.connect(source_dsn) as source:
+        source.read_only = True
+        with target_conn.cursor() as cur:
+            cur.execute("DELETE FROM tenants WHERE slug = 'admin'")  # the seeded one; the source has its own
+            tenants = _copy_rows(source, cur, "tenants", COPIED_TENANT_COLUMNS, tenant_columns)
+            people = _copy_rows(source, cur, "vendedores", COPIED_SALESPERSON_COLUMNS, person_columns)
+            for table in ("tenants", "vendedores"):
+                cur.execute(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), GREATEST((SELECT max(id) FROM {table}), 1))")
+            for number in owner_whatsapps:
+                tail = re.sub(r"\D", "", number)[-10:]
+                cur.execute(
+                    "UPDATE vendedores SET es_dueno = TRUE WHERE right(regexp_replace(whatsapp, '\\D', '', 'g'), 10) = %s",
+                    (tail,))
+                if cur.rowcount != 1:
+                    target_conn.rollback()
+                    raise ProvisionError(f"the owner number {number} matched {cur.rowcount} salespeople; expected exactly 1")
+            cur.execute("SELECT count(*) FROM vendedores WHERE whatsapp IS NULL OR whatsapp = ''")
+            (without_number,) = cur.fetchone()
+            cur.execute("SELECT count(*) FROM vendedores WHERE NOT activo")
+            (inactive,) = cur.fetchone()
+    target_conn.commit()
+    return {"tenants": tenants, "salespeople": people, "without_whatsapp": without_number, "inactive": inactive}
