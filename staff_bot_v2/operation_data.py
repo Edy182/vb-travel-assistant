@@ -1,0 +1,151 @@
+# -*- coding: utf-8 -*-
+"""What a quote or a sale is, before it is written, and the rules about it (rules REG-01, REG-02, REG-08, REG-11;
+documents 03, 06 and 19). Pure: no database, no model.
+
+`OperationData` is the plain, already-typed content that a confirmation approves and `write_operation` stores. It is
+NOT what the model returns (that is a schema of loose strings, checked and converted elsewhere): here every value is
+either its final type or None, so the rules below are simple and cannot be fooled by a string like "no sé".
+
+Two functions decide everything that happens BEFORE writing:
+- `problems(data)`: values that are wrong whatever else is present (a return date before the departure, a commission larger
+  than the price, a negative amount...). Never guessed away: the person is told and asked.
+- `missing(data)`: what is still needed for its kind, in the order the bot asks, each with a stable key. A quote needs a primary passenger with a
+  last name, a destination, both dates and a price (REG-01); a sale also needs currency, commission, a supplier from the
+  directory and a payment due date (REG-02). Nothing is invented to fill a gap (Edgar's rule: what doesn't appear stays empty).
+
+`display_name` and `has_last_name` exist because "a primary passenger with only a first name" left orphaned sales that were
+never found again (document 03, real history): a single word is not enough.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field, replace
+from datetime import date
+from decimal import Decimal
+from enum import StrEnum
+
+
+class Kind(StrEnum):
+    QUOTE = "quote"
+    SALE = "sale"
+
+
+class Field(StrEnum):
+    """The keys `missing` and `problems` speak in; they are also what a question is about."""
+    PRIMARY_PASSENGER = "primary_passenger"
+    DESTINATION = "destination"
+    DEPARTURE_DATE = "departure_date"
+    RETURN_DATE = "return_date"
+    PRICE = "price"
+    CURRENCY = "currency"
+    COMMISSION = "commission"
+    SUPPLIER = "supplier"
+    PAYMENT_DUE_DATE = "payment_due_date"
+    ADULTS = "adults"
+    CHILDREN = "children"
+
+
+CURRENCIES = ("MXN", "USD", "EUR")
+
+# What a quote needs (REG-01) and what a sale adds (REG-02), in the order the person is asked.
+QUOTE_REQUIRED = (Field.PRIMARY_PASSENGER, Field.DESTINATION, Field.DEPARTURE_DATE, Field.RETURN_DATE, Field.PRICE)
+SALE_EXTRA = (Field.CURRENCY, Field.COMMISSION, Field.SUPPLIER, Field.PAYMENT_DUE_DATE)
+
+
+@dataclass(frozen=True)
+class OperationData:
+    kind: Kind
+    primary_passenger: str | None = None      # full name: at least a first name and a last name
+    client_phone: str | None = None           # E.164, only if the material gives it
+    destination: str | None = None
+    departure_date: date | None = None
+    return_date: date | None = None
+    price: Decimal | None = None              # the quoted price of a quote, the sale price of a sale
+    currency: str | None = None               # None = not said; the bot doesn't assume for a sale (REG-02)
+    commission: Decimal | None = None
+    supplier_id: int | None = None            # from the directory (never free text: document 12)
+    supplier_name: str | None = None          # a copy at registration time (survives a deleted supplier)
+    payment_due_date: date | None = None
+    adults: int | None = None
+    children: int | None = None
+    children_ages: tuple[int, ...] = ()
+    hotel: str | None = None
+    hotel_category: str | None = None
+    departure_city: str | None = None
+    booking_number: str | None = None
+    notes: str | None = None
+    extra_passengers: tuple[str, ...] = field(default=())
+    operation_date: date | None = None        # quote date or booking date; proposed by the bot and shown (REG-06)
+
+    def with_(self, **changes) -> "OperationData":
+        return replace(self, **changes)
+
+
+@dataclass(frozen=True)
+class Problem:
+    field: Field
+    code: str        # stable, for tests and for the wording layer
+    detail: str = ""
+
+
+def clean_name(name: str | None) -> str | None:
+    """Single spaces, no surrounding blanks; None if nothing is left."""
+    text = " ".join((name or "").split())
+    return text or None
+
+
+def has_last_name(name: str | None) -> bool:
+    """At least two words made of letters: 'Julián Rivas' yes, 'Julián' no, 'J.' no, '1234' no."""
+    words = [w for w in (clean_name(name) or "").split() if re.search(r"[^\W\d_]{2,}", w)]
+    return len(words) >= 2
+
+
+def missing(data: OperationData) -> list[Field]:
+    """What the person still has to give, in asking order. Empty means it can be confirmed."""
+    absent: list[Field] = []
+    have = {
+        Field.PRIMARY_PASSENGER: has_last_name(data.primary_passenger),
+        Field.DESTINATION: bool(clean_name(data.destination)),
+        Field.DEPARTURE_DATE: data.departure_date is not None,
+        Field.RETURN_DATE: data.return_date is not None,
+        Field.PRICE: data.price is not None,
+        Field.CURRENCY: data.currency in CURRENCIES,
+        Field.COMMISSION: data.commission is not None,
+        Field.SUPPLIER: data.supplier_id is not None,
+        Field.PAYMENT_DUE_DATE: data.payment_due_date is not None,
+    }
+    wanted = QUOTE_REQUIRED + (SALE_EXTRA if data.kind == Kind.SALE else ())
+    for f in wanted:
+        if not have[f]:
+            absent.append(f)
+    return absent
+
+
+def problems(data: OperationData) -> list[Problem]:
+    """Values that are wrong even if nothing is missing (REG-11 and the sanity of amounts). Only looks at what is present."""
+    found: list[Problem] = []
+    if data.departure_date and data.return_date and data.return_date < data.departure_date:
+        found.append(Problem(Field.RETURN_DATE, "return_before_departure"))
+    if data.price is not None and data.price <= 0:
+        found.append(Problem(Field.PRICE, "price_not_positive"))
+    if data.commission is not None:
+        if data.commission < 0:
+            found.append(Problem(Field.COMMISSION, "commission_negative"))
+        elif data.price is not None and data.price > 0 and data.commission >= data.price:
+            found.append(Problem(Field.COMMISSION, "commission_not_below_price"))
+    if data.currency is not None and data.currency not in CURRENCIES:
+        found.append(Problem(Field.CURRENCY, "currency_unknown", data.currency))
+    if data.payment_due_date and data.departure_date and data.payment_due_date > data.departure_date:
+        found.append(Problem(Field.PAYMENT_DUE_DATE, "due_after_departure"))
+    for name, value in ((Field.ADULTS, data.adults), (Field.CHILDREN, data.children)):
+        if value is not None and value < 0:
+            found.append(Problem(name, "count_negative"))
+    if data.children is not None and data.children_ages and len(data.children_ages) != data.children:
+        found.append(Problem(Field.CHILDREN, "ages_do_not_match_children"))
+    if any(not 0 <= age <= 17 for age in data.children_ages):
+        found.append(Problem(Field.CHILDREN, "child_age_out_of_range"))
+    return found
+
+
+def ready_to_confirm(data: OperationData) -> bool:
+    return not missing(data) and not problems(data)
