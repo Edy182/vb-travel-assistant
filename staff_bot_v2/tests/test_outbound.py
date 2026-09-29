@@ -160,6 +160,7 @@ def test_listen_and_send_processes_via_notify_not_the_backup(conn, tenant_id):
         thread.join(timeout=2)
 
 
+@pytest.mark.slow
 def test_listen_and_send_reconnects_if_the_connection_drops(conn, tenant_id):
     salesperson_id = _new_salesperson(conn, tenant_id, "5212000006")
     provider = FakeProvider()

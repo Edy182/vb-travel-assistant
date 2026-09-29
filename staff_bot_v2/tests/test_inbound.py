@@ -87,6 +87,7 @@ def test_mark_failed_increments_attempts_and_marks_failed_past_the_cap(conn, ten
     inbound.claim_expired_bursts(conn)  # don't leave an expired, unclaimed burst for the next test
 
 
+@pytest.mark.slow
 def test_listen_and_claim_processes_via_notify_not_the_backup(conn, tenant_id):
     salesperson_id = _new_salesperson(conn, tenant_id, "5211000005")
     received = []
@@ -126,6 +127,7 @@ def test_listen_and_claim_processes_via_notify_not_the_backup(conn, tenant_id):
         thread.join(timeout=2)
 
 
+@pytest.mark.slow
 def test_listen_and_claim_joins_two_messages_within_the_window(conn, tenant_id):
     # The TRAILING window: the second message resets the clock and both
     # arrive together, not split into two deliveries (unlike a fixed window).
@@ -163,6 +165,7 @@ def test_listen_and_claim_joins_two_messages_within_the_window(conn, tenant_id):
         thread.join(timeout=2)
 
 
+@pytest.mark.slow
 def test_listen_and_claim_reconnects_if_the_connection_drops(conn, tenant_id):
     # Looking resilient in the code is not enough: the connection is really
     # killed from the outside (pg_terminate_backend, simulating a network

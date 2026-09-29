@@ -79,6 +79,27 @@ Each one enters only when it's tested, and can be trimmed without blocking the o
 In addition, the path each message followed (the nodes traversed) is written to the trace and reviewed in the scenarios;
 it's the equivalent of evaluating trajectories.
 
+## How often to run what (2026-09-28)
+The suite in `staff_bot_v2/tests/` costs 0 USD (no test calls a real model), so the only cost is time. Sources:
+pytest practice is to mark slow tests and deselect them locally while CI or the pre-merge step runs everything
+([BuildPulse](https://buildpulse.io/blog/how-to-speed-up-pytest), [awesome-pytest-speedup](https://github.com/zupo/awesome-pytest-speedup));
+Google runs small tests while developing and before submitting, and the larger ones less often
+([Software Engineering at Google, ch. 14](https://abseil.io/resources/swe-book/html/ch14.html)); evals that reach
+near 100% become regression guardrails rather than something to repeat on every change (secondary summaries of
+Anthropic's "Demystifying evals for AI agents": [ai-eval.org](https://ai-eval.org/deep-dive/anthropic-demystifying-evals-for-ai-agents)).
+
+| When | What | Time |
+|---|---|---|
+| While coding | Only the tests of the file being touched | seconds |
+| Before opening a PR | `pytest staff_bot_v2/tests/` (fast tests, once) plus `sin_nombres_rotos.py` and `validate_rules.py`; repeat only if something fails | ~14 s |
+| Before merging, or when touching intake, outbox, durability or the model adapters | `pytest staff_bot_v2/tests/ -m ""` (everything, including the 7 tests marked `slow`) | ~50 s |
+| Only if a node's prompt, schema or model changed | `evals/staff_v2/run_node_cases.py` (real model, costs money): one run to iterate, three only to choose between models | cents |
+
+The 7 `slow` tests wait on real time (burst windows, reconnections) or heavy imports; the marker is registered in
+`staff_bot_v2/pytest.ini`, which skips them by default. The two document-node evals already sit at 24/24 and 25/25,
+so they are regression guardrails: they run when their node changes, not on every change. Running the whole suite
+twice was a habit for spotting timing flakes, not a practice: one run, and a second only after a failure.
+
 ## How to spend as little as possible on tests (2026-09-26)
 Ordered from most to least savings. The underlying rule is already the one in CLAUDE.md: replay for free, re-record only what changed.
 
