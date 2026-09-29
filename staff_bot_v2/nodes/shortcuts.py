@@ -38,6 +38,12 @@ MAX_GREETING_WORDS = 5
 
 _CONFIRM = {"ok": "confirm_proposal", "fix": "correct_proposal", "no": "discard_proposal"}
 
+# The answer to "¿Sigo con eso? Sí, sigue / Ya no" typed instead of tapped. The text version of the prompt
+# (`outbound.text_for_channel`, while buttons aren't verified on Twilio) says "1) Sí, sigue  2) Ya no". Whole-message
+# matches only: "no, cancela la de Julián" is a new request, not a "no".
+QUEUE_GO_WORDS = frozenset({"1", "si", "sigue", "si sigue", "dale", "va", "adelante", "claro", "ok", "okay"})
+QUEUE_DROP_WORDS = frozenset({"2", "no", "ya no", "no gracias", "olvidalo", "dejalo", "no ya no"})
+
 
 @dataclass(frozen=True)
 class Shortcut:
@@ -82,6 +88,12 @@ def resolve_shortcut(*, text: str, button_id: str | None, pending: PendingQuesti
     if pending and pending.options and text.strip() and not has_files:
         if match_option(Reply(text=text), list(pending.options), pending.id):
             return Shortcut("resume_pending", {"reply": {"text": text, "button_id": None}})
+    if pending is None and queue and not has_files:
+        typed = normalize(text)
+        if typed in QUEUE_GO_WORDS:
+            return Shortcut("queue_go")
+        if typed in QUEUE_DROP_WORDS:
+            return Shortcut("queue_drop")
     if pending is None and not has_files and is_greeting(text):
         return Shortcut("greeting")
     return None

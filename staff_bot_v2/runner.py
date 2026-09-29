@@ -112,6 +112,7 @@ def _fail(conn, user: dict, batch: list[dict], error: Exception) -> None:
     """TRA-03: a trace, a dead-letter entry per message, and one brief message. Never silence."""
     log.exception("turn failed for salesperson %s of tenant %s (first message %s)",
                   user["salesperson_id"], user["tenant_id"], turn_key(batch))
+    conn.rollback()  # a database error inside the turn leaves the connection in a failed transaction
     for message in batch:
         inbound.mark_failed(conn, message["id"], f"{type(error).__name__}: {error}"[:500])
     brief = wording.result_messages(Result(type=ResultType.NOT_AVAILABLE))

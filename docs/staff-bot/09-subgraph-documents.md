@@ -179,7 +179,7 @@ stored file). Tested against `moto`, an in-process server that speaks the real S
 of Railway, so `[NEEDS CLARIFICATION]` a check against a real bucket at deploy time (encryption at rest,
 addressing). MinIO could not be used: its image is no longer downloadable from Docker Hub or quay.io.
 
-**Not built yet:** the `/d/<token>` route, which comes with the service that receives the webhook.
+**The `/d/<token>` route is built** (2026-09-29, `webhook.py`, document 33).
 
 ## Built: the save path's code nodes (2026-09-28, `nodes/check_duplicate.py`, `nodes/save_document.py`)
 - **`check_duplicate`** (DOC-08): is the exact file already saved? By fingerprint, so a renamed copy is the same

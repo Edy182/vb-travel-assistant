@@ -119,3 +119,29 @@ def test_a_hello_while_a_question_is_open_goes_to_the_model_it_could_be_an_answe
 
 def test_a_hello_with_a_file_is_not_just_a_greeting():
     assert _resolve(text="hola", files=True) is None
+
+
+# --- the queue question answered by typing (the text version of "Sí, sigue / Ya no") ---
+
+QUEUE = [{"request": 9, "group": "payments", "text": "ya abonó 5 mil"}]
+
+
+@pytest.mark.parametrize("text", ["1", "sí", "Si", "sigue", "sí, sigue", "dale", "ok"])
+def test_typing_yes_to_the_waiting_request_hands_it_on(text):
+    assert _resolve(text=text, queue=QUEUE).route == "queue_go"
+
+
+@pytest.mark.parametrize("text", ["2", "no", "No.", "ya no", "no gracias", "olvídalo"])
+def test_typing_no_to_the_waiting_request_drops_it(text):
+    assert _resolve(text=text, queue=QUEUE).route == "queue_drop"
+
+
+@pytest.mark.parametrize("text", ["no, cancela la de Julián", "sí, y cámbiale el nombre", "1 mil", "2 personas", "sigue con lo de Marisol"])
+def test_anything_more_than_the_answer_is_a_new_request(text):
+    assert _resolve(text=text, queue=QUEUE) is None
+
+
+def test_the_typed_answer_needs_something_waiting_and_no_open_question_and_no_file():
+    assert _resolve(text="sí", queue=[]) is None
+    assert _resolve(text="sí", queue=QUEUE, files=True) is None
+    assert _resolve(text="2", queue=QUEUE, pending=PENDING).data["reply"]["text"] == "2"  # an open question wins: it is option 2

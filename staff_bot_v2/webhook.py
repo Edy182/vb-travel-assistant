@@ -1,0 +1,199 @@
+# -*- coding: utf-8 -*-
+"""The web side of the staff bot: what Twilio calls, and what a person opens (documents 05, 09, 25, 28).
+
+    POST /webhook/whatsapp   Twilio delivers a message. Checked, stored in the inbox, answered at once (empty TwiML).
+    GET  /d/<token>          A signed, expiring download link for a stored document.
+    GET  /health             The database answers.
+
+It is PLUMBING like `inbound.py`: it decides nothing about what a message means. The graph does, later, in the
+worker process (`service.py`), which claims the burst this file stored.
+
+- **The signature is checked first, and there is no way around it.** Twilio signs every request with the auth token
+  (`X-Twilio-Signature`); a request without a valid one is refused with 403 before anything is read or stored. The app
+  refuses to be created without the token (no fallback, no "dev mode" switch). The old bot (`app.py`) doesn't
+  check it.
+- **Who is writing comes from the phone number, never from the message body.** The number is matched to a
+  salesperson by its last ten digits (a Mexican mobile is written with or without the 1 after 52). Zero matches or
+  more than one (the same number in two franchises) means the message is ignored and logged, never guessed.
+- **Answering Twilio takes milliseconds.** The file is NOT downloaded here: the message is stored with the file's URL and
+  the worker downloads it (`twilio_media.py`), so Twilio's 15 s limit never depends on a download.
+- **Idempotent by `MessageSid`:** Twilio retries; the inbox's unique key makes a retry a no-op (`receive_message`).
+- **What is stored** follows the convention of `runner.py`: a tap is `{"button": {"id", "label"}}` with no text; a
+  file is `{"url", "mime", "name"}`. WhatsApp puts a document's name in `Body`, so a body that looks like a file name is
+  the name (the old bot did the same); otherwise it is made from the type. A message with several files becomes
+  several inbox rows (`<sid>`, `<sid>:1`, ...), the text on the first.
+- **Voice notes** aren't transcribed yet (slice 8): they get one honest sentence back instead of silence.
+- **Downloads (`/d/<token>`)**: the token carries the document, the franchise and its own expiry, all signed
+  (`download_links.py`); the file is read from the franchise's own folder of the bucket. Served with the stored type,
+  `nosniff` and `no-store`; PDFs and images inline (so the browser shows them: a panel bug once hid a PDF behind a
+  corrupted body), everything else as an attachment. A web link (a document that lives on another site) has no file.
+  Expired is 410, anything else that doesn't work is 404, and neither says whether the document exists.
+
+Uses `flask` and Twilio's `RequestValidator`. Nothing here imports `langgraph` or `langchain`.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+from urllib.parse import quote
+
+from flask import Flask, Response, abort, g, request
+
+from staff_bot_v2 import download_links, inbound, outbound
+from staff_bot_v2.respond import lookup_destination
+from staff_bot_v2.storage import ObjectNotFound, StorageError
+
+log = logging.getLogger(__name__)
+
+MAX_FILES_PER_MESSAGE = 10
+BUTTON_WINDOW_SECONDS = 1  # a tap alone is not the start of a burst worth waiting for
+EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>'
+AUDIO_NOT_UNDERSTOOD = "Todavía no entiendo audios. Escríbeme el mensaje o mándame el archivo."
+INLINE_TYPES = ("application/pdf", "image/jpeg", "image/png", "image/webp")
+NAME_LOOKS_LIKE_A_FILE = re.compile(r"^[^\n/\\]{1,120}\.[A-Za-z0-9]{2,5}$")
+
+
+def digits(number: str) -> str:
+    return re.sub(r"\D", "", number or "")
+
+
+def find_salesperson(conn, from_number: str) -> tuple[int, int] | None:
+    """(tenant_id, salesperson_id) for the sender, or None if the number matches nobody or more than one person."""
+    tail = digits(from_number)[-10:]
+    if len(tail) < 10:
+        return None
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT tenant_id, id FROM vendedores WHERE right(regexp_replace(whatsapp, '\\D', '', 'g'), 10) = %s",
+            (tail,))
+        rows = cur.fetchall()
+    return rows[0] if len(rows) == 1 else None
+
+
+def attachment_name(body: str, mime: str) -> str:
+    """Twilio doesn't send the file's name; WhatsApp usually puts a document's name in the body."""
+    body = (body or "").strip()
+    if NAME_LOOKS_LIKE_A_FILE.match(body):
+        return body
+    extension = (mime.split(";")[0].split("/")[-1] or "bin").strip()
+    return f"documento.{extension}"
+
+
+def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, close_connections: bool = False) -> Flask:
+    """`get_conn` opens a database connection; a request opens one and, with `close_connections`, closes it when the
+    request ends (production: a connection per request, never shared between threads). `public_base_url` is the
+    address Twilio calls, exactly as configured in its console (the signature covers the URL)."""
+    from twilio.request_validator import RequestValidator
+
+    if not auth_token:
+        raise RuntimeError("TWILIO_AUTH_TOKEN is required: the webhook can't run without checking Twilio's signature")
+    if not public_base_url.startswith("https://"):
+        raise RuntimeError("PUBLIC_BASE_URL must be the https address Twilio calls")
+    download_links.get_secret()  # fail at start, not at the first download
+    validator = RequestValidator(auth_token)
+    base = public_base_url.rstrip("/")
+    app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # a webhook body is small; the files are downloaded separately
+
+    def db():
+        if "conn" not in g:
+            g.conn = get_conn()
+        return g.conn
+
+    @app.teardown_appcontext
+    def close_connection(_error):
+        conn = g.pop("conn", None)
+        if conn is not None and close_connections:
+            conn.close()
+
+    def signed_url() -> str:
+        query = request.query_string.decode()
+        return f"{base}{request.path}" + (f"?{query}" if query else "")
+
+    @app.post("/webhook/whatsapp")
+    def whatsapp():
+        if not validator.validate(signed_url(), request.form, request.headers.get("X-Twilio-Signature", "")):
+            log.warning("webhook: request refused, invalid Twilio signature")
+            abort(403)
+        form = request.form
+        sid, body = form.get("MessageSid", "").strip(), form.get("Body", "").strip()
+        conn = db()
+        sender = find_salesperson(conn, form.get("From", ""))
+        if sender is None:
+            log.warning("webhook: sender not matched to exactly one salesperson (ends in %s), message ignored",
+                        digits(form.get("From", ""))[-4:])
+            return _empty()
+        tenant_id, salesperson_id = sender
+        try:
+            media_count = min(int(form.get("NumMedia", "0") or 0), MAX_FILES_PER_MESSAGE)
+        except ValueError:
+            media_count = 0
+        media = [(form.get(f"MediaUrl{i}", ""), form.get(f"MediaContentType{i}", "")) for i in range(media_count)]
+        button_id = (form.get("ButtonPayload") or "").strip()
+
+        if not sid or not (body or media or button_id):
+            return _empty()
+        if any(mime.startswith("audio/") for _, mime in media):
+            _say_no_audio(conn, tenant_id, salesperson_id, sid)
+            return _empty()
+        if button_id:
+            inbound.receive_message(
+                conn, tenant_id, salesperson_id, sid, "",
+                attachment={"button": {"id": button_id, "label": form.get("ButtonText") or body}},
+                window_seconds=BUTTON_WINDOW_SECONDS)
+        elif media:
+            for i, (url, mime) in enumerate(media):
+                inbound.receive_message(
+                    conn, tenant_id, salesperson_id, sid if i == 0 else f"{sid}:{i}", body if i == 0 else "",
+                    attachment={"url": url, "mime": mime, "name": attachment_name(body, mime)})
+        else:
+            inbound.receive_message(conn, tenant_id, salesperson_id, sid, body)
+        return _empty()
+
+    @app.get("/d/<token>")
+    def download(token: str):
+        try:
+            target = download_links.read_token(token)
+        except download_links.LinkError as error:
+            abort(410 if error.expired else 404)
+        conn = db()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT file_name, mime, storage_key FROM documents "
+                "WHERE id = %s AND tenant_id = %s AND status = 'attached' AND storage_key IS NOT NULL",
+                (target.document_id, target.tenant_id))
+            row = cur.fetchone()
+        if row is None:
+            abort(404)
+        file_name, mime, key = row
+        try:
+            content = storage.get(target.tenant_id, key)
+        except (ObjectNotFound, StorageError):
+            log.exception("download: document %s has a row but no readable file", target.document_id)
+            abort(404)
+        disposition = "inline" if mime in INLINE_TYPES else "attachment"
+        response = Response(content, mimetype=mime or "application/octet-stream")
+        response.headers["Content-Disposition"] = (
+            f"{disposition}; filename*=UTF-8''{quote(file_name or 'documento', safe='')}")
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+    @app.get("/health")
+    def health():
+        with db().cursor() as cur:
+            cur.execute("SELECT 1")
+            cur.fetchone()
+        return {"status": "ok"}
+
+    return app
+
+
+def _empty() -> Response:
+    return Response(EMPTY_TWIML, mimetype="text/xml")
+
+
+def _say_no_audio(conn, tenant_id: int, salesperson_id: int, sid: str) -> None:
+    outbound.enqueue_message(conn, tenant_id, salesperson_id, lookup_destination(conn, tenant_id, salesperson_id), "text",
+                             {"type": "text", "body": AUDIO_NOT_UNDERSTOOD}, idempotency_key=f"{sid}:audio")

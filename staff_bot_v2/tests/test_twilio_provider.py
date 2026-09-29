@@ -1,0 +1,85 @@
+# -*- coding: utf-8 -*-
+"""Tests for `outbound.TwilioSendProvider` and `text_for_channel`, with a fake Twilio client that records what it was
+asked to send. Pure: no network, no database."""
+import pytest
+
+from staff_bot_v2 import outbound
+from staff_bot_v2.contracts import AttachmentMessage, ButtonsMessage, ListMessage, MessageButton, ListRow, TextMessage
+from staff_bot_v2.nodes import ask_for_data as afd
+from staff_bot_v2.nodes.ask_for_data import Option, QuestionKind
+
+
+class FakeClient:
+    def __init__(self):
+        self.sent = []
+        self.messages = self
+
+    def create(self, **kwargs):
+        self.sent.append(kwargs)
+
+        class Result:
+            sid = f"SM{len(self.sent)}"
+        return Result()
+
+
+def _provider():
+    client = FakeClient()
+    return outbound.TwilioSendProvider("AC1", "token", "+14155238886", client=client), client
+
+
+def _send(provider, message):
+    return provider.send({"type": message.type, "destination": "5215500000000", "body": message.model_dump()})
+
+
+def test_a_contract_text_message_goes_out_with_its_text_not_empty():
+    provider, client = _provider()
+    _send(provider, TextMessage(body="Guardé el voucher."))
+    assert client.sent == [{"body": "Guardé el voucher.", "from_": "whatsapp:+14155238886", "to": "whatsapp:+5215500000000"}]
+
+
+def test_the_older_text_key_still_works():
+    provider, client = _provider()
+    provider.send({"type": "text", "destination": "+5215500000000", "body": {"text": "hi"}})
+    assert client.sent[0]["body"] == "hi"
+
+
+def test_an_attachment_goes_out_as_media_with_the_url():
+    provider, client = _provider()
+    _send(provider, AttachmentMessage(url="https://bot.example/d/abc", name="itinerario.pdf"))
+    assert client.sent[0]["media_url"] == ["https://bot.example/d/abc"] and client.sent[0]["body"] == ""
+
+
+def test_a_question_with_options_goes_out_as_text_the_person_can_answer_by_number():
+    provider, client = _provider()
+    options = [Option("101", "Marisol Ruiz", "Cancún"), Option("205", "Julián Rivas Carmona", "Japón")]
+    [question] = afd.build_question(QuestionKind.WHICH_OPERATION, {"file_name": "a.pdf"}, options, question_id=7)
+    _send(provider, question)
+    text = client.sent[0]["body"]
+    assert "1. Marisol Ruiz — Cancún" in text and "2. Julián Rivas Carmona — Japón" in text
+    assert text.count("1. Marisol") == 1  # the body already numbered them: not numbered twice
+    assert "media_url" not in client.sent[0]
+
+
+def test_buttons_without_numbered_options_get_them_appended():
+    text = outbound.text_for_channel("buttons", ButtonsMessage(body="¿Sigo con eso?", buttons=[
+        MessageButton(id="q:1:go", label="Sí, sigue"), MessageButton(id="q:1:drop", label="Ya no")]).model_dump())
+    assert text.endswith("Responde: 1) Sí, sigue  2) Ya no")
+
+
+def test_a_list_goes_out_numbered_with_its_descriptions():
+    rows = [ListRow(id=f"l:9:{i}", label=name, description=place) for i, (name, place) in
+            enumerate([("Marisol Ruiz", "Cancún"), ("Julián Rivas", "Japón"), ("Fernando Zapata", "Punta Cana"),
+                       ("Ana Duarte", "Oaxaca")])]
+    text = outbound.text_for_channel("list", ListMessage(body="¿De cuál?", button="Ver opciones", rows=rows).model_dump())
+    assert "3. Fernando Zapata — Punta Cana" in text and text.endswith("Escribe el número o el nombre.")
+
+
+def test_a_template_is_still_refused_not_guessed():
+    provider, _ = _provider()
+    with pytest.raises(NotImplementedError):
+        provider.send({"type": "template", "destination": "+5215500000000", "body": {}})
+
+
+def test_a_non_interactive_message_is_not_a_channel_fallback_case():
+    with pytest.raises(ValueError):
+        outbound.text_for_channel("text", {"body": "x"})

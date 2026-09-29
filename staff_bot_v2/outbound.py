@@ -11,6 +11,7 @@ Nothing in this file imports `langgraph` or `langchain`, and everything uses
 `psycopg` v3 (staff_bot_v2 no longer shares a pool/driver with the old bot,
 2026-09-28).
 """
+import re
 import threading
 import time
 from typing import Callable, Optional, Protocol
@@ -248,6 +249,28 @@ def listen_and_send(
             reconnect_delay = min(reconnect_delay * 2, RECONNECT_CAP_SECONDS)
 
 
+def text_for_channel(message_type: str, body: dict) -> str:
+    """A buttons or list message as plain text, for a channel where interactive messages aren't verified.
+
+    DEVIATION, declared (reversible): on Twilio, buttons and lists need its Content API (a template per
+    message shape, sent by `ContentSid`), and the fields that carry a tapped row back to the webhook aren't in the
+    documentation read on 2026-09-29. Until that is tried on a real Twilio number, questions go out as text and
+    the person types the number or the name, which the option matcher already understands ("2", "el de Cancún").
+    A body that already numbers its options (`ask_for_data` does, for buttons) isn't numbered twice."""
+    text = body.get("body", "")
+    if message_type == "buttons":
+        if re.search(r"^\s*1\.", text, re.MULTILINE):
+            return text
+        options = "  ".join(f"{i}) {b['label']}" for i, b in enumerate(body.get("buttons", []), start=1))
+        return f"{text}\n\nResponde: {options}"
+    if message_type == "list":
+        rows = "\n".join(
+            f"{i}. {r['label']}" + (f" — {r['description']}" if r.get("description") else "")
+            for i, r in enumerate(body.get("rows", []), start=1))
+        return f"{text}\n\n{rows}\n\nEscribe el número o el nombre."
+    raise ValueError(f"not an interactive message: {message_type!r}")
+
+
 class TwilioSendProvider:
     """Twilio adapter (document 16: isolated in a single node, so migrating
     to Meta Cloud API direct later touches only this file).
@@ -262,9 +285,11 @@ class TwilioSendProvider:
     guessing that API's shape.
     """
 
-    def __init__(self, account_sid: str, auth_token: str, from_number: str):
-        from twilio.rest import Client as TwilioClient
-        self._client = TwilioClient(account_sid, auth_token)
+    def __init__(self, account_sid: str, auth_token: str, from_number: str, client=None):
+        if client is None:
+            from twilio.rest import Client as TwilioClient
+            client = TwilioClient(account_sid, auth_token)
+        self._client = client
         self._from = self._normalize(from_number)
 
     @staticmethod
@@ -280,18 +305,25 @@ class TwilioSendProvider:
         message_type = message["type"]
         destination = self._normalize(message["destination"])
         body = message["body"] or {}
+        # What `respond` writes is the contract's message (`contracts.TextMessage`: {"type", "body"}). The slice 0
+        # tests wrote {"text": ...}; found 2026-09-29 that this adapter read only that, so every real message would
+        # have gone out EMPTY. Both are read; the contract's key wins.
+        text = body.get("body") if "body" in body else body.get("text", "")
         if message_type == "text":
             result = self._client.messages.create(
-                body=body.get("text", ""), from_=self._from, to=destination,
+                body=text, from_=self._from, to=destination,
             )
         elif message_type == "attachment":
             result = self._client.messages.create(
-                body=body.get("text", ""), from_=self._from, to=destination,
+                body="", from_=self._from, to=destination,
                 media_url=[body["url"]],
+            )
+        elif message_type in ("buttons", "list"):
+            result = self._client.messages.create(
+                body=text_for_channel(message_type, body), from_=self._from, to=destination,
             )
         else:
             raise NotImplementedError(
-                f"type={message_type!r}: pending slice 0 task 9 "
-                "(verify Twilio's limits and shape for buttons/list/template)"
+                f"type={message_type!r}: templates need Twilio's Content API, not verified yet"
             )
         return result.sid
