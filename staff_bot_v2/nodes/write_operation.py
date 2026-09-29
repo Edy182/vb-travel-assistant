@@ -100,7 +100,10 @@ def find_repeat(conn, tenant_id: int, *, client_name: str, client_phone: str | N
 
 
 def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationData, *, today: date,
-                    proposal_id: int | None = None) -> WrittenOperation:
+                    proposal_id: int | None = None, commit: bool = True) -> WrittenOperation:
+    """`commit=False` leaves the transaction open for the caller (the confirmation writes the operation and marks its
+    proposal executed in ONE transaction, so a crash between the two can't leave a written operation with a proposal that
+    still looks pending, and a second tap can't write it again)."""
     absent, wrong = missing(data), problems(data)
     if absent or wrong:
         raise NotReadyError(f"not ready to write: missing {[f.value for f in absent]}, problems {[p.code for p in wrong]}")
@@ -109,6 +112,11 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT pg_advisory_xact_lock(%s)", (tenant_id,))  # one folio at a time per franchise
+            if data.supplier_id is not None:  # the foreign key doesn't tie a supplier to the franchise: this does
+                cur.execute("SELECT 1 FROM suppliers WHERE id = %s AND tenant_id = %s AND deleted_at IS NULL",
+                            (data.supplier_id, tenant_id))
+                if cur.fetchone() is None:
+                    raise NotReadyError(f"supplier {data.supplier_id} is not an active supplier of this franchise")
             client_id, created_client = find_or_create_client(cur, tenant_id, data.primary_passenger, data.client_phone)
             cur.execute("SELECT COALESCE(max(folio_number), 0) + 1 FROM operations WHERE tenant_id = %s", (tenant_id,))
             (folio,) = cur.fetchone()
@@ -139,7 +147,8 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
                 "INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, proposal_id, status) "
                 "VALUES (%s, %s, 'operation', %s, 'created', %s, 'ok')",
                 (tenant_id, salesperson_id, operation_id, proposal_id))
-        conn.commit()
+        if commit:
+            conn.commit()
     except Exception:
         conn.rollback()
         raise

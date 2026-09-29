@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Tests for operation_data.py (rules REG-01, REG-02, REG-11). Pure."""
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -14,7 +15,7 @@ DEP, RET = date(2026, 12, 20), date(2026, 12, 27)
 
 def quote(**kw):
     base = dict(kind=Kind.QUOTE, primary_passenger="Julián Rivas", destination="Japón", departure_date=DEP,
-                return_date=RET, price=Decimal("48000"))
+                return_date=RET, price=Decimal("48000"), supplier_id=3)
     return OperationData(**{**base, **kw})
 
 
@@ -33,14 +34,14 @@ def test_a_complete_quote_is_ready():
 
 def test_an_empty_quote_lists_everything_in_the_order_the_bot_asks():
     assert missing(OperationData(kind=Kind.QUOTE)) == [
-        Field.PRIMARY_PASSENGER, Field.DESTINATION, Field.DEPARTURE_DATE, Field.RETURN_DATE, Field.PRICE]
+        Field.PRIMARY_PASSENGER, Field.DESTINATION, Field.DEPARTURE_DATE, Field.RETURN_DATE, Field.PRICE, Field.SUPPLIER]
 
 
 @pytest.mark.parametrize("field, value", [
     ("primary_passenger", None), ("primary_passenger", "  "), ("destination", None), ("destination", "   "),
-    ("departure_date", None), ("return_date", None), ("price", None)])
+    ("departure_date", None), ("return_date", None), ("price", None), ("supplier_id", None)])
 def test_each_required_field_alone_makes_a_quote_not_ready(field, value):
-    assert missing(quote(**{field: value})) == [Field(field)]
+    assert missing(quote(**{field: value})) == [Field("supplier" if field == "supplier_id" else field)]
 
 
 @pytest.mark.parametrize("name, ok", [
@@ -53,7 +54,12 @@ def test_a_primary_passenger_needs_a_first_and_a_last_name(name, ok):
 
 
 def test_a_quote_does_not_ask_for_what_only_a_sale_needs():
-    assert missing(quote(currency=None, commission=None, supplier_id=None, payment_due_date=None)) == []
+    assert missing(quote(currency=None, commission=None, payment_due_date=None)) == []
+
+
+def test_a_quote_needs_its_supplier_from_the_directory_a_name_alone_is_not_enough():
+    """Edgar, 2026-09-29: a quote has a supplier too."""
+    assert missing(quote(supplier_id=None, supplier_name="Mayoreo Sol")) == [Field.SUPPLIER]
 
 
 # --- REG-02: what a sale adds ---
@@ -62,9 +68,10 @@ def test_a_complete_sale_is_ready():
     assert ready_to_confirm(sale())
 
 
-def test_a_sale_adds_currency_commission_supplier_and_due_date_in_that_order():
-    assert missing(sale(currency=None, commission=None, supplier_id=None, payment_due_date=None)) == [
-        Field.CURRENCY, Field.COMMISSION, Field.SUPPLIER, Field.PAYMENT_DUE_DATE]
+def test_a_sale_adds_currency_commission_and_due_date_to_what_a_quote_needs():
+    assert missing(sale(currency=None, commission=None, payment_due_date=None)) == [
+        Field.CURRENCY, Field.COMMISSION, Field.PAYMENT_DUE_DATE]
+    assert missing(sale(supplier_id=None)) == [Field.SUPPLIER]
 
 
 def test_a_supplier_that_is_only_a_name_is_not_a_supplier():
@@ -106,3 +113,27 @@ def test_problems_only_look_at_what_is_present_so_a_partial_draft_has_none():
 
 def test_a_quote_never_complains_about_a_commission_it_does_not_use():
     assert problems(quote(commission=None)) == []
+
+
+# --- storing an operation as JSON (a proposal keeps it until it is confirmed) ---
+
+def test_an_operation_survives_a_round_trip_through_json_exactly():
+    import json
+    full = sale(adults=2, children=1, children_ages=(7,), hotel="Sakura", extra_passengers=("Luis Ruiz",),
+                supplier_name="Mayoreo Sol", client_phone="+5215511110001", operation_date=date(2026, 9, 25),
+                price=Decimal("48000.50"), commission=Decimal("4800.25"))
+    stored = json.loads(json.dumps(full.to_dict()))          # what the database keeps
+    assert OperationData.from_dict(stored) == full
+    assert isinstance(stored["price"], str) and stored["departure_date"] == "2026-12-20" and stored["kind"] == "sale"
+
+
+def test_a_stored_operation_with_a_field_we_do_not_know_is_refused_not_ignored():
+    stored = quote().to_dict()
+    stored["price_per_person"] = "100"
+    with pytest.raises(ValueError, match="unknown fields"):
+        OperationData.from_dict(stored)
+
+
+def test_money_keeps_its_cents_and_never_becomes_a_float():
+    stored = quote(price=Decimal("0.10")).to_dict()
+    assert stored["price"] == "0.10" and OperationData.from_dict(stored).price == Decimal("0.10")

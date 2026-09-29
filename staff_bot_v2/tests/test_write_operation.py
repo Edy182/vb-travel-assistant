@@ -25,15 +25,19 @@ def conn():
     return prepare_test_database(DSN)
 
 
+SUPPLIER_OF: dict = {}  # the supplier the `quote()` helper uses: the one of the franchise of the current test
+
+
 @pytest.fixture()
 def who(conn):
     tenant = make_tenant(conn)
+    SUPPLIER_OF["id"] = _supplier(conn, tenant)
     return tenant, make_salesperson(conn, tenant)
 
 
 def quote(**kw):
     base = dict(kind=Kind.QUOTE, primary_passenger="Julián Rivas", destination="Japón", departure_date=DEP,
-                return_date=RET, price=Decimal("48000"), adults=2)
+                return_date=RET, price=Decimal("48000"), adults=2, supplier_id=SUPPLIER_OF["id"])
     return OperationData(**{**base, **kw})
 
 
@@ -48,7 +52,7 @@ def _supplier(conn, tenant, name="Mayoreo Sol"):
 
 def sale(conn, tenant, **kw):
     base = dict(kind=Kind.SALE, primary_passenger="Marisol Ruiz", destination="Cancún", departure_date=DEP, return_date=RET,
-                price=Decimal("30000"), currency="USD", commission=Decimal("3000"), supplier_id=_supplier(conn, tenant),
+                price=Decimal("30000"), currency="USD", commission=Decimal("3000"), supplier_id=SUPPLIER_OF["id"],
                 supplier_name="Mayoreo Sol", payment_due_date=date(2026, 11, 30))
     return OperationData(**{**base, **kw})
 
@@ -93,7 +97,7 @@ def test_the_date_defaults_to_today_in_the_franchises_calendar_when_none_is_give
 
 
 @pytest.mark.parametrize("change", [dict(primary_passenger="Julián"), dict(price=None), dict(destination=""),
-                                    dict(return_date=date(2026, 12, 1))])
+                                    dict(return_date=date(2026, 12, 1)), dict(supplier_id=None)])
 def test_incomplete_or_wrong_data_is_refused_and_writes_nothing(conn, who, change):
     tenant, person = who
     with pytest.raises(NotReadyError):
@@ -127,9 +131,10 @@ def test_folios_are_sequential_per_franchise_and_independent_between_franchises(
     tenant, person = who
     other = make_tenant(conn)
     other_person = make_salesperson(conn, other)
+    other_supplier = _supplier(conn, other)
     folios = [write_operation(conn, tenant, person, quote(primary_passenger=f"Cliente Numero{i}"), today=TODAY).folio_number for i in range(3)]
     assert folios == [1, 2, 3]
-    assert write_operation(conn, other, other_person, quote(), today=TODAY).folio_number == 1
+    assert write_operation(conn, other, other_person, quote(supplier_id=other_supplier), today=TODAY).folio_number == 1
 
 
 def test_two_registrations_at_the_same_time_get_different_folios(conn, who):
@@ -239,7 +244,7 @@ def test_a_cancelled_or_lost_operation_is_not_a_repeat(conn, who):
 def test_another_franchises_operation_is_never_a_repeat(conn, who):
     tenant, person = who
     other = make_tenant(conn)
-    write_operation(conn, other, make_salesperson(conn, other), quote(), today=TODAY)
+    write_operation(conn, other, make_salesperson(conn, other), quote(supplier_id=_supplier(conn, other)), today=TODAY)
     assert _repeat(conn, tenant) is None
 
 
@@ -258,14 +263,57 @@ def test_every_optional_field_that_was_given_is_stored(conn, who):
 def test_what_was_not_said_stays_empty_and_is_not_made_up(conn, who):
     tenant, person = who
     written = write_operation(conn, tenant, person, quote(adults=None), today=TODAY)
-    assert _row(conn, "SELECT hotel, departure_city, booking_number, notes, adults, children, commission, supplier_id, payment_due_date "
-                      "FROM operations WHERE id = %s", (written.operation_id,)) == [("", "", "", "", 0, 0, None, None, None)]
+    assert _row(conn, "SELECT hotel, departure_city, booking_number, notes, adults, children, commission, payment_due_date "
+                      "FROM operations WHERE id = %s", (written.operation_id,)) == [("", "", "", "", 0, 0, None, None)]
 
 
 def test_a_quote_keeps_a_commission_supplier_and_due_date_it_was_told(conn, who):
     tenant, person = who
-    data = quote(commission=Decimal("2400"), supplier_id=_supplier(conn, tenant), supplier_name="Mayoreo Sol",
-                 payment_due_date=date(2026, 11, 30))
+    data = quote(commission=Decimal("2400"), supplier_name="Mayoreo Sol", payment_due_date=date(2026, 11, 30))
     written = write_operation(conn, tenant, person, data, today=TODAY)
     assert _row(conn, "SELECT commission, supplier_name, payment_due_date, type FROM operations WHERE id = %s", (written.operation_id,)) == [
         (Decimal("2400.00"), "Mayoreo Sol", date(2026, 11, 30), "quote")]
+
+
+# --- the supplier belongs to the franchise (Edgar: a quote needs one too) ---
+
+def test_a_supplier_of_another_franchise_is_refused_and_nothing_is_written(conn, who):
+    tenant, person = who
+    stranger = make_tenant(conn)
+    foreign = _supplier(conn, stranger, "Otro Mayorista")
+    with pytest.raises(NotReadyError, match="not an active supplier"):
+        write_operation(conn, tenant, person, quote(supplier_id=foreign), today=TODAY)
+    assert _row(conn, "SELECT count(*) FROM operations WHERE tenant_id = %s", (tenant,)) == [(0,)]
+    assert _row(conn, "SELECT count(*) FROM clients WHERE tenant_id = %s", (tenant,)) == [(0,)]
+
+
+def test_a_deleted_supplier_is_refused(conn, who):
+    tenant, person = who
+    with conn.cursor() as cur:
+        cur.execute("UPDATE suppliers SET deleted_at = now() WHERE id = %s", (SUPPLIER_OF["id"],))
+    conn.commit()
+    with pytest.raises(NotReadyError, match="not an active supplier"):
+        write_operation(conn, tenant, person, quote(), today=TODAY)
+
+
+# --- commit=False: the confirmation owns the transaction ---
+
+def test_without_commit_nothing_is_visible_to_others_until_the_caller_commits(conn, who):
+    tenant, person = who
+    written = write_operation(conn, tenant, person, quote(), today=TODAY, commit=False)
+    other = psycopg.connect(DSN)
+    try:
+        assert other.execute("SELECT count(*) FROM operations WHERE tenant_id = %s", (tenant,)).fetchone() == (0,)
+    finally:
+        other.close()
+    conn.commit()
+    assert _row(conn, "SELECT count(*) FROM operations WHERE id = %s", (written.operation_id,)) == [(1,)]
+
+
+def test_without_commit_a_rollback_by_the_caller_removes_everything(conn, who):
+    tenant, person = who
+    write_operation(conn, tenant, person, quote(), today=TODAY, commit=False)
+    conn.rollback()
+    assert _row(conn, "SELECT count(*) FROM operations WHERE tenant_id = %s", (tenant,)) == [(0,)]
+    assert _row(conn, "SELECT count(*) FROM clients WHERE tenant_id = %s", (tenant,)) == [(0,)]
+    assert _row(conn, "SELECT count(*) FROM passengers WHERE tenant_id = %s", (tenant,)) == [(0,)]
