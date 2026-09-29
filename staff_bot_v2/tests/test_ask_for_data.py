@@ -43,6 +43,9 @@ def test_up_to_three_options_are_buttons_whose_ids_carry_the_question():
 def test_buttons_carry_the_full_names_in_the_message_because_a_label_holds_only_20_characters():
     [message] = build_question(KIND, SUBJECT, OPS, question_id=1)
     assert "3. Fernando Zapata Burgos — Punta Cana" in message.body      # whole name, numbered
+    # ...and each option on its own LINE (an earlier version collapsed the line breaks into spaces)
+    assert message.body.split("\n")[-3:] == ["1. Marisol Ruiz — Cancún", "2. Julián Rivas Carmona — Japón",
+                                           "3. Fernando Zapata Burgos — Punta Cana"]
     assert "1. Marisol Ruiz — Cancún" in message.body and "2. Julián Rivas Carmona — Japón" in message.body
     assert message.buttons[2].label == "Fernando Zapata Bur…"           # the button itself is still cut
 

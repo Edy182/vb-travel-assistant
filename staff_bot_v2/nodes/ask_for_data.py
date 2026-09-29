@@ -126,8 +126,10 @@ def build_question(kind: QuestionKind, subject: dict, options: list[Option], *,
         return [TextMessage(body=fit(lead + f" Son {len(options)} opciones: dime el nombre o parte del nombre.", 1024))]
     if not is_list:
         buttons = [MessageButton(id=f"p:{question_id}:{i}", label=fit(o.label, 20)) for i, o in enumerate(options)]
-        # The question is cut to leave room for the numbered options: each line is at most 150 characters.
-        return [ButtonsMessage(body=fit(f"{fit(lead, 500)}\n\n{_numbered(options)}", 1024), buttons=buttons)]
+        # No `fit` over the whole body: it would collapse the line breaks into spaces. The size is
+        # guaranteed by construction instead: the question is at most 500 characters and each of the
+        # (at most 3) option lines at most 150, so the body is at most 500 + 2 + 3*150 + 2 = 954 < 1024.
+        return [ButtonsMessage(body=f"{fit(lead, 500)}\n\n{_numbered(options)}", buttons=buttons)]
     rows = []
     for i, o in enumerate(options):
         cut = len(" ".join(o.label.split())) > 24  # the label doesn't fit the row: the description carries it whole
