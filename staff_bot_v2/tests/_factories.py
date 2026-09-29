@@ -20,11 +20,13 @@ def make_tenant(conn, name: str = "Other franchise") -> int:
     return tenant_id
 
 
-def make_salesperson(conn, tenant_id: int, *, owner: bool = False) -> int:
+def make_salesperson(conn, tenant_id: int, *, owner: bool = False, whatsapp: str | None = None) -> int:
+    """A salesperson with a WhatsApp number of their own (pass `whatsapp=""` for none)."""
+    number = f"52155{next(_counter):07d}" if whatsapp is None else whatsapp
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO vendedores (tenant_id, nombre, es_dueno) VALUES (%s, 'Test person', %s) RETURNING id",
-            (tenant_id, owner),
+            "INSERT INTO vendedores (tenant_id, nombre, es_dueno, whatsapp) VALUES (%s, 'Test person', %s, %s) RETURNING id",
+            (tenant_id, owner, number or None),
         )
         salesperson_id = cur.fetchone()[0]
     conn.commit()

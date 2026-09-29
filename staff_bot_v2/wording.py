@@ -1,0 +1,190 @@
+# -*- coding: utf-8 -*-
+"""What the bot SAYS, in one place (document 20, section 5).
+
+Text in Mexican Spanish: it is the product's real content, in the language its
+actual users speak, so it stays Spanish regardless of the codebase's language.
+Everything the salesperson reads that comes from a RESULT lives here, apart from
+the logic in `respond.py`, so Edgar and Gisela can review the wording in one
+file. (The questions of `ask_for_data` still live in its own module; moving them
+here is a later tidy-up.)
+
+`[NEEDS CLARIFICATION]` every phrase is a first draft for Edgar and Gisela to correct.
+
+Amounts and dates are formatted by code, never by a model. WhatsApp bold is a
+single asterisk (`*so*`).
+
+The data each result carries (its "contract"; whoever returns the result must
+fill exactly this):
+- document_saved     {document_type, client, destination, already_had_it=False}
+- document_pending   {file_name}
+- document_delivered {document_type, client, destination, file_name, has_more=False,
+                      delivery: {mode: "attachment"|"download_link"|"web_link", url,
+                                 valid_seconds=None}}
+- documents_listed   {client, destination, requested_type=None,
+                      available: [{type, count}]}
+- not_found          {}
+- no_permission      {who="el dueño de la franquicia"}
+- not_available      {}
+- not_done           {reason}   (already written in Spanish by whoever returns it)
+
+A result type with no template yet raises `NotImplementedError` on purpose: each
+one is added together with the subgraph that produces it, never guessed.
+
+Nothing in this file imports `langgraph` or `langchain`.
+"""
+from __future__ import annotations
+
+from staff_bot_v2.contracts import (
+    AttachmentMessage, DocumentType, OutputMessage, Result, ResultType, TextMessage,
+)
+
+TYPE_LABEL = {
+    DocumentType.ITINERARY: "itinerario", DocumentType.QUOTE: "cotización", DocumentType.VOUCHER: "voucher",
+    DocumentType.PAYMENT_PROOF: "comprobante de pago", DocumentType.ID_DOCUMENT: "identificación",
+    DocumentType.PASSPORT: "pasaporte", DocumentType.OTHER: "documento",
+}
+TYPE_LABEL_PLURAL = {
+    DocumentType.ITINERARY: "itinerarios", DocumentType.QUOTE: "cotizaciones", DocumentType.VOUCHER: "vouchers",
+    DocumentType.PAYMENT_PROOF: "comprobantes de pago", DocumentType.ID_DOCUMENT: "identificaciones",
+    DocumentType.PASSPORT: "pasaportes", DocumentType.OTHER: "documentos",
+}
+
+
+FEMININE = {DocumentType.QUOTE, DocumentType.ID_DOCUMENT}  # "la cotización", "la identificación"
+
+
+def type_label(value) -> str:
+    return TYPE_LABEL[DocumentType(value)]
+
+
+def the(value) -> str:
+    """"el itinerario" / "la cotización": the article agrees with the noun."""
+    kind = DocumentType(value)
+    return f"{'la' if kind in FEMININE else 'el'} {TYPE_LABEL[kind]}"
+
+
+def that(value) -> str:
+    """"ese itinerario" / "esa cotización"."""
+    kind = DocumentType(value)
+    return f"{'esa' if kind in FEMININE else 'ese'} {TYPE_LABEL[kind]}"
+
+
+def count_phrase(doc_type, count: int) -> str:
+    kind = DocumentType(doc_type)
+    return f"{count} {TYPE_LABEL[kind] if count == 1 else TYPE_LABEL_PLURAL[kind]}"
+
+
+def describe_operation(client: str, destination: str) -> str:
+    """"Julián Rivas a Japón", or just the client if the operation has no destination."""
+    return f"{client} a {destination}" if destination else client
+
+
+def humanize_seconds(seconds: int) -> str:
+    """600 -> "10 minutos", 3600 -> "1 hora", 86400 -> "24 horas"."""
+    if seconds < 3600:
+        minutes = max(1, round(seconds / 60))
+        return f"{minutes} minuto" + ("" if minutes == 1 else "s")
+    hours = round(seconds / 3600)
+    return f"{hours} hora" + ("" if hours == 1 else "s")
+
+
+MAX_TEXT_CHARS = 4096  # Meta's limit for a text message (document 16, decision 5)
+
+
+def split_text(body: str, limit: int = MAX_TEXT_CHARS) -> list[str]:
+    """Pieces of at most `limit` characters, cut at paragraph breaks where possible,
+    then at line breaks, then at a space, and only as a last resort in the middle of a word."""
+    if len(body) <= limit:
+        return [body]
+    pieces: list[str] = []
+    current = ""
+    for block in body.split("\n\n"):
+        candidate = f"{current}\n\n{block}" if current else block
+        if len(candidate) <= limit:
+            current = candidate
+            continue
+        if current:
+            pieces.append(current)
+            current = ""
+        while len(block) > limit:
+            cut = max(block.rfind("\n", 0, limit), block.rfind(" ", 0, limit))
+            cut = cut if cut > 0 else limit
+            pieces.append(block[:cut].rstrip())
+            block = block[cut:].lstrip()
+        current = block
+    if current:
+        pieces.append(current)
+    return pieces
+
+
+def text_messages(body: str) -> list[OutputMessage]:
+    """A text as one message, or several if it is longer than WhatsApp allows."""
+    return [TextMessage(body=piece) for piece in split_text(body)]
+
+
+_text = text_messages
+
+
+def _delivered(data: dict) -> list[OutputMessage]:
+    kind = the(data["document_type"])
+    where = describe_operation(data["client"], data.get("destination", ""))
+    delivery = data["delivery"]
+    more = " Tengo más de ese tipo; te mandé el más reciente." if data.get("has_more") else ""
+    mode = delivery["mode"]
+    if mode == "attachment":
+        # One attachment per message, apart from the text (document 16, decision 6).
+        return [TextMessage(body=f"Aquí está {kind} de {where}.{more}"),
+                AttachmentMessage(url=delivery["url"], name=data["file_name"])]
+    if mode == "download_link":
+        valid = humanize_seconds(delivery["valid_seconds"])
+        return _text(f"Aquí tienes el {kind} de {where}:\n{delivery['url']}\n"
+                     f"La liga funciona {valid} y luego caduca; si la necesitas otra vez, pídemela.{more}")
+    if mode == "web_link":
+        return _text(f"El {kind} de {where} está en esta liga:\n{delivery['url']}{more}")
+    raise ValueError(f"unknown delivery mode: {mode}")
+
+
+def _listed(data: dict) -> list[OutputMessage]:
+    where = describe_operation(data["client"], data.get("destination", ""))
+    available = data.get("available") or []
+    if not available:
+        return _text(f"La venta de {where} no tiene documentos guardados.")
+    inventory = ", ".join(count_phrase(item["type"], item["count"]) for item in available)
+    requested = data.get("requested_type")
+    if requested:
+        return _text(f"No tengo {TYPE_LABEL_PLURAL[DocumentType(requested)]} de {where}. "
+                     f"Sí tengo: {inventory}. ¿Te mando alguno?")
+    return _text(f"De {where} tengo: {inventory}. ¿Cuál te mando?")
+
+
+def result_messages(result: Result) -> list[OutputMessage]:
+    """The messages for one result."""
+    kind, data = result.type, result.data
+    if kind == ResultType.DOCUMENT_SAVED:
+        where = describe_operation(data["client"], data.get("destination", ""))
+        if data.get("already_had_it"):
+            return _text(f"Ya tenía {that(data['document_type'])} en la venta de {where}; no lo dupliqué.")
+        return _text(f"Guardé {the(data['document_type'])} en la venta de {where}.")
+    if kind == ResultType.DOCUMENT_PENDING:
+        return _text(f"Guardé {data['file_name']} sin dueño. ¿De quién es?")
+    if kind == ResultType.DOCUMENT_DELIVERED:
+        return _delivered(data)
+    if kind == ResultType.DOCUMENTS_LISTED:
+        return _listed(data)
+    if kind == ResultType.NOT_FOUND:
+        return _text("No encontré esa venta. Dime el nombre del cliente o el destino y la busco otra vez.")
+    if kind == ResultType.NO_PERMISSION:
+        who = data.get("who", "el dueño de la franquicia")
+        return _text(f"Eso solo lo puede hacer {who}. ¿Quieres que le avise?")
+    if kind == ResultType.NOT_AVAILABLE:
+        return _text("Algo falló de mi lado. Intenta de nuevo en un momento.")
+    if kind == ResultType.NOT_DONE:
+        return _text(f"No lo hice: {data['reason']}")
+    raise NotImplementedError(f"no message template yet for the result type '{kind}'")
+
+
+def queue_prompt_text(waiting_text: str) -> str:
+    """Said after finishing one request when another was waiting in the same message."""
+    quoted = " ".join((waiting_text or "").split())
+    quoted = quoted if len(quoted) <= 120 else quoted[:119].rstrip() + "…"
+    return f"Listo con eso. Me quedó pendiente lo otro que me pediste: «{quoted}». ¿Sigo con eso?"

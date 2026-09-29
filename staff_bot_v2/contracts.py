@@ -270,6 +270,7 @@ class ResultType(StrEnum):
     DOCUMENT_SAVED = "document_saved"
     DOCUMENT_PENDING = "document_pending"
     DOCUMENT_DELIVERED = "document_delivered"
+    DOCUMENTS_LISTED = "documents_listed"  # none of that type, or no type named: says what there is (DOC-11)
     QUERY = "query"  # text already checked by verify_figures (document 07)
     GENERAL_ANSWER = "general_answer"
     REMINDER_CREATED = "reminder_created"
