@@ -1,0 +1,271 @@
+# -*- coding: utf-8 -*-
+"""Tests for nodes/write_operation.py against a real Postgres (rules REG-01/02/07, and the isolation between franchises)."""
+import os
+import threading
+from datetime import date
+from decimal import Decimal
+
+import psycopg
+import pytest
+
+from staff_bot_v2.nodes.write_operation import NotReadyError, find_or_create_client, find_repeat, write_operation
+from staff_bot_v2.operation_data import Kind, OperationData
+from staff_bot_v2.tests._factories import make_salesperson, make_tenant
+
+DSN = os.environ.get("STAFF_BOT_DEV_DATABASE_URL")
+TODAY = date(2026, 9, 29)
+DEP, RET = date(2026, 12, 20), date(2026, 12, 27)
+
+
+@pytest.fixture(scope="module")
+def conn():
+    if not DSN:
+        pytest.skip("STAFF_BOT_DEV_DATABASE_URL not configured")
+    from staff_bot_v2.dev import prepare_test_database
+    return prepare_test_database(DSN)
+
+
+@pytest.fixture()
+def who(conn):
+    tenant = make_tenant(conn)
+    return tenant, make_salesperson(conn, tenant)
+
+
+def quote(**kw):
+    base = dict(kind=Kind.QUOTE, primary_passenger="Julián Rivas", destination="Japón", departure_date=DEP,
+                return_date=RET, price=Decimal("48000"), adults=2)
+    return OperationData(**{**base, **kw})
+
+
+def _supplier(conn, tenant, name="Mayoreo Sol"):
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO suppliers (tenant_id, name, normalized_name) VALUES (%s, %s, lower(%s)) RETURNING id",
+                    (tenant, name, name))
+        supplier_id = cur.fetchone()[0]
+    conn.commit()
+    return supplier_id
+
+
+def sale(conn, tenant, **kw):
+    base = dict(kind=Kind.SALE, primary_passenger="Marisol Ruiz", destination="Cancún", departure_date=DEP, return_date=RET,
+                price=Decimal("30000"), currency="USD", commission=Decimal("3000"), supplier_id=_supplier(conn, tenant),
+                supplier_name="Mayoreo Sol", payment_due_date=date(2026, 11, 30))
+    return OperationData(**{**base, **kw})
+
+
+def _row(conn, sql, params=()):
+    with conn.cursor() as cur:
+        cur.execute(sql, params)
+        return cur.fetchall()
+
+
+# --- writing ---
+
+def test_a_quote_is_written_with_its_client_passenger_folio_and_history(conn, who):
+    tenant, person = who
+    written = write_operation(conn, tenant, person, quote(client_phone="+5215511110001"), today=TODAY)
+    assert (written.folio_number, written.created_client) == (1, True)
+    [row] = _row(conn, "SELECT type, status, vendedor_id, destination, quoted_price, sale_price, commission, quote_date, sale_date, "
+                       "currency, adults, version FROM operations WHERE id = %s", (written.operation_id,))
+    assert row == ("quote", "active", person, "Japón", Decimal("48000.00"), None, None, TODAY, None, "MXN", 2, 1)
+    assert _row(conn, "SELECT name, phone_e164 FROM clients WHERE id = %s", (written.client_id,)) == [("Julián Rivas", "+5215511110001")]
+    assert _row(conn, "SELECT name, type, is_primary FROM passengers WHERE operation_id = %s", (written.operation_id,)) == [("Julián Rivas", "adult", True)]
+    assert _row(conn, "SELECT entity, action, vendedor_id, status FROM history WHERE entity_id = %s AND entity = 'operation'",
+                (written.operation_id,)) == [("operation", "created", person, "ok")]
+
+
+def test_a_sale_keeps_the_price_as_a_sale_price_with_its_commission_supplier_and_booking_date(conn, who):
+    tenant, person = who
+    data = sale(conn, tenant, operation_date=date(2026, 9, 25), extra_passengers=("Luis Ruiz",), notes="con transfer")
+    written = write_operation(conn, tenant, person, data, today=TODAY)
+    [row] = _row(conn, "SELECT type, quoted_price, sale_price, commission, currency, supplier_name, payment_due_date, sale_date, "
+                       "quote_date, notes FROM operations WHERE id = %s", (written.operation_id,))
+    assert row == ("sale", None, Decimal("30000.00"), Decimal("3000.00"), "USD", "Mayoreo Sol", date(2026, 11, 30),
+                   date(2026, 9, 25), None, "con transfer")
+    assert _row(conn, "SELECT name, is_primary FROM passengers WHERE operation_id = %s ORDER BY id", (written.operation_id,)) == [
+        ("Marisol Ruiz", True), ("Luis Ruiz", False)]
+
+
+def test_the_date_defaults_to_today_in_the_franchises_calendar_when_none_is_given(conn, who):
+    tenant, person = who
+    written = write_operation(conn, tenant, person, quote(), today=TODAY)
+    assert _row(conn, "SELECT quote_date FROM operations WHERE id = %s", (written.operation_id,)) == [(TODAY,)]
+
+
+@pytest.mark.parametrize("change", [dict(primary_passenger="Julián"), dict(price=None), dict(destination=""),
+                                    dict(return_date=date(2026, 12, 1))])
+def test_incomplete_or_wrong_data_is_refused_and_writes_nothing(conn, who, change):
+    tenant, person = who
+    with pytest.raises(NotReadyError):
+        write_operation(conn, tenant, person, quote(**change), today=TODAY)
+    assert _row(conn, "SELECT count(*) FROM operations WHERE tenant_id = %s", (tenant,)) == [(0,)]
+    assert _row(conn, "SELECT count(*) FROM clients WHERE tenant_id = %s", (tenant,)) == [(0,)]
+
+
+def test_a_failure_halfway_leaves_no_client_no_operation_and_no_folio_used(conn, who, monkeypatch):
+    tenant, person = who
+    import staff_bot_v2.nodes.write_operation as module
+    real = module.clean_name
+
+    def boom(name):
+        if name == "EXPLODE":
+            raise RuntimeError("boom")
+        return real(name)
+
+    monkeypatch.setattr(module, "clean_name", boom)
+    with pytest.raises(RuntimeError):
+        write_operation(conn, tenant, person, quote(extra_passengers=("EXPLODE",)), today=TODAY)
+    assert _row(conn, "SELECT count(*) FROM operations WHERE tenant_id = %s", (tenant,)) == [(0,)]
+    assert _row(conn, "SELECT count(*) FROM clients WHERE tenant_id = %s", (tenant,)) == [(0,)]
+    monkeypatch.undo()
+    assert write_operation(conn, tenant, person, quote(), today=TODAY).folio_number == 1
+
+
+# --- folio ---
+
+def test_folios_are_sequential_per_franchise_and_independent_between_franchises(conn, who):
+    tenant, person = who
+    other = make_tenant(conn)
+    other_person = make_salesperson(conn, other)
+    folios = [write_operation(conn, tenant, person, quote(primary_passenger=f"Cliente Numero{i}"), today=TODAY).folio_number for i in range(3)]
+    assert folios == [1, 2, 3]
+    assert write_operation(conn, other, other_person, quote(), today=TODAY).folio_number == 1
+
+
+def test_two_registrations_at_the_same_time_get_different_folios(conn, who):
+    tenant, person = who
+    barrier, folios, errors = threading.Barrier(2), [], []
+
+    def register(name):
+        c = psycopg.connect(DSN)
+        try:
+            barrier.wait(timeout=5)
+            folios.append(write_operation(c, tenant, person, quote(primary_passenger=name), today=TODAY).folio_number)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+        finally:
+            c.close()
+
+    threads = [threading.Thread(target=register, args=(n,)) for n in ("Ana Uno", "Beto Dos")]
+    [t.start() for t in threads]
+    [t.join(timeout=15) for t in threads]
+    assert not errors and sorted(folios) == [1, 2]
+
+
+# --- clients ---
+
+def _client(conn, tenant, name, phone=None):
+    with conn.cursor() as cur:
+        result = find_or_create_client(cur, tenant, name, phone)
+    conn.commit()
+    return result
+
+
+def test_the_same_phone_is_the_same_client_even_with_another_spelling_of_the_name(conn, who):
+    tenant, _ = who
+    first, created = _client(conn, tenant, "Julián Rivas", "+5215511110001")
+    again, created_again = _client(conn, tenant, "Julian R.", "+5215511110001")
+    assert (created, created_again, again) == (True, False, first)
+
+
+def test_without_a_phone_the_same_exact_name_ignoring_accents_and_case_is_the_same_client(conn, who):
+    tenant, _ = who
+    first, _ = _client(conn, tenant, "Julián Rivas")
+    assert _client(conn, tenant, "JULIAN RIVAS") == (first, False)
+
+
+def test_two_clients_with_the_same_name_are_never_merged_on_a_guess(conn, who):
+    tenant, _ = who
+    a, _ = _client(conn, tenant, "Ana Duarte", "+5215511110002")
+    b, _ = _client(conn, tenant, "Ana Duarte", "+5215511110003")
+    assert a != b
+    third, created = _client(conn, tenant, "Ana Duarte")  # two exist with that name: ambiguous, so a new one
+    assert created and third not in (a, b)
+
+
+def test_a_different_phone_with_the_same_name_is_a_different_client(conn, who):
+    tenant, _ = who
+    a, _ = _client(conn, tenant, "Luis Ruiz", "+5215511110004")
+    b, created = _client(conn, tenant, "Luis Ruiz", "+5215511110005")
+    assert created and a != b
+
+
+def test_a_client_of_another_franchise_is_never_reused(conn, who):
+    tenant, _ = who
+    other = make_tenant(conn)
+    mine, _ = _client(conn, tenant, "Julián Rivas", "+5215511110006")
+    theirs, created = _client(conn, other, "Julián Rivas", "+5215511110006")
+    assert created and mine != theirs
+
+
+# --- REG-07: the repeat notice ---
+
+def _repeat(conn, tenant, **kw):
+    args = dict(client_name="Julián Rivas", client_phone=None, destination="Japón", departure_date=DEP)
+    return find_repeat(conn, tenant, **{**args, **kw})
+
+
+def test_the_same_client_destination_and_date_is_reported_as_a_repeat(conn, who):
+    tenant, person = who
+    written = write_operation(conn, tenant, person, quote(), today=TODAY)
+    found = _repeat(conn, tenant)
+    assert (found.operation_id, found.folio_number, found.client, found.kind) == (written.operation_id, 1, "Julián Rivas", "quote")
+    assert _repeat(conn, tenant, client_name="JULIAN RIVAS", destination="japon") is not None  # accents and case
+
+
+def test_the_client_can_be_recognised_by_phone_when_the_name_is_written_differently(conn, who):
+    tenant, person = who
+    write_operation(conn, tenant, person, quote(client_phone="+5215511110007"), today=TODAY)
+    assert _repeat(conn, tenant, client_name="Julián R.", client_phone="+5215511110007") is not None
+
+
+@pytest.mark.parametrize("change", [dict(destination="Cancún"), dict(departure_date=date(2026, 12, 21)),
+                                    dict(client_name="Marisol Ruiz"), dict(destination=None), dict(departure_date=None)])
+def test_anything_different_or_missing_is_not_a_repeat(conn, who, change):
+    tenant, person = who
+    write_operation(conn, tenant, person, quote(), today=TODAY)
+    assert _repeat(conn, tenant, **change) is None
+
+
+def test_a_cancelled_or_lost_operation_is_not_a_repeat(conn, who):
+    tenant, person = who
+    written = write_operation(conn, tenant, person, quote(), today=TODAY)
+    with conn.cursor() as cur:
+        cur.execute("UPDATE operations SET status = 'lost' WHERE id = %s", (written.operation_id,))
+    conn.commit()
+    assert _repeat(conn, tenant) is None
+
+
+def test_another_franchises_operation_is_never_a_repeat(conn, who):
+    tenant, person = who
+    other = make_tenant(conn)
+    write_operation(conn, other, make_salesperson(conn, other), quote(), today=TODAY)
+    assert _repeat(conn, tenant) is None
+
+
+# --- nothing said is thrown away, nothing unsaid is invented ---
+
+def test_every_optional_field_that_was_given_is_stored(conn, who):
+    tenant, person = who
+    data = quote(hotel="Hotel Sakura", hotel_category="5 estrellas", departure_city="CDMX", booking_number="RES-77",
+                 children=2, children_ages=(4, 9), adults=2, notes="pide vista al mar")
+    written = write_operation(conn, tenant, person, data, today=TODAY)
+    assert _row(conn, "SELECT hotel, hotel_category, departure_city, booking_number, adults, children, children_ages, notes "
+                      "FROM operations WHERE id = %s", (written.operation_id,)) == [
+        ("Hotel Sakura", "5 estrellas", "CDMX", "RES-77", 2, 2, [4, 9], "pide vista al mar")]
+
+
+def test_what_was_not_said_stays_empty_and_is_not_made_up(conn, who):
+    tenant, person = who
+    written = write_operation(conn, tenant, person, quote(adults=None), today=TODAY)
+    assert _row(conn, "SELECT hotel, departure_city, booking_number, notes, adults, children, commission, supplier_id, payment_due_date "
+                      "FROM operations WHERE id = %s", (written.operation_id,)) == [("", "", "", "", 0, 0, None, None, None)]
+
+
+def test_a_quote_keeps_a_commission_supplier_and_due_date_it_was_told(conn, who):
+    tenant, person = who
+    data = quote(commission=Decimal("2400"), supplier_id=_supplier(conn, tenant), supplier_name="Mayoreo Sol",
+                 payment_due_date=date(2026, 11, 30))
+    written = write_operation(conn, tenant, person, data, today=TODAY)
+    assert _row(conn, "SELECT commission, supplier_name, payment_due_date, type FROM operations WHERE id = %s", (written.operation_id,)) == [
+        (Decimal("2400.00"), "Mayoreo Sol", date(2026, 11, 30), "quote")]
