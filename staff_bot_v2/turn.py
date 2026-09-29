@@ -37,10 +37,12 @@ def _result(kind: ResultType, **data) -> dict:
     return {"type": kind.value, "data": data}
 
 
-def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url: str):
+def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url: str,
+                    router_adapter: llm.ProviderAdapter | None = None):
     """The (uncompiled) `StateGraph` of a turn. `get_conn` gives a database connection (never in the
-    state); `adapter` is the model; `storage` keeps the files; `base_url` is the public address the
-    signed download links are built on."""
+    state); `adapter` is the model of the document nodes; `router_adapter` the one of `understand`'s
+    classifier (it defaults to `adapter`; production gives it the stronger model, document 13);
+    `storage` keeps the files; `base_url` is the public address the signed download links are built on."""
     from langgraph.graph import END, START, StateGraph
 
     # Registry of who answers a question, by the `flow` the asking piece wrote in the question's subject.
@@ -70,7 +72,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
         return BUILT_ROUTES.get(state["route"], "not_built")
 
     graph = StateGraph(State)
-    graph.add_node("understand", make_understand(get_conn, adapter).compile())
+    graph.add_node("understand", make_understand(get_conn, router_adapter or adapter).compile())
     graph.add_node("documents", documents_flow.make_documents(get_conn, adapter, storage, base_url=base_url).compile())
     graph.add_node("resume_pending", resume_pending)
     graph.add_node("not_built", not_built)

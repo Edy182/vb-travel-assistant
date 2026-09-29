@@ -83,6 +83,23 @@ def normalize(text: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", plain).split())
 
 
+# How people really answer "¿De cuál venta?": "el de Cancún", "la de Julián", "el segundo". Found 2026-09-29 by
+# running the whole flow on the real model: the model knew it was an answer, the matcher didn't.
+_FILLER = {"el", "la", "los", "las", "de", "del", "es", "ese", "esa", "este", "esta", "para", "pues", "ah", "si", "sí"}
+_ORDINALS = {"primero": 1, "primera": 1, "segundo": 2, "segunda": 2, "tercero": 3, "tercera": 3,
+             "cuarto": 4, "cuarta": 4, "quinto": 5, "quinta": 5}
+
+
+def _drop_filler(typed: str) -> str:
+    """"el de cancun" -> "cancun", "el segundo" -> "2". Only leading filler words go, and never the last word."""
+    words = typed.split()
+    while len(words) > 1 and words[0] in _FILLER:
+        words.pop(0)
+    if len(words) == 1 and words[0] in _ORDINALS:
+        return str(_ORDINALS[words[0]])
+    return " ".join(words)
+
+
 # --- the questions (Spanish: the salesperson reads these) ---
 
 def _first_line(kind: QuestionKind, subject: dict) -> str:
@@ -158,7 +175,7 @@ class Reply:
 def match_option(reply: Reply, options: list[Option], question_id: int) -> Option | None:
     """The option the person chose, or None if that can't be told (then: not understood).
 
-    In order: a tap on a button or list row of THIS question; a number ("2");
+    In order: a tap on a button or list row of THIS question; a number ("2", "el segundo");
     the exact label or value; a part of exactly one label. A tap from another
     (older) question never matches: the ids carry the question they belong to.
     """
@@ -167,7 +184,7 @@ def match_option(reply: Reply, options: list[Option], question_id: int) -> Optio
         if match and int(match.group(1)) == question_id and int(match.group(2)) < len(options):
             return options[int(match.group(2))]
         return None
-    typed = normalize(reply.text)
+    typed = _drop_filler(normalize(reply.text))
     if not typed:
         return None
     if typed.isdigit():

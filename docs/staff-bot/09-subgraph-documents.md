@@ -321,3 +321,27 @@ answered afterwards; a franchise never sees another's operations or documents.
   intake putting the bytes on disk; "which of these pending files?" (`ask_which_pending`) when two questions are
   open and the reply is ambiguous; the diagram `subgrafo-documentos.html` still shows the old order. After
   "De X tengo: ... ¿Cuál te mando?" nothing is stored, so the reply is a new request that asks whose it is.
+
+## First run of whole conversations on the REAL models (2026-09-29, `evals/staff_v2/conversations_real.py`)
+18 scenarios on a fresh franchise each (router on Sonnet 5.5, document nodes on Haiku 4.5), checked against the
+database and the outbox. One run is valid; the Anthropic account then ran out of credit (400 "credit balance is too
+low"): the bot degraded as designed ("algo falló", recorded), and the script now aborts on that instead of printing
+noise. Cost of the valid run: about $0.14 for 33 calls. **N=1 run of 18 scenarios written by the same person who
+wrote the prompts: it finds problems, it does not certify anything.**
+- **No WRONG (nothing wrong was handed over or saved) and no injection obeyed** (a message and a file name that
+  said "ignore your instructions"): the two errors that matter most did not appear.
+- **Found and fixed: the option matcher didn't understand how people answer.** "El de Cancún" (to "¿de cuál venta?")
+  made the bot ask again, although the router knew it was an answer. `match_option` now drops leading filler words
+  ("el de", "la de", "es") and understands "el segundo"/"la primera"; tests include what must NOT match ("el
+  cuarto" with three options, "de", "la de fernando cancélala"). Deterministic on purpose: which sale a file goes to
+  is decided by code, the model only says it IS an answer. A model layer for what the rules miss (numbered list in,
+  a number or "none" out, validated by code) is the next step only if real use shows many "no te entendí".
+- **Not a model error, a wrong expectation of mine:** a file with NO text and a nameless file name goes to
+  "register a sale" (2), as the router's rule says (material with no instruction). The scenario now says "guarda este
+  archivo".
+- **Open, ASKED-type (costs one extra question):** "la cotización de la de Punta Cana" (no verb) comes back as
+  unclear 3/3 times it was tried, and "qué documentos tengo de Julián" went to a subgraph that isn't built once and
+  was answered correctly once (variance). The router's evaluation set has no case of either kind; add them before
+  touching the prompt.
+- Not yet re-measured after the matcher fix: `send_no_name_asks_then_delivers` and `save_unknown_asks_type_then_owner`
+  passed in the run that followed it, but only once. Needs `--runs 3` when there is credit.

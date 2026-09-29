@@ -136,6 +136,19 @@ def test_written_answers_are_matched_by_number_label_or_a_unique_part(text, expe
     assert match_option(Reply(text=text), OPS, 1) == OPS[expected]
 
 
+@pytest.mark.parametrize("text, expected", [
+    ("el de Japón", 1), ("la de Julián", 1), ("es el de Punta Cana", 2), ("pues la de zapata", 2),
+    ("el segundo", 1), ("la primera", 0), ("Tercero", 2), ("el 2", 1), ("la 3", 2),
+])
+def test_the_way_people_really_answer_is_understood(text, expected):
+    assert match_option(Reply(text=text), OPS, 1) == OPS[expected]
+
+
+@pytest.mark.parametrize("text", ["el cuarto", "de", "el de", "la", "el segundo de ayer", "la de fernando cancelala"])
+def test_filler_words_never_turn_a_non_answer_into_an_answer(text):
+    assert match_option(Reply(text=text), OPS, 1) is None
+
+
 @pytest.mark.parametrize("text", ["", "   ", "0", "4", "99", "ma", "no sé", "el de ayer", "Duarte"])
 def test_answers_that_cannot_be_told_are_not_understood(text):
     assert match_option(Reply(text=text), OPS, 1) is None
