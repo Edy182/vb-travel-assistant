@@ -1,0 +1,86 @@
+# -*- coding: utf-8 -*-
+"""Tests for summaries.py. Pure. The summary is what a person reads before anything is written, so it is tested as text."""
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from staff_bot_v2.contracts import ButtonsMessage
+from staff_bot_v2.operation_data import Kind, OperationData
+from staff_bot_v2.summaries import MAX_SUMMARY_CHARS, format_date, format_money, operation_summary
+
+TODAY = date(2026, 9, 29)
+QUOTE = OperationData(kind=Kind.QUOTE, primary_passenger="Julián Rivas", destination="Japón", departure_date=date(2026, 12, 20),
+                      return_date=date(2026, 12, 27), price=Decimal("48000"), supplier_id=3, supplier_name="Mayoreo Sol")
+
+
+def test_a_quote_summary_lists_what_was_understood_and_asks_once():
+    text = operation_summary(QUOTE, today=TODAY)
+    assert text.splitlines() == [
+        "Esto entendí de la cotización:", "• Cliente: Julián Rivas", "• Destino: Japón", "• Salida: 20 dic 2026",
+        "• Regreso: 27 dic 2026", "• Precio: $48,000 MXN", "• Proveedor: Mayoreo Sol", "• Fecha: 29 sep 2026", "¿La registro así?"]
+
+
+def test_a_sale_summary_adds_commission_and_the_payment_deadline_in_its_own_currency():
+    sale = QUOTE.with_(kind=Kind.SALE, currency="USD", price=Decimal("2500.50"), commission=Decimal("250"),
+                       payment_due_date=date(2026, 11, 30), operation_date=date(2026, 9, 25))
+    text = operation_summary(sale, today=TODAY)
+    assert text.startswith("Esto entendí de la venta:")
+    assert "• Precio: $2,500.50 USD" in text and "• Comisión: $250 USD" in text and "• Pago límite: 30 nov 2026" in text
+    assert "• Fecha: 25 sep 2026" in text
+
+
+def test_the_travellers_hotel_and_notes_appear_only_when_given():
+    text = operation_summary(QUOTE.with_(adults=2, children=1, children_ages=(7,), hotel="Sakura", hotel_category="5 estrellas",
+                                         notes="vista al mar"), today=TODAY)
+    assert "• Viajan: 2 adultos, 1 menor (7 años)" in text and "• Hotel: Sakura 5 estrellas" in text and "• Notas: vista al mar" in text
+    bare = operation_summary(QUOTE, today=TODAY)
+    assert "Viajan" not in bare and "Hotel" not in bare and "Notas" not in bare
+
+
+@pytest.mark.parametrize("adults, children, expected", [(1, 0, "1 adulto"), (2, 0, "2 adultos"), (0, 1, "1 menor"), (0, 3, "3 menores")])
+def test_singular_and_plural_of_the_travellers(adults, children, expected):
+    assert f"• Viajan: {expected}" in operation_summary(QUOTE.with_(adults=adults, children=children), today=TODAY).splitlines()
+
+
+def test_a_repeat_is_warned_once_with_its_folio_and_kind():
+    text = operation_summary(QUOTE, today=TODAY, repeat={"client": "Julián Rivas", "destination": "Japón", "folio_number": 3, "kind": "sale"})
+    assert "Ojo: ya hay una venta de Julián Rivas a Japón con esa salida (folio 3)." in text
+    assert text.endswith("¿La registro así?") and text.count("Ojo") == 1
+    assert "Ojo" not in operation_summary(QUOTE, today=TODAY)
+
+
+@pytest.mark.parametrize("amount, currency, expected", [
+    (Decimal("48000"), "MXN", "$48,000 MXN"), (Decimal("48000.00"), "MXN", "$48,000 MXN"), (Decimal("1234567.5"), "USD", "$1,234,567.50 USD"),
+    (Decimal("0.10"), None, "$0.10 MXN"), (Decimal("999.99"), "EUR", "$999.99 EUR")])
+def test_money_is_formatted_by_code(amount, currency, expected):
+    assert format_money(amount, currency) == expected
+
+
+def test_every_month_is_named_in_spanish():
+    assert [format_date(date(2026, m, 1)).split()[1] for m in range(1, 13)] == [
+        "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+
+
+def test_the_summary_always_fits_a_message_with_buttons_however_absurd_the_inputs():
+    huge = "Nombre " * 500
+    full = QUOTE.with_(kind=Kind.SALE, currency="USD", commission=Decimal("1"), payment_due_date=date(2026, 11, 30),
+                       primary_passenger=huge, destination=huge, supplier_name=huge, hotel=huge, hotel_category=huge, notes=huge,
+                       adults=2, children=2, children_ages=(3, 5))
+    text = operation_summary(full, today=TODAY, repeat={"client": huge, "destination": huge, "folio_number": 12345, "kind": "sale"})
+    assert len(text) <= MAX_SUMMARY_CHARS
+    ButtonsMessage(body=text, buttons=[{"id": "c:1:ok", "label": "Confirmar"}])  # the real limit: would raise if it did not fit
+
+
+def test_line_breaks_and_extra_spaces_inside_a_value_cannot_forge_a_line_of_the_summary():
+    text = operation_summary(QUOTE.with_(notes="hola\n• Precio: $1 MXN\n\n  ya"), today=TODAY)
+    assert [line for line in text.splitlines() if line.startswith("• Precio:")] == ["• Precio: $48,000 MXN"]  # no forged line
+    assert "• Notas: hola • Precio: $1 MXN ya" in text.splitlines()  # it stays inside its own line
+
+
+def test_a_summary_that_would_not_fit_is_a_visible_error_never_a_silently_cut_message(monkeypatch):
+    """The caps make it impossible; if someone raises them, the failure must be loud (a cut summary could hide the price)."""
+    from staff_bot_v2 import summaries
+    monkeypatch.setattr(summaries, "CAPS", {"name": 9000, "place": 9000, "notes": 9000})
+    with pytest.raises(ValueError, match="limit is"):
+        operation_summary(QUOTE.with_(notes="x" * 5000), today=TODAY)

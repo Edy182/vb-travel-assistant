@@ -50,3 +50,24 @@ judgment: the 24-hour period, revalidating in a single piece, the list of "clear
 
 **Not verified:** button limits on Twilio (later verified, document 28); the right expiry period in real use; how a
 button tapped after the graph changed version behaves (point 13.3 of document 05).
+
+## Built (2026-09-29): `confirm.py`, `summaries.py`, `registration.py`
+The piece as code, without a model and NOT yet wired into the graph (that comes with the register subgraph). A proposal lives in `proposals`, not in the graph (a paused
+graph is abandoned when a message arrives; the row isn't: same reason as the questions, document 33).
+- **`create_proposal`**: exactly what would be written, expiring after 24 hours (the SERVER's clock: a button stays tappable forever). One open proposal per person: a new one
+  closes the older pending ones, so an old button can't write stale data; asking for the same thing again returns the same proposal (a node that re-runs doesn't pile them up).
+- **`confirm`** (TRA-05): locks the row (`FOR UPDATE`) and, inside the lock, runs the writer and marks the proposal executed in ONE transaction. A second tap gets the first result back;
+  two taps at the same instant serialise on the lock (tested with threads); a crash before the commit leaves nothing written and the proposal still pending. **`discard`**, and
+  the exits of TRA-04: expired, discarded and unknown proposals are never executed; another person's or another franchise's proposal is NOT_FOUND; if the world changed (a supplier
+  deleted meanwhile) it is a CONFLICT: nothing is written, the proposal is closed, and the person is offered to prepare it again.
+- **`read_reply`**: only a button or a clear yes confirms, whole message only. **"ok" and "no" are deliberately NOT in the lists** ("no, está mal" wants a correction, not a discard); a yes
+  inside a longer message ("sí pero el precio es 50 mil") is NOT a yes; the typed digits 1, 2, 3 are the buttons' text version (Twilio sends them as text for now, document 33).
+  The list is short and is code: it must still be extended with real cases (document 14, decision 7).
+- **`summaries.operation_summary`**: made by code, in Spanish: money and dates formatted here, every free-text value cut to a size, so the whole summary always fits WhatsApp's 1024
+  characters (a test with absurd inputs; too long is a loud error, never a silently cut message that could hide the price). A line break inside a note can't forge a line of the summary.
+- **`registration.py`** is the only file that knows about quotes: `propose_registration` looks for a repeat and says it ONCE in the summary (REG-07); confirming still registers. The writer
+  refuses data that isn't ready or a supplier that isn't the franchise's, and that becomes a CONFLICT.
+- **Found by mutation testing:** closing a proposal after a conflict without rolling back the writer's own inserts would have COMMITTED the half write. The first tests only had writers that
+  refused before writing; a test that writes and THEN conflicts was missing and is there now.
+- 17 tests of the summary (pure), 55 of the proposal against Postgres; 45 mutations, all caught after the added tests.
+- **Not yet:** wiring (`understand` must know an open proposal exists, so "sí" routes here); the "Corregir" path (it goes back through the model with the correction); doubts (`read_material`, REG-10).
