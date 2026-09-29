@@ -36,7 +36,12 @@ SECRET_ENV = "DOWNLOAD_LINK_SECRET"
 
 
 class LinkError(ValueError):
-    """The link can't be used. `str(error)` is safe to show to a person."""
+    """The link can't be used. `str(error)` is safe to show to a person. `expired` tells a link that WAS valid
+    (worth a "ask for it again") from one that never was."""
+
+    def __init__(self, message: str, *, expired: bool = False):
+        super().__init__(message)
+        self.expired = expired
 
 
 class MissingSecretError(RuntimeError):
@@ -73,7 +78,7 @@ def read_token(token: str, *, secret: str | None = None, now: float | None = Non
     except (BadSignature, KeyError, TypeError, ValueError):
         raise LinkError("This link is not valid.") from None
     if (time.time() if now is None else now) > expires:
-        raise LinkError("This link expired. Ask the bot for it again.")
+        raise LinkError("This link expired. Ask the bot for it again.", expired=True)
     return LinkTarget(document_id=document_id, tenant_id=tenant_id)
 
 

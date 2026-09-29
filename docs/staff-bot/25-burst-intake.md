@@ -107,8 +107,8 @@ with a checkpointer; every mutation of the runner (11) is caught.
   waiting from a message survives to the next turn (proved: the "Sí, sigue" tap hands it on, with no model call) and
   one salesperson's queue is never another's.
 - **The gap declared here earlier is closed (see "Built: the lease" below).**
-- **Not built:** the webhook that calls `receive_message` and validates Twilio's signature, the Twilio media download,
-  the production checkpointer wiring (Postgres, `LANGGRAPH_STRICT_MSGPACK=true`) and the service that runs it all.
+- **Built afterwards (document 33):** the webhook that calls `receive_message` and validates Twilio's signature, the Twilio
+  media download, the Postgres checkpointer wiring and the service. Not deployed.
 
 ## Built: the lease, so a burst is never lost when its process dies (2026-09-29, `inbound.py`)
 The first version of `claim_batch` marked messages processed at the moment it claimed them, so a process killed between

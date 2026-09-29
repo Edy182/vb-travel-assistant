@@ -254,3 +254,16 @@ def test_the_listener_claims_the_burst_and_the_runner_answers_it(world):
                                         staging_root=str(world.stage))
     inbound.listen_and_claim(DSN, process, once=True, poll_fallback_seconds=1)
     assert "soy Voyage" in text_of(world.outbox())
+
+
+def test_a_database_error_inside_the_turn_still_leaves_the_failure_trace(world):
+    """The turn breaks the connection itself (a real SQL error leaves it in a failed transaction). Without a rollback
+    the failure path would die on the same connection and the person would get silence."""
+    def bad_sql(**kwargs):
+        world.conn.execute("SELECT 1/0")
+
+    world.model.call = lambda **kwargs: bad_sql()
+    batch = world.burst("hola, cancela la de Julián")
+    assert world.run(batch) == "failed"
+    assert "Algo falló" in text_of(world.outbox())
+    assert [a for a, in world.rows("SELECT attempts FROM inbox WHERE tenant_id = %s")] == [1]

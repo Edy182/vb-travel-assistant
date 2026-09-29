@@ -1,0 +1,82 @@
+# The service: webhook, downloads, worker (2026-09-29)
+
+What runs on Railway for `staff_bot_v2`, and the decisions taken to build it. Code: `staff_bot_v2/webhook.py`,
+`twilio_media.py`, `runner.py`, `service.py`. **Nothing points Twilio's number at it yet**: that is the "webhook switch"
+of document 18, behind its own gate.
+
+## Two processes, one codebase
+| Process | Command | Does |
+|---|---|---|
+| web | `gunicorn "staff_bot_v2.service:make_web_app()" --bind 0.0.0.0:$PORT --workers 2 --threads 4` | Receives Twilio's POST, serves `/d/<token>` and `/health`. Only stores. |
+| worker | `python -m staff_bot_v2.service worker` | Claims bursts, runs the graph (`runner.py`), sends the outbox. Two threads; if the sender dies the process exits so Railway restarts it. |
+
+`service.py` is the composition root: the only file that reads the environment. It refuses to start half configured.
+
+## Environment
+`DATABASE_URL`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_NUMBER` (names of the old bot kept),
+`PUBLIC_BASE_URL` (https, exactly what is configured in Twilio's console: the signature covers the URL),
+`DOWNLOAD_LINK_SECRET` (16+ characters), the bucket (`BUCKET`, `ENDPOINT`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `REGION`),
+`ANTHROPIC_API_KEY`, and **`LANGGRAPH_STRICT_MSGPACK=true`** (set in the service's environment, not in code: langgraph reads it
+once at import; the worker refuses to start without it).
+
+## Webhook decisions
+- **The signature is checked first and cannot be turned off** (`RequestValidator`, 403 otherwise; the app refuses to be
+  built without the token). The old bot's `/whatsapp` doesn't check it: anyone who knows the URL can write as anyone.
+- **Who writes comes from the phone number**, matched to a salesperson by the last ten digits (a Mexican mobile is written
+  with or without the 1). No match, or the same number in two franchises: ignored and logged, never guessed.
+- **Answers Twilio in milliseconds**: the message is stored (idempotent by `MessageSid`, so Twilio's retries are no-ops) and
+  the file is NOT downloaded there; the worker downloads it (`twilio_media.py`).
+- **Stored shape** (the convention of `runner.py`): a tap is `{"button": {"id","label"}}` with no text; a file is
+  `{"url","mime","name"}`. WhatsApp puts a document's name in `Body`; a body that looks like a file name is the name, otherwise
+  it is made from the type (same as the old bot). Several files: several inbox rows (`sid`, `sid:1`...).
+- **Voice notes** get one honest sentence back ("Todavía no entiendo audios...") instead of silence; transcription is slice 8.
+- **Media download guards**: https only, Twilio's hosts only (and the CDN they redirect to), the account credentials go only to
+  Twilio's own hosts (never to a redirect target), at most 16 MB + 1 byte read, timeouts. `[NEEDS CLARIFICATION]` which CDN
+  hosts Twilio redirects to isn't documented: `.amazonaws.com` is an assumption a first real download settles.
+
+## Downloads (`/d/<token>`)
+The token (document 09) carries document, franchise and its own expiry, signed. The file is read from that franchise's folder of
+the bucket and served with its stored type, `nosniff`, `no-store`; PDF and images inline, everything else as an attachment.
+Expired is 410, anything else that fails is 404, and neither reveals whether the document exists. Web links and pending
+documents have no file to serve.
+
+## DEVIATION, reversible: questions go out as text on Twilio
+The Twilio adapter only knew text and attachments (`NotImplementedError` for the rest), yet the bot's questions are buttons and
+lists. Twilio sends those through its Content API (a template per message shape, sent by `ContentSid`), and the fields that bring a
+tapped row back to the webhook are documented for quick-reply buttons (`ButtonText`, and the button `id`) but **not for
+list-picker rows** in what was read on 2026-09-29. So `outbound.text_for_channel` sends them as text ("1. Marisol Ruiz — Cancún ...
+Escribe el número o el nombre.") and the option matcher, which already understands numbers, names and "el de Cancún",
+takes the answer. The waiting-request question ("Sí, sigue / Ya no") is answered by typing "1", "sí" or "2", "no"
+(whole-message matches only: "no, cancela la de Julián" is a new request). **To switch to real buttons:** implement them in
+`TwilioSendProvider.send`, try them on a real number, confirm what a tapped list row sends. Nothing else changes.
+
+## Bugs found while wiring (each with a test)
+- **Every real message would have gone out EMPTY.** `respond` writes the contract's `{"type","body"}`; the Twilio adapter read only
+  `{"text"}`, the shape the slice 0 tests used. Found by sending `respond`'s own messages through the adapter with a fake client.
+- **A database error inside a turn broke the failure path too.** The connection was left in a failed transaction, so recording the
+  failure raised on the same connection and the person got silence. `run_turn` now rolls back first.
+- `LinkError` now says whether the link `expired` (410) or never worked (404).
+
+## Proved
+`tests/test_service.py`: a message POSTed to the webhook, signed the way Twilio signs, is claimed by the real worker, goes through the
+real graph on a Postgres checkpointer, and is delivered by the real sender to a fake Twilio. In a fresh process with
+`LANGGRAPH_STRICT_MSGPACK=true`, two turns on Postgres restore the state with no "Blocked deserialization" in the log (strict mode
+does not crash on a non-plain value: it logs and degrades it, so the log is the check; verified with a dataclass in the state).
+`tests/test_webhook.py`: 50 tests, 22 mutations of the webhook and the downloader, all caught except two redundant layers
+(tenant filter behind the bucket's own tenant check; the body-size cap behind Werkzeug's default).
+
+## Before the first deploy (a checklist, not done)
+1. Railway service `staff-bot-v2` from this repo with the two start commands above (web and worker as two services); the bucket
+   attached; the variables above. **`LANGGRAPH_STRICT_MSGPACK=true` first.**
+2. `DOWNLOAD_LINK_SECRET` generated (`python -c "import secrets; print(secrets.token_urlsafe(32))"`), never the old bot's.
+3. Point a **Twilio sandbox / test number** (not the production one) at `PUBLIC_BASE_URL/webhook/whatsapp` and write to it from a
+   real phone: this settles the media CDN host, what a phone shows for the text questions, and how long a turn really takes (the
+   lease is 120 s, a guess).
+4. Check the bucket's encryption at rest and a real signed link opened from a phone (both still `[NEEDS CLARIFICATION]`).
+5. The production reset and the webhook switch stay behind document 18's gate.
+
+## Still open
+- Twilio Content API buttons and lists (above). Real audio transcription (slice 8).
+- The alert to the owner when a failure happens while writing (there is no write path yet).
+- A burst that reaches manual review after crashes tells the person nothing (only the failed queue and the log).
+- No rate limit on the webhook or the downloads (the signature and the token are the controls today).
