@@ -200,3 +200,31 @@ def test_listen_and_send_reconnects_if_the_connection_drops(conn, tenant_id):
     finally:
         stop.set()
         thread.join(timeout=3)
+
+
+def test_a_failed_send_is_retried_and_reaches_the_provider_exactly_once(conn, tenant_id):
+    # TRA-06: "without duplicating on retry". The first attempt fails, the
+    # backoff expires, the second succeeds; processing again afterwards must
+    # find nothing left to send.
+    salesperson_id = _new_salesperson(conn, tenant_id, "5212000010")
+    r = outbound.enqueue_message(conn, tenant_id, salesperson_id, "+5215500000000", "text",
+                                  {"text": "retry me"}, idempotency_key="RETRY1")
+
+    failing = FakeProvider(fail_on={"retry me"})
+    batch = outbound.claim_outbound_batch(conn, tenant_id, salesperson_id)
+    outbound.process_outbound_batch(tenant_id, salesperson_id, batch, failing, conn)
+    assert failing.sent == []
+
+    with conn.cursor() as cur:  # skip the backoff instead of sleeping through it
+        cur.execute("UPDATE outbox SET available_at = now() WHERE id=%s", (r["id"],))
+    conn.commit()
+
+    working = FakeProvider()
+    batch = outbound.claim_outbound_batch(conn, tenant_id, salesperson_id)
+    outbound.process_outbound_batch(tenant_id, salesperson_id, batch, working, conn)
+    assert working.sent == ["retry me"]
+
+    assert outbound.claim_outbound_batch(conn, tenant_id, salesperson_id) == []
+    with conn.cursor() as cur:
+        cur.execute("SELECT status FROM outbox WHERE id=%s", (r["id"],))
+        assert cur.fetchone()[0] == "sent"

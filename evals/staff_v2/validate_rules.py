@@ -1,4 +1,5 @@
 """Rule-to-case table: checks that every cited case exists and shows which rules have no case.
+A case reference is `router:<id>`, `conv:<id>` or `test:<file>::<function>` (a pytest test).
 
     python evals/staff_v2/validate_rules.py
 
@@ -42,6 +43,16 @@ def main() -> int:
                 used_router.add(case_id)
                 if case_id not in router_ids:
                     errors.append(f"{r['id']}: nonexistent case {ref}")
+            elif kind == "test":
+                # test:<path>::<function> -- a pytest test in the repo
+                path, _, func = case_id.partition("::")
+                full = os.path.join(ROOT, path)
+                if not os.path.isfile(full):
+                    errors.append(f"{r['id']}: test file not found {ref}")
+                else:
+                    with open(full, encoding="utf-8") as f:
+                        if f"def {func}(" not in f.read():
+                            errors.append(f"{r['id']}: test function not found {ref}")
             elif kind == "conv":
                 used_conv.add(case_id)
                 if case_id not in conv_ids:
