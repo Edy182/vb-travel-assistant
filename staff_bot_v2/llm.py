@@ -1,0 +1,274 @@
+# -*- coding: utf-8 -*-
+"""Minimal interface for calling the model (document 21, slice 0, task 8 --
+only the interface and the provider adapters. Comparing the three providers
+ON REAL NODES (router, file classifier, closure reason, payment, PDF
+extraction -- document 22) stays blocked until those nodes exist: they are
+slice 1+ pieces, none of them has an input/output schema or evaluation cases
+yet. There is nothing to compare against without inventing one -- and "eval
+harness first, don't iterate blind" (constitution) means that invention
+doesn't count. What IS tested here, with real calls, is that the same
+pydantic schema comes out equally validated against all three providers --
+the plumbing, not the business decision.
+
+A node (once it exists) calls `call_model(adapter, system=..., user=...,
+schema=...)` and gets back a `CallResult` with the output ALREADY validated,
+plus tokens, cost and latency -- so `spend.py` (task 6) can read from here
+without touching every node again.
+
+All three adapters use each provider's NATIVE structured-output mechanism,
+verified 2026-09-28 by reading the installed SDK (not assumed from an older
+version -- document 29):
+- Anthropic (`anthropic` 1.8.0): `output_config={"format": {"type":
+  "json_schema", "schema": ...}}`. Does NOT send `temperature`: this version
+  removed it from `Messages.create` (already documented in requirements.txt).
+- OpenAI (`openai` 2.16.0): Responses API, `text={"format": {"type":
+  "json_schema", ...}}`, `strict=False` on purpose -- true strict mode
+  requires the pydantic JSON Schema to have `additionalProperties: false` at
+  every level and every field marked `required`, which pydantic doesn't
+  generate that way by default; validating with pydantic AFTERWARD is
+  preferred over fighting that shape.
+- Google (`google-genai` 1.65.0): `response_mime_type="application/json"` +
+  `response_json_schema=...`. Its list of supported JSON Schema keywords is
+  shorter than pydantic's (no `default`, for example) -- schemas with
+  optional fields can fail; documented as a known limit, not solved here
+  (slice 1, once there's a real schema that needs it).
+
+All three clients are wrapped with LangSmith (`wrap_anthropic`/`wrap_openai`/
+`wrap_gemini`, document 21 task 7b, document 23) ALWAYS, in code -- what
+`LANGSMITH_TRACING` turns on or off is whether those wrappers actually send
+anything, not whether they exist (verified 2026-09-28:
+`langsmith.utils.tracing_is_enabled()` returns `False` without that variable,
+and with that, the wrapper makes no network call -- it behaves identically to
+an unwrapped client). So the day observability needs to be turned on, it's
+the variable, not this file.
+
+Real bug found by actually wrapping, not in the docs: `langsmith` 0.14.1
+wraps `client.completions.create` without checking it exists, and `anthropic`
+1.8.0 no longer has that old API ("Text Completions"): it blows up with
+`AttributeError` on construction. A fake `completions` is added before
+wrapping (never actually called: nothing in this project uses that API) --
+see `_NoCompletions`.
+
+Nothing in this file imports `langgraph` or `langchain`.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Protocol, TypeVar
+
+from pydantic import BaseModel, ValidationError
+
+T = TypeVar("T", bound=BaseModel)
+
+# Price per million tokens (input, output), USD. Verified 2026-09-28 against
+# each provider's official page (document 29) -- not a number inherited
+# without checking (spend discipline). Check again if `spend.py` (task 6)
+# gives numbers that don't match the real invoice.
+USD_PRICE_PER_MILLION: dict[tuple[str, str], tuple[float, float]] = {
+    ("anthropic", "claude-haiku-4-5-20251001"): (1.00, 5.00),
+    ("openai", "gpt-5-nano"): (0.05, 0.40),
+    ("google", "gemini-3.1-flash-lite"): (0.25, 1.50),
+}
+
+
+class InvalidOutputError(Exception):
+    """The model answered something that doesn't meet the schema, after
+    exhausting retries (document 05, error strategy: "the model gets an
+    argument wrong: retry once; if it persists, ask the user" -- the second
+    part is decided by the calling node, not this function)."""
+
+
+@dataclass
+class CallResult:
+    output: BaseModel
+    provider: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    latency_seconds: float
+    attempts: int
+
+
+def _cost_usd(provider: str, model: str, input_tokens: int, output_tokens: int) -> float:
+    input_price, output_price = USD_PRICE_PER_MILLION[(provider, model)]
+    return (input_tokens * input_price + output_tokens * output_price) / 1_000_000
+
+
+def _with_additional_properties_false(schema: dict) -> dict:
+    """Anthropic requires `additionalProperties: false` explicitly on EVERY
+    object in the schema (proven 2026-09-28 with a real call: without this,
+    400 "For 'object' type, 'additionalProperties' must be explicitly set to
+    false"). `pydantic.model_json_schema()` does not add it on its own, so
+    it's injected here, recursively -- including whatever hangs off `$defs`,
+    not just the top level."""
+    if isinstance(schema, dict):
+        if schema.get("type") == "object" and "additionalProperties" not in schema:
+            schema = {**schema, "additionalProperties": False}
+        return {key: _with_additional_properties_false(value) for key, value in schema.items()}
+    if isinstance(schema, list):
+        return [_with_additional_properties_false(v) for v in schema]
+    return schema
+
+
+class ProviderAdapter(Protocol):
+    provider: str
+    model: str
+
+    def call(self, *, system: str, user: str, schema: type[T],
+              temperature: float = 0.0, max_tokens: int = 1024) -> CallResult:
+        """Makes the call and returns the output ALREADY validated against
+        `schema`. Raises `InvalidOutputError` if it doesn't -- lets the
+        provider's own exception (spend cap, network, etc.) propagate as-is,
+        without wrapping it: document 05 says those errors are not retried
+        here."""
+        ...
+
+
+def call_model(adapter: ProviderAdapter, *, system: str, user: str,
+                schema: type[T], temperature: float = 0.0, max_tokens: int = 1024,
+                retries: int = 1) -> CallResult:
+    """One retry if the output doesn't meet the schema (document 05), with
+    the SAME adapter -- the node decides the provider, not this function."""
+    last_error: Exception | None = None
+    for attempt in range(retries + 1):
+        try:
+            result = adapter.call(system=system, user=user, schema=schema,
+                                   temperature=temperature, max_tokens=max_tokens)
+            result.attempts = attempt + 1
+            return result
+        except (ValidationError, InvalidOutputError) as e:
+            last_error = e
+    raise InvalidOutputError(f"invalid output after {retries + 1} attempt(s): {last_error}")
+
+
+class _NoCompletions:
+    """See module docstring: minimal patch so `wrap_anthropic` from langsmith
+    0.14.1 doesn't blow up against `anthropic` 1.8.0, which no longer has the
+    Completions API. Never actually called."""
+
+    def create(self, *args, **kwargs):
+        raise NotImplementedError("Anthropic's Completions API doesn't exist in this SDK")
+
+
+class AnthropicAdapter:
+    provider = "anthropic"
+
+    def __init__(self, api_key: str, model: str = "claude-haiku-4-5-20251001"):
+        import anthropic
+        from langsmith.wrappers import wrap_anthropic
+
+        client = anthropic.Anthropic(api_key=api_key)
+        if not hasattr(client, "completions"):
+            client.completions = _NoCompletions()  # see _NoCompletions
+        self._client = wrap_anthropic(client)
+        self.model = model
+
+    def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024) -> CallResult:
+        t0 = time.perf_counter()
+        response = self._client.messages.create(
+            model=self.model,
+            system=system,
+            messages=[{"role": "user", "content": user}],
+            max_tokens=max_tokens,
+            output_config={"format": {"type": "json_schema",
+                                       "schema": _with_additional_properties_false(schema.model_json_schema())}},
+        )
+        text = response.content[0].text
+        try:
+            output = schema.model_validate_json(text)
+        except ValidationError as e:
+            raise InvalidOutputError(str(e)) from e
+        return CallResult(
+            output=output, provider=self.provider, model=self.model,
+            input_tokens=response.usage.input_tokens,
+            output_tokens=response.usage.output_tokens,
+            cost_usd=_cost_usd(self.provider, self.model,
+                                response.usage.input_tokens, response.usage.output_tokens),
+            latency_seconds=time.perf_counter() - t0, attempts=1,
+        )
+
+
+class OpenAIAdapter:
+    provider = "openai"
+
+    def __init__(self, api_key: str, model: str = "gpt-5-nano"):
+        import openai
+        from langsmith.wrappers import wrap_openai
+        self._client = wrap_openai(openai.OpenAI(api_key=api_key))
+        self.model = model
+
+    def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024) -> CallResult:
+        # Does NOT send `temperature`: proven 2026-09-28 with a real call --
+        # gpt-5-nano rejects it with 400 "Unsupported parameter: 'temperature'
+        # is not supported with this model" (it's from the reasoning-model
+        # family, same as Anthropic dropping the parameter from
+        # Messages.create in its 1.x). `temperature` is kept in the signature
+        # to match the same contract as the other two adapters, but this
+        # provider/model doesn't accept it.
+        t0 = time.perf_counter()
+        response = self._client.responses.create(
+            model=self.model,
+            instructions=system,
+            input=user,
+            max_output_tokens=max_tokens,
+            text={"format": {
+                "type": "json_schema",
+                "name": schema.__name__,
+                "schema": schema.model_json_schema(),
+                "strict": False,  # see module docstring: strict=True requires a different schema shape
+            }},
+        )
+        try:
+            output = schema.model_validate_json(response.output_text)
+        except ValidationError as e:
+            raise InvalidOutputError(str(e)) from e
+        usage = response.usage
+        return CallResult(
+            output=output, provider=self.provider, model=self.model,
+            input_tokens=usage.input_tokens, output_tokens=usage.output_tokens,
+            cost_usd=_cost_usd(self.provider, self.model, usage.input_tokens, usage.output_tokens),
+            latency_seconds=time.perf_counter() - t0, attempts=1,
+        )
+
+
+class GoogleAdapter:
+    provider = "google"
+
+    def __init__(self, api_key: str, model: str = "gemini-3.1-flash-lite"):
+        from google import genai
+        from langsmith.wrappers import wrap_gemini
+        # wrap_gemini is in beta per the library itself (langsmith 0.14.1
+        # flags it with LangSmithBetaWarning) -- used anyway, it's the only
+        # thing the official docs offer for this provider.
+        self._client = wrap_gemini(genai.Client(api_key=api_key))
+        self.model = model
+
+    def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024) -> CallResult:
+        from google.genai import types
+        t0 = time.perf_counter()
+        response = self._client.models.generate_content(
+            model=self.model,
+            contents=user,
+            config=types.GenerateContentConfig(
+                system_instruction=system,
+                temperature=temperature,
+                max_output_tokens=max_tokens,
+                response_mime_type="application/json",
+                response_json_schema=schema.model_json_schema(),
+            ),
+        )
+        try:
+            output = schema.model_validate_json(response.text)
+        except ValidationError as e:
+            raise InvalidOutputError(str(e)) from e
+        usage = response.usage_metadata
+        input_tokens = usage.prompt_token_count or 0
+        output_tokens = usage.candidates_token_count or 0
+        return CallResult(
+            output=output, provider=self.provider, model=self.model,
+            input_tokens=input_tokens, output_tokens=output_tokens,
+            cost_usd=_cost_usd(self.provider, self.model, input_tokens, output_tokens),
+            latency_seconds=time.perf_counter() - t0, attempts=1,
+        )

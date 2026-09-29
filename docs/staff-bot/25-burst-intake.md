@@ -1,0 +1,86 @@
+# Intake: idempotency, burst and dead-letter queue (2026-09-28)
+
+Document 21, slice 0, task 4. This is plumbing: it runs before any LangGraph `State` exists (document 05,
+section 14, point 1). Code in `staff_bot_v2/inbound.py`. Decisions marked as proposed were resolved by
+Claude on Edgar's delegation; they can be reverted.
+
+## What it does, in one sentence
+Every new message from a salesperson is stored in `inbox` (idempotent by `sid`) and pushes `expires_at` in
+`pending_bursts` forward. Once a while passes without new messages from that salesperson, everything accumulated
+gets claimed at once, in order.
+
+## Why it isn't the old bot's fixed window
+`db.py::encolar_mensaje` + the webhook (`app.py`) store the message and sleep a fixed time (4s text, 12s
+file) **from when that message arrived**, not from the last one in the burst. A third-party guide on this
+problem (discussions from real WhatsApp bot projects) points at exactly that failure: a fixed window can
+split a long burst into two deliveries, because the clock doesn't reset with every new message. The
+recommended practice is a trailing debounce window: every new message resets the wait.
+
+## The mechanism, with its sources
+1. **No Redis.** A specific third-party article ("Debounce messages in queueing systems: how to do it with
+   Postgres", Inngest) describes this same problem solved with Postgres alone, and another source confirms that at
+   our scale (far below a thousand jobs per minute) `FOR UPDATE SKIP LOCKED` performs almost the same as
+   Redis. There is no Redis in the project today; adding it here would have been new infrastructure with no
+   demonstrated need (constitution, principle 1).
+2. **`expires_at` pushed, not recomputed.** That same Inngest article describes the exact pattern: a row with
+   `scheduled_at`, and every new event does `UPDATE ... SET scheduled_at = now() + interval` instead of creating a
+   new row, with a unique index guaranteeing a single pending window per key. `pending_bursts` is
+   that pattern, with `(tenant_id, vendedor_id)` as the key.
+3. **Instant notification with a backup, not just polling.** PostgreSQL's `NOTIFY`/`LISTEN` wakes the process
+   immediately; PostgreSQL's official docs explicitly say it is **not a reliable mechanism**: if
+   nobody is listening at the exact instant, the notification is lost forever. That's why `listen_and_claim` also
+   recomputes, every round, how long until the nearest pending window and uses that as the wait timeout
+   (cap: `poll_fallback_seconds`, 5 s by default) -- the real backup that guarantees nothing goes
+   unprocessed, not decoration.
+4. **Dedicated connection for listening.** `psycopg2`'s docs warn that PgBouncer in transaction mode
+   breaks `LISTEN`; that's why `listen_and_claim` opens its own connection for that, separate from the shared
+   pool. **Confirmed on 2026-09-28** (real variables of the Postgres service on Railway, not
+   general docs): there's no PgBouncer. `DATABASE_URL` points straight at `postgres.railway.internal:5432`
+   (standard port, no pooler) and there's no `DATABASE_UNPOOLED_URL` -- the one Railway adds when there is
+   pooling. It didn't apply anyway: this connection is its own and dedicated, never from the shared pool.
+5. **Reconnection with growing delay, up to 15 s.** A third-party source on this same problem in
+   production puts it this way: "the most common LISTEN/NOTIFY error in production is not reconnecting," because the
+   subscription lives in the session and a dropped connection forgets it; `LISTEN` has to be requested again from scratch, not
+   just the connection reopened. An error that isn't a connection error (a real bug) is left to propagate, so as not to hide the
+   real cause behind an infinite retry.
+6. **`psycopg` v3 across all of `staff_bot_v2`, not just `listen_and_claim`** (verified 2026-09-28, quote from
+   the official docs: "polling with SELECT 1 is out of fashion"). v3 brings `Connection.notifies(timeout=...)`,
+   a native generator, instead of setting up `select()` and draining `conn.notifies` by hand. Pinned at `>=3.2.10`:
+   3.2.4 fixed notifications arriving between `LISTEN` and the first `notifies()` getting lost, but that fix
+   introduced a memory leak, only fixed by 3.2.10 (both confirmed in `psycopg`'s own repository).
+   Decision revised 2026-09-28: the first version left `schema.py`/`dev.py`/the rest of this
+   file on `psycopg2` "because it shares `db.py`'s connection pool, as long as the old bot is still alive" -- that
+   reason stopped applying (Edgar: "I don't care about the old bot, act like it doesn't exist"). `staff_bot_v2` no longer
+   borrows connections from `db.py`'s `pool` anywhere: `staff_bot_v2/dev.py` opens its own
+   psycopg3 connection for everything except a single call to `db.init_db()`, which stays not for compatibility with the old
+   bot, but because that function creates `tenants`/`vendedores` -- franchise identity and billing
+   (document 19, scope), a table the new bot also needs and that already exists. That `db.py` pool gets
+   closed as soon as it's used; it isn't kept.
+
+## Dead-letter queue
+`mark_failed` adds one attempt per message and, on reaching `MAX_ATTEMPTS` (3, same criterion as the rest of the
+design), sets `failed_at` for manual review. It doesn't retry on its own nor disappear (document 05, error
+strategy).
+
+## What the Postgres test left as a lesson, applied here
+Building this turned up three real bugs, none of them in the design:
+1. **`db.py::init_db()` wasn't safe to run twice** against a database already migrated to the new schema (an
+   `ALTER` from an old migration blows up if the table it touches already changed shape). Fixed in `db.py` (PR
+   #217) and `staff_bot_v2/dev.py::prepare_test_database` now resets the whole schema every time it's
+   called, so local tests are repeatable with no manual steps.
+2. **A listener thread from a previous test was still alive and competed for the next test's messages**,
+   because `listen_and_claim` had no way to stop. The `stop` parameter was added.
+3. **The first version didn't reconnect if the connection dropped**, and it woke up on the notification but could go back to
+   sleeping the full backup interval instead of the pending window (measured with real timings, not assumed). The
+   `listen_and_claim` tests really kill a connection with `pg_terminate_backend` from another session, not
+   just check that the code "looks" resilient.
+
+## Where it comes from
+Official: PostgreSQL's `NOTIFY`/`LISTEN` (official docs), the official docs of `psycopg` v3
+(`Connection.notifies()`) and of `psycopg2` (manual `select()` gotchas). Third parties: the trailing-window pattern,
+the Inngest article on debouncing with Postgres, and the guide on reconnecting LISTEN/NOTIFY in production.
+My own judgment: the window values (4s/12s, inherited from the current bot, already proven in production),
+`MAX_ATTEMPTS=3`, the polling backup at 5s, and the reconnect cap at 15s.
+
+**Verified 2026-09-28** (no longer pending): point 4, there's no PgBouncer in this project's Railway
+Postgres.

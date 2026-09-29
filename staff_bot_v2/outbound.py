@@ -1,0 +1,297 @@
+# -*- coding: utf-8 -*-
+"""Outbox and sending: document 21 slice 0 task 5, document 16 ("respond"
+piece). Symmetric to inbound.py but in the opposite direction: a message the
+graph builds (or that "notify", document 17, builds) is stored in `outbox`
+and a separate process sends it, so a graph retry never sends it twice by
+accident nor loses it (document 16). Unlike inbound handling there is no
+debounce window: a pending message is sent as soon as it's claimed, it does
+not wait for more to pile up.
+
+Nothing in this file imports `langgraph` or `langchain`, and everything uses
+`psycopg` v3 (staff_bot_v2 no longer shares a pool/driver with the old bot,
+2026-09-28).
+"""
+import threading
+import time
+from typing import Callable, Optional, Protocol
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+NOTIFY_CHANNEL = "outbound_ready"
+POLL_FALLBACK_SECONDS = 5
+MAX_ATTEMPTS = 3
+BACKOFF_CAP_SECONDS = 60  # cap on the backoff between send retries
+
+
+class SendProvider(Protocol):
+    """The contract any WhatsApp provider fulfills (document 16: "the
+    provider stays isolated in send, so migrating touches a single node").
+    Twilio today; Meta Cloud API direct tomorrow, without touching the rest
+    of this file -- document 22, Edgar's decision to stay on Twilio."""
+
+    def send(self, message: dict) -> str:
+        """Sends a message and returns the provider's sid. Lets the exception
+        propagate if it fails -- this file decides what to do about that
+        (retry, mark failed), not the provider."""
+        ...
+
+
+def enqueue_message(
+    conn,
+    tenant_id: int,
+    salesperson_id: int,
+    destination: str,
+    message_type: str,
+    body: dict,
+    *,
+    sort_order: int = 0,
+    idempotency_key: Optional[str] = None,
+    template: Optional[str] = None,
+    variables: Optional[dict] = None,
+) -> dict:
+    """Stores a message in the outbox. Idempotent by `idempotency_key`
+    (constitution, principle 4): a retry with the same key neither duplicates
+    nor reorders -- the key is normally <id of the entry that caused it>:<sort_order>.
+
+    Returns {"id": int|None, "already_queued": bool}.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO outbox
+                (tenant_id, vendedor_id, destination, type, body, template, variables, sort_order, idempotency_key)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+            RETURNING id
+            """,
+            (
+                tenant_id, salesperson_id, destination, message_type, Jsonb(body), template,
+                Jsonb(variables) if variables else None, sort_order, idempotency_key,
+            ),
+        )
+        row = cur.fetchone()
+        if row is None:
+            conn.commit()
+            return {"id": None, "already_queued": True}
+        message_id = row[0]
+        # Instant notification, with the same polling backup as inbound.py
+        # (NOTIFY is lost if nobody is listening at that instant -- official
+        # PostgreSQL docs).
+        cur.execute("SELECT pg_notify(%s, %s)", (NOTIFY_CHANNEL, str(salesperson_id)))
+    conn.commit()
+    return {"id": message_id, "already_queued": False}
+
+
+def destinations_with_pending(conn) -> list[tuple[int, int]]:
+    """(tenant_id, salesperson_id) with at least one message ready to send
+    (pending and with no active backoff). This is discovery only, it claims
+    nothing -- the real, atomic claim happens in `claim_outbound_batch`."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT DISTINCT tenant_id, vendedor_id FROM outbox
+            WHERE status = 'pending' AND (available_at IS NULL OR available_at <= now())
+        """)
+        return cur.fetchall()
+
+
+def claim_outbound_batch(conn, tenant_id: int, salesperson_id: int) -> list[dict]:
+    """Atomically takes every ready message for that destination, in order.
+    Two processes cannot claim the same one (`FOR UPDATE SKIP LOCKED`, same
+    pattern as `inbound.py::claim_batch`): if one already locked these rows,
+    the other skips them instead of sending them out of order."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            UPDATE outbox
+            SET status = 'sending', claimed_at = now()
+            WHERE id IN (
+                SELECT id FROM outbox
+                WHERE tenant_id = %s AND vendedor_id = %s AND status = 'pending'
+                    AND (available_at IS NULL OR available_at <= now())
+                ORDER BY sort_order, created_at
+                FOR UPDATE SKIP LOCKED
+            )
+            RETURNING id, destination, type, body, template, variables, sort_order, idempotency_key, attempts
+        """, (tenant_id, salesperson_id))
+        columns = [d[0] for d in cur.description]
+        rows = [dict(zip(columns, row)) for row in cur.fetchall()]
+    conn.commit()
+    return sorted(rows, key=lambda r: (r["sort_order"], r["id"]))
+
+
+def mark_sent(conn, message_id: int, provider_sid: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute("""
+            UPDATE outbox
+            SET status = 'sent', sent_at = now(), provider_sid = %s
+            WHERE id = %s
+        """, (provider_sid, message_id))
+    conn.commit()
+
+
+def mark_send_failed(
+    conn, message_id: int, error: str,
+    max_attempts: int = MAX_ATTEMPTS, backoff_cap_seconds: int = BACKOFF_CAP_SECONDS,
+) -> None:
+    """Dead-letter queue, with backoff (document 16: "retries with a growing
+    delay, up to three times"). Before the cap: goes back to 'pending' with
+    `available_at` in the future (2s, 4s...). At the cap: 'failed' for good
+    (doesn't disappear; manual review, same as inbound.py)."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            UPDATE outbox
+            SET attempts = attempts + 1,
+                error = %s,
+                status = CASE WHEN attempts + 1 >= %s THEN 'failed' ELSE 'pending' END,
+                available_at = CASE WHEN attempts + 1 >= %s THEN available_at
+                    ELSE now() + (LEAST(%s, power(2, attempts + 1)) || ' seconds')::interval END
+            WHERE id = %s
+        """, (error, max_attempts, max_attempts, backoff_cap_seconds, message_id))
+    conn.commit()
+
+
+def _return_to_pending(conn, ids: list[int]) -> None:
+    """Messages in a batch that came AFTER one that failed (document 16:
+    order within a conversation) go back to 'pending' right away -- they
+    don't get sent out of order, but they also don't stay stuck in 'sending'
+    forever. They get claimed again together with the failed one on the next
+    round (or alone, if that one already reached 'failed' and stopped
+    blocking)."""
+    if not ids:
+        return
+    with conn.cursor() as cur:
+        cur.execute("UPDATE outbox SET status = 'pending' WHERE id = ANY(%s)", (ids,))
+    conn.commit()
+
+
+def process_outbound_batch(tenant_id: int, salesperson_id: int, batch: list[dict],
+                            provider: SendProvider, conn) -> None:
+    """Sends every message in the batch IN ORDER. If one fails, the rest of
+    that same conversation are not sent -- the failed one is marked and the
+    rest go back to 'pending' (document 16: order within a conversation,
+    "confirmed" is never sent before the summary if the summary didn't
+    arrive)."""
+    for index, message in enumerate(batch):
+        try:
+            sid = provider.send(message)
+        except Exception as e:
+            mark_send_failed(conn, message["id"], str(e))
+            _return_to_pending(conn, [m["id"] for m in batch[index + 1:]])
+            return
+        else:
+            mark_sent(conn, message["id"], sid)
+
+
+def _seconds_until_next_available(conn, cap_seconds: int) -> float:
+    """Same purpose as `inbound.py::_seconds_until_next_expiry`: how long
+    until the next ready message, capped at `cap_seconds`. A message with
+    `available_at` NULL (ready now) counts as 0 -- treated as if its time
+    were right now."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT LEAST(%s, GREATEST(0, EXTRACT(EPOCH FROM (MIN(COALESCE(available_at, now())) - now())))) "
+            "FROM outbox WHERE status = 'pending'",
+            (cap_seconds,),
+        )
+        (wait,) = cur.fetchone()
+    return float(wait) if wait is not None else float(cap_seconds)
+
+
+def listen_and_send(
+    dsn: str,
+    provider: SendProvider,
+    poll_fallback_seconds: int = POLL_FALLBACK_SECONDS,
+    once: bool = False,
+    ready_signal: Optional[threading.Event] = None,
+    stop: Optional[threading.Event] = None,
+) -> None:
+    """The background process that sends whatever is in `outbox`. Same
+    pattern, word for word, as `inbound.py::listen_and_claim`: dedicated
+    connections (not from the shared pool), polling backup because NOTIFY can
+    be lost, growing-backoff reconnection up to 15s, and `stop`/`ready_signal`
+    so tests can stop it cleanly."""
+    reconnect_delay = 1.0
+    RECONNECT_CAP_SECONDS = 15.0
+
+    while True:
+        if stop is not None and stop.is_set():
+            return
+        try:
+            with psycopg.connect(dsn, autocommit=True) as listen_conn, \
+                 psycopg.connect(dsn, autocommit=True) as work_conn:
+                listen_conn.execute(f"LISTEN {NOTIFY_CHANNEL}")
+                if ready_signal is not None:
+                    ready_signal.set()
+                reconnect_delay = 1.0
+
+                while True:
+                    wait = _seconds_until_next_available(work_conn, poll_fallback_seconds)
+                    if stop is not None:
+                        wait = min(wait, 0.5)
+
+                    next(listen_conn.notifies(timeout=wait), None)
+
+                    if stop is not None and stop.is_set():
+                        return
+
+                    for tenant_id, salesperson_id in destinations_with_pending(work_conn):
+                        batch = claim_outbound_batch(work_conn, tenant_id, salesperson_id)
+                        if batch:
+                            process_outbound_batch(tenant_id, salesperson_id, batch, provider, work_conn)
+
+                    if once:
+                        return
+        except psycopg.OperationalError:
+            if once:
+                raise
+            time.sleep(reconnect_delay)
+            reconnect_delay = min(reconnect_delay * 2, RECONNECT_CAP_SECONDS)
+
+
+class TwilioSendProvider:
+    """Twilio adapter (document 16: isolated in a single node, so migrating
+    to Meta Cloud API direct later touches only this file).
+
+    Only implements 'text' and 'attachment' -- the exact pattern already
+    proven in production by `app.py::send_whatsapp_message`
+    (`client.messages.create` with `media_url`). 'buttons', 'list' and
+    'template' use Twilio's Content API, which has NOT BEEN VERIFIED YET
+    (document 21, task 9, pending: "verify Twilio's button and list limits in
+    its docs... before starting slice 1"). Nothing produces them yet -- no
+    slice 1+ subgraph exists yet -- so an explicit error is raised instead of
+    guessing that API's shape.
+    """
+
+    def __init__(self, account_sid: str, auth_token: str, from_number: str):
+        from twilio.rest import Client as TwilioClient
+        self._client = TwilioClient(account_sid, auth_token)
+        self._from = self._normalize(from_number)
+
+    @staticmethod
+    def _normalize(number: str) -> str:
+        number = number.strip()
+        if not number.startswith("whatsapp:"):
+            number = "whatsapp:" + number.lstrip("+")
+        if not number.startswith("whatsapp:+"):
+            number = "whatsapp:+" + number[len("whatsapp:"):]
+        return number
+
+    def send(self, message: dict) -> str:
+        message_type = message["type"]
+        destination = self._normalize(message["destination"])
+        body = message["body"] or {}
+        if message_type == "text":
+            result = self._client.messages.create(
+                body=body.get("text", ""), from_=self._from, to=destination,
+            )
+        elif message_type == "attachment":
+            result = self._client.messages.create(
+                body=body.get("text", ""), from_=self._from, to=destination,
+                media_url=[body["url"]],
+            )
+        else:
+            raise NotImplementedError(
+                f"type={message_type!r}: pending slice 0 task 9 "
+                "(verify Twilio's limits and shape for buttons/list/template)"
+            )
+        return result.sid
