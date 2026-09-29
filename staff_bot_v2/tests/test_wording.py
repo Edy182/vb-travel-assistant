@@ -151,3 +151,11 @@ def test_no_template_output_exceeds_whatsapps_limits_even_with_long_names():
              available=[{"type": t.value, "count": 5} for t in DocumentType]),
     ):
         assert all(len(m.body) <= 4096 for m in messages)
+
+
+def test_every_reason_a_file_can_be_refused_has_a_sentence_for_it():
+    from staff_bot_v2.documents import FileRejection
+    for rejection in FileRejection:
+        reason = wording.rejection_reason(rejection)
+        assert reason and reason[0].islower()  # it follows "No lo hice: "
+    assert "16 MB" in wording.rejection_reason(FileRejection.TOO_LARGE)

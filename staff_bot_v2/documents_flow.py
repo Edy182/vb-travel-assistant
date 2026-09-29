@@ -1,0 +1,304 @@
+# -*- coding: utf-8 -*-
+"""The documents subgraph, wired (document 09, requests 7 and 8): every code node and both
+model nodes chained into the two paths the document describes.
+
+    START --(request 8)--> send : interpret -> find_operation -> check_permission -> choose_document
+       |                          -> prepare_delivery -> record_delivery      (or asks, or lists)
+       +----(request 7)--> save : validate_file -> classify_file -> save_document (or saves it
+                                  pending and asks whose it is / what type it is)
+
+And the way BACK in, when the salesperson answers one of those questions (`answer`, called by the
+parent graph's `resume_pending`).
+
+DECLARED DECISIONS (each reversible):
+- **Questions are answered from the database, not from a paused graph.** A live `interrupt` is
+  abandoned the moment a new message arrives on its thread (document 05, section 15), and on WhatsApp
+  a person changes topic all the time; the `pending_questions` row survives that. So a question here is
+  `ask_for_data.open_question` (a row + the messages) and its answer is `answer_question` (the row
+  read back). What the answer needs (which file, which operation) rides in the row's `subject`,
+  written by the code, never by the person or the model.
+- **Two nodes, not the ten of the diagram.** Like `respond`, the steps are plain functions chained
+  inside one node per path: none of them pauses, and each extra node is one more checkpoint write per
+  turn (document 26). The functions are what the tests exercise one by one.
+- **One file per message.** A message with several files saves the first and SAYS so; saving all of them
+  would need one question per file and WhatsApp allows three messages a turn.
+- **A file the model can't type is saved anyway**, as pending: the person is asked the type from a
+  fixed list (no model), so a model failure never loses a file.
+- **The file's bytes are read from `input.files[i].path`**, where intake put them; the state holds a
+  path, never the bytes.
+- Links (`open_link`) and the transcription of a PDF's text are not wired yet.
+
+Uses `langgraph` (the graph) and our own adapter for the model (no LangChain).
+"""
+from __future__ import annotations
+
+from staff_bot_v2 import download_links, llm, spend, wording
+from staff_bot_v2.contracts import DocumentType, ResultType, State, User
+from staff_bot_v2.documents import MAX_FILE_BYTES, validate_file
+from staff_bot_v2.nodes import ask_for_data as afd
+from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
+from staff_bot_v2.nodes.check_permission import can_see_sensitive, check_permission
+from staff_bot_v2.nodes.choose_document import ChoiceOutcome, choose_document
+from staff_bot_v2.nodes.classify_file import classify_file
+from staff_bot_v2.nodes.find_operation import find_operation, list_candidate_operations
+from staff_bot_v2.nodes.interpret_document_request import interpret_document_request
+from staff_bot_v2.nodes.prepare_delivery import DeliverableDocument, DeliveryMode, prepare_delivery
+from staff_bot_v2.nodes.record_delivery import record_delivery
+from staff_bot_v2.nodes.save_document import attach_pending_document, save_document, set_pending_document_type
+
+FLOW = "documents"
+SAVE_REQUEST, SEND_REQUEST = 7, 8
+NO_PERMISSION_WHO = "el dueño de esa venta o de la franquicia"
+
+# What the person picks from when the type is unclear: every type, in a fixed order, no model.
+TYPE_OPTIONS = [Option(t.value, wording.TYPE_LABEL[t].capitalize()) for t in DocumentType]
+
+
+def _result(kind: ResultType, **data) -> dict:
+    return {"type": kind.value, "data": data}
+
+
+def _say(kind: ResultType, **data) -> dict:
+    return {"result": _result(kind, **data)}
+
+
+def _ask(messages: list[dict]) -> dict:
+    return {"output": messages}
+
+
+def _operation_options(operations) -> list[Option]:
+    return [Option(str(op.id), op.client, op.destination) for op in operations]
+
+
+def _describe(conn, tenant_id: int, operation_id: int) -> dict:
+    op = find_operation(conn, tenant_id, operation_id)
+    return {"client": op.client, "destination": op.destination}
+
+
+# --- request 8: send a file back ---
+
+def send_document(conn, user: User, operation_id: int, document_id: int, *, has_more: bool, base_url: str) -> dict:
+    """One stored document to the person: an attachment, or a signed link, or the web link it was
+    saved as (`prepare_delivery` decides). Permission is checked HERE too, not only before choosing:
+    this is also where an answered question lands, and a stored question is not a permission."""
+    tenant_id = user["tenant_id"]
+    op = find_operation(conn, tenant_id, operation_id)
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT type, file_name, mime, size_bytes, url FROM documents "
+            "WHERE id = %s AND tenant_id = %s AND operation_id = %s AND status = 'attached'",
+            (document_id, tenant_id, operation_id))
+        row = cur.fetchone()
+    if op is None or row is None:
+        return _say(ResultType.NOT_FOUND)
+    doc_type, file_name, mime, size_bytes, web_url = DocumentType(row[0]), row[1], row[2], row[3], row[4]
+    if not check_permission(user, op, doc_type).allowed:
+        return _say(ResultType.NO_PERMISSION, who=NO_PERMISSION_WHO)
+
+    plan = prepare_delivery(DeliverableDocument(doc_type, mime, size_bytes, is_web_link=web_url is not None))
+    if plan.mode == DeliveryMode.WEB_LINK:
+        delivery = {"mode": plan.mode.value, "url": web_url, "valid_seconds": None}
+    else:
+        token = download_links.create_token(document_id, tenant_id, plan.link_valid_seconds)
+        delivery = {"mode": plan.mode.value, "url": download_links.download_url(token, base_url),
+                    "valid_seconds": plan.link_valid_seconds}
+    record_delivery(conn, tenant_id, user["salesperson_id"], document_id)
+    return _say(ResultType.DOCUMENT_DELIVERED, document_type=doc_type.value, client=op.client,
+                destination=op.destination, file_name=file_name, has_more=has_more, delivery=delivery)
+
+
+def deliver_step(conn, user: User, operation_id: int, doc_type: DocumentType | None, base_url: str) -> dict:
+    """From an operation and (maybe) a type to: the file, or a question, or what there is."""
+    tenant_id = user["tenant_id"]
+    op = find_operation(conn, tenant_id, operation_id)
+    if op is None:
+        return _say(ResultType.NOT_FOUND)
+    if not check_permission(user, op, doc_type).allowed:
+        return _say(ResultType.NO_PERMISSION, who=NO_PERMISSION_WHO)
+
+    choice = choose_document(conn, tenant_id, op.id, doc_type, include_sensitive=can_see_sensitive(user, op))
+    if choice.outcome == ChoiceOutcome.DELIVER:
+        return send_document(conn, user, op.id, choice.documents[0].id, has_more=choice.has_more, base_url=base_url)
+    if choice.outcome == ChoiceOutcome.CHOOSE:
+        options = [Option(str(d.id), d.file_name, f"{d.created_at:%d/%m/%Y}") for d in choice.documents]
+        subject = {"flow": FLOW, "purpose": "send", "operation_id": op.id, "client": op.client,
+                   "type_label": wording.TYPE_LABEL_PLURAL[doc_type]}
+        _, messages = afd.open_question(conn, tenant_id, user["salesperson_id"], QuestionKind.WHICH_DOCUMENT,
+                                        subject, options, operation_id=op.id)
+        return _ask(messages)
+    return _say(ResultType.DOCUMENTS_LISTED, client=op.client, destination=op.destination,
+                requested_type=doc_type.value if choice.outcome == ChoiceOutcome.NONE_OF_TYPE else None,
+                available=[{"type": t.value, "count": n} for t, n in choice.available])
+
+
+def _ask_which_operation_to_send(conn, user: User, operations, doc_type: DocumentType | None) -> dict:
+    if not operations:
+        return _say(ResultType.NOT_FOUND)
+    subject = {"flow": FLOW, "purpose": "send", "document_type": doc_type.value if doc_type else None,
+               "type_label": wording.the(doc_type) if doc_type else None}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_OPERATION,
+                                    subject, _operation_options(operations))
+    return _ask(messages)
+
+
+def send_step(conn, adapter, user: User, text: str, base_url: str) -> dict:
+    tenant_id = user["tenant_id"]
+    candidates = list_candidate_operations(conn, tenant_id, text)
+    try:
+        request = interpret_document_request(conn, tenant_id, adapter, message_text=text, operations=candidates,
+                                             salesperson_id=user["salesperson_id"])
+    except llm.InvalidOutputError:
+        return _say(ResultType.UNCLEAR)  # ask the person, never guess a file to hand over
+    if request.operation_id is None:
+        return _ask_which_operation_to_send(conn, user, candidates, request.document_type)
+    return deliver_step(conn, user, request.operation_id, request.document_type, base_url)
+
+
+# --- request 7: save a file ---
+
+def _read_file(path: str) -> bytes:
+    with open(path, "rb") as f:
+        return f.read(MAX_FILE_BYTES + 1)  # one byte over the limit is enough for `validate_file` to refuse it
+
+
+def _saved(conn, tenant_id: int, doc_type: DocumentType, operation_id: int, already_had_it: bool) -> dict:
+    return _say(ResultType.DOCUMENT_SAVED, document_type=doc_type.value, already_had_it=already_had_it,
+                **_describe(conn, tenant_id, operation_id))
+
+
+def _ask_after_saving_pending(conn, user: User, document_id: int, file_name: str, doc_type: DocumentType | None,
+                              operation_id: int | None, candidates) -> dict:
+    """The file is stored waiting for its owner; ask for what is missing (the type first)."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    subject = {"flow": FLOW, "purpose": "save", "document_id": document_id, "file_name": file_name,
+               "operation_id": operation_id}
+    if doc_type is None:
+        _, messages = afd.open_question(conn, tenant_id, person, QuestionKind.DOCUMENT_TYPE, subject, TYPE_OPTIONS)
+        return _ask(messages)
+    if not candidates:
+        return _say(ResultType.DOCUMENT_PENDING, file_name=file_name)
+    _, messages = afd.open_question(conn, tenant_id, person, QuestionKind.WHICH_OPERATION, subject,
+                                    _operation_options(candidates))
+    return _ask(messages)
+
+
+def save_step(conn, storage, adapter, user: User, text: str, files: list[dict]) -> dict:
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    file = files[0]
+    if not file.get("path"):
+        raise ValueError("the file reached the documents flow without a path: intake must put its bytes on disk")
+    content = _read_file(file["path"])
+    check = validate_file(file["mime"], content)
+    if not check.ok:
+        return _say(ResultType.NOT_DONE, reason=wording.rejection_reason(check.rejection))
+
+    candidates = list_candidate_operations(conn, tenant_id, f"{text} {file['name']}")
+    try:
+        found = classify_file(conn, tenant_id, adapter, message_text=text, file_name=file["name"],
+                              operations=candidates, salesperson_id=person)
+        doc_type, operation_id = found.document_type, found.operation_id
+    except llm.InvalidOutputError:
+        doc_type, operation_id = None, None  # the file is kept and the person is asked
+
+    if doc_type is not None and operation_id is not None:
+        saved = save_document(conn, storage, tenant_id, operation_id=operation_id, doc_type=doc_type,
+                              file_name=file["name"], uploaded_by=person, content=content, mime=check.mime)
+        return _saved(conn, tenant_id, doc_type, operation_id, saved.already_had_it)
+
+    saved = save_document(conn, storage, tenant_id, operation_id=None, doc_type=doc_type or DocumentType.OTHER,
+                          file_name=file["name"], uploaded_by=person, content=content, mime=check.mime)
+    return _ask_after_saving_pending(conn, user, saved.id, file["name"], doc_type, operation_id, candidates)
+
+
+# --- the way back in: an answered question ---
+
+def _pending_type(conn, tenant_id: int, document_id: int) -> DocumentType | None:
+    with conn.cursor() as cur:
+        cur.execute("SELECT type FROM documents WHERE id = %s AND tenant_id = %s AND status = 'pending'",
+                    (document_id, tenant_id))
+        row = cur.fetchone()
+    return None if row is None else DocumentType(row[0])
+
+
+def answer(conn, storage, user: User, outcome: AnswerOutcome, base_url: str) -> dict:
+    """What an answered question leads to. The value comes from the options WE stored in the row
+    (an operation id, a document id, a type), never from the person's words directly."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    subject, kind, chosen = outcome.subject, outcome.kind, outcome.answer["value"]
+
+    if subject.get("purpose") == "send":
+        if kind == QuestionKind.WHICH_OPERATION:
+            wanted = DocumentType(subject["document_type"]) if subject.get("document_type") else None
+            return deliver_step(conn, user, int(chosen), wanted, base_url)
+        if kind == QuestionKind.WHICH_DOCUMENT:
+            return send_document(conn, user, int(subject["operation_id"]), int(chosen), has_more=False, base_url=base_url)
+
+    if subject.get("purpose") == "save":
+        document_id = int(subject["document_id"])
+        current = _pending_type(conn, tenant_id, document_id)
+        if current is None:  # attached or deleted meanwhile
+            return _say(ResultType.NOT_DONE, reason="ese archivo ya no está esperando dueño.")
+        if kind == QuestionKind.DOCUMENT_TYPE:
+            current = DocumentType(chosen)
+            set_pending_document_type(conn, tenant_id, document_id, current, changed_by=person)
+            if subject.get("operation_id") is None:
+                candidates = list_candidate_operations(conn, tenant_id, subject.get("file_name", ""))
+                return _ask_after_saving_pending(conn, user, document_id, subject["file_name"], current, None, candidates)
+            operation_id = int(subject["operation_id"])
+        elif kind == QuestionKind.WHICH_OPERATION:
+            operation_id = int(chosen)
+        else:
+            raise ValueError(f"unexpected question kind for a saved file: {kind}")
+        saved = attach_pending_document(conn, storage, tenant_id, document_id, operation_id, attached_by=person)
+        return _saved(conn, tenant_id, current, operation_id, saved.already_had_it)
+
+    raise ValueError(f"a {FLOW} question with no known purpose: {subject}")
+
+
+# --- the graph ---
+
+def make_documents(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url: str):
+    """The (uncompiled) `StateGraph` of the subgraph. Everything is given by the caller: the
+    connection (never in the state), the model, the storage, and the public address the signed
+    links are built on."""
+    from langgraph.graph import END, START, StateGraph
+
+    def _wording_text(state: State) -> str:
+        return (state.get("context") or {}).get("queued_text") or state["input"].get("text", "")
+
+    def _guarded(state: State, run) -> dict:
+        try:
+            return run()
+        except (spend.BudgetExceeded, spend.ProviderCapError) as error:
+            control = dict(state.get("control") or {})
+            control["errors"] = [*control.get("errors", []), f"documents: {type(error).__name__}"]
+            return {**_say(ResultType.NOT_AVAILABLE), "control": control}
+
+    def send(state: State) -> dict:
+        return _guarded(state, lambda: send_step(get_conn(), adapter, state["user"], _wording_text(state), base_url))
+
+    def save(state: State) -> dict:
+        files = state["input"].get("files") or []
+        update = _guarded(state, lambda: save_step(get_conn(), storage, adapter, state["user"],
+                                                   _wording_text(state), files))
+        if len(files) > 1:  # said, never silently dropped
+            note = wording.text_messages(
+                f"Recibí {len(files)} archivos y solo guardé el primero. Mándame los demás uno por uno.")
+            update["output"] = [*(update.get("output") or []), *[m.model_dump() for m in note]]
+        return update
+
+    def by_request(state: State) -> str:
+        first = (state.get("requests") or [None])[0]
+        if first == SEND_REQUEST:
+            return "send"
+        if first == SAVE_REQUEST:
+            return "save"
+        raise ValueError(f"the documents subgraph got request {first!r}; it handles {SAVE_REQUEST} and {SEND_REQUEST}")
+
+    graph = StateGraph(State)
+    graph.add_node("send", send)
+    graph.add_node("save", save)
+    graph.add_conditional_edges(START, by_request, ["send", "save"])
+    graph.add_edge("send", END)
+    graph.add_edge("save", END)
+    return graph

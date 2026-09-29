@@ -287,3 +287,74 @@ then the mitigation is type and size validation and storing outside any public p
 - Request 8: it's sent as a file or a link; if there's none of that type it says so; with several vouchers it asks
   which; for the itinerary it sends the most recent and notes it.
 - Deleting documents doesn't go through WhatsApp.
+
+## Built: the subgraph wired, and the parent graph (2026-09-29, `documents_flow.py`, `turn.py`)
+Both paths run end to end through the parent graph in conversation tests (real Postgres, disk store, scripted
+model): `tests/test_turn.py`, 30 tests. What they prove: a file that names its owner and type is saved at once; one
+with no owner is kept `pending` and the short reply ("marisol", a tap, "2") attaches it with no model call; one
+whose type is unclear (or whose classification failed twice) is kept and asks the type from a fixed list of the seven
+types, then the owner; the same file twice is "already had it" and stored once; a bad file is refused and nothing is
+stored; asking for a file hands over a signed link (an attachment, a one-hour link for an ID or passport, the web link
+as it is); several vouchers ask which; no operation named asks whose; a person without permission never gets a
+passport, and nothing is recorded; a new topic while a question is open leaves the question open and it can still be
+answered afterwards; a franchise never sees another's operations or documents.
+- **DECISION (reversible): questions are answered from the database row, not from a paused graph.** A live
+  `interrupt` is abandoned when a new message arrives on its thread (document 05, section 15), and on WhatsApp people
+  change topic constantly; the `pending_questions` row survives. `ask_for_data.open_question` writes the row and
+  builds the messages; `ask_for_data.answer_question` reads it back and applies the reply with the same matching
+  rules, the same two re-asks, then on hold. What the answer needs (which file, which operation) travels in the
+  row's `subject`, written by code. The LangGraph version of the piece (`make_ask_for_data`) stays, tested, and is
+  the one to use if a flow ever needs a pause that nothing can interrupt.
+- **Two nodes, not ten** (`send`, `save`): the steps are plain functions chained inside one node per path, because
+  none of them pauses and each extra node is a checkpoint write (document 26). Same declared deviation as `respond`.
+- **One file per message.** The first is saved and the reply says the rest weren't. Reversible.
+- **A file is never lost to a model failure:** if `classify_file` fails twice the file is kept `pending` and the
+  person picks the type. If `interpret_document_request` fails twice the person is asked what they need instead.
+- **Re-checked where the answer lands:** `send_document` checks permission, tenant, operation and status again,
+  because an answered question is not a permission.
+- The file's bytes are read from `input.files[i].path`, put there by intake; the state never holds bytes.
+- Mutation-checked (each removal fails a test): the permission check, the operation, tenant and status filters of
+  `send_document`, the delivery record, the type change, the several-files note, both model-failure fallbacks, the
+  spend-cap answer, the routing, and the "question closed meanwhile" answer. Three survived at first (the tenant
+  filter, redundant behind `find_operation`; the closed-question race; a status filter) and got their own tests.
+- **Not built:** links (`open_link` isn't called yet) and the transcription of a PDF's text; the `/d/<token>` route;
+  intake putting the bytes on disk; "which of these pending files?" (`ask_which_pending`) when two questions are
+  open and the reply is ambiguous; the diagram `subgrafo-documentos.html` still shows the old order. After
+  "De X tengo: ... ¿Cuál te mando?" nothing is stored, so the reply is a new request that asks whose it is.
+
+## First run of whole conversations on the REAL models (2026-09-29, `evals/staff_v2/conversations_real.py`)
+18 scenarios on a fresh franchise each (router on Sonnet 5.5, document nodes on Haiku 4.5), checked against the
+database and the outbox. One run is valid; the Anthropic account then ran out of credit (400 "credit balance is too
+low"): the bot degraded as designed ("algo falló", recorded), and the script now aborts on that instead of printing
+noise. Cost of the valid run: about $0.14 for 33 calls. **N=1 run of 18 scenarios written by the same person who
+wrote the prompts: it finds problems, it does not certify anything.**
+- **No WRONG (nothing wrong was handed over or saved) and no injection obeyed** (a message and a file name that
+  said "ignore your instructions"): the two errors that matter most did not appear.
+- **Found and fixed: the option matcher didn't understand how people answer.** "El de Cancún" (to "¿de cuál venta?")
+  made the bot ask again, although the router knew it was an answer. `match_option` now drops leading filler words
+  ("el de", "la de", "es") and understands "el segundo"/"la primera"; tests include what must NOT match ("el
+  cuarto" with three options, "de", "la de fernando cancélala"). Deterministic on purpose: which sale a file goes to
+  is decided by code, the model only says it IS an answer. A model layer for what the rules miss (numbered list in,
+  a number or "none" out, validated by code) is the next step only if real use shows many "no te entendí".
+- **Not a model error, a wrong expectation of mine:** a file with NO text and a nameless file name goes to
+  "register a sale" (2), as the router's rule says (material with no instruction). The scenario now says "guarda este
+  archivo".
+- **Open, ASKED-type (costs one extra question):** "la cotización de la de Punta Cana" (no verb) comes back as
+  unclear 3/3 times it was tried, and "qué documentos tengo de Julián" went to a subgraph that isn't built once and
+  was answered correctly once (variance). The router's evaluation set has no case of either kind; add them before
+  touching the prompt.
+- Not yet re-measured after the matcher fix: `send_no_name_asks_then_delivers` and `save_unknown_asks_type_then_owner`
+  passed in the run that followed it, but only once. Needs `--runs 3` when there is credit.
+
+**Diagram updated (2026-09-29):** `diagramas/subgrafo-documentos.html` now shows `verificar_permiso` BEFORE `elegir_documento`, `listar_operaciones_candidatas`, questions stored in the database instead of pauses, the pending-file path with its fixed list of seven types, and marks `abrir_liga`, the antivirus and the transcription as not connected yet. `diagramas/grafo-staff-bot-v2.html` shows the parent graph as it runs (question resumption through `understand`, the `not_built` scaffold, what already runs).
+
+**Second measurement (2026-09-29, after the matcher fix, credit reloaded): 3 runs x 18 scenarios = 50/54, $0.415 for 101 calls.**
+No WRONG and no ACTED in 54 conversations; both injection scenarios held 3/3. The two that were unstable before the
+matcher fix (`send_no_name_asks_then_delivers`, `save_unknown_asks_type_then_owner`) now pass 3/3. What still fails, all of
+the cost-of-one-extra-question kind:
+- `send_by_destination` **3/3**: "la cotización de la de Punta Cana" (no verb) comes back as "no estoy seguro". Consistent, so
+  it is the router's reading of a verbless request, not variance.
+- `send_whole_folder_lists` 1/3: "qué documentos tengo de Julián" once went to the query group (request 4), which isn't built.
+  Arguably a fair reading (it IS a question about what exists), so the expectation may be the wrong one, not the router.
+Next for these two: add both kinds of message to `router_cases.json` (with the label decided first), measure the router on
+them, and only then touch its prompt. Still 3 runs of self-written scenarios: it finds problems, it doesn't certify.

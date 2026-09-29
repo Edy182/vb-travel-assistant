@@ -196,6 +196,20 @@ def result_messages(result: Result) -> list[OutputMessage]:
     raise NotImplementedError(f"no message template yet for the result type '{kind}'")
 
 
+REJECTION_REASON = {
+    "empty": "el archivo llegó vacío. Mándalo otra vez.",
+    "too_large": "el archivo pesa más de 16 MB. Mándalo más ligero.",
+    "type_not_allowed": "solo guardo PDF, imágenes (JPG, PNG, WebP) y chats exportados (txt o zip).",
+    "signature_mismatch": "el archivo no es lo que dice ser. Revísalo y mándalo otra vez.",
+    "not_text": "no pude leer el archivo de texto. Mándalo otra vez.",
+}
+
+
+def rejection_reason(rejection) -> str:
+    """Why a file was refused, for a `not_done` result (`FileRejection` value)."""
+    return REJECTION_REASON[str(rejection)]
+
+
 def queue_prompt_text(waiting_text: str) -> str:
     """Said after finishing one request when another was waiting in the same message."""
     quoted = " ".join((waiting_text or "").split())

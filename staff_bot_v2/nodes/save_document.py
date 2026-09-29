@@ -194,3 +194,20 @@ def attach_pending_document(
         conn.rollback()
         raise
     return SavedDocument(document_id, False, "attached")
+
+
+def set_pending_document_type(conn, tenant_id: int, document_id: int, doc_type: DocumentType, *,
+                              changed_by: int | None) -> None:
+    """A file that waits for its owner and whose type was unclear gets the type the person said.
+    Only a PENDING document of the tenant can change; anything else is an error, never a quiet no-op."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT type FROM documents WHERE id = %s AND tenant_id = %s AND status = 'pending'",
+                    (document_id, tenant_id))
+        row = cur.fetchone()
+        if row is None:
+            conn.rollback()
+            raise ValueError(f"document {document_id} is not a pending document of tenant {tenant_id}")
+        cur.execute("UPDATE documents SET type = %s WHERE id = %s AND tenant_id = %s",
+                    (doc_type.value, document_id, tenant_id))
+        _record(cur, tenant_id, changed_by, document_id, "changed", "type", row[0], doc_type.value)
+    conn.commit()

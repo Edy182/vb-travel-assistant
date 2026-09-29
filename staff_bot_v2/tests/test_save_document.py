@@ -283,3 +283,30 @@ def test_only_a_pending_document_of_this_tenant_can_be_attached(scene, conn):
     # and this franchise can't attach its file to someone else's operation
     with pytest.raises(ValueError, match="does not belong"):
         attach_pending_document(conn, store, tenant, waiting.id, stranger_op, attached_by=person)
+
+
+# --- set_pending_document_type ---
+
+def test_a_pending_documents_type_can_be_set_and_leaves_a_record(scene):
+    conn, storage, tenant, person, op = scene
+    saved = save_document(conn, storage, tenant, operation_id=None, doc_type=DocumentType.OTHER, file_name="scan.pdf",
+                          uploaded_by=person, content=PDF, mime="application/pdf")
+    sd.set_pending_document_type(conn, tenant, saved.id, DocumentType.VOUCHER, changed_by=person)
+    with conn.cursor() as cur:
+        cur.execute("SELECT type FROM documents WHERE id = %s", (saved.id,))
+        assert cur.fetchone()[0] == "voucher"
+        cur.execute("SELECT before, after FROM history WHERE entity = 'document' AND entity_id = %s AND field = 'type'",
+                    (saved.id,))
+        assert cur.fetchone() == ("other", "voucher")
+
+
+def test_only_a_pending_document_of_the_own_franchise_can_change_type(scene):
+    conn, storage, tenant, person, op = scene
+    attached = save_document(conn, storage, tenant, operation_id=op, doc_type=IT, file_name="a.pdf",
+                             uploaded_by=person, content=PDF, mime="application/pdf")
+    with pytest.raises(ValueError, match="not a pending document"):
+        sd.set_pending_document_type(conn, tenant, attached.id, DocumentType.VOUCHER, changed_by=person)
+    pending = save_document(conn, storage, tenant, operation_id=None, doc_type=IT, file_name="b.pdf",
+                            uploaded_by=person, content=OTHER_PDF, mime="application/pdf")
+    with pytest.raises(ValueError, match="not a pending document"):
+        sd.set_pending_document_type(conn, make_tenant(conn), pending.id, DocumentType.VOUCHER, changed_by=person)

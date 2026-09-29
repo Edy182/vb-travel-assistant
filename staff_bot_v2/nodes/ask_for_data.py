@@ -83,9 +83,28 @@ def normalize(text: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", plain).split())
 
 
+# How people really answer "¿De cuál venta?": "el de Cancún", "la de Julián", "el segundo". Found 2026-09-29 by
+# running the whole flow on the real model: the model knew it was an answer, the matcher didn't.
+_FILLER = {"el", "la", "los", "las", "de", "del", "es", "ese", "esa", "este", "esta", "para", "pues", "ah", "si", "sí"}
+_ORDINALS = {"primero": 1, "primera": 1, "segundo": 2, "segunda": 2, "tercero": 3, "tercera": 3,
+             "cuarto": 4, "cuarta": 4, "quinto": 5, "quinta": 5}
+
+
+def _drop_filler(typed: str) -> str:
+    """"el de cancun" -> "cancun", "el segundo" -> "2". Only leading filler words go, and never the last word."""
+    words = typed.split()
+    while len(words) > 1 and words[0] in _FILLER:
+        words.pop(0)
+    if len(words) == 1 and words[0] in _ORDINALS:
+        return str(_ORDINALS[words[0]])
+    return " ".join(words)
+
+
 # --- the questions (Spanish: the salesperson reads these) ---
 
 def _first_line(kind: QuestionKind, subject: dict) -> str:
+    if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "send":
+        return f"¿De cuál venta quieres {subject.get('type_label') or 'el documento'}?"
     if kind == QuestionKind.WHICH_OPERATION:
         return f"¿De quién es este archivo? Lo tengo guardado sin dueño: {subject.get('file_name', 'el archivo')}."
     if kind == QuestionKind.DOCUMENT_TYPE:
@@ -156,7 +175,7 @@ class Reply:
 def match_option(reply: Reply, options: list[Option], question_id: int) -> Option | None:
     """The option the person chose, or None if that can't be told (then: not understood).
 
-    In order: a tap on a button or list row of THIS question; a number ("2");
+    In order: a tap on a button or list row of THIS question; a number ("2", "el segundo");
     the exact label or value; a part of exactly one label. A tap from another
     (older) question never matches: the ids carry the question they belong to.
     """
@@ -165,7 +184,7 @@ def match_option(reply: Reply, options: list[Option], question_id: int) -> Optio
         if match and int(match.group(1)) == question_id and int(match.group(2)) < len(options):
             return options[int(match.group(2))]
         return None
-    typed = normalize(reply.text)
+    typed = _drop_filler(normalize(reply.text))
     if not typed:
         return None
     if typed.isdigit():
@@ -205,6 +224,17 @@ def save_pending_question(conn, tenant_id: int, salesperson_id: int, kind: Quest
     return question_id
 
 
+def open_question(conn, tenant_id: int, salesperson_id: int, kind: QuestionKind, subject: dict,
+                  options: list[Option], *, draft_id: int | None = None,
+                  operation_id: int | None = None) -> tuple[int, list[dict]]:
+    """Saves the question and returns it with the messages that ask it: what a node needs to
+    ask WITHOUT a pause (the answer comes back through `answer_question`, from the row)."""
+    question_id = save_pending_question(conn, tenant_id, salesperson_id, kind, subject, options,
+                                        draft_id=draft_id, operation_id=operation_id)
+    messages = build_question(kind, subject, options, question_id=question_id, attempt=0)
+    return question_id, [m.model_dump() for m in messages]
+
+
 def _set_status(conn, tenant_id: int, question_id: int, status: str) -> None:
     with conn.cursor() as cur:
         cur.execute("UPDATE pending_questions SET status = %s WHERE id = %s AND tenant_id = %s",
@@ -236,6 +266,63 @@ def record_attempt(conn, tenant_id: int, question_id: int) -> int:
         raise ValueError(f"pending question {question_id} does not exist for tenant {tenant_id}")
     conn.commit()
     return row[0]
+
+
+# --- the same piece with no pause: the answer applied from the database row ---
+
+class AnswerStatus(StrEnum):
+    ANSWERED = "answered"
+    NOT_UNDERSTOOD = "not_understood"   # asked again, with the question rebuilt
+    ON_HOLD = "on_hold"                 # asked twice already: left pending, nothing is lost
+    GONE = "gone"                       # closed, expired or never existed: nothing to answer
+
+
+@dataclass(frozen=True)
+class AnswerOutcome:
+    status: AnswerStatus
+    question_id: int
+    kind: QuestionKind | None = None
+    subject: dict | None = None
+    operation_id: int | None = None
+    draft_id: int | None = None
+    answer: dict | None = None          # the chosen option, or {"text": ...} for a free-text question
+    messages: tuple[OutputMessage, ...] = ()
+
+
+def answer_question(conn, tenant_id: int, salesperson_id: int, question_id: int, reply: Reply) -> AnswerOutcome:
+    """Applies a reply to an open question using ONLY the database row (document 05, section 15: a
+    live `interrupt` is abandoned when a new message arrives on its thread, but this row is not).
+    Same rules as the graph piece: tap, number, label or part of one; at most MAX_REASKS re-asks,
+    then on hold. Tenant AND salesperson scoped: another person's question is `GONE`, never answered."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT draft_id, operation_id, data, options, attempts FROM pending_questions
+               WHERE id = %s AND tenant_id = %s AND vendedor_id = %s AND status = 'open'
+                 AND (expires_at IS NULL OR expires_at > now())""",
+            (question_id, tenant_id, salesperson_id))
+        row = cur.fetchone()
+    if row is None:
+        return AnswerOutcome(AnswerStatus.GONE, question_id)
+    draft_id, operation_id, data, raw_options, attempts = row
+    kind, subject = QuestionKind(data["kind"]), data.get("subject", {})
+    options = [Option(**o) for o in (raw_options or [])]
+    known = dict(question_id=question_id, kind=kind, subject=subject, operation_id=operation_id, draft_id=draft_id)
+
+    if options:
+        chosen = match_option(reply, options, question_id)
+        answer = chosen.__dict__ if chosen else None
+    else:
+        answer = {"text": reply.text.strip()} if reply.text.strip() else None
+    if answer is not None:
+        resolve_question(conn, tenant_id, question_id)
+        return AnswerOutcome(AnswerStatus.ANSWERED, answer=answer, **known)
+    if attempts >= MAX_REASKS:
+        put_question_on_hold(conn, tenant_id, question_id)
+        return AnswerOutcome(AnswerStatus.ON_HOLD, messages=(hold_message(subject),), **known)
+    attempt = record_attempt(conn, tenant_id, question_id)
+    return AnswerOutcome(AnswerStatus.NOT_UNDERSTOOD,
+                         messages=tuple(build_question(kind, subject, options, question_id=question_id, attempt=attempt)),
+                         **known)
 
 
 # --- the piece as a LangGraph subgraph ---

@@ -82,6 +82,11 @@ def test_text_that_is_just_one_of_the_options_resumes_the_question(text):
     assert result.route == "resume_pending" and result.data["reply"] == {"text": text, "button_id": None}
 
 
+@pytest.mark.parametrize("text", ["el de Japón", "la de Julián", "el segundo", "el de Cancún"])
+def test_a_natural_way_of_naming_an_option_resumes_the_question(text):
+    assert _resolve(text=text, pending=PENDING).route == "resume_pending"
+
+
 @pytest.mark.parametrize("text", ["Julián aceptó", "cancela la de Fernando", "4", "no sé", "cancun y japon", ""])
 def test_text_that_is_more_than_an_option_goes_to_the_model(text):
     assert _resolve(text=text, pending=PENDING) is None

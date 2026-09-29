@@ -119,6 +119,7 @@ class InputFile(TypedDict):
     mime: str
     size_bytes: int
     document_id: NotRequired[Optional[int]]  # filled in if already saved to `documents`
+    path: NotRequired[Optional[str]]  # where intake put the downloaded bytes (never the bytes themselves: state is plain data)
 
 
 class Button(TypedDict):
@@ -161,6 +162,9 @@ class Work(TypedDict, total=False):
     proposal_id: int
     version_read: int
     iterations: int  # capped at 5 in the query agent (document 07)
+    operation_id: int
+    document_type: str
+    document_id: int
 
 
 class Control(TypedDict):
