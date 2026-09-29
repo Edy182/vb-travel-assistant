@@ -105,3 +105,16 @@ He also merged the PR that proposed Sonnet 5.5, so **Sonnet 5.5 is the model of 
 - **Re-measured on Sonnet 5.5: 36/36 in both runs** (0.76 USD). Careful: four of those cases are exactly what the prompt was changed for, so that is tuning, not proof. **Hold-out: 6 new cases** (`h01`-`h06`, other wording, written AFTER the change, including the two counterparts that must NOT be asked: a far-away yearless date and a stated payment deadline): **6/6 in both runs** (0.13 USD). Total spent on this evaluation: 2.1 USD.
 - **Found while writing the tests, before it reached anyone:** with every row doubtful and absurdly long data the summary came to 1064 characters, over the 1000 limit, which would have raised in production. The mark is now shorter (" (con duda)") and the caps smaller (name 70, place 50, notes 100); a test with every row doubtful guards it.
 - **Bug of my own tools, worth knowing:** a regex written through my shell lost its `\b` (they became invisible backspace characters), so "20 de agosto de 2027" was not seen as having a year; the tests caught it. Nothing else in the repo has stray control characters (checked).
+
+## Built: drafts and supplier resolution (2026-09-29, `drafts.py`, `nodes/resolve_supplier.py`)
+Third code step of slice 2, no model.
+- **`drafts.py`** (REG-03, REG-04): a draft is what the bot builds while it lacks something. It lives in `drafts` (not in the graph state: a paused graph is abandoned when a message arrives and the person may
+  take days to answer), holds the typed data as JSON plus the reader's doubts and the material, lasts `DRAFT_LIFETIME_DAYS` (3, proposal with no source) and every change renews it. Several open drafts per person, each found
+  by its id. Everything is scoped to franchise AND salesperson. **`merge_reading`** adds what a new reading found: by default it only FILLS EMPTY fields (an answer to "¿cuál es el precio?" must never overwrite the name
+  read a moment ago); a correction may overwrite, and says so.
+- **`resolve_supplier`**: turns the name the model read into an entry of the franchise's directory (an id, never free text). Exact -> taken. **One similar** ("Mayoreo" for "Mayoreo Sol") -> taken but MARKED as a
+  doubt, so the summary says "(con duda)". Several similar, or none -> nothing is taken and the bot asks. Only active suppliers of the franchise. `normalize_supplier_name` is the one function that must write the
+  `normalized_name` column, or an exact match silently stops matching. The threshold (0.4 trigram similarity) is our own starting point, no source, and needs real supplier names.
+- 33 tests, 30 mutations; the first version's mutations showed five missing tests (the similarity threshold, the order and limit of candidates, a colleague closing your draft) and two equivalent mutants (the unique index
+  already forbids two exact matches).
+- **Not built yet:** the flow that uses them (`register_flow.py`): read the material, save the draft, ask what is missing, propose, confirm; and the wiring into the graph.
