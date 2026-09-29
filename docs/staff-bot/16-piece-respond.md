@@ -46,3 +46,35 @@ Our own judgment: at-least-once delivery, three messages maximum per turn, resum
 
 **Not verified:** the maximum text length on Twilio, the arrival-order guarantee, and the maximum of three
 messages per turn with real use.
+
+## Built (2026-09-28, `staff_bot_v2/respond.py` and `staff_bot_v2/wording.py`)
+- **`wording.py` holds everything the bot says for a result**, in Mexican Spanish and apart from the logic, so Edgar and
+  Gisela can review the wording in one file. It is a first draft. Each result type documents the data it must carry
+  (its contract). A result type with no template yet raises `NotImplementedError` on purpose: each one is added with
+  the subgraph that produces it. Built so far: `document_saved`, `document_pending`, `document_delivered` (attachment,
+  download link, web link), `documents_listed` (new, for DOC-11), `not_found`, `no_permission`, `not_available`,
+  `not_done`. Amounts and dates are formatted by code, never by a model.
+- **Spanish grammar is code, not luck:** "el itinerario" but "la cotización" and "la identificación" (the article agrees
+  with the noun); "ese"/"esa"; singular and plural labels. My first version said "el cotización".
+- **`respond` is one graph node** that chains the document's steps as pure functions (`build_message`, `apply_limits`,
+  `resume_queue`, `write_outbox`; `save_context` needs nothing because the bot's last lines are read from the outbox).
+  DEVIATION, declared: the diagram draws five nodes, but none pauses or needs its own checkpoint, and each extra node is
+  one more checkpoint write per turn. Reversible.
+- **What it says:** the messages a piece already built (a question from `ask_for_data`) come first, then the ones the
+  result turns into. An empty turn is never left in silence: it says "algo falló" and records the error in
+  `control.errors`.
+- **Limits:** adjacent short texts are merged; more than 3 messages in a turn is a bug in whoever built them and
+  raises instead of dropping. **A text over 4096 characters can't even be built** (`TextMessage` refuses it), so it is
+  split where it is created (`wording.text_messages`, at paragraphs, then lines, then a space). My first version
+  split inside `respond`, where it could never run.
+- **The queue:** if the message held a second request still waiting, the last thing said is "¿Sigo con eso?" with
+  "Sí, sigue" / "Ya no" (ids `q:<turn>:go|drop`). It never runs on its own; the queue stays in the state until answered.
+- **Idempotent:** each message is written with the key `<sid of the turn>:<position>`, so running the node again for the
+  same turn (a resume after a crash) duplicates nothing. The destination is the salesperson's own WhatsApp number,
+  looked up within their franchise; none on file fails loudly and writes nothing.
+- **Clears what must not live between turns** (`result`, `output`, `requests`, `operation_reference`,
+  `answers_pending`, `work`): LangGraph erases nothing on its own.
+- 59 tests (36 wording, 23 respond) against real Postgres and the node inside a real LangGraph graph; six mutations
+  (no idempotency key, silent empty turn, result not cleared, queue question dropped, destination not scoped to the
+  franchise, feminine articles forgotten) each fail tests.
+- Not built: templates for the other subgraphs' results, `log_trace`, and the runner that calls this at the end of a turn.

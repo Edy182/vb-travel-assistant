@@ -60,7 +60,7 @@ It already arrives with the burst joined and audio transcribed (documents 05 and
 Button and list limits on Twilio, where the bot actually runs, hadn't been verified at the time this document was written -- done later in document 28.
 
 ### 2.3 Result (what a subgraph hands to `respond`)
-Tagged union with `type`: `registered`, `converted`, `changed`, `cancelled`, `payment_logged`, `payment_corrected`, `document_saved`, `document_pending`, `document_delivered`,
+Tagged union with `type`: `registered`, `converted`, `changed`, `cancelled`, `payment_logged`, `payment_corrected`, `document_saved`, `document_pending`, `document_delivered`, `documents_listed` (added 2026-09-28 for rule DOC-11: none of that type, or no type named),
 `query` (text already verified), `general_answer` (text), `reminder_created`, `reminder_changed`, `reminders_listed`, `supplier_saved`, `supplier_deleted`,
 `not_found`, `no_permission`, `not_available` (quota or failure) and `not_done` (with `reason`). Each carries its own raw data; `respond` turns it into text (section 5).
 
