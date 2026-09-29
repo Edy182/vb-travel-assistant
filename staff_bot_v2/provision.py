@@ -172,3 +172,21 @@ def copy_franchises(source_dsn: str, target_conn, *, owner_whatsapps: tuple[str,
             (inactive,) = cur.fetchone()
     target_conn.commit()
     return {"tenants": tenants, "salespeople": people, "without_whatsapp": without_number, "inactive": inactive}
+
+
+def seed_sample_operations_for(conn, whatsapp: str) -> list[int]:
+    """The three sample quotes for the franchise of an EXISTING salesperson (found by phone), owned by that person.
+    Refuses if the franchise already has any operation, so running it twice can't duplicate them and it can never be
+    added on top of real data."""
+    tail = re.sub(r"\D", "", whatsapp)[-10:]
+    with conn.cursor() as cur:
+        cur.execute("SELECT tenant_id, id FROM vendedores WHERE right(regexp_replace(whatsapp, '\\D', '', 'g'), 10) = %s", (tail,))
+        rows = cur.fetchall()
+        if len(rows) != 1:
+            raise ProvisionError(f"the number {whatsapp} matched {len(rows)} salespeople; expected exactly 1")
+        tenant_id, salesperson_id = rows[0]
+        cur.execute("SELECT count(*) FROM operations WHERE tenant_id = %s", (tenant_id,))
+        (existing,) = cur.fetchone()
+    if existing:
+        raise ProvisionError(f"franchise {tenant_id} already has {existing} operation(s); refusing to add samples")
+    return seed_sample_operations(conn, tenant_id, salesperson_id)

@@ -232,3 +232,36 @@ def test_the_command_reads_the_old_url_from_an_environment_variable_and_refuses_
     assert same.returncode != 0 and "same database" in same.stderr
     done = run("copy-franchises", "--from-env", "OLD_URL", "--owner-whatsapp", "+5215511110001")
     assert done.returncode == 0 and "copied 3 franchises and 5 salespeople" in done.stdout, done.stdout + done.stderr
+
+
+def test_samples_for_an_existing_salesperson_go_to_their_own_franchise_once(scratch_dsn):
+    provision.initialize_empty_database(scratch_dsn)
+    with psycopg.connect(scratch_dsn) as conn:
+        mine, me = provision.seed_franchise(conn, franchise="Mia", salesperson="Edgar", whatsapp="+5215511110001")
+        other, _ = provision.seed_franchise(conn, franchise="Otra", salesperson="Ana", whatsapp="+5215522220001")
+        assert len(provision.seed_sample_operations_for(conn, "+52 1 55 1111 0001")) == 3
+        assert conn.execute("SELECT count(*) FROM operations WHERE tenant_id = %s AND vendedor_id = %s", (mine, me)).fetchone() == (3,)
+        assert conn.execute("SELECT count(*) FROM operations WHERE tenant_id = %s", (other,)).fetchone() == (0,)
+        with pytest.raises(provision.ProvisionError, match="already has"):
+            provision.seed_sample_operations_for(conn, "+5215511110001")
+        assert conn.execute("SELECT count(*) FROM operations").fetchone() == (3,)
+
+
+@pytest.mark.parametrize("number", ["+5215599999999", ""])
+def test_samples_need_a_number_that_matches_exactly_one_salesperson(scratch_dsn, number):
+    provision.initialize_empty_database(scratch_dsn)
+    with psycopg.connect(scratch_dsn) as conn:
+        provision.seed_franchise(conn, franchise="Mia", salesperson="Edgar", whatsapp="+5215511110001")
+        with pytest.raises(provision.ProvisionError, match="matched"):
+            provision.seed_sample_operations_for(conn, number)
+
+
+def test_samples_never_go_on_top_of_real_operations(scratch_dsn):
+    from staff_bot_v2.tests._factories import make_operation
+    provision.initialize_empty_database(scratch_dsn)
+    with psycopg.connect(scratch_dsn) as conn:
+        tenant, me = provision.seed_franchise(conn, franchise="Mia", salesperson="Edgar", whatsapp="+5215511110001")
+        make_operation(conn, tenant, "Cliente Real", "Oaxaca", salesperson_id=me)
+        with pytest.raises(provision.ProvisionError):
+            provision.seed_sample_operations_for(conn, "+5215511110001")
+        assert conn.execute("SELECT count(*) FROM clients").fetchone() == (1,)
