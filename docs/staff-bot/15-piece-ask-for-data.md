@@ -44,3 +44,33 @@ Our own judgment: cap of three pieces of data, at most two re-asks, templates wi
 
 **Not verified:** button and list limits on Twilio (later verified, document 28); that two re-asks is the right number with
 real users; the 1, 3 and 7 day periods.
+
+## Built (2026-09-28, `staff_bot_v2/nodes/ask_for_data.py`): the first LangGraph piece
+The subgraph is `save_question` -> `ask` (the pause) -> `read_reply`, with `re_ask` back to `ask` and `put_on_hold`
+at the end. It is built with `langgraph`; the model is not involved.
+- **The pause is `interrupt()`, alone in its node.** The value handed to `interrupt` is the messages to send (the
+  runner writes them to the outbox); the answer comes back through `Command(resume={"text", "button_id"})`. If the
+  graph ends instead (on hold), its last `messages` are what to send.
+- **Effects never sit in the pause node.** On resuming, LangGraph runs that node again from its first line, so saving
+  the question is its own node BEFORE it. Proved by mutation: put the save inside `ask` and a test that counts rows
+  fails (one row per resume and per re-ask). This property was first missed by my own tests.
+- **Re-asking is an edge back to `ask`**, not a loop inside it (decision 3). At most 2 re-asks (rule PED-11), each
+  with different wording and without repeating the summary (PED-08); then `put_on_hold` (status `waiting`, not
+  discarded). Attempts are stored in `pending_questions.attempts`. The question lives 7 days (`expires_at`).
+- **Options:** up to 3 buttons (`p:<question>:<n>`), 4 to 10 a list (`l:<question>:<n>`), more than 10 a question that
+  asks to narrow down. The answer can be a tap, the number, the label, or a part of exactly one label
+  (accents and case ignored). A tap whose id belongs to another question is never accepted, so a stale button from
+  yesterday can't answer today's question. A part shared by two options is ambiguous: not guessed, re-asked.
+- **Free-text questions** (no options) come back as the raw text; interpreting it is the asking subgraph's model node.
+- **The state holds only plain values** (dicts, lists, strings, numbers). Proved with the strict serializer on
+  (`LANGGRAPH_STRICT_MSGPACK=true`) across two separate Python processes (one pauses, another resumes).
+- **Two LangGraph traps found:** (1) with `from __future__ import annotations`, LangGraph resolves the state's annotations
+  by name in the module, so the state type and its imports must be at module level, not inside a function;
+  (2) the database connection can't ride in the state, so nodes get it from a `get_conn` given to
+  `make_ask_for_data`, which returns the uncompiled graph (the caller compiles it with a checkpointer or adds it to a
+  parent graph as a node).
+- A wrong id fails loudly (`ValueError`), never as a silent no-op.
+- Questions built so far: whose is this file (`which_operation`), what kind of document (`document_type`), which
+  document to send (`which_document`). The Spanish wording is a first draft for Edgar and Gisela to correct.
+- Not built: the questions of the other subgraphs (missing fields of a draft, payments...), combining up to three
+  missing fields in one question (PED-04), and the runner that sends the payload and resumes the graph.
