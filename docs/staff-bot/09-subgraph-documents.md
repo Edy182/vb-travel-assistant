@@ -105,6 +105,38 @@ numbered operation list, the number-to-id mapping, the limits) live in `nodes/co
 - `evals/staff_v2/run_node_cases.py` replaces the single-node runner: `--node`, `--provider`, `--model`, `--runs N`,
   and it reports how often each case failed across runs, to tell real problems from run-to-run variance.
 
+## Built: the code nodes of the request path (2026-09-28, `staff_bot_v2/nodes/`)
+All without a model, tested against a real Postgres. Rules DOC-05, DOC-10, DOC-11, DOC-12, DOC-14 and DOC-15 now
+have tests for their decision half; the wording of replies and the dialogues (pick one, ask whose) belong to
+`respond` and `ask_for_data`, which don't exist yet.
+- **`find_operation.py`.** `list_candidate_operations` fills a gap no document covered: the model nodes see "up to 10
+  open operations", but a franchise can have hundreds, so which 10? First the ones whose client or destination
+  words look like a word of the message (`pg_trgm` `word_similarity`, accents and case ignored, words of 3+ letters:
+  "Julián" finds Julián Rivas Carmona), best first; then the most recent to fill up. Cancelled and lost operations are
+  included, because their documents are kept. `MATCH_THRESHOLD` is 0.7: measured on invented names, an exact word
+  scores 1.00 and the false positives ("Cancún" vs "Punta Cana" 0.60, "ana" vs "cana" 0.50) fall under it.
+  `[NEEDS CLARIFICATION]` never tried on real client names. `find_operation` fetches one operation and only
+  within the tenant.
+- **`check_permission.py`** (DOC-14): everyone in the franchise may ask for any operation's documents except an ID
+  document or passport, which only the operation's owner or the franchise's owner may ask for.
+  **DEVIATION from the order listed above:** it runs BEFORE `choose_document`, and hands it `include_sensitive`, so
+  that someone without permission is never told an operation has two passports before being refused.
+- **`choose_document.py`** (DOC-10, 11, 12): from what is really saved it returns one of DELIVER (one document; or
+  several itineraries: the newest, with `has_more`), CHOOSE (several of another kind: up to 10, newest first),
+  NONE_OF_TYPE and LIST_TYPES (both with what there is, so the reply can offer it), NO_DOCUMENTS.
+  `[NEEDS CLARIFICATION]` the specification only covers vouchers and itineraries; quotes, payment proofs, IDs,
+  passports and "other" are treated like vouchers (ask which) because guessing "the latest" could hand over the
+  wrong payment proof. With `include_sensitive` false, sensitive documents are left out of everything, counts
+  included.
+- **`record_delivery.py`** (DOC-15): a `history` row (`document`, `delivered`) with who asked and when; refuses a
+  document of another tenant.
+- **Not built: `prepare_delivery`.** Sending a file over the limit as a signed, expiring download link needs a storage
+  service that isn't decided yet, and so does knowing whether a document is a file or a link.
+- **Test tooling found on the way:** a failing test could hang the whole run, because a failed test's traceback keeps
+  its connection open inside a transaction and the next module's `DROP SCHEMA ... CASCADE` waited for it forever.
+  `prepare_test_database` now terminates the other sessions on the (disposable) test database first and tolerates a
+  missing `public` schema; `test_dev.py` proves it, and fails in 60 s instead of hanging if it regresses.
+
 ## Deliberately pending: Word, Excel and PowerPoint (decided 2026-09-28: written down, not built)
 Edgar thinks they may need to be accepted later. Nothing is built now: the real base rate is N=4 (the old bot's
 `documentos` table has 3 PDFs and 1 JPEG), so there's no evidence yet that wholesalers send Office files. The plan

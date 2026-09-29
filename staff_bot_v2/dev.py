@@ -42,7 +42,17 @@ def prepare_test_database(dsn: str) -> psycopg.Connection:
     os.environ["DATABASE_URL"] = dsn
 
     temp_conn = psycopg.connect(dsn, autocommit=True)
-    temp_conn.execute("DROP SCHEMA public CASCADE")
+    # Close every OTHER session on this database first. `DROP SCHEMA ... CASCADE`
+    # needs an exclusive lock on every table, and a connection left inside an
+    # open transaction (typically a previous test module whose test FAILED: the
+    # traceback keeps its connection alive) would make this wait forever, so a
+    # failing test hung the whole run instead of failing cleanly. Safe because
+    # this only ever runs against a disposable local database (see the docstring).
+    temp_conn.execute(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+        "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+    )
+    temp_conn.execute("DROP SCHEMA IF EXISTS public CASCADE")
     temp_conn.execute("CREATE SCHEMA public")
     temp_conn.close()
 
