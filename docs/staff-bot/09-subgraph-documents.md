@@ -181,6 +181,23 @@ addressing). MinIO could not be used: its image is no longer downloadable from D
 
 **Not built yet:** the `/d/<token>` route, which comes with the service that receives the webhook.
 
+## Built: the save path's code nodes (2026-09-28, `nodes/check_duplicate.py`, `nodes/save_document.py`)
+- **`check_duplicate`** (DOC-08): is the exact file already saved? By fingerprint, so a renamed copy is the same
+  file. Per operation (the same file may sit in two operations); a file still waiting for its owner is compared
+  among the tenant's waiting files.
+- **`save_document`**: saves a file (bucket + row) or a web link. Order chosen so nothing is left behind: validate
+  everything cheap, check for a duplicate (then store nothing), upload, insert with `ON CONFLICT DO NOTHING`; the
+  unique index settles two identical messages arriving at once, and the loser deletes the object it uploaded. Any
+  failure after the upload also deletes it. `validate_file` runs again here on purpose (an upstream bug can't store a
+  bad file). Passing text for an ID document or passport is an error, not something quietly dropped (decision 5).
+  Text is cut to 200,000 characters (the old bot's cap). Saving leaves a `history` row (guardrail 8). A file with no
+  owner is saved `pending`; a link is saved as a link, fingerprinted on its normalized form (scheme and host lower
+  case, no fragment), and only http and https are accepted.
+- **`attach_pending_document`** (DOC-04): the short reply ("Duarte") ends up here. If the operation already has
+  that file, the waiting copy and its object are discarded and it still counts as "already had it".
+- Not built: `open_link` (opening a link safely and getting its text) and the graph nodes that ask "whose is it?".
+- Mutation-checked: removing the race cleanup, the sensitive-text rule or the re-validation each fails tests.
+
 ## Acceptance test for the panel (asked 2026-09-28)
 Documents must show up in the panel AND really open from it: a PDF once refused to open ("Failed to load PDF
 document") although the file was fine; the cause was a response header (`attachment`), not the file. Unit tests
