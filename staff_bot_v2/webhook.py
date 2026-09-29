@@ -33,6 +33,7 @@ Uses `flask` and Twilio's `RequestValidator`. Nothing here imports `langgraph` o
 """
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 import re
@@ -47,6 +48,7 @@ from staff_bot_v2.storage import ObjectNotFound, StorageError
 log = logging.getLogger(__name__)
 
 MAX_FILES_PER_MESSAGE = 10
+MAX_DEBUG_MESSAGES = 100
 BUTTON_WINDOW_SECONDS = 1  # a tap alone is not the start of a burst worth waiting for
 EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>'
 AUDIO_NOT_UNDERSTOOD = "Todavía no entiendo audios. Escríbeme el mensaje o mándame el archivo."
@@ -81,7 +83,8 @@ def attachment_name(body: str, mime: str) -> str:
     return f"documento.{extension}"
 
 
-def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, close_connections: bool = False) -> Flask:
+def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, close_connections: bool = False,
+               debug_token: str = "") -> Flask:
     """`get_conn` opens a database connection; a request opens one and, with `close_connections`, closes it when the
     request ends (production: a connection per request, never shared between threads). `public_base_url` is the
     address Twilio calls, exactly as configured in its console (the signature covers the URL)."""
@@ -180,6 +183,40 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "private, no-store"
         return response
+
+    @app.get("/debug/conversation")
+    def debug_conversation():
+        """A READ-ONLY view of one salesperson's recent messages (in and out), to watch a test without copying
+        and pasting. It exists ONLY when `debug_token` is configured, needs the token in the `X-Debug-Token` header
+        (never in the URL: URLs are logged), and answers 404 to everything else, so it doesn't reveal itself.
+        It shows clients' messages: turn it on to test, and remove the variable after."""
+        sent = request.headers.get("X-Debug-Token", "")
+        if not debug_token or not hmac.compare_digest(sent.encode(), debug_token.encode()):
+            abort(404)
+        sender = find_salesperson(db(), request.args.get("number", ""))
+        if sender is None:
+            abort(404)
+        tenant_id, salesperson_id = sender
+        try:
+            limit = max(1, min(int(request.args.get("limit", "20")), MAX_DEBUG_MESSAGES))
+        except ValueError:
+            limit = 20
+        with db().cursor() as cur:
+            cur.execute(
+                """
+                SELECT * FROM (
+                    SELECT created_at, 'in' AS direction, source AS kind,
+                           jsonb_build_object('text', text, 'attachment', attachment) AS content, NULL::text AS status
+                    FROM inbox WHERE tenant_id = %(t)s AND vendedor_id = %(p)s
+                  UNION ALL
+                    SELECT created_at, 'out', type, body, status
+                    FROM outbox WHERE tenant_id = %(t)s AND vendedor_id = %(p)s
+                ) m ORDER BY created_at DESC LIMIT %(n)s
+                """, {"t": tenant_id, "p": salesperson_id, "n": limit})
+            rows = cur.fetchall()
+        messages = [{"at": at.isoformat(), "direction": direction, "kind": kind, "content": content, "status": status}
+                    for at, direction, kind, content, status in reversed(rows)]
+        return {"messages": messages}
 
     @app.get("/health")
     def health():

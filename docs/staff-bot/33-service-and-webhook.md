@@ -111,3 +111,10 @@ extra Postgres and buys a rollback that takes a minute.
 5. What stops working while the new URL is set: the old bot's conversations and the panel's live data (the new service doesn't write
    the old tables). Registering, querying, changing, payments, reminders and suppliers don't exist in the new bot yet and answer "eso todavía
    no lo sé hacer": **the salespeople lose those functions until their slices are built.** That is the real cost of switching now.
+
+## `/debug/conversation` (2026-09-29): watching a test without copying and pasting
+`GET /debug/conversation?number=<phone>&limit=20` returns the last messages in and out of one salesperson (inbox and outbox, oldest first, with
+the delivery status of what went out). **It exists only when `DEBUG_TOKEN` is set** on the web service; the token goes in the `X-Debug-Token` header
+(never the URL, which is logged) and anything else, including a wrong token and an unset variable, answers 404 like a route that isn't there.
+Scoped to the one salesperson (not their colleagues, not another franchise), capped at 100. It shows clients' messages: turn it on to test, delete the
+variable afterwards. 9 tests; the guard and both scope filters were mutation-checked (one survived until the colleague test was added).

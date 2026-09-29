@@ -386,3 +386,80 @@ def test_a_deactivated_salesperson_writing_to_the_webhook_is_ignored(site):
         cur.execute("UPDATE vendedores SET activo = FALSE WHERE id = %s", (site.person,))
     site.conn.commit()
     assert site.post({"Body": "Hola"}).status_code == 200 and site.inbox() == []
+
+
+# --- /debug/conversation: a read-only view for watching a test ---
+
+DEBUG = "debug-token-for-tests"
+
+
+@pytest.fixture()
+def debug_site(conn, tmp_path):
+    site = Site(conn, tmp_path)
+    site.client = create_app(get_conn=lambda: conn, storage=site.storage, auth_token=TOKEN, public_base_url=BASE,
+                             debug_token=DEBUG).test_client()
+    return site
+
+
+def _view(site, token=DEBUG, **params):
+    headers = {"X-Debug-Token": token} if token is not None else {}
+    return site.client.get("/debug/conversation", query_string={"number": site.number, **params}, headers=headers)
+
+
+def test_the_debug_view_shows_what_came_in_and_what_went_out_in_order(debug_site):
+    site = debug_site
+    site.post({"Body": "Hola"})
+    inbound.claim_batch(site.conn, site.tenant, site.person)
+    from staff_bot_v2 import outbound
+    outbound.enqueue_message(site.conn, site.tenant, site.person, "+5215500000000", "text",
+                             {"type": "text", "body": "Hola, soy Voyage"}, idempotency_key="dbg1")
+    messages = _view(site).get_json()["messages"]
+    assert [(m["direction"], m["kind"]) for m in messages] == [("in", "text"), ("out", "text")]
+    assert messages[0]["content"]["text"] == "Hola" and messages[1]["content"]["body"] == "Hola, soy Voyage"
+    assert messages[1]["status"] == "pending"
+
+
+def test_the_limit_keeps_the_most_recent_and_is_capped(debug_site):
+    site = debug_site
+    for i in range(5):
+        site.post({"Body": f"mensaje {i}"})
+    assert [m["content"]["text"] for m in _view(site, limit="2").get_json()["messages"]] == ["mensaje 3", "mensaje 4"]
+    assert len(_view(site, limit="100000").get_json()["messages"]) == 5
+
+
+@pytest.mark.parametrize("token", [None, "", "wrong", DEBUG + "x", DEBUG[:-1]])
+def test_without_the_right_token_it_answers_404_like_a_route_that_does_not_exist(debug_site, token):
+    debug_site.post({"Body": "secreto"})
+    response = _view(debug_site, token=token)
+    assert response.status_code == 404 and b"secreto" not in response.data
+
+
+def test_it_does_not_exist_at_all_when_no_token_is_configured(site):
+    site.post({"Body": "Hola"})
+    assert _view(site, token=DEBUG).status_code == 404 and _view(site, token="").status_code == 404
+
+
+def test_the_token_in_the_url_is_not_accepted(debug_site):
+    response = debug_site.client.get("/debug/conversation", query_string={"number": debug_site.number, "token": DEBUG})
+    assert response.status_code == 404
+
+
+def test_it_never_shows_another_franchises_messages_or_an_unknown_number(conn, debug_site, tmp_path):
+    site = debug_site
+    other = Site(conn, tmp_path / "other")
+    other.post({"Body": "de la otra franquicia"})
+    assert [m["content"]["text"] for m in _view(site).get_json()["messages"]] == []
+    assert _view(site, number="5215500009999").status_code == 404
+    assert site.client.get("/debug/conversation", headers={"X-Debug-Token": DEBUG}).status_code == 404  # no number
+
+
+def test_it_never_shows_a_colleagues_messages_of_the_same_franchise(conn, debug_site):
+    from staff_bot_v2 import outbound
+    site = debug_site
+    colleague = make_salesperson(conn, site.tenant, whatsapp="5215577770000")
+    inbound.receive_message(conn, site.tenant, colleague, "SMcol", "mensaje del colega", window_seconds=0)
+    outbound.enqueue_message(conn, site.tenant, colleague, "+5215577770000", "text",
+                             {"type": "text", "body": "respuesta al colega"}, idempotency_key="col1")
+    site.post({"Body": "mi mensaje"})
+    seen = [m["content"] for m in _view(site).get_json()["messages"]]
+    assert seen == [{"text": "mi mensaje", "attachment": None}]
