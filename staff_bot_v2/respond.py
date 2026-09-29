@@ -122,6 +122,7 @@ def make_respond(get_conn):
         return {
             "output": [], "result": None, "requests": [], "operation_reference": None,
             "answers_pending": AnswersPending.NOT_APPLICABLE.value, "work": {},
+            "route": "", "context": {}, "classification": {},  # what `understand` left for this turn only
             "control": {**control, "errors": errors},
         }
 
