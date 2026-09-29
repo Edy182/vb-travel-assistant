@@ -123,6 +123,7 @@ def _graph_with_subgraph_and_pause():
 
 
 @pytestmark_db
+@pytest.mark.slow
 def test_pause_inside_a_subgraph_resumes_after_a_process_restart():
     """The exact scenario from document 21's task 1: a message leaves the bot
     paused INSIDE a subgraph (e.g. `confirm_before_writing`, document 14), the
@@ -230,6 +231,7 @@ def test_dedicated_schema_via_search_path_in_the_dsn():
 
 
 @pytestmark_db
+@pytest.mark.slow
 def test_latency_per_durability_mode():
     """Measures, doesn't assume. The first run (with no simulated work in the
     nodes) gave 'async' and 'sync' practically equal -- misleading: 'async'

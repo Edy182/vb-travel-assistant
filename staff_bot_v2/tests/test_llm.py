@@ -44,6 +44,7 @@ class _FakeAdapter:
         )
 
 
+@pytest.mark.slow
 def test_adapters_build_with_langsmith_wrapped_without_calling_anyone():
     """$0: calls no provider, only builds. Exists because `wrap_anthropic`
     from langsmith 0.14.1 really blows up against `anthropic` 1.8.0 without
