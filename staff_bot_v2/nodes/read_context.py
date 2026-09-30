@@ -40,6 +40,8 @@ from staff_bot_v2.nodes.classify_request import MAX_DRAFTS_SHOWN, RouterContext
 
 LAST_BOT_MAX_AGE_MINUTES = 30  # a proposal
 MAX_LAST_BOT_CHARS = 500
+MAX_EARLIER_BOT_LINES = 3  # with the last one: the "last four lines" of document 20, sheet 1
+MAX_EARLIER_BOT_CHARS = 300
 
 GOAL_LABEL = {"quote": "Cotización", "sale": "Venta", "conversion": "Conversión a venta"}
 
@@ -113,24 +115,32 @@ def pending_questions(conn, tenant_id: int, salesperson_id: int) -> list[Pending
     return found
 
 
-def _last_bot_text(conn, tenant_id: int, salesperson_id: int, pending: PendingQuestionInfo | None) -> str | None:
+def _recent_bot_lines(conn, tenant_id: int, salesperson_id: int, pending: PendingQuestionInfo | None) -> tuple[str | None, tuple[str, ...]]:
+    """(the bot's last message, the ones before it up to `MAX_EARLIER_BOT_LINES`), newest first, all within `LAST_BOT_MAX_AGE_MINUTES`. Read from the outbox itself (document 20,
+    section 1: the last lines are not stored in the state)."""
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT type, body FROM outbox
             WHERE tenant_id = %s AND vendedor_id = %s AND created_at > now() - make_interval(mins => %s)
-            ORDER BY id DESC LIMIT 5
+            ORDER BY id DESC LIMIT 12
             """,
             (tenant_id, salesperson_id, LAST_BOT_MAX_AGE_MINUTES),
         )
         rows = cur.fetchall()
-    for message_type, body in rows:
-        if message_type not in ("text", "buttons", "list") or not (body or {}).get("body"):
-            continue  # an attachment says nothing the router can use
-        if pending is not None and f":{pending.id}:" in json.dumps(body):
-            return None  # the last thing said IS the pending question: don't show it twice
-        return " ".join(body["body"].split())[:MAX_LAST_BOT_CHARS]
-    return None
+    lines = [(body, " ".join(body["body"].split())) for message_type, body in rows
+             if message_type in ("text", "buttons", "list") and (body or {}).get("body")]  # an attachment says nothing the router can use
+    if not lines:
+        return None, ()
+    newest_body, newest = lines[0]
+    earlier = tuple(text[:MAX_EARLIER_BOT_CHARS] for _, text in lines[1:1 + MAX_EARLIER_BOT_LINES])
+    if pending is not None and f":{pending.id}:" in json.dumps(newest_body):
+        return None, ()  # the last thing said IS the pending question: don't show it twice
+    return newest[:MAX_LAST_BOT_CHARS], earlier
+
+
+def _last_bot_text(conn, tenant_id: int, salesperson_id: int, pending: PendingQuestionInfo | None) -> str | None:
+    return _recent_bot_lines(conn, tenant_id, salesperson_id, pending)[0]
 
 
 def _open_drafts(conn, tenant_id: int, salesperson_id: int, summarize) -> tuple[str, ...]:
@@ -168,9 +178,11 @@ def read_context(
 ) -> UnderstandContext:
     questions = pending_questions(conn, tenant_id, salesperson_id)
     pending = questions[0] if questions else None
+    last_bot, earlier_bot = _recent_bot_lines(conn, tenant_id, salesperson_id, pending)
     router_context = RouterContext(
         pending_question=pending.text if pending else None,
-        last_bot=_last_bot_text(conn, tenant_id, salesperson_id, pending),
+        last_bot=last_bot,
+        earlier_bot=earlier_bot,
         open_drafts=_open_drafts(conn, tenant_id, salesperson_id, summarize_draft),
         channel_source=channel_source,
         file_names=tuple(file_names),

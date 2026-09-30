@@ -97,7 +97,7 @@ def _router_call(case, operations):
     serious; a mismatch involving "unsure" is mild."""
     message, context = case["message"], case["context"]
     router_context = router.RouterContext(
-        pending_question=context.get("pending_question"), last_bot=context.get("last_bot"),
+        pending_question=context.get("pending_question"), last_bot=context.get("last_bot"), earlier_bot=tuple(context.get("earlier_bot", ())),
         open_drafts=tuple(context.get("open_drafts", ())), channel_source=message.get("channel_source", "text"),
         file_names=tuple(message.get("files", ())))
     user = router.build_user_prompt(message["text"], router_context)

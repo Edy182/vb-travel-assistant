@@ -577,7 +577,8 @@ def _converted(data: dict, *, already: bool) -> dict:
 
 def _done(result: dict, *, already: bool) -> dict:
     """What a confirmed proposal says: a registration or a conversion."""
-    return _converted(result, already=already) if result.get("converted") else _registered(result, already=already)
+    said = _converted(result, already=already) if result.get("converted") else _registered(result, already=already)
+    return {**said, "active_operation": result["operation_id"]} if result.get("operation_id") else said  # the operation being talked about (document 20, section 1)
 
 
 def _registered(data: dict, *, already: bool) -> dict:

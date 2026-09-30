@@ -103,8 +103,9 @@ def send_document(conn, user: User, operation_id: int, document_id: int, *, has_
         delivery = {"mode": plan.mode.value, "url": download_links.download_url(token, base_url, file_name),
                     "valid_seconds": plan.link_valid_seconds}
     record_delivery(conn, tenant_id, user["salesperson_id"], document_id)
-    return _say(ResultType.DOCUMENT_DELIVERED, document_type=doc_type.value, client=op.client,
-                destination=op.destination, file_name=file_name, has_more=has_more, delivery=delivery)
+    return {**_say(ResultType.DOCUMENT_DELIVERED, document_type=doc_type.value, client=op.client,
+                   destination=op.destination, file_name=file_name, has_more=has_more, delivery=delivery),
+            "active_operation": op.id}  # the operation being talked about (document 20, section 1)
 
 
 def deliver_step(conn, user: User, operation_id: int, doc_type: DocumentType | None, base_url: str) -> dict:
@@ -162,8 +163,8 @@ def _read_file(path: str) -> bytes:
 
 
 def _saved(conn, tenant_id: int, doc_type: DocumentType, operation_id: int, already_had_it: bool) -> dict:
-    return _say(ResultType.DOCUMENT_SAVED, document_type=doc_type.value, already_had_it=already_had_it,
-                **_describe(conn, tenant_id, operation_id))
+    return {**_say(ResultType.DOCUMENT_SAVED, document_type=doc_type.value, already_had_it=already_had_it, **_describe(conn, tenant_id, operation_id)),
+            "active_operation": operation_id}
 
 
 def _ask_after_saving_pending(conn, user: User, document_id: int, file_name: str, doc_type: DocumentType | None,

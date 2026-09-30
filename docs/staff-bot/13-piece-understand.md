@@ -167,3 +167,7 @@ message confirms one. What a model could add later, measured first: understandin
 ## Status update (2026-09-30): a fifth shortcut, "sigue lo de Julián"
 `shortcuts.resume_shortcut` (REG-04, PED-06): a short phrase starting with a resume verb about a draft that exists brings the draft back without the model (document 06, "resuming a draft by name"). `read_context` now also hands over the open drafts as data (`DraftRef`: id, goal, client, destination) and drops from the pending
 question any question of a registration older than 24 hours (`ask_for_data.CAPTURE_WINDOW_HOURS`, document 06). Not measured on the router (its prompt is untouched); measured end to end in `conversations_real.py`.
+
+### Follow-up questions after a bot statement (2026-09-30): the residual error above, met in real use
+"Y la franquicia" after a data answer was read as unclear or out of scope. The router now receives the bot's last four lines and one rule for short follow-ups (cases `f01`-`f07`, 22/23 on the 23 cases that carry context; `r13` unchanged). Details and the query-side memory (`active_operation`) in document 06, "Conversation memory".
+
