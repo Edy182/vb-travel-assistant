@@ -170,10 +170,20 @@ def test_a_greeting_is_still_a_greeting_with_a_proposal_open():
     assert _with_proposal("hola") == Shortcut("greeting")
 
 
-def test_a_yes_is_not_a_confirmation_when_a_question_is_open_a_request_waits_or_a_file_came():
-    assert _with_proposal("sí", pending=FREE_TEXT) is None                       # the model reads it, with the question in front
-    assert _with_proposal("1", pending=PENDING) == Shortcut("resume_pending", {"reply": {"text": "1", "button_id": None}})  # an option wins
-    assert _with_proposal("sí", queue=[{"request": 8, "group": "documents", "text": "x"}]).route == "queue_go"
+def test_the_summary_given_as_open_is_the_newest_thing_so_it_wins_over_an_older_question():
+    """`open_proposal` reaches this function only when `read_context` found no question opened AFTER the summary (first real use, 2026-09-30)."""
+    assert _with_proposal("sí", pending=FREE_TEXT) == Shortcut("confirm_proposal", {"proposal_id": 42})
+    assert _with_proposal("1", pending=PENDING) == Shortcut("confirm_proposal", {"proposal_id": 42})   # the digit is the confirmation, not the question's first option
+    assert _with_proposal("2", pending=PENDING).route == "correct_proposal" and _with_proposal("3", pending=PENDING).route == "discard_proposal"
+
+
+def test_an_answer_that_is_not_a_yes_fix_or_discard_still_reaches_the_older_question():
+    assert _with_proposal("rivas", pending=PENDING) == Shortcut("resume_pending", {"reply": {"text": "rivas", "button_id": None}})
+    assert _with_proposal("rivas carmona julián", pending=PENDING) is None  # nothing it can place: the model reads it
+
+
+def test_a_yes_is_not_a_confirmation_when_a_request_waits_or_a_file_came():
+    assert _with_proposal("sí", queue=[{"request": 8, "group": "documents", "text": "x"}]).route == "queue_go"  # the last prompt was the queue's
     assert _with_proposal("sí", files=True) is None
 
 

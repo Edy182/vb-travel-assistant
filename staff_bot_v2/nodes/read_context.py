@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from datetime import datetime
 
 from staff_bot_v2.confirm import open_proposal
 from staff_bot_v2.nodes.ask_for_data import Option, QuestionKind, build_question
@@ -53,6 +54,7 @@ class PendingQuestionInfo:
     draft_id: int | None
     operation_id: int | None
     text: str  # what the person was shown, rendered again
+    created_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -79,7 +81,7 @@ def pending_questions(conn, tenant_id: int, salesperson_id: int) -> list[Pending
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT id, draft_id, operation_id, data, options, attempts FROM pending_questions
+            SELECT id, draft_id, operation_id, data, options, attempts, created_at FROM pending_questions
             WHERE tenant_id = %s AND vendedor_id = %s AND status = 'open'
               AND (expires_at IS NULL OR expires_at > now())
             ORDER BY id DESC
@@ -88,12 +90,12 @@ def pending_questions(conn, tenant_id: int, salesperson_id: int) -> list[Pending
         )
         rows = cur.fetchall()
     found = []
-    for question_id, draft_id, operation_id, data, options, attempts in rows:
+    for question_id, draft_id, operation_id, data, options, attempts, created_at in rows:
         kind = QuestionKind(data["kind"])
         opts = tuple(Option(**o) for o in (options or []))
         text = build_question(kind, data.get("subject", {}), list(opts), question_id=question_id, attempt=0)[0].body
         found.append(PendingQuestionInfo(question_id, kind, data.get("subject", {}), opts, attempts,
-                                         draft_id, operation_id, text))
+                                         draft_id, operation_id, text, created_at))
     return found
 
 
@@ -145,4 +147,6 @@ def read_context(
         file_names=tuple(file_names),
     )
     proposal = open_proposal(conn, tenant_id, salesperson_id)
+    if proposal and pending and pending.created_at and proposal.created_at and pending.created_at > proposal.created_at:
+        proposal = None  # a question was asked AFTER the summary: that is the last thing the person saw, so a typed "1" answers it
     return UnderstandContext(router_context, pending, len(questions), proposal.id if proposal else None)

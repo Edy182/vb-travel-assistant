@@ -156,3 +156,10 @@ state; the PARENT graph does the routing (this piece never runs another one). Th
 ## Status update (2026-09-29, audit against this document)
 Since the notes above: the parent graph (`turn.py`) reads `route` and runs the subgraphs; a typed "sí" / "corregir" / "descartar" to an open proposal is a shortcut (only when no question is open, nothing waits and no file came: otherwise the model reads it with the
 question in front); `ask_which_pending` is BUILT (document 15). Still not built: resuming a queued request over a real subgraph other than documents and register.
+
+## Status update (2026-09-30, first real use): the newest thing the bot said wins
+A typed "1" did not confirm a fresh summary because a question left unanswered from the test before was still open (7 days): the shortcut required NO open question, so the "1" went to the router, which doubted, and the bot asked "¿a cuál te refieres?" (listing only the old question). On the text channel the buttons go out as
+"Responde: 1) Confirmar 2) Corregir 3) Descartar", so the typed digit IS how a proposal is confirmed today. **Cause: my rule ignored recency, not too little model.** The router did the right thing (it doubted); the failure was a deterministic precondition that was too strict, in a place where the deterministic fact (which message the bot sent last) is
+MORE reliable than a model's guess. Now `read_context` reports the open proposal only when no question was opened after it, and `resolve_shortcut` checks the proposal FIRST (an answer that is not a clear yes / fix / discard still falls through to the older question's options). Writes stay deterministic: a model never decides that an ambiguous
+message confirms one. What a model could add later, measured first: understanding natural confirmations ("sí dale, regístrala"); the list of clear yeses is short and is to be extended with real cases (document 14, decision 7).
+**Known, not built:** when the router is unsure and a summary is open, `ask_which_pending` lists the open QUESTIONS but not the summary as an option.
