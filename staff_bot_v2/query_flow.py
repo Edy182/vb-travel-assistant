@@ -28,6 +28,7 @@ from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.answer_general import answer_general
 from staff_bot_v2.nodes.compose_answer import compose_answer
+from staff_bot_v2.nodes.find_operation import find_operation
 from staff_bot_v2.nodes.plan_query import CheckedPlan, plan_query
 from staff_bot_v2.nodes.query_tools import aggregate_summary, look_up_supplier, operation_detail, search_operations
 from staff_bot_v2.summaries import format_date
@@ -67,16 +68,38 @@ def _answer(conn, adapter, user: User, question: str, results: dict) -> dict:
     return _say(ResultType.QUERY, text=text)
 
 
-def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today) -> dict:
-    """From a question to: the answer, or which operation it is about, or that it cannot be answered."""
+def _in_focus(conn, user: User, state: State) -> tuple[int, str, str] | None:
+    """The operation being talked about (`active_operation`, document 20 section 1: written by the subgraphs, kept between turns), as (id, client, destination), but only while the
+    conversation is recent: it is used when the bot said something in the last minutes (`read_context.LAST_BOT_MAX_AGE_MINUTES`), so an operation from yesterday is never "that one".
+    Read again from the database, so what is gone or not in the franchise is not in focus."""
+    operation_id = state.get("active_operation")
+    if not operation_id or not (state.get("context") or {}).get("last_bot"):
+        return None
+    found = find_operation(conn, user["tenant_id"], int(operation_id))
+    return (found.id, found.client, found.destination) if found else None
+
+
+def _with_focus(update: dict, operation_id: int | None) -> dict:
+    return {**update, "active_operation": operation_id} if operation_id else update
+
+
+def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today, recent_bot: tuple[str, ...] = (), focus: tuple[int, str, str] | None = None) -> dict:
+    """From a question to: the answer, or which operation it is about, or that it cannot be answered. `recent_bot` and `focus` are the conversation's context (document 20, sheet 1
+    and section 1): with them a follow-up ("y la franquicia", "de qué vendedor es") is read against what was just said; without them nothing changes."""
     tenant_id = user["tenant_id"]
     try:
-        plan = plan_query(conn, tenant_id, adapter, message_text=text, today=today, salesperson_id=user["salesperson_id"])
+        plan = plan_query(conn, tenant_id, adapter, message_text=text, today=today, salesperson_id=user["salesperson_id"], recent_bot=recent_bot,
+                          focus=focus[1:] if focus else None)
     except llm.InvalidOutputError:
         return _say(ResultType.UNCLEAR)  # never guess what to read
     if plan.tool == "unsupported":
         return _say(ResultType.NOT_DONE, reason=UNSUPPORTED)
+    if focus and plan.tool == "search_operations" and plan.one_operation and not (plan.client or plan.destination or plan.folio_number or plan.booking_number):
+        # The model said the question is about ONE operation and named none: the referent is the one in focus. The code decides that, from what the model said and what is stored.
+        detail = operation_detail(conn, user, focus[0])
+        return _with_focus(_answer(conn, adapter, user, text, detail), focus[0]) if detail else _say(ResultType.NOT_FOUND)
     results = _run_plan(conn, user, plan, today=today)
+    operation_id = None
     if plan.tool == "search_operations" and plan.one_operation:
         if results["total"] == 0:
             return _say(ResultType.NOT_FOUND)
@@ -84,8 +107,9 @@ def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today
             subject = {"flow": FLOW, "purpose": "which", "question": text}
             _, messages = afd.open_question(conn, tenant_id, user["salesperson_id"], QuestionKind.WHICH_OPERATION, subject, _options(results))
             return {"output": messages}
-        results = operation_detail(conn, user, results["ids"][0]) or results
-    return _answer(conn, adapter, user, text, results)
+        operation_id = results["ids"][0]
+        results = operation_detail(conn, user, operation_id) or results
+    return _with_focus(_answer(conn, adapter, user, text, results), operation_id)
 
 
 def general_step(conn, adapter: llm.ProviderAdapter, user: User, text: str) -> dict:
@@ -100,7 +124,7 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
     detail = operation_detail(conn, user, int(outcome.answer["value"]))
     if detail is None:
         return _say(ResultType.NOT_FOUND)
-    return _answer(conn, adapter, user, outcome.subject["question"], detail)
+    return _with_focus(_answer(conn, adapter, user, outcome.subject["question"], detail), int(outcome.answer["value"]))
 
 
 def make_query(get_conn, adapter: llm.ProviderAdapter):
@@ -119,7 +143,10 @@ def make_query(get_conn, adapter: llm.ProviderAdapter):
             return {**_say(ResultType.NOT_AVAILABLE), "control": control}
 
     def ask(state: State) -> dict:
-        return _guarded(state, lambda: ask_step(get_conn(), adapter, state["user"], _wording_text(state), today=register_flow.local_today(state)))
+        context = state.get("context") or {}
+        recent = tuple(line for line in [context.get("last_bot"), *(context.get("earlier_bot") or ())] if line)
+        return _guarded(state, lambda: ask_step(get_conn(), adapter, state["user"], _wording_text(state), today=register_flow.local_today(state), recent_bot=recent,
+                                                focus=_in_focus(get_conn(), state["user"], state)))
 
     def general(state: State) -> dict:
         return _guarded(state, lambda: general_step(get_conn(), adapter, state["user"], _wording_text(state)))

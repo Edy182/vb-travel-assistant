@@ -31,3 +31,9 @@ python evals/staff_v2/validate_rules.py
 - `test:<file>::<function>` references point to a pytest test in the repo (used for rules that need no conversation, like idempotency); `validate_rules.py` checks that the function exists. A rule with `blocked_by` says which slice it waits for.
 - `conv:` cases are from `evals/crm/casos_conversacion.json` (the previous bot) and get ported to the new bot. The
   `sint_insiste_sin_dinero` one contradicts the new specification and has to be changed or withdrawn.
+
+## Free checks (no model) to run before every PR of the staff bot v2
+- `python evals/staff_v2/validate_rules.py`: every rule has cases and every case exists.
+- `python evals/staff_v2/sin_contratos_huecos.py`: every field of the graph state declared in document 20 has a writer and a reader, or is a declared deviation with its reason (2026-09-30: `active_operation` had none and the conversation memory was missing).
+- `python evals/crm/sin_nombres_rotos.py` and `python evals/crm/sin_puntos_ciegos.py`.
+

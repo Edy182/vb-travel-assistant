@@ -131,6 +131,31 @@ def test_only_the_most_recent_text_message_counts_and_attachments_are_skipped(co
     assert _read(conn, who).router.last_bot == "segundo"
 
 
+def test_the_three_messages_before_the_last_one_come_too_newest_first_and_only_the_recent_ones(conn, who):
+    """Document 20, sheet 1: the router sees "the last four lines" (the last one and up to three before it)."""
+    _say(conn, who, {"body": "hace una hora"}, key="old", minutes_ago=90)        # outside the window: never shown
+    for index, text in enumerate(("uno", "dos", "tres", "cuatro", "cinco")):
+        _say(conn, who, {"body": text}, key=f"n{index}")
+    router = _read(conn, who).router
+    assert router.last_bot == "cinco" and router.earlier_bot == ("cuatro", "tres", "dos")
+
+
+def test_with_one_message_only_there_are_no_earlier_ones_so_the_prompt_is_what_it_always_was(conn, who):
+    _say(conn, who, {"body": "solo uno"})
+    router = _read(conn, who).router
+    assert router.earlier_bot == ()
+    from staff_bot_v2.nodes.classify_request import build_user_prompt
+    assert "earlier" not in build_user_prompt("y la franquicia", router)
+
+
+def test_when_the_last_thing_said_is_the_pending_question_no_earlier_lines_are_shown_either(conn, who):
+    _say(conn, who, {"body": "antes"}, key="before")
+    qid = _ask(conn, who)
+    _say(conn, who, {"body": "¿De quién es?", "buttons": [{"id": f"p:{qid}:0", "label": "Uno"}]}, message_type="buttons", key="q")
+    router = _read(conn, who).router
+    assert router.last_bot is None and router.earlier_bot == ()
+
+
 def test_buttons_and_lists_count_by_their_body(conn, who):
     _say(conn, who, {"body": "¿Cuál te mando?", "buttons": [{"id": "x", "label": "Uno"}]}, message_type="buttons")
     assert _read(conn, who).router.last_bot == "¿Cuál te mando?"

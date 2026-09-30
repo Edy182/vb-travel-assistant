@@ -187,6 +187,46 @@ If any of these surface a concern, raise it with the user before acting.
 
 ---
 
+## Fidelidad a los diseños del staff bot v2 (obligatoria)
+
+Edgar lo ha pedido en cada tarea y se ha incumplido varias veces: el incidente del primer uso
+real (2026-09-30), y otra vez con la consulta, donde `active_operation` y "las últimas líneas"
+del doc 20 quedaron declarados y nunca construidos. Cada fallo fue de fidelidad mía, no de los
+diseños. Esta sección es el procedimiento, no una sugerencia.
+
+**Antes de construir un subgrafo o pieza (todo, no solo su propio doc):**
+1. Leer el doc del subgrafo **y los contratos transversales**: `20-contracts.md` (§1 estado: cada
+   campo con "escrito por" y "se conserva entre turnos"; §3 hojas: cada "Ve" y "Nunca ve"; §4
+   herramientas; §5 plantillas), `05-graph.md` (§14 ajustes), `04-taxonomy.md` (memoria y contexto),
+   `02-what-the-bot-does.md` (reglas) y `21-slice-plan.md` (qué reglas van primero).
+2. Sacar de ahí una lista escrita: campos del estado que toca, entradas de cada nodo con modelo,
+   reglas (`evals/staff_v2/rules.json`) y errores residuales ya anotados (doc 13).
+3. Buscar la práctica en la web **abriendo las páginas** (no solo los resúmenes de la búsqueda),
+   incluida la documentación de LangGraph; citarla con enlace en el doc 06.
+
+**Mientras se construye:** cada desviación del diseño se declara en el momento, con su razón, en
+el docstring del archivo y en el doc 06, y la decide Edgar. Nunca una desviación silenciosa, y
+nunca "construir menos de lo que dice el diseño" sin decirlo.
+
+**Antes de abrir el PR (revisión de cierre, siempre, sin que nadie la pida):**
+- Campo del estado declarado en el doc 20 → debe haber quién lo escribe y quién lo lee en el
+  código; si no, construirlo o declarar la desviación. (`active_operation` y `work` se quedaron
+  sin uso: así se escapó.)
+- Cada "Ve" de cada hoja de modelo → comparar contra lo que el constructor del prompt pasa de
+  verdad.
+- Cada regla que el subgrafo toca → tiene casos en `rules.json`, y las que quedan sin caso
+  llevan su nota de por qué.
+- Los errores residuales anotados en los docs son deuda conocida: no esperar a que salgan en uso.
+- Correr `python evals/staff_v2/sin_contratos_huecos.py` (gratis): falla si un campo del estado declarado en el doc 20 no tiene quien lo escriba y lo lea.
+
+**Revisar el chat real tras cada despliegue** (`/debug/conversation`) y, para cada fallo, preguntar
+primero "¿esto ya estaba en los diseños?" antes de proponer el arreglo; si estaba, decirlo con
+honestidad (fue fidelidad, no diseño) y corregir leyendo el resto del diseño, no solo el síntoma.
+
+Pruebas con modelo real: solo los escenarios que el cambio toca (ver "Disciplina de gasto").
+
+---
+
 ## Tier 3 worker — active context (updated 2026-04-28)
 
 The **Tier 3 worker** is a FastAPI service in `worker/` deployed on Railway. It listens

@@ -13,7 +13,7 @@ from staff_bot_v2.nodes.verify_figures import unverified_figures
 from staff_bot_v2.tests._factories import make_salesperson, make_tenant
 from staff_bot_v2.tests.test_convert_quote import quote
 from staff_bot_v2.tests.test_register_flow import conn  # noqa: F401
-from staff_bot_v2.tests.test_turn import TWICE, route, scene  # noqa: F401
+from staff_bot_v2.tests.test_turn import TWICE, link_secret, route, scene  # noqa: F401
 from staff_bot_v2.tests.test_query_tools import pay, set_dates
 
 TODAY = date(2026, 9, 29)
@@ -303,3 +303,128 @@ def test_the_query_reads_nothing_and_writes_nothing(scene):
     scene.say("qué tiene Norma")
     assert scene.rows("SELECT count(*), sum(version) FROM operations WHERE tenant_id = %s") == before
     assert scene.rows("SELECT count(*) FROM drafts WHERE tenant_id = %s")[0][0] == 0
+
+
+# ---- the conversation's context: a follow-up is read against what was just said (document 20, sheet 1 and section 1: `active_operation`) ----
+
+@pytest.fixture()
+def talking(scene):
+    """The scene with a checkpointer, like production: what a turn leaves in the state (the operation in focus) is there for the next one."""
+    from langgraph.checkpoint.memory import InMemorySaver
+    from staff_bot_v2.turn import make_turn_graph
+    from staff_bot_v2.tests.test_turn import BASE
+    graph = make_turn_graph(lambda: scene.conn, scene.model, scene.storage, base_url=BASE).compile(checkpointer=InMemorySaver())
+    config = {"configurable": {"thread_id": f"{scene.tenant}:{scene.person}"}}
+
+    class Threaded:
+        def invoke(self, inp, **_):
+            return graph.invoke(inp, config)
+
+    scene.graph, scene.state_of = Threaded(), lambda: graph.get_state(config).values
+    return scene
+
+
+def two_julians(scene):
+    rivas = sale(scene, "Julián Rivas Carmona", "Cancún", commission="2000")
+    sale(scene, "Julián Soto Vega", "Mérida")
+    return rivas
+
+
+def test_a_follow_up_with_no_name_is_about_the_operation_the_last_answer_was_about(talking):
+    rivas = two_julians(talking)
+    talking.model.will(route(4), plan(one_operation=True, client="Julián Rivas"), said("Julián Rivas Carmona va a Cancún."))
+    talking.say("qué tiene Julián Rivas")
+    assert talking.state_of()["active_operation"] == rivas
+    talking.model.will(route(4), plan(one_operation=True), said("Lo registró Test person."))        # "de qué vendedor es": the model names nobody
+    [(kind, body)] = talking.say("de qué vendedor es")
+    assert kind == "text" and body["body"] == "Lo registró Test person." and talking.question_id() is None     # NOT "¿de cuál hablas?" although two Julián exist
+    seen = talking.model.shown[-2]                                                                  # what the planner was given
+    assert "Operation in focus" in seen and "Julián Rivas Carmona" in seen and "The bot's last messages" in seen
+    assert "Rivas" in talking.model.shown[-1] and "Soto" not in talking.model.shown[-1]             # and the answer was written from THAT operation only
+
+
+def test_a_question_that_names_someone_is_about_who_it_names_focus_or_not(talking):
+    two_julians(talking)
+    talking.model.will(route(4), plan(one_operation=True, client="Julián Rivas"), said("Rivas."))
+    talking.say("qué tiene Julián Rivas")
+    talking.model.will(route(4), plan(one_operation=True, client="Julián Soto"), said("Soto va a Mérida."))
+    [(kind, body)] = talking.say("y Julián Soto")
+    assert body["body"] == "Soto va a Mérida." and "Soto" in talking.model.shown[-1] and "Rivas" not in talking.model.shown[-1]
+
+
+def test_the_first_question_carries_no_context_so_the_planner_prompt_is_what_it_was(talking):
+    two_julians(talking)
+    talking.model.will(route(4), plan(tool="aggregate_summary", metric="commissions"), said("Llevas $2,001 MXN."))
+    talking.say("cuánto llevo de comisión")
+    assert "Operation in focus" not in talking.model.shown[1] and "last messages" not in talking.model.shown[1]
+
+
+def test_an_operation_from_a_while_ago_is_not_that_one(talking):
+    two_julians(talking)
+    talking.model.will(route(4), plan(one_operation=True, client="Julián Rivas"), said("Rivas."))
+    talking.say("qué tiene Julián Rivas")
+    with talking.conn.cursor() as cur:                                                              # the conversation went quiet for two hours
+        cur.execute("UPDATE outbox SET created_at = now() - interval '2 hours' WHERE tenant_id = %s", (talking.tenant,))
+    talking.conn.commit()
+    talking.model.will(route(4), plan(one_operation=True))
+    [(kind, body)] = talking.say("de qué vendedor es")
+    assert "¿De cuál hablas?" in body["body"] and "Operation in focus" not in talking.model.shown[-1]   # asked, not guessed from yesterday
+
+
+def test_the_operation_in_focus_is_read_again_from_the_database_so_a_foreign_one_is_ignored(talking):
+    from staff_bot_v2.query_flow import _in_focus
+    other = make_tenant(talking.conn)
+    foreign = quote(talking.conn, other, make_salesperson(talking.conn, other), "Ajeno Ajeno", "Roma", kind="sale")
+    user = {"tenant_id": talking.tenant, "salesperson_id": talking.person, "name": "x", "role": "salesperson", "timezone": "America/Mexico_City"}
+    assert _in_focus(talking.conn, user, {"active_operation": foreign, "context": {"last_bot": "algo"}}) is None
+    assert _in_focus(talking.conn, user, {"active_operation": 10**9, "context": {"last_bot": "algo"}}) is None
+    assert _in_focus(talking.conn, user, {"active_operation": None, "context": {"last_bot": "algo"}}) is None
+
+
+def test_the_choice_from_a_list_leaves_that_operation_in_focus(talking):
+    rivas = two_julians(talking)
+    talking.model.will(route(4), plan(one_operation=True, client="Julián"))
+    [(kind, body)] = talking.say("cuándo sale Julián")
+    talking.model.will(said("Rivas sale pronto."))
+    talking.say(button=next(b["id"] for b in body["buttons"] if "Rivas" in b["label"]))
+    assert talking.state_of()["active_operation"] == rivas
+
+
+def test_a_registration_a_conversion_and_a_delivered_file_leave_their_operation_in_focus(talking):
+    from staff_bot_v2.register_flow import _done
+    assert _done({"kind": "quote", "folio_number": 1, "operation_id": 7}, already=False)["active_operation"] == 7
+    assert _done({"converted": True, "folio_number": 1, "operation_id": 8}, already=False)["active_operation"] == 8
+    assert "active_operation" not in _done({"kind": "quote", "folio_number": 1}, already=False)
+    operation = talking.operation("Julián Rivas", "Japón")
+    talking.document(operation, "itinerary")
+    talking.model.will(route(8), __import__("staff_bot_v2.nodes.interpret_document_request", fromlist=["x"]).InterpretRequestOutput(
+        operation_ref=1, document_type=__import__("staff_bot_v2.contracts", fromlist=["x"]).DocumentType.ITINERARY))
+    talking.say("el itinerario de Julián")
+    assert talking.state_of()["active_operation"] == operation
+
+
+def test_the_operation_in_focus_survives_a_restart_through_the_real_postgres_checkpointer(scene):
+    """Production keeps the state with PostgresSaver on the thread `tenant:salesperson`: the focus must come back after the process is gone (a new connection and a new compiled graph)."""
+    import os
+    from langgraph.checkpoint.postgres import PostgresSaver
+    from staff_bot_v2.tests.test_turn import BASE
+    from staff_bot_v2.turn import make_turn_graph
+    dsn = os.environ["STAFF_BOT_DEV_DATABASE_URL"]
+    rivas = two_julians(scene)
+    config = {"configurable": {"thread_id": f"{scene.tenant}:{scene.person}:focus"}}
+
+    def turn(graph, text, sid):
+        graph.invoke({"user": {"tenant_id": scene.tenant, "salesperson_id": scene.person, "name": "x", "role": "salesperson", "timezone": "America/Mexico_City"},
+                      "input": {"sid": sid, "text": text, "channel_source": "text", "received_at": "2026-09-29T12:00:00Z"},
+                      "control": {"trace_id": "t", "errors": [], "retries": 0}}, config)
+
+    scene.model.will(route(4), plan(one_operation=True, client="Julián Rivas"), said("Julián Rivas Carmona va a Cancún."))
+    with PostgresSaver.from_conn_string(dsn) as saver:
+        saver.setup()
+        turn(make_turn_graph(lambda: scene.conn, scene.model, scene.storage, base_url=BASE).compile(checkpointer=saver), "qué tiene Julián Rivas", "SMF1")
+    scene.model.will(route(4), plan(one_operation=True), said("Lo registró Test person."))
+    with PostgresSaver.from_conn_string(dsn) as saver2:                                              # "the process restarted"
+        graph = make_turn_graph(lambda: scene.conn, scene.model, scene.storage, base_url=BASE).compile(checkpointer=saver2)
+        turn(graph, "de qué vendedor es", "SMF2")
+        assert graph.get_state(config).values["active_operation"] == rivas
+    assert scene.question_id() is None and "Soto" not in scene.model.shown[-1]

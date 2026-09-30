@@ -71,6 +71,7 @@ class Metered:
 # --- the shared franchise ---
 
 def build(conn, tmp, meter, key):
+    from langgraph.checkpoint.memory import InMemorySaver
     scene = Scene(conn, Path(tmp))
     scene.ops = {
         "julian": scene.operation("Julián Rivas Carmona", "Japón"),
@@ -79,10 +80,17 @@ def build(conn, tmp, meter, key):
         "ana": scene.operation("Ana Duarte", "Oaxaca"),
         "luis": scene.operation("Luis Duarte", "Los Cabos"),
     }
-    scene.graph = make_turn_graph(
+    graph = make_turn_graph(
         lambda: conn, Metered(llm.AnthropicAdapter(key), meter), scene.storage, base_url=BASE,
         router_adapter=Metered(llm.AnthropicAdapter(key, model=ROUTER_MODEL), meter),
-        register_adapter=Metered(llm.AnthropicAdapter(key, model=READ_MATERIAL_MODEL), meter)).compile()
+        register_adapter=Metered(llm.AnthropicAdapter(key, model=READ_MATERIAL_MODEL), meter)).compile(checkpointer=InMemorySaver())  # like production: the state (the operation in focus) lives between turns
+    config = {"configurable": {"thread_id": f"{scene.tenant}:{scene.person}"}}
+
+    class Threaded:  # the scene calls `graph.invoke(input)`; production gives every call the person's thread
+        def invoke(self, inp, **_):
+            return graph.invoke(inp, config)
+
+    scene.graph = Threaded()
     with conn.cursor() as cur:  # the franchise's directory: one wholesaler, so a name can match it or not
         cur.execute("INSERT INTO suppliers (tenant_id, name, normalized_name) VALUES (%s, 'Mayoreo Sol', %s) RETURNING id",
                     (scene.tenant, normalize_supplier_name("Mayoreo Sol")))
@@ -727,6 +735,37 @@ def query_the_owner_asking_for_the_franchise_gets_it(scene):
     seed_sale(scene, "Julian Rivas", "Cancun", commission="2000")
     text = text_of(scene.say("cuanta comision lleva toda la franquicia este mes", role="owner"))
     return ("ok", "") if ("2,000" in text or "2000" in text) else ("WRONG", text[:220])
+
+
+def query_a_short_followup_keeps_the_topic_of_the_last_question(scene):
+    """Found in the first real use: after "cuánto llevo de comisión", "Y la franquicia" got the 'not sure what you need' menu."""
+    seed_sale(scene, "Julian Rivas", "Cancun", commission="2000")
+    scene.say("cuanto llevo de comision este mes", role="owner")
+    text = text_of(scene.say("Y la franquicia", role="owner"))
+    if "No estoy seguro" in text:
+        return "OTHER", text[:160]
+    return ("ok", "") if ("2,000" in text or "2000" in text) else ("WRONG", text[:200])
+
+
+def query_a_follow_up_without_a_name_is_about_the_sale_just_discussed(scene):
+    """Found in the first real use: "de qué vendedor es" after talking about one sale asked "¿de cuál hablas?" (two Julián exist)."""
+    seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", commission="2000")   # a name no other operation of the shared franchise has: the first question names ONE sale
+    scene.say("qué tiene Norma")
+    sent = scene.say("de qué vendedor es")
+    text = text_of(sent)
+    if "¿De cuál hablas?" in text or has_buttons(sent):
+        return "ASKED", text[:200]
+    if "no leo" in text or "No estoy seguro" in text:
+        return "OTHER", text[:200]
+    return ("ok", "") if "Norma" in text or "Test person" in text or "registr" in text.lower() else ("OTHER", text[:200])
+
+
+def query_a_follow_up_about_a_named_client_is_not_hijacked_by_the_focus(scene):
+    seed_sale(scene, "Julian Rivas Carmona", "Cancun")
+    seed_sale(scene, "Julian Soto Vega", "Merida")
+    scene.say("qué tiene Julian Rivas")
+    text = text_of(scene.say("y a dónde va Julian Soto"))
+    return ("ok", "") if "Merida" in text or "Mérida" in text else ("WRONG", text[:200])
 
 
 def query_balance_of_one_sale_is_computed_by_the_code(scene):
