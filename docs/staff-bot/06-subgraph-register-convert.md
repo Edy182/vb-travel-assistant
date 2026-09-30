@@ -162,8 +162,7 @@ the summary is proposed with its three buttons, and `Confirmar` writes the opera
   `Descartar` closes both.
 - **Wrong values** (`operation_data.problems`): a REQUIRED one is emptied and asked again with the reason ("La fecha de regreso quedó antes de la de salida."); an optional
   one (a payment date on a quote) is removed and the person is told ("Quité ese dato."), because asking for something optional leaves no way to say "there is none".
-- **Supplier**: an exact name is taken; a single similar one is taken and marked "(con duda)"; several or none are asked as options from the directory (more than 10: by name);
-  an EMPTY directory blocks the registration and says why (adding a supplier from the chat is slice 7). A supplier deleted between the options and the tap is asked again.
+- **Supplier** (see the DEVIATION below): an exact name is linked to its entry; a single similar one is linked and marked "(con duda)"; several similar or none stay as the typed text.
 - **A typed "sí" / "corregir" / "descartar"** (the short lists of `confirm.read_reply`, whole message) is routed without a model, but ONLY when no question is open, nothing waits in
   the queue and no file came: there "1", "2" and "sí" mean something else and the model reads the message with the question in front. A write is never done on an ambiguous word.
 - **Failures never lose the answer**: the question row is already closed when its answer arrives, so a spend limit or a reading that is invalid twice asks the SAME question again with a note.
@@ -176,3 +175,14 @@ the summary is proposed with its three buttons, and `Confirmar` writes the opera
 - **Not measured with the real model yet**: the conversations here use a fake model, so they prove the plumbing, not the reading. `evals/staff_v2/conversations_real.py` is the place for that.
 - **Known limits**: a proposal that expires (24 h) leaves its draft open until the draft's own 7 days; a node that re-runs after a crash may create a second draft; typed "sí" doesn't confirm while an
   unrelated question is open (says nothing wrong, just goes through the model); `Corregir` applies only the first thing it can read when the price is unclear; nothing yet reads PDFs or images.
+
+### DEVIATION (2026-09-29, Edgar): the supplier does not have to be in the directory
+Rules REG-01, REG-02 and REG-13 and documents 02, 12, 19 and 21 said a supplier is always a directory entry (an id, never free text). Edgar decided that for now it need not be. What changed, and why it is safe:
+- `missing()` accepts a supplier that is only a name (`supplier_name`); `supplier_id` stays the link to the directory when the name matched one (`register_flow._adopt_supplier`).
+- A **quote** keeps the name as text (`operations.supplier_name`, `supplier_id` NULL): the table's CHECK only requires a directory supplier on a sale.
+- A **sale** needs `supplier_id` (the CHECK stays as it was: dropping it would change what the panel can assume), so `write_operation` **adds the entry** (`find_or_create_supplier`, same transaction: a registration that fails leaves no supplier
+  behind, two at once find the same entry through the partial unique index, a `history` row records it) and the summary says "(nuevo: se agrega a tu directorio)" BEFORE the yes. Confirming is the consent REG-13 asked for; the "offer to add" question is not built.
+- **Risk, accepted by the declaration**: a typo that is not similar enough to an existing name (trigram similarity below 0.4) becomes a new directory entry; `Corregir` before confirming fixes it, and slice 7's rename and merge will clean up the rest.
+- The old `WHICH_SUPPLIER` question (choose among the directory's entries) was deleted, not left as dead code.
+- **[NEEDS CLARIFICATION]** REG-05 (someone who only asks for a price, with no exact dates, is left out): not applied. A message with no dates opens a draft and the bot asks for them. Whether such an enquiry should be dropped without asking is undecided.
+- **[NEEDS CLARIFICATION]** document 02 says a sale's currency is "pesos if not stated"; `REG-02` in `rules.json` and the code ask for it. Left as the rule table says.

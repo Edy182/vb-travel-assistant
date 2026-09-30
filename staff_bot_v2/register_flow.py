@@ -10,7 +10,7 @@ three buttons of its proposal (`Confirmar` / `Corregir` / `Descartar`).
 
 DECLARED DECISIONS (each reversible):
 - **One field per question.** WhatsApp is a conversation: "¿cuál es el precio?" gets a short answer, and each answer is read for THAT
-  field. Currency and supplier are asked with options (no model); names are taken as typed; dates, price, commission and children
+  field. Currency is asked with options (no model); names, destinations and suppliers are taken as typed; dates, price, commission and children
   go through `read_material` on the labelled reply ("Precio total: 48 mil"), so they keep every check of the reading (quote in
   the material, total not per person, no percentages as amounts). Cost: ~0.010 USD per such answer; a deterministic date parser is
   a later optimisation, not needed to be correct.
@@ -18,8 +18,8 @@ DECLARED DECISIONS (each reversible):
   closes it in the same transaction that writes the operation (`registration.registration_executor`), `Descartar` closes it.
 - **A reply that could not be read asks again**, with a note saying why; it never fills a guess. Model failures (spend cap, an invalid
   answer twice) ask the same field again instead of losing the person's answer: the question row is already closed when the answer arrives.
-- **A supplier that is not in the directory blocks the registration** (REG-13 offers to add it: the suppliers subgraph, slice 7); the
-  draft stays open and the person is told why.
+- **The supplier need not be in the directory** (Edgar, 2026-09-29): an exact name is linked to its entry, a single similar one is linked and marked "(con duda)", anything else stays as the
+  typed text. A QUOTE keeps just the text; a SALE (the table requires a directory supplier) adds the entry when it is written, and the summary says "(nuevo: se agrega a tu directorio)".
 - **The material is text**: the message, or an attached `.txt` (an exported chat). A PDF, an image or a zip is said not to be read yet.
 
 Uses `langgraph` for the graph and our own adapter for the model (no LangChain).
@@ -35,7 +35,7 @@ from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.read_material import Extraction, read_material
 from staff_bot_v2.nodes.resolve_supplier import Outcome as SupplierOutcome
-from staff_bot_v2.nodes.resolve_supplier import list_suppliers, resolve_supplier
+from staff_bot_v2.nodes.resolve_supplier import resolve_supplier
 from staff_bot_v2.operation_data import (
     CURRENCIES, QUOTE_REQUIRED, SALE_EXTRA, Field, Kind, OperationData, clean_name, has_last_name, missing, problems,
 )
@@ -43,7 +43,6 @@ from staff_bot_v2.operation_data import (
 FLOW = "register"
 QUOTE_REQUEST, SALE_REQUEST, CONVERT_REQUEST = 1, 2, 3
 KIND_OF_REQUEST = {QUOTE_REQUEST: Kind.QUOTE, SALE_REQUEST: Kind.SALE}
-MAX_SUPPLIER_OPTIONS = 10   # more than this and the person is asked for the name instead of being shown a list
 MAX_NAME_CHARS = 100        # a name or a place typed as an answer; longer is not a name
 MAX_PROBLEMS = 12           # a draft has fewer kinds of problem than this: more means the settling does not settle
 
@@ -139,31 +138,9 @@ def _ask_currency(conn, user: User, draft_id: int, data: OperationData, *, note:
     return {"output": messages}
 
 
-def _ask_supplier(conn, user: User, draft_id: int, data: OperationData, *, note: str | None = None) -> dict:
-    """The supplier is always one of the directory: shown as options when there are few, asked by name when there are many."""
-    tenant_id = user["tenant_id"]
-    read = data.supplier_name
-    match = resolve_supplier(conn, tenant_id, read)
-    candidates = match.candidates if match.outcome == SupplierOutcome.SEVERAL else list_suppliers(conn, tenant_id, MAX_SUPPLIER_OPTIONS + 1)
-    if not candidates:
-        return _not_done("no tienes proveedores en tu directorio, y todavía no puedo agregarlos desde aquí. "
-                         "Agrégalo en el panel y me mandas los datos otra vez.")
-    if match.outcome == SupplierOutcome.SEVERAL:
-        note = note or f"No sé cuál de tus proveedores es «{read}»."
-    elif read:
-        note = note or f"«{read}» no está en tu directorio de proveedores."
-    if len(candidates) > MAX_SUPPLIER_OPTIONS:
-        return _ask_field(conn, user, draft_id, data, Field.SUPPLIER, note=note)
-    options = [Option(str(c.id), c.name) for c in candidates]
-    subject = {"flow": FLOW, "purpose": "supplier", "draft_id": draft_id, "operation_kind": data.kind.value,
-               "have": _describe(data), "note": note}
-    _, messages = afd.open_question(conn, tenant_id, user["salesperson_id"], QuestionKind.WHICH_SUPPLIER, subject, options,
-                                    draft_id=draft_id)
-    return {"output": messages}
-
-
 def _adopt_supplier(conn, tenant_id: int, data: OperationData, doubts: dict) -> tuple[OperationData, dict]:
-    """A supplier NAME that was read becomes a directory entry when it is one (exact) or clearly one (a single similar, marked as a doubt)."""
+    """A supplier NAME becomes a directory entry when it is one (exact) or clearly one (a single similar, marked as a doubt). Several similar, or none,
+    leave it as the text it was: the directory is not required (Edgar, 2026-09-29), and a sale adds it when it is written."""
     if data.supplier_id is not None or not data.supplier_name:
         return data, doubts
     match = resolve_supplier(conn, tenant_id, data.supplier_name)
@@ -203,21 +180,19 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
     missing, propose the registration. Returns a state update."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     data, doubts = _adopt_supplier(conn, tenant_id, data, doubts)
-    data, asked, note, notices = _settle_problems(data)
+    data, asked, note, notices = _settle_problems(data)  # REG-11: a wrong value is never kept nor guessed
     if not drafts.update_draft(conn, tenant_id, person, draft_id, data, doubts):
         return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
 
-    if asked is None and (absent := missing(data)):
+    if asked is None and (absent := missing(data)):  # REG-01, REG-02, REG-03: without a required field nothing is registered: it stays a draft and the bot asks
         asked = absent[0]
-        if asked == Field.PRICE and price_unclear:  # a price was read but not as a total: say why it is asked again
+        if asked == Field.PRICE and price_unclear:  # REG-08: a price that is not stated as a total is asked, never guessed; say why
             note = "El precio que leí no dice si es el total del viaje o por persona."
     if asked is None:
         _, messages = registration.propose_registration(conn, tenant_id, person, data, today=today, doubts=doubts, draft_id=draft_id)
         update = {"output": [m.model_dump() for m in messages]}
     elif asked == Field.CURRENCY:
         update = _ask_currency(conn, user, draft_id, data, note=note)
-    elif asked == Field.SUPPLIER:
-        update = _ask_supplier(conn, user, draft_id, data, note=note)
     else:
         update = _ask_field(conn, user, draft_id, data, asked, note=note)
     if notices and update.get("output"):
@@ -259,8 +234,8 @@ def register_step(conn, adapter, user: User, text: str, files: list[dict], kind:
     draft = drafts.create_draft(conn, user["tenant_id"], user["salesperson_id"], extraction.data, doubts=extraction.doubts,
                                 material=material, model=adapter.model)
     update = advance(conn, user, draft.id, extraction.data, extraction.doubts, today=today, price_unclear=extraction.price_unit_unclear)
-    if file_note:
-        update["output"] = [*(update.get("output") or []), *[m.model_dump() for m in wording.text_messages(file_note)]]
+    if file_note:  # FIRST, so it merges with the texts before the question: `respond` allows 3 messages a turn and refuses more
+        update["output"] = [*[m.model_dump() for m in wording.text_messages(file_note)], *(update.get("output") or [])]
     return update
 
 
@@ -300,14 +275,9 @@ def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, toda
             return _ask_field(conn, user, draft_id, data, field, note="No pude leer el destino.")
         return advance(conn, user, draft_id, data.with_(destination=clean_name(text)), _without(doubts, "destination"), today=today)
     if field == Field.SUPPLIER:
-        match = resolve_supplier(conn, user["tenant_id"], text)
-        if match.outcome in (SupplierOutcome.EXACT, SupplierOutcome.ONE_SIMILAR):
-            if match.outcome == SupplierOutcome.ONE_SIMILAR:
-                doubts["supplier"] = f"typed «{text}», taken as «{match.chosen.name}»"
-            else:
-                doubts.pop("supplier", None)
-            return advance(conn, user, draft_id, data.with_(supplier_id=match.chosen.id, supplier_name=match.chosen.name), doubts, today=today)
-        return _ask_supplier(conn, user, draft_id, data.with_(supplier_name=text[:MAX_NAME_CHARS]))
+        if not clean_name(text) or len(text) > MAX_NAME_CHARS:
+            return _ask_field(conn, user, draft_id, data, field, note="No pude leer el proveedor.")
+        return advance(conn, user, draft_id, data.with_(supplier_id=None, supplier_name=clean_name(text)), _without(doubts, "supplier"), today=today)
 
     extraction = _read_labelled(conn, adapter, user, field, reply, data.kind, today)
     merged = drafts.merge_reading(data, extraction.data)
@@ -357,14 +327,6 @@ def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date) ->
     try:
         if kind == QuestionKind.WHICH_CURRENCY:
             return advance(conn, user, draft.id, data.with_(currency=chosen["value"]), _without(doubts, "currency"), today=today)
-        if kind == QuestionKind.WHICH_SUPPLIER:
-            with conn.cursor() as cur:
-                cur.execute("SELECT id, name FROM suppliers WHERE id = %s AND tenant_id = %s AND deleted_at IS NULL", (int(chosen["value"]), tenant_id))
-                row = cur.fetchone()
-            conn.commit()
-            if row is None:  # deleted while the question was open
-                return _ask_supplier(conn, user, draft.id, data.with_(supplier_id=None), note="Ese proveedor ya no está en tu directorio.")
-            return advance(conn, user, draft.id, data.with_(supplier_id=row[0], supplier_name=row[1]), _without(doubts, "supplier"), today=today)
         if kind == QuestionKind.COMPLETE_DRAFT:
             return _fill_field(conn, adapter, user, draft, Field(subject["field"]), chosen["text"], today)
         if kind == QuestionKind.FIX_WHAT:
@@ -413,7 +375,7 @@ GONE_REASON = "esa propuesta ya no está vigente. Dime qué necesitas."
 def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: date) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
 
-    if action == "confirm_proposal":
+    if action == "confirm_proposal":  # TRA-04, TRA-05: expired, discarded or already executed is never executed; a second tap gets the first result
         done = confirm.confirm(conn, tenant_id, person, proposal_id, registration.registration_executor(tenant_id, person, today=today))
         if done.outcome == confirm.Outcome.EXECUTED:
             return _registered(done.result, already=False)
@@ -425,7 +387,7 @@ def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: d
             return _not_done(CONFLICT_REASON)
         return _not_done(GONE_REASON)  # discarded, replaced by a newer one, or not this person's
 
-    if action == "discard_proposal":
+    if action == "discard_proposal":  # REG-03: discarding registers nothing
         done = confirm.discard(conn, tenant_id, person, proposal_id)
         if done.outcome == confirm.Outcome.DISCARDED:
             _close_draft_of(conn, tenant_id, person, proposal_id, "discarded")

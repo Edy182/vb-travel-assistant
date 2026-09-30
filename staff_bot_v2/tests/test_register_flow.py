@@ -133,24 +133,24 @@ def test_discarding_writes_nothing_and_closes_the_draft(scene):
 
 # --- asking for what is missing ---
 
-def test_a_missing_price_is_asked_read_as_a_total_and_then_the_supplier_is_picked_from_a_list(scene):
-    first, second = supplier(scene, "Mayoreo Sol"), supplier(scene, "Viajes Rivas Mayorista")
+def test_a_missing_price_and_then_a_missing_supplier_are_asked_in_order_and_the_supplier_is_linked_to_its_entry(scene):
+    first = supplier(scene, "Mayoreo Sol")
     partial = dict(FULL, price=NONE, price_basis="unknown", supplier=NONE)
     scene.model.will(route(1), reading(**partial))
     asked = scene.say(MESSAGE.replace("Precio total $48,000 MXN. Mayorista: Mayoreo Sol.", ""))
     assert "precio total" in bodies(asked)[0] and "Ya tengo la cotización de Julián Rivas Carmona a Cancún" in bodies(asked)[0]
 
     scene.model.will(route(answers=AP.YES), reading(price=got("48000", "48 mil en total"), price_basis="total"))
-    picked = scene.say("48 mil en total")
-    assert [kind for kind, _ in picked] == ["buttons"] and "proveedor" in picked[0][1]["body"]
-    assert [b["label"] for b in picked[0][1]["buttons"]] == ["Mayoreo Sol", "Viajes Rivas Mayori…"]  # alphabetical; the label is cut to 20
+    asked = scene.say("48 mil en total")
+    assert "¿Con qué proveedor es?" in bodies(asked)[0]
 
     calls = scene.model.calls
-    proposed = scene.say(button=picked[0][1]["buttons"][0]["id"])  # a tap on an option: no model
-    assert scene.model.calls == calls and "Mayoreo Sol" in proposed[0][1]["body"]
+    scene.model.will(route(answers=AP.YES))
+    proposed = scene.say("mayoreo sol")  # typed: checked by code against the directory, no reading model
+    assert scene.model.calls == calls + 1 and "Proveedor: Mayoreo Sol" in proposed[0][1]["body"]
     registered = scene.say(button=proposal_button(proposed, "ok"))
     assert "Listo, registré" in bodies(registered)[0]
-    assert operations(scene)[0][3] == Decimal("48000.00") and operations(scene)[0][5] == first and second != first
+    assert operations(scene)[0][3] == Decimal("48000.00") and operations(scene)[0][5] == first
 
 
 def test_a_percentage_is_not_taken_as_the_commission_amount(scene):
@@ -217,22 +217,51 @@ def test_a_name_with_no_last_name_is_asked_again_and_needs_no_model(scene):
     assert "Julián Rivas" in proposed[0][1]["body"]
 
 
-# --- the supplier is always one of the directory ---
+# --- the supplier need not be in the directory (Edgar, 2026-09-29) ---
 
-def test_a_supplier_that_is_not_in_the_directory_is_asked_among_the_ones_that_are(scene):
+def suppliers(scene):
+    return [row[0] for row in scene.rows("SELECT name FROM suppliers WHERE tenant_id = %s ORDER BY id")]
+
+
+def test_a_quote_with_a_supplier_that_is_not_in_the_directory_keeps_its_name_and_adds_nothing(scene):
     supplier(scene, "Mayoreo Sol")
-    supplier(scene, "Turismo Azteca")
     scene.model.will(route(1), reading(**dict(FULL, supplier=got("Mundo Maya"))))
-    asked = scene.say(MESSAGE.replace("Mayoreo Sol", "Mundo Maya"))
-    assert "«Mundo Maya» no está en tu directorio" in bodies(asked)[0]
-    assert {b["label"] for b in asked[0][1]["buttons"]} == {"Mayoreo Sol", "Turismo Azteca"}
+    sent = scene.say(MESSAGE.replace("Mayoreo Sol", "Mundo Maya"))
+    assert "Proveedor: Mundo Maya" in sent[0][1]["body"] and "nuevo" not in sent[0][1]["body"]
+    scene.say(button=proposal_button(sent, "ok"))
+    assert scene.rows("SELECT supplier_id, supplier_name FROM operations WHERE tenant_id = %s") == [(None, "Mundo Maya")]
+    assert suppliers(scene) == ["Mayoreo Sol"]
 
 
-def test_with_an_empty_directory_the_registration_is_blocked_and_the_reason_said(scene):
-    scene.model.will(route(1), reading(**FULL))
-    said = scene.say(MESSAGE)
-    assert "no tienes proveedores" in bodies(said)[0] and operations(scene) == []
-    assert draft_status(scene) == ["open"]  # kept: adding the supplier and asking again is not starting over
+def test_a_sale_with_a_new_supplier_says_it_will_be_added_and_adds_it_only_on_confirm(scene):
+    scene.model.will(route(2), reading(**dict(FULL, currency=got("MXN", "$48,000 MXN"), supplier=got("Mundo Maya"),
+                                              commission=got("3000", "comisión 3000"), payment_due_date=got("2026-11-30", "pagar antes del 30 de noviembre"))))
+    sent = scene.say(MESSAGE.replace("Mayoreo Sol", "Mundo Maya").replace("Cotización", "Venta") + " Comisión 3000. Pagar antes del 30 de noviembre.")
+    assert "Proveedor: Mundo Maya (nuevo: se agrega a tu directorio)" in sent[0][1]["body"]
+    assert suppliers(scene) == []  # nothing before the yes
+    scene.say(button=proposal_button(sent, "ok"))
+    assert suppliers(scene) == ["Mundo Maya"]
+    [(supplier_id,)] = scene.rows("SELECT supplier_id FROM operations WHERE tenant_id = %s")
+    assert supplier_id is not None
+
+
+def test_a_supplier_that_matches_several_entries_is_kept_as_typed_not_guessed(scene):
+    supplier(scene, "Mayoreo Sol Norte")
+    supplier(scene, "Mayoreo Sol Sur")
+    scene.model.will(route(1), reading(**dict(FULL, supplier=got("Mayoreo Sol"))))
+    sent = scene.say(MESSAGE)
+    assert "Proveedor: Mayoreo Sol" in sent[0][1]["body"] and "Norte" not in sent[0][1]["body"] and "Sur" not in sent[0][1]["body"]
+    scene.say(button=proposal_button(sent, "ok"))
+    assert scene.rows("SELECT supplier_id, supplier_name FROM operations WHERE tenant_id = %s") == [(None, "Mayoreo Sol")]
+
+
+def test_a_supplier_answer_that_is_not_a_name_is_asked_again(scene):
+    scene.model.will(route(1), reading(**dict(FULL, supplier=NONE)))
+    asked = scene.say(MESSAGE.replace(" Mayorista: Mayoreo Sol.", ""))
+    assert "¿Con qué proveedor es?" in bodies(asked)[0]
+    scene.model.will(route(answers=AP.YES))
+    again = scene.say("x" * 150)
+    assert "No pude leer el proveedor" in bodies(again)[0] and operations(scene) == []
 
 
 def test_a_similar_supplier_is_taken_but_marked_as_a_doubt(scene):
@@ -412,14 +441,25 @@ def test_a_supplier_removed_between_the_summary_and_the_tap_is_a_conflict_nothin
     assert operations(scene) == [] and proposal_status(scene) == ["discarded"]
 
 
-def test_a_supplier_deleted_while_its_options_were_shown_is_asked_again_not_taken(scene):
+def test_the_worst_case_of_notices_and_a_waiting_request_still_fits_the_three_messages_of_a_turn(scene):
+    """An unread attachment, a removed optional value, the question/summary AND the queued second request: four things to say. The texts
+    must merge (respond.apply_limits refuses more than 3 messages instead of dropping any)."""
     supplier(scene, "Mayoreo Sol")
-    gone = supplier(scene, "Turismo Azteca")
-    scene.model.will(route(1), reading(**dict(FULL, supplier=got("Mundo Maya"))))
-    asked = scene.say(MESSAGE.replace("Mayoreo Sol", "Mundo Maya"))
-    with scene.conn.cursor() as cur:
-        cur.execute("UPDATE suppliers SET deleted_at = now() WHERE id = %s", (gone,))
-    scene.conn.commit()
-    button = next(b["id"] for b in asked[0][1]["buttons"] if b["label"] == "Turismo Azteca")
-    again = scene.say(button=button)
-    assert "Ese proveedor ya no está en tu directorio" in bodies(again)[0] and operations(scene) == []
+    late = dict(FULL, payment_due_date=got("2027-01-05", "pagar antes del 5 de enero de 2027"))
+    scene.model.will(route(1, 8), reading(**late))
+    sent = scene.say(MESSAGE + " Pagar antes del 5 de enero de 2027. Y mándame el itinerario de Julián.",
+                     files=[("foto.jpg", "image/jpeg", b"\xff\xd8\xff\xe0 jpeg")])
+    assert [kind for kind, _ in sent] == ["text", "buttons", "buttons"]  # notices merged, the summary, the queue's "¿Sigo con eso?"
+    assert "No leí el archivo adjunto" in sent[0][1]["body"] and "Quité ese dato" in sent[0][1]["body"]
+
+
+def test_correcting_the_supplier_relinks_it_to_the_new_entry_and_never_keeps_the_old_id(scene):
+    first, second = supplier(scene, "Mayoreo Sol"), supplier(scene, "Turismo Azteca")
+    scene.model.will(route(1), reading(**FULL))
+    sent = scene.say(MESSAGE)
+    scene.say(button=proposal_button(sent, "fix"))
+    scene.model.will(route(answers=AP.YES), reading(supplier=got("Turismo Azteca", "Turismo Azteca")))
+    proposed = scene.say("el proveedor es Turismo Azteca")
+    assert "Proveedor: Turismo Azteca" in proposed[0][1]["body"]
+    scene.say(button=proposal_button(proposed, "ok"))
+    assert scene.rows("SELECT supplier_id, supplier_name FROM operations WHERE tenant_id = %s") == [(second, "Turismo Azteca")] and first != second

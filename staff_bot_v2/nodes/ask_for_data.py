@@ -64,7 +64,6 @@ class QuestionKind(StrEnum):
     DOCUMENT_TYPE = "document_type"        # what kind of document is it?
     WHICH_DOCUMENT = "which_document"      # which of several documents to send
     COMPLETE_DRAFT = "complete_draft"      # one missing (or wrong) field of a quote or sale being registered; free text
-    WHICH_SUPPLIER = "which_supplier"      # which supplier of the directory
     WHICH_CURRENCY = "which_currency"      # MXN, USD or EUR
     FIX_WHAT = "fix_what"                  # "Corregir": what to change in the proposal; free text
 
@@ -134,8 +133,6 @@ def _register_lead(subject: dict) -> str:
 def _first_line(kind: QuestionKind, subject: dict) -> str:
     if kind == QuestionKind.COMPLETE_DRAFT:
         return f"{_register_lead(subject)} {FIELD_QUESTION[subject['field']]}".strip()
-    if kind == QuestionKind.WHICH_SUPPLIER:
-        return f"{_register_lead(subject)} ¿Con qué proveedor es?".strip()
     if kind == QuestionKind.WHICH_CURRENCY:
         return f"{_register_lead(subject)} ¿En qué moneda es?".strip()
     if kind == QuestionKind.FIX_WHAT:

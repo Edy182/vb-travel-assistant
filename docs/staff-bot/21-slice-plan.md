@@ -87,7 +87,7 @@ delivery with a signed link; `classify_request` with the 89-case set; `ask_for_d
 ## Slice 2: register and convert (requests 1, 2 and 3)
 **Pieces:** document 06 and the `confirm_before_writing` piece (14).
 **Tables:** `drafts`, `operations`, `clients`, `proposals`, `passengers`, `flights`, `services`; **the supplier directory as data** (`suppliers`, `supplier_contacts`) with the initial load done by Edgar and a minimal add outside the chat.
-**Dependency:** `REG-02` requires a supplier from the directory; the suppliers subgraph arrives in slice 7, so here the directory is only read and `REG-13` (offering to add it) stays in slice 7.
+**Dependency:** `REG-01`/`REG-02` require a supplier, **DEVIATION (Edgar, 2026-09-29): a directory entry or, for now, just its name** (a sale adds the entry when it is written, and says so in its summary). The suppliers subgraph arrives in slice 7, so here the directory is only read and matched, and `REG-13` (offering to add it) stays in slice 7.
 **Rules to write first:** `REG-05`, `REG-06`, `REG-10`, `REG-11`, `CNV-02` and `CNV-03`.
 **Conflict to resolve:** the `sint_insiste_sin_dinero` case contradicts `REG-02`; it's changed when ported.
 **Tasks:** `read_material` with literal verification of the evidence; `complete_draft`; rules for each type and for duplicates; `propose_date`; confirmation with before and after, idempotency and expiry; converting as a change of the same record.

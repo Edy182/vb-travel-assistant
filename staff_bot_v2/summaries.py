@@ -17,6 +17,7 @@ from staff_bot_v2.operation_data import Kind, OperationData
 MONTHS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 MAX_SUMMARY_CHARS = 1000  # below the 1024 of a message with buttons
 DOUBT_MARK = " (con duda)"
+NEW_SUPPLIER_MARK = " (nuevo: se agrega a tu directorio)"
 # which fields of `read_material` (its `doubts` keys) each row of the summary depends on
 DOUBT_KEYS = {"Cliente": ("client_name",), "Destino": ("destination",), "Salida": ("departure_date",), "Regreso": ("return_date",),
               "Viajan": ("adults", "children", "children_ages"), "Precio": ("price", "currency"), "Comisión": ("commission",),
@@ -57,6 +58,8 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
     is_sale = data.kind == Kind.SALE
     lines = [f"Esto entendí de la {'venta' if is_sale else 'cotización'}:"]
     supplier = _cut(data.supplier_name, CAPS["place"]) or (f"proveedor #{data.supplier_id}" if data.supplier_id else None)
+    if supplier and is_sale and data.supplier_id is None:  # a sale needs a directory supplier: registering it adds this one, and the person is told
+        supplier += NEW_SUPPLIER_MARK
     rows = [
         ("Cliente", _cut(data.primary_passenger, CAPS["name"])),
         ("Destino", _cut(data.destination, CAPS["place"])),
@@ -69,7 +72,7 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
         ("Pago límite", format_date(data.payment_due_date) if data.payment_due_date else None),
         ("Hotel", _cut(" ".join(x for x in (data.hotel, data.hotel_category) if x), CAPS["place"]) or None),
         ("Notas", _cut(data.notes, CAPS["notes"]) or None),
-        ("Fecha", format_date(data.operation_date or today)),
+        ("Fecha", format_date(data.operation_date or today)),  # REG-06: the date is proposed and shown
     ]
     marked = 0
     for label, value in rows:

@@ -58,9 +58,11 @@ def test_a_quote_does_not_ask_for_what_only_a_sale_needs():
     assert missing(quote(currency=None, commission=None, payment_due_date=None)) == []
 
 
-def test_a_quote_needs_its_supplier_from_the_directory_a_name_alone_is_not_enough():
-    """Edgar, 2026-09-29: a quote has a supplier too."""
-    assert missing(quote(supplier_id=None, supplier_name="Mayoreo Sol")) == [Field.SUPPLIER]
+def test_a_quote_needs_a_supplier_but_a_name_alone_is_enough_for_now():
+    """Edgar, 2026-09-29: a quote has a supplier; it doesn't have to be in the directory yet."""
+    assert missing(quote(supplier_id=None, supplier_name="Mayoreo Sol")) == []
+    assert missing(quote(supplier_id=None, supplier_name=None)) == [Field.SUPPLIER]
+    assert missing(quote(supplier_id=None, supplier_name="   ")) == [Field.SUPPLIER]
 
 
 # --- REG-02: what a sale adds ---
@@ -75,9 +77,9 @@ def test_a_sale_adds_currency_commission_and_due_date_to_what_a_quote_needs():
     assert missing(sale(supplier_id=None)) == [Field.SUPPLIER]
 
 
-def test_a_supplier_that_is_only_a_name_is_not_a_supplier():
-    """It has to come from the directory (an id), never free text (document 12)."""
-    assert missing(sale(supplier_id=None, supplier_name="Mayoreo Sol")) == [Field.SUPPLIER]
+def test_a_sale_with_a_supplier_that_is_only_a_name_is_ready_the_write_adds_it_to_the_directory():
+    assert missing(sale(supplier_id=None, supplier_name="Mayoreo Sol")) == []
+    assert missing(sale(supplier_id=None, supplier_name=None)) == [Field.SUPPLIER]
 
 
 def test_a_currency_that_is_not_one_of_ours_counts_as_missing_and_as_a_problem():

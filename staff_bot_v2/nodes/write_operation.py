@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
+from staff_bot_v2.nodes.resolve_supplier import normalize_supplier_name
 from staff_bot_v2.operation_data import Kind, OperationData, clean_name, missing, problems
 
 
@@ -113,6 +114,24 @@ def find_repeat(conn, tenant_id: int, *, client_name: str, client_phone: str | N
     return RepeatOperation(*row) if row else None
 
 
+def find_or_create_supplier(cur, tenant_id: int, salesperson_id: int, name: str | None, proposal_id: int | None) -> int:
+    """The directory entry of this franchise with that name (accents, case and punctuation ignored), created if there is none. Runs inside the
+    registration's transaction, so a registration that fails leaves no supplier behind; two at once find the same one (the partial unique index)."""
+    normalized = normalize_supplier_name(name)
+    if not normalized:
+        raise NotReadyError("a supplier name with no letters or digits can't become a directory entry")
+    cur.execute("INSERT INTO suppliers (tenant_id, name, normalized_name) VALUES (%s, %s, %s) "
+                "ON CONFLICT (tenant_id, normalized_name) WHERE deleted_at IS NULL DO NOTHING RETURNING id",
+                (tenant_id, clean_name(name), normalized))
+    row = cur.fetchone()
+    if row is not None:
+        cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, proposal_id, status) "
+                    "VALUES (%s, %s, 'supplier', %s, 'created', %s, 'ok')", (tenant_id, salesperson_id, row[0], proposal_id))
+        return row[0]
+    cur.execute("SELECT id FROM suppliers WHERE tenant_id = %s AND normalized_name = %s AND deleted_at IS NULL", (tenant_id, normalized))
+    return cur.fetchone()[0]
+
+
 def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationData, *, today: date,
                     proposal_id: int | None = None, commit: bool = True) -> WrittenOperation:
     """`commit=False` leaves the transaction open for the caller (the confirmation writes the operation and marks its
@@ -126,11 +145,13 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
     try:
         with conn.cursor() as cur:
             folio = next_folio(cur, tenant_id)  # FIRST, on purpose: its row lock serialises the whole registration of this franchise until the commit
-            if data.supplier_id is not None:  # the foreign key doesn't tie a supplier to the franchise: this does
-                cur.execute("SELECT 1 FROM suppliers WHERE id = %s AND tenant_id = %s AND deleted_at IS NULL",
-                            (data.supplier_id, tenant_id))
+            supplier_id = data.supplier_id
+            if supplier_id is not None:  # the foreign key doesn't tie a supplier to the franchise: this does
+                cur.execute("SELECT 1 FROM suppliers WHERE id = %s AND tenant_id = %s AND deleted_at IS NULL", (supplier_id, tenant_id))
                 if cur.fetchone() is None:
-                    raise NotReadyError(f"supplier {data.supplier_id} is not an active supplier of this franchise")
+                    raise NotReadyError(f"supplier {supplier_id} is not an active supplier of this franchise")
+            elif is_sale:  # the table requires a directory supplier on a sale: a name that was typed becomes an entry (the summary said so)
+                supplier_id = find_or_create_supplier(cur, tenant_id, salesperson_id, data.supplier_name, proposal_id)
             client_id, created_client = find_or_create_client(cur, tenant_id, data.primary_passenger, data.client_phone)
             cur.execute(
                 """
@@ -146,7 +167,7 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
                  None if is_sale else when, when if is_sale else None, data.departure_date, data.return_date,
                  data.payment_due_date, data.adults or 0, data.children or 0, list(data.children_ages),
                  None if is_sale else data.price, data.price if is_sale else None, data.commission,
-                 data.currency or "MXN", data.supplier_id, data.supplier_name or "",
+                 data.currency or "MXN", supplier_id, data.supplier_name or "",
                  data.booking_number or "", data.notes or ""))
             (operation_id,) = cur.fetchone()
             cur.execute("INSERT INTO passengers (tenant_id, operation_id, name, type, is_primary) VALUES (%s, %s, %s, 'adult', TRUE)",
