@@ -1,0 +1,300 @@
+# -*- coding: utf-8 -*-
+"""The query subgraph (document 07; rules CST-01 to CST-06, CST-08, GEN-01 to GEN-06): the checks of the model's figures, the nodes one by one, and whole conversations through the
+parent graph with a fake model."""
+from datetime import date
+
+import pytest
+
+from staff_bot_v2 import spend
+from staff_bot_v2.nodes import answer_general as general
+from staff_bot_v2.nodes.compose_answer import AnswerText, compose_answer, render
+from staff_bot_v2.nodes.plan_query import QueryPlan, check_plan
+from staff_bot_v2.nodes.verify_figures import unverified_figures
+from staff_bot_v2.tests._factories import make_salesperson, make_tenant
+from staff_bot_v2.tests.test_convert_quote import quote
+from staff_bot_v2.tests.test_register_flow import conn  # noqa: F401
+from staff_bot_v2.tests.test_turn import TWICE, route, scene  # noqa: F401
+from staff_bot_v2.tests.test_query_tools import pay, set_dates
+
+TODAY = date(2026, 9, 29)
+
+
+def plan(**kw) -> QueryPlan:
+    base = dict(tool="search_operations", one_operation=False, client=None, destination=None, operation_type=None, status=None, folio_number=None, booking_number=None,
+                date_field=None, date_from=None, date_to=None, metric=None, supplier=None, person=None)
+    return QueryPlan(**{**base, **kw})
+
+
+def said(text: str) -> AnswerText:
+    return AnswerText(text=text)
+
+
+RESULTS = {"tool": "search_operations", "total": 1, "shown": 1, "operations": [
+    {"folio": 12, "type": "sale", "status": "active", "client": "Norma Beltrán Ríos", "destination": "Los Cabos", "departure_date": "2026-12-20", "price": "52500.00", "currency": "MXN",
+     "balance": "40000.00", "client_phone": "+525512345678"}]}
+
+
+# ---- verify_figures (CST-06) ----
+
+@pytest.mark.parametrize("answer", [
+    "Norma va a Los Cabos, sale el 20 de diciembre, $52,500 MXN, folio 12.",
+    "Sale el 20 dic 2026 y le faltan 40000.00 MXN.",
+    "Hay 1 venta: folio 12, saldo $40,000 MXN.",
+    "Su teléfono es +525512345678.",
+    "Sin cifras: Norma viaja a Los Cabos.",
+])
+def test_an_answer_whose_figures_are_all_in_the_results_passes(answer):
+    assert unverified_figures(answer, RESULTS) == []
+
+
+@pytest.mark.parametrize("answer,flagged", [
+    ("Cuesta $53,000 MXN.", "53,000"),                                  # an invented amount
+    ("Sale el 21 de diciembre.", "21 de diciembre"),                     # a wrong day
+    ("Sale el 20 de enero.", "20 de enero"),                             # a wrong month
+    ("Sale el 20 de diciembre de 2027.", "20 de diciembre de 2027"),     # a wrong year
+    ("Pagó 12,500 MXN y debe 40,000 MXN.", "12,500"),                    # an amount the tools did not hand over
+    ("Son 2 ventas en total.", "2"),                                     # a count the tools did not give
+    ("Su teléfono es +525512345679.", "525512345679"),
+])
+def test_a_figure_the_results_do_not_contain_is_flagged(answer, flagged):
+    assert flagged in unverified_figures(answer, RESULTS)
+
+
+def test_a_sum_the_model_computed_itself_is_flagged_because_the_tools_are_the_ones_that_add():
+    results = {"tool": "aggregate_summary", "metric": "commissions", "commissions": [{"currency": "MXN", "total": "3000.00", "count": 1}, {"currency": "USD", "total": "200.00", "count": 1}]}
+    assert unverified_figures("Tienes $3,000 MXN y $200 USD.", results) == []
+    assert unverified_figures("En total son 3,200.", results) == ["3,200"]
+
+
+def test_a_number_inside_a_hostile_text_of_the_results_does_not_make_other_numbers_true():
+    results = {"tool": "search_operations", "total": 1, "shown": 1, "operations": [{"folio": 3, "client": "Ana", "notes": "dijo que serían 99999 pesos"}]}
+    assert unverified_figures("Cuesta $99,999.", results) == []          # documented limit: a figure that IS in the data passes; the harm is bounded to real figures
+
+
+# ---- plan_query: the model proposes, the code decides ----
+
+def test_a_plan_keeps_only_what_the_code_accepts():
+    checked = check_plan(plan(client="  Julián   Rivas  ", one_operation=True, folio_number=-4, date_field="departure", date_from="2026-12-31", date_to="2026-12-01"))
+    assert (checked.client, checked.folio_number, checked.date_from, checked.date_to) == ("Julián Rivas", None, date(2026, 12, 1), date(2026, 12, 31))
+    assert check_plan(plan(date_field="departure", date_from="not a date")).date_field is None     # no usable date, no date filter
+    assert len(check_plan(plan(client="x" * 500)).client) == 80
+
+
+def test_an_aggregate_needs_a_known_metric_and_a_supplier_lookup_needs_a_name_or_it_is_unsupported():
+    assert check_plan(plan(tool="aggregate_summary", metric="commissions")).metric == "commissions"
+    assert check_plan(plan(tool="aggregate_summary", metric=None)).tool == "unsupported"
+    assert check_plan(plan(tool="look_up_supplier", supplier="Mayoreo Sol")).tool == "look_up_supplier"
+    assert check_plan(plan(tool="look_up_supplier")).tool == "unsupported"
+    assert check_plan(plan(tool="unsupported")).tool == "unsupported"
+
+
+# ---- compose_answer ----
+
+def test_a_faithful_answer_is_sent_as_the_model_wrote_it_after_one_call(conn, scene):
+    scene.model.will(said("Norma debe $40,000 MXN de su viaje a Los Cabos."))
+    assert compose_answer(conn, scene.tenant, scene.model, question="q", results=RESULTS) == ("Norma debe $40,000 MXN de su viaje a Los Cabos.", True)
+    assert scene.model.calls == 1
+
+
+def test_an_invented_figure_gets_one_regeneration_that_names_it(conn, scene):
+    scene.model.will(said("Norma debe $45,000 MXN."), said("Norma debe $40,000 MXN."))
+    text, verified = compose_answer(conn, scene.tenant, scene.model, question="q", results=RESULTS)
+    assert (text, verified, scene.model.calls) == ("Norma debe $40,000 MXN.", True, 2)
+    assert "45,000" in scene.model.shown[1]                                       # the second call was told which figure was not in the data
+
+
+def test_two_invented_answers_are_replaced_by_the_code_rendering_and_no_figure_is_invented(conn, scene):
+    scene.model.will(said("Debe $45,000 MXN."), said("Debe $46,000 MXN."))
+    text, verified = compose_answer(conn, scene.tenant, scene.model, question="q", results=RESULTS)
+    assert verified is False and "45,000" not in text and "46,000" not in text and "Norma Beltrán Ríos" in text and "$40,000 MXN" in text
+    assert unverified_figures(text, RESULTS) == []
+
+
+def test_a_model_that_cannot_fill_the_schema_does_not_leave_the_question_unanswered(conn, scene):
+    scene.model.will(*TWICE)
+    text, verified = compose_answer(conn, scene.tenant, scene.model, question="q", results=RESULTS)
+    assert verified is False and "Norma Beltrán Ríos" in text
+
+
+def test_nothing_found_is_said_by_the_code_without_calling_the_model(conn, scene):
+    text, _ = compose_answer(conn, scene.tenant, scene.model, question="q", results={"tool": "search_operations", "total": 0, "shown": 0, "operations": []})
+    assert "No encontré nada" in text and scene.model.calls == 0
+
+
+def test_an_answer_too_long_for_whatsapp_is_not_sent(conn, scene):
+    scene.model.will(said("Norma " * 200), said("Norma debe $40,000 MXN."))
+    assert compose_answer(conn, scene.tenant, scene.model, question="q", results=RESULTS)[0] == "Norma debe $40,000 MXN."
+
+
+@pytest.mark.parametrize("results", [
+    RESULTS,
+    {"tool": "search_operations", "total": 9, "shown": 2, "operations": [RESULTS["operations"][0], {**RESULTS["operations"][0], "folio": 13, "status": "cancelled"}]},
+    {"tool": "look_up_supplier", "total": 1, "shown": 1, "suppliers": [{"supplier": "Mayoreo Sol", "contacts": [{"name": "Rosa", "phone": "+525512345678", "email": None}]}]},
+    {"tool": "aggregate_summary", "metric": "sales_by_period", "period": {"from": "2026-09-01", "to": "2026-09-30"}, "sales": [{"currency": "MXN", "total": "70000.00", "count": 2}],
+     "cancelled_sales": 1},
+    {"tool": "aggregate_summary", "metric": "commissions", "period": {"from": "2026-09-01", "to": "2026-09-30"}, "commissions": [{"currency": "MXN", "total": "3000.00", "count": 1}],
+     "scope": "solo tus ventas"},
+    {"tool": "aggregate_summary", "metric": "payments_due", "period": {"from": None, "to": None}, "owed": [{"currency": "MXN", "total": "60000.00", "count": 2}],
+     "operations": [{"folio": 3, "client": "Ana", "destination": "Roma", "payment_due_date": "2026-09-01", "currency": "MXN", "balance": "40000.00", "overdue": True}], "total": 2},
+    {"tool": "aggregate_summary", "metric": "upcoming_trips", "period": {"from": "2026-09-29", "to": "2026-10-29"}, "total": 1,
+     "operations": [{"folio": 3, "client": "Ana", "destination": "Roma", "departure_date": "2026-10-10", "return_date": "2026-10-15"}]},
+    {"tool": "aggregate_summary", "metric": "conversion", "period": {"from": "2026-09-01", "to": "2026-09-30"}, "quotes_made": 4, "converted": 1, "still_open": 2, "lost": 1,
+     "rate_percent": 25},
+])
+def test_what_the_code_renders_never_contains_a_figure_that_is_not_in_the_results(results):
+    assert unverified_figures(render(results), results) == []
+
+
+# ---- answer_general (request 12; GEN-01 to GEN-06) ----
+
+def test_a_general_answer_with_a_price_or_a_time_or_a_date_is_asked_again_and_then_replaced(conn, scene):
+    scene.model.will(said("Ofrécele un descuento de $500 pesos."), said("Di que son recomendaciones generales y pregúntale qué le preocupa."))
+    assert "$500" not in general.answer_general(conn, scene.tenant, scene.model, message_text="q") and scene.model.calls == 2
+    scene.model.will(said("Sale a las 14:30."), said("El vuelo es el 5 de enero."))
+    assert general.answer_general(conn, scene.tenant, scene.model, message_text="q") == general.SAFE_ANSWER
+    scene.model.will(*TWICE)
+    assert general.answer_general(conn, scene.tenant, scene.model, message_text="q") == general.SAFE_ANSWER
+
+
+def test_a_long_general_answer_is_cut_at_a_sentence_under_the_limit(conn, scene):
+    scene.model.will(said(("Escucha primero qué le preocupa. " * 40).strip()))
+    assert len(general.answer_general(conn, scene.tenant, scene.model, message_text="q")) <= general.MAX_CHARS
+
+
+@pytest.mark.parametrize("text,bad", [("Cuesta $1,200", True), ("son 300 pesos", True), ("a las 9:30", True), ("el 5 de enero", True), ("cerca del 15%", True),
+                                      ("Escucha primero qué le preocupa", False), ("Ofrece 2 opciones", False)])
+def test_what_counts_as_an_invented_figure_in_a_general_answer(text, bad):
+    assert general.invents_figures(text) is bad
+
+
+# ---- whole conversations through the parent graph ----
+
+def sale(scene, client, destination, **kw):
+    operation_id = quote(scene.conn, scene.tenant, scene.person, client, destination, kind="sale", **kw)
+    return operation_id
+
+
+def test_a_question_about_a_figure_is_planned_read_by_the_tools_and_answered_with_checked_figures(scene):
+    a = sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000", commission="3000")
+    set_dates(scene.conn, a, sale_date=date(2026, 9, 10))
+    scene.model.will(route(4), plan(tool="aggregate_summary", metric="commissions"), said("Llevas $3,000 MXN de comisión este mes."))
+    [(kind, body)] = scene.say("cuánto llevo de comisión")
+    assert body["body"] == "Llevas $3,000 MXN de comisión este mes." and scene.model.calls == 3
+    assert '"commissions"' in scene.model.shown[2] and "3000.00" in scene.model.shown[2]
+
+
+def test_the_model_never_sees_an_id_an_email_or_another_franchise(scene):
+    sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    other_tenant = make_tenant(scene.conn)
+    quote(scene.conn, other_tenant, make_salesperson(scene.conn, other_tenant), "Norma Ajena Ajena", "Roma", kind="sale")
+    scene.model.will(route(4), plan(one_operation=True, client="Norma"), said("Norma Beltrán Ríos va a Los Cabos."))
+    scene.say("qué tiene Norma")
+    seen = scene.model.shown[2]
+    assert "Ajena" not in seen and '"ids"' not in seen and '"id"' not in seen and "@" not in seen.split("RESULTS:")[1]
+
+
+def test_several_operations_that_could_be_it_are_asked_about_with_data_to_tell_them_apart_and_the_choice_is_answered(scene):
+    a = sale(scene, "Julián Rivas Carmona", "Cancún")
+    sale(scene, "Julián Soto Vega", "Mérida")
+    set_dates(scene.conn, a, departure_date=date(2026, 12, 20), return_date=date(2026, 12, 27))
+    scene.model.will(route(4), plan(one_operation=True, client="Julián"))
+    [(kind, body)] = scene.say("cuándo sale Julián")
+    assert kind == "buttons" and "¿De cuál hablas?" in body["body"] and scene.model.calls == 2
+    assert "Cancún" in body["body"] and "20 dic 2026" in body["body"]                     # two or three data points each (CST-02)
+    scene.model.will(said("Julián Rivas Carmona sale el 20 de diciembre de 2026."))
+    sent = scene.say(button=next(b["id"] for b in body["buttons"] if "Rivas" in b["label"]))
+    assert "Julián Rivas Carmona sale el 20 de diciembre" in sent[-1][1]["body"] and scene.question_id() is None and scene.model.calls == 3
+    assert "Soto" not in scene.model.shown[2]                                           # only the chosen operation reaches the model the second time
+
+
+def test_asking_about_one_operation_that_does_not_exist_says_so_without_calling_the_model_again(scene):
+    scene.model.will(route(4), plan(one_operation=True, client="Marisol Ortega"))
+    [(kind, body)] = scene.say("cuánto debe Marisol Ortega")
+    assert "No encontré esa venta" in body["body"] and scene.model.calls == 2
+
+
+def test_someone_elses_commission_is_hidden_from_the_model_and_said_to_be_hidden(scene):
+    colleague = make_salesperson(scene.conn, scene.tenant)
+    quote(scene.conn, scene.tenant, colleague, "Pedro Luna Soto", "Oaxaca", kind="sale", commission="4500")
+    scene.model.will(route(4), plan(one_operation=True, client="Pedro Luna"), said("La comisión de esa venta solo la ve quien la registró o el dueño."))
+    scene.say("cuánta comisión tiene Pedro Luna")
+    assert "4500" not in scene.model.shown[2] and "solo la ve quien registró" in scene.model.shown[2]
+
+
+def test_the_franchise_owner_does_see_it(scene):
+    from staff_bot_v2.tests.test_turn import Scene
+    owner_scene = Scene(scene.conn, scene.tmp / "o", owner=True)
+    colleague = make_salesperson(scene.conn, owner_scene.tenant)
+    quote(scene.conn, owner_scene.tenant, colleague, "Pedro Luna Soto", "Oaxaca", kind="sale", commission="4500")
+    owner_scene.model.will(route(4), plan(one_operation=True, client="Pedro Luna"), said("Su comisión es $4,500 MXN."))
+    [(kind, body)] = owner_scene.say("cuánta comisión tiene Pedro Luna")
+    assert "4500.00" in owner_scene.model.shown[2] and body["body"] == "Su comisión es $4,500 MXN."
+
+
+def test_a_list_longer_than_five_says_how_many_there_are_and_the_model_was_given_only_five(scene):
+    for index in range(7):
+        sale(scene, f"Cliente Número{index} Prueba", "Cancún")
+    scene.model.will(route(4), plan(destination="Cancún"), said("Tienes 7 ventas a Cancún; te muestro las primeras 5. Dime cliente o fechas para acotar."))
+    [(kind, body)] = scene.say("mis ventas a Cancún")
+    assert '"total": 7' in scene.model.shown[2] and '"shown": 5' in scene.model.shown[2] and scene.model.shown[2].count("Número") == 5
+    assert "7 ventas" in body["body"]
+
+
+def test_the_model_inventing_a_balance_is_caught_and_the_user_gets_the_real_one(scene):
+    a = sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    pay(scene.conn, scene.tenant, a, "10000")
+    scene.model.will(route(4), plan(one_operation=True, client="Norma"), said("Debe $35,000 MXN."), said("Debe $41,000 MXN."))
+    [(kind, body)] = scene.say("cuánto debe Norma")
+    assert "35,000" not in body["body"] and "41,000" not in body["body"] and "$40,000 MXN" in body["body"]
+
+
+def test_a_supplier_contact_question_is_answered_from_the_directory(scene):
+    with scene.conn.cursor() as cur:
+        cur.execute("INSERT INTO suppliers (tenant_id, name, normalized_name) VALUES (%s, 'Mayoreo Sol', 'mayoreo sol') RETURNING id", (scene.tenant,))
+        supplier = cur.fetchone()[0]
+        cur.execute("INSERT INTO supplier_contacts (tenant_id, supplier_id, name, phone_e164) VALUES (%s, %s, 'Rosa Medina', '+525512345678')", (scene.tenant, supplier))
+    scene.conn.commit()
+    scene.model.will(route(4), plan(tool="look_up_supplier", supplier="Mayoreo Sol"), said("Tu contacto en Mayoreo Sol es Rosa Medina, +525512345678."))
+    [(kind, body)] = scene.say("quién es mi contacto en Mayoreo Sol")
+    assert "Rosa Medina" in body["body"] and scene.model.calls == 3
+
+
+def test_a_question_that_needs_a_documents_content_is_said_not_to_be_supported(scene):
+    scene.model.will(route(4), plan(tool="unsupported"))
+    [(kind, body)] = scene.say("qué dice el voucher de Julián")
+    assert "no leo lo que dicen los documentos" in body["body"] and scene.model.calls == 2
+
+
+def test_a_plan_the_model_cannot_fill_asks_the_person_instead_of_guessing(scene):
+    scene.model.will(route(4), *TWICE)
+    [(kind, body)] = scene.say("cuánto ahí lo de ayer")
+    assert "No estoy seguro" in body["body"]
+
+
+def test_a_spent_budget_while_planning_is_said_and_nothing_else_happens(scene):
+    scene.model.will(route(4), spend.BudgetExceeded("daily cap"))
+    [(kind, body)] = scene.say("cuánto llevo de comisión")
+    assert "Algo falló de mi lado" in body["body"]
+
+
+def test_a_general_question_is_answered_with_one_call_and_no_data_of_the_franchise(scene):
+    sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    scene.model.will(route(12), said("Es una recomendación general: escucha primero qué le preocupa del precio."))
+    [(kind, body)] = scene.say("qué le digo a un cliente que dice que está caro")
+    assert "recomendación general" in body["body"] and scene.model.calls == 2 and "Norma" not in scene.model.shown[1]
+
+
+def test_a_question_about_data_that_is_not_there_does_not_invent_it(scene):
+    sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    scene.model.will(route(4), plan(one_operation=True, client="Norma"), said("No tengo registrado el hotel de Norma."))
+    [(kind, body)] = scene.say("qué hotel tiene Norma")
+    assert body["body"] == "No tengo registrado el hotel de Norma." and '"hotel": null' in scene.model.shown[2]
+
+
+def test_the_query_reads_nothing_and_writes_nothing(scene):
+    sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    before = scene.rows("SELECT count(*), sum(version) FROM operations WHERE tenant_id = %s")
+    scene.model.will(route(4), plan(one_operation=True, client="Norma"), said("Norma va a Los Cabos."))
+    scene.say("qué tiene Norma")
+    assert scene.rows("SELECT count(*), sum(version) FROM operations WHERE tenant_id = %s") == before
+    assert scene.rows("SELECT count(*) FROM drafts WHERE tenant_id = %s")[0][0] == 0

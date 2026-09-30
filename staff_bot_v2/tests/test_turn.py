@@ -225,8 +225,8 @@ def test_a_new_topic_while_a_question_is_open_leaves_it_open_and_it_can_still_be
     scene.model.will(route(8), InterpretRequestOutput(operation_ref=None, document_type=DT.ITINERARY))
     scene.say("mándame el itinerario")
     qid = scene.question_id()
-    scene.model.will(route(4, answers=AP.NO))  # something else entirely: a query, which is not built yet
-    [(kind, body)] = scene.say("cuánto llevo vendido este mes")
+    scene.model.will(route(9, answers=AP.NO))  # something else entirely: a payment, which is not built yet
+    [(kind, body)] = scene.say("ya abonó 5 mil Julián")
     assert "todavía no lo sé hacer" in body["body"] and scene.question_id() == qid
     sent = scene.say(button=f"p:{qid}:1")  # options are newest-first: Marisol, then Julián, the one with the itinerary
     assert sent[-1][0] == "attachment" and scene.question_id() is None
@@ -367,7 +367,7 @@ def test_two_franchises_never_see_each_others_operations_or_documents(conn, tmp_
 def test_the_turn_graph_ends_every_path_in_respond():
     from staff_bot_v2.turn import make_turn_graph as build
     edges = {(e.source, e.target) for e in build(lambda: None, Script(), None, base_url=BASE).compile().get_graph().edges}
-    for node in ("documents", "resume_pending", "not_built"):
+    for node in ("documents", "query", "resume_pending", "not_built"):
         assert (node, "respond") in edges
     assert ("respond", "__end__") in edges and ("__start__", "understand") in edges
 
