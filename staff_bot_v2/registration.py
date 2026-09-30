@@ -15,13 +15,16 @@ proposal is closed, and the person is offered to prepare it again.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 from staff_bot_v2 import confirm, drafts, summaries
 from staff_bot_v2.contracts import ButtonsMessage
+from staff_bot_v2.nodes.convert_operation import ConversionConflict, QuoteToConvert, convert_quote
 from staff_bot_v2.nodes.write_operation import NotReadyError, find_repeat, write_operation
 from staff_bot_v2.operation_data import OperationData, ready_to_confirm
 
 ACTION = "register_operation"
+ACTION_CONVERT = "convert_quote"
 
 
 def propose_registration(conn, tenant_id: int, salesperson_id: int, data: OperationData, *, today: date,
@@ -37,9 +40,35 @@ def propose_registration(conn, tenant_id: int, salesperson_id: int, data: Operat
     return proposal, confirm.proposal_messages(proposal.id, summary)
 
 
-def registration_executor(tenant_id: int, salesperson_id: int, *, today: date):
+def propose_conversion(conn, tenant_id: int, salesperson_id: int, data: OperationData, *, quote: QuoteToConvert, today: date,
+                       doubts: dict | None = None, draft_id: int | None = None) -> tuple[confirm.Proposal, list[ButtonsMessage]]:
+    """The proposal to convert `quote` into the sale `data` describes. It holds the VERSION the quote has now and what it will change (`before`): the write is refused if
+    the quote moved in between (document 14, decision 5). No repeat warning: the "repeat" would be the quote itself."""
+    if not ready_to_confirm(data):
+        raise ValueError("only complete, valid data is proposed: ask for what is missing first (`operation_data.missing`)")
+    proposal = confirm.create_proposal(conn, tenant_id, salesperson_id, ACTION_CONVERT, data.to_dict(), version_read=quote.version, before=quote.snapshot, draft_id=draft_id)
+    quoted = quote.snapshot.get("quoted_price")
+    summary = summaries.operation_summary(data, today=today, doubts=doubts, conversion={
+        "folio_number": quote.folio_number, "quoted_price": None if quoted is None else Decimal(quoted)})
+    return proposal, confirm.proposal_messages(proposal.id, summary)
+
+
+def registration_executor(tenant_id: int, salesperson_id: int, *, today: date, is_owner: bool = False):
     """The `execute` for `confirm.confirm`: writes WITHOUT committing (`confirm` commits together with marking the proposal executed)."""
     def execute(conn, proposal: confirm.Proposal) -> dict:
+        if proposal.action == ACTION_CONVERT:
+            try:
+                data = OperationData.from_dict(proposal.data)
+                done = convert_quote(conn, tenant_id, salesperson_id, is_owner, data, operation_id=int(proposal.before["operation_id"]),
+                                     version_read=int(proposal.version_read), today=today, proposal_id=proposal.id, commit=False)
+            except ConversionConflict as error:
+                raise confirm.ConflictError(str(error), say=f"{error}. Dime otra vez cuál cotización y la preparo de nuevo.") from error
+            except NotReadyError as error:
+                raise confirm.ConflictError(str(error), say="No pude convertirla: solo quien la registró o el dueño de la franquicia puede hacerlo.") from error
+            if proposal.draft_id is not None:
+                drafts.close_draft(conn, tenant_id, salesperson_id, proposal.draft_id, "confirmed", operation_id=done.operation_id, commit=False)
+            return {"operation_id": done.operation_id, "folio_number": done.folio_number, "kind": "sale", "converted": True,
+                    "client": done.client, "destination": done.destination}
         try:
             data = OperationData.from_dict(proposal.data)
             written = write_operation(conn, tenant_id, salesperson_id, data, today=today, proposal_id=proposal.id, commit=False)

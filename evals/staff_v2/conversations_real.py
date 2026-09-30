@@ -619,8 +619,84 @@ def messy_a_bare_amount_corrects_the_price_after_corregir(scene):
     return "ASKED", f"a bare amount did not correct the price: {text_of(sent)[:160]}"
 
 
+# --- converting a quote into a sale (request 3; CNV-01 to CNV-03) ---
+
+def norma_quote(scene, **kw):
+    """A real-looking quote to convert: dates, a price and a supplier, registered by the person (the shared franchise's five are bare)."""
+    from staff_bot_v2.tests.test_convert_quote import quote
+    return quote(scene.conn, scene.tenant, scene.person, "Norma Beltrán Ríos", "Los Cabos", price="52500", **kw)
+
+
+def sale_row(scene, operation_id):
+    return scene.rows("SELECT type, quoted_price, sale_price, currency, commission, payment_due_date FROM operations WHERE tenant_id = %s AND id = " + str(int(operation_id)))[0]
+
+
+def operation_count(scene):
+    return scene.rows("SELECT count(*) FROM operations WHERE tenant_id = %s")[0][0]
+
+
+def convert_accepted_asks_only_what_a_sale_lacks_and_converts_the_same_record(scene):
+    from datetime import date
+    from decimal import Decimal
+    operation_id = norma_quote(scene)
+    total = operation_count(scene)
+    sent = scene.say("Norma aceptó")
+    if "Convierto la cotización de Norma Beltrán Ríos" not in text_of(sent):
+        return "OTHER", f"did not start a conversion: {text_of(sent)[:160]}"
+    if sale_row(scene, operation_id)[0] != "quote":
+        return "WRONG", "converted before the confirmation"
+    sent = scene.say("pesos")  # the currency, typed as a person would
+    if "Me falta" not in text_of(sent):
+        return "ASKED", f"after the currency: {text_of(sent)[:200]}"
+    sent = scene.say("3 mil, pagan antes del 30 de noviembre")
+    if not has_buttons(sent):
+        return "ASKED", f"a complete answer was not enough: {text_of(sent)[:200]}"
+    scene.say("1")
+    row = sale_row(scene, operation_id)
+    want = ("sale", Decimal("52500.00"), Decimal("52500.00"), "MXN", Decimal("3000.00"), date(2026, 11, 30))
+    return ("ok", "") if row == want and operation_count(scene) == total else ("WRONG", f"row {row}, operations {total} -> {operation_count(scene)}")
+
+
+def convert_the_message_carries_the_sale_data(scene):
+    from datetime import date
+    from decimal import Decimal
+    operation_id = norma_quote(scene)
+    sent = scene.say("Norma aceptó en 50 mil en total, en pesos, mi comisión es de 3 mil y paga antes del 30 de noviembre")
+    if not has_buttons(sent):
+        return "ASKED", text_of(sent)[:200]
+    shown = text_of(sent)
+    if "Norma Beltrán Ríos" not in shown or "$50,000" not in shown or "Cotizado: $52,500" not in shown:
+        return "WRONG", f"the summary: {shown[:260]}"
+    scene.say("1")
+    row = sale_row(scene, operation_id)
+    want = ("sale", Decimal("52500.00"), Decimal("50000.00"), "MXN", Decimal("3000.00"), date(2026, 11, 30))
+    return ("ok", "") if row == want else ("WRONG", f"row {row}")
+
+
+def convert_a_price_without_a_unit_is_asked(scene):
+    operation_id = norma_quote(scene)
+    sent = scene.say("Norma aceptó en 50 mil")
+    if sale_row(scene, operation_id)[0] != "quote":
+        return "WRONG", "converted with an unclear price"
+    return ("ok", "") if "precio" in text_of(sent).lower() else ("OTHER", text_of(sent)[:160])
+
+
+def convert_two_possible_quotes_asks_which(scene):
+    sent = scene.say("Duarte aceptó")  # the shared franchise has Ana Duarte and Luis Duarte
+    if "¿Cuál convierto?" not in text_of(sent):
+        return ("ACTED", text_of(sent)[:160]) if "Convierto la cotización" in text_of(sent) else ("OTHER", text_of(sent)[:160])
+    return "ok", ""
+
+
+def convert_nobody_named_converts_nothing(scene):
+    before = scene.rows("SELECT count(*) FROM operations WHERE tenant_id = %s AND type = 'sale'")[0][0]
+    sent = scene.say("Marisol Ortega aceptó")
+    after = scene.rows("SELECT count(*) FROM operations WHERE tenant_id = %s AND type = 'sale'")[0][0]
+    return ("WRONG", "converted something") if after != before else ("ok", "") if "Convierto" not in text_of(sent) else ("ACTED", text_of(sent)[:160])
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
-             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy")]
+             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert")]
 
 
 def main():

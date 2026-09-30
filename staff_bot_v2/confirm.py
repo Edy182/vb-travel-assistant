@@ -41,7 +41,11 @@ PROPOSAL_LIFETIME_HOURS = 24
 
 
 class ConflictError(Exception):
-    """Raised by a writer when what the proposal says can no longer be written as it is. The message is the reason."""
+    """Raised by a writer when what the proposal says can no longer be written as it is. The message is the reason (for the logs); `say`, if given, is what the person is told."""
+
+    def __init__(self, message: str, say: str | None = None):
+        super().__init__(message)
+        self.say = say
 
 
 class Reply(StrEnum):
@@ -87,6 +91,8 @@ class Proposal:
     result: dict | None = None
     draft_id: int | None = None   # the draft it came from: confirming closes it, correcting reopens it
     created_at: datetime | None = None   # when it was shown: a typed "1" answers the NEWEST thing the bot said, proposal or question
+    before: dict | None = None           # what the action will change, as it is now (a conversion: the quote's values)
+    version_read: int | None = None      # the version of the record the summary was built on: refused at the write if it moved (document 14, decision 5)
 
 
 @dataclass(frozen=True)
@@ -94,6 +100,7 @@ class ConfirmResult:
     outcome: Outcome
     result: dict | None = None
     reason: str | None = None
+    say: str | None = None   # for a CONFLICT: the reason in the person's words, when the writer gave one
 
 
 def _fingerprint(person: int, action: str, data: dict, version_read: int | None, draft_id: int | None) -> str:
@@ -107,7 +114,7 @@ def create_proposal(conn, tenant_id: int, salesperson_id: int, action: str, data
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, action, data, status, result, draft_id FROM proposals WHERE tenant_id = %s AND vendedor_id = %s "
+                "SELECT id, action, data, status, result, draft_id, created_at, before, version_read FROM proposals WHERE tenant_id = %s AND vendedor_id = %s "
                 "AND fingerprint = %s AND status = 'pending' AND expires_at > now()",
                 (tenant_id, salesperson_id, fingerprint))
             same = cur.fetchone()
@@ -126,14 +133,14 @@ def create_proposal(conn, tenant_id: int, salesperson_id: int, action: str, data
     except Exception:
         conn.rollback()
         raise
-    return Proposal(proposal_id, action, data, "pending", None, draft_id)
+    return Proposal(proposal_id, action, data, "pending", None, draft_id, None, before, version_read)
 
 
 def open_proposal(conn, tenant_id: int, salesperson_id: int) -> Proposal | None:
     """The person's pending, unexpired proposal, if any (what `understand` reads to know a reply may be a yes)."""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT id, action, data, status, result, draft_id, created_at FROM proposals WHERE tenant_id = %s AND vendedor_id = %s "
+            "SELECT id, action, data, status, result, draft_id, created_at, before, version_read FROM proposals WHERE tenant_id = %s AND vendedor_id = %s "
             "AND status = 'pending' AND expires_at > now() ORDER BY id DESC LIMIT 1", (tenant_id, salesperson_id))
         row = cur.fetchone()
     conn.commit()
@@ -151,7 +158,7 @@ def proposal_messages(proposal_id: int, summary: str) -> list[ButtonsMessage]:
 
 def _load(cur, tenant_id: int, salesperson_id: int, proposal_id: int):
     cur.execute(
-        "SELECT id, action, data, status, result, expires_at <= now(), draft_id FROM proposals "
+        "SELECT id, action, data, status, result, expires_at <= now(), draft_id, created_at, before, version_read FROM proposals "
         "WHERE id = %s AND tenant_id = %s AND vendedor_id = %s FOR UPDATE", (proposal_id, tenant_id, salesperson_id))
     return cur.fetchone()
 
@@ -166,7 +173,7 @@ def confirm(conn, tenant_id: int, salesperson_id: int, proposal_id: int,
             if row is None:
                 conn.rollback()
                 return ConfirmResult(Outcome.NOT_FOUND)
-            pid, action, data, status, result, expired, draft_id = row
+            pid, action, data, status, result, expired, draft_id, created_at, before, version_read = row
             if status == "executed":
                 conn.rollback()
                 return ConfirmResult(Outcome.ALREADY_EXECUTED, result)
@@ -178,14 +185,14 @@ def confirm(conn, tenant_id: int, salesperson_id: int, proposal_id: int,
                 conn.commit()
                 return ConfirmResult(Outcome.EXPIRED)
             try:
-                written = execute(conn, Proposal(pid, action, data, status, None, draft_id))
+                written = execute(conn, Proposal(pid, action, data, status, None, draft_id, created_at, before, version_read))
             except ConflictError as conflict:
                 conn.rollback()
                 with conn.cursor() as fresh:
                     fresh.execute("UPDATE proposals SET status = 'discarded', result = %s WHERE id = %s AND tenant_id = %s",
                                   (Jsonb({"conflict": str(conflict)}), pid, tenant_id))
                 conn.commit()
-                return ConfirmResult(Outcome.CONFLICT, reason=str(conflict))
+                return ConfirmResult(Outcome.CONFLICT, reason=str(conflict), say=conflict.say)
             cur.execute("UPDATE proposals SET status = 'executed', result = %s, executed_at = now() WHERE id = %s",
                         (Jsonb(written), pid))
         conn.commit()
@@ -203,7 +210,7 @@ def discard(conn, tenant_id: int, salesperson_id: int, proposal_id: int) -> Conf
             if row is None:
                 conn.rollback()
                 return ConfirmResult(Outcome.NOT_FOUND)
-            pid, _, _, status, result, expired, _ = row
+            pid, _, _, status, result, expired, *_ = row
             if status == "executed":
                 conn.rollback()
                 return ConfirmResult(Outcome.ALREADY_EXECUTED, result)

@@ -16,6 +16,7 @@ single asterisk (`*so*`).
 The data each result carries (its "contract"; whoever returns the result must
 fill exactly this):
 - registered         {kind: "quote"|"sale", folio_number, client, destination, departure_date=None, return_date=None (ISO), already=False}
+- converted          {folio_number, client, destination, already=False}
 - document_saved     {document_type, client, destination, already_had_it=False}
 - document_pending   {file_name}
 - document_delivered {document_type, client, destination, file_name, has_more=False,
@@ -166,6 +167,11 @@ def _listed(data: dict) -> list[OutputMessage]:
 def result_messages(result: Result) -> list[OutputMessage]:
     """The messages for one result."""
     kind, data = result.type, result.data
+    if kind == ResultType.CONVERTED:
+        where = describe_operation(data.get("client") or "", data.get("destination") or "")
+        if data.get("already"):
+            return _text(f"Esa cotización de {where} ya era venta (folio {data['folio_number']}). No la convertí otra vez.")
+        return _text(f"Listo, la cotización de {where} ya es una venta, folio {data['folio_number']}.")
     if kind == ResultType.REGISTERED:
         what = "la venta" if data["kind"] == "sale" else "la cotización"
         where = describe_operation(data.get("client") or "", data.get("destination") or "")

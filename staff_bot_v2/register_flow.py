@@ -34,6 +34,7 @@ from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import FIELD_PHRASE, AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.read_material import Extraction, read_material
+from staff_bot_v2.nodes.convert_operation import can_convert, find_convertible_quotes, load_quote
 from staff_bot_v2.nodes.resolve_supplier import Outcome as SupplierOutcome
 from staff_bot_v2.nodes.resolve_supplier import resolve_supplier
 from staff_bot_v2.operation_data import (
@@ -83,7 +84,14 @@ EMPTY_TUPLES = ("children_ages",)
 
 NO_FILE_READ = "todavía no leo PDF, imágenes ni zips. Pásame el texto (puedes copiar y pegar el chat o los datos)."
 NOTHING_TO_READ = "no vi datos de un viaje en tu mensaje. Mándame el nombre del cliente, el destino, las fechas y el precio."
-CONVERT_NOT_BUILT = "convertir una cotización en venta todavía no lo sé hacer por aquí."
+NO_OPEN_QUOTE = "no encontré una cotización abierta de eso. Dime el nombre del cliente o el destino y la busco otra vez."
+QUOTE_NOT_OPEN = "esa cotización ya no está abierta (¿ya es venta, o se perdió?)."
+TRIP_NOT_CHANGED = "Al convertir no cambio el cliente, el destino ni las fechas: eso se cambia aparte."
+# What the message that asks for the conversion may state ("Julián aceptó en 45 mil, comisión de 3 mil"): the sale's own fields. The client, destination and dates are the quote's.
+CONVERT_FIELDS = ("price", "currency", "commission", "supplier_name", "payment_due_date", "booking_number", "operation_date")
+TRIP_FIELDS = ("primary_passenger", "client_phone", "destination", "departure_date", "return_date", "adults", "children", "children_ages", "hotel", "hotel_category",
+               "departure_city")
+CURRENCY_WORDS = frozenset({"pesos", "peso", "dolares", "dolar", "euros", "euro", "usd", "mxn", "eur"})
 
 
 def _say(result_type: ResultType, **data) -> dict:
@@ -129,7 +137,8 @@ def _ask_field(conn, user: User, draft_id: int, data: OperationData, field: Fiel
     """One question (`COMPLETE_DRAFT`, free text) about `fields` (PED-04: up to three, combined; `field` is the first)."""
     group = fields or [field]
     subject = {"flow": FLOW, "purpose": "field", "field": group[0].value, "fields": [f.value for f in group], "draft_id": draft_id,
-               "operation_kind": data.kind.value, "have": _describe(data), "note": note}
+               "operation_kind": data.kind.value, "have": _describe(data), "note": note,
+               "conversion": drafts.draft_operation_id(conn, user["tenant_id"], user["salesperson_id"], draft_id) is not None}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.COMPLETE_DRAFT, subject, [],
                                     draft_id=draft_id)
     return {"output": messages}
@@ -139,7 +148,8 @@ def _ask_currency(conn, user: User, draft_id: int, data: OperationData, *, note:
     options = [Option("MXN", "Pesos (MXN)"), Option("USD", "Dólares (USD)"), Option("EUR", "Euros (EUR)")]
     assert [o.value for o in options] == list(CURRENCIES)
     subject = {"flow": FLOW, "purpose": "currency", "draft_id": draft_id, "operation_kind": data.kind.value,
-               "have": _describe(data), "note": note}
+               "have": _describe(data), "note": note,
+               "conversion": drafts.draft_operation_id(conn, user["tenant_id"], user["salesperson_id"], draft_id) is not None}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_CURRENCY, subject, options,
                                     draft_id=draft_id)
     return {"output": messages}
@@ -211,7 +221,14 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
         if Field.PRICE in group and price_unclear:  # REG-08: a price that is not stated as a total is asked, never guessed; say why
             note = "El precio que leí no dice si es el total del viaje o por persona."
     if asked is None:
-        _, messages = registration.propose_registration(conn, tenant_id, person, data, today=today, doubts=doubts, draft_id=draft_id)
+        operation_id = drafts.draft_operation_id(conn, tenant_id, person, draft_id)
+        if operation_id is None:
+            _, messages = registration.propose_registration(conn, tenant_id, person, data, today=today, doubts=doubts, draft_id=draft_id)
+        else:  # the draft converts a quote: the proposal holds the quote's VERSION as it is now, and the write is refused if it moved
+            quote = load_quote(conn, tenant_id, operation_id)
+            if quote is None:
+                return _not_done(QUOTE_NOT_OPEN)
+            _, messages = registration.propose_conversion(conn, tenant_id, person, data, quote=quote, today=today, doubts=doubts, draft_id=draft_id)
         update = {"output": [m.model_dump() for m in messages]}
     elif asked == Field.CURRENCY:
         update = _ask_currency(conn, user, draft_id, data, note=note)
@@ -359,15 +376,22 @@ def _apply_fix(conn, adapter, user: User, draft, reply: str, today: date) -> dic
     merged = drafts.merge_reading(data, extraction.data, overwrite=True)
     if extraction.data.supplier_name:  # a corrected supplier is a NAME again: it is settled against the directory
         merged = merged.with_(supplier_id=None, supplier_name=extraction.data.supplier_name)
+    ignored = False
+    operation_id = drafts.draft_operation_id(conn, user["tenant_id"], user["salesperson_id"], draft_id)
+    if operation_id is not None and (quote := load_quote(conn, user["tenant_id"], operation_id)) is not None:  # converting does not change whose trip it is
+        kept = merged.with_(**{name: getattr(quote.data, name) for name in TRIP_FIELDS})
+        ignored, merged = kept != merged, kept
     changed = [name for name in DOUBT_KEY if getattr(merged, name) != getattr(data, name)]
     if extraction.price_unit_unclear:  # the old price is kept until a clear one arrives; nothing else in the message is applied yet
         return _ask_field(conn, user, draft_id, data, Field.PRICE, note="Ese precio no me dice si es el total del viaje. Dime el total para todos.")
     if not changed:
-        return _fix_again(conn, user, draft_id, data, "No pude entender qué cambiar.")
+        return _fix_again(conn, user, draft_id, data, TRIP_NOT_CHANGED if ignored else "No pude entender qué cambiar.")
     for name in changed:
         doubts.pop(DOUBT_KEY[name], None)
-    return advance(conn, user, draft_id, merged, {**doubts, **{k: v for k, v in extraction.doubts.items() if k not in doubts}},
-                   today=today)
+    update = advance(conn, user, draft_id, merged, {**doubts, **{k: v for k, v in extraction.doubts.items() if k not in doubts}}, today=today)
+    if ignored and update.get("output"):
+        update["output"] = [*[m.model_dump() for m in wording.text_messages(TRIP_NOT_CHANGED)], *update["output"]]
+    return update
 
 
 def _fix_again(conn, user: User, draft_id: int, data: OperationData, note: str) -> dict:
@@ -431,6 +455,8 @@ def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date) ->
     subject, kind, chosen = outcome.subject, outcome.kind, outcome.answer
     if kind == QuestionKind.WHICH_DRAFT:
         return resume(conn, user, int(chosen["value"]), today=today, adapter=adapter, text=subject.get("text") or "")
+    if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "convert":
+        return start_conversion(conn, adapter, user, int(chosen["value"]), subject.get("text") or "", today=today)
     draft = drafts.load_draft(conn, tenant_id, person, int(subject["draft_id"]))
     if draft is None:
         return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
@@ -477,7 +503,82 @@ def answer_turn(state: State, conn, adapter, outcome: AnswerOutcome) -> dict:
         return {**update, "control": control}
 
 
+# --- request 3: convert a quote into a sale (CNV-01 to CNV-03) ---
+
+def _carries_data(text: str) -> bool:
+    """Whether the message that asks for the conversion states something worth reading (an amount, a date, a currency): only then does it cost a reading."""
+    return any(ch.isdigit() for ch in text) or bool(set(afd.normalize(text).split()) & CURRENCY_WORDS)
+
+
+def _overlay(conn, adapter, user: User, data: OperationData, text: str, today: date) -> tuple[OperationData, dict, bool]:
+    """What the conversion message already states, on top of the quote's data, limited to the SALE's own fields. No context line: "aceptó en 45 mil" does not say it is the
+    total (REG-08), so the price is asked again instead of guessed."""
+    if not _carries_data(text):
+        return data, {}, False
+    extraction = read_material(conn, user["tenant_id"], adapter, material=text, kind=Kind.SALE, today=today, salesperson_id=user["salesperson_id"])
+    changes = {name: getattr(extraction.data, name) for name in CONVERT_FIELDS if not _empty(getattr(extraction.data, name))}
+    if "supplier_name" in changes:
+        changes["supplier_id"] = None  # a NEW name is settled against the directory again
+    doubts = {DOUBT_KEY[name]: extraction.doubts[DOUBT_KEY[name]] for name in changes if DOUBT_KEY.get(name) in extraction.doubts}
+    data = data.with_(**changes)
+    if extraction.price_unit_unclear:
+        data = data.with_(price=None)
+    return data, doubts, extraction.price_unit_unclear
+
+
+def start_conversion(conn, adapter, user: User, quote_id: int, text: str, *, today: date, turn_key: str | None = None) -> dict:
+    """Takes the quote as the data of a sale and asks only for what a sale still lacks (CNV-02). An open conversion of that quote is continued, not duplicated."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    quote = load_quote(conn, tenant_id, quote_id)
+    if quote is None:
+        return _not_done(QUOTE_NOT_OPEN)
+    if not can_convert(quote.owner_id, salesperson_id=person, is_owner=user["role"] == "owner"):
+        return _say(ResultType.NO_PERMISSION, who="quien la registró o el dueño de la franquicia")
+    existing = drafts.find_open_conversion(conn, tenant_id, person, quote_id)
+    base, doubts = (existing.data, dict(existing.doubts)) if existing else (quote.data, {})
+    data, stated, price_unclear = _overlay(conn, adapter, user, base, text, today)
+    draft = existing or drafts.create_draft(conn, tenant_id, person, data, doubts=stated, model=adapter.model, turn_key=turn_key, operation_id=quote_id)
+    return advance(conn, user, draft.id, data, {**doubts, **stated}, today=today, price_unclear=price_unclear)
+
+
+def ask_which_quote(conn, user: User, quotes, text: str) -> dict:
+    options = [Option(str(q.id), q.client, q.destination) for q in quotes]
+    subject = {"flow": FLOW, "purpose": "convert", "text": text[:MAX_CARRIED_TEXT]}  # what came with the request waits for the choice
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_OPERATION, subject, options)
+    return {"output": messages}
+
+
+def convert_step(conn, adapter, user: User, text: str, reference: str | None, *, today: date, turn_key: str | None = None) -> dict:
+    """"Julián aceptó": find the open quote the person means (by the reference the router read, or the whole message), and start converting it. Several: ask which.
+    Someone else's quote is said apart (only its owner or the franchise owner converts), never silently skipped."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    made = drafts.find_by_turn(conn, tenant_id, person, turn_key)
+    if made is not None:  # this turn ran before and died: same draft, no second reading
+        draft, status = made
+        if status != "open":
+            return _not_done(QUOTE_NOT_OPEN)
+        return advance(conn, user, draft.id, draft.data, draft.doubts, today=today)
+    found = find_convertible_quotes(conn, tenant_id, reference or text)
+    if not found:
+        return _not_done(NO_OPEN_QUOTE)
+    allowed = [q for q in found if can_convert(q.owner_id, salesperson_id=person, is_owner=user["role"] == "owner")]
+    if not allowed:
+        return _say(ResultType.NO_PERMISSION, who=f"{found[0].owner_name or 'quien la registró'} o el dueño de la franquicia")
+    if len(allowed) == 1:
+        return start_conversion(conn, adapter, user, allowed[0].id, text, today=today, turn_key=turn_key)
+    return ask_which_quote(conn, user, allowed, text)
+
+
 # --- the proposal: Confirmar / Corregir / Descartar ---
+
+def _converted(data: dict, *, already: bool) -> dict:
+    return _say(ResultType.CONVERTED, folio_number=data["folio_number"], client=data.get("client"), destination=data.get("destination"), already=already)
+
+
+def _done(result: dict, *, already: bool) -> dict:
+    """What a confirmed proposal says: a registration or a conversion."""
+    return _converted(result, already=already) if result.get("converted") else _registered(result, already=already)
+
 
 def _registered(data: dict, *, already: bool) -> dict:
     return _say(ResultType.REGISTERED, kind=data["kind"], folio_number=data["folio_number"], client=data.get("client"),
@@ -495,15 +596,16 @@ def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: d
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
 
     if action == "confirm_proposal":  # TRA-04, TRA-05: expired, discarded or already executed is never executed; a second tap gets the first result
-        done = confirm.confirm(conn, tenant_id, person, proposal_id, registration.registration_executor(tenant_id, person, today=today))
+        done = confirm.confirm(conn, tenant_id, person, proposal_id,
+                               registration.registration_executor(tenant_id, person, today=today, is_owner=user["role"] == "owner"))
         if done.outcome == confirm.Outcome.EXECUTED:
-            return _registered(done.result, already=False)
+            return _done(done.result, already=False)
         if done.outcome == confirm.Outcome.ALREADY_EXECUTED:
-            return _registered(done.result, already=True)
+            return _done(done.result, already=True)
         if done.outcome == confirm.Outcome.EXPIRED:
             return _not_done(EXPIRED_REASON)
         if done.outcome == confirm.Outcome.CONFLICT:
-            return _not_done(CONFLICT_REASON)
+            return _not_done(done.say or CONFLICT_REASON)
         return _not_done(GONE_REASON)  # discarded, replaced by a newer one, or not this person's
 
     if action == "discard_proposal":  # REG-03: discarding registers nothing
@@ -512,7 +614,7 @@ def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: d
             _close_draft_of(conn, tenant_id, person, proposal_id, "discarded")
             return _say(ResultType.GENERAL_ANSWER, text="Listo, la descarté. No registré nada.")
         if done.outcome == confirm.Outcome.ALREADY_EXECUTED:
-            return _registered(done.result, already=True)
+            return _done(done.result, already=True)
         return _not_done(GONE_REASON)
 
     if action == "correct_proposal":
@@ -538,7 +640,8 @@ def _correct(conn, user: User, proposal_id: int) -> dict:
     data = OperationData.from_dict(proposal.data)
     draft_id = proposal.draft_id
     if draft_id is None or drafts.load_draft(conn, tenant_id, person, draft_id) is None:  # the draft expired meanwhile: rebuilt from what was proposed
-        draft_id = drafts.create_draft(conn, tenant_id, person, data).id
+        converting = (proposal.before or {}).get("operation_id") if proposal.action == registration.ACTION_CONVERT else None  # a conversion stays a conversion
+        draft_id = drafts.create_draft(conn, tenant_id, person, data, operation_id=converting).id
     confirm.discard(conn, tenant_id, person, proposal_id)
     return _fix_again(conn, user, draft_id, data, "Va, la corrijo.")
 
@@ -558,7 +661,8 @@ def make_register(get_conn, adapter: llm.ProviderAdapter):
                                                       today=local_today(state), turn_key=state["input"].get("sid")))
 
     def convert(state: State) -> dict:
-        return _not_done(CONVERT_NOT_BUILT)
+        return _guarded(state, lambda: convert_step(get_conn(), adapter, state["user"], _text(state), state.get("operation_reference"),
+                                                    today=local_today(state), turn_key=state["input"].get("sid")))
 
     def by_request(state: State) -> str:
         first = (state.get("requests") or [None])[0]
