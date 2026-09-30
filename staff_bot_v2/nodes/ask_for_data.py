@@ -178,6 +178,8 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
                 "o «regresan el 28 de diciembre».")
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "convert":
         return "Tengo varias cotizaciones abiertas que podrían ser. ¿Cuál convierto?"
+    if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "which":
+        return "Tengo varias ventas o cotizaciones que podrían ser. ¿De cuál hablas?"
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "send":
         return f"¿De cuál venta quieres {subject.get('type_label') or 'el documento'}?"
     if kind == QuestionKind.WHICH_OPERATION:

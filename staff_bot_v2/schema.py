@@ -21,6 +21,7 @@ the old bot, it is that this table is shared and `db.py` already creates it.
 the code writes (document 09).
 """
 
+READER_ROLE = "staff_bot_reader"  # the role the query subgraph reads with (document 07, decision 3)
 MIGRATION_LOCK = 911_002  # different from the 911_001 that db.py already uses, so they don't collide
 
 
@@ -49,6 +50,7 @@ def migrate(conn) -> None:
         _create_core(cur)
         _create_conversation_and_control(cur)
         _create_spend(cur)
+        _create_reader_role(cur)
 
 
 def _create_directory(cur) -> None:
@@ -580,3 +582,43 @@ def _create_spend(cur) -> None:
         CREATE INDEX IF NOT EXISTS idx_llm_traces_tenant_date
         ON llm_traces (tenant_id, created_at)
     """)
+
+
+# Tables the query tools read, and every one of them has a `tenant_id` the policy compares.
+READER_TABLES = ("operations", "clients", "suppliers", "supplier_contacts", "payments", "flights", "passengers", "services", "vendedores")
+
+
+def _create_reader_role(cur) -> None:
+    """The read-only role of the query subgraph (document 07, decision 3; document 19, adjustment 4) and its row-level security.
+
+    The practice (PostgreSQL docs on row security; the multi-tenant guides): the application's own role is the table owner and BYPASSES row security, so the reads go through
+    a separate NOLOGIN role (`SET LOCAL ROLE`, see `nodes/query_tools.as_reader`) that has SELECT on the few tables the tools read and nothing else, and whose policy compares
+    `tenant_id` with `app.tenant_id`, set per transaction with `set_config(..., true)` (the pooled-connection safe form). The code-level filter stays: this is the second wall.
+    Nothing changes for the owner role: row security is ENABLED but not FORCED, so the owner (and every existing query) still sees every row.
+
+    It runs in a savepoint: a database user that may not create roles (a managed Postgres without CREATEROLE) must not stop the bot from booting. Then the tools fall back to a
+    read-only transaction plus the code filter, and say so in the log (`as_reader`)."""
+    cur.execute("SAVEPOINT reader_role")
+    try:
+        cur.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (READER_ROLE,))
+        if cur.fetchone() is None:
+            cur.execute(f"CREATE ROLE {READER_ROLE} NOLOGIN NOINHERIT NOBYPASSRLS")
+        cur.execute(f"GRANT {READER_ROLE} TO CURRENT_USER")
+        cur.execute(f"GRANT USAGE ON SCHEMA public TO {READER_ROLE}")
+        for table in READER_TABLES:
+            if table == "vendedores":
+                cur.execute(f"GRANT SELECT (id, tenant_id, nombre) ON vendedores TO {READER_ROLE}")  # never the email or the phone
+            else:
+                cur.execute(f"GRANT SELECT ON {table} TO {READER_ROLE}")
+            cur.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
+            cur.execute(f"DROP POLICY IF EXISTS reader_tenant ON {table}")
+            cur.execute(f"CREATE POLICY reader_tenant ON {table} FOR SELECT TO {READER_ROLE} "
+                        f"USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::int)")
+        # A view runs with its OWNER's rights unless it is `security_invoker`: without this the reader would see every franchise's payments through it (PostgreSQL 15+).
+        cur.execute("ALTER VIEW active_payments SET (security_invoker = true)")
+        cur.execute(f"GRANT SELECT ON active_payments TO {READER_ROLE}")
+        cur.execute("RELEASE SAVEPOINT reader_role")
+    except Exception as error:  # noqa: BLE001 - any refusal of the database: boot anyway, degrade to the code-level filter
+        cur.execute("ROLLBACK TO SAVEPOINT reader_role")
+        import logging
+        logging.getLogger(__name__).warning("reader role not created (%s): query reads fall back to a read-only transaction", error)
