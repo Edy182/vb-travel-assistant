@@ -227,10 +227,18 @@ def test_commissions_are_only_yours_unless_you_are_the_owner(conn, who):
         cur.execute("UPDATE operations SET sale_date = '2026-09-10' WHERE id = ANY(%s)", ([a, b],))
     conn.commit()
     mine = aggregate_summary(conn, user_of(tenant, me), "commissions", date_from=None, date_to=None, today=TODAY)
-    assert mine["commissions"] == [{"currency": "MXN", "total": "3000.00", "count": 1}] and mine["scope"] == "solo tus ventas" and "by_salesperson" not in mine
+    assert mine["yours"] == [{"currency": "MXN", "total": "3000.00", "count": 1}] and "franchise" not in mine and "by_salesperson" not in mine
     owner = make_salesperson(conn, tenant, owner=True)
     every = aggregate_summary(conn, user_of(tenant, owner, owner=True), "commissions", date_from=None, date_to=None, today=TODAY)
-    assert every["commissions"] == [{"currency": "MXN", "total": "7500.00", "count": 2}] and len(every["by_salesperson"]) == 2
+    assert every["franchise"] == [{"currency": "MXN", "total": "7500.00", "count": 2}] and len(every["by_salesperson"]) == 2
+    assert every["yours"] == []                                                       # the owner sold nothing here: "mine" is NOT the franchise's total
+    assert [row["you"] for row in every["by_salesperson"]] == [False, False]
+    with conn.cursor() as cur:
+        cur.execute("UPDATE operations SET vendedor_id = %s WHERE id = %s", (owner, a))
+    conn.commit()
+    mixed = aggregate_summary(conn, user_of(tenant, owner, owner=True), "commissions", date_from=None, date_to=None, today=TODAY)
+    assert mixed["yours"] == [{"currency": "MXN", "total": "3000.00", "count": 1}] and mixed["franchise"][0]["total"] == "7500.00"
+    assert [r["you"] for r in mixed["by_salesperson"]].count(True) == 1
 
 
 def test_payments_due_lists_what_is_owed_and_marks_what_is_overdue(conn, who):

@@ -61,7 +61,7 @@ def test_a_figure_the_results_do_not_contain_is_flagged(answer, flagged):
 
 
 def test_a_sum_the_model_computed_itself_is_flagged_because_the_tools_are_the_ones_that_add():
-    results = {"tool": "aggregate_summary", "metric": "commissions", "commissions": [{"currency": "MXN", "total": "3000.00", "count": 1}, {"currency": "USD", "total": "200.00", "count": 1}]}
+    results = {"tool": "aggregate_summary", "metric": "commissions", "yours": [{"currency": "MXN", "total": "3000.00", "count": 1}, {"currency": "USD", "total": "200.00", "count": 1}]}
     assert unverified_figures("Tienes $3,000 MXN y $200 USD.", results) == []
     assert unverified_figures("En total son 3,200.", results) == ["3,200"]
 
@@ -132,8 +132,8 @@ def test_an_answer_too_long_for_whatsapp_is_not_sent(conn, scene):
     {"tool": "look_up_supplier", "total": 1, "shown": 1, "suppliers": [{"supplier": "Mayoreo Sol", "contacts": [{"name": "Rosa", "phone": "+525512345678", "email": None}]}]},
     {"tool": "aggregate_summary", "metric": "sales_by_period", "period": {"from": "2026-09-01", "to": "2026-09-30"}, "sales": [{"currency": "MXN", "total": "70000.00", "count": 2}],
      "cancelled_sales": 1},
-    {"tool": "aggregate_summary", "metric": "commissions", "period": {"from": "2026-09-01", "to": "2026-09-30"}, "commissions": [{"currency": "MXN", "total": "3000.00", "count": 1}],
-     "scope": "solo tus ventas"},
+    {"tool": "aggregate_summary", "metric": "commissions", "period": {"from": "2026-09-01", "to": "2026-09-30"}, "yours": [{"currency": "MXN", "total": "3000.00", "count": 1}],
+     "franchise": [{"currency": "MXN", "total": "7500.00", "count": 2}]},
     {"tool": "aggregate_summary", "metric": "payments_due", "period": {"from": None, "to": None}, "owed": [{"currency": "MXN", "total": "60000.00", "count": 2}],
      "operations": [{"folio": 3, "client": "Ana", "destination": "Roma", "payment_due_date": "2026-09-01", "currency": "MXN", "balance": "40000.00", "overdue": True}], "total": 2},
     {"tool": "aggregate_summary", "metric": "upcoming_trips", "period": {"from": "2026-09-29", "to": "2026-10-29"}, "total": 1,
@@ -180,7 +180,7 @@ def test_a_question_about_a_figure_is_planned_read_by_the_tools_and_answered_wit
     scene.model.will(route(4), plan(tool="aggregate_summary", metric="commissions"), said("Llevas $3,000 MXN de comisión este mes."))
     [(kind, body)] = scene.say("cuánto llevo de comisión")
     assert body["body"] == "Llevas $3,000 MXN de comisión este mes." and scene.model.calls == 3
-    assert '"commissions"' in scene.model.shown[2] and "3000.00" in scene.model.shown[2]
+    assert '"yours"' in scene.model.shown[2] and "3000.00" in scene.model.shown[2] and '"franchise"' not in scene.model.shown[2]   # a salesperson gets no franchise total
 
 
 def test_the_model_never_sees_an_id_an_email_or_another_franchise(scene):
