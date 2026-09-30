@@ -21,7 +21,7 @@ TODAY = date(2026, 9, 29)
 
 def plan(**kw) -> QueryPlan:
     base = dict(tool="search_operations", one_operation=False, client=None, destination=None, operation_type=None, status=None, folio_number=None, booking_number=None,
-                date_field=None, date_from=None, date_to=None, metric=None, supplier=None, person=None)
+                date_field=None, date_from=None, date_to=None, metric=None, whose=None, supplier=None, person=None)
     return QueryPlan(**{**base, **kw})
 
 
@@ -78,6 +78,11 @@ def test_a_plan_keeps_only_what_the_code_accepts():
     assert (checked.client, checked.folio_number, checked.date_from, checked.date_to) == ("Julián Rivas", None, date(2026, 12, 1), date(2026, 12, 31))
     assert check_plan(plan(date_field="departure", date_from="not a date")).date_field is None     # no usable date, no date filter
     assert len(check_plan(plan(client="x" * 500)).client) == 80
+
+
+def test_whose_only_travels_with_the_commissions_metric():
+    assert check_plan(plan(tool="aggregate_summary", metric="commissions", whose="franchise")).whose == "franchise"
+    assert check_plan(plan(tool="aggregate_summary", metric="payments_due", whose="franchise")).whose is None
 
 
 def test_an_aggregate_needs_a_known_metric_and_a_supplier_lookup_needs_a_name_or_it_is_unsupported():

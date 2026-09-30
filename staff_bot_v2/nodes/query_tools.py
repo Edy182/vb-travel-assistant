@@ -198,7 +198,7 @@ def _by_currency(rows) -> list[dict]:
     return [{"currency": currency, "total": _money(total), "count": count} for currency, total, count in rows]
 
 
-def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, date_to: date | None, today: date) -> dict:
+def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, date_to: date | None, today: date, whose: str | None = None) -> dict:
     """One of the five figures of document 20, section 4, for a period. Defaults when the person named none: this month (commissions, conversion, sales), the next 30 days
     (upcoming trips) and EVERYTHING still owed, overdue first (payments due: "what payments are pending" means all of it, not only what falls in the next days; a period narrows
     it). The period actually used travels in the result so the answer can say it."""
@@ -231,11 +231,16 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
             out["yours"] = _by_currency(cur.fetchall())
             if user["role"] == Role.OWNER:
                 cur.execute(f"SELECT o.currency, sum(o.commission), count(*) {base} GROUP BY o.currency ORDER BY o.currency", params)
-                out["franchise"] = _by_currency(cur.fetchall())
-                cur.execute("SELECT v.nombre, o.vendedor_id = %(person)s, o.currency, sum(o.commission) FROM operations o LEFT JOIN vendedores v ON v.id = o.vendedor_id "
-                            "WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' AND o.sale_date BETWEEN %(from)s AND %(to)s "
-                            "GROUP BY o.vendedor_id, v.nombre, o.currency ORDER BY sum(o.commission) DESC LIMIT %(limit)s", params)
-                out["by_salesperson"] = [{"salesperson": name, "you": bool(mine), "currency": currency, "total": _money(total)} for name, mine, currency, total in cur.fetchall()]
+                franchise = _by_currency(cur.fetchall())
+                # The owner's franchise total is said only when it adds something: they ASKED about the franchise (`whose`), or it differs from their own.
+                # A salesperson never gets it.
+                if whose == "franchise" or franchise != out["yours"]:
+                    out["franchise"] = franchise
+                    cur.execute("SELECT v.nombre, o.vendedor_id = %(person)s, o.currency, sum(o.commission) FROM operations o LEFT JOIN vendedores v ON v.id = o.vendedor_id "
+                                "WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' AND o.sale_date BETWEEN %(from)s AND %(to)s "
+                                "GROUP BY o.vendedor_id, v.nombre, o.currency ORDER BY sum(o.commission) DESC LIMIT %(limit)s", params)
+                    out["by_salesperson"] = [{"salesperson": name, "you": bool(mine), "currency": currency, "total": _money(total)}
+                                             for name, mine, currency, total in cur.fetchall()]
         elif metric == "payments_due":
             base = ("FROM operations o JOIN clients c ON c.id = o.client_id CROSS JOIN LATERAL (SELECT COALESCE(sum(p.amount), 0) AS paid FROM active_payments p "
                     "WHERE p.operation_id = o.id) pd WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' AND o.sale_price > pd.paid "

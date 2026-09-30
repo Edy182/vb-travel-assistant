@@ -239,6 +239,15 @@ def test_commissions_are_only_yours_unless_you_are_the_owner(conn, who):
     mixed = aggregate_summary(conn, user_of(tenant, owner, owner=True), "commissions", date_from=None, date_to=None, today=TODAY)
     assert mixed["yours"] == [{"currency": "MXN", "total": "3000.00", "count": 1}] and mixed["franchise"][0]["total"] == "7500.00"
     assert [r["you"] for r in mixed["by_salesperson"]].count(True) == 1
+    with conn.cursor() as cur:
+        cur.execute("UPDATE operations SET vendedor_id = %s WHERE id = ANY(%s)", (owner, [a, b]))
+    conn.commit()
+    alone = aggregate_summary(conn, user_of(tenant, owner, owner=True), "commissions", date_from=None, date_to=None, today=TODAY)
+    assert alone["yours"] == [{"currency": "MXN", "total": "7500.00", "count": 2}] and "franchise" not in alone and "by_salesperson" not in alone   # same as yours: nothing to add
+    asked = aggregate_summary(conn, user_of(tenant, owner, owner=True), "commissions", date_from=None, date_to=None, today=TODAY, whose="franchise")
+    assert asked["franchise"] == [{"currency": "MXN", "total": "7500.00", "count": 2}] and asked["by_salesperson"]                        # asked about the franchise: said
+    salesperson = aggregate_summary(conn, user_of(tenant, me), "commissions", date_from=None, date_to=None, today=TODAY, whose="franchise")
+    assert "franchise" not in salesperson and "by_salesperson" not in salesperson                                                        # a salesperson can ask, and gets no franchise total
 
 
 def test_payments_due_lists_what_is_owed_and_marks_what_is_overdue(conn, who):

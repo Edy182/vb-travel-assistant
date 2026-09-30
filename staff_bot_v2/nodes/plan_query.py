@@ -45,6 +45,9 @@ class QueryPlan(BaseModel):
     metric: Literal["commissions", "payments_due", "upcoming_trips", "conversion", "sales_by_period"] | None = Field(
         description="aggregate_summary only: commissions (how much commission), payments_due (what is owed / which payments are due), upcoming_trips (who travels soon), "
                     "conversion (how many quotes became sales), sales_by_period (how much was sold). Null for other tools.")
+    whose: Literal["mine", "franchise"] | None = Field(
+        description="commissions only: franchise if the question is about the whole franchise or everyone's commission ('how much does the agency have', 'all commissions'); mine "
+                    "if it is about the asker's own ('how much do I have'); null otherwise.")
     supplier: str | None = Field(description="look_up_supplier only: the supplier's name as said, or null.")
     person: str | None = Field(description="look_up_supplier only: the contact person's name as said, or null.")
 
@@ -64,6 +67,7 @@ class CheckedPlan:
     date_from: date | None = None
     date_to: date | None = None
     metric: str | None = None
+    whose: str | None = None
     supplier: str | None = None
     person: str | None = None
 
@@ -112,7 +116,7 @@ def check_plan(plan: QueryPlan) -> CheckedPlan:
         date_from, date_to = date_to, date_from
     if plan.tool == "aggregate_summary":
         metric = plan.metric if plan.metric in METRICS else None
-        return CheckedPlan("aggregate_summary" if metric else "unsupported", metric=metric, date_from=date_from, date_to=date_to)
+        return CheckedPlan("aggregate_summary" if metric else "unsupported", metric=metric, whose=plan.whose if metric == "commissions" else None, date_from=date_from, date_to=date_to)
     if plan.tool == "look_up_supplier":
         supplier, person = _text(plan.supplier), _text(plan.person)
         return CheckedPlan("look_up_supplier" if supplier or person else "unsupported", supplier=supplier, person=person)
