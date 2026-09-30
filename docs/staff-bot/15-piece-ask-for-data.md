@@ -104,3 +104,6 @@ instead of "¿De quién es este archivo?".
 ## Status update (2026-09-30): the same open question is reused
 `save_pending_question` returns the id of an identical question that is still open (same person, draft, operation, kind, subject and options) instead of inserting another: a turn that runs again (the worker died, the lease requeued it) would otherwise leave two, and the buttons of the message
 that already went out would point at the older one. A question that was answered or expired is asked again as a new one. See document 26.
+
+## Status update (2026-09-30): how long a question captures replies
+A question of a registration captures the person's typed replies for **24 hours** (`CAPTURE_WINDOW_HOURS`); the row lives 7 days (PED-07). After the window it is dormant and the draft is brought back with "sigue lo de Julián" (`WHICH_DRAFT` asks which when several match). The documents' questions keep 7 days until they have a way back. Sources and reasoning: document 06.

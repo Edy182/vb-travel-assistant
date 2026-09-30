@@ -61,6 +61,7 @@ def _context_to_dict(u: UnderstandContext) -> dict:
     return {"pending": _pending_to_dict(u.pending) if u.pending else None, "pending_text": u.router.pending_question,
             "last_bot": u.router.last_bot, "open_drafts": list(u.router.open_drafts),
             "open_questions": u.open_questions, "open_proposal_id": u.open_proposal, "channel_source": u.router.channel_source,
+            "drafts": [{"id": d.id, "client": d.client, "destination": d.destination} for d in u.drafts],
             "file_names": list(u.router.file_names)}
 
 
@@ -106,7 +107,7 @@ def make_understand(get_conn, adapter):
         shortcut = resolve_shortcut(
             text=inp.get("text", ""), button_id=(inp.get("button") or {}).get("id"),
             pending=_pending_from_dict(ctx["pending"]), queue=queue, has_files=bool(inp.get("files")),
-            open_proposal=ctx.get("open_proposal_id"))
+            open_proposal=ctx.get("open_proposal_id"), drafts=ctx.get("drafts") or [])
         if shortcut is None:
             return {}
         route, update = shortcut.route, {"classification": {"shortcut": shortcut.route}}

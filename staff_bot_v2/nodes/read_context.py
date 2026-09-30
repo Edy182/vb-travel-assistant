@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from staff_bot_v2.confirm import open_proposal
-from staff_bot_v2.nodes.ask_for_data import Option, QuestionKind, build_question
+from staff_bot_v2.nodes.ask_for_data import CAPTURE_WINDOW_HOURS, Option, QuestionKind, build_question
 from staff_bot_v2.nodes.classify_request import MAX_DRAFTS_SHOWN, RouterContext
 
 LAST_BOT_MAX_AGE_MINUTES = 30  # a proposal
@@ -58,11 +58,24 @@ class PendingQuestionInfo:
 
 
 @dataclass(frozen=True)
+class DraftRef:
+    """An open draft, as data: what `shortcuts` needs to tell which one "sigue lo de Julián" means."""
+    id: int
+    goal: str
+    client: str | None
+    destination: str | None
+
+
+@dataclass(frozen=True)
 class UnderstandContext:
     router: RouterContext
     pending: PendingQuestionInfo | None
     open_questions: int
     open_proposal: int | None = None   # the id of the person's pending proposal: a typed "sí" may be their answer to it
+    drafts: tuple[DraftRef, ...] = ()  # the open drafts (up to MAX_DRAFTS_SHOWN, most recently touched first)
+
+# The kinds of question that belong to a registration: the ones with a way back (resuming the draft), so the ones whose capture of typed replies is bounded.
+CAPTURE_BOUNDED_KINDS = (QuestionKind.COMPLETE_DRAFT.value, QuestionKind.WHICH_CURRENCY.value, QuestionKind.FIX_WHAT.value, QuestionKind.WHICH_DRAFT.value)
 
 
 def default_draft_summary(goal: str, payload: dict) -> str:
@@ -84,9 +97,10 @@ def pending_questions(conn, tenant_id: int, salesperson_id: int) -> list[Pending
             SELECT id, draft_id, operation_id, data, options, attempts, created_at FROM pending_questions
             WHERE tenant_id = %s AND vendedor_id = %s AND status = 'open'
               AND (expires_at IS NULL OR expires_at > now())
+              AND (created_at > now() - make_interval(hours => %s) OR NOT (data ->> 'kind' = ANY(%s)))
             ORDER BY id DESC
             """,
-            (tenant_id, salesperson_id),
+            (tenant_id, salesperson_id, CAPTURE_WINDOW_HOURS, list(CAPTURE_BOUNDED_KINDS)),
         )
         rows = cur.fetchall()
     found = []
@@ -133,6 +147,21 @@ def _open_drafts(conn, tenant_id: int, salesperson_id: int, summarize) -> tuple[
         return tuple(summarize(goal, payload or {}) for goal, payload in cur.fetchall())
 
 
+def open_draft_refs(conn, tenant_id: int, salesperson_id: int) -> tuple[DraftRef, ...]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, goal, payload FROM drafts
+            WHERE tenant_id = %s AND vendedor_id = %s AND status = 'open'
+              AND (expires_at IS NULL OR expires_at > now())
+            ORDER BY updated_at DESC, id DESC LIMIT %s
+            """,
+            (tenant_id, salesperson_id, MAX_DRAFTS_SHOWN))
+        rows = cur.fetchall()
+    conn.commit()
+    return tuple(DraftRef(draft_id, goal, (payload or {}).get("primary_passenger"), (payload or {}).get("destination")) for draft_id, goal, payload in rows)
+
+
 def read_context(
     conn, tenant_id: int, salesperson_id: int, *, channel_source: str = "text",
     file_names: tuple[str, ...] = (), summarize_draft=default_draft_summary,
@@ -149,4 +178,5 @@ def read_context(
     proposal = open_proposal(conn, tenant_id, salesperson_id)
     if proposal and pending and pending.created_at and proposal.created_at and pending.created_at > proposal.created_at:
         proposal = None  # a question was asked AFTER the summary: that is the last thing the person saw, so a typed "1" answers it
-    return UnderstandContext(router_context, pending, len(questions), proposal.id if proposal else None)
+    return UnderstandContext(router_context, pending, len(questions), proposal.id if proposal else None,
+                             open_draft_refs(conn, tenant_id, salesperson_id))

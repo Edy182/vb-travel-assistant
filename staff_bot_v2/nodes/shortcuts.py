@@ -22,7 +22,8 @@ that costs ~0.0056 USD (Sonnet 5.5) and removes a way for the model to be wrong.
    question opened after it: `read_context` decides) and nothing waits in the queue, because then "1" answers that other prompt. A question OLDER than the summary
    does not block it (first real use, 2026-09-30: one left unanswered from the test before sent a "1" to the router, which asked "a cual te refieres?"). Anything that is not
    a clear yes / fix / discard goes on as before: the model reads it, and a write is never done on an ambiguous word.
-4. A GREETING with nothing pending: rule PED-09, a hello is not a request. Not with a
+4. A RESUME of a draft ("sigue lo de Julián", "retoma la de Cancún"): a short phrase starting with a resume verb about a draft that exists; REG-04.
+5. A GREETING with nothing pending: rule PED-09, a hello is not a request. Not with a
    file, and not with a question open (there it might be an answer, so the model decides).
 
 Anything else returns None and goes to the model.
@@ -87,11 +88,36 @@ def _button(button_id: str, pending: PendingQuestionInfo | None, queue: list[dic
     return Shortcut("stale_button")  # a queue button with nothing waiting, or an id we don't know
 
 
+# "sigue lo de Julián" (REG-04, PED-06): bring a draft back. Code, no model: a short phrase that STARTS with a resume verb, about a draft that exists. Every word that is not filler
+# must be in the draft's client or destination, so "sigue con el itinerario de Julián" (a document), "sigue con el pago de Ana" or any other request goes to the router untouched.
+RESUME_VERBS = frozenset({"sigue", "sigamos", "seguimos", "sigo", "continua", "continuo", "continuemos", "continuar", "retoma", "retomemos", "retomar", "retomo"})
+RESUME_FILLER = frozenset({"con", "lo", "la", "el", "los", "las", "de", "del", "eso", "esa", "ese", "esos", "esas", "mi", "mis", "que", "venta", "ventas", "cotizacion",
+                           "cotizaciones", "borrador", "borradores", "pendiente", "pendientes", "por", "favor", "porfa", "ya", "ahora", "otra", "vez", "y", "a", "en", "un",
+                           "una", "al", "todo", "nada", "mas"})
+MAX_RESUME_WORDS = 8
+
+
+def _draft_words(draft: dict) -> set[str]:
+    return set(normalize(f"{draft.get('client') or ''} {draft.get('destination') or ''}").split())
+
+
+def resume_shortcut(text: str, drafts: list[dict]) -> Shortcut | None:
+    """"sigue" alone means every open draft (the next step asks which if there are several); "sigue lo de Julián" means the drafts whose client or destination has
+    EVERY word it names; a reference that matches no draft is left to the model."""
+    words = normalize(text).split()
+    if not drafts or not 1 <= len(words) <= MAX_RESUME_WORDS or words[0] not in RESUME_VERBS:
+        return None
+    rest = words[1:]
+    named = [w for w in rest if w not in RESUME_FILLER]
+    chosen = [d["id"] for d in drafts if not named or set(named) <= _draft_words(d)]
+    return Shortcut("resume_draft", {"draft_ids": chosen}) if chosen else None
+
+
 _PROPOSAL_ROUTE = {ProposalReply.YES: "confirm_proposal", ProposalReply.FIX: "correct_proposal", ProposalReply.DISCARD: "discard_proposal"}
 
 
 def resolve_shortcut(*, text: str, button_id: str | None, pending: PendingQuestionInfo | None,
-                     queue: list[dict], has_files: bool, open_proposal: int | None = None) -> Shortcut | None:
+                     queue: list[dict], has_files: bool, open_proposal: int | None = None, drafts: list[dict] | None = None) -> Shortcut | None:
     """A shortcut, or None: then the model decides."""
     if button_id:
         return _button(button_id, pending, queue)
@@ -111,6 +137,10 @@ def resolve_shortcut(*, text: str, button_id: str | None, pending: PendingQuesti
             return Shortcut("queue_go")
         if typed in QUEUE_DROP_WORDS:
             return Shortcut("queue_drop")
+    if not has_files:
+        resume = resume_shortcut(text, drafts or [])
+        if resume:
+            return resume
     if pending is None and not has_files and is_greeting(text):
         return Shortcut("greeting")
     return None

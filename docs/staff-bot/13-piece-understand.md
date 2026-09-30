@@ -163,3 +163,7 @@ A typed "1" did not confirm a fresh summary because a question left unanswered f
 MORE reliable than a model's guess. Now `read_context` reports the open proposal only when no question was opened after it, and `resolve_shortcut` checks the proposal FIRST (an answer that is not a clear yes / fix / discard still falls through to the older question's options). Writes stay deterministic: a model never decides that an ambiguous
 message confirms one. What a model could add later, measured first: understanding natural confirmations ("sí dale, regístrala"); the list of clear yeses is short and is to be extended with real cases (document 14, decision 7).
 **Known, not built:** when the router is unsure and a summary is open, `ask_which_pending` lists the open QUESTIONS but not the summary as an option.
+
+## Status update (2026-09-30): a fifth shortcut, "sigue lo de Julián"
+`shortcuts.resume_shortcut` (REG-04, PED-06): a short phrase starting with a resume verb about a draft that exists brings the draft back without the model (document 06, "resuming a draft by name"). `read_context` now also hands over the open drafts as data (`DraftRef`: id, goal, client, destination) and drops from the pending
+question any question of a registration older than 24 hours (`ask_for_data.CAPTURE_WINDOW_HOURS`, document 06). Not measured on the router (its prompt is untouched); measured end to end in `conversations_real.py`.

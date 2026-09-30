@@ -367,10 +367,50 @@ def _fix_again(conn, user: User, draft_id: int, data: OperationData, note: str) 
     return {"output": messages}
 
 
+SHORT_FIELD = {Field.PRIMARY_PASSENGER: "nombre completo", Field.DESTINATION: "destino", Field.DEPARTURE_DATE: "salida", Field.RETURN_DATE: "regreso",
+               Field.PRICE: "precio", Field.CURRENCY: "moneda", Field.COMMISSION: "comisión", Field.SUPPLIER: "proveedor", Field.PAYMENT_DUE_DATE: "pago límite"}
+
+
+def resume(conn, user: User, draft_id: int, *, today: date) -> dict:
+    """"Sigue lo de Julián" (REG-04): the draft is asked about again from where it was. The data outlives the question (document 06: Lex, Dialogflow CX and Rasa keep the collected
+    data apart from the session and restore it on purpose), so the old question is closed and a fresh one is asked: an identical open one would be reused, with its old age."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    draft = drafts.load_draft(conn, tenant_id, person, draft_id)
+    if draft is None:
+        return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
+    with conn.cursor() as cur:
+        cur.execute("UPDATE pending_questions SET status = 'discarded' WHERE tenant_id = %s AND vendedor_id = %s AND draft_id = %s AND status = 'open'",
+                    (tenant_id, person, draft.id))
+    conn.commit()
+    return advance(conn, user, draft.id, draft.data, draft.doubts, today=today)
+
+
+def ask_which_draft(conn, user: User, draft_ids: list[int]) -> dict:
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    found = [d for d in (drafts.load_draft(conn, tenant_id, person, i) for i in draft_ids) if d is not None]
+    if not found:
+        return _not_done("no tengo borradores abiertos. Mándame los datos de la cotización o la venta.")
+    options = []
+    for d in found:
+        what = "venta" if d.data.kind == Kind.SALE else "cotización"
+        absent = ", ".join(SHORT_FIELD[f] for f in missing(d.data)[:3])
+        options.append(Option(str(d.id), _describe(d.data) or f"{what.capitalize()} sin cliente", f"falta {absent}" if absent else "lista para confirmar"))
+    subject = {"flow": FLOW, "purpose": "which_draft"}
+    _, messages = afd.open_question(conn, tenant_id, person, QuestionKind.WHICH_DRAFT, subject, options)
+    return {"output": messages}
+
+
+def resume_turn(conn, user: User, draft_ids: list[int], *, today: date) -> dict:
+    """One draft matches: resume it. Several: ask which (never guess)."""
+    return resume(conn, user, draft_ids[0], today=today) if len(draft_ids) == 1 else ask_which_draft(conn, user, draft_ids)
+
+
 def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date) -> dict:
     """What an answered question of a draft leads to. The value of an option comes from the row WE stored, never from the person's words."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     subject, kind, chosen = outcome.subject, outcome.kind, outcome.answer
+    if kind == QuestionKind.WHICH_DRAFT:
+        return resume(conn, user, int(chosen["value"]), today=today)
     draft = drafts.load_draft(conn, tenant_id, person, int(subject["draft_id"]))
     if draft is None:
         return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")

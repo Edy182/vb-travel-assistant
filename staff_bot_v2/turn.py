@@ -44,7 +44,7 @@ DB_RETRY = RetryPolicy(max_attempts=3, initial_interval=0.5, backoff_factor=2.0,
 
 # The pieces `understand` may hand the turn to, and the node each one runs in.
 BUILT_ROUTES = {"documents": "documents", "register_convert": "register", "resume_pending": "resume_pending", "respond": "respond",
-                "ask_which_pending": "ask_which",
+                "ask_which_pending": "ask_which", "resume_draft": "resume_draft",
                 "confirm_proposal": "proposal", "correct_proposal": "proposal", "discard_proposal": "proposal"}
 
 
@@ -99,6 +99,10 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
         user, reply = state["user"], state["context"].get("reply") or {"text": state["input"].get("text", ""), "button_id": None}
         return {"output": which_pending.open_which_pending(get_conn(), user["tenant_id"], user["salesperson_id"], reply)}
 
+    def resume_draft(state: State) -> dict:
+        ids = state["context"]["shortcut_data"]["draft_ids"]
+        return register_flow.resume_turn(get_conn(), state["user"], ids, today=register_flow.local_today(state))
+
     def proposal(state: State) -> dict:
         proposal_id = state["context"]["shortcut_data"]["proposal_id"]
         return register_flow.handle_proposal(get_conn(), state["user"], state["route"], proposal_id, today=register_flow.local_today(state))
@@ -116,11 +120,12 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("proposal", proposal, retry_policy=DB_RETRY)
     graph.add_node("resume_pending", resume_pending)
     graph.add_node("ask_which", ask_which, retry_policy=DB_RETRY)
+    graph.add_node("resume_draft", resume_draft)
     graph.add_node("not_built", not_built)
     graph.add_node("respond", make_respond(get_conn), retry_policy=DB_RETRY)
     graph.add_edge(START, "understand")
-    graph.add_conditional_edges("understand", by_route, ["documents", "register", "proposal", "resume_pending", "ask_which", "respond", "not_built"])
-    for node in ("documents", "register", "proposal", "resume_pending", "ask_which", "not_built"):
+    graph.add_conditional_edges("understand", by_route, ["documents", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "respond", "not_built"])
+    for node in ("documents", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "not_built"):
         graph.add_edge(node, "respond")
     graph.add_edge("respond", END)
     return graph
