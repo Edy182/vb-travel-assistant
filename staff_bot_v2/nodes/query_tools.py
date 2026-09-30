@@ -224,16 +224,18 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
                         "AND sale_date BETWEEN %(from)s AND %(to)s", params)
             out["cancelled_sales"] = cur.fetchone()[0]
         elif metric == "commissions":
-            own_only = "" if user["role"] == Role.OWNER else "AND o.vendedor_id = %(person)s"
-            cur.execute(f"SELECT o.currency, sum(o.commission), count(*) FROM operations o WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' "
-                        f"AND o.sale_date BETWEEN %(from)s AND %(to)s {own_only} GROUP BY o.currency ORDER BY o.currency", params)
-            out["commissions"] = _by_currency(cur.fetchall())
-            out["scope"] = "todas las ventas de la franquicia" if user["role"] == Role.OWNER else "solo tus ventas"
+            # "how much do I have" is the asker's OWN commission, for everyone including the owner; the owner also gets the franchise's (CST-05), kept apart so a question about
+            # "mine" is never answered with the franchise's total (found in the first real use: it told the owner it had no separate total for them).
+            base = ("FROM operations o WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' AND o.sale_date BETWEEN %(from)s AND %(to)s")
+            cur.execute(f"SELECT o.currency, sum(o.commission), count(*) {base} AND o.vendedor_id = %(person)s GROUP BY o.currency ORDER BY o.currency", params)
+            out["yours"] = _by_currency(cur.fetchall())
             if user["role"] == Role.OWNER:
-                cur.execute("SELECT v.nombre, o.currency, sum(o.commission) FROM operations o LEFT JOIN vendedores v ON v.id = o.vendedor_id WHERE o.tenant_id = %(tenant)s "
-                            "AND o.type = 'sale' AND o.status = 'active' AND o.sale_date BETWEEN %(from)s AND %(to)s GROUP BY o.vendedor_id, v.nombre, o.currency "
-                            "ORDER BY sum(o.commission) DESC LIMIT %(limit)s", params)
-                out["by_salesperson"] = [{"salesperson": name, "currency": currency, "total": _money(total)} for name, currency, total in cur.fetchall()]
+                cur.execute(f"SELECT o.currency, sum(o.commission), count(*) {base} GROUP BY o.currency ORDER BY o.currency", params)
+                out["franchise"] = _by_currency(cur.fetchall())
+                cur.execute("SELECT v.nombre, o.vendedor_id = %(person)s, o.currency, sum(o.commission) FROM operations o LEFT JOIN vendedores v ON v.id = o.vendedor_id "
+                            "WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' AND o.sale_date BETWEEN %(from)s AND %(to)s "
+                            "GROUP BY o.vendedor_id, v.nombre, o.currency ORDER BY sum(o.commission) DESC LIMIT %(limit)s", params)
+                out["by_salesperson"] = [{"salesperson": name, "you": bool(mine), "currency": currency, "total": _money(total)} for name, mine, currency, total in cur.fetchall()]
         elif metric == "payments_due":
             base = ("FROM operations o JOIN clients c ON c.id = o.client_id CROSS JOIN LATERAL (SELECT COALESCE(sum(p.amount), 0) AS paid FROM active_payments p "
                     "WHERE p.operation_id = o.id) pd WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' AND o.sale_price > pd.paid "
