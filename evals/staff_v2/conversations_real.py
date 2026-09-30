@@ -568,6 +568,26 @@ def messy_a_draft_left_two_days_ago_is_resumed_by_name_and_finished(scene):
     return ("ok", "") if len(rows) == 1 and rows[0] == want else ("WRONG", f"wrote {rows}")
 
 
+def messy_a_resume_phrase_with_data_fills_the_old_draft_not_a_new_one(scene):
+    """Found by asking (2026-09-30): "sigue lo de Ana, regresan el 5 de enero" made a NEW draft called just "Ana" and left the old one dormant."""
+    from datetime import date
+    from decimal import Decimal
+    draft_id = leftover_question(scene, client="Ana Duarte Ruiz", age_days=2)
+    sent = scene.say("sigue lo de Ana, salen el 20 de diciembre, regresan el 27, 30 mil en total")
+    drafts_now = scene.rows("SELECT id FROM drafts WHERE tenant_id = %s ORDER BY id")
+    if drafts_now != [(draft_id,)]:
+        return "WRONG", f"a new draft was made: {drafts_now}"
+    if "Ya tengo la cotización de Ana Duarte Ruiz a Oaxaca" not in text_of(sent):
+        return "OTHER", text_of(sent)[:160]
+    sent = scene.say("Mayoreo Sol") if not has_buttons(sent) else sent
+    if not has_buttons(sent):
+        return "ASKED", text_of(sent)[:200]
+    scene.say("1")
+    rows = registered(scene)
+    want = ("quote", "Oaxaca", date(2026, 12, 20), date(2026, 12, 27), Decimal("30000.00"), scene.supplier, "MXN")
+    return ("ok", "") if len(rows) == 1 and rows[0] == want else ("WRONG", f"wrote {rows}")
+
+
 def messy_a_late_bare_answer_is_not_captured_by_a_question_older_than_a_day(scene):
     draft_id = leftover_question(scene, client="Ana Duarte Ruiz", age_days=2)
     scene.say("30 mil en total")

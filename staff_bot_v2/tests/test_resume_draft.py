@@ -28,7 +28,7 @@ ANA = {"id": 2, "client": "Ana Duarte Ruiz", "destination": "Oaxaca"}
     ("sigue lo de Julián", [1]), ("Sigue con la de Cancún", [1]), ("retoma la cotización de Ana", [2]), ("continúa con lo de Julián Rivas", [1]),
     ("sigamos con Oaxaca", [2]), ("sigue con eso", [1, 2]), ("sigue", [1, 2]), ("retoma mi borrador por favor", [1, 2])])
 def test_a_short_phrase_that_starts_with_a_resume_verb_picks_the_drafts_it_names(text, expected):
-    assert resume_shortcut(text, [JULIAN, ANA]) == Shortcut("resume_draft", {"draft_ids": expected})
+    assert resume_shortcut(text, [JULIAN, ANA]) == Shortcut("resume_draft", {"draft_ids": expected, "text": ""})
 
 
 @pytest.mark.parametrize("text", [
@@ -40,6 +40,29 @@ def test_a_short_phrase_that_starts_with_a_resume_verb_picks_the_drafts_it_names
     "sigue con la cotización de Julián para Cancún que quedamos el lunes en la tarde",  # longer than a resume phrase
     "hola", "", "la de Julián"])
 def test_anything_else_is_left_to_the_model(text):
+    assert resume_shortcut(text, [JULIAN, ANA]) is None
+
+
+@pytest.mark.parametrize("text, expected, data", [
+    ("sigue lo de Julián, regresan el 5 de enero", [1], "regresan el 5 de enero"),
+    ("Sigue con Ana: salen el 20 de diciembre, 40 mil en total", [2], "salen el 20 de diciembre, 40 mil en total"),
+    ("retoma la de Ana; es con Mayoreo Sol", [2], "es con Mayoreo Sol"),
+    ("lo de Ana: salen el 20 de diciembre y regresan el 27", [2], "salen el 20 de diciembre y regresan el 27"),   # no verb, but a reference and data
+    ("la de Cancún, 55 mil en total", [1], "55 mil en total"),
+    ("sigue, regresan el 5 de enero", [1, 2], "regresan el 5 de enero"),                                          # no name: every draft, the next step asks which
+    ("sigue lo de Julián. Son 55 mil - con Mayoreo Sol", [1], "Son 55 mil - con Mayoreo Sol")])                  # only the FIRST separator cuts
+def test_a_reference_followed_by_data_carries_the_data_with_it(text, expected, data):
+    assert resume_shortcut(text, [JULIAN, ANA]) == Shortcut("resume_draft", {"draft_ids": expected, "text": data})
+
+
+@pytest.mark.parametrize("text", [
+    "lo de Ana", "la de Cancún", "el de Julián",                # a reference with no verb and no data is not enough to act
+    "lo de: 40 mil", "la de, regresan el 5",                     # "lo de" naming nobody is not a reference either
+    "Ana, regresan el 5 de enero", "Julián: salen el 20",        # a name alone is not a reference
+    "lo de Marisol: salen el 20", "sigue lo de Marisol, 40 mil",  # names nobody who has a draft
+    "el itinerario de Julián: mándamelo",                          # a document is not "lo de"
+    "sigue lo de Julián Duarte, 40 mil"])                          # no draft is both
+def test_a_reference_that_is_not_one_is_left_to_the_router(text):
     assert resume_shortcut(text, [JULIAN, ANA]) is None
 
 
@@ -205,3 +228,65 @@ def test_the_choice_question_is_a_normal_question_a_typed_number_picks_the_optio
     assert bodies(asked)[0].index("1. Ana Duarte Ruiz") < bodies(asked)[0].index("2. Julián Rivas Carmona")
     resumed = scene.say("2")
     assert "Ya tengo la cotización de Julián Rivas Carmona" in bodies(resumed)[0]
+
+
+# --- a resume that carries data: it goes INTO the draft that was referred to (the real router sent it to a new one) ---
+
+def draft_count(scene):
+    return scene.rows("SELECT count(*) FROM drafts WHERE tenant_id = %s")[0][0]
+
+
+def test_data_that_comes_with_the_reference_goes_into_that_draft_and_no_second_draft_is_made(scene):
+    supplier(scene, "Mayoreo Sol")
+    dormant(scene)
+    calls = scene.model.calls
+    scene.model.will(reading(return_date=got("2027-01-05", "regresan el 5 de enero")))  # the ONLY model call: the reading of the data (no router)
+    asked = scene.say("Sigue lo de Julián, regresan el 5 de enero")
+    assert scene.model.calls == calls + 1
+    assert draft_count(scene) == 1 and scene.rows("SELECT payload->>'return_date' FROM drafts WHERE tenant_id = %s") == [("2027-01-05",)]
+    assert "Ya tengo la cotización de Julián Rivas Carmona a Cancún. Me falta el precio total del viaje, para todos y el proveedor." in bodies(asked)[0]
+    shown = scene.model.shown[-1]
+    assert "Context: the text is the salesperson's REPLY" in shown and '"la fecha de regreso"' in shown and shown.endswith('Text: "regresan el 5 de enero"')
+
+
+def test_all_the_data_in_the_phrase_completes_the_draft_and_shows_the_summary(scene):
+    supplier(scene, "Mayoreo Sol")
+    dormant(scene)
+    scene.model.will(reading(return_date=got("2027-01-05", "5 de enero"), price=got("55000", "55 mil en total"), price_basis="total",
+                             supplier=got("Mayoreo Sol", "Mayoreo Sol")))
+    proposed = scene.say("lo de Julián: 5 de enero, 55 mil en total, con Mayoreo Sol")
+    assert proposed[0][0] == "buttons" and "Regreso: 5 ene 2027" in proposed[0][1]["body"] and "Precio: $55,000 MXN" in proposed[0][1]["body"]
+    scene.say(button=proposal_button(proposed, "ok"))
+    assert len(operations(scene)) == 1 and draft_count(scene) == 1
+
+
+def test_with_several_drafts_the_data_waits_for_the_choice_and_then_goes_into_the_chosen_one(scene):
+    supplier(scene, "Mayoreo Sol")
+    dormant(scene, "Julián Rivas Carmona")
+    dormant(scene, "Ana Duarte Ruiz")
+    calls = scene.model.calls
+    asked = scene.say("sigue, regresan el 5 de enero")
+    assert "¿Cuál retomo?" in bodies(asked)[0] and scene.model.calls == calls  # nothing is read until it is known whose it is
+    button = next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Julián"))
+    scene.model.will(reading(return_date=got("2027-01-05", "regresan el 5 de enero")))
+    resumed = scene.say(button=button)
+    assert "Ya tengo la cotización de Julián Rivas Carmona" in bodies(resumed)[0]
+    assert scene.rows("SELECT payload->>'primary_passenger', payload->>'return_date' FROM drafts WHERE tenant_id = %s ORDER BY id") == [
+        ("Julián Rivas Carmona", "2027-01-05"), ("Ana Duarte Ruiz", None)]  # the other draft is untouched
+
+
+def test_a_reference_with_words_that_turn_out_to_be_no_data_just_asks_again_without_a_note(scene):
+    dormant(scene)
+    scene.model.will(reading())
+    asked = scene.say("sigue lo de Julián, gracias")
+    assert "No pude leer" not in bodies(asked)[0] and "Ya tengo la cotización de Julián Rivas Carmona" in bodies(asked)[0]
+    assert draft_count(scene) == 1
+
+
+def test_a_spend_limit_while_reading_the_data_is_said_and_the_draft_is_left_as_it_was(scene):
+    from staff_bot_v2 import spend
+    dormant(scene)
+    scene.model.will(spend.BudgetExceeded("daily cap"))
+    said = scene.say("sigue lo de Julián, regresan el 5 de enero")
+    assert "Algo falló de mi lado" in bodies(said)[0] and draft_count(scene) == 1
+    assert scene.rows("SELECT payload->>'return_date' FROM drafts WHERE tenant_id = %s") == [(None,)]

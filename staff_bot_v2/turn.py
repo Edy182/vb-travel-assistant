@@ -100,8 +100,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
         return {"output": which_pending.open_which_pending(get_conn(), user["tenant_id"], user["salesperson_id"], reply)}
 
     def resume_draft(state: State) -> dict:
-        ids = state["context"]["shortcut_data"]["draft_ids"]
-        return register_flow.resume_turn(get_conn(), state["user"], ids, today=register_flow.local_today(state))
+        return register_flow.resume_node(state, get_conn(), register_model)
 
     def proposal(state: State) -> dict:
         proposal_id = state["context"]["shortcut_data"]["proposal_id"]

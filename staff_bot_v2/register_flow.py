@@ -45,6 +45,7 @@ QUOTE_REQUEST, SALE_REQUEST, CONVERT_REQUEST = 1, 2, 3
 KIND_OF_REQUEST = {QUOTE_REQUEST: Kind.QUOTE, SALE_REQUEST: Kind.SALE}
 MAX_NAME_CHARS = 100        # a name or a place typed as an answer; longer is not a name
 GENERIC_MISREAD = "No pude leer ese dato."
+MAX_CARRIED_TEXT = 1000     # the data that came with a resume and waits for the choice of which draft
 MAX_COMBINED = 3           # pieces of data in one question (document 15, decision 1: "up to three", the cap is its own judgement)
 MONEY_FIELDS = (Field.PRICE, Field.COMMISSION)
 MAX_PROBLEMS = 12           # a draft has fewer kinds of problem than this: more means the settling does not settle
@@ -323,11 +324,19 @@ def _fill_fields(conn, adapter, user: User, draft, fields: list[Field], reply: s
     again by `advance`: a half answer is progress, not a failure."""
     if len(fields) == 1:
         return _fill_field(conn, adapter, user, draft, fields[0], reply, today)
+    return _read_into(conn, adapter, user, draft, fields, reply, today)
+
+
+def _read_into(conn, adapter, user: User, draft, fields: list[Field], reply: str, today: date, *, say_unread: bool = True) -> dict:
+    """`reply` read next to what was missing (`fields`) and merged into `draft`: it fills only what was empty, and `advance` asks again for what is still missing. When nothing
+    could be read: a note and the same group again (`say_unread`), or just the plain question (a resume whose "data" turned out to be nothing)."""
     data, doubts = draft.data, dict(draft.doubts)
     extraction = read_material(conn, user["tenant_id"], adapter, material=reply, kind=data.kind, today=today, salesperson_id=user["salesperson_id"],
                                asked=[FIELD_PHRASE[f.value] for f in fields])
     merged = drafts.merge_reading(data, extraction.data)
     newly = [name for name in DOUBT_KEY if _empty(getattr(data, name)) and not _empty(getattr(merged, name))]
+    if not newly and not say_unread:
+        return advance(conn, user, draft.id, data, doubts, today=today)
     if not newly:
         specific = [n for f in fields if f in MATERIAL_KEYS and (n := _misread_note(f, extraction)) != GENERIC_MISREAD]  # a price without a unit, a percentage
         note = specific[0] if specific else "No pude leer esos datos."
@@ -371,7 +380,7 @@ SHORT_FIELD = {Field.PRIMARY_PASSENGER: "nombre completo", Field.DESTINATION: "d
                Field.PRICE: "precio", Field.CURRENCY: "moneda", Field.COMMISSION: "comisión", Field.SUPPLIER: "proveedor", Field.PAYMENT_DUE_DATE: "pago límite"}
 
 
-def resume(conn, user: User, draft_id: int, *, today: date) -> dict:
+def resume(conn, user: User, draft_id: int, *, today: date, adapter=None, text: str = "") -> dict:
     """"Sigue lo de Julián" (REG-04): the draft is asked about again from where it was. The data outlives the question (document 06: Lex, Dialogflow CX and Rasa keep the collected
     data apart from the session and restore it on purpose), so the old question is closed and a fresh one is asked: an identical open one would be reused, with its old age."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
@@ -382,10 +391,13 @@ def resume(conn, user: User, draft_id: int, *, today: date) -> dict:
         cur.execute("UPDATE pending_questions SET status = 'discarded' WHERE tenant_id = %s AND vendedor_id = %s AND draft_id = %s AND status = 'open'",
                     (tenant_id, person, draft.id))
     conn.commit()
+    absent = [f for f in missing(draft.data) if f.value in FIELD_PHRASE][:5]
+    if text.strip() and adapter is not None and absent:  # "sigue lo de Ana, regresan el 5 de enero": the data goes INTO this draft, not into a new one
+        return _read_into(conn, adapter, user, draft, absent, text, today, say_unread=False)
     return advance(conn, user, draft.id, draft.data, draft.doubts, today=today)
 
 
-def ask_which_draft(conn, user: User, draft_ids: list[int]) -> dict:
+def ask_which_draft(conn, user: User, draft_ids: list[int], text: str = "") -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     found = [d for d in (drafts.load_draft(conn, tenant_id, person, i) for i in draft_ids) if d is not None]
     if not found:
@@ -395,14 +407,22 @@ def ask_which_draft(conn, user: User, draft_ids: list[int]) -> dict:
         what = "venta" if d.data.kind == Kind.SALE else "cotización"
         absent = ", ".join(SHORT_FIELD[f] for f in missing(d.data)[:3])
         options.append(Option(str(d.id), _describe(d.data) or f"{what.capitalize()} sin cliente", f"falta {absent}" if absent else "lista para confirmar"))
-    subject = {"flow": FLOW, "purpose": "which_draft"}
+    subject = {"flow": FLOW, "purpose": "which_draft", "text": text[:MAX_CARRIED_TEXT]}  # what came with the reference waits for the choice
     _, messages = afd.open_question(conn, tenant_id, person, QuestionKind.WHICH_DRAFT, subject, options)
     return {"output": messages}
 
 
-def resume_turn(conn, user: User, draft_ids: list[int], *, today: date) -> dict:
-    """One draft matches: resume it. Several: ask which (never guess)."""
-    return resume(conn, user, draft_ids[0], today=today) if len(draft_ids) == 1 else ask_which_draft(conn, user, draft_ids)
+def resume_turn(conn, adapter, user: User, draft_ids: list[int], text: str, *, today: date) -> dict:
+    """One draft matches: resume it (with the data that came with it). Several: ask which (never guess), and keep the data for the answer."""
+    if len(draft_ids) == 1:
+        return resume(conn, user, draft_ids[0], today=today, adapter=adapter, text=text)
+    return ask_which_draft(conn, user, draft_ids, text)
+
+
+def resume_node(state: State, conn, adapter) -> dict:
+    """The parent graph's node for the `resume_draft` shortcut. Reading the data can reach a spend limit: said and recorded, like the other nodes."""
+    shortcut = state["context"]["shortcut_data"]
+    return _guarded(state, lambda: resume_turn(conn, adapter, state["user"], shortcut["draft_ids"], shortcut.get("text") or "", today=local_today(state)))
 
 
 def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date) -> dict:
@@ -410,7 +430,7 @@ def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date) ->
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     subject, kind, chosen = outcome.subject, outcome.kind, outcome.answer
     if kind == QuestionKind.WHICH_DRAFT:
-        return resume(conn, user, int(chosen["value"]), today=today)
+        return resume(conn, user, int(chosen["value"]), today=today, adapter=adapter, text=subject.get("text") or "")
     draft = drafts.load_draft(conn, tenant_id, person, int(subject["draft_id"]))
     if draft is None:
         return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
