@@ -44,6 +44,9 @@ FLOW = "register"
 QUOTE_REQUEST, SALE_REQUEST, CONVERT_REQUEST = 1, 2, 3
 KIND_OF_REQUEST = {QUOTE_REQUEST: Kind.QUOTE, SALE_REQUEST: Kind.SALE}
 MAX_NAME_CHARS = 100        # a name or a place typed as an answer; longer is not a name
+GENERIC_MISREAD = "No pude leer ese dato."
+MAX_COMBINED = 3           # pieces of data in one question (document 15, decision 1: "up to three", the cap is its own judgement)
+MONEY_FIELDS = (Field.PRICE, Field.COMMISSION)
 MAX_PROBLEMS = 12           # a draft has fewer kinds of problem than this: more means the settling does not settle
 
 # How a labelled reply is written for `read_material`, per field: "Precio total: 48 mil" reads as the price of a trip.
@@ -120,9 +123,12 @@ def _describe(data: OperationData) -> str | None:
     return wording.describe_operation(data.primary_passenger, data.destination or "")
 
 
-def _ask_field(conn, user: User, draft_id: int, data: OperationData, field: Field, *, note: str | None = None) -> dict:
-    subject = {"flow": FLOW, "purpose": "field", "field": field.value, "draft_id": draft_id, "operation_kind": data.kind.value,
-               "have": _describe(data), "note": note}
+def _ask_field(conn, user: User, draft_id: int, data: OperationData, field: Field, *, note: str | None = None,
+               fields: list[Field] | None = None) -> dict:
+    """One question (`COMPLETE_DRAFT`, free text) about `fields` (PED-04: up to three, combined; `field` is the first)."""
+    group = fields or [field]
+    subject = {"flow": FLOW, "purpose": "field", "field": group[0].value, "fields": [f.value for f in group], "draft_id": draft_id,
+               "operation_kind": data.kind.value, "have": _describe(data), "note": note}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.COMPLETE_DRAFT, subject, [],
                                     draft_id=draft_id)
     return {"output": messages}
@@ -175,6 +181,19 @@ def _settle_problems(data: OperationData) -> tuple[OperationData, Field | None, 
     raise RuntimeError("the problems of a draft did not go away after emptying them: `CLEARED_BY` does not match `operation_data.problems`")
 
 
+def _group(absent: list[Field]) -> list[Field]:
+    """What to ask in ONE question (PED-04, document 15 decision 1): the first missing fields in asking order, up to `MAX_COMBINED`. The currency is asked
+    with options, so it ends the group; and never two amounts together (document 20, validation 3: "2 mil" would not say if it is the price or the commission)."""
+    group: list[Field] = []
+    for field in absent:
+        if field == Field.CURRENCY or (field in MONEY_FIELDS and any(f in MONEY_FIELDS for f in group)):
+            break
+        group.append(field)
+        if len(group) == MAX_COMBINED:
+            break
+    return group or absent[:1]
+
+
 def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, *, today: date, price_unclear: bool = False) -> dict:
     """Saves the draft and takes it one step: settle the supplier, empty a wrong value, ask the next missing field or, when nothing is
     missing, propose the registration. Returns a state update."""
@@ -184,9 +203,11 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
     if not drafts.update_draft(conn, tenant_id, person, draft_id, data, doubts):
         return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
 
+    group: list[Field] | None = None
     if asked is None and (absent := missing(data)):  # REG-01, REG-02, REG-03: without a required field nothing is registered: it stays a draft and the bot asks
         asked = absent[0]
-        if asked == Field.PRICE and price_unclear:  # REG-08: a price that is not stated as a total is asked, never guessed; say why
+        group = _group(absent)
+        if Field.PRICE in group and price_unclear:  # REG-08: a price that is not stated as a total is asked, never guessed; say why
             note = "El precio que leí no dice si es el total del viaje o por persona."
     if asked is None:
         _, messages = registration.propose_registration(conn, tenant_id, person, data, today=today, doubts=doubts, draft_id=draft_id)
@@ -194,7 +215,7 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
     elif asked == Field.CURRENCY:
         update = _ask_currency(conn, user, draft_id, data, note=note)
     else:
-        update = _ask_field(conn, user, draft_id, data, asked, note=note)
+        update = _ask_field(conn, user, draft_id, data, asked, note=note, fields=group)
     if notices and update.get("output"):
         update["output"] = [*[m.model_dump() for m in wording.text_messages(" ".join(notices))], *update["output"]]
     return update
@@ -252,7 +273,7 @@ def _misread_note(field: Field, extraction: Extraction) -> str:
         return "Ese precio no me dice si es el total del viaje. Dime el total para todos."
     if field == Field.COMMISSION and str(extraction.dropped.get(key, "")).startswith("a percentage"):
         return "Necesito el monto de la comisión, no el porcentaje."
-    return "No pude leer ese dato."
+    return GENERIC_MISREAD
 
 
 def _filled(field: Field, data: OperationData) -> bool:
@@ -284,6 +305,30 @@ def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, toda
     if not _filled(field, merged):
         return _ask_field(conn, user, draft_id, data, field, note=_misread_note(field, extraction))
     return advance(conn, user, draft_id, merged, {**_without(doubts, MATERIAL_KEYS[field]), **extraction.doubts}, today=today)
+
+
+def _empty(value) -> bool:
+    return value in (None, ())
+
+
+def _fill_fields(conn, adapter, user: User, draft, fields: list[Field], reply: str, today: date) -> dict:
+    """The reply to a question about several fields (PED-04). Read as material by `read_material`: it keeps every check of the reading (the words
+    must be in the reply, a price only as a total, no percentage as an amount). Only what was EMPTY is filled, and what is still missing is asked
+    again by `advance`: a half answer is progress, not a failure."""
+    if len(fields) == 1:
+        return _fill_field(conn, adapter, user, draft, fields[0], reply, today)
+    data, doubts = draft.data, dict(draft.doubts)
+    extraction = read_material(conn, user["tenant_id"], adapter, material=reply, kind=data.kind, today=today, salesperson_id=user["salesperson_id"])
+    merged = drafts.merge_reading(data, extraction.data)
+    newly = [name for name in DOUBT_KEY if _empty(getattr(data, name)) and not _empty(getattr(merged, name))]
+    if not newly:
+        specific = [n for f in fields if f in MATERIAL_KEYS and (n := _misread_note(f, extraction)) != GENERIC_MISREAD]  # a price without a unit, a percentage
+        note = specific[0] if specific else "No pude leer esos datos."
+        return _ask_field(conn, user, draft.id, data, fields[0], note=note, fields=fields)
+    taken = {DOUBT_KEY[name] for name in newly}
+    kept = {key: why for key, why in doubts.items() if key not in taken}
+    kept.update({key: why for key, why in extraction.doubts.items() if key in taken})  # a doubt is kept only for what was just filled in
+    return advance(conn, user, draft.id, merged, kept, today=today, price_unclear=extraction.price_unit_unclear)
 
 
 def _without(doubts: dict, key: str) -> dict:
@@ -328,7 +373,7 @@ def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date) ->
         if kind == QuestionKind.WHICH_CURRENCY:
             return advance(conn, user, draft.id, data.with_(currency=chosen["value"]), _without(doubts, "currency"), today=today)
         if kind == QuestionKind.COMPLETE_DRAFT:
-            return _fill_field(conn, adapter, user, draft, Field(subject["field"]), chosen["text"], today)
+            return _fill_fields(conn, adapter, user, draft, _fields_of(subject), chosen["text"], today)
         if kind == QuestionKind.FIX_WHAT:
             return _apply_fix(conn, adapter, user, draft, chosen["text"], today)
     except llm.InvalidOutputError:  # the reading failed twice: the same question again, the answer is not lost silently
@@ -336,11 +381,17 @@ def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date) ->
     raise ValueError(f"unexpected question kind for a register draft: {kind}")
 
 
+def _fields_of(subject: dict) -> list[Field]:
+    """The fields a stored question asked about (older rows carry only `field`)."""
+    return [Field(name) for name in (subject.get("fields") or [subject["field"]])]
+
+
 def _reopen(conn, user: User, draft_id: int, data: OperationData, kind: QuestionKind, subject: dict, note: str) -> dict:
     """The question whose answer could not be read, asked again. Only the questions that call a model can end up here."""
     if kind == QuestionKind.FIX_WHAT:
         return _fix_again(conn, user, draft_id, data, note)
-    return _ask_field(conn, user, draft_id, data, Field(subject["field"]), note=note)
+    fields = _fields_of(subject)
+    return _ask_field(conn, user, draft_id, data, fields[0], note=note, fields=fields)
 
 
 def answer_turn(state: State, conn, adapter, outcome: AnswerOutcome) -> dict:
@@ -363,7 +414,8 @@ def answer_turn(state: State, conn, adapter, outcome: AnswerOutcome) -> dict:
 
 def _registered(data: dict, *, already: bool) -> dict:
     return _say(ResultType.REGISTERED, kind=data["kind"], folio_number=data["folio_number"], client=data.get("client"),
-                destination=data.get("destination"), already=already)
+                destination=data.get("destination"), departure_date=data.get("departure_date"), return_date=data.get("return_date"),
+                already=already)
 
 
 CONFLICT_REASON = ("algo cambió mientras confirmabas (por ejemplo, el proveedor ya no está activo). "

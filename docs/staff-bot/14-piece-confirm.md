@@ -71,3 +71,7 @@ graph is abandoned when a message arrives; the row isn't: same reason as the que
   refused before writing; a test that writes and THEN conflicts was missing and is there now.
 - 17 tests of the summary (pure), 55 of the proposal against Postgres; 45 mutations, all caught after the added tests.
 - **Not yet:** wiring (`understand` must know an open proposal exists, so "sí" routes here); the "Corregir" path (it goes back through the model with the correction); doubts (`read_material`, REG-10).
+
+## Status update (2026-09-29, audit against this document)
+The "Not yet" list above is done: the piece is wired (`register_flow.handle_proposal`; `understand` knows an open proposal exists through `read_context`), the "Corregir" path asks what to change on the same draft and reads the new value with `read_material` (it OVERWRITES,
+unlike an answer), and the doubts (REG-10) are marked in the summary. `proposals.draft_id` ties a proposal to its draft: confirming closes the draft in the same transaction as the write. Document 14's own judgement stands: 24 hours, and the short list of clear yeses.

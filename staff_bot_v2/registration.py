@@ -48,5 +48,6 @@ def registration_executor(tenant_id: int, salesperson_id: int, *, today: date):
         if proposal.draft_id is not None:  # same transaction: the operation and the draft's closing stand or fall together
             drafts.close_draft(conn, tenant_id, salesperson_id, proposal.draft_id, "confirmed", operation_id=written.operation_id, commit=False)
         return {"operation_id": written.operation_id, "folio_number": written.folio_number, "client_id": written.client_id,
-                "kind": data.kind.value, "client": data.primary_passenger, "destination": data.destination}
+                "kind": data.kind.value, "client": data.primary_passenger, "destination": data.destination,
+                "departure_date": data.departure_date.isoformat(), "return_date": data.return_date.isoformat()}
     return execute

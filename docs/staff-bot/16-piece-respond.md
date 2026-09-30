@@ -78,3 +78,7 @@ messages per turn with real use.
   (no idempotency key, silent empty turn, result not cleared, queue question dropped, destination not scoped to the
   franchise, feminine articles forgotten) each fail tests.
 - Not built: templates for the other subgraphs' results, `log_trace`, and the runner that calls this at the end of a turn.
+
+## Status update (2026-09-29, audit against this document)
+Templates now also exist for `registered` (with dates, document 20 section 5), `greeting`, `out_of_scope`, `unclear`, `general_answer` and `not_done` with the reasons of the register flow. A result type with no template still raises on purpose (`converted` and the others come with their subgraphs).
+The "runner that calls this at the end of a turn" is built (`runner.py`, document 33). The three-message limit caught a real defect in review: an unread attachment, a removed optional value, the question and a waiting request made four; the file note now goes first so the texts merge.

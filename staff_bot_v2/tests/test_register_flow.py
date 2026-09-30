@@ -96,7 +96,7 @@ def test_a_complete_quote_is_proposed_and_confirming_writes_it_once_and_closes_t
 
     confirmed = scene.say(button=proposal_button(sent, "ok"))
     assert scene.model.calls == 2  # the router and the reading: the confirmation itself needs no model
-    assert bodies(confirmed)[0].startswith("Listo, registré la cotización de Julián Rivas Carmona a Cancún. Folio ")
+    assert bodies(confirmed)[0].startswith("Listo, registré la cotización de Julián Rivas Carmona a Cancún (20 dic 2026 al 27 dic 2026). Folio ")
     [(kind, status, destination, price, currency, supplier_written, folio, client_id)] = operations(scene)
     assert (kind, status, destination, price, supplier_written) == ("quote", "active", "Cancún", Decimal("48000.00"), supplier_id)
     assert draft_status(scene) == ["confirmed"] and proposal_status(scene) == ["executed"]
@@ -463,3 +463,95 @@ def test_correcting_the_supplier_relinks_it_to_the_new_entry_and_never_keeps_the
     assert "Proveedor: Turismo Azteca" in proposed[0][1]["body"]
     scene.say(button=proposal_button(proposed, "ok"))
     assert scene.rows("SELECT supplier_id, supplier_name FROM operations WHERE tenant_id = %s") == [(second, "Turismo Azteca")] and first != second
+
+
+# --- PED-04 (document 15, decision 1): one question that combines what is missing, up to three pieces of data ---
+
+def test_what_is_missing_is_asked_in_one_question_and_one_reply_completes_it(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
+    asked = scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026")
+    assert len(asked) == 1 and "Me falta la fecha de regreso, el precio total del viaje, para todos y el proveedor." in bodies(asked)[0]
+
+    scene.model.will(route(answers=AP.YES), reading(return_date=got("2026-12-27", "regresan el 27 de diciembre"), price=got("48000", "48 mil en total"),
+                                                    price_basis="total", supplier=got("Mayoreo Sol", "con Mayoreo Sol")))
+    proposed = scene.say("regresan el 27 de diciembre, 48 mil en total, con Mayoreo Sol")
+    assert scene.model.calls == 4 and "Precio: $48,000 MXN" in proposed[0][1]["body"] and "Mayoreo Sol" in proposed[0][1]["body"]  # router + reading, twice
+    scene.say(button=proposal_button(proposed, "ok"))
+    assert len(operations(scene)) == 1
+
+
+def test_a_partial_reply_is_progress_and_the_rest_is_asked_again(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
+    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026")
+    scene.model.will(route(answers=AP.YES), reading(return_date=got("2026-12-27", "regresan el 27 de diciembre")))
+    again = scene.say("regresan el 27 de diciembre")
+    assert "Me falta el precio total del viaje, para todos y el proveedor." in bodies(again)[0] and "regreso" not in bodies(again)[0]
+    assert scene.rows("SELECT payload->>'return_date' FROM drafts WHERE tenant_id = %s") == [("2026-12-27",)]
+
+
+def test_a_reply_with_nothing_readable_asks_the_same_group_again_with_a_note(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
+    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026")
+    scene.model.will(route(answers=AP.YES), reading())
+    again = scene.say("no sé")
+    assert "No pude leer esos datos. Me falta la fecha de regreso" in bodies(again)[0]
+
+
+def test_never_more_than_three_pieces_of_data_in_one_question(scene):
+    scene.model.will(route(1), reading(destination=got("Cancún")))
+    asked = scene.say("Cotización a Cancún")
+    text = bodies(asked)[0]
+    assert "el nombre y apellido del pasajero principal, la fecha de salida y la fecha de regreso" in text
+    assert "precio" not in text and "proveedor" not in text
+
+
+def test_two_amounts_are_never_asked_together_so_a_bare_number_cannot_be_the_wrong_one(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**dict(FULL, price=NONE, price_basis="unknown", currency=got("MXN", "MXN"))))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta") + " MXN")
+    text = bodies(asked)[0]
+    assert "el precio total" in text and "comisión" not in text
+    assert "Me falta" not in text  # a single field is asked as a plain question
+
+
+def test_the_currency_is_asked_alone_with_its_options_and_ends_the_group(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**dict(FULL, price=NONE, price_basis="unknown", supplier=NONE)))
+    asked = scene.say("Venta a Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026 y regresa el 27 de diciembre de 2026")
+    assert "Me falta el precio total del viaje, para todos y el proveedor." in bodies(asked)[0]
+    scene.model.will(route(answers=AP.YES), reading(price=got("48000", "48 mil en total"), price_basis="total", supplier=got("Mayoreo Sol", "Mayoreo Sol")))
+    currency = scene.say("48 mil en total, Mayoreo Sol")
+    assert currency[0][0] == "buttons" and "moneda" in bodies(currency)[0] and len(currency[0][1]["buttons"]) == 3
+
+
+# --- PED-02: a question always says which operation it is about ---
+
+def test_a_question_names_the_operation_even_when_nothing_is_known_yet(scene):
+    scene.model.will(route(1), reading(destination=got("Cancún")))
+    assert bodies(scene.say("Cotización a Cancún"))[0].startswith("Sobre la cotización que estás registrando.")
+    scene.model.will(route(2), reading(destination=got("Cancún")))
+    assert bodies(scene.say("Venta a Cancún"))[0].startswith("Sobre la venta que estás registrando.")
+
+
+def test_with_two_drafts_each_question_names_its_own_client(scene):
+    scene.model.will(route(1), reading(**dict(FULL, price=NONE, price_basis="unknown", supplier=NONE)))
+    first = scene.say(MESSAGE)
+    scene.model.will(route(1), reading(**dict(FULL, client_name=got("Marisol Ruiz Vega"), destination=got("Cancún"), price=NONE, price_basis="unknown",
+                                              supplier=NONE)))
+    second = scene.say(MESSAGE.replace("Julián Rivas Carmona", "Marisol Ruiz Vega"))
+    assert "Julián Rivas Carmona" in bodies(first)[0] and "Marisol Ruiz Vega" in bodies(second)[0]
+
+
+def test_a_doubt_the_model_had_about_a_value_the_reply_did_not_change_is_not_added_to_the_summary(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
+    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026")
+    # the reply also mentions another departure date, unsure: the draft keeps ITS date, so that doubt describes nothing that is in the draft
+    scene.model.will(route(answers=AP.YES), reading(return_date=got("2026-12-27", "regresan el 27 de diciembre"), price=got("48000", "48 mil en total"),
+                                                    price_basis="total", supplier=got("Mayoreo Sol", "con Mayoreo Sol"),
+                                                    departure_date=got("2026-12-21", "el 21 de diciembre", unsure=True)))
+    proposed = scene.say("regresan el 27 de diciembre, 48 mil en total, con Mayoreo Sol, no sé si el 21 de diciembre")
+    assert "Salida: 20 dic 2026\n" in proposed[0][1]["body"] and "(con duda)" not in proposed[0][1]["body"]

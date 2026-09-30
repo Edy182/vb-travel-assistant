@@ -154,9 +154,9 @@ Requests 1 and 2 now work end to end on text: the message is read (`read_materia
 the summary is proposed with its three buttons, and `Confirmar` writes the operation once. Request 3 (convert) answers that it isn't built.
 - **Routes.** `register_convert` -> the `register` node (a subgraph: `register` | `convert`); the three proposal shortcuts (`confirm_proposal`, `correct_proposal`,
   `discard_proposal`) -> the `proposal` node; a reply to a draft's question comes back through `resume_pending` (`answerers["register"]`).
-- **One field per question** (`COMPLETE_DRAFT`, free text). Names and destinations are taken as typed (code checks that a name has a last name); currency and supplier
-  are asked with options (no model); dates, price, commission and children go through `read_material` on the labelled reply ("Precio total del viaje: 48 mil"), so they keep
-  every check of the reading. ~0.010 USD per such answer (Sonnet 5.5); a deterministic date parser would make dates free and is a later optimisation.
+- **One question combines up to three missing fields** (`COMPLETE_DRAFT`, free text; PED-04, document 15 decision 1: "Me falta el precio total del viaje, para todos y el proveedor."). The currency is asked alone, with options (no model), and ends a group; **never two amounts in one question** (document 20, validation 3).
+  A field asked ALONE: names, destinations and suppliers are taken as typed (code checks that a name has a last name); dates, price, commission and children go through `read_material` on the labelled reply ("Precio total del viaje: 48 mil"); a combined reply goes through it as plain material. Either way every check of the reading applies.
+  ~0.010 USD per such answer (Sonnet 5.5); a deterministic date parser would make dates free and is a later optimisation.
 - **The draft lives across the proposal**: `proposals.draft_id` (new column, added by `migrate`) links them. `Confirmar` closes the draft in the SAME transaction that
   writes the operation; `Corregir` sets the proposal aside and asks what to change on the same draft (`FIX_WHAT`; the new value OVERWRITES, unlike an answer, which only fills);
   `Descartar` closes both.
@@ -187,5 +187,19 @@ Rules REG-01, REG-02 and REG-13 and documents 02, 12, 19 and 21 said a supplier 
   behind, two at once find the same entry through the partial unique index, a `history` row records it) and the summary says "(nuevo: se agrega a tu directorio)" BEFORE the yes. Confirming is the consent REG-13 asked for; the "offer to add" question is not built.
 - **Risk, accepted by the declaration**: a typo that is not similar enough to an existing name (trigram similarity below 0.4) becomes a new directory entry; `Corregir` before confirming fixes it, and slice 7's rename and merge will clean up the rest.
 - The old `WHICH_SUPPLIER` question (choose among the directory's entries) was deleted, not left as dead code.
-- **[NEEDS CLARIFICATION]** REG-05 (someone who only asks for a price, with no exact dates, is left out): not applied. A message with no dates opens a draft and the bot asks for them. Whether such an enquiry should be dropped without asking is undecided.
-- **[NEEDS CLARIFICATION]** document 02 says a sale's currency is "pesos if not stated"; `REG-02` in `rules.json` and the code ask for it. Left as the rule table says.
+- **DECIDED by Edgar (2026-09-30)** REG-05 (someone who only asks for a price, with no exact dates, is left out): it is NOT applied. A message with no dates opens a draft and the bot keeps asking for them. Document 02's "left out" line is superseded.
+- **DECIDED by Edgar (2026-09-30)** a sale's currency is ASKED when not stated (options: pesos, dólares, euros), as `REG-02` and the code already do; document 02's "pesos if not stated" is superseded.
+
+### Audit against the master designs (2026-09-29) and what it changed
+- **PED-04 / document 15, decision 1** (one question that combines what is missing, up to three): the first version asked ONE field per turn, a deviation nobody had declared. Now `_group` combines the first missing fields in asking order (max 3, no two amounts, the currency
+  ends the group) and a combined reply goes through `read_material` as material: it fills only what was empty and `advance` asks again for what is still missing (a half answer is progress). A reply with nothing readable asks the same group again with a note.
+- **PED-02**: a question now always says which operation it is about ("Ya tengo la cotización de X a Y." or, when nothing is known yet, "Sobre la cotización que estás registrando.").
+- **PED-03**: `ask_which_pending` was routed by the gate but never built, so a doubtful reply with several open questions got "eso todavía no lo sé hacer". Built (`nodes/which_pending.py`, see document 15).
+- **`registered` template** (document 20, section 5) now carries the dates: "Listo, registré la cotización de X a Y (20 dic 2026 al 27 dic 2026). Folio N." A result stored before this carries none and is worded without them.
+- **DEVIATION, declared: `complete_draft` is not a separate model node.** Document 20 (sheet 3) and this document planned a Haiku 4.5 node that reads the short reply against the pending question (`updates`, `did_not_understand`). The reply is read by `read_material`
+  instead (Sonnet 5.5, ~0.010 USD a reply against ~0.004 for Haiku), because that keeps every check of the reading in ONE place (the quote must be in the reply, a price only as a total, no percentage as an amount, the year rule) rather than a second extraction
+  path to build, evaluate and keep equal. Reversible: build `complete_draft` when the cost of replies is measured with real use, and measure it against the same cases. `[NEEDS CLARIFICATION]` Edgar's call.
+- **DEVIATION, declared: `read_material` is not shown the directory's supplier names** (document 20, sheet 2). The name is matched in code afterwards (`resolve_supplier`), which cannot be talked into a name that isn't in the directory.
+- Not applied, marked `[NEEDS CLARIFICATION]` above: REG-05 and the currency default.
+- **Measured after the audit (2026-09-29, one run, $0.03):** a message missing three fields gets ONE combined question ("Me falta la fecha de regreso, el precio total del viaje, para todos y el proveedor.") and one reply ("regresan el 27 de diciembre, son 48 mil en total y es con Mayoreo Sol")
+  completes it; the operation written matched field by field. The model marked the price "(con duda)" because "48 mil" is an interpretation, which is what the summary is for.

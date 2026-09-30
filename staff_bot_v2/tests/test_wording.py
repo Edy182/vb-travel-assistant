@@ -141,7 +141,9 @@ def test_registered_says_what_was_written_with_its_folio_and_does_not_duplicate_
     def say(**data):
         return wording.result_messages(Result(type=ResultType.REGISTERED, data=data))[0].body
     sale = dict(kind="sale", folio_number=12, client="Julián Rivas", destination="Cancún")
-    assert say(**sale) == "Listo, registré la venta de Julián Rivas a Cancún. Folio 12."
+    assert say(**sale) == "Listo, registré la venta de Julián Rivas a Cancún. Folio 12."  # a result stored before the dates were carried
+    dated = dict(sale, departure_date="2026-12-20", return_date="2026-12-27")
+    assert say(**dated) == "Listo, registré la venta de Julián Rivas a Cancún (20 dic 2026 al 27 dic 2026). Folio 12."  # document 20, section 5
     assert say(**{**sale, "kind": "quote"}).startswith("Listo, registré la cotización de ")
     again = say(already=True, **sale)
     assert "Ya estaba registrada la venta" in again and "folio 12" in again and "No la dupliqué" in again

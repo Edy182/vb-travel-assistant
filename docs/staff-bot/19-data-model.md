@@ -159,3 +159,11 @@ customers to protect; not here, by Edgar's decision, revisited the day there are
 ## Pending
 Whether the database user can create the extensions; the method and column for pruning LangGraph's checkpoints; whether `.setup()` works with its own `search_path`; splitting reads from writes in the
 file count of what touches the current tables.
+
+## Status update (2026-09-29, audit against the schema)
+The schema in `staff_bot_v2/schema.py` had four things this document didn't say:
+- **`folio_counters`** (`tenant_id`, `last_number`): one row per franchise; the folio is taken with `UPDATE ... RETURNING`, FIRST in a registration, so its row lock serialises the franchise's registrations (it replaced an advisory lock and `max+1`).
+- **`proposals.draft_id`** (references `drafts`): the draft a proposal came from; part of its fingerprint, so the same data from two drafts is two proposals.
+- **`inbox.claimed_at`**: the lease of the message queue (visibility-timeout pattern, document 25): a claimed batch not marked processed within `LEASE_SECONDS` (derived from the model call bounds) is requeued.
+- **`llm_traces`**: one row per model call (document 21, slice 0, task 6), separate from `llm_spend`.
+`operations.supplier_name` is also the ONLY record of a supplier on a quote registered with a name that is not in the directory (`supplier_id` NULL; a sale always gets an entry): see the DEVIATION in document 06.

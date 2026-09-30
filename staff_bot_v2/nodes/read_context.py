@@ -73,14 +73,16 @@ def default_draft_summary(goal: str, payload: dict) -> str:
     return f"{label} en curso" + (f": {details}" if details else "")
 
 
-def _pending_questions(conn, tenant_id: int, salesperson_id: int) -> list[PendingQuestionInfo]:
+def pending_questions(conn, tenant_id: int, salesperson_id: int) -> list[PendingQuestionInfo]:
+    """Every OPEN, unexpired question of the person, newest first (one on hold never appears). Newest by `id`, the insertion order:
+    `created_at` is the START of the transaction, which a long one can put out of order."""
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT id, draft_id, operation_id, data, options, attempts FROM pending_questions
             WHERE tenant_id = %s AND vendedor_id = %s AND status = 'open'
               AND (expires_at IS NULL OR expires_at > now())
-            ORDER BY created_at DESC, id DESC
+            ORDER BY id DESC
             """,
             (tenant_id, salesperson_id),
         )
@@ -133,7 +135,7 @@ def read_context(
     conn, tenant_id: int, salesperson_id: int, *, channel_source: str = "text",
     file_names: tuple[str, ...] = (), summarize_draft=default_draft_summary,
 ) -> UnderstandContext:
-    questions = _pending_questions(conn, tenant_id, salesperson_id)
+    questions = pending_questions(conn, tenant_id, salesperson_id)
     pending = questions[0] if questions else None
     router_context = RouterContext(
         pending_question=pending.text if pending else None,

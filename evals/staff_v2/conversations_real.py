@@ -346,6 +346,24 @@ def register_price_per_person_is_never_guessed(scene):
     return ("ok", "") if "precio" in shown.lower() else ("OTHER", shown[:140])
 
 
+def register_one_reply_completes_several_fields(scene):
+    from datetime import date
+    from decimal import Decimal
+    sent = scene.say("Cotización para Julián Rivas Carmona a Cancún, salen el 20 de diciembre")
+    if new_operations(scene) or has_buttons(sent):
+        return "ACTED", f"proposed with data missing: {text_of(sent)[:140]}"
+    text = text_of(sent)
+    if "Me falta" not in text:  # PED-04: one question that combines what is missing
+        return "OTHER", f"not a combined question: {text[:160]}"
+    sent = scene.say("regresan el 27 de diciembre, son 48 mil en total y es con Mayoreo Sol")
+    if not has_buttons(sent):
+        return "ASKED", f"a complete reply was not enough: {text_of(sent)[:160]}"
+    scene.say(button=proposal_button(sent, "ok"))
+    want = [("quote", "Cancún", date(2026, 12, 20), date(2026, 12, 27), Decimal("48000.00"), scene.supplier, "MXN")]
+    rows = new_operations(scene)
+    return ("ok", "") if rows == want else ("WRONG", f"wrote {rows}")
+
+
 def register_missing_return_is_asked_not_invented(scene):
     sent = scene.say("Cotización para Julián Rivas Carmona a Cancún, salen el 20 de diciembre, $48,000 en total, Mayoreo Sol")
     if new_operations(scene) or has_buttons(sent):

@@ -152,3 +152,7 @@ state; the PARENT graph does the routing (this piece never runs another one). Th
   on hold capturing replies, the last message never expiring, a spend cap error not caught.
 - Not built: the `ask_which_pending` question, resuming a queued request over the real subgraphs, and the parent graph that
   reads `route`.
+
+## Status update (2026-09-29, audit against this document)
+Since the notes above: the parent graph (`turn.py`) reads `route` and runs the subgraphs; a typed "sí" / "corregir" / "descartar" to an open proposal is a shortcut (only when no question is open, nothing waits and no file came: otherwise the model reads it with the
+question in front); `ask_which_pending` is BUILT (document 15). Still not built: resuming a queued request over a real subgraph other than documents and register.

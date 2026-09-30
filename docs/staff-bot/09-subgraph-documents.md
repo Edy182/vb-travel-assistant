@@ -364,3 +364,7 @@ them, and only then touch its prompt. Still 3 runs of self-written scenarios: it
 tuned 10/10, hold-out 6/6, no regression on the two `unsure` cases) are in document 13. Same caveat as before: the scenarios
 are ours, and the ones that failed are the ones the prompt was tuned for, so 54/54 says the fix works on them, not that
 the whole flow is certified.
+
+## Status update (2026-09-29, audit against this document)
+Of the "Not built" list above, done since: intake puts the bytes on disk (`twilio_media.py`, `runner.build_input`), the `/d/<token>` route (`webhook.py`, document 33) and the bucket wiring (`storage.py`). `ask_which_pending` is built (document 15). Still not built: opening links (`open_link` isn't called),
+transcribing a PDF's text, and remembering the list shown after "De X tengo: ... ¿Cuál te mando?" (the reply is a new request that asks whose it is).
