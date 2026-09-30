@@ -28,6 +28,7 @@ document 18, behind its own gate (parity with the old bot and five days of real 
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import signal
@@ -37,7 +38,7 @@ import time
 
 import psycopg
 
-from staff_bot_v2 import inbound, llm, outbound, storage as storage_module
+from staff_bot_v2 import inbound, llm, outbound, storage as storage_module, twilio_content
 from staff_bot_v2.nodes.classify_request import ROUTER_MODEL
 from staff_bot_v2.nodes.read_material import READ_MATERIAL_MODEL
 from staff_bot_v2.runner import make_process_batch
@@ -161,8 +162,10 @@ def run_worker(stop: threading.Event | None = None) -> None:
     router_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=ROUTER_MODEL)
     register_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=READ_MATERIAL_MODEL)
     fetch = TwilioMediaFetcher(env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"])
+    content_sids = twilio_content.parse_sids(os.environ.get("TWILIO_CONTENT_SIDS"))  # a malformed one stops the start, not the first message
     provider = outbound.TwilioSendProvider(env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"],
-                                           env["TWILIO_WHATSAPP_NUMBER"])
+                                           env["TWILIO_WHATSAPP_NUMBER"], content_sids=content_sids)
+    log.info("buttons: %s", "real (%s templates)" % len(content_sids) if content_sids else "numbered text (TWILIO_CONTENT_SIDS is not set)")
 
     def send_forever():
         try:
@@ -205,6 +208,8 @@ def main(argv: list[str]) -> int:
                            "would end up in the shell history)")
     copy.add_argument("--owner-whatsapp", action="append", default=[],
                       help="a salesperson to mark as owner of their franchise (repeat for each one)")
+    commands.add_parser("create-content", help="create (or find) the 3 Twilio quick-reply templates that make real WhatsApp buttons, and print the "
+                                               "value of TWILIO_CONTENT_SIDS (needs TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN)")
     samples = commands.add_parser("seed-samples", help="add three invented quotes to the franchise of an existing salesperson "
                                                        "(refuses a franchise that already has operations)")
     samples.add_argument("--whatsapp", required=True)
@@ -216,6 +221,10 @@ def main(argv: list[str]) -> int:
             schema.migrate(conn)
             conn.commit()
         print("schema up to date")
+        return 0
+    if args.command == "create-content":
+        env = require_env("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN")
+        print(json.dumps(twilio_content.create_templates(env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"])))
         return 0
     if args.command == "init-db":
         provision.initialize_empty_database(database_url())

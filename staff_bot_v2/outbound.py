@@ -11,6 +11,8 @@ Nothing in this file imports `langgraph` or `langchain`, and everything uses
 `psycopg` v3 (staff_bot_v2 no longer shares a pool/driver with the old bot,
 2026-09-28).
 """
+import json
+import logging
 import re
 import threading
 import time
@@ -18,6 +20,10 @@ from typing import Callable, Optional, Protocol
 
 import psycopg
 from psycopg.types.json import Jsonb
+
+from staff_bot_v2 import twilio_content
+
+log = logging.getLogger("staff_bot_v2.outbound")
 
 NOTIFY_CHANNEL = "outbound_ready"
 POLL_FALLBACK_SECONDS = 5
@@ -275,22 +281,34 @@ class TwilioSendProvider:
     """Twilio adapter (document 16: isolated in a single node, so migrating
     to Meta Cloud API direct later touches only this file).
 
-    Only implements 'text' and 'attachment' -- the exact pattern already
-    proven in production by `app.py::send_whatsapp_message`
-    (`client.messages.create` with `media_url`). 'buttons', 'list' and
-    'template' use Twilio's Content API, which has NOT BEEN VERIFIED YET
-    (document 21, task 9, pending: "verify Twilio's button and list limits in
-    its docs... before starting slice 1"). Nothing produces them yet -- no
-    slice 1+ subgraph exists yet -- so an explicit error is raised instead of
-    guessing that API's shape.
+    'text' and 'attachment': the pattern proven in production by `app.py::send_whatsapp_message`. 'buttons': REAL quick-reply buttons through Twilio's Content API when
+    the worker was given the template sids (`twilio_content`, `TWILIO_CONTENT_SIDS`); otherwise, or if Twilio rejects the template, the same message as numbered text, so
+    nothing is lost. 'list': numbered text (the tap of a list row is not documented, `twilio_content`). 'template' (bot-initiated, outside the 24-hour window): not built.
     """
 
-    def __init__(self, account_sid: str, auth_token: str, from_number: str, client=None):
+    def __init__(self, account_sid: str, auth_token: str, from_number: str, client=None, content_sids: dict | None = None):
         if client is None:
             from twilio.rest import Client as TwilioClient
             client = TwilioClient(account_sid, auth_token)
         self._client = client
         self._from = self._normalize(from_number)
+        self._content_sids = dict(content_sids or {})
+
+    def _send_buttons(self, body: dict, destination: str) -> str | None:
+        """Real buttons, or None when this message can't go that way or Twilio refused it (the caller then sends the text version)."""
+        request = twilio_content.message_request("buttons", body, self._content_sids)
+        if request is None:
+            return None
+        from twilio.base.exceptions import TwilioRestException
+        content_sid, variables = request
+        try:
+            return self._client.messages.create(
+                content_sid=content_sid, content_variables=json.dumps(variables, ensure_ascii=False), from_=self._from, to=destination).sid
+        except TwilioRestException as error:
+            if error.status >= 500:  # Twilio's own trouble: the outbox retries it, as for any send
+                raise
+            log.warning("twilio refused the buttons template %s (%s %s): sending the numbered text instead", content_sid, error.status, error.code)
+            return None
 
     @staticmethod
     def _normalize(number: str) -> str:
@@ -319,6 +337,10 @@ class TwilioSendProvider:
                 media_url=[body["url"]],
             )
         elif message_type in ("buttons", "list"):
+            if message_type == "buttons":
+                real = self._send_buttons(body, destination)
+                if real is not None:
+                    return real
             result = self._client.messages.create(
                 body=text_for_channel(message_type, body), from_=self._from, to=destination,
             )

@@ -44,3 +44,10 @@ Official, all from `twilio.com/docs`: `twilio/quick-reply`, `twilio/list-picker`
 `/docs/content/twiliolist-picker`, with no hyphen between "twilio" and "list-picker" -- the one linked from other
 Twilio pages does have a hyphen and returns 404), `content-types-overview`, and `docs/whatsapp/buttons` for the webhook
 payload (`ButtonPayload`/`ButtonText`).
+
+## Status update (2026-09-30): real buttons, what was verified and what was not
+Read on twilio.com/docs (quick-reply, list-picker, content-types-overview, create-and-send-your-first-content-api-template, whatsapp/buttons, webhook-request):
+- **Quick-reply (real buttons): verified in both directions.** Created with `POST https://content.twilio.com/v1/Content` (`types: {"twilio/quick-reply": {body, actions: [{title, id}]}}`, variables `{{n}}` in the body, the titles (in a session) and the ids); sent with `ContentSid` + `ContentVariables` (a JSON object) on the Messages API; inside a 24-hour session no WhatsApp approval is needed and at most 3 buttons; a tap arrives as `ButtonPayload` (our id), `ButtonText` and `ButtonType` (`REPLY`), plus `InteractiveData`.
+  Built: `twilio_content.py` (one template per number of buttons, 1 to 3, created by `python -m staff_bot_v2.service create-content`), `TwilioSendProvider` (real buttons when `TWILIO_CONTENT_SIDS` has the template; Twilio's refusal sends the numbered text instead; a 5xx is raised so the outbox retries).
+- **List-picker: NOT verified.** It can be created and sent (1 to 10 items, variables in body, button and items) but the documentation read does not say which webhook field carries the chosen row (`ListId`? `ButtonPayload`? `InteractiveData`?). Lists keep going out as numbered text, which the option matcher already understands; build them after a live tap shows the field.
+- The text version stays as the fallback and as what a person types ("1", "2", "3"): it never goes away.
