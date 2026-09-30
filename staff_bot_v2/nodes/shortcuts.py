@@ -101,16 +101,32 @@ def _draft_words(draft: dict) -> set[str]:
     return set(normalize(f"{draft.get('client') or ''} {draft.get('destination') or ''}").split())
 
 
+_SEPARATOR = re.compile(r"[,:;.]|\s-\s")
+_LO_DE = re.compile(r"^(lo|la|el|los|las)\s+de(l)?\s")
+
+
 def resume_shortcut(text: str, drafts: list[dict]) -> Shortcut | None:
-    """"sigue" alone means every open draft (the next step asks which if there are several); "sigue lo de Julián" means the drafts whose client or destination has
-    EVERY word it names; a reference that matches no draft is left to the model."""
-    words = normalize(text).split()
-    if not drafts or not 1 <= len(words) <= MAX_RESUME_WORDS or words[0] not in RESUME_VERBS:
+    """A REFERENCE to an open draft, then maybe DATA for it: "sigue lo de Julián" (nothing more), "sigue lo de Ana, regresan el 5 de enero", "lo de Ana: salen el 20 de diciembre".
+    The reference is the text before the first separator (a comma, colon, semicolon, period or " - "); what follows is the data, and goes with the shortcut (`text`).
+    It is a reference when it STARTS with a resume verb, or (only when data follows) with "lo de / la de / el de"; it names the drafts whose client or destination has EVERY
+    non-filler word in it. "Sigue" alone means every open draft. A reference that matches no draft is left to the router. The practice this follows (document 06): a user who refers to
+    an earlier task is resolved against the state that exists and that state is updated, never a second one made (dialogue state tracking's coreference and slot carry-over)."""
+    if not drafts:
         return None
-    rest = words[1:]
-    named = [w for w in rest if w not in RESUME_FILLER]
+    cut = _SEPARATOR.search(text)
+    reference, data = (text[:cut.start()], text[cut.end():].strip()) if cut else (text, "")
+    plain = normalize(reference)
+    words = plain.split()
+    if not 1 <= len(words) <= MAX_RESUME_WORDS:
+        return None
+    verb = words[0] in RESUME_VERBS
+    if not verb and not (data and _LO_DE.match(plain + " ")):
+        return None
+    named = [w for w in (words[1:] if verb else words) if w not in RESUME_FILLER]
+    if not verb and not named:
+        return None
     chosen = [d["id"] for d in drafts if not named or set(named) <= _draft_words(d)]
-    return Shortcut("resume_draft", {"draft_ids": chosen}) if chosen else None
+    return Shortcut("resume_draft", {"draft_ids": chosen, "text": data}) if chosen else None
 
 
 _PROPOSAL_ROUTE = {ProposalReply.YES: "confirm_proposal", ProposalReply.FIX: "correct_proposal", ProposalReply.DISCARD: "discard_proposal"}
