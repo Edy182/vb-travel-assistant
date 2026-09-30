@@ -187,8 +187,8 @@ Rules REG-01, REG-02 and REG-13 and documents 02, 12, 19 and 21 said a supplier 
   behind, two at once find the same entry through the partial unique index, a `history` row records it) and the summary says "(nuevo: se agrega a tu directorio)" BEFORE the yes. Confirming is the consent REG-13 asked for; the "offer to add" question is not built.
 - **Risk, accepted by the declaration**: a typo that is not similar enough to an existing name (trigram similarity below 0.4) becomes a new directory entry; `Corregir` before confirming fixes it, and slice 7's rename and merge will clean up the rest.
 - The old `WHICH_SUPPLIER` question (choose among the directory's entries) was deleted, not left as dead code.
-- **[NEEDS CLARIFICATION]** REG-05 (someone who only asks for a price, with no exact dates, is left out): not applied. A message with no dates opens a draft and the bot asks for them. Whether such an enquiry should be dropped without asking is undecided.
-- **[NEEDS CLARIFICATION]** document 02 says a sale's currency is "pesos if not stated"; `REG-02` in `rules.json` and the code ask for it. Left as the rule table says.
+- **DECIDED by Edgar (2026-09-30)** REG-05 (someone who only asks for a price, with no exact dates, is left out): it is NOT applied. A message with no dates opens a draft and the bot keeps asking for them. Document 02's "left out" line is superseded.
+- **DECIDED by Edgar (2026-09-30)** a sale's currency is ASKED when not stated (options: pesos, dólares, euros), as `REG-02` and the code already do; document 02's "pesos if not stated" is superseded.
 
 ### Audit against the master designs (2026-09-29) and what it changed
 - **PED-04 / document 15, decision 1** (one question that combines what is missing, up to three): the first version asked ONE field per turn, a deviation nobody had declared. Now `_group` combines the first missing fields in asking order (max 3, no two amounts, the currency
