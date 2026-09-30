@@ -121,3 +121,12 @@ def test_a_question_is_described_by_what_the_person_recognises_it_by():
     assert describe(info(QuestionKind.WHICH_DOCUMENT, {"client": "Ana Duarte"})).label == "Ana Duarte"
     assert describe(info(QuestionKind.WHICH_CURRENCY, {})).label == "algo pendiente"
     assert NEW_TOPIC == "new"
+
+
+def test_a_question_about_the_data_that_matched_several_operations_is_recognised_by_what_the_person_asked():
+    """Found in the first real use: the menu called it "algo pendiente — de cuál venta es", which tells the person nothing."""
+    question = PendingQuestionInfo(9, QuestionKind.WHICH_OPERATION, {"flow": "query", "purpose": "which", "question": "de que vendedor es"}, (), 0, None, None, "¿De cuál hablas?")
+    option = describe(question)
+    assert option.label == "Tu pregunta" and "de que vendedor es" in option.description and option.description.endswith("de cuál venta")
+    legacy = PendingQuestionInfo(9, QuestionKind.WHICH_OPERATION, {"flow": "documents", "purpose": "send"}, (), 0, None, None, "¿De cuál venta quieres el itinerario?")
+    assert describe(legacy).label == "algo pendiente"                                      # the documents' own question is described as it always was

@@ -11,7 +11,7 @@ Nothing in this file imports `langgraph` or `langchain`.
 from __future__ import annotations
 
 from staff_bot_v2.nodes import ask_for_data as afd
-from staff_bot_v2.nodes.ask_for_data import FIELD_PHRASE, Option, QuestionKind
+from staff_bot_v2.nodes.ask_for_data import FIELD_PHRASE, Option, QuestionKind, fit
 from staff_bot_v2.nodes.read_context import PendingQuestionInfo, pending_questions
 
 FLOW = "which_pending"
@@ -28,6 +28,8 @@ def describe(question: PendingQuestionInfo) -> Option:
         fields = subject.get("fields") or [subject.get("field")]
         asks = ", ".join(FIELD_PHRASE.get(f, "un dato") for f in fields)
         about = about or ("la venta en curso" if subject.get("operation_kind") == "sale" else "la cotización en curso")
+    elif kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "which":  # a question about the data that matched several operations: the person knows it by what they asked
+        about, asks = "Tu pregunta", f"«{fit(subject.get('question', ''), 40)}»: de cuál venta"
     else:
         asks = {QuestionKind.WHICH_CURRENCY: "la moneda", QuestionKind.FIX_WHAT: "qué corregir",
                 QuestionKind.WHICH_OPERATION: "de cuál venta es", QuestionKind.DOCUMENT_TYPE: "qué tipo de documento es",

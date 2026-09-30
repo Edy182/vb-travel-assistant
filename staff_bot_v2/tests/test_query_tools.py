@@ -326,3 +326,27 @@ def test_the_month_bounds_handle_december_and_february():
     assert tools.month_bounds(date(2026, 12, 15)) == (date(2026, 12, 1), date(2026, 12, 31))
     assert tools.month_bounds(date(2028, 2, 10)) == (date(2028, 2, 1), date(2028, 2, 29))
     assert Decimal("1")
+
+
+# ---- a figure that comes from ONE operation names it (the focus for "de qué vendedor es"); from several or none, it names nothing ----
+
+def test_a_figure_that_comes_from_one_operation_hands_over_its_id_and_from_two_or_none_does_not(conn, who):
+    tenant, me, colleague = who
+    a = quote(conn, tenant, me, "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="50000", commission="3000", due=date(2026, 10, 5))
+    with conn.cursor() as cur:
+        cur.execute("UPDATE operations SET sale_date = '2026-09-10', departure_date = '2026-10-10', return_date = '2026-10-15' WHERE id = %s", (a,))
+    conn.commit()
+    mine = user_of(tenant, me)
+    for metric in ("commissions", "sales_by_period", "payments_due", "upcoming_trips"):
+        assert aggregate_summary(conn, mine, metric, date_from=None, date_to=None, today=TODAY)["focus_id"] == a, metric
+    b = quote(conn, tenant, colleague, "Pedro Luna Soto", "Oaxaca", kind="sale", price="20000", commission="4500", due=date(2026, 10, 6))
+    with conn.cursor() as cur:
+        cur.execute("UPDATE operations SET sale_date = '2026-09-11', departure_date = '2026-10-11', return_date = '2026-10-12' WHERE id = %s", (b,))
+    conn.commit()
+    assert aggregate_summary(conn, mine, "commissions", date_from=None, date_to=None, today=TODAY)["focus_id"] == a        # yours: still only Norma's
+    for metric in ("sales_by_period", "payments_due", "upcoming_trips"):
+        assert aggregate_summary(conn, mine, metric, date_from=None, date_to=None, today=TODAY)["focus_id"] is None, metric   # two operations: no single referent
+    owner = make_salesperson(conn, tenant, owner=True)
+    asked = aggregate_summary(conn, user_of(tenant, owner, owner=True), "commissions", date_from=None, date_to=None, today=TODAY, whose="franchise")
+    assert asked["focus_id"] is None                                                                                        # the franchise's commission is two sales
+    assert aggregate_summary(conn, mine, "commissions", date_from=date(2020, 1, 1), date_to=date(2020, 1, 31), today=TODAY)["focus_id"] is None

@@ -760,6 +760,17 @@ def query_a_follow_up_without_a_name_is_about_the_sale_just_discussed(scene):
     return ("ok", "") if "Norma" in text or "Test person" in text or "registr" in text.lower() else ("OTHER", text[:200])
 
 
+def query_who_sold_it_after_a_figure_from_one_sale_is_about_that_sale(scene):
+    """The second chat of the first real use: "cuánto llevo de comisión" then "de qué vendedor es" asked which sale."""
+    seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", commission="2000")
+    scene.say("cuánto llevo de comisión este mes")
+    sent = scene.say("de qué vendedor es")
+    text = text_of(sent)
+    if "¿De cuál hablas?" in text or has_buttons(sent):
+        return "ASKED", text[:200]
+    return ("ok", "") if "Norma" in text or "Test person" in text or "registr" in text.lower() else ("OTHER", text[:200])
+
+
 def query_a_follow_up_about_a_named_client_is_not_hijacked_by_the_focus(scene):
     seed_sale(scene, "Julian Rivas Carmona", "Cancun")
     seed_sale(scene, "Julian Soto Vega", "Merida")
