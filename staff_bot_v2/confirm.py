@@ -28,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import Callable
 
@@ -85,6 +86,7 @@ class Proposal:
     status: str
     result: dict | None = None
     draft_id: int | None = None   # the draft it came from: confirming closes it, correcting reopens it
+    created_at: datetime | None = None   # when it was shown: a typed "1" answers the NEWEST thing the bot said, proposal or question
 
 
 @dataclass(frozen=True)
@@ -131,7 +133,7 @@ def open_proposal(conn, tenant_id: int, salesperson_id: int) -> Proposal | None:
     """The person's pending, unexpired proposal, if any (what `understand` reads to know a reply may be a yes)."""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT id, action, data, status, result, draft_id FROM proposals WHERE tenant_id = %s AND vendedor_id = %s "
+            "SELECT id, action, data, status, result, draft_id, created_at FROM proposals WHERE tenant_id = %s AND vendedor_id = %s "
             "AND status = 'pending' AND expires_at > now() ORDER BY id DESC LIMIT 1", (tenant_id, salesperson_id))
         row = cur.fetchone()
     conn.commit()

@@ -17,9 +17,11 @@ that costs ~0.0056 USD (Sonnet 5.5) and removes a way for the model to be wrong.
    DECLARED ADDITION, not in document 13: if a question with options is open and the
    text is just one of its options, the model has nothing to add. (`match_option`
    only accepts a text that is wholly one option, so "Julián aceptó" is not "Julián".)
-3. A TYPED YES / CORRECT / DISCARD to an open proposal (`confirm.read_reply`: a short list, whole message only). Only when no question is
-   open and nothing waits in the queue, because "1", "2" and "sí" mean something else there. Otherwise the model reads the message with
-   the question in front of it, which is the safe side: a write is never done on an ambiguous word.
+3. A TYPED YES / CORRECT / DISCARD to an open proposal (`confirm.read_reply`: a short list, whole message only). The text channel sends the buttons as
+   "Responde: 1) Confirmar 2) Corregir 3) Descartar", so the typed digit IS the confirmation. It applies when the summary is the NEWEST thing the bot said (no
+   question opened after it: `read_context` decides) and nothing waits in the queue, because then "1" answers that other prompt. A question OLDER than the summary
+   does not block it (first real use, 2026-09-30: one left unanswered from the test before sent a "1" to the router, which asked "a cual te refieres?"). Anything that is not
+   a clear yes / fix / discard goes on as before: the model reads it, and a write is never done on an ambiguous word.
 4. A GREETING with nothing pending: rule PED-09, a hello is not a request. Not with a
    file, and not with a question open (there it might be an answer, so the model decides).
 
@@ -93,13 +95,16 @@ def resolve_shortcut(*, text: str, button_id: str | None, pending: PendingQuesti
     """A shortcut, or None: then the model decides."""
     if button_id:
         return _button(button_id, pending, queue)
-    if pending and pending.options and text.strip() and not has_files:
-        if match_option(Reply(text=text), list(pending.options), pending.id):
-            return Shortcut("resume_pending", {"reply": {"text": text, "button_id": None}})
-    if open_proposal is not None and pending is None and not queue and not has_files:
+    # `open_proposal` is only given when the summary is the NEWEST thing the bot said (`read_context` drops it when a question came after): a question left
+    # unanswered from last week must not steal the "1" that confirms today's summary. It goes FIRST for the same reason; an answer that is not a yes / fix / discard
+    # falls through to the pending question's options below.
+    if open_proposal is not None and not queue and not has_files:
         route = _PROPOSAL_ROUTE.get(read_reply(text))
         if route:
             return Shortcut(route, {"proposal_id": open_proposal})
+    if pending and pending.options and text.strip() and not has_files:
+        if match_option(Reply(text=text), list(pending.options), pending.id):
+            return Shortcut("resume_pending", {"reply": {"text": text, "button_id": None}})
     if pending is None and queue and not has_files:
         typed = normalize(text)
         if typed in QUEUE_GO_WORDS:
