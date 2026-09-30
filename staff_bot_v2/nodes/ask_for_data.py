@@ -147,6 +147,8 @@ def _register_lead(subject: dict) -> str:
     if subject.get("note"):
         return subject["note"]
     what = "la venta" if subject.get("operation_kind") == "sale" else "la cotización"
+    if subject.get("conversion") and subject.get("have"):
+        return f"Convierto la cotización de {subject['have']} en venta."
     if subject.get("have"):
         return f"Ya tengo {what} de {subject['have']}."
     return f"Sobre {what} que estás registrando."
@@ -174,6 +176,8 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         return ((f"{subject['note']} " if subject.get("note") else "") +
                 "¿Qué quieres corregir? Dime el dato correcto completo, por ejemplo: «el precio total es 52,000» "
                 "o «regresan el 28 de diciembre».")
+    if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "convert":
+        return "Tengo varias cotizaciones abiertas que podrían ser. ¿Cuál convierto?"
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "send":
         return f"¿De cuál venta quieres {subject.get('type_label') or 'el documento'}?"
     if kind == QuestionKind.WHICH_OPERATION:

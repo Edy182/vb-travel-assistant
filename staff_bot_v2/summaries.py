@@ -51,12 +51,15 @@ def _travellers(data: OperationData) -> str | None:
     return ", ".join(parts) or None
 
 
-def operation_summary(data: OperationData, *, today: date, repeat: dict | None = None, doubts: dict | None = None) -> str:
+def operation_summary(data: OperationData, *, today: date, repeat: dict | None = None, doubts: dict | None = None, conversion: dict | None = None) -> str:
     """`repeat` is what `find_repeat` found (`client`, `destination`, `folio_number`, `kind`, `departure`): shown once, as a warning.
     `doubts` are the fields `read_material` was unsure of (REG-10): each such row is marked, and a line says to check them."""
     doubts = doubts or {}
     is_sale = data.kind == Kind.SALE
     lines = [f"Esto entendí de la {'venta' if is_sale else 'cotización'}:"]
+    if conversion:  # `folio_number` of the quote and what it was quoted at
+        folio = f" (folio {conversion['folio_number']})" if conversion.get("folio_number") else ""
+        lines = [f"Esto entendí: convertir la cotización{folio} en venta:"]
     supplier = _cut(data.supplier_name, CAPS["place"]) or (f"proveedor #{data.supplier_id}" if data.supplier_id else None)
     if supplier and is_sale and data.supplier_id is None:  # a sale needs a directory supplier: registering it adds this one, and the person is told
         supplier += NEW_SUPPLIER_MARK
@@ -67,6 +70,7 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
         ("Regreso", format_date(data.return_date) if data.return_date else None),
         ("Viajan", _travellers(data)),
         ("Precio", format_money(data.price, data.currency) if data.price is not None else None),
+        ("Cotizado", format_money(conversion["quoted_price"], data.currency) if conversion and conversion.get("quoted_price") not in (None, data.price) else None),
         ("Comisión", format_money(data.commission, data.currency) if data.commission is not None else None),
         ("Proveedor", supplier),
         ("Pago límite", format_date(data.payment_due_date) if data.payment_due_date else None),
@@ -88,7 +92,7 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
         folio = f" (folio {repeat['folio_number']})" if repeat.get("folio_number") else ""
         lines.append(f"Ojo: ya hay {what} de {_cut(repeat.get('client'), CAPS['name'])} a "
                      f"{_cut(repeat.get('destination'), CAPS['place'])} con esa salida{folio}.")
-    lines.append("¿La registro así?")
+    lines.append("¿La convierto así?" if conversion else "¿La registro así?")
     text = "\n".join(lines)
     if len(text) > MAX_SUMMARY_CHARS:  # cannot happen with the caps; if it does it is a bug to see, not to hide
         raise ValueError(f"the summary has {len(text)} characters; the limit is {MAX_SUMMARY_CHARS}")

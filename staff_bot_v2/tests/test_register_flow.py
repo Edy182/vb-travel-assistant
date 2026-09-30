@@ -328,12 +328,6 @@ def test_a_message_with_no_trip_data_creates_no_draft(scene):
     assert "no vi datos de un viaje" in bodies(said)[0] and draft_status(scene) == []
 
 
-def test_converting_a_quote_is_said_not_to_be_built_yet(scene):
-    scene.model.will(route(3))
-    said = scene.say("convierte la cotización de Julián en venta")
-    assert "convertir una cotización en venta todavía no" in bodies(said)[0]
-
-
 # --- failures ---
 
 def test_a_spend_limit_while_reading_the_first_message_is_said_and_nothing_is_created(scene):

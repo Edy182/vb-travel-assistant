@@ -56,22 +56,43 @@ def _row_to_draft(row) -> Draft:
 
 
 def create_draft(conn, tenant_id: int, salesperson_id: int, data: OperationData, *, doubts: dict | None = None, material: str = "",
-                 model: str = "", turn_key: str | None = None) -> Draft:
+                 model: str = "", turn_key: str | None = None, operation_id: int | None = None) -> Draft:
     """`turn_key` (the turn's first message sid) makes this idempotent BY CONSTRUCTION: the database allows one draft per turn, so a turn that runs again
     gets the draft the first run made (constitution 4; LangGraph's durable execution re-runs a node, so its effects must tolerate it)."""
-    goal = "sale" if data.kind == Kind.SALE else "quote"
+    goal = "conversion" if operation_id is not None else "sale" if data.kind == Kind.SALE else "quote"  # a conversion is tied to the quote it converts
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO drafts (tenant_id, vendedor_id, goal, payload, doubts, material, model, expires_at, source_turn) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, now() + make_interval(days => %s), %s) "
+            "INSERT INTO drafts (tenant_id, vendedor_id, goal, payload, doubts, material, model, expires_at, source_turn, operation_id) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, now() + make_interval(days => %s), %s, %s) "
             "ON CONFLICT (tenant_id, vendedor_id, source_turn) WHERE source_turn IS NOT NULL DO NOTHING RETURNING id",
-            (tenant_id, salesperson_id, goal, Jsonb(data.to_dict()), Jsonb(doubts or {}), Jsonb({"text": material[-20000:]}), model, DRAFT_LIFETIME_DAYS, turn_key))
+            (tenant_id, salesperson_id, goal, Jsonb(data.to_dict()), Jsonb(doubts or {}), Jsonb({"text": material[-20000:]}), model, DRAFT_LIFETIME_DAYS, turn_key,
+             operation_id))
         row = cur.fetchone()
     conn.commit()
     if row is None:  # the same turn already made it
         again = find_by_turn(conn, tenant_id, salesperson_id, turn_key)
         return again[0]
     return Draft(row[0], goal, data, doubts or {})
+
+
+def find_open_conversion(conn, tenant_id: int, salesperson_id: int, operation_id: int) -> Draft | None:
+    """The person's open, unexpired conversion draft of that quote, if any: "Julián aceptó" said twice is one conversion, not two."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, goal, payload, doubts FROM drafts WHERE tenant_id = %s AND vendedor_id = %s AND operation_id = %s AND goal = 'conversion' "
+            "AND status = 'open' AND (expires_at IS NULL OR expires_at > now()) ORDER BY id DESC LIMIT 1", (tenant_id, salesperson_id, operation_id))
+        row = cur.fetchone()
+    conn.commit()
+    return _row_to_draft(row) if row else None
+
+
+def draft_operation_id(conn, tenant_id: int, salesperson_id: int, draft_id: int) -> int | None:
+    """The quote a draft converts (None for an ordinary registration)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT operation_id FROM drafts WHERE id = %s AND tenant_id = %s AND vendedor_id = %s AND goal = 'conversion'", (draft_id, tenant_id, salesperson_id))
+        row = cur.fetchone()
+    conn.commit()
+    return row[0] if row else None
 
 
 def find_by_turn(conn, tenant_id: int, salesperson_id: int, turn_key: str | None) -> tuple[Draft, str] | None:
