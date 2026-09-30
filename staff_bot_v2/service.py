@@ -33,6 +33,7 @@ import os
 import signal
 import sys
 import threading
+import time
 
 import psycopg
 
@@ -66,6 +67,55 @@ def require_strict_msgpack() -> None:
             "CVE-2026-28277 and langgraph reads it once, at import (document 26)")
 
 
+PRUNE_EVERY_SECONDS = 24 * 60 * 60
+
+
+def prune_checkpoints(conn) -> int:
+    """Keeps only the LATEST checkpoint of every thread and returns how many it deleted. The checkpoints of SUBGRAPHS (`checkpoint_ns` not empty: `understand`, `register`,
+    `documents` each write theirs, in a namespace of their own per invocation) go too, because they are OLDER than the root's latest: what is compared is the ROOT's newest id, not
+    "the latest per namespace", which left one per subgraph per turn and bounded nothing (measured). A subgraph checkpoint NEWER than the root's latest (a run that stopped inside one)
+    is kept; ours never stops (a question is a row of ours, not a LangGraph `interrupt`, document 05 section 15). LangGraph writes checkpoints on every step and
+    never deletes them ("prune old checkpoints periodically", docs.langchain.com persistence); the next turn only ever reads the latest (we never travel back in time) and
+    everything that matters lives in our own tables, so the history has no use.
+
+    `PostgresSaver.prune` DOES NOT WORK: the class lists it but inherits `BaseCheckpointSaver.prune`, which raises `NotImplementedError` (langgraph-checkpoint-postgres 3.1.2,
+    found by running it against the real saver). Document 19 (2026-09-26) had it right: a job of our own. So this is SQL over LangGraph's own tables, which is why a test runs it
+    against the real saver: if a LangGraph upgrade changes those tables, that test fails before this does anything in production. In ONE transaction: the old checkpoints,
+    then the pending writes of checkpoints that no longer exist, then the blobs the surviving checkpoint no longer references (`channel_versions` says which it needs)."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            DELETE FROM checkpoints c
+            WHERE c.checkpoint_id < (SELECT max(k.checkpoint_id) FROM checkpoints k WHERE k.thread_id = c.thread_id AND k.checkpoint_ns = '')""")
+        deleted = cur.rowcount
+        cur.execute("""
+            DELETE FROM checkpoint_writes w
+            WHERE NOT EXISTS (SELECT 1 FROM checkpoints c
+                              WHERE c.thread_id = w.thread_id AND c.checkpoint_ns = w.checkpoint_ns AND c.checkpoint_id = w.checkpoint_id)""")
+        cur.execute("""
+            DELETE FROM checkpoint_blobs b
+            WHERE NOT EXISTS (SELECT 1 FROM checkpoints c
+                              WHERE c.thread_id = b.thread_id AND c.checkpoint_ns = b.checkpoint_ns
+                                AND c.checkpoint -> 'channel_versions' ->> b.channel = b.version)""")
+    conn.commit()
+    return deleted
+
+
+class Pruner:
+    """`maybe()` prunes at most once every `every` seconds (the first call prunes). Called between turns, in the worker's own thread, so it never overlaps a turn."""
+
+    def __init__(self, get_conn, *, every: float = PRUNE_EVERY_SECONDS, clock=time.monotonic, prune=prune_checkpoints):
+        self._get_conn, self._every, self._clock, self._prune, self._last = get_conn, every, clock, prune, None
+
+    def maybe(self) -> int | None:
+        now = self._clock()
+        if self._last is not None and now - self._last < self._every:
+            return None
+        self._last = now  # set first: a prune that fails is not retried on every message, only at the next interval
+        deleted = self._prune(self._get_conn())
+        log.info("pruned %s old checkpoints", deleted)
+        return deleted
+
+
 class Connection:
     """A long-lived connection that opens itself again when it has dropped (Railway closes idle ones). One per
     process: the worker runs one turn at a time. `__call__` is the `get_conn` the nodes receive."""
@@ -76,6 +126,8 @@ class Connection:
     def __call__(self):
         if self._conn is None or self._conn.closed or self._conn.broken:
             self._conn = psycopg.connect(self._dsn)
+        elif self._conn.info.transaction_status == psycopg.pq.TransactionStatus.INERROR:
+            self._conn.rollback()  # a failed statement left the transaction aborted: without this every later statement (and a retried node) fails with "current transaction is aborted"
         return self._conn
 
 
@@ -124,7 +176,8 @@ def run_worker(stop: threading.Event | None = None) -> None:
         graph = make_graph(get_conn, adapter, router_adapter, store, checkpointer, env["PUBLIC_BASE_URL"], register_adapter)
         threading.Thread(target=send_forever, name="sender", daemon=True).start()
         log.info("worker started")
-        inbound.listen_and_claim(dsn, make_process_batch(get_conn, graph, fetch=fetch), stop=stop)
+        pruner = Pruner(get_conn)
+        inbound.listen_and_claim(dsn, make_process_batch(get_conn, graph, fetch=fetch, between_turns=pruner.maybe), stop=stop)
 
 
 def main(argv: list[str]) -> int:

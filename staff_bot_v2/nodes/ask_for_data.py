@@ -271,16 +271,28 @@ def save_pending_question(conn, tenant_id: int, salesperson_id: int, kind: Quest
     """Every question stays tied to what it is about (rule PED-01), so a short
     reply can be read against it later, even after days or a restart."""
     import psycopg.types.json as pj
+    data = pj.Jsonb({"kind": kind.value, "subject": subject})
+    stored_options = pj.Jsonb([o.__dict__ for o in options])
     with conn.cursor() as cur:
+        # IDEMPOTENT BY CONTENT (constitution 4): the same question, still open, for the same person is THE question, not a second one. A turn that runs again
+        # (the process died, the lease requeued it) must not leave two open questions with the buttons of the first pointing at the second's id.
+        cur.execute(
+            """SELECT id FROM pending_questions
+               WHERE tenant_id = %s AND vendedor_id = %s AND status = 'open' AND (expires_at IS NULL OR expires_at > now())
+                 AND draft_id IS NOT DISTINCT FROM %s AND operation_id IS NOT DISTINCT FROM %s AND data = %s AND options IS NOT DISTINCT FROM %s
+               ORDER BY id DESC LIMIT 1""",
+            (tenant_id, salesperson_id, draft_id, operation_id, data, stored_options))
+        same = cur.fetchone()
+        if same:
+            conn.commit()
+            return same[0]
         cur.execute(
             """
             INSERT INTO pending_questions (tenant_id, vendedor_id, draft_id, operation_id, data, options,
                                            expires_at, status)
             VALUES (%s, %s, %s, %s, %s, %s, now() + make_interval(secs => %s), 'open') RETURNING id
             """,
-            (tenant_id, salesperson_id, draft_id, operation_id,
-             pj.Jsonb({"kind": kind.value, "subject": subject}),
-             pj.Jsonb([o.__dict__ for o in options]), lifetime_seconds or QUESTION_LIFETIME_DAYS * 86400),
+            (tenant_id, salesperson_id, draft_id, operation_id, data, stored_options, lifetime_seconds or QUESTION_LIFETIME_DAYS * 86400),
         )
         question_id = cur.fetchone()[0]
     conn.commit()

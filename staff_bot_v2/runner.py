@@ -138,10 +138,16 @@ def run_turn(conn, graph, tenant_id: int, salesperson_id: int, batch: list[dict]
         shutil.rmtree(staging_dir, ignore_errors=True)
 
 
-def make_process_batch(get_conn, graph, *, fetch: Fetch, staging_root: str | None = None):
-    """The `process_batch` that `inbound.listen_and_claim` calls for every claimed burst."""
+def make_process_batch(get_conn, graph, *, fetch: Fetch, staging_root: str | None = None, between_turns=None):
+    """The `process_batch` that `inbound.listen_and_claim` calls for every claimed burst. `between_turns`, if given, runs BEFORE each turn in the same thread (so
+    never while a turn writes): housekeeping such as pruning checkpoints. It must not break a turn, so a failure in it is logged and the turn goes on."""
 
     def process_batch(tenant_id: int, salesperson_id: int, batch: list[dict]) -> None:
+        if between_turns is not None:
+            try:
+                between_turns()
+            except Exception:
+                log.exception("housekeeping between turns failed; the turn goes on")
         run_turn(get_conn(), graph, tenant_id, salesperson_id, batch, fetch=fetch, staging_root=staging_root)
 
     return process_batch

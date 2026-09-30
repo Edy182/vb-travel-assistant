@@ -25,12 +25,22 @@ Uses `langgraph`.
 """
 from __future__ import annotations
 
+import psycopg
+from langgraph.types import RetryPolicy
+
 from staff_bot_v2 import documents_flow, llm, register_flow
 from staff_bot_v2.contracts import ResultType, State
 from staff_bot_v2.nodes import which_pending
 from staff_bot_v2.nodes.ask_for_data import AnswerStatus, Reply, answer_question
 from staff_bot_v2.respond import make_respond
 from staff_bot_v2.understand import make_understand
+
+# LangGraph's RetryPolicy (document 20, section 6: transient errors are retried with growing delay, up to 3, "only where retrying is safe"), on the nodes where it
+# IS safe: no model call inside, so a re-run costs nothing and cannot stretch a turn past `inbound.LEASE_SECONDS` (derived from the model calls a turn can make), and
+# every effect in them is idempotent (the outbox key, the proposal's fingerprint, the question that is reused). Only a dropped or refused database connection is retried:
+# LangGraph's default would retry almost any exception, including a spent budget (`spend.BudgetExceeded`), which must never be retried (TRA-07).
+TRANSIENT_DB_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
+DB_RETRY = RetryPolicy(max_attempts=3, initial_interval=0.5, backoff_factor=2.0, retry_on=TRANSIENT_DB_ERRORS)
 
 # The pieces `understand` may hand the turn to, and the node each one runs in.
 BUILT_ROUTES = {"documents": "documents", "register_convert": "register", "resume_pending": "resume_pending", "respond": "respond",
@@ -103,11 +113,11 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("understand", make_understand(get_conn, router_adapter or adapter).compile())
     graph.add_node("documents", documents_flow.make_documents(get_conn, adapter, storage, base_url=base_url).compile())
     graph.add_node("register", register_flow.make_register(get_conn, register_model).compile())
-    graph.add_node("proposal", proposal)
+    graph.add_node("proposal", proposal, retry_policy=DB_RETRY)
     graph.add_node("resume_pending", resume_pending)
-    graph.add_node("ask_which", ask_which)
+    graph.add_node("ask_which", ask_which, retry_policy=DB_RETRY)
     graph.add_node("not_built", not_built)
-    graph.add_node("respond", make_respond(get_conn))
+    graph.add_node("respond", make_respond(get_conn), retry_policy=DB_RETRY)
     graph.add_edge(START, "understand")
     graph.add_conditional_edges("understand", by_route, ["documents", "register", "proposal", "resume_pending", "ask_which", "respond", "not_built"])
     for node in ("documents", "register", "proposal", "resume_pending", "ask_which", "not_built"):

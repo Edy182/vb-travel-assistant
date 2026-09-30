@@ -100,3 +100,7 @@ instead of "¿De quién es este archivo?".
   question's subject and applied to the chosen one, so it is never said twice. **DECISION, declared: this question lives 30 minutes, not the 7 days of the others.** Otherwise, ignored, it would stay the "latest question" and the router would read every later reply
   against its text. "Otra cosa" drops the message ("Va. Dime qué necesitas."): re-running it through `understand` would need re-entering the graph.
 - PED-02: a question of a draft always says which operation it is about.
+
+## Status update (2026-09-30): the same open question is reused
+`save_pending_question` returns the id of an identical question that is still open (same person, draft, operation, kind, subject and options) instead of inserting another: a turn that runs again (the worker died, the lease requeued it) would otherwise leave two, and the buttons of the message
+that already went out would point at the older one. A question that was answered or expired is asked again as a new one. See document 26.

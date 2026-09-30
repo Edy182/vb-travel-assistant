@@ -32,9 +32,9 @@ def who(conn):
     return tenant, make_salesperson(conn, tenant)
 
 
-def _ask(conn, who, kind=QuestionKind.WHICH_OPERATION, options=OPS):
+def _ask(conn, who, kind=QuestionKind.WHICH_OPERATION, options=OPS, subject=SUBJECT):
     tenant, person = who
-    return afd.save_pending_question(conn, tenant, person, kind, SUBJECT, options)
+    return afd.save_pending_question(conn, tenant, person, kind, subject, options)
 
 
 def _answer(conn, who, qid, text="", button=None):
@@ -91,7 +91,8 @@ def test_a_clear_answer_after_a_reask_still_answers(conn, who):
 
 
 def test_a_tap_from_an_older_question_is_not_understood_and_answers_nothing(conn, who):
-    old, new = _ask(conn, who), _ask(conn, who)
+    old = _ask(conn, who, subject={**SUBJECT, "file_name": "a.pdf"})  # two DIFFERENT open questions (an identical one is reused, not repeated)
+    new = _ask(conn, who, subject={**SUBJECT, "file_name": "b.pdf"})
     out = _answer(conn, who, new, button=f"p:{old}:0")
     assert out.status == AnswerStatus.NOT_UNDERSTOOD and _row(conn, old)[0] == "open"
 

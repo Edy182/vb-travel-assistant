@@ -160,3 +160,7 @@ Once coded, this document becomes `staff_bot_v2/contracts.py` (Pydantic models) 
 ## Status update (2026-09-29, audit against this document)
 Two departures from the sheets, declared in document 06 ("Audit against the master designs"): sheet 3 `complete_draft` is served by `read_material` over the reply (one place for the reading checks), and sheet 2 `read_material` is not shown the supplier directory's names
 (matched in code afterwards). The `registered` template now carries the dates as section 5 says. Button ids are capped at 200 characters, not 256 (Twilio, document 28); the code's `MessageButton` says 200.
+
+## Status update (2026-09-30): errors, retries
+Section 6's "retry with growing delay, up to 3, only where retrying is safe" is applied with LangGraph's `RetryPolicy` on `respond`, `proposal` and `ask_which` for a dropped database connection only; the nodes with a model call are not retried (a re-run would repeat the call and could pass the
+inbox lease) and a model error is retried once by the SDK. A spent budget is never retried. See document 26.
