@@ -198,6 +198,14 @@ def _by_currency(rows) -> list[dict]:
     return [{"currency": currency, "total": _money(total), "count": count} for currency, total, count in rows]
 
 
+def _only_operation(cur, from_where: str, params: dict) -> int | None:
+    """The id of the operation a figure comes from, if it comes from exactly ONE ("1 venta"); else None. It is what "de qué vendedor es" after "cuánto llevo de comisión" means:
+    the operation in focus (document 20, section 1) is the only candidate the figure offers. Never shown to the model (`query_flow` strips `focus_id`)."""
+    cur.execute(f"SELECT o.id {from_where} LIMIT 2", params)
+    ids = cur.fetchall()
+    return ids[0][0] if len(ids) == 1 else None
+
+
 def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, date_to: date | None, today: date, whose: str | None = None) -> dict:
     """One of the five figures of document 20, section 4, for a period. Defaults when the person named none: this month (commissions, conversion, sales), the next 30 days
     (upcoming trips) and EVERYTHING still owed, overdue first (payments due: "what payments are pending" means all of it, not only what falls in the next days; a period narrows
@@ -220,6 +228,8 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
             cur.execute("SELECT currency, sum(sale_price), count(*) FROM operations WHERE tenant_id = %(tenant)s AND type = 'sale' AND status = 'active' "
                         "AND sale_date BETWEEN %(from)s AND %(to)s GROUP BY currency ORDER BY currency", params)
             out["sales"] = _by_currency(cur.fetchall())
+            out["focus_id"] = _only_operation(cur, "FROM operations o WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' "
+                                                   "AND o.sale_date BETWEEN %(from)s AND %(to)s", params)
             cur.execute("SELECT count(*) FROM operations WHERE tenant_id = %(tenant)s AND type = 'sale' AND status = 'cancelled' "
                         "AND sale_date BETWEEN %(from)s AND %(to)s", params)
             out["cancelled_sales"] = cur.fetchone()[0]
@@ -229,6 +239,7 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
             base = ("FROM operations o WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' AND o.sale_date BETWEEN %(from)s AND %(to)s")
             cur.execute(f"SELECT o.currency, sum(o.commission), count(*) {base} AND o.vendedor_id = %(person)s GROUP BY o.currency ORDER BY o.currency", params)
             out["yours"] = _by_currency(cur.fetchall())
+            out["focus_id"] = _only_operation(cur, base + ("" if user["role"] == Role.OWNER and whose == "franchise" else " AND o.vendedor_id = %(person)s"), params)
             if user["role"] == Role.OWNER:
                 cur.execute(f"SELECT o.currency, sum(o.commission), count(*) {base} GROUP BY o.currency ORDER BY o.currency", params)
                 franchise = _by_currency(cur.fetchall())
@@ -252,6 +263,7 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
             out["operations"] = [{"folio": folio, "client": client, "destination": destination, "payment_due_date": _day(due), "currency": currency,
                                   "balance": _money(balance), "overdue": due < today} for folio, client, destination, due, currency, balance in cur.fetchall()]
             out["total"] = sum(item["count"] for item in out["owed"])
+            out["focus_id"] = _only_operation(cur, base, params)
         elif metric == "upcoming_trips":
             base = ("FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' "
                     "AND o.departure_date BETWEEN %(from)s AND %(to)s")
@@ -260,6 +272,7 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
                                  for folio, client, destination, departs, back in cur.fetchall()]
             cur.execute(f"SELECT count(*) {base}", params)
             out["total"] = cur.fetchone()[0]
+            out["focus_id"] = _only_operation(cur, base, params)
         else:  # conversion: of the operations that started as a quote in the period, how many are sales now
             cur.execute("SELECT count(*), count(*) FILTER (WHERE type = 'sale'), count(*) FILTER (WHERE type = 'quote' AND status = 'active'), "
                         "count(*) FILTER (WHERE type = 'quote' AND status = 'lost') FROM operations WHERE tenant_id = %(tenant)s AND quote_date BETWEEN %(from)s AND %(to)s",

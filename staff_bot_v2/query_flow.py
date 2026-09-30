@@ -63,7 +63,7 @@ def _run_plan(conn, user: User, plan: CheckedPlan, *, today) -> dict:
 
 def _answer(conn, adapter, user: User, question: str, results: dict) -> dict:
     """The database ids never go to the model (and so are never "figures" `verify_figures` would accept): they stay in the code, which used them to ask which one."""
-    shown = {key: value for key, value in results.items() if key != "ids"}
+    shown = {key: value for key, value in results.items() if key not in ("ids", "focus_id")}
     text, _ = compose_answer(conn, user["tenant_id"], adapter, question=question, results=shown, salesperson_id=user["salesperson_id"])
     return _say(ResultType.QUERY, text=text)
 
@@ -99,7 +99,7 @@ def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today
         detail = operation_detail(conn, user, focus[0])
         return _with_focus(_answer(conn, adapter, user, text, detail), focus[0]) if detail else _say(ResultType.NOT_FOUND)
     results = _run_plan(conn, user, plan, today=today)
-    operation_id = None
+    operation_id = results.get("focus_id")   # a figure that comes from ONE operation leaves that operation in focus
     if plan.tool == "search_operations" and plan.one_operation:
         if results["total"] == 0:
             return _say(ResultType.NOT_FOUND)

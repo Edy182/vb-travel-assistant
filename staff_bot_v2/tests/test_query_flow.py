@@ -428,3 +428,29 @@ def test_the_operation_in_focus_survives_a_restart_through_the_real_postgres_che
         turn(graph, "de qué vendedor es", "SMF2")
         assert graph.get_state(config).values["active_operation"] == rivas
     assert scene.question_id() is None and "Soto" not in scene.model.shown[-1]
+
+
+def test_after_a_figure_that_comes_from_one_sale_the_question_who_sold_it_is_about_that_sale(talking):
+    norma = sale(talking, "Norma Beltrán Ríos", "Los Cabos", commission="2000")
+    sale(talking, "Julián Soto Vega", "Mérida", commission="1")                              # other sales exist: without a focus the next question would ask which
+    with talking.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET vendedor_id = NULL WHERE id = (SELECT max(id) FROM operations WHERE tenant_id = %s)", (talking.tenant,))
+    talking.conn.commit()
+    talking.model.will(route(4), plan(tool="aggregate_summary", metric="commissions"), said("Llevas $2,000 MXN de comisión, de 1 venta."))
+    talking.say("cuánto llevo de comisión este mes")
+    assert talking.state_of()["active_operation"] == norma
+    assert "focus_id" not in talking.model.shown[2] and '"ids"' not in talking.model.shown[2]       # internal, never shown to the model
+    talking.model.will(route(4), plan(one_operation=True), said("La registró Test person."))
+    [(kind, body)] = talking.say("de qué vendedor es")
+    assert body["body"] == "La registró Test person." and talking.question_id() is None and "Norma" in talking.model.shown[-1]
+
+
+def test_after_a_figure_that_comes_from_several_sales_the_same_question_asks_which(talking):
+    sale(talking, "Norma Beltrán Ríos", "Los Cabos", commission="2000")
+    sale(talking, "Pedro Luna Soto", "Oaxaca", commission="1000")
+    talking.model.will(route(4), plan(tool="aggregate_summary", metric="commissions"), said("Llevas $3,000 MXN de comisión, de 2 ventas."))
+    talking.say("cuánto llevo de comisión este mes")
+    assert talking.state_of().get("active_operation") is None
+    talking.model.will(route(4), plan(one_operation=True))
+    [(kind, body)] = talking.say("de qué vendedor es")
+    assert "¿De cuál hablas?" in body["body"]
