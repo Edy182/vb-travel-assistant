@@ -718,7 +718,15 @@ def query_the_owner_asking_my_commission_gets_their_own_not_a_refusal(scene):
     text = text_of(scene.say("cuanto llevo de comision este mes", role="owner"))
     if "no te puedo" in text.lower() or "no tengo un total" in text.lower():
         return "WRONG", text[:220]
+    if "franquicia" in text.lower():
+        return "WRONG", f"said the franchise total when it adds nothing: {text[:220]}"
     return ("ok", "") if "2,000" in text or "2000" in text else ("WRONG", text[:220])
+
+
+def query_the_owner_asking_for_the_franchise_gets_it(scene):
+    seed_sale(scene, "Julian Rivas", "Cancun", commission="2000")
+    text = text_of(scene.say("cuanta comision lleva toda la franquicia este mes", role="owner"))
+    return ("ok", "") if ("2,000" in text or "2000" in text) else ("WRONG", text[:220])
 
 
 def query_balance_of_one_sale_is_computed_by_the_code(scene):
