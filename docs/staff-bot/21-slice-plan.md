@@ -140,3 +140,7 @@ vulnerability (CVE-2026-28277), it isn't a configuration preference.
 2. Slice 2 is the biggest (register, confirm, drafts, directory data); it can be split into two PRs.
 3. The capacity of one person with 1 or 2 hours a day (project memory, an April datum, to be confirmed): that's why slices 6 to 8 are cuttable.
 4. The cases to write are most of the work of each slice; better not to leave them for the end.
+
+## Progress note (2026-09-29, end of the audit)
+Slices 0 and 1 are built and running in production; slice 2 has requests 1 and 2 on text (quote and sale registered, confirmed, corrected, discarded), the supplier as a name (DEVIATION, document 06), and combined questions. Not built in slice 2: converting a quote (request 3),
+PDFs and images, adding a supplier from the chat (slice 7), REG-05 and the currency default (both `[NEEDS CLARIFICATION]`). Rules with a complete case: 28 of 120; the ones with none are nearly all in subgraphs that don't exist yet.

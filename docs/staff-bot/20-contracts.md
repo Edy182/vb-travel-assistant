@@ -156,3 +156,7 @@ Official: structured output and a forced tool with `strict` (Anthropic), button/
 My own judgment: each node's starting model, the literal verification of evidence, the context limits (5 drafts, 5 operations, 10 in files), the template text and the button identifiers.
 **Not verified:** how Haiku 4.5 performs on sheets 1, 5, 6 and 9 through 13 (measured with the evaluation set); the limits on Twilio; Meta's template-variable rules; Anthropic's data terms.
 Once coded, this document becomes `staff_bot_v2/contracts.py` (Pydantic models) and its tests read these tables; the document and the module don't contradict each other because the module is derived from here.
+
+## Status update (2026-09-29, audit against this document)
+Two departures from the sheets, declared in document 06 ("Audit against the master designs"): sheet 3 `complete_draft` is served by `read_material` over the reply (one place for the reading checks), and sheet 2 `read_material` is not shown the supplier directory's names
+(matched in code afterwards). The `registered` template now carries the dates as section 5 says. Button ids are capped at 200 characters, not 256 (Twilio, document 28); the code's `MessageButton` says 200.

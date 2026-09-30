@@ -27,12 +27,14 @@ from __future__ import annotations
 
 from staff_bot_v2 import documents_flow, llm, register_flow
 from staff_bot_v2.contracts import ResultType, State
+from staff_bot_v2.nodes import which_pending
 from staff_bot_v2.nodes.ask_for_data import AnswerStatus, Reply, answer_question
 from staff_bot_v2.respond import make_respond
 from staff_bot_v2.understand import make_understand
 
 # The pieces `understand` may hand the turn to, and the node each one runs in.
 BUILT_ROUTES = {"documents": "documents", "register_convert": "register", "resume_pending": "resume_pending", "respond": "respond",
+                "ask_which_pending": "ask_which",
                 "confirm_proposal": "proposal", "correct_proposal": "proposal", "discard_proposal": "proposal"}
 
 
@@ -54,13 +56,14 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     answerers = {
         documents_flow.FLOW: lambda conn, user, outcome, state: documents_flow.answer(conn, storage, user, outcome, base_url),
         register_flow.FLOW: lambda conn, user, outcome, state: register_flow.answer_turn(state, conn, register_model, outcome),
+        which_pending.FLOW: lambda conn, user, outcome, state: which_answered(conn, user, outcome, state),
     }
 
-    def resume_pending(state: State) -> dict:
-        user, pending = state["user"], state["pending_question"]
-        reply = Reply(**state["context"]["reply"])
+    def apply_answer(state: State, question_id: int, reply: Reply) -> dict:
+        """A reply applied to one open question, from its row: answered (its flow goes on), asked again, on hold, or gone."""
+        user = state["user"]
         conn = get_conn()
-        outcome = answer_question(conn, user["tenant_id"], user["salesperson_id"], pending["id"], reply)
+        outcome = answer_question(conn, user["tenant_id"], user["salesperson_id"], question_id, reply)
         if outcome.status == AnswerStatus.GONE:
             return {"result": _result(ResultType.NOT_DONE, reason="esa pregunta ya no está vigente. Dime qué necesitas.")}
         if outcome.status != AnswerStatus.ANSWERED:  # asked again, or left on hold: the outcome carries what to say
@@ -71,6 +74,20 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
             control["errors"] = [*control.get("errors", []), f"resume_pending: no answerer for flow {flow!r}"]
             return {"result": _result(ResultType.NOT_AVAILABLE), "control": control}
         return answerers[flow](conn, user, outcome, state)  # already a state update: {"result": ...} or {"output": ...}
+
+    def resume_pending(state: State) -> dict:
+        return apply_answer(state, state["pending_question"]["id"], Reply(**state["context"]["reply"]))
+
+    def which_answered(conn, user, outcome, state) -> dict:
+        """The person chose which question the doubtful message answered: it is applied to THAT one, or dropped if it was something else."""
+        chosen = outcome.answer["value"]
+        if chosen == which_pending.NEW_TOPIC:
+            return {"result": _result(ResultType.GENERAL_ANSWER, text="Va. Dime qué necesitas.")}
+        return apply_answer(state, int(chosen), Reply(**outcome.subject["reply"]))
+
+    def ask_which(state: State) -> dict:
+        user, reply = state["user"], state["context"].get("reply") or {"text": state["input"].get("text", ""), "button_id": None}
+        return {"output": which_pending.open_which_pending(get_conn(), user["tenant_id"], user["salesperson_id"], reply)}
 
     def proposal(state: State) -> dict:
         proposal_id = state["context"]["shortcut_data"]["proposal_id"]
@@ -88,11 +105,12 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("register", register_flow.make_register(get_conn, register_model).compile())
     graph.add_node("proposal", proposal)
     graph.add_node("resume_pending", resume_pending)
+    graph.add_node("ask_which", ask_which)
     graph.add_node("not_built", not_built)
     graph.add_node("respond", make_respond(get_conn))
     graph.add_edge(START, "understand")
-    graph.add_conditional_edges("understand", by_route, ["documents", "register", "proposal", "resume_pending", "respond", "not_built"])
-    for node in ("documents", "register", "proposal", "resume_pending", "not_built"):
+    graph.add_conditional_edges("understand", by_route, ["documents", "register", "proposal", "resume_pending", "ask_which", "respond", "not_built"])
+    for node in ("documents", "register", "proposal", "resume_pending", "ask_which", "not_built"):
         graph.add_edge(node, "respond")
     graph.add_edge("respond", END)
     return graph

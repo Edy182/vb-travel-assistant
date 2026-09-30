@@ -92,3 +92,11 @@ message arrives on its thread (document 05, section 15), and the row is not. The
 one; the LangGraph piece above stays for a flow that needs a real pause. `open_question` saves the row and returns
 the messages, and a question whose `subject` says `purpose: "send"` asks "¿De cuál venta quieres el itinerario?"
 instead of "¿De quién es este archivo?".
+
+## Status update (2026-09-29, audit against this document)
+- **Combining up to three missing fields in one question (PED-04) is built** for registering (`register_flow._group`): the currency ends a group and two amounts are never asked together (document 20, validation 3). Decision 1's cap of three stays its own judgement.
+- **Questions built now**: whose is this file, what type, which document (documents); which field(s) of a draft (`complete_draft`, free text), which currency, what to fix (register); **which pending question** (`which_pending`).
+- **`ask_which_pending` (PED-03) is built** (`nodes/which_pending.py`): when the router is unsure whether a reply answers a question, or which of several, the person is asked WHICH (the newest four as options, plus "Otra cosa"). The message that caused the doubt is kept in the
+  question's subject and applied to the chosen one, so it is never said twice. **DECISION, declared: this question lives 30 minutes, not the 7 days of the others.** Otherwise, ignored, it would stay the "latest question" and the router would read every later reply
+  against its text. "Otra cosa" drops the message ("Va. Dime qué necesitas."): re-running it through `understand` would need re-entering the graph.
+- PED-02: a question of a draft always says which operation it is about.

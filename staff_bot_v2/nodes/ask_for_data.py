@@ -66,6 +66,7 @@ class QuestionKind(StrEnum):
     COMPLETE_DRAFT = "complete_draft"      # one missing (or wrong) field of a quote or sale being registered; free text
     WHICH_CURRENCY = "which_currency"      # MXN, USD or EUR
     FIX_WHAT = "fix_what"                  # "Corregir": what to change in the proposal; free text
+    WHICH_PENDING = "which_pending"        # a reply that could answer one of several open questions: which one? (PED-03)
 
 
 @dataclass(frozen=True)
@@ -120,21 +121,47 @@ FIELD_QUESTION = {
 }
 
 
+# How each field is named INSIDE a combined question ("Me falta: el precio total del viaje y el proveedor").
+FIELD_PHRASE = {
+    DataField.PRIMARY_PASSENGER.value: "el nombre y apellido del pasajero principal",
+    DataField.DESTINATION.value: "el destino",
+    DataField.DEPARTURE_DATE.value: "la fecha de salida",
+    DataField.RETURN_DATE.value: "la fecha de regreso",
+    DataField.PRICE.value: "el precio total del viaje, para todos",
+    DataField.COMMISSION.value: "tu comisión (el monto)",
+    DataField.PAYMENT_DUE_DATE.value: "la fecha límite de pago",
+    DataField.SUPPLIER.value: "el proveedor",
+    DataField.CHILDREN.value: "cuántos menores viajan y sus edades",
+}
+
+
 def _register_lead(subject: dict) -> str:
-    """What is said before the question of a draft: the note the code wrote (a problem, a misread answer), or what is already known."""
+    """What is said before the question of a draft (PED-02: it always says WHICH one it is about): the note the code wrote (a problem,
+    a misread answer), or what is already known, or, when nothing is known yet, that it is the one being registered."""
     if subject.get("note"):
         return subject["note"]
+    what = "la venta" if subject.get("operation_kind") == "sale" else "la cotización"
     if subject.get("have"):
-        what = "la venta" if subject.get("operation_kind") == "sale" else "la cotización"
         return f"Ya tengo {what} de {subject['have']}."
-    return ""
+    return f"Sobre {what} que estás registrando."
+
+
+def _combined(fields: list[str]) -> str:
+    """"Me falta: A, B y C." (PED-04: one question that combines what is missing, up to three pieces of data)."""
+    names = [FIELD_PHRASE[f] for f in fields]
+    listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " y " + names[-1]
+    return f"Me falta {listed}. Mándamelo en un solo mensaje."
 
 
 def _first_line(kind: QuestionKind, subject: dict) -> str:
     if kind == QuestionKind.COMPLETE_DRAFT:
-        return f"{_register_lead(subject)} {FIELD_QUESTION[subject['field']]}".strip()
+        fields = subject.get("fields") or [subject["field"]]
+        ask = FIELD_QUESTION[fields[0]] if len(fields) == 1 else _combined(fields)
+        return f"{_register_lead(subject)} {ask}".strip()
     if kind == QuestionKind.WHICH_CURRENCY:
         return f"{_register_lead(subject)} ¿En qué moneda es?".strip()
+    if kind == QuestionKind.WHICH_PENDING:
+        return "Tengo varias cosas pendientes contigo y no sé a cuál responde eso. ¿A cuál te refieres?"
     if kind == QuestionKind.FIX_WHAT:
         return ((f"{subject['note']} " if subject.get("note") else "") +
                 "¿Qué quieres corregir? Dime el dato correcto completo, por ejemplo: «el precio total es 52,000» "
@@ -240,7 +267,7 @@ def match_option(reply: Reply, options: list[Option], question_id: int) -> Optio
 
 def save_pending_question(conn, tenant_id: int, salesperson_id: int, kind: QuestionKind, subject: dict,
                           options: list[Option], *, draft_id: int | None = None,
-                          operation_id: int | None = None) -> int:
+                          operation_id: int | None = None, lifetime_seconds: int | None = None) -> int:
     """Every question stays tied to what it is about (rule PED-01), so a short
     reply can be read against it later, even after days or a restart."""
     import psycopg.types.json as pj
@@ -249,11 +276,11 @@ def save_pending_question(conn, tenant_id: int, salesperson_id: int, kind: Quest
             """
             INSERT INTO pending_questions (tenant_id, vendedor_id, draft_id, operation_id, data, options,
                                            expires_at, status)
-            VALUES (%s, %s, %s, %s, %s, %s, now() + make_interval(days => %s), 'open') RETURNING id
+            VALUES (%s, %s, %s, %s, %s, %s, now() + make_interval(secs => %s), 'open') RETURNING id
             """,
             (tenant_id, salesperson_id, draft_id, operation_id,
              pj.Jsonb({"kind": kind.value, "subject": subject}),
-             pj.Jsonb([o.__dict__ for o in options]), QUESTION_LIFETIME_DAYS),
+             pj.Jsonb([o.__dict__ for o in options]), lifetime_seconds or QUESTION_LIFETIME_DAYS * 86400),
         )
         question_id = cur.fetchone()[0]
     conn.commit()
@@ -262,11 +289,11 @@ def save_pending_question(conn, tenant_id: int, salesperson_id: int, kind: Quest
 
 def open_question(conn, tenant_id: int, salesperson_id: int, kind: QuestionKind, subject: dict,
                   options: list[Option], *, draft_id: int | None = None,
-                  operation_id: int | None = None) -> tuple[int, list[dict]]:
+                  operation_id: int | None = None, lifetime_seconds: int | None = None) -> tuple[int, list[dict]]:
     """Saves the question and returns it with the messages that ask it: what a node needs to
     ask WITHOUT a pause (the answer comes back through `answer_question`, from the row)."""
     question_id = save_pending_question(conn, tenant_id, salesperson_id, kind, subject, options,
-                                        draft_id=draft_id, operation_id=operation_id)
+                                        draft_id=draft_id, operation_id=operation_id, lifetime_seconds=lifetime_seconds)
     messages = build_question(kind, subject, options, question_id=question_id, attempt=0)
     return question_id, [m.model_dump() for m in messages]
 

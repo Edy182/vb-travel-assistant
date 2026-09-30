@@ -1,0 +1,46 @@
+# -*- coding: utf-8 -*-
+"""`ask_which_pending` (rule PED-03, documents 13 and 15): the router could not tell WHICH of several open questions a reply answers (or whether
+it answers one at all). It is never guessed: the person is asked, with the open questions as options and "Otra cosa" as the way out. No model.
+
+The message that caused the doubt is kept in the question's `subject` and applied to the chosen question when it is answered, so the person
+never has to say it twice. This question lives `LIFETIME_SECONDS` (not the 7 days of the others): if it is ignored it must not stay the
+"latest question" and capture the replies to the real ones, which the router would then read against the wrong text.
+
+Nothing in this file imports `langgraph` or `langchain`.
+"""
+from __future__ import annotations
+
+from staff_bot_v2.nodes import ask_for_data as afd
+from staff_bot_v2.nodes.ask_for_data import FIELD_PHRASE, Option, QuestionKind
+from staff_bot_v2.nodes.read_context import PendingQuestionInfo, pending_questions
+
+FLOW = "which_pending"
+NEW_TOPIC = "new"
+MAX_LISTED = 4                 # plus "Otra cosa": at most 5 options (a list holds 10; more would ask the person to narrow down, which makes no sense here)
+LIFETIME_SECONDS = 30 * 60
+
+
+def describe(question: PendingQuestionInfo) -> Option:
+    """What the person recognises the question by (the operation or the file it is about) and what it is asking."""
+    subject, kind = question.subject, question.kind
+    about = subject.get("have") or subject.get("file_name") or subject.get("client")
+    if kind == QuestionKind.COMPLETE_DRAFT:
+        fields = subject.get("fields") or [subject.get("field")]
+        asks = ", ".join(FIELD_PHRASE.get(f, "un dato") for f in fields)
+        about = about or ("la venta en curso" if subject.get("operation_kind") == "sale" else "la cotización en curso")
+    else:
+        asks = {QuestionKind.WHICH_CURRENCY: "la moneda", QuestionKind.FIX_WHAT: "qué corregir",
+                QuestionKind.WHICH_OPERATION: "de cuál venta es", QuestionKind.DOCUMENT_TYPE: "qué tipo de documento es",
+                QuestionKind.WHICH_DOCUMENT: "cuál documento mandar"}.get(kind, "una respuesta")
+        about = about or "algo pendiente"
+    return Option(str(question.id), about, asks)
+
+
+def open_which_pending(conn, tenant_id: int, salesperson_id: int, reply: dict) -> list[dict]:
+    """The messages asking which one. `reply` is `{"text", "button_id"}` of the message that could belong to several."""
+    listed = [describe(q) for q in pending_questions(conn, tenant_id, salesperson_id)[:MAX_LISTED]]
+    options = [*listed, Option(NEW_TOPIC, "Otra cosa", "es un tema nuevo")]
+    subject = {"flow": FLOW, "reply": {"text": reply.get("text", ""), "button_id": reply.get("button_id")}}
+    _, messages = afd.open_question(conn, tenant_id, salesperson_id, QuestionKind.WHICH_PENDING, subject, options,
+                                    lifetime_seconds=LIFETIME_SECONDS)
+    return messages
