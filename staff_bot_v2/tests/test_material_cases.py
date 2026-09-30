@@ -110,3 +110,12 @@ def test_the_cases_that_set_traps_really_set_them():
     assert "commission" in by_id["m23"]["empty"] and "commission" in by_id["m19"]["empty"] and "supplier_name" in by_id["m20"]["empty"]
     assert by_id["m12"]["expected"]["price"] == "52500"    # the LAST price of the chat, not the first (60,000)
     assert by_id["m11"]["expected"]["return_date"] == "2027-04-13"  # the day they leave, not the day they land
+
+
+def test_the_questions_a_reply_case_answers_are_the_ones_the_bot_really_asks():
+    """`asked` is the wording of `ask_for_data.FIELD_PHRASE`, or the set would measure a prompt the bot never sends."""
+    from staff_bot_v2.nodes.ask_for_data import FIELD_PHRASE
+    replies = [c for c in DATA["cases"] if "asked" in c]
+    assert len(replies) >= 10
+    for case in replies:
+        assert case["asked"] and all(a in FIELD_PHRASE.values() for a in case["asked"]), (case["id"], case["asked"])

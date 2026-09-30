@@ -262,14 +262,22 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
     return Extraction(OperationData(**fields), doubts, dropped, price_unit_unclear)
 
 
-def _user_prompt(material: str, today: date) -> str:
+def _user_prompt(material: str, today: date, asked: list[str] | None = None) -> str:
     text = material if len(material) <= MAX_MATERIAL_CHARS else material[-MAX_MATERIAL_CHARS:]
-    return f"Today: {today.isoformat()}\nText: {json.dumps(text, ensure_ascii=False)}"
+    context = ""
+    if asked:  # a terse reply ("1 de enero, 55 mil, hoteldo") only means something next to the question it answers
+        pieces = "; ".join(json.dumps(a, ensure_ascii=False) for a in asked)
+        context = (f"Context: the text is the salesperson's REPLY to a question that asked for these pieces of data, in this order: {pieces}. "
+                   "Read each part of the reply as the answer to the piece it matches. An amount that answers the piece about the total price of the trip "
+                   "is the total (price_basis 'total') unless the reply itself says it is per person, per room or per night.\n")
+    return f"Today: {today.isoformat()}\n{context}Text: {json.dumps(text, ensure_ascii=False)}"
 
 
 def read_material(conn, tenant_id: int, adapter: llm.ProviderAdapter, *, material: str, kind: Kind, today: date,
-                  salesperson_id: int | None = None) -> Extraction:
+                  salesperson_id: int | None = None, asked: list[str] | None = None) -> Extraction:
+    """`asked`: what a question the material REPLIES to asked for (see `_user_prompt`). It is context for the model only: every quote is still checked
+    against `material`, the person's own words, never against the question."""
     result = spend.call_model_with_spend(
-        conn, tenant_id, "read_material", adapter, system=SYSTEM_PROMPT, user=_user_prompt(material, today),
+        conn, tenant_id, "read_material", adapter, system=SYSTEM_PROMPT, user=_user_prompt(material, today, asked),
         schema=MaterialOutput, salesperson_id=salesperson_id, max_tokens=MAX_OUTPUT_TOKENS * 2)
     return check_extraction(result.output, material, kind=kind, today=today)

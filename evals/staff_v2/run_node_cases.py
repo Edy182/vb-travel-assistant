@@ -152,7 +152,8 @@ def _material_call(case, operations):
     ambiguous) is the worst: it would go into a summary the person may confirm without noticing. WRONG (another value) is next.
     MISSED (empty where it was stated) costs one question. FORM (a lenient field written differently) and UNFLAGGED (right but
     not marked as doubtful) are mild."""
-    user = material._user_prompt(case["material"], MATERIAL_TODAY)
+    asked = None if os.environ.get("MATERIAL_IGNORE_ASKED") else case.get("asked")  # the env var measures the same cases WITHOUT the question as context
+    user = material._user_prompt(case["material"], MATERIAL_TODAY, asked)
     strict = {"primary_passenger", "client_phone", "destination", "departure_date", "return_date", "price", "commission", "currency",
               "adults", "children", "children_ages", "payment_due_date"}
 

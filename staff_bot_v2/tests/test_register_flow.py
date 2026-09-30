@@ -555,3 +555,26 @@ def test_a_doubt_the_model_had_about_a_value_the_reply_did_not_change_is_not_add
                                                     departure_date=got("2026-12-21", "el 21 de diciembre", unsure=True)))
     proposed = scene.say("regresan el 27 de diciembre, 48 mil en total, con Mayoreo Sol, no sé si el 21 de diciembre")
     assert "Salida: 20 dic 2026\n" in proposed[0][1]["body"] and "(con duda)" not in proposed[0][1]["body"]
+
+
+def test_a_terse_reply_is_read_with_the_question_it_answers_so_bare_values_mean_something(scene):
+    """Found in the first real use (2026-09-30): "1 de enero, 55 mil, hoteldo" filled nothing because the model saw the words without the question."""
+    scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
+    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026")
+    scene.model.will(route(answers=AP.YES), reading(return_date=got("2027-01-01", "1 de enero"), price=got("55000", "55 mil"), price_basis="total",
+                                                    supplier=got("hoteldo", "hoteldo")))
+    proposed = scene.say("1 de enero, 55 mil, hoteldo")
+    shown = scene.model.shown[-1]
+    assert "Context: the text is the salesperson's REPLY" in shown and '"la fecha de regreso"' in shown and '"el proveedor"' in shown
+    assert shown.endswith('Text: "1 de enero, 55 mil, hoteldo"')
+    body = proposed[0][1]["body"]
+    assert "Regreso: 1 ene 2027" in body and "Precio: $55,000 MXN" in body and "Proveedor: hoteldo" in body
+
+
+def test_a_single_field_question_does_not_add_the_context_to_the_reading(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**dict(FULL, price=NONE, price_basis="unknown")))
+    scene.say(MESSAGE)
+    scene.model.will(route(answers=AP.YES), reading(price=got("48000", "48 mil en total"), price_basis="total"))
+    scene.say("48 mil en total")
+    assert "Context:" not in scene.model.shown[-1] and "Precio total del viaje: 48 mil en total" in scene.model.shown[-1]
