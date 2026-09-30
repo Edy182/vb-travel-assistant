@@ -38,6 +38,7 @@ import psycopg
 
 from staff_bot_v2 import inbound, llm, outbound, storage as storage_module
 from staff_bot_v2.nodes.classify_request import ROUTER_MODEL
+from staff_bot_v2.nodes.read_material import READ_MATERIAL_MODEL
 from staff_bot_v2.runner import make_process_batch
 from staff_bot_v2.twilio_media import TwilioMediaFetcher
 
@@ -79,10 +80,10 @@ class Connection:
 
 
 def make_graph(get_conn, adapter: llm.ProviderAdapter, router_adapter: llm.ProviderAdapter, store, checkpointer,
-               base_url: str):
+               base_url: str, register_adapter: llm.ProviderAdapter | None = None):
     from staff_bot_v2.turn import make_turn_graph
-    return make_turn_graph(get_conn, adapter, store, base_url=base_url, router_adapter=router_adapter).compile(
-        checkpointer=checkpointer)
+    return make_turn_graph(get_conn, adapter, store, base_url=base_url, router_adapter=router_adapter,
+                           register_adapter=register_adapter).compile(checkpointer=checkpointer)
 
 
 def make_web_app():
@@ -106,6 +107,7 @@ def run_worker(stop: threading.Event | None = None) -> None:
     get_conn = Connection(dsn)
     adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"])
     router_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=ROUTER_MODEL)
+    register_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=READ_MATERIAL_MODEL)
     fetch = TwilioMediaFetcher(env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"])
     provider = outbound.TwilioSendProvider(env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"],
                                            env["TWILIO_WHATSAPP_NUMBER"])
@@ -119,7 +121,7 @@ def run_worker(stop: threading.Event | None = None) -> None:
 
     with PostgresSaver.from_conn_string(dsn) as checkpointer:
         checkpointer.setup()
-        graph = make_graph(get_conn, adapter, router_adapter, store, checkpointer, env["PUBLIC_BASE_URL"])
+        graph = make_graph(get_conn, adapter, router_adapter, store, checkpointer, env["PUBLIC_BASE_URL"], register_adapter)
         threading.Thread(target=send_forever, name="sender", daemon=True).start()
         log.info("worker started")
         inbound.listen_and_claim(dsn, make_process_batch(get_conn, graph, fetch=fetch), stop=stop)

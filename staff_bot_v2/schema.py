@@ -428,6 +428,8 @@ def _create_conversation_and_control(cur) -> None:
         )
     """)
 
+    cur.execute("ALTER TABLE proposals ADD COLUMN IF NOT EXISTS draft_id INTEGER REFERENCES drafts(id)")  # the draft a proposal came from
+
     # pending_questions: the ask-for-data piece (document 15).
     cur.execute("""
         CREATE TABLE IF NOT EXISTS pending_questions (

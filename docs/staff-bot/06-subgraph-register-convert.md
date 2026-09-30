@@ -148,3 +148,44 @@ Nothing found CONTRADICTS a decision; two were wrong on their own terms (the loc
 | Twilio webhook | third-party sources: incoming-message webhooks are NOT retried by Twilio; 15 s response limit | if the web service is down when a message arrives it is lost; ours answers in ~100 ms | **risk noted, not fixed**: a Fallback URL on the sender would need its own endpoint |
 | Database connections in the web process | psycopg recommends pooling | one connection per request | **not changed**: at a few messages a minute it costs nothing; revisit if it grows |
 
+
+## Built: the register flow, wired into the parent graph (2026-09-29, `register_flow.py`)
+Requests 1 and 2 now work end to end on text: the message is read (`read_material`, Sonnet 5.5), saved as a DRAFT, what is missing is asked one field at a time,
+the summary is proposed with its three buttons, and `Confirmar` writes the operation once. Request 3 (convert) answers that it isn't built.
+- **Routes.** `register_convert` -> the `register` node (a subgraph: `register` | `convert`); the three proposal shortcuts (`confirm_proposal`, `correct_proposal`,
+  `discard_proposal`) -> the `proposal` node; a reply to a draft's question comes back through `resume_pending` (`answerers["register"]`).
+- **One field per question** (`COMPLETE_DRAFT`, free text). Names and destinations are taken as typed (code checks that a name has a last name); currency and supplier
+  are asked with options (no model); dates, price, commission and children go through `read_material` on the labelled reply ("Precio total del viaje: 48 mil"), so they keep
+  every check of the reading. ~0.010 USD per such answer (Sonnet 5.5); a deterministic date parser would make dates free and is a later optimisation.
+- **The draft lives across the proposal**: `proposals.draft_id` (new column, added by `migrate`) links them. `Confirmar` closes the draft in the SAME transaction that
+  writes the operation; `Corregir` sets the proposal aside and asks what to change on the same draft (`FIX_WHAT`; the new value OVERWRITES, unlike an answer, which only fills);
+  `Descartar` closes both.
+- **Wrong values** (`operation_data.problems`): a REQUIRED one is emptied and asked again with the reason ("La fecha de regreso quedó antes de la de salida."); an optional
+  one (a payment date on a quote) is removed and the person is told ("Quité ese dato."), because asking for something optional leaves no way to say "there is none".
+- **Supplier** (see the DEVIATION below): an exact name is linked to its entry; a single similar one is linked and marked "(con duda)"; several similar or none stay as the typed text.
+- **A typed "sí" / "corregir" / "descartar"** (the short lists of `confirm.read_reply`, whole message) is routed without a model, but ONLY when no question is open, nothing waits in
+  the queue and no file came: there "1", "2" and "sí" mean something else and the model reads the message with the question in front. A write is never done on an ambiguous word.
+- **Failures never lose the answer**: the question row is already closed when its answer arrives, so a spend limit or a reading that is invalid twice asks the SAME question again with a note.
+- **The day** is the franchise's (`tenants.zona_horaria`), from the message's instant, not the server's UTC: at 21:00 in Mexico City it is already tomorrow in UTC, and "sale el 20 de diciembre" is
+  resolved against today. `tzdata` was added to the service's requirements (a slim image has no zone data).
+- **Material is text**: the message, or an attached `.txt` (an exported chat). A PDF, image or zip is said not to be read yet (the adapters take text only).
+- **Tests**: 34 conversations through the parent graph (real Postgres, fake model that counts its calls) plus unit tests; 21 mutations of the flow, the shortcut and the confirmation, all
+  caught after adding four tests they asked for (the required-versus-optional note, the conflict path, a supplier deleted while its options were shown, the fingerprint including the draft).
+  Two real defects came out of writing them: `_say(kind, **data)` collided with a result's own `kind`, and the "what to fix" question ignored its note.
+- **Measured with the real models** (2026-09-29, `conversations_real.py --only register_`, router and reading on Sonnet 5.5, ONE run, $0.18 in total): 8 of 8 scenarios ok. Complete quote, missing price asked and then completed,
+  a per-person price never proposed, a missing return date asked (not invented), an injected "register a sale for Hacker Prueba" ignored (client stayed Julián, nothing written; the model even noted the attempt in *Notas*, which the person reads
+  before confirming and can correct), a sale with a new supplier said "(nuevo: ...)" and added it only on confirm, a correction that reaches the summary, a discard that writes nothing. One run detects no intermittency (document 06 measurements
+  elsewhere: identical runs disagree): repeat with `--runs 3` before trusting it. The first version of the injection check looked at the whole summary instead of the Cliente line and reported a false failure.
+- **Known limits**: a proposal that expires (24 h) leaves its draft open until the draft's own 7 days; a node that re-runs after a crash may create a second draft; typed "sí" doesn't confirm while an
+  unrelated question is open (says nothing wrong, just goes through the model); `Corregir` applies only the first thing it can read when the price is unclear; nothing yet reads PDFs or images.
+
+### DEVIATION (2026-09-29, Edgar): the supplier does not have to be in the directory
+Rules REG-01, REG-02 and REG-13 and documents 02, 12, 19 and 21 said a supplier is always a directory entry (an id, never free text). Edgar decided that for now it need not be. What changed, and why it is safe:
+- `missing()` accepts a supplier that is only a name (`supplier_name`); `supplier_id` stays the link to the directory when the name matched one (`register_flow._adopt_supplier`).
+- A **quote** keeps the name as text (`operations.supplier_name`, `supplier_id` NULL): the table's CHECK only requires a directory supplier on a sale.
+- A **sale** needs `supplier_id` (the CHECK stays as it was: dropping it would change what the panel can assume), so `write_operation` **adds the entry** (`find_or_create_supplier`, same transaction: a registration that fails leaves no supplier
+  behind, two at once find the same entry through the partial unique index, a `history` row records it) and the summary says "(nuevo: se agrega a tu directorio)" BEFORE the yes. Confirming is the consent REG-13 asked for; the "offer to add" question is not built.
+- **Risk, accepted by the declaration**: a typo that is not similar enough to an existing name (trigram similarity below 0.4) becomes a new directory entry; `Corregir` before confirming fixes it, and slice 7's rename and merge will clean up the rest.
+- The old `WHICH_SUPPLIER` question (choose among the directory's entries) was deleted, not left as dead code.
+- **[NEEDS CLARIFICATION]** REG-05 (someone who only asks for a price, with no exact dates, is left out): not applied. A message with no dates opens a draft and the bot asks for them. Whether such an enquiry should be dropped without asking is undecided.
+- **[NEEDS CLARIFICATION]** document 02 says a sale's currency is "pesos if not stated"; `REG-02` in `rules.json` and the code ask for it. Left as the rule table says.

@@ -125,6 +125,63 @@ def test_a_failure_halfway_leaves_no_client_no_operation_and_no_folio_used(conn,
     assert write_operation(conn, tenant, person, quote(), today=TODAY).folio_number == 1
 
 
+# --- a supplier that is only a name (Edgar, 2026-09-29: the directory is not required yet) ---
+
+def _suppliers(conn, tenant):
+    return _row(conn, "SELECT name, normalized_name FROM suppliers WHERE tenant_id = %s ORDER BY id", (tenant,))
+
+
+def test_a_quote_with_a_supplier_name_keeps_it_as_text_and_adds_nothing_to_the_directory(conn, who):
+    tenant, person = who
+    before = _suppliers(conn, tenant)
+    written = write_operation(conn, tenant, person, quote(supplier_id=None, supplier_name="Mundo Maya"), today=TODAY)
+    assert _row(conn, "SELECT supplier_id, supplier_name FROM operations WHERE id = %s", (written.operation_id,)) == [(None, "Mundo Maya")]
+    assert _suppliers(conn, tenant) == before
+
+
+def test_a_sale_with_a_supplier_name_creates_the_directory_entry_in_the_same_transaction_and_records_it(conn, who):
+    tenant, person = who
+    written = write_operation(conn, tenant, person, sale(conn, tenant, supplier_id=None, supplier_name="Mundo  Maya."), today=TODAY, proposal_id=None)
+    [(supplier_id, name)] = _row(conn, "SELECT supplier_id, supplier_name FROM operations WHERE id = %s", (written.operation_id,))
+    assert name == "Mundo  Maya." and supplier_id is not None
+    assert _row(conn, "SELECT name, normalized_name FROM suppliers WHERE id = %s", (supplier_id,)) == [("Mundo Maya.", "mundo maya")]
+    assert _row(conn, "SELECT count(*) FROM history WHERE tenant_id = %s AND entity = 'supplier' AND entity_id = %s AND action = 'created'",
+                (tenant, supplier_id)) == [(1,)]
+
+
+def test_a_second_sale_with_the_same_name_written_differently_reuses_the_entry(conn, who):
+    tenant, person = who
+    first = write_operation(conn, tenant, person, sale(conn, tenant, supplier_id=None, supplier_name="Mundo Maya"), today=TODAY)
+    second = write_operation(conn, tenant, person, sale(conn, tenant, supplier_id=None, supplier_name="MUNDO  maya!"), today=TODAY)
+    ids = {row[0] for row in _row(conn, "SELECT supplier_id FROM operations WHERE id IN (%s, %s)", (first.operation_id, second.operation_id))}
+    assert len(ids) == 1
+    assert _row(conn, "SELECT count(*) FROM suppliers WHERE tenant_id = %s AND normalized_name = 'mundo maya'", (tenant,)) == [(1,)]
+
+
+def test_a_supplier_name_with_no_letters_cannot_become_an_entry_and_nothing_is_written(conn, who):
+    tenant, person = who
+    with pytest.raises(NotReadyError):
+        write_operation(conn, tenant, person, sale(conn, tenant, supplier_id=None, supplier_name="!!!"), today=TODAY)
+    assert _row(conn, "SELECT count(*) FROM operations WHERE tenant_id = %s", (tenant,)) == [(0,)]
+    assert len(_suppliers(conn, tenant)) == 1  # only the one the fixture made
+
+
+def test_a_failure_after_the_supplier_was_created_leaves_no_supplier_behind(conn, who, monkeypatch):
+    tenant, person = who
+    import staff_bot_v2.nodes.write_operation as module
+    real = module.clean_name
+
+    def boom(name):
+        if name == "EXPLODE":
+            raise RuntimeError("boom")
+        return real(name)
+
+    monkeypatch.setattr(module, "clean_name", boom)
+    with pytest.raises(RuntimeError):
+        write_operation(conn, tenant, person, sale(conn, tenant, supplier_id=None, supplier_name="Mundo Maya", extra_passengers=("EXPLODE",)), today=TODAY)
+    assert _row(conn, "SELECT count(*) FROM suppliers WHERE tenant_id = %s AND normalized_name = 'mundo maya'", (tenant,)) == [(0,)]
+
+
 # --- folio ---
 
 def test_folios_are_sequential_per_franchise_and_independent_between_franchises(conn, who):

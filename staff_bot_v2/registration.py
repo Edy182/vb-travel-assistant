@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from staff_bot_v2 import confirm, summaries
+from staff_bot_v2 import confirm, drafts, summaries
 from staff_bot_v2.contracts import ButtonsMessage
 from staff_bot_v2.nodes.write_operation import NotReadyError, find_repeat, write_operation
 from staff_bot_v2.operation_data import OperationData, ready_to_confirm
@@ -25,12 +25,12 @@ ACTION = "register_operation"
 
 
 def propose_registration(conn, tenant_id: int, salesperson_id: int, data: OperationData, *, today: date,
-                         doubts: dict | None = None) -> tuple[confirm.Proposal, list[ButtonsMessage]]:
+                         doubts: dict | None = None, draft_id: int | None = None) -> tuple[confirm.Proposal, list[ButtonsMessage]]:
     if not ready_to_confirm(data):
         raise ValueError("only complete, valid data is proposed: ask for what is missing first (`operation_data.missing`)")
     repeat = find_repeat(conn, tenant_id, client_name=data.primary_passenger, client_phone=data.client_phone,
                          destination=data.destination, departure_date=data.departure_date)
-    proposal = confirm.create_proposal(conn, tenant_id, salesperson_id, ACTION, data.to_dict())
+    proposal = confirm.create_proposal(conn, tenant_id, salesperson_id, ACTION, data.to_dict(), draft_id=draft_id)
     summary = summaries.operation_summary(
         data, today=today, doubts=doubts, repeat=None if repeat is None else {
             "client": repeat.client, "destination": repeat.destination, "folio_number": repeat.folio_number, "kind": repeat.kind})
@@ -45,6 +45,8 @@ def registration_executor(tenant_id: int, salesperson_id: int, *, today: date):
             written = write_operation(conn, tenant_id, salesperson_id, data, today=today, proposal_id=proposal.id, commit=False)
         except NotReadyError as error:
             raise confirm.ConflictError(str(error)) from error
+        if proposal.draft_id is not None:  # same transaction: the operation and the draft's closing stand or fall together
+            drafts.close_draft(conn, tenant_id, salesperson_id, proposal.draft_id, "confirmed", operation_id=written.operation_id, commit=False)
         return {"operation_id": written.operation_id, "folio_number": written.folio_number, "client_id": written.client_id,
-                "kind": data.kind.value}
+                "kind": data.kind.value, "client": data.primary_passenger, "destination": data.destination}
     return execute

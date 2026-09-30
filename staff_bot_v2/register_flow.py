@@ -1,0 +1,458 @@
+# -*- coding: utf-8 -*-
+"""The register subgraph, wired (document 06, requests 1 and 2), and the way back in: the answers to its questions and the
+three buttons of its proposal (`Confirmar` / `Corregir` / `Descartar`).
+
+    START --(request 1 or 2)--> register : read_material -> draft -> [ask what is missing | propose]
+       +----(request 3)-------> convert  : not built yet, said honestly
+
+    a reply to a question of a draft (`answer`)  ->  fill the field -> the same step again
+    a tap or a typed yes/fix/discard (`handle_proposal`) -> confirm (writes, once) | fix (asks what) | discard
+
+DECLARED DECISIONS (each reversible):
+- **One field per question.** WhatsApp is a conversation: "¿cuál es el precio?" gets a short answer, and each answer is read for THAT
+  field. Currency is asked with options (no model); names, destinations and suppliers are taken as typed; dates, price, commission and children
+  go through `read_material` on the labelled reply ("Precio total: 48 mil"), so they keep every check of the reading (quote in
+  the material, total not per person, no percentages as amounts). Cost: ~0.010 USD per such answer; a deterministic date parser is
+  a later optimisation, not needed to be correct.
+- **The draft lives until the operation is written or discarded**, also while its proposal is waiting: `Corregir` reopens it, `Confirmar`
+  closes it in the same transaction that writes the operation (`registration.registration_executor`), `Descartar` closes it.
+- **A reply that could not be read asks again**, with a note saying why; it never fills a guess. Model failures (spend cap, an invalid
+  answer twice) ask the same field again instead of losing the person's answer: the question row is already closed when the answer arrives.
+- **The supplier need not be in the directory** (Edgar, 2026-09-29): an exact name is linked to its entry, a single similar one is linked and marked "(con duda)", anything else stays as the
+  typed text. A QUOTE keeps just the text; a SALE (the table requires a directory supplier) adds the entry when it is written, and the summary says "(nuevo: se agrega a tu directorio)".
+- **The material is text**: the message, or an attached `.txt` (an exported chat). A PDF, an image or a zip is said not to be read yet.
+
+Uses `langgraph` for the graph and our own adapter for the model (no LangChain).
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from staff_bot_v2 import confirm, drafts, llm, registration, spend, wording
+from staff_bot_v2.contracts import ResultType, State, User
+from staff_bot_v2.nodes import ask_for_data as afd
+from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
+from staff_bot_v2.nodes.read_material import Extraction, read_material
+from staff_bot_v2.nodes.resolve_supplier import Outcome as SupplierOutcome
+from staff_bot_v2.nodes.resolve_supplier import resolve_supplier
+from staff_bot_v2.operation_data import (
+    CURRENCIES, QUOTE_REQUIRED, SALE_EXTRA, Field, Kind, OperationData, clean_name, has_last_name, missing, problems,
+)
+
+FLOW = "register"
+QUOTE_REQUEST, SALE_REQUEST, CONVERT_REQUEST = 1, 2, 3
+KIND_OF_REQUEST = {QUOTE_REQUEST: Kind.QUOTE, SALE_REQUEST: Kind.SALE}
+MAX_NAME_CHARS = 100        # a name or a place typed as an answer; longer is not a name
+MAX_PROBLEMS = 12           # a draft has fewer kinds of problem than this: more means the settling does not settle
+
+# How a labelled reply is written for `read_material`, per field: "Precio total: 48 mil" reads as the price of a trip.
+FIELD_LABEL = {Field.DEPARTURE_DATE: "Fecha de salida", Field.RETURN_DATE: "Fecha de regreso", Field.PRICE: "Precio total del viaje",
+               Field.COMMISSION: "Comisión (monto)", Field.PAYMENT_DUE_DATE: "Fecha límite de pago",
+               Field.CHILDREN: "Menores que viajan y sus edades"}
+# `read_material` speaks in its own field names (`MaterialOutput`); these are the ones a labelled answer may fill.
+MATERIAL_KEYS = {Field.DEPARTURE_DATE: "departure_date", Field.RETURN_DATE: "return_date", Field.PRICE: "price",
+                 Field.COMMISSION: "commission", Field.PAYMENT_DUE_DATE: "payment_due_date", Field.CHILDREN: "children"}
+# The key `summaries` looks for in `doubts` for each attribute of the data (a corrected value is no longer doubted).
+DOUBT_KEY = {"primary_passenger": "client_name", "destination": "destination", "departure_date": "departure_date",
+             "return_date": "return_date", "price": "price", "currency": "currency", "commission": "commission",
+             "supplier_name": "supplier", "payment_due_date": "payment_due_date", "adults": "adults", "children": "children",
+             "children_ages": "children_ages", "hotel": "hotel", "hotel_category": "hotel_category"}
+
+# What a wrong value is told to the person as, by the `problems` code, and which attributes are emptied so it can be asked again.
+PROBLEM_NOTE = {
+    "return_before_departure": "La fecha de regreso quedó antes de la de salida.",
+    "price_not_positive": "El precio tiene que ser mayor que cero.",
+    "commission_negative": "La comisión no puede ser negativa.",
+    "commission_not_below_price": "La comisión no puede ser igual o mayor que el precio.",
+    "due_after_departure": "La fecha límite de pago quedó después de la salida.",
+    "ages_do_not_match_children": "Las edades no coinciden con el número de menores.",
+    "child_age_out_of_range": "Las edades de los menores deben estar entre 0 y 17 años.",
+    "count_negative": "Un número de viajeros salió negativo.",
+    "currency_unknown": "No reconozco esa moneda.",
+}
+# What is emptied when a value is wrong (a tuple's empty value is `()`, everything else None).
+CLEARED_BY = {Field.RETURN_DATE: ("return_date",), Field.PRICE: ("price",), Field.COMMISSION: ("commission",),
+              Field.PAYMENT_DUE_DATE: ("payment_due_date",), Field.CHILDREN: ("children", "children_ages"),
+              Field.CURRENCY: ("currency",), Field.ADULTS: ("adults",)}
+EMPTY_TUPLES = ("children_ages",)
+
+NO_FILE_READ = "todavía no leo PDF, imágenes ni zips. Pásame el texto (puedes copiar y pegar el chat o los datos)."
+NOTHING_TO_READ = "no vi datos de un viaje en tu mensaje. Mándame el nombre del cliente, el destino, las fechas y el precio."
+CONVERT_NOT_BUILT = "convertir una cotización en venta todavía no lo sé hacer por aquí."
+
+
+def _say(result_type: ResultType, **data) -> dict:
+    """`data` may itself carry a `kind` (quote or sale), so the type's parameter is not called that."""
+    return {"result": {"type": result_type.value, "data": data}}
+
+
+def _not_done(reason: str) -> dict:
+    return _say(ResultType.NOT_DONE, reason=reason)
+
+
+def local_today(state: State) -> date:
+    """The day it is for the salesperson: the message's instant in the franchise's time zone (not the server's, which is UTC)."""
+    received = state["input"].get("received_at")
+    moment = datetime.fromisoformat(received.replace("Z", "+00:00")) if received else datetime.now(timezone.utc)
+    try:
+        zone = ZoneInfo(state["user"].get("timezone") or "America/Mexico_City")
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = timezone(timedelta(hours=-6))  # Mexico City, no daylight saving since 2022
+    return moment.astimezone(zone).date()
+
+
+def _guarded(state: State, run) -> dict:
+    """The spend limits are an answer, not a crash (same as the documents flow): "algo falló", and the error is recorded."""
+    try:
+        return run()
+    except (spend.BudgetExceeded, spend.ProviderCapError) as error:
+        control = dict(state.get("control") or {})
+        control["errors"] = [*control.get("errors", []), f"register: {type(error).__name__}"]
+        return {**_say(ResultType.NOT_AVAILABLE), "control": control}
+
+
+# --- the step: from the data of a draft to the next thing the person sees ---
+
+def _describe(data: OperationData) -> str | None:
+    if not data.primary_passenger:
+        return None
+    return wording.describe_operation(data.primary_passenger, data.destination or "")
+
+
+def _ask_field(conn, user: User, draft_id: int, data: OperationData, field: Field, *, note: str | None = None) -> dict:
+    subject = {"flow": FLOW, "purpose": "field", "field": field.value, "draft_id": draft_id, "operation_kind": data.kind.value,
+               "have": _describe(data), "note": note}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.COMPLETE_DRAFT, subject, [],
+                                    draft_id=draft_id)
+    return {"output": messages}
+
+
+def _ask_currency(conn, user: User, draft_id: int, data: OperationData, *, note: str | None = None) -> dict:
+    options = [Option("MXN", "Pesos (MXN)"), Option("USD", "Dólares (USD)"), Option("EUR", "Euros (EUR)")]
+    assert [o.value for o in options] == list(CURRENCIES)
+    subject = {"flow": FLOW, "purpose": "currency", "draft_id": draft_id, "operation_kind": data.kind.value,
+               "have": _describe(data), "note": note}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_CURRENCY, subject, options,
+                                    draft_id=draft_id)
+    return {"output": messages}
+
+
+def _adopt_supplier(conn, tenant_id: int, data: OperationData, doubts: dict) -> tuple[OperationData, dict]:
+    """A supplier NAME becomes a directory entry when it is one (exact) or clearly one (a single similar, marked as a doubt). Several similar, or none,
+    leave it as the text it was: the directory is not required (Edgar, 2026-09-29), and a sale adds it when it is written."""
+    if data.supplier_id is not None or not data.supplier_name:
+        return data, doubts
+    match = resolve_supplier(conn, tenant_id, data.supplier_name)
+    if match.outcome in (SupplierOutcome.EXACT, SupplierOutcome.ONE_SIMILAR):
+        if match.outcome == SupplierOutcome.ONE_SIMILAR:
+            doubts = {**doubts, "supplier": f"read «{data.supplier_name}», taken as «{match.chosen.name}»"}
+        data = data.with_(supplier_id=match.chosen.id, supplier_name=match.chosen.name)
+    return data, doubts
+
+
+def _first_problem(data: OperationData):
+    found = problems(data)
+    return found[0] if found else None
+
+
+def _settle_problems(data: OperationData) -> tuple[OperationData, Field | None, str | None, list[str]]:
+    """Empties every wrong value. One that the operation REQUIRES is asked again (the first such, with the reason); one it does not
+    (a payment date on a quote, the children) is removed and the person is told so, instead of being asked for something optional
+    with no way to say "there is none"."""
+    required = set(QUOTE_REQUIRED + (SALE_EXTRA if data.kind == Kind.SALE else ()))
+    notices: list[str] = []
+    for _ in range(MAX_PROBLEMS):
+        problem = _first_problem(data)
+        if problem is None:
+            return data, None, None, notices
+        names = CLEARED_BY[problem.field]  # a problem always has its entry: a test walks every code `problems` can return
+        data = data.with_(**{name: () if name in EMPTY_TUPLES else None for name in names})
+        reason = PROBLEM_NOTE.get(problem.code, "Un dato salió mal.")
+        if problem.field in required:
+            return data, problem.field, reason, notices
+        notices.append(f"{reason} Quité ese dato.")
+    raise RuntimeError("the problems of a draft did not go away after emptying them: `CLEARED_BY` does not match `operation_data.problems`")
+
+
+def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, *, today: date, price_unclear: bool = False) -> dict:
+    """Saves the draft and takes it one step: settle the supplier, empty a wrong value, ask the next missing field or, when nothing is
+    missing, propose the registration. Returns a state update."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    data, doubts = _adopt_supplier(conn, tenant_id, data, doubts)
+    data, asked, note, notices = _settle_problems(data)  # REG-11: a wrong value is never kept nor guessed
+    if not drafts.update_draft(conn, tenant_id, person, draft_id, data, doubts):
+        return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
+
+    if asked is None and (absent := missing(data)):  # REG-01, REG-02, REG-03: without a required field nothing is registered: it stays a draft and the bot asks
+        asked = absent[0]
+        if asked == Field.PRICE and price_unclear:  # REG-08: a price that is not stated as a total is asked, never guessed; say why
+            note = "El precio que leí no dice si es el total del viaje o por persona."
+    if asked is None:
+        _, messages = registration.propose_registration(conn, tenant_id, person, data, today=today, doubts=doubts, draft_id=draft_id)
+        update = {"output": [m.model_dump() for m in messages]}
+    elif asked == Field.CURRENCY:
+        update = _ask_currency(conn, user, draft_id, data, note=note)
+    else:
+        update = _ask_field(conn, user, draft_id, data, asked, note=note)
+    if notices and update.get("output"):
+        update["output"] = [*[m.model_dump() for m in wording.text_messages(" ".join(notices))], *update["output"]]
+    return update
+
+
+# --- request 1 and 2: the first message ---
+
+def _material_of(text: str, files: list[dict]) -> tuple[str, str | None]:
+    """The text to read, and a note for the person when an attachment could not be read. A `.txt` is an exported chat."""
+    parts, unread = [text.strip()] if text.strip() else [], False
+    for file in files:
+        if file.get("mime") == "text/plain" and file.get("path"):
+            with open(file["path"], "rb") as f:
+                parts.append(f.read(wording.MAX_TEXT_CHARS * 40).decode("utf-8", errors="replace"))
+        else:
+            unread = True
+    return "\n\n".join(parts), ("No leí el archivo adjunto: " + NO_FILE_READ) if unread else None
+
+
+def _nothing_read(extraction: Extraction) -> bool:
+    data = extraction.data
+    return not any((data.primary_passenger, data.destination, data.departure_date, data.return_date, data.price,
+                    data.supplier_name, data.client_phone))
+
+
+def register_step(conn, adapter, user: User, text: str, files: list[dict], kind: Kind, *, today: date) -> dict:
+    material, file_note = _material_of(text, files)
+    if not material.strip():
+        return _not_done(NO_FILE_READ if files else NOTHING_TO_READ)
+    try:
+        extraction = read_material(conn, user["tenant_id"], adapter, material=material, kind=kind, today=today,
+                                   salesperson_id=user["salesperson_id"])
+    except llm.InvalidOutputError:
+        return _not_done("no pude leer ese texto. Mándalo otra vez, o dame los datos uno por uno.")
+    if _nothing_read(extraction):
+        return _not_done(NO_FILE_READ if file_note else NOTHING_TO_READ)  # the data was probably in the file that was not read
+    draft = drafts.create_draft(conn, user["tenant_id"], user["salesperson_id"], extraction.data, doubts=extraction.doubts,
+                                material=material, model=adapter.model)
+    update = advance(conn, user, draft.id, extraction.data, extraction.doubts, today=today, price_unclear=extraction.price_unit_unclear)
+    if file_note:  # FIRST, so it merges with the texts before the question: `respond` allows 3 messages a turn and refuses more
+        update["output"] = [*[m.model_dump() for m in wording.text_messages(file_note)], *(update.get("output") or [])]
+    return update
+
+
+# --- the way back in: an answered question ---
+
+def _read_labelled(conn, adapter, user: User, field: Field, reply: str, kind: Kind, today: date) -> Extraction:
+    return read_material(conn, user["tenant_id"], adapter, material=f"{FIELD_LABEL[field]}: {reply}", kind=kind, today=today,
+                         salesperson_id=user["salesperson_id"])
+
+
+def _misread_note(field: Field, extraction: Extraction) -> str:
+    key = MATERIAL_KEYS[field]
+    if field == Field.PRICE and extraction.price_unit_unclear:
+        return "Ese precio no me dice si es el total del viaje. Dime el total para todos."
+    if field == Field.COMMISSION and str(extraction.dropped.get(key, "")).startswith("a percentage"):
+        return "Necesito el monto de la comisión, no el porcentaje."
+    return "No pude leer ese dato."
+
+
+def _filled(field: Field, data: OperationData) -> bool:
+    value = {Field.DEPARTURE_DATE: data.departure_date, Field.RETURN_DATE: data.return_date, Field.PRICE: data.price,
+             Field.COMMISSION: data.commission, Field.PAYMENT_DUE_DATE: data.payment_due_date, Field.CHILDREN: data.children}[field]
+    return value is not None
+
+
+def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, today: date) -> dict:
+    """The reply to "¿<field>?" applied to the draft; asks the same thing again, with a note, when it could not be read."""
+    data, doubts, draft_id = draft.data, dict(draft.doubts), draft.id
+    text = " ".join(reply.split())
+
+    if field == Field.PRIMARY_PASSENGER:
+        if not has_last_name(text) or len(text) > MAX_NAME_CHARS:
+            return _ask_field(conn, user, draft_id, data, field, note="Necesito nombre y apellido del pasajero principal.")
+        return advance(conn, user, draft_id, data.with_(primary_passenger=clean_name(text)), _without(doubts, "primary_passenger"), today=today)
+    if field == Field.DESTINATION:
+        if not clean_name(text) or len(text) > MAX_NAME_CHARS:
+            return _ask_field(conn, user, draft_id, data, field, note="No pude leer el destino.")
+        return advance(conn, user, draft_id, data.with_(destination=clean_name(text)), _without(doubts, "destination"), today=today)
+    if field == Field.SUPPLIER:
+        if not clean_name(text) or len(text) > MAX_NAME_CHARS:
+            return _ask_field(conn, user, draft_id, data, field, note="No pude leer el proveedor.")
+        return advance(conn, user, draft_id, data.with_(supplier_id=None, supplier_name=clean_name(text)), _without(doubts, "supplier"), today=today)
+
+    extraction = _read_labelled(conn, adapter, user, field, reply, data.kind, today)
+    merged = drafts.merge_reading(data, extraction.data)
+    if not _filled(field, merged):
+        return _ask_field(conn, user, draft_id, data, field, note=_misread_note(field, extraction))
+    return advance(conn, user, draft_id, merged, {**_without(doubts, MATERIAL_KEYS[field]), **extraction.doubts}, today=today)
+
+
+def _without(doubts: dict, key: str) -> dict:
+    return {k: v for k, v in doubts.items() if k != key}
+
+
+def _apply_fix(conn, adapter, user: User, draft, reply: str, today: date) -> dict:
+    """`Corregir`: the person says the right value; it OVERWRITES what the draft had (unlike an answer, which only fills)."""
+    data, doubts, draft_id = draft.data, dict(draft.doubts), draft.id
+    extraction = read_material(conn, user["tenant_id"], adapter, material=reply, kind=data.kind, today=today,
+                               salesperson_id=user["salesperson_id"])
+    merged = drafts.merge_reading(data, extraction.data, overwrite=True)
+    if extraction.data.supplier_name:  # a corrected supplier is a NAME again: it is settled against the directory
+        merged = merged.with_(supplier_id=None, supplier_name=extraction.data.supplier_name)
+    changed = [name for name in DOUBT_KEY if getattr(merged, name) != getattr(data, name)]
+    if extraction.price_unit_unclear:  # the old price is kept until a clear one arrives; nothing else in the message is applied yet
+        return _ask_field(conn, user, draft_id, data, Field.PRICE, note="Ese precio no me dice si es el total del viaje. Dime el total para todos.")
+    if not changed:
+        return _fix_again(conn, user, draft_id, data, "No pude entender qué cambiar.")
+    for name in changed:
+        doubts.pop(DOUBT_KEY[name], None)
+    return advance(conn, user, draft_id, merged, {**doubts, **{k: v for k, v in extraction.doubts.items() if k not in doubts}},
+                   today=today)
+
+
+def _fix_again(conn, user: User, draft_id: int, data: OperationData, note: str) -> dict:
+    subject = {"flow": FLOW, "purpose": "fix", "draft_id": draft_id, "operation_kind": data.kind.value, "have": _describe(data), "note": note}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.FIX_WHAT, subject, [], draft_id=draft_id)
+    return {"output": messages}
+
+
+def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date) -> dict:
+    """What an answered question of a draft leads to. The value of an option comes from the row WE stored, never from the person's words."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    subject, kind, chosen = outcome.subject, outcome.kind, outcome.answer
+    draft = drafts.load_draft(conn, tenant_id, person, int(subject["draft_id"]))
+    if draft is None:
+        return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
+    data, doubts = draft.data, dict(draft.doubts)
+
+    try:
+        if kind == QuestionKind.WHICH_CURRENCY:
+            return advance(conn, user, draft.id, data.with_(currency=chosen["value"]), _without(doubts, "currency"), today=today)
+        if kind == QuestionKind.COMPLETE_DRAFT:
+            return _fill_field(conn, adapter, user, draft, Field(subject["field"]), chosen["text"], today)
+        if kind == QuestionKind.FIX_WHAT:
+            return _apply_fix(conn, adapter, user, draft, chosen["text"], today)
+    except llm.InvalidOutputError:  # the reading failed twice: the same question again, the answer is not lost silently
+        return _reopen(conn, user, draft.id, data, kind, subject, "No pude leer eso. Dímelo de otra forma.")
+    raise ValueError(f"unexpected question kind for a register draft: {kind}")
+
+
+def _reopen(conn, user: User, draft_id: int, data: OperationData, kind: QuestionKind, subject: dict, note: str) -> dict:
+    """The question whose answer could not be read, asked again. Only the questions that call a model can end up here."""
+    if kind == QuestionKind.FIX_WHAT:
+        return _fix_again(conn, user, draft_id, data, note)
+    return _ask_field(conn, user, draft_id, data, Field(subject["field"]), note=note)
+
+
+def answer_turn(state: State, conn, adapter, outcome: AnswerOutcome) -> dict:
+    """`answer`, for the parent graph: a spend limit is said and recorded, and the question is asked again (its row was closed when the
+    answer arrived, so without this the person's answer would simply vanish)."""
+    user = state["user"]
+    try:
+        return answer(conn, adapter, user, outcome, today=local_today(state))
+    except (spend.BudgetExceeded, spend.ProviderCapError) as error:
+        control = dict(state.get("control") or {})
+        control["errors"] = [*control.get("errors", []), f"register: {type(error).__name__}"]
+        draft = drafts.load_draft(conn, user["tenant_id"], user["salesperson_id"], int(outcome.subject["draft_id"]))
+        if draft is None or outcome.kind not in (QuestionKind.COMPLETE_DRAFT, QuestionKind.FIX_WHAT):
+            return {**_say(ResultType.NOT_AVAILABLE), "control": control}
+        update = _reopen(conn, user, draft.id, draft.data, outcome.kind, outcome.subject, "Algo falló de mi lado y no pude leer tu respuesta. ¿Me la repites?")
+        return {**update, "control": control}
+
+
+# --- the proposal: Confirmar / Corregir / Descartar ---
+
+def _registered(data: dict, *, already: bool) -> dict:
+    return _say(ResultType.REGISTERED, kind=data["kind"], folio_number=data["folio_number"], client=data.get("client"),
+                destination=data.get("destination"), already=already)
+
+
+CONFLICT_REASON = ("algo cambió mientras confirmabas (por ejemplo, el proveedor ya no está activo). "
+                   "Mándame los datos otra vez y lo preparo de nuevo.")
+EXPIRED_REASON = "esa propuesta ya venció (dura 24 horas). Mándame los datos otra vez."
+GONE_REASON = "esa propuesta ya no está vigente. Dime qué necesitas."
+
+
+def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: date) -> dict:
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+
+    if action == "confirm_proposal":  # TRA-04, TRA-05: expired, discarded or already executed is never executed; a second tap gets the first result
+        done = confirm.confirm(conn, tenant_id, person, proposal_id, registration.registration_executor(tenant_id, person, today=today))
+        if done.outcome == confirm.Outcome.EXECUTED:
+            return _registered(done.result, already=False)
+        if done.outcome == confirm.Outcome.ALREADY_EXECUTED:
+            return _registered(done.result, already=True)
+        if done.outcome == confirm.Outcome.EXPIRED:
+            return _not_done(EXPIRED_REASON)
+        if done.outcome == confirm.Outcome.CONFLICT:
+            return _not_done(CONFLICT_REASON)
+        return _not_done(GONE_REASON)  # discarded, replaced by a newer one, or not this person's
+
+    if action == "discard_proposal":  # REG-03: discarding registers nothing
+        done = confirm.discard(conn, tenant_id, person, proposal_id)
+        if done.outcome == confirm.Outcome.DISCARDED:
+            _close_draft_of(conn, tenant_id, person, proposal_id, "discarded")
+            return _say(ResultType.GENERAL_ANSWER, text="Listo, la descarté. No registré nada.")
+        if done.outcome == confirm.Outcome.ALREADY_EXECUTED:
+            return _registered(done.result, already=True)
+        return _not_done(GONE_REASON)
+
+    if action == "correct_proposal":
+        return _correct(conn, user, proposal_id)
+    raise ValueError(f"unknown proposal action {action!r}")
+
+
+def _close_draft_of(conn, tenant_id: int, person: int, proposal_id: int, status: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute("SELECT draft_id FROM proposals WHERE id = %s AND tenant_id = %s AND vendedor_id = %s", (proposal_id, tenant_id, person))
+        row = cur.fetchone()
+    conn.commit()
+    if row and row[0] is not None:
+        drafts.close_draft(conn, tenant_id, person, row[0], status)
+
+
+def _correct(conn, user: User, proposal_id: int) -> dict:
+    """`Corregir`: the proposal is set aside (nothing is written) and the person is asked what to change, on the same draft."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    proposal = confirm.open_proposal(conn, tenant_id, person)
+    if proposal is None or proposal.id != proposal_id:
+        return _not_done(GONE_REASON)
+    data = OperationData.from_dict(proposal.data)
+    draft_id = proposal.draft_id
+    if draft_id is None or drafts.load_draft(conn, tenant_id, person, draft_id) is None:  # the draft expired meanwhile: rebuilt from what was proposed
+        draft_id = drafts.create_draft(conn, tenant_id, person, data).id
+    confirm.discard(conn, tenant_id, person, proposal_id)
+    return _fix_again(conn, user, draft_id, data, "Va, la corrijo.")
+
+
+# --- the graph ---
+
+def make_register(get_conn, adapter: llm.ProviderAdapter):
+    from langgraph.graph import END, START, StateGraph
+
+    def _text(state: State) -> str:
+        return (state.get("context") or {}).get("queued_text") or state["input"].get("text", "")
+
+    def register(state: State) -> dict:
+        request = state["requests"][0]
+        return _guarded(state, lambda: register_step(get_conn(), adapter, state["user"], _text(state),
+                                                      state["input"].get("files") or [], KIND_OF_REQUEST[request],
+                                                      today=local_today(state)))
+
+    def convert(state: State) -> dict:
+        return _not_done(CONVERT_NOT_BUILT)
+
+    def by_request(state: State) -> str:
+        first = (state.get("requests") or [None])[0]
+        if first in KIND_OF_REQUEST:
+            return "register"
+        if first == CONVERT_REQUEST:
+            return "convert"
+        raise ValueError(f"the register subgraph got request {first!r}; it handles 1, 2 and 3")
+
+    graph = StateGraph(State)
+    graph.add_node("register", register)
+    graph.add_node("convert", convert)
+    graph.add_conditional_edges(START, by_request, ["register", "convert"])
+    graph.add_edge("register", END)
+    graph.add_edge("convert", END)
+    return graph

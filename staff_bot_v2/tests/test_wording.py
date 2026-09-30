@@ -133,8 +133,18 @@ def test_the_generic_answers():
 
 
 def test_a_result_type_with_no_template_yet_says_so_loudly():
-    with pytest.raises(NotImplementedError, match="registered"):
-        _say(ResultType.REGISTERED)
+    with pytest.raises(NotImplementedError, match="converted"):
+        _say(ResultType.CONVERTED)
+
+
+def test_registered_says_what_was_written_with_its_folio_and_does_not_duplicate_on_a_repeat():
+    def say(**data):
+        return wording.result_messages(Result(type=ResultType.REGISTERED, data=data))[0].body
+    sale = dict(kind="sale", folio_number=12, client="Julián Rivas", destination="Cancún")
+    assert say(**sale) == "Listo, registré la venta de Julián Rivas a Cancún. Folio 12."
+    assert say(**{**sale, "kind": "quote"}).startswith("Listo, registré la cotización de ")
+    again = say(already=True, **sale)
+    assert "Ya estaba registrada la venta" in again and "folio 12" in again and "No la dupliqué" in again
 
 
 def test_the_queue_prompt_quotes_the_waiting_request_and_cuts_a_long_one():

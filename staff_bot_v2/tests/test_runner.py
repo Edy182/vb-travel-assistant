@@ -128,7 +128,7 @@ def test_a_burst_of_messages_is_one_turn_with_the_texts_joined_in_order(world):
 
 def test_a_button_tap_is_a_button_and_never_reaches_the_model(world):
     sent = world.say({"attachment": {"button": {"id": "c:5:ok", "label": "Sí"}}})
-    assert world.model.calls == 0 and "todavía no lo sé hacer" in text_of(sent)
+    assert world.model.calls == 0 and "ya no está vigente" in text_of(sent)  # no such proposal: said, nothing written
 
 
 def test_the_audio_channel_and_its_confidence_reach_the_graph(world):

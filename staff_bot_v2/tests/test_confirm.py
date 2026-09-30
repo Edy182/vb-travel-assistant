@@ -304,3 +304,42 @@ def test_if_two_are_somehow_pending_the_open_one_is_the_latest(conn, scene):
             last = cur.fetchone()[0]
     conn.commit()
     assert confirm.open_proposal(conn, scene.tenant, scene.person).id == last
+
+
+# --- the draft a proposal came from ---
+
+def _draft(scene):
+    from staff_bot_v2 import drafts
+    return drafts.create_draft(scene.conn, scene.tenant, scene.person, scene.data()).id
+
+
+def test_the_same_data_from_two_drafts_is_two_proposals_and_from_one_draft_it_is_one(scene):
+    first, second = _draft(scene), _draft(scene)
+    data = scene.data().to_dict()
+    a = confirm.create_proposal(scene.conn, scene.tenant, scene.person, registration.ACTION, data, draft_id=first)
+    again = confirm.create_proposal(scene.conn, scene.tenant, scene.person, registration.ACTION, data, draft_id=first)
+    other = confirm.create_proposal(scene.conn, scene.tenant, scene.person, registration.ACTION, data, draft_id=second)
+    assert again.id == a.id and again.draft_id == first        # asking again for the same draft's proposal returns it
+    assert other.id != a.id and other.draft_id == second       # another draft is not handed the first one's link
+    assert scene.status(a.id) == "discarded"                    # one open proposal per person
+
+
+def test_confirming_closes_the_draft_it_came_from_in_the_same_transaction_and_a_conflict_leaves_it_open(scene):
+    from staff_bot_v2 import drafts
+    draft_id = _draft(scene)
+    proposal, _ = registration.propose_registration(scene.conn, scene.tenant, scene.person, scene.data(), today=TODAY, draft_id=draft_id)
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE suppliers SET deleted_at = now() WHERE id = %s", (scene.supplier,))
+    scene.conn.commit()
+    assert scene.confirm(proposal.id).outcome == Outcome.CONFLICT
+    assert drafts.load_draft(scene.conn, scene.tenant, scene.person, draft_id) is not None  # still open: nothing was written
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE suppliers SET deleted_at = NULL WHERE id = %s", (scene.supplier,))
+    scene.conn.commit()
+    proposal, _ = registration.propose_registration(scene.conn, scene.tenant, scene.person, scene.data(), today=TODAY, draft_id=draft_id)
+    done = scene.confirm(proposal.id)
+    assert done.outcome == Outcome.EXECUTED and done.result["client"] == "Julián Rivas" and done.result["destination"] == "Japón"
+    assert drafts.load_draft(scene.conn, scene.tenant, scene.person, draft_id) is None
+    with scene.conn.cursor() as cur:
+        cur.execute("SELECT status, resulting_operation_id FROM drafts WHERE id = %s", (draft_id,))
+        assert cur.fetchone() == ("confirmed", done.result["operation_id"])

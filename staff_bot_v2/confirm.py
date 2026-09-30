@@ -84,6 +84,7 @@ class Proposal:
     data: dict
     status: str
     result: dict | None = None
+    draft_id: int | None = None   # the draft it came from: confirming closes it, correcting reopens it
 
 
 @dataclass(frozen=True)
@@ -93,18 +94,18 @@ class ConfirmResult:
     reason: str | None = None
 
 
-def _fingerprint(person: int, action: str, data: dict, version_read: int | None) -> str:
-    canonical = json.dumps({"p": person, "a": action, "d": data, "v": version_read}, sort_keys=True, ensure_ascii=False)
+def _fingerprint(person: int, action: str, data: dict, version_read: int | None, draft_id: int | None) -> str:
+    canonical = json.dumps({"p": person, "a": action, "d": data, "v": version_read, "dr": draft_id}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def create_proposal(conn, tenant_id: int, salesperson_id: int, action: str, data: dict, *, version_read: int | None = None,
-                    before: dict | None = None) -> Proposal:
-    fingerprint = _fingerprint(salesperson_id, action, data, version_read)
+                    before: dict | None = None, draft_id: int | None = None) -> Proposal:
+    fingerprint = _fingerprint(salesperson_id, action, data, version_read, draft_id)
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, action, data, status, result FROM proposals WHERE tenant_id = %s AND vendedor_id = %s "
+                "SELECT id, action, data, status, result, draft_id FROM proposals WHERE tenant_id = %s AND vendedor_id = %s "
                 "AND fingerprint = %s AND status = 'pending' AND expires_at > now()",
                 (tenant_id, salesperson_id, fingerprint))
             same = cur.fetchone()
@@ -114,23 +115,23 @@ def create_proposal(conn, tenant_id: int, salesperson_id: int, action: str, data
             cur.execute("UPDATE proposals SET status = 'discarded' WHERE tenant_id = %s AND vendedor_id = %s AND status = 'pending'",
                         (tenant_id, salesperson_id))
             cur.execute(
-                "INSERT INTO proposals (tenant_id, vendedor_id, action, data, before, version_read, fingerprint, expires_at) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, now() + make_interval(hours => %s)) RETURNING id",
+                "INSERT INTO proposals (tenant_id, vendedor_id, action, data, before, version_read, fingerprint, draft_id, expires_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now() + make_interval(hours => %s)) RETURNING id",
                 (tenant_id, salesperson_id, action, Jsonb(data), Jsonb(before) if before is not None else None, version_read,
-                 fingerprint, PROPOSAL_LIFETIME_HOURS))
+                 fingerprint, draft_id, PROPOSAL_LIFETIME_HOURS))
             (proposal_id,) = cur.fetchone()
         conn.commit()
     except Exception:
         conn.rollback()
         raise
-    return Proposal(proposal_id, action, data, "pending")
+    return Proposal(proposal_id, action, data, "pending", None, draft_id)
 
 
 def open_proposal(conn, tenant_id: int, salesperson_id: int) -> Proposal | None:
     """The person's pending, unexpired proposal, if any (what `understand` reads to know a reply may be a yes)."""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT id, action, data, status, result FROM proposals WHERE tenant_id = %s AND vendedor_id = %s "
+            "SELECT id, action, data, status, result, draft_id FROM proposals WHERE tenant_id = %s AND vendedor_id = %s "
             "AND status = 'pending' AND expires_at > now() ORDER BY id DESC LIMIT 1", (tenant_id, salesperson_id))
         row = cur.fetchone()
     conn.commit()
@@ -148,7 +149,7 @@ def proposal_messages(proposal_id: int, summary: str) -> list[ButtonsMessage]:
 
 def _load(cur, tenant_id: int, salesperson_id: int, proposal_id: int):
     cur.execute(
-        "SELECT id, action, data, status, result, expires_at <= now() FROM proposals "
+        "SELECT id, action, data, status, result, expires_at <= now(), draft_id FROM proposals "
         "WHERE id = %s AND tenant_id = %s AND vendedor_id = %s FOR UPDATE", (proposal_id, tenant_id, salesperson_id))
     return cur.fetchone()
 
@@ -163,7 +164,7 @@ def confirm(conn, tenant_id: int, salesperson_id: int, proposal_id: int,
             if row is None:
                 conn.rollback()
                 return ConfirmResult(Outcome.NOT_FOUND)
-            pid, action, data, status, result, expired = row
+            pid, action, data, status, result, expired, draft_id = row
             if status == "executed":
                 conn.rollback()
                 return ConfirmResult(Outcome.ALREADY_EXECUTED, result)
@@ -175,7 +176,7 @@ def confirm(conn, tenant_id: int, salesperson_id: int, proposal_id: int,
                 conn.commit()
                 return ConfirmResult(Outcome.EXPIRED)
             try:
-                written = execute(conn, Proposal(pid, action, data, status))
+                written = execute(conn, Proposal(pid, action, data, status, None, draft_id))
             except ConflictError as conflict:
                 conn.rollback()
                 with conn.cursor() as fresh:
@@ -200,7 +201,7 @@ def discard(conn, tenant_id: int, salesperson_id: int, proposal_id: int) -> Conf
             if row is None:
                 conn.rollback()
                 return ConfirmResult(Outcome.NOT_FOUND)
-            pid, _, _, status, result, expired = row
+            pid, _, _, status, result, expired, _ = row
             if status == "executed":
                 conn.rollback()
                 return ConfirmResult(Outcome.ALREADY_EXECUTED, result)

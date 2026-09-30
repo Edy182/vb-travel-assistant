@@ -51,6 +51,7 @@ from typing import Optional, TypedDict
 from staff_bot_v2.contracts import (
     ButtonsMessage, ListMessage, ListRow, MessageButton, OutputMessage, TextMessage,
 )
+from staff_bot_v2.operation_data import Field as DataField
 
 MAX_BUTTONS = 3
 MAX_LIST_ROWS = 10
@@ -62,6 +63,9 @@ class QuestionKind(StrEnum):
     WHICH_OPERATION = "which_operation"    # whose is this file?
     DOCUMENT_TYPE = "document_type"        # what kind of document is it?
     WHICH_DOCUMENT = "which_document"      # which of several documents to send
+    COMPLETE_DRAFT = "complete_draft"      # one missing (or wrong) field of a quote or sale being registered; free text
+    WHICH_CURRENCY = "which_currency"      # MXN, USD or EUR
+    FIX_WHAT = "fix_what"                  # "Corregir": what to change in the proposal; free text
 
 
 @dataclass(frozen=True)
@@ -102,7 +106,39 @@ def _drop_filler(typed: str) -> str:
 
 # --- the questions (Spanish: the salesperson reads these) ---
 
+# One question per field of a quote or sale that can be missing. Currency and supplier are asked with options (`WHICH_*`), not here.
+FIELD_QUESTION = {
+    DataField.PRIMARY_PASSENGER.value: "¿Cómo se llama el pasajero principal? Necesito nombre y apellido.",
+    DataField.DESTINATION.value: "¿A dónde viajan?",
+    DataField.DEPARTURE_DATE.value: "¿Qué día salen? (por ejemplo: 20 de diciembre de 2026)",
+    DataField.RETURN_DATE.value: "¿Qué día regresan?",
+    DataField.PRICE.value: "¿Cuál es el precio total del viaje, para todos los pasajeros?",
+    DataField.COMMISSION.value: "¿De cuánto es tu comisión? Dime el monto, no el porcentaje.",
+    DataField.PAYMENT_DUE_DATE.value: "¿Cuál es la fecha límite de pago?",
+    DataField.CHILDREN.value: "¿Cuántos menores viajan y qué edades tienen?",
+    DataField.SUPPLIER.value: "¿Con qué proveedor es? Dime su nombre.",
+}
+
+
+def _register_lead(subject: dict) -> str:
+    """What is said before the question of a draft: the note the code wrote (a problem, a misread answer), or what is already known."""
+    if subject.get("note"):
+        return subject["note"]
+    if subject.get("have"):
+        what = "la venta" if subject.get("operation_kind") == "sale" else "la cotización"
+        return f"Ya tengo {what} de {subject['have']}."
+    return ""
+
+
 def _first_line(kind: QuestionKind, subject: dict) -> str:
+    if kind == QuestionKind.COMPLETE_DRAFT:
+        return f"{_register_lead(subject)} {FIELD_QUESTION[subject['field']]}".strip()
+    if kind == QuestionKind.WHICH_CURRENCY:
+        return f"{_register_lead(subject)} ¿En qué moneda es?".strip()
+    if kind == QuestionKind.FIX_WHAT:
+        return ((f"{subject['note']} " if subject.get("note") else "") +
+                "¿Qué quieres corregir? Dime el dato correcto completo, por ejemplo: «el precio total es 52,000» "
+                "o «regresan el 28 de diciembre».")
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "send":
         return f"¿De cuál venta quieres {subject.get('type_label') or 'el documento'}?"
     if kind == QuestionKind.WHICH_OPERATION:
@@ -158,7 +194,7 @@ def build_question(kind: QuestionKind, subject: dict, options: list[Option], *,
 
 
 def hold_message(subject: dict) -> TextMessage:
-    what = subject.get("file_name") or subject.get("client") or "esto"
+    what = subject.get("file_name") or subject.get("client") or subject.get("have") or "esto"
     return TextMessage(body=fit(f"Lo dejo pendiente ({what}). Cuando quieras retomarlo, dímelo y seguimos.", 1024))
 
 

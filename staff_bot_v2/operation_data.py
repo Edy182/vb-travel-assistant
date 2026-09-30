@@ -12,6 +12,7 @@ Two functions decide everything that happens BEFORE writing:
 - `missing(data)`: what is still needed for its kind, in the order the bot asks, each with a stable key. A quote needs a primary passenger with a
   last name, a destination, both dates, a price and a supplier from the directory (REG-01, supplier added by Edgar on 2026-09-29);
   a sale also needs currency, commission and a payment due date (REG-02). Nothing is invented to fill a gap (Edgar's rule: what doesn't appear stays empty).
+  **The supplier may be a directory entry (`supplier_id`) or, for now, just the name the person typed** (Edgar, 2026-09-29: it doesn't have to be in the directory yet).
 
 `display_name` and `has_last_name` exist because "a primary passenger with only a first name" left orphaned sales that were
 never found again (document 03, real history): a single word is not enough.
@@ -48,7 +49,7 @@ class Field(StrEnum):
 CURRENCIES = ("MXN", "USD", "EUR")
 
 # What a quote needs (REG-01) and what a sale adds (REG-02), in the order the person is asked.
-# Decided by Edgar (2026-09-29): a quote ALSO needs its supplier, from the directory.
+# Decided by Edgar (2026-09-29): a quote ALSO needs its supplier (a directory entry or, for now, just a name).
 QUOTE_REQUIRED = (Field.PRIMARY_PASSENGER, Field.DESTINATION, Field.DEPARTURE_DATE, Field.RETURN_DATE, Field.PRICE,
                   Field.SUPPLIER)
 SALE_EXTRA = (Field.CURRENCY, Field.COMMISSION, Field.PAYMENT_DUE_DATE)
@@ -65,8 +66,8 @@ class OperationData:
     price: Decimal | None = None              # the quoted price of a quote, the sale price of a sale
     currency: str | None = None               # None = not said; the bot doesn't assume for a sale (REG-02)
     commission: Decimal | None = None
-    supplier_id: int | None = None            # from the directory (never free text: document 12)
-    supplier_name: str | None = None          # a copy at registration time (survives a deleted supplier)
+    supplier_id: int | None = None            # an entry of the directory, when the name matched one (or a sale created it)
+    supplier_name: str | None = None          # what was said or typed; a copy at registration time (survives a deleted supplier)
     payment_due_date: date | None = None
     adults: int | None = None
     children: int | None = None
@@ -148,7 +149,7 @@ def missing(data: OperationData) -> list[Field]:
         Field.PRICE: data.price is not None,
         Field.CURRENCY: data.currency in CURRENCIES,
         Field.COMMISSION: data.commission is not None,
-        Field.SUPPLIER: data.supplier_id is not None,
+        Field.SUPPLIER: data.supplier_id is not None or bool(clean_name(data.supplier_name)),
         Field.PAYMENT_DUE_DATE: data.payment_due_date is not None,
     }
     wanted = QUOTE_REQUIRED + (SALE_EXTRA if data.kind == Kind.SALE else ())
