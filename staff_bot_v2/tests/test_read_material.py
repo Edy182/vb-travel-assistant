@@ -261,6 +261,18 @@ def test_a_reply_is_read_next_to_the_question_it_answers_and_a_plain_material_is
     assert asked.endswith('Text: "1 de enero, 55 mil, hoteldo"')  # the person's words stay quoted, last
 
 
+def test_a_correction_is_read_next_to_the_summary_it_corrects_and_a_sale_does_not_guess_which_amount():
+    from staff_bot_v2.nodes.read_material import _user_prompt
+    quote = _user_prompt("52 mil", TODAY, correcting="quote")
+    assert quote.startswith("Today: 2026-09-29\nContext: the text is the salesperson's CORRECTION of the summary of a quote")
+    assert "A bare amount corrects the total price of the trip" in quote and quote.endswith('Text: "52 mil"')
+    sale = _user_prompt("3 mil", TODAY, correcting="sale")
+    assert "A bare amount does not say whether it is the price or the commission" in sale and "corrects the total price" not in sale
+    assert "REPLY to a question" not in quote  # a correction is not the answer to a question about some pieces
+    assert _user_prompt("52 mil", TODAY, ["el proveedor"], correcting="quote") == quote   # a correction wins if both are given
+    assert "Context:" not in _user_prompt("52 mil", TODAY)  # the measured prompt is untouched
+
+
 # --- the node, with a fake model, against a real Postgres ---
 
 class FakeModel:

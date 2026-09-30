@@ -153,7 +153,8 @@ def _material_call(case, operations):
     MISSED (empty where it was stated) costs one question. FORM (a lenient field written differently) and UNFLAGGED (right but
     not marked as doubtful) are mild."""
     asked = None if os.environ.get("MATERIAL_IGNORE_ASKED") else case.get("asked")  # the env var measures the same cases WITHOUT the question as context
-    user = material._user_prompt(case["material"], MATERIAL_TODAY, asked)
+    correcting = None if os.environ.get("MATERIAL_IGNORE_ASKED") else case.get("correcting")
+    user = material._user_prompt(case["material"], MATERIAL_TODAY, asked, correcting)
     strict = {"primary_passenger", "client_phone", "destination", "departure_date", "return_date", "price", "commission", "currency",
               "adults", "children", "children_ages", "payment_due_date"}
 

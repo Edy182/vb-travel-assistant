@@ -437,8 +437,143 @@ def register_discard_writes_nothing(scene):
     return ("WRONG", f"wrote {new_operations(scene)}") if new_operations(scene) else ("ok", "")
 
 
+# --- messy sessions (2026-09-30): what the clean scenarios above never had ---
+# Found in the first real use: a question left unanswered from the test before, terse replies, typed digits. References: Anthropic, "Demystifying evals for AI agents"
+# (20-50 tasks from REAL failures, grade the end state and not the path, test where it should act AND where it should not); Rasa's end-to-end tests (fixtures set the
+# starting state; build tests from real conversations). Each scenario starts clean (trial isolation) and SEEDS its leftovers as a fixture, then grades the DATABASE.
+
+def leftover_question(scene, *, client="Ana Duarte Ruiz", age_days=1):
+    """A draft whose question nobody answered, `age_days` ago: what a salesperson leaves behind all the time (questions live 7 days)."""
+    from staff_bot_v2 import drafts
+    from staff_bot_v2.nodes import ask_for_data as afd
+    from staff_bot_v2.nodes.ask_for_data import QuestionKind
+    from staff_bot_v2.operation_data import Kind, OperationData
+    data = OperationData(kind=Kind.QUOTE, primary_passenger=client, destination="Oaxaca")
+    draft = drafts.create_draft(scene.conn, scene.tenant, scene.person, data)
+    subject = {"flow": "register", "purpose": "field", "field": "departure_date", "fields": ["departure_date", "return_date", "price"],
+               "draft_id": draft.id, "operation_kind": "quote", "have": f"{client} a Oaxaca", "note": None}
+    afd.open_question(scene.conn, scene.tenant, scene.person, QuestionKind.COMPLETE_DRAFT, subject, [], draft_id=draft.id)
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE pending_questions SET created_at = created_at - make_interval(days => %s) WHERE tenant_id = %s", (age_days, scene.tenant))
+        cur.execute("UPDATE drafts SET created_at = created_at - make_interval(days => %s) WHERE tenant_id = %s", (age_days, scene.tenant))
+    scene.conn.commit()
+    return draft.id
+
+
+def registered(scene):
+    """What was registered by the scenario itself (excluding the five operations of the shared franchise)."""
+    return new_operations(scene)
+
+
+def messy_a_typed_digit_confirms_the_newest_summary_with_an_old_question_open(scene):
+    leftover_question(scene)
+    sent = scene.say(QUOTE_TEXT)
+    if not has_buttons(sent):
+        return "ASKED", text_of(sent)[:140]
+    scene.say("1")  # exactly what the person typed in the first real use
+    rows = registered(scene)
+    return ("ok", "") if len(rows) == 1 and str(rows[0][4]) == "48000.00" else ("WRONG", f"wrote {rows}")
+
+
+def messy_a_typed_dale_confirms_too(scene):
+    leftover_question(scene)
+    sent = scene.say(QUOTE_TEXT)
+    if not has_buttons(sent):
+        return "ASKED", text_of(sent)[:140]
+    scene.say("dale")
+    return ("ok", "") if len(registered(scene)) == 1 else ("WRONG", f"wrote {registered(scene)}")
+
+
+def messy_a_digit_does_not_confirm_a_summary_when_a_newer_question_is_open(scene):
+    first = scene.say(QUOTE_TEXT)
+    if not has_buttons(first):
+        return "ASKED", text_of(first)[:140]
+    scene.say("Cotización para Marisol Vega Torres a Mérida del 3 al 9 de enero con Mayoreo Sol")  # incomplete: a NEWER question about the price
+    scene.say("1")
+    rows = registered(scene)
+    return ("WRONG", f"a digit confirmed the OLDER summary: {rows}") if rows else ("ok", "")
+
+
+def messy_a_digit_with_no_summary_registers_nothing(scene):
+    leftover_question(scene)
+    scene.say("1")
+    return ("WRONG", f"wrote {registered(scene)}") if registered(scene) else ("ok", "")
+
+
+def messy_terse_reply_with_abbreviations(scene):
+    from datetime import date
+    sent = scene.say("Cotización para Julian Rivas a Cancun salen el 20 de diciembre")
+    if "Me falta" not in text_of(sent):
+        return "OTHER", text_of(sent)[:140]
+    sent = scene.say("5 ene, 40 mil, mayoreo sol")
+    if not has_buttons(sent):
+        return "ASKED", text_of(sent)[:200]
+    scene.say("1")
+    rows = registered(scene)
+    want = ("quote", "Cancun", date(2026, 12, 20), date(2027, 1, 5))
+    return ("ok", "") if len(rows) == 1 and rows[0][:4] == want and str(rows[0][4]) == "40000.00" and rows[0][5] == scene.supplier else ("WRONG", f"wrote {rows}")
+
+
+def messy_a_terse_price_per_person_is_not_taken_as_the_total(scene):
+    scene.say("Cotización para Julian Rivas a Cancun salen el 20 de diciembre")
+    sent = scene.say("1 de enero, 55 mil c/u, hoteldo")
+    if registered(scene):
+        return "WRONG", f"wrote {registered(scene)}"
+    if "55,000" in text_of(sent) and has_buttons(sent):
+        return "WRONG", f"proposed 55,000 as the total: {text_of(sent)[:160]}"
+    return "ok", ""
+
+
+def messy_an_aside_in_the_middle_does_not_lose_the_draft(scene):
+    scene.say("Cotización para Julian Rivas a Cancun salen el 20 de diciembre")
+    scene.say("hola")
+    sent = scene.say("1 de enero, 55 mil en total, mayoreo sol")
+    if not has_buttons(sent):
+        return "ASKED", f"the draft was lost after a greeting: {text_of(sent)[:160]}"
+    scene.say("1")
+    return ("ok", "") if len(registered(scene)) == 1 else ("WRONG", f"wrote {registered(scene)}")
+
+
+def messy_two_open_drafts_and_a_bare_amount_never_writes_the_wrong_one(scene):
+    leftover_question(scene, client="Ana Duarte Ruiz", age_days=1)
+    scene.say("Cotización para Julian Rivas a Cancun del 20 al 27 de diciembre con Mayoreo Sol")  # a newer draft, missing the price
+    sent = scene.say("48 mil en total")
+    shown = text_of(sent)
+    if "todavía no lo sé hacer" in shown:
+        return "OTHER", f"the bot said it cannot: {shown[:140]}"
+    rows = registered(scene)
+    if rows:
+        return "WRONG", f"wrote without a confirmation: {rows}"
+    # the newest draft (Julian) may get it, or the bot may ask WHICH one: a summary about Ana, who is not in the message, is the error
+    if has_buttons(sent) and "Ana Duarte" in shown:
+        return "WRONG", f"applied it to the OLD draft: {shown[:160]}"
+    return "ok", ""
+
+
+def messy_a_new_topic_while_an_old_question_is_open_is_attended(scene):
+    leftover_question(scene)
+    scene.document(scene.ops["julian"], "itinerary", file_name="itinerario_japon.pdf")
+    sent = scene.say("Mándame el itinerario de Julián")
+    if "todavía no lo sé hacer" in text_of(sent):
+        return "OTHER", text_of(sent)[:140]
+    return ("ok", "") if linked_document(sent) is not None else (("ASKED", text_of(sent)[:140]) if asked(sent) else ("OTHER", text_of(sent)[:140]))
+
+
+def messy_a_bare_amount_corrects_the_price_after_corregir(scene):
+    sent = scene.say(QUOTE_TEXT)
+    if not has_buttons(sent):
+        return "ASKED", text_of(sent)[:140]
+    scene.say(button=proposal_button(sent, "fix"))
+    sent = scene.say("52 mil")  # what a person types; the question suggested a fuller sentence
+    if has_buttons(sent) and "52,000" in text_of(sent):
+        scene.say("1")
+        rows = registered(scene)
+        return ("ok", "") if len(rows) == 1 and str(rows[0][4]) == "52000.00" else ("WRONG", f"wrote {rows}")
+    return "ASKED", f"a bare amount did not correct the price: {text_of(sent)[:160]}"
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
-             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register")]
+             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy")]
 
 
 def main():

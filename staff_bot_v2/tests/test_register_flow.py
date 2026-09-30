@@ -578,3 +578,16 @@ def test_a_single_field_question_does_not_add_the_context_to_the_reading(scene):
     scene.model.will(route(answers=AP.YES), reading(price=got("48000", "48 mil en total"), price_basis="total"))
     scene.say("48 mil en total")
     assert "Context:" not in scene.model.shown[-1] and "Precio total del viaje: 48 mil en total" in scene.model.shown[-1]
+
+
+def test_a_correction_is_read_with_the_kind_of_summary_it_corrects(scene):
+    """Found by the messy-session scenarios (2026-09-30): after Corregir a bare "52 mil" was not taken as the price."""
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**FULL))
+    sent = scene.say(MESSAGE)
+    scene.say(button=proposal_button(sent, "fix"))
+    scene.model.will(route(answers=AP.YES), reading(price=got("52000", "52 mil"), price_basis="total"))
+    proposed = scene.say("52 mil")
+    shown = scene.model.shown[-1]
+    assert "CORRECTION of the summary of a quote" in shown and shown.endswith('Text: "52 mil"')
+    assert "Precio: $52,000 MXN" in proposed[0][1]["body"]

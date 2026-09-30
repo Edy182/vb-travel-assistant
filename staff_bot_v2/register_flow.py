@@ -346,7 +346,7 @@ def _apply_fix(conn, adapter, user: User, draft, reply: str, today: date) -> dic
     """`Corregir`: the person says the right value; it OVERWRITES what the draft had (unlike an answer, which only fills)."""
     data, doubts, draft_id = draft.data, dict(draft.doubts), draft.id
     extraction = read_material(conn, user["tenant_id"], adapter, material=reply, kind=data.kind, today=today,
-                               salesperson_id=user["salesperson_id"])
+                               salesperson_id=user["salesperson_id"], correcting=data.kind.value)
     merged = drafts.merge_reading(data, extraction.data, overwrite=True)
     if extraction.data.supplier_name:  # a corrected supplier is a NAME again: it is settled against the directory
         merged = merged.with_(supplier_id=None, supplier_name=extraction.data.supplier_name)
