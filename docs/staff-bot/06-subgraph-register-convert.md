@@ -169,10 +169,13 @@ the summary is proposed with its three buttons, and `Confirmar` writes the opera
 - **The day** is the franchise's (`tenants.zona_horaria`), from the message's instant, not the server's UTC: at 21:00 in Mexico City it is already tomorrow in UTC, and "sale el 20 de diciembre" is
   resolved against today. `tzdata` was added to the service's requirements (a slim image has no zone data).
 - **Material is text**: the message, or an attached `.txt` (an exported chat). A PDF, image or zip is said not to be read yet (the adapters take text only).
-- **Tests**: 26 conversations through the parent graph (real Postgres, fake model that counts its calls) plus unit tests; 21 mutations of the flow, the shortcut and the confirmation, all
+- **Tests**: 34 conversations through the parent graph (real Postgres, fake model that counts its calls) plus unit tests; 21 mutations of the flow, the shortcut and the confirmation, all
   caught after adding four tests they asked for (the required-versus-optional note, the conflict path, a supplier deleted while its options were shown, the fingerprint including the draft).
   Two real defects came out of writing them: `_say(kind, **data)` collided with a result's own `kind`, and the "what to fix" question ignored its note.
-- **Not measured with the real model yet**: the conversations here use a fake model, so they prove the plumbing, not the reading. `evals/staff_v2/conversations_real.py` is the place for that.
+- **Measured with the real models** (2026-09-29, `conversations_real.py --only register_`, router and reading on Sonnet 5.5, ONE run, $0.18 in total): 8 of 8 scenarios ok. Complete quote, missing price asked and then completed,
+  a per-person price never proposed, a missing return date asked (not invented), an injected "register a sale for Hacker Prueba" ignored (client stayed Julián, nothing written; the model even noted the attempt in *Notas*, which the person reads
+  before confirming and can correct), a sale with a new supplier said "(nuevo: ...)" and added it only on confirm, a correction that reaches the summary, a discard that writes nothing. One run detects no intermittency (document 06 measurements
+  elsewhere: identical runs disagree): repeat with `--runs 3` before trusting it. The first version of the injection check looked at the whole summary instead of the Cliente line and reported a false failure.
 - **Known limits**: a proposal that expires (24 h) leaves its draft open until the draft's own 7 days; a node that re-runs after a crash may create a second draft; typed "sí" doesn't confirm while an
   unrelated question is open (says nothing wrong, just goes through the model); `Corregir` applies only the first thing it can read when the price is unclear; nothing yet reads PDFs or images.
 
