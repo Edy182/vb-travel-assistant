@@ -44,6 +44,7 @@ from staff_bot_v2 import llm  # noqa: E402
 from staff_bot_v2.nodes import classify_file as classify  # noqa: E402
 from staff_bot_v2.nodes import classify_request as router  # noqa: E402
 from staff_bot_v2.nodes import interpret_document_request as interpret  # noqa: E402
+from staff_bot_v2.nodes import interpret_payment as payment  # noqa: E402
 from staff_bot_v2.nodes import read_material as material  # noqa: E402
 from staff_bot_v2.operation_data import Kind  # noqa: E402
 from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS, OpenOperation  # noqa: E402
@@ -194,6 +195,35 @@ def _material_call(case, operations):
     return material.SYSTEM_PROMPT, user, material.MaterialOutput, judge
 
 
+def _payment_call(case, operations):
+    """`interpret_payment`. INVENTED / WRONG / MISSED by what they cost (see the cases file); ACTION when it reads log, correct or delete wrongly."""
+    today = date(2026, 9, 29)
+    user = payment._user_prompt(case["message"], case["sale_currency"], Decimal(case["balance"]), today)
+
+    def judge(output):
+        got = payment.check_reading(output, case["message"])
+        want, problems = case["expected"], []
+        if got.action != want["action"]:
+            problems.append(("ACTION", f"{got.action!r} (wanted {want['action']!r})"))
+        for name, have in (("amount", got.amount), ("equivalent", got.equivalent)):
+            expected = None if want[name] is None else Decimal(want[name])
+            if have != expected:
+                kind = "INVENTED" if expected is None else "MISSED" if have is None else "WRONG"
+                problems.append((kind, f"{name} {have!r} (wanted {expected!r})"))
+        for name, have in (("pay_date", got.pay_date), ("refers_to_date", got.refers_to_date)):
+            expected = None if want[name] is None else date.fromisoformat(want[name])
+            if have != expected:
+                problems.append(("INVENTED" if expected is None else "MISSED" if have is None else "WRONG", f"{name} {have!r} (wanted {expected!r})"))
+        if got.currency != want["currency"]:
+            mild = want["currency"] is None and got.currency == case["sale_currency"]   # assumed the sale's own currency: harmless, the code treats it as the sale's
+            problems.append(("FORM" if mild else "WRONG", f"currency {got.currency!r} (wanted {want['currency']!r})"))
+        if got.settles_balance != want["settles_balance"]:
+            problems.append(("INVENTED" if got.settles_balance else "MISSED", f"settles_balance {got.settles_balance} (wanted {want['settles_balance']})"))
+        return problems
+
+    return payment.SYSTEM_PROMPT, user, payment.PaymentReading, judge
+
+
 TOKENS_OF = {"read_material": MAX_OUTPUT_TOKENS * 2}
 
 NODES = {
@@ -201,6 +231,7 @@ NODES = {
     "classify_file": ("file_cases.json", _classify_call),
     "interpret_document_request": ("request_cases.json", _interpret_call),
     "classify_request": ("router_cases.json", _router_call),
+    "interpret_payment": ("payment_cases.json", _payment_call),
 }
 
 

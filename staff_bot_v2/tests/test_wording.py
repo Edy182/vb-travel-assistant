@@ -133,8 +133,8 @@ def test_the_generic_answers():
 
 
 def test_a_result_type_with_no_template_yet_says_so_loudly():
-    with pytest.raises(NotImplementedError, match="payment_logged"):
-        _say(ResultType.PAYMENT_LOGGED)
+    with pytest.raises(NotImplementedError, match="reminder_created"):
+        _say(ResultType.REMINDER_CREATED)
 
 
 def test_registered_says_what_was_written_with_its_folio_and_does_not_duplicate_on_a_repeat():

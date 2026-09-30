@@ -160,7 +160,7 @@ def test_the_turn_graph_state_survives_the_strict_serializer_on_postgres_across_
         os.environ["DOWNLOAD_LINK_SECRET"] = "s" * 32
         conn = psycopg.connect({DSN!r})
         model = Script()
-        model.will(route(3, 9))
+        model.will(route(3, 10))
         with PostgresSaver.from_conn_string({DSN!r}) as saver:
             saver.setup()
             graph = make_turn_graph(lambda: conn, model, LocalDiskStorage({str(tmp_path)!r}), base_url="https://x.test").compile(checkpointer=saver)

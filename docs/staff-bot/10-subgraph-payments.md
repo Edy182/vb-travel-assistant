@@ -71,3 +71,7 @@ asking from inside.
 
 **Not verified:** that resuming a pause inside a subgraph works well in our case (several
 subgraphs, Postgres); it goes with the test of point 13.1 of document 05 (later done, section 15 of document 05).
+
+## Built (2026-09-30)
+See document 06, "Built: the payments subgraph", for what was built, the declared extensions of sheet 11 (`action`, `settles_balance`), the permission rule, the proof of payment still unlinked, the practice consulted and the measurements.
+

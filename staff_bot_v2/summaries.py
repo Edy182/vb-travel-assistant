@@ -97,3 +97,31 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
     if len(text) > MAX_SUMMARY_CHARS:  # cannot happen with the caps; if it does it is a bug to see, not to hide
         raise ValueError(f"the summary has {len(text)} characters; the limit is {MAX_SUMMARY_CHARS}")
     return text
+
+
+def payment_summary(*, client: str, destination: str, folio: int | None, currency: str, amount: Decimal, pay_date: date, balance_after: Decimal,
+                    original_amount: Decimal | None = None, original_currency: str | None = None, before: dict | None = None, identical: dict | None = None) -> str:
+    """The summary of a payment (document 10, rules 1, 2, 3, 6 and 7; document 14, decision 8: built by code). `before` (a correction) says what it was; `identical` warns that the same
+    payment is already there (PAG-07: a question, not a block); a balance below zero is shown as a credit (PAG-06)."""
+    where = f"{_cut(client, CAPS['name'])} a {_cut(destination, CAPS['place'])}" + (f" (folio {folio})" if folio else "")
+    lines = ["Esto entendí de la corrección de un abono:" if before else "Esto entendí del abono:", f"• Venta: {where}"]
+    paid = format_money(amount, currency)
+    if original_amount is not None and original_currency and original_currency != currency:
+        paid = f"{format_money(original_amount, original_currency)} (equivale a {paid})"
+    lines.append(f"• Monto: {paid}")
+    if before:
+        lines.append(f"• Antes: {format_money(before['amount'], currency)} del {format_date(before['date'])}")
+    lines.append(f"• Fecha: {format_date(pay_date)}")
+    if balance_after < 0:
+        lines.append(f"• Saldo a favor del cliente: {format_money(-balance_after, currency)} (el abono es mayor a lo que debía)")
+    elif balance_after == 0:
+        lines.append("• Con esto la venta queda liquidada")
+    else:
+        lines.append(f"• Saldo después: {format_money(balance_after, currency)}")
+    if identical:
+        lines.append(f"Ojo: ya hay un abono igual de {format_money(identical['amount'], currency)} el {format_date(identical['date'])}. Si es otro, confírmalo.")
+    lines.append("¿Lo corrijo así?" if before else "¿Lo registro así?")
+    text = "\n".join(lines)
+    if len(text) > MAX_SUMMARY_CHARS:
+        raise ValueError(f"the summary has {len(text)} characters; the limit is {MAX_SUMMARY_CHARS}")
+    return text
