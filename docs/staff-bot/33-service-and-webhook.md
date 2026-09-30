@@ -122,3 +122,8 @@ variable afterwards. 9 tests; the guard and both scope filters were mutation-che
 ## Status update (2026-09-30)
 The worker prunes LangGraph's checkpoints at most once a day, before a turn (`service.Pruner`): it logs "pruned N old checkpoints" (N is how many it deleted; the first message after a start prunes). If it fails the turn goes on and the failure is logged. `service.Connection` also rolls back a connection left in an aborted
 transaction before handing it out. No new environment variable.
+
+## Status update (2026-09-30): real WhatsApp buttons (environment and commands)
+New optional worker variable **`TWILIO_CONTENT_SIDS`**: a JSON object of shape -> Twilio Content sid, made by `python -m staff_bot_v2.service create-content` (needs `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`; it reuses templates named `voyage_buttons_1..3` if they exist, so a second run creates no copies).
+Templates created on 2026-09-30: `{"quick_reply_1": "HX162e800503ebfd2f067f355fc44686fc", "quick_reply_2": "HX53502ddca809ac457cb2561d60dc856f", "quick_reply_3": "HX3655416cd5971e747220ce522a5b5f78"}` (not secrets). A malformed value stops the worker at start; absent means numbered text. The worker logs
+"buttons: real (3 templates)" or "buttons: numbered text". To turn them off: delete the variable. To go back to text after a bad day: same. **Rollback is one variable.**
