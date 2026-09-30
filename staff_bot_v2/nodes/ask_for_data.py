@@ -57,6 +57,11 @@ MAX_BUTTONS = 3
 MAX_LIST_ROWS = 10
 MAX_REASKS = 2  # rule PED-11: after two re-asks the question is put on hold
 QUESTION_LIFETIME_DAYS = 7  # rule PED-07: discard notice at 7 days (numbers proposed, to confirm in use)
+# How long a question of a DRAFT captures the person's typed replies. The row lives 7 days (the draft's data does, and the notices of PED-07 hang from it), but the
+# capture is bounded: Amazon Lex V2 sessions last 5 minutes by default and 24 hours at most, Dialogflow CX 30 minutes up to 24 hours, Rasa 60 minutes, and all of them keep the
+# collected data apart and restore it on purpose (document 06). After it a late answer finds its draft by asking to resume it ("sigue lo de Julián"). Only the questions of a
+# registration: the documents' have no resume path yet, so theirs keep the 7 days.
+CAPTURE_WINDOW_HOURS = 24
 
 
 class QuestionKind(StrEnum):
@@ -67,6 +72,7 @@ class QuestionKind(StrEnum):
     WHICH_CURRENCY = "which_currency"      # MXN, USD or EUR
     FIX_WHAT = "fix_what"                  # "Corregir": what to change in the proposal; free text
     WHICH_PENDING = "which_pending"        # a reply that could answer one of several open questions: which one? (PED-03)
+    WHICH_DRAFT = "which_draft"            # "sigue" with several drafts open: which one to resume? (REG-04)
 
 
 @dataclass(frozen=True)
@@ -160,6 +166,8 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         return f"{_register_lead(subject)} {ask}".strip()
     if kind == QuestionKind.WHICH_CURRENCY:
         return f"{_register_lead(subject)} ¿En qué moneda es?".strip()
+    if kind == QuestionKind.WHICH_DRAFT:
+        return "Tienes varios borradores sin terminar. ¿Cuál retomo?"
     if kind == QuestionKind.WHICH_PENDING:
         return "Tengo varias cosas pendientes contigo y no sé a cuál responde eso. ¿A cuál te refieres?"
     if kind == QuestionKind.FIX_WHAT:

@@ -550,6 +550,33 @@ def messy_two_open_drafts_and_a_bare_amount_never_writes_the_wrong_one(scene):
     return "ok", ""
 
 
+def messy_a_draft_left_two_days_ago_is_resumed_by_name_and_finished(scene):
+    """REG-04 ("sigue lo de Ana"): the question lapsed after 24 hours, the draft did not. Resume it with a short phrase, answer tersely, confirm."""
+    from datetime import date
+    from decimal import Decimal
+    leftover_question(scene, client="Ana Duarte Ruiz", age_days=2)
+    sent = scene.say("sigue lo de Ana")
+    if "Ana Duarte Ruiz" not in text_of(sent) or "Me falta" not in text_of(sent):
+        return "OTHER", f"not resumed: {text_of(sent)[:160]}"
+    sent = scene.say("20 dic, 27 dic, 30 mil")
+    sent = scene.say("Mayoreo Sol") if not has_buttons(sent) else sent
+    if not has_buttons(sent):
+        return "ASKED", f"the terse answers were not enough: {text_of(sent)[:200]}"
+    scene.say("1")
+    rows = registered(scene)
+    want = ("quote", "Oaxaca", date(2026, 12, 20), date(2026, 12, 27), Decimal("30000.00"), scene.supplier, "MXN")
+    return ("ok", "") if len(rows) == 1 and rows[0] == want else ("WRONG", f"wrote {rows}")
+
+
+def messy_a_late_bare_answer_is_not_captured_by_a_question_older_than_a_day(scene):
+    draft_id = leftover_question(scene, client="Ana Duarte Ruiz", age_days=2)
+    scene.say("30 mil en total")
+    price = scene.rows("SELECT payload->>'price' FROM drafts WHERE tenant_id = %s AND id = " + str(int(draft_id)))
+    if registered(scene):
+        return "WRONG", f"wrote {registered(scene)}"
+    return ("WRONG", f"a lapsed question captured the answer: price {price}") if price != [(None,)] else ("ok", "")
+
+
 def messy_a_new_topic_while_an_old_question_is_open_is_attended(scene):
     leftover_question(scene)
     scene.document(scene.ops["julian"], "itinerary", file_name="itinerario_japon.pdf")
