@@ -56,16 +56,34 @@ def _row_to_draft(row) -> Draft:
 
 
 def create_draft(conn, tenant_id: int, salesperson_id: int, data: OperationData, *, doubts: dict | None = None, material: str = "",
-                 model: str = "") -> Draft:
+                 model: str = "", turn_key: str | None = None) -> Draft:
+    """`turn_key` (the turn's first message sid) makes this idempotent BY CONSTRUCTION: the database allows one draft per turn, so a turn that runs again
+    gets the draft the first run made (constitution 4; LangGraph's durable execution re-runs a node, so its effects must tolerate it)."""
     goal = "sale" if data.kind == Kind.SALE else "quote"
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO drafts (tenant_id, vendedor_id, goal, payload, doubts, material, model, expires_at) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, now() + make_interval(days => %s)) RETURNING id",
-            (tenant_id, salesperson_id, goal, Jsonb(data.to_dict()), Jsonb(doubts or {}), Jsonb({"text": material[-20000:]}), model, DRAFT_LIFETIME_DAYS))
-        (draft_id,) = cur.fetchone()
+            "INSERT INTO drafts (tenant_id, vendedor_id, goal, payload, doubts, material, model, expires_at, source_turn) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, now() + make_interval(days => %s), %s) "
+            "ON CONFLICT (tenant_id, vendedor_id, source_turn) WHERE source_turn IS NOT NULL DO NOTHING RETURNING id",
+            (tenant_id, salesperson_id, goal, Jsonb(data.to_dict()), Jsonb(doubts or {}), Jsonb({"text": material[-20000:]}), model, DRAFT_LIFETIME_DAYS, turn_key))
+        row = cur.fetchone()
     conn.commit()
-    return Draft(draft_id, goal, data, doubts or {})
+    if row is None:  # the same turn already made it
+        again = find_by_turn(conn, tenant_id, salesperson_id, turn_key)
+        return again[0]
+    return Draft(row[0], goal, data, doubts or {})
+
+
+def find_by_turn(conn, tenant_id: int, salesperson_id: int, turn_key: str | None) -> tuple[Draft, str] | None:
+    """The draft this turn already created, with its status (any), or None. A turn with no key never finds one."""
+    if not turn_key:
+        return None
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, goal, payload, doubts, status FROM drafts WHERE tenant_id = %s AND vendedor_id = %s AND source_turn = %s",
+                    (tenant_id, salesperson_id, turn_key))
+        row = cur.fetchone()
+    conn.commit()
+    return None if row is None else (_row_to_draft(row[:4]), row[4])
 
 
 def load_draft(conn, tenant_id: int, salesperson_id: int, draft_id: int) -> Draft | None:

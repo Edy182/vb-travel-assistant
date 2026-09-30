@@ -241,10 +241,16 @@ def _nothing_read(extraction: Extraction) -> bool:
                     data.supplier_name, data.client_phone))
 
 
-def register_step(conn, adapter, user: User, text: str, files: list[dict], kind: Kind, *, today: date) -> dict:
+def register_step(conn, adapter, user: User, text: str, files: list[dict], kind: Kind, *, today: date, turn_key: str | None = None) -> dict:
     material, file_note = _material_of(text, files)
     if not material.strip():
         return _not_done(NO_FILE_READ if files else NOTHING_TO_READ)
+    made = drafts.find_by_turn(conn, user["tenant_id"], user["salesperson_id"], turn_key)
+    if made is not None:  # this turn ran before and died: same draft, no second reading (it costs, and a model may answer differently)
+        draft, status = made
+        if status != "open":
+            return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
+        return advance(conn, user, draft.id, draft.data, draft.doubts, today=today)
     try:
         extraction = read_material(conn, user["tenant_id"], adapter, material=material, kind=kind, today=today,
                                    salesperson_id=user["salesperson_id"])
@@ -253,7 +259,7 @@ def register_step(conn, adapter, user: User, text: str, files: list[dict], kind:
     if _nothing_read(extraction):
         return _not_done(NO_FILE_READ if file_note else NOTHING_TO_READ)  # the data was probably in the file that was not read
     draft = drafts.create_draft(conn, user["tenant_id"], user["salesperson_id"], extraction.data, doubts=extraction.doubts,
-                                material=material, model=adapter.model)
+                                material=material, model=adapter.model, turn_key=turn_key)
     update = advance(conn, user, draft.id, extraction.data, extraction.doubts, today=today, price_unclear=extraction.price_unit_unclear)
     if file_note:  # FIRST, so it merges with the texts before the question: `respond` allows 3 messages a turn and refuses more
         update["output"] = [*[m.model_dump() for m in wording.text_messages(file_note)], *(update.get("output") or [])]
@@ -489,7 +495,7 @@ def make_register(get_conn, adapter: llm.ProviderAdapter):
         request = state["requests"][0]
         return _guarded(state, lambda: register_step(get_conn(), adapter, state["user"], _text(state),
                                                       state["input"].get("files") or [], KIND_OF_REQUEST[request],
-                                                      today=local_today(state)))
+                                                      today=local_today(state), turn_key=state["input"].get("sid")))
 
     def convert(state: State) -> dict:
         return _not_done(CONVERT_NOT_BUILT)

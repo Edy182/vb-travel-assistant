@@ -118,3 +118,7 @@ the delivery status of what went out). **It exists only when `DEBUG_TOKEN` is se
 (never the URL, which is logged) and anything else, including a wrong token and an unset variable, answers 404 like a route that isn't there.
 Scoped to the one salesperson (not their colleagues, not another franchise), capped at 100. It shows clients' messages: turn it on to test, delete the
 variable afterwards. 9 tests; the guard and both scope filters were mutation-checked (one survived until the colleague test was added).
+
+## Status update (2026-09-30)
+The worker prunes LangGraph's checkpoints at most once a day, before a turn (`service.Pruner`): it logs "pruned N old checkpoints" (N is how many it deleted; the first message after a start prunes). If it fails the turn goes on and the failure is logged. `service.Connection` also rolls back a connection left in an aborted
+transaction before handing it out. No new environment variable.

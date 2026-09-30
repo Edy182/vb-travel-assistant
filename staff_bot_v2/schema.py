@@ -229,6 +229,12 @@ def _create_core(cur) -> None:
         CREATE INDEX IF NOT EXISTS idx_drafts_open
         ON drafts (tenant_id, vendedor_id) WHERE status = 'open'
     """)
+    # The turn that created a draft (the first message's sid): a turn that runs AGAIN (the process died, the lease requeued it) finds its draft instead of making another.
+    cur.execute("ALTER TABLE drafts ADD COLUMN IF NOT EXISTS source_turn TEXT")
+    cur.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_drafts_source_turn
+        ON drafts (tenant_id, vendedor_id, source_turn) WHERE source_turn IS NOT NULL
+    """)
 
     # payments: never edited, only corrected (document 10). The balance is NOT
     # a column: it is computed by summing `active_payments` (document 19,

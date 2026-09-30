@@ -167,3 +167,7 @@ The schema in `staff_bot_v2/schema.py` had four things this document didn't say:
 - **`inbox.claimed_at`**: the lease of the message queue (visibility-timeout pattern, document 25): a claimed batch not marked processed within `LEASE_SECONDS` (derived from the model call bounds) is requeued.
 - **`llm_traces`**: one row per model call (document 21, slice 0, task 6), separate from `llm_spend`.
 `operations.supplier_name` is also the ONLY record of a supplier on a quote registered with a name that is not in the directory (`supplier_id` NULL; a sale always gets an entry): see the DEVIATION in document 06.
+
+## Correction (2026-09-30): pruning LangGraph's checkpoints
+The line above ("there's no ... pruning of checkpoints. A nightly job of our own is needed") was right and was later doubted by mistake: `PostgresSaver.prune` exists in the class but raises `NotImplementedError` (langgraph-checkpoint-postgres 3.1.2). The job of our own is built (`service.prune_checkpoints`,
+daily, between turns; document 26). Its rule is "the latest checkpoint of each thread, nothing else", not "older than 30 days": nothing reads history. Also new: `drafts.source_turn` (the turn that created a draft; unique per franchise and person), for idempotent re-runs (document 26).
