@@ -93,7 +93,7 @@ def _button(button_id: str, pending: PendingQuestionInfo | None, queue: list[dic
 RESUME_VERBS = frozenset({"sigue", "sigamos", "seguimos", "sigo", "continua", "continuo", "continuemos", "continuar", "retoma", "retomemos", "retomar", "retomo"})
 RESUME_FILLER = frozenset({"con", "lo", "la", "el", "los", "las", "de", "del", "eso", "esa", "ese", "esos", "esas", "mi", "mis", "que", "venta", "ventas", "cotizacion",
                            "cotizaciones", "borrador", "borradores", "pendiente", "pendientes", "por", "favor", "porfa", "ya", "ahora", "otra", "vez", "y", "a", "en", "un",
-                           "una", "al", "todo", "nada", "mas"})
+                           "una", "al", "todo", "nada", "mas", "para"})
 MAX_RESUME_WORDS = 8
 
 
@@ -103,16 +103,17 @@ def _draft_words(draft: dict) -> set[str]:
 
 _SEPARATOR = re.compile(r"[,:;.]|\s-\s")
 _LO_DE = re.compile(r"^(lo|la|el|los|las)\s+de(l)?\s")
+# Words that make the DATA a request about something else ("sigue con Ana, mándame el itinerario"): such a message is not a resume, it goes to the router. "pago" is NOT here: it is
+# also the payment deadline of a sale ("pago límite el 30 de noviembre"), which is data for the draft, and "pagó" normalizes to the same word.
+NOT_A_RESUME = frozenset({"itinerario", "voucher", "pasaporte", "ine", "archivo", "archivos", "documento", "documentos", "comprobante", "pdf", "foto", "imagen", "liga",
+                          "link", "abono", "abonos", "recordatorio", "recordatorios", "recuerdame", "manda", "mandame", "mandale", "enviame", "pasame"})
 
 
-def resume_shortcut(text: str, drafts: list[dict]) -> Shortcut | None:
-    """A REFERENCE to an open draft, then maybe DATA for it: "sigue lo de Julián" (nothing more), "sigue lo de Ana, regresan el 5 de enero", "lo de Ana: salen el 20 de diciembre".
-    The reference is the text before the first separator (a comma, colon, semicolon, period or " - "); what follows is the data, and goes with the shortcut (`text`).
-    It is a reference when it STARTS with a resume verb, or (only when data follows) with "lo de / la de / el de"; it names the drafts whose client or destination has EVERY
-    non-filler word in it. "Sigue" alone means every open draft. A reference that matches no draft is left to the router. The practice this follows (document 06): a user who refers to
-    an earlier task is resolved against the state that exists and that state is updated, never a second one made (dialogue state tracking's coreference and slot carry-over)."""
-    if not drafts:
-        return None
+def _about_something_else(data: str) -> bool:
+    return bool(set(normalize(data).split()) & NOT_A_RESUME)
+
+
+def _resume_with_separator(text: str, drafts: list[dict]) -> Shortcut | None:
     cut = _SEPARATOR.search(text)
     reference, data = (text[:cut.start()], text[cut.end():].strip()) if cut else (text, "")
     plain = normalize(reference)
@@ -127,6 +128,53 @@ def resume_shortcut(text: str, drafts: list[dict]) -> Shortcut | None:
         return None
     chosen = [d["id"] for d in drafts if not named or set(named) <= _draft_words(d)]
     return Shortcut("resume_draft", {"draft_ids": chosen, "text": data}) if chosen else None
+
+
+def _resume_without_separator(text: str, drafts: list[dict]) -> Shortcut | None:
+    """"sigue lo de Ana regresan el 5 de enero": on WhatsApp nobody types the comma. The reference is the LONGEST prefix made of a resume verb, filler words and words of a draft's
+    client or destination; the rest is the data. It needs at least one word that names a draft, or "sigue con la cotización de Marisol" (nobody has that draft) would hand "Marisol"
+    to every draft as data."""
+    known = set().union(*(_draft_words(d) for d in drafts))
+    tokens = text.split()
+    named: list[str] = []
+    used = 0
+    for index, token in enumerate(tokens):
+        parts = normalize(token).split()
+        if len(parts) != 1:
+            break
+        word = parts[0]
+        if index == 0:
+            if word not in RESUME_VERBS:
+                return None
+        elif word in RESUME_FILLER:
+            pass
+        elif word in known:
+            named.append(word)
+        else:
+            break
+        used = index + 1
+    data = " ".join(tokens[used:]).strip()
+    if not data or not named:
+        return None
+    chosen = [d["id"] for d in drafts if set(named) <= _draft_words(d)]
+    return Shortcut("resume_draft", {"draft_ids": chosen, "text": data}) if chosen else None
+
+
+def resume_shortcut(text: str, drafts: list[dict]) -> Shortcut | None:
+    """A REFERENCE to an open draft, then maybe DATA for it: "sigue lo de Julián" (nothing more), "sigue lo de Ana, regresan el 5 de enero", "lo de Ana: salen el 20 de diciembre",
+    "sigue lo de Ana regresan el 5 de enero" (no separator at all). With a separator (a comma, colon, semicolon, period or " - ") the reference is what comes before it and the data
+    what follows; without one, see `_resume_without_separator`. A reference names the drafts whose client or destination has EVERY non-filler word in it; "sigue" alone means every
+    open draft; one that matches no draft, and data that asks for something else (a document, a payment, a reminder), are left to the router. The practice this follows (document 06):
+    a user who refers to an earlier task is resolved against the state that exists and that state is updated, never a second one made (dialogue state tracking's coreference and slot
+    carry-over)."""
+    if not drafts:
+        return None
+    found = _resume_with_separator(text, drafts)
+    if found is None and not _SEPARATOR.search(text):
+        found = _resume_without_separator(text, drafts)
+    if found is None or _about_something_else(found.data["text"]):
+        return None
+    return found
 
 
 _PROPOSAL_ROUTE = {ProposalReply.YES: "confirm_proposal", ProposalReply.FIX: "correct_proposal", ProposalReply.DISCARD: "discard_proposal"}

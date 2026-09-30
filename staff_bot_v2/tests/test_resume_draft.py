@@ -37,7 +37,6 @@ def test_a_short_phrase_that_starts_with_a_resume_verb_picks_the_drafts_it_names
     "retoma el recordatorio de Julián",           # a reminder
     "sigue lo de Marisol",                        # names nobody who has a draft: the model decides
     "julián sigue con lo de cancún",              # does not START with the verb
-    "sigue con la cotización de Julián para Cancún que quedamos el lunes en la tarde",  # longer than a resume phrase
     "hola", "", "la de Julián"])
 def test_anything_else_is_left_to_the_model(text):
     assert resume_shortcut(text, [JULIAN, ANA]) is None
@@ -53,6 +52,33 @@ def test_anything_else_is_left_to_the_model(text):
     ("sigue lo de Julián. Son 55 mil - con Mayoreo Sol", [1], "Son 55 mil - con Mayoreo Sol")])                  # only the FIRST separator cuts
 def test_a_reference_followed_by_data_carries_the_data_with_it(text, expected, data):
     assert resume_shortcut(text, [JULIAN, ANA]) == Shortcut("resume_draft", {"draft_ids": expected, "text": data})
+
+
+@pytest.mark.parametrize("text, expected, data", [
+    ("sigue lo de Ana regresan el 5 de enero", [2], "regresan el 5 de enero"),
+    ("sigue con Julián salen el 20 de diciembre 40 mil en total", [1], "salen el 20 de diciembre 40 mil en total"),
+    ("retoma la de Ana es con Mayoreo Sol", [2], "es con Mayoreo Sol"),
+    ("sigue lo de Ana Oaxaca 40 mil", [2], "40 mil"),                                    # a draft word that follows the name belongs to the reference
+    ("continúa con lo de Julián Rivas el 5 de enero", [1], "5 de enero"),                # a filler word that follows the name is dropped
+    ("sigue con la cotización de Julián para Cancún quedamos el lunes", [1], "quedamos el lunes"),
+    ("sigue lo de Julián pago límite el 30 de noviembre", [1], "pago límite el 30 de noviembre")])  # "pago" is data here (a sale's deadline), not a payment request
+def test_data_with_no_separator_at_all_is_cut_after_the_longest_reference(text, expected, data):
+    """On WhatsApp nobody types the comma."""
+    assert resume_shortcut(text, [JULIAN, ANA]) == Shortcut("resume_draft", {"draft_ids": expected, "text": data})
+
+
+@pytest.mark.parametrize("text", [
+    "sigue con el itinerario de Julián",              # a document request: nothing names a draft before "itinerario"
+    "sigue con la cotización de Marisol",              # nobody has that draft: "Marisol" must not become data for every draft
+    "sigue con eso regresan el 5 de enero",            # no word names a draft: too loose without a separator
+    "sigue lo de Julián mándame el itinerario",        # data that asks for something else
+    "sigue con Ana mándale el voucher",
+    "sigue con Ana, mándale el voucher",               # the same, with a separator
+    "sigue con Julián abonó 5 mil",                    # a payment
+    "sigue lo de Julián Duarte regresan el 5",         # no draft is both
+    "Ana regresan el 5 de enero", "lo de Ana regresan el 5 de enero"])  # no resume verb and no separator
+def test_the_same_guards_hold_without_a_separator(text):
+    assert resume_shortcut(text, [JULIAN, ANA]) is None
 
 
 @pytest.mark.parametrize("text", [
@@ -289,4 +315,23 @@ def test_a_spend_limit_while_reading_the_data_is_said_and_the_draft_is_left_as_i
     scene.model.will(spend.BudgetExceeded("daily cap"))
     said = scene.say("sigue lo de Julián, regresan el 5 de enero")
     assert "Algo falló de mi lado" in bodies(said)[0] and draft_count(scene) == 1
+    assert scene.rows("SELECT payload->>'return_date' FROM drafts WHERE tenant_id = %s") == [(None,)]
+
+
+def test_data_typed_with_no_comma_goes_into_the_referred_draft_without_the_router(scene):
+    dormant(scene)
+    calls = scene.model.calls
+    scene.model.will(reading(return_date=got("2027-01-05", "regresan el 5 de enero")))  # the only model call
+    asked = scene.say("sigue lo de Julián regresan el 5 de enero")
+    assert scene.model.calls == calls + 1 and draft_count(scene) == 1
+    assert scene.rows("SELECT payload->>'return_date' FROM drafts WHERE tenant_id = %s") == [("2027-01-05",)]
+    assert scene.model.shown[-1].endswith('Text: "regresan el 5 de enero"')  # the model sees the data, not the reference
+    assert "Ya tengo la cotización de Julián Rivas Carmona a Cancún" in bodies(asked)[0]
+
+
+def test_a_request_about_a_document_is_not_taken_as_a_resume_even_with_a_draft_of_that_client(scene):
+    dormant(scene)
+    scene.model.will(route(answers=AP.NOT_APPLICABLE))  # the router gets it (nothing to send here: the operation does not exist)
+    scene.say("sigue con el itinerario de Julián")
+    assert scene.model.calls >= 2 and draft_count(scene) == 1
     assert scene.rows("SELECT payload->>'return_date' FROM drafts WHERE tenant_id = %s") == [(None,)]
