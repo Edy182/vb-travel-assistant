@@ -262,10 +262,16 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
     return Extraction(OperationData(**fields), doubts, dropped, price_unit_unclear)
 
 
-def _user_prompt(material: str, today: date, asked: list[str] | None = None) -> str:
+def _user_prompt(material: str, today: date, asked: list[str] | None = None, correcting: str | None = None) -> str:
     text = material if len(material) <= MAX_MATERIAL_CHARS else material[-MAX_MATERIAL_CHARS:]
     context = ""
-    if asked:  # a terse reply ("1 de enero, 55 mil, hoteldo") only means something next to the question it answers
+    if correcting:  # "Corregir": "52 mil" only means something next to the summary it corrects (found by the messy-session scenarios, 2026-09-30)
+        context = (f"Context: the text is the salesperson's CORRECTION of the summary of a {correcting} that was just shown to them (client, destination, dates, travellers, price, "
+                   "currency, commission, supplier, hotel...). Read which value or values it changes. "
+                   + ("A bare amount corrects the total price of the trip (price_basis 'total') unless the text says it is per person, per room or per night.\n"
+                      if correcting == "quote" else
+                      "A bare amount does not say whether it is the price or the commission: set price_basis 'unknown' and unsure true, and leave the commission empty, unless the text names which one it is.\n"))
+    if asked and not correcting:  # a terse reply ("1 de enero, 55 mil, hoteldo") only means something next to the question it answers
         pieces = "; ".join(json.dumps(a, ensure_ascii=False) for a in asked)
         context = (f"Context: the text is the salesperson's REPLY to a question that asked for these pieces of data, in this order: {pieces}. "
                    "Read each part of the reply as the answer to the piece it matches. An amount that answers the piece about the total price of the trip "
@@ -274,10 +280,10 @@ def _user_prompt(material: str, today: date, asked: list[str] | None = None) -> 
 
 
 def read_material(conn, tenant_id: int, adapter: llm.ProviderAdapter, *, material: str, kind: Kind, today: date,
-                  salesperson_id: int | None = None, asked: list[str] | None = None) -> Extraction:
+                  salesperson_id: int | None = None, asked: list[str] | None = None, correcting: str | None = None) -> Extraction:
     """`asked`: what a question the material REPLIES to asked for (see `_user_prompt`). It is context for the model only: every quote is still checked
     against `material`, the person's own words, never against the question."""
     result = spend.call_model_with_spend(
-        conn, tenant_id, "read_material", adapter, system=SYSTEM_PROMPT, user=_user_prompt(material, today, asked),
+        conn, tenant_id, "read_material", adapter, system=SYSTEM_PROMPT, user=_user_prompt(material, today, asked, correcting),
         schema=MaterialOutput, salesperson_id=salesperson_id, max_tokens=MAX_OUTPUT_TOKENS * 2)
     return check_extraction(result.output, material, kind=kind, today=today)

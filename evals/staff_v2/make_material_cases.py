@@ -214,9 +214,35 @@ reply("u03", "salimos 12 dic, volvemos 19, 40 mil todo", ["la fecha de salida", 
 reply("u04", "no sé aún cuándo regresan", [RET], {}, empty=["return_date"], note=HOLD + "an honest 'I don't know'")
 reply("u05", "el de siempre", [SUP], {}, empty=["supplier_name"], note=HOLD + "not a name: the bot must ask again, not guess which one is 'the usual'")
 
+
+# --- corrections: a short message that CHANGES a value of the summary just shown (`correcting`), 2026-09-30 ---
+# Found by the messy-session scenarios: after "Corregir" a bare "52 mil" was not taken as the price. The material is the correction ALONE.
+
+
+def fix(id, material, kind, expected=None, **kw):
+    case(id, material, expected, **kw)
+    cases[-1]["correcting"] = kind
+    cases[-1]["origin"] = "written"
+
+
+fix("c01", "52 mil", "quote", {"price": "52000"}, note="THE FAILURE: a bare amount correcting a QUOTE is its total price")
+fix("c02", "regresan el 28 de diciembre", "quote", {"return_date": "2026-12-28"}, empty=["price"], note="a correction of one value")
+fix("c03", "el proveedor es Turismo Azteca", "quote", {"supplier_name": "Turismo Azteca"}, empty=["price"])
+fix("c04", "3 mil", "sale", {}, price_unclear=True, note="in a SALE a bare amount is the price or the commission: it is not guessed")
+fix("c05", "mejor a Los Cabos", "quote", {"destination": "Los Cabos"}, empty=["price"])
+fix("c06", "52 mil por persona", "quote", {}, price_unclear=True, note="REG-08 inside a correction")
+fix("c07", "la comisión es de 3 mil", "sale", {"commission": "3000"}, empty=["price"], note="a named amount in a SALE is unambiguous")
+fix("c08", "no sé, algo está mal", "quote", {}, empty=["price", "destination", "return_date"], note="nothing to read: nothing invented")
+
+# Hold-out for the corrections, written AFTER c01-c08 were measured (baseline without the context, then with it): different wording.
+fix("d01", "ponle 61,500", "quote", {"price": "61500"}, note=HOLD + "a bare amount with another verb")
+fix("d02", "salen el 22 de diciembre y regresan el 29", "quote", {"departure_date": "2026-12-22", "return_date": "2026-12-29"}, empty=["price"], note=HOLD + "two dates at once")
+fix("d03", "son 4 mil y ya", "sale", {}, price_unclear=True, note=HOLD + "a bare amount in a SALE, colloquial")
+fix("d04", "es con Mayoreo Sol y cuesta 47 mil en total", "quote", {"price": "47000", "supplier_name": "Mayoreo Sol"}, note=HOLD + "two values, the total stated")
+
 doc = {
     "version": 1,
-    "description": "Evaluation set for `read_material` (text only). 58 cases (36 + the 6 `h` hold-out + the 11 `t` replies + the 5 `u` hold-out) WRITTEN FROM THE SPECIFICATION (documents 03 and 06) by the same author as the prompt: weak evidence; "
+    "description": "Evaluation set for `read_material` (text only). 70 cases (36 + the 6 `h` hold-out + the 11 `t` replies + the 5 `u` hold-out + the 8 `c` corrections + the 4 `d` hold-out) WRITTEN FROM THE SPECIFICATION (documents 03 and 06) by the same author as the prompt: weak evidence; "
                    "a problem it finds is real, a good score is not a certificate. Real cases must be added from the first franchises. `today` is 2026-09-29.",
     "today": "2026-09-29",
     "fields": {

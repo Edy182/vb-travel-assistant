@@ -119,3 +119,10 @@ def test_the_questions_a_reply_case_answers_are_the_ones_the_bot_really_asks():
     assert len(replies) >= 10
     for case in replies:
         assert case["asked"] and all(a in FIELD_PHRASE.values() for a in case["asked"]), (case["id"], case["asked"])
+
+
+def test_a_correction_case_says_which_kind_of_summary_it_corrects_and_never_also_carries_a_question():
+    corrections = [c for c in DATA["cases"] if "correcting" in c]
+    assert len(corrections) >= 10
+    for case in corrections:
+        assert case["correcting"] in ("quote", "sale") and "asked" not in case, case["id"]
