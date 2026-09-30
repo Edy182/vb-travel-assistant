@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from staff_bot_v2 import confirm, drafts, llm, registration, spend, wording
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.nodes import ask_for_data as afd
-from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
+from staff_bot_v2.nodes.ask_for_data import FIELD_PHRASE, AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.read_material import Extraction, read_material
 from staff_bot_v2.nodes.resolve_supplier import Outcome as SupplierOutcome
 from staff_bot_v2.nodes.resolve_supplier import resolve_supplier
@@ -318,7 +318,8 @@ def _fill_fields(conn, adapter, user: User, draft, fields: list[Field], reply: s
     if len(fields) == 1:
         return _fill_field(conn, adapter, user, draft, fields[0], reply, today)
     data, doubts = draft.data, dict(draft.doubts)
-    extraction = read_material(conn, user["tenant_id"], adapter, material=reply, kind=data.kind, today=today, salesperson_id=user["salesperson_id"])
+    extraction = read_material(conn, user["tenant_id"], adapter, material=reply, kind=data.kind, today=today, salesperson_id=user["salesperson_id"],
+                               asked=[FIELD_PHRASE[f.value] for f in fields])
     merged = drafts.merge_reading(data, extraction.data)
     newly = [name for name in DOUBT_KEY if _empty(getattr(data, name)) and not _empty(getattr(merged, name))]
     if not newly:

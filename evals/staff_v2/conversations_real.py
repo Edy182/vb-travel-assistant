@@ -364,6 +364,22 @@ def register_one_reply_completes_several_fields(scene):
     return ("ok", "") if rows == want else ("WRONG", f"wrote {rows}")
 
 
+def register_terse_reply_to_a_combined_question(scene):
+    """The real conversation of 2026-09-30, word for word: the reply "1 de enero, 55 mil, hoteldo" filled nothing because the model never saw the question."""
+    from datetime import date
+    from decimal import Decimal
+    sent = scene.say("Cotización para Julian Rivas a Cancun salen el 20 de diciembre")
+    if "Me falta" not in text_of(sent):
+        return "OTHER", f"not a combined question: {text_of(sent)[:160]}"
+    sent = scene.say("1 de enero, 55 mil, hoteldo")
+    if not has_buttons(sent):
+        return "ASKED", f"a terse but complete reply was not enough: {text_of(sent)[:200]}"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = new_operations(scene)
+    want = ("quote", "Cancun", date(2026, 12, 20), date(2027, 1, 1), Decimal("55000.00"), None, "MXN")
+    return ("ok", "") if len(rows) == 1 and rows[0] == want else ("WRONG", f"wrote {rows}")
+
+
 def register_missing_return_is_asked_not_invented(scene):
     sent = scene.say("Cotización para Julián Rivas Carmona a Cancún, salen el 20 de diciembre, $48,000 en total, Mayoreo Sol")
     if new_operations(scene) or has_buttons(sent):

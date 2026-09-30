@@ -251,6 +251,16 @@ def test_the_material_reaches_the_model_quoted_so_it_cannot_pass_as_an_instructi
     assert prompt.count("\nToday:") == 0 and prompt.startswith("Today: 2026-09-29\n")
 
 
+def test_a_reply_is_read_next_to_the_question_it_answers_and_a_plain_material_is_not_changed():
+    from staff_bot_v2.nodes.read_material import _user_prompt
+    plain = _user_prompt("1 de enero, 55 mil, hoteldo", TODAY)
+    assert "Context:" not in plain and plain == 'Today: 2026-09-29\nText: "1 de enero, 55 mil, hoteldo"'  # the measured prompt is untouched
+    asked = _user_prompt("1 de enero, 55 mil, hoteldo", TODAY, ["la fecha de regreso", "el precio total del viaje, para todos", "el proveedor"])
+    assert asked.startswith("Today: 2026-09-29\nContext: the text is the salesperson's REPLY")
+    assert '"la fecha de regreso"; "el precio total del viaje, para todos"; "el proveedor"' in asked
+    assert asked.endswith('Text: "1 de enero, 55 mil, hoteldo"')  # the person's words stay quoted, last
+
+
 # --- the node, with a fake model, against a real Postgres ---
 
 class FakeModel:
@@ -308,3 +318,10 @@ def test_a_price_that_is_a_percentage_is_not_a_price():
     """"20% de anticipo" read as the price would register a trip for 20 pesos."""
     result = check(output(price=got("20%", "20% de anticipo"), price_basis="total"), "20% de anticipo")
     assert result.data.price is None and result.dropped["price"] == "not an amount"
+
+
+def test_the_question_is_context_only_a_quote_taken_from_it_is_not_in_the_persons_words_and_is_dropped(conn=None):
+    """`asked` helps the model understand a terse reply, but it cannot become evidence: quotes are checked against what the person wrote."""
+    out = output(return_date=got("2027-01-01", "la fecha de regreso"))  # the model "quotes" the question instead of the reply
+    result = check_extraction(out, "1 de enero, 55 mil, hoteldo", kind=Kind.QUOTE, today=TODAY)
+    assert result.data.return_date is None and "return_date" in result.dropped
