@@ -681,6 +681,28 @@ def convert_the_message_carries_the_sale_data(scene):
     return ("ok", "") if row == want else ("WRONG", f"row {row}")
 
 
+def convert_corregir_on_the_summary_stays_a_conversion(scene):
+    """The path-keeping rule (CLAUDE.md): Corregir on the summary of a CONVERSION must give a conversion again, not a registration of a new quote or sale."""
+    from datetime import date
+    from decimal import Decimal
+    operation_id = norma_quote(scene)
+    total = operation_count(scene)
+    sent = scene.say("Norma aceptó en 50 mil en total, en pesos, mi comisión es de 3 mil y paga antes del 30 de noviembre")
+    if not has_buttons(sent):
+        return "ASKED", text_of(sent)[:200]
+    asked = scene.say(button=proposal_button(sent, "fix"))
+    if "¿Qué quieres corregir?" not in text_of(asked):
+        return "OTHER", text_of(asked)[:200]
+    again = scene.say("la comisión es de 2 mil")
+    shown = text_of(again)
+    if "convertir la cotización" not in shown or "$2,000" not in shown:
+        return "WRONG", shown[:240]
+    scene.say(button=proposal_button(again, "ok"))
+    row = sale_row(scene, operation_id)
+    want = ("sale", Decimal("52500.00"), Decimal("50000.00"), "MXN", Decimal("2000.00"), date(2026, 11, 30))
+    return ("ok", "") if row == want and operation_count(scene) == total else ("WRONG", f"row {row}, operations {total} -> {operation_count(scene)}")
+
+
 def convert_a_price_without_a_unit_is_asked(scene):
     operation_id = norma_quote(scene)
     sent = scene.say("Norma aceptó en 50 mil")
@@ -777,6 +799,20 @@ def query_a_follow_up_about_a_named_client_is_not_hijacked_by_the_focus(scene):
     scene.say("qué tiene Julian Rivas")
     text = text_of(scene.say("y a dónde va Julian Soto"))
     return ("ok", "") if "Merida" in text or "Mérida" in text else ("WRONG", text[:200])
+
+
+def query_choosing_between_two_similar_sales_answers_about_the_chosen_one(scene):
+    """The answer to "¿de cuál hablas?" (path of the query subgraph): the choice is answered from THAT sale only."""
+    seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    seed_sale(scene, "Norma Salgado Pérez", "Oaxaca", price="9000")
+    asked = scene.say("cuánto es el precio de la venta de Norma")
+    if not has_buttons(asked):
+        return "OTHER", text_of(asked)[:200]
+    chosen = scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if "Beltr" in b["label"]))
+    text = text_of(chosen)
+    if "9,000" in text or "9000" in text or "Salgado" in text:
+        return "WRONG", f"answered about the other sale: {text[:200]}"
+    return ("ok", "") if "50,000" in text or "50000" in text else ("OTHER", text[:200])
 
 
 def query_balance_of_one_sale_is_computed_by_the_code(scene):
