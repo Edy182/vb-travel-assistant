@@ -28,8 +28,8 @@ def sale(conn, tenant, person, client="Norma Beltrán Ríos", destination="Los C
     return quote(conn, tenant, person, client, destination, kind="sale", price=kw.pop("price", "50000"), **kw)
 
 
-def pay(conn, tenant, person, operation_id, amount="10000", key="k1", *, is_owner=False, **kw):
-    return record_payment(conn, tenant, person, is_owner, operation_id=operation_id, amount=Decimal(amount), pay_date=kw.pop("pay_date", DAY), idempotency_key=key, **kw)
+def pay(conn, tenant, person, operation_id, amount="10000", key="k1", **kw):
+    return record_payment(conn, tenant, person, operation_id=operation_id, amount=Decimal(amount), pay_date=kw.pop("pay_date", DAY), idempotency_key=key, **kw)
 
 
 def rows(conn, operation_id):
@@ -127,12 +127,11 @@ def test_a_quote_a_lost_quote_and_a_cancelled_sale_accept_no_payments(conn, who,
     assert rows(conn, a) == []
 
 
-def test_only_the_owner_of_the_sale_or_the_franchise_owner_logs_a_payment(conn, who):
+def test_anyone_of_the_franchise_logs_a_payment_on_any_of_its_sales(conn, who):
+    """Decided by Edgar (2026-09-30): every salesperson registers payments, not only the sale's owner."""
     tenant, me, colleague = who
     a = sale(conn, tenant, me)
-    with pytest.raises(PaymentConflict):
-        pay(conn, tenant, colleague, a)
-    assert pay(conn, tenant, colleague, a, "1000", "k-owner", is_owner=True).balance == Decimal("49000")
+    assert pay(conn, tenant, colleague, a, "1000", "k-colleague").balance == Decimal("49000")
     assert pay(conn, tenant, me, a, "1000", "k-mine").balance == Decimal("48000")
 
 
@@ -141,7 +140,7 @@ def test_another_franchises_sale_is_never_written_to(conn, who):
     other = make_tenant(conn)
     foreign = sale(conn, other, make_salesperson(conn, other))
     with pytest.raises(PaymentConflict):
-        pay(conn, tenant, me, foreign, is_owner=True)
+        pay(conn, tenant, me, foreign)
     assert rows(conn, foreign) == [] and load_sale(conn, tenant, foreign) is None
 
 
@@ -163,7 +162,7 @@ def test_a_correction_marks_the_original_adds_a_new_row_pointing_at_it_and_the_b
     tenant, me, _ = who
     a = sale(conn, tenant, me)
     first = pay(conn, tenant, me, a, "10000", "p1")
-    fixed = correct_payment(conn, tenant, me, False, payment_id=first.payment_id, amount=Decimal("4000"), pay_date=DAY, idempotency_key="p2")
+    fixed = correct_payment(conn, tenant, me, payment_id=first.payment_id, amount=Decimal("4000"), pay_date=DAY, idempotency_key="p2")
     assert fixed.balance == Decimal("46000") and fixed.before_amount == Decimal("10000.00") and fixed.already is False
     old, new = rows(conn, a)
     assert (old[3], new[3], new[4], new[1]) == ("corrected", "active", old[0], Decimal("4000.00"))
@@ -177,7 +176,7 @@ def test_correcting_the_date_only_records_the_date_change(conn, who):
     tenant, me, _ = who
     a = sale(conn, tenant, me)
     first = pay(conn, tenant, me, a, "10000", "p1")
-    fixed = correct_payment(conn, tenant, me, False, payment_id=first.payment_id, amount=Decimal("10000"), pay_date=date(2026, 9, 18), idempotency_key="p2")
+    fixed = correct_payment(conn, tenant, me, payment_id=first.payment_id, amount=Decimal("10000"), pay_date=date(2026, 9, 18), idempotency_key="p2")
     with conn.cursor() as cur:
         cur.execute("SELECT field, before, after FROM history WHERE entity = 'payment' AND action = 'corrected' AND entity_id = %s", (fixed.payment_id,))
         assert cur.fetchall() == [("date", "2026-09-20", "2026-09-18")]
@@ -187,10 +186,10 @@ def test_a_payment_that_was_already_corrected_cannot_be_corrected_again_and_a_re
     tenant, me, _ = who
     a = sale(conn, tenant, me)
     first = pay(conn, tenant, me, a, "10000", "p1")
-    done = correct_payment(conn, tenant, me, False, payment_id=first.payment_id, amount=Decimal("4000"), pay_date=DAY, idempotency_key="p2")
+    done = correct_payment(conn, tenant, me, payment_id=first.payment_id, amount=Decimal("4000"), pay_date=DAY, idempotency_key="p2")
     with pytest.raises(PaymentConflict):
-        correct_payment(conn, tenant, me, False, payment_id=first.payment_id, amount=Decimal("3000"), pay_date=DAY, idempotency_key="p3")
-    again = correct_payment(conn, tenant, me, False, payment_id=first.payment_id, amount=Decimal("4000"), pay_date=DAY, idempotency_key="p2")
+        correct_payment(conn, tenant, me, payment_id=first.payment_id, amount=Decimal("3000"), pay_date=DAY, idempotency_key="p3")
+    again = correct_payment(conn, tenant, me, payment_id=first.payment_id, amount=Decimal("4000"), pay_date=DAY, idempotency_key="p2")
     assert again.already is True and again.payment_id == done.payment_id and len(rows(conn, a)) == 2
 
 
@@ -200,20 +199,19 @@ def test_two_payments_and_a_correction_give_the_right_balance(conn, who):
     a = sale(conn, tenant, me, price="50000")
     one = pay(conn, tenant, me, a, "10000", "p1")
     pay(conn, tenant, me, a, "5000", "p2")
-    correct_payment(conn, tenant, me, False, payment_id=one.payment_id, amount=Decimal("12000"), pay_date=DAY, idempotency_key="p3")
+    correct_payment(conn, tenant, me, payment_id=one.payment_id, amount=Decimal("12000"), pay_date=DAY, idempotency_key="p3")
     assert load_sale(conn, tenant, a).balance == Decimal("33000")
 
 
-def test_nobody_else_corrects_your_payment_and_another_franchises_payment_does_not_exist(conn, who):
+def test_a_colleague_may_correct_a_payment_but_another_franchises_payment_does_not_exist(conn, who):
     tenant, me, colleague = who
     a = sale(conn, tenant, me)
     first = pay(conn, tenant, me, a)
-    with pytest.raises(PaymentConflict):
-        correct_payment(conn, tenant, colleague, False, payment_id=first.payment_id, amount=Decimal("1"), pay_date=DAY, idempotency_key="x")
     other = make_tenant(conn)
     with pytest.raises(PaymentConflict):
-        correct_payment(conn, other, make_salesperson(conn, other), True, payment_id=first.payment_id, amount=Decimal("1"), pay_date=DAY, idempotency_key="y")
-    assert len(rows(conn, a)) == 1
+        correct_payment(conn, other, make_salesperson(conn, other), payment_id=first.payment_id, amount=Decimal("1"), pay_date=DAY, idempotency_key="y")
+    fixed = correct_payment(conn, tenant, colleague, payment_id=first.payment_id, amount=Decimal("4000"), pay_date=DAY, idempotency_key="z")
+    assert fixed.balance == Decimal("46000") and len(rows(conn, a)) == 2
 
 
 def test_a_failure_halfway_leaves_nothing(conn, who, monkeypatch):
@@ -223,7 +221,7 @@ def test_a_failure_halfway_leaves_nothing(conn, who, monkeypatch):
     from staff_bot_v2.nodes import payment_tools
     monkeypatch.setattr(payment_tools, "_balance", lambda *args: (_ for _ in ()).throw(RuntimeError("boom")))
     with pytest.raises(RuntimeError):
-        correct_payment(conn, tenant, me, False, payment_id=first.payment_id, amount=Decimal("4000"), pay_date=DAY, idempotency_key="p2")
+        correct_payment(conn, tenant, me, payment_id=first.payment_id, amount=Decimal("4000"), pay_date=DAY, idempotency_key="p2")
     assert [(r[3], r[1]) for r in rows(conn, a)] == [("active", Decimal("10000.00"))]    # the original is still the current one
 
 

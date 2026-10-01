@@ -596,7 +596,7 @@ EXPIRED_REASON = "esa propuesta ya venció (dura 24 horas). Mándame los datos o
 GONE_REASON = "esa propuesta ya no está vigente. Dime qué necesitas."
 
 
-def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: date) -> dict:
+def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: date, storage=None) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
 
     if action == "confirm_proposal":  # TRA-04, TRA-05: expired, discarded or already executed is never executed; a second tap gets the first result
@@ -612,7 +612,11 @@ def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: d
         return _not_done(GONE_REASON)  # discarded, replaced by a newer one, or not this person's
 
     if action == "discard_proposal":  # REG-03: discarding registers nothing
+        from staff_bot_v2 import payment_flow
+        open_one = confirm.open_proposal(conn, tenant_id, person)
         done = confirm.discard(conn, tenant_id, person, proposal_id)
+        if done.outcome == confirm.Outcome.DISCARDED and open_one is not None and open_one.id == proposal_id and open_one.action in payment_flow.ACTIONS:
+            payment_flow.drop_proof(conn, storage, tenant_id, open_one)   # a payment's proof that was kept while the summary waited
         if done.outcome == confirm.Outcome.DISCARDED:
             _close_draft_of(conn, tenant_id, person, proposal_id, "discarded")
             return _say(ResultType.GENERAL_ANSWER, text="Listo, la descarté. No registré nada.")
@@ -629,7 +633,7 @@ def _executor(tenant_id: int, person: int, *, today: date, is_owner: bool):
     """The `execute` of the shared confirmation piece: the action of the proposal says which subgraph's write runs (registration and conversion, or a payment)."""
     from staff_bot_v2 import payment_flow
     register = registration.registration_executor(tenant_id, person, today=today, is_owner=is_owner)
-    pay = payment_flow.payment_executor(tenant_id, person, is_owner=is_owner)
+    pay = payment_flow.payment_executor(tenant_id, person)
 
     def execute(conn, proposal):
         return (pay if proposal.action in payment_flow.ACTIONS else register)(conn, proposal)

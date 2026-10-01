@@ -879,7 +879,7 @@ def pay_yesterdays_payment_is_corrected_not_added(scene):
     from staff_bot_v2.nodes.payment_tools import record_payment
     from decimal import Decimal
     operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
-    record_payment(scene.conn, scene.tenant, scene.person, False, operation_id=operation_id, amount=Decimal("10000"), pay_date=date(2026, 9, 28), idempotency_key="seed")
+    record_payment(scene.conn, scene.tenant, scene.person, operation_id=operation_id, amount=Decimal("10000"), pay_date=date(2026, 9, 28), idempotency_key="seed")
     sent = scene.say("el abono de ayer de Norma fueron 4 mil")
     shown = text_of(sent)
     if "corrección" not in shown or "Antes: $10,000" not in shown:

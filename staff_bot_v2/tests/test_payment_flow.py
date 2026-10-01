@@ -13,7 +13,7 @@ from staff_bot_v2.tests._factories import make_salesperson
 from staff_bot_v2.tests.test_convert_quote import quote
 from staff_bot_v2.tests.test_payment_tools import pay, rows
 from staff_bot_v2.tests.test_register_flow import conn, proposal_button  # noqa: F401
-from staff_bot_v2.tests.test_turn import TWICE, link_secret, scene  # noqa: F401
+from staff_bot_v2.tests.test_turn import PDF, TWICE, link_secret, scene  # noqa: F401
 
 
 def reading(**kw) -> PaymentReading:
@@ -223,14 +223,13 @@ def test_a_cancelled_sale_accepts_no_payments(scene):
     assert "está cancelada y no acepta abonos" in text_of(scene.say("Norma abonó 10 mil"))
 
 
-def test_someone_elses_sale_is_not_yours_to_log_payments_on_unless_you_are_the_franchise_owner(scene):
+def test_any_salesperson_of_the_franchise_logs_a_payment_on_a_colleagues_sale(scene):
+    """Decided by Edgar (2026-09-30)."""
     colleague = make_salesperson(scene.conn, scene.tenant)
     a = quote(scene.conn, scene.tenant, colleague, "Pedro Luna Soto", "Oaxaca", kind="sale")
-    scene.model.will(route9(reference="Pedro"))
-    assert "Eso solo lo puede hacer el dueño de esa venta o de la franquicia" in text_of(scene.say("Pedro abonó 10 mil"))
     scene.model.will(route9(reference="Pedro"), ten_thousand())
-    sent = scene.say("Pedro abonó 10 mil", role="owner")
-    scene.say(button=proposal_button(sent, "ok"), role="owner")
+    sent = scene.say("Pedro abonó 10 mil")
+    scene.say(button=proposal_button(sent, "ok"))
     assert len(rows(scene.conn, a)) == 1
 
 
@@ -371,13 +370,6 @@ def test_a_payment_is_about_the_sale_just_discussed_when_no_name_is_said(scene):
     assert "Venta: Norma Beltrán Ríos a Los Cabos" in text_of(sent) and scene.question_id() is None
 
 
-def test_a_file_sent_with_the_payment_is_said_not_to_be_linked_yet(scene):
-    sale(scene)
-    scene.model.will(route9(), ten_thousand())
-    sent = scene.say("Norma abonó 10 mil", files=[("comprobante.pdf", "application/pdf", b"%PDF-1.4\n")])
-    assert "El comprobante no lo guardé con el abono todavía" in text_of(sent) and "Esto entendí del abono" in text_of(sent)
-
-
 def test_a_reading_the_model_cannot_fill_asks_the_person_instead_of_guessing(scene):
     a = sale(scene)
     scene.model.will(route9(), *TWICE)
@@ -411,3 +403,124 @@ def test_a_payment_writes_nothing_else_in_the_sale(scene):
     with scene.conn.cursor() as cur:
         cur.execute("SELECT version, sale_price, commission, status FROM operations WHERE id = %s", (a,))
         assert cur.fetchone() == before
+
+
+# ---- the proof of payment (PAG-04; document 10, decision 5): kept while the summary waits, linked only when confirmed ----
+
+PROOF = ("comprobante.pdf", "application/pdf", PDF)
+
+
+def documents(scene):
+    return scene.rows("SELECT type, status, operation_id, payment_id, file_name FROM documents WHERE tenant_id = %s ORDER BY id")
+
+
+def test_a_proof_sent_with_the_payment_waits_as_a_pending_file_and_is_linked_to_the_payment_only_when_confirmed(scene):
+    a = sale(scene)
+    scene.model.will(route9(), ten_thousand())
+    sent = scene.say("Norma abonó 10 mil", files=[PROOF])
+    assert "Comprobante: comprobante.pdf (se guarda al confirmar)" in text_of(sent)
+    assert documents(scene) == [("payment_proof", "pending", None, None, "comprobante.pdf")]              # kept, but linked to nothing yet
+    done = scene.say(button=proposal_button(sent, "ok"))
+    assert "Guardé el comprobante con el abono." in text_of(done)
+    [(kind, status, operation_id, payment_id, _)] = documents(scene)
+    assert (kind, status, operation_id) == ("payment_proof", "attached", a) and payment_id == rows(scene.conn, a)[0][0]
+
+
+def test_discarding_the_payment_deletes_the_file_that_was_kept_for_it(scene):
+    sale(scene)
+    scene.model.will(route9(), ten_thousand())
+    sent = scene.say("Norma abonó 10 mil", files=[PROOF])
+    with scene.conn.cursor() as cur:
+        cur.execute("SELECT storage_key FROM documents WHERE tenant_id = %s", (scene.tenant,))
+        key = cur.fetchone()[0]
+    assert scene.storage.get(scene.tenant, key)
+    scene.say(button=proposal_button(sent, "no"))
+    assert documents(scene) == []
+    with pytest.raises(Exception):
+        scene.storage.get(scene.tenant, key)                                                              # the object went with it
+
+
+def test_a_proof_survives_the_question_that_comes_first(scene):
+    a = sale(scene)
+    scene.model.will(route9(), reading())
+    asked = scene.say("Norma abonó", files=[PROOF])
+    assert "Me falta el monto del abono" in text_of(asked) and len(documents(scene)) == 1 and documents(scene)[0][1] == "pending"
+    scene.model.will(answers(), ten_thousand())
+    sent = scene.say("10 mil")                                                                            # no file in this message
+    assert "Comprobante: comprobante.pdf" in text_of(sent)
+    scene.say(button=proposal_button(sent, "ok"))
+    assert documents(scene)[0][1:3] == ("attached", a) and len(documents(scene)) == 1
+
+
+def test_a_proof_survives_the_question_of_which_sale(scene):
+    a = sale(scene)
+    sale(scene, "Pedro Luna Soto", "Oaxaca")
+    scene.model.will(route9(reference=None))
+    asked = scene.say("abonó 10 mil", files=[PROOF])
+    assert len(documents(scene)) == 1
+    scene.model.will(ten_thousand())
+    sent = scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if "Norma" in b["label"]))
+    scene.say(button=proposal_button(sent, "ok"))
+    assert documents(scene)[0][1:3] == ("attached", a)
+
+
+def test_the_same_file_already_in_the_sale_is_said_and_not_saved_twice(scene):
+    a = sale(scene)
+    scene.model.will(route9(), ten_thousand())
+    first = scene.say("Norma abonó 10 mil", files=[PROOF])
+    scene.say(button=proposal_button(first, "ok"))
+    scene.model.will(route9(), reading(amount_words="2 mil", amount="2000"))
+    sent = scene.say("Norma abonó 2 mil", files=[PROOF])
+    assert "Ojo: ese comprobante ya está guardado en esta venta; no lo guardo otra vez." in text_of(sent)
+    done = scene.say(button=proposal_button(sent, "ok"))
+    assert "Guardé el comprobante" not in text_of(done) and len(documents(scene)) == 1 and len(rows(scene.conn, a)) == 2
+
+
+def test_a_file_that_cannot_be_kept_is_said_and_the_payment_goes_on(scene):
+    a = sale(scene)
+    scene.model.will(route9(), ten_thousand())
+    sent = scene.say("Norma abonó 10 mil", files=[("virus.exe", "application/x-msdownload", b"MZ")])
+    assert "No guardé el comprobante" in text_of(sent) and "Esto entendí del abono" in text_of(sent) and documents(scene) == []
+    scene.say(button=proposal_button(sent, "ok"))
+    assert len(rows(scene.conn, a)) == 1
+
+
+def test_only_the_first_of_several_files_is_the_proof_and_the_rest_are_said(scene):
+    sale(scene)
+    scene.model.will(route9(), ten_thousand())
+    sent = scene.say("Norma abonó 10 mil", files=[PROOF, ("otro.pdf", "application/pdf", PDF + b"\n%2")])
+    assert "Recibí 2 archivos y solo tomé el primero" in text_of(sent) and len(documents(scene)) == 1
+
+
+def test_corregir_keeps_the_proof_for_the_new_proposal(scene):
+    a = sale(scene)
+    scene.model.will(route9(), ten_thousand())
+    sent = scene.say("Norma abonó 10 mil", files=[PROOF])
+    scene.say(button=proposal_button(sent, "fix"))
+    assert len(documents(scene)) == 1 and documents(scene)[0][1] == "pending"                            # still there, waiting
+    scene.model.will(answers(), reading(amount_words="4,500", amount="4500"))
+    again = scene.say("fueron 4,500")
+    assert "Comprobante: comprobante.pdf" in text_of(again)
+    scene.say(button=proposal_button(again, "ok"))
+    assert documents(scene)[0][1:3] == ("attached", a) and len(documents(scene)) == 1
+
+
+def test_a_proof_sent_with_a_correction_is_linked_to_the_new_payment(scene):
+    a = sale(scene)
+    pay(scene.conn, scene.tenant, scene.person, a, "10000", pay_date=date(2026, 9, 29))
+    scene.model.will(route9(), reading(action="correct", amount_words="4 mil", amount="4000"))
+    sent = scene.say("el abono de Norma fueron 4 mil", files=[PROOF])
+    scene.say(button=proposal_button(sent, "ok"))
+    new = [r for r in rows(scene.conn, a) if r[3] == "active"][0][0]
+    assert documents(scene)[0][1:4] == ("attached", a, new)
+
+
+def test_a_payment_that_fails_to_be_written_leaves_its_proof_pending_not_linked(scene):
+    a = sale(scene)
+    scene.model.will(route9(), ten_thousand())
+    sent = scene.say("Norma abonó 10 mil", files=[PROOF])
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET status = 'cancelled', closure_reason = 'Otro', version = version + 1 WHERE id = %s", (a,))
+    scene.conn.commit()
+    scene.say(button=proposal_button(sent, "ok"))
+    assert rows(scene.conn, a) == [] and documents(scene)[0][1:4] == ("pending", None, None)

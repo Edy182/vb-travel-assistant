@@ -17,7 +17,7 @@ The data each result carries (its "contract"; whoever returns the result must
 fill exactly this):
 - registered         {kind: "quote"|"sale", folio_number, client, destination, departure_date=None, return_date=None (ISO), already=False}
 - converted          {folio_number, client, destination, already=False}
-- payment_logged     {client, destination, amount, currency, balance (negative = credit), already=False}
+- payment_logged     {client, destination, amount, currency, balance (negative = credit), already=False, proof_saved=False}
 - payment_corrected  {client, destination, amount, before_amount, currency, balance, already=False}
 - document_saved     {document_type, client, destination, already_had_it=False}
 - document_pending   {file_name}
@@ -200,7 +200,8 @@ def result_messages(result: Result) -> list[OutputMessage]:
             tail = "Con eso queda liquidada."
         else:
             tail = f"Faltan {format_money(balance, data['currency'])}."
-        return _text(f"{lead} {tail}")
+        proof = " Guardé el comprobante con el abono." if data.get("proof_saved") else ""
+        return _text(f"{lead} {tail}{proof}")
     if kind == ResultType.DOCUMENT_SAVED:
         where = describe_operation(data["client"], data.get("destination", ""))
         if data.get("already_had_it"):

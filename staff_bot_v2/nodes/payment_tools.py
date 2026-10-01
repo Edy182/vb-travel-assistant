@@ -15,7 +15,9 @@ does not return the skipped row (PostgreSQL docs), so the retry reads the row by
 **One transaction, one lock** (as in `convert_operation`): the operation's row is locked `FOR UPDATE` while the payment is written, so two payments at the same instant cannot both be
 judged against a stale state, and a sale cancelled in between refuses the write.
 
-**Who**: the salesperson who owns the sale or the franchise owner (document 10 is silent; document 02's rule for touching a sale, the same one conversion uses). Anyone may ASK about it.
+**Who**: anyone of the franchise may log or correct a payment (decided by Edgar, 2026-09-30; document 10 was silent). The franchise wall is what holds: a sale of another franchise does not exist here.
+
+**The proof of payment** (PAG-04; document 10, decision 5): a file sent with the payment is kept as a PENDING document while the summary waits and is attached to the payment, in the same transaction that writes it, only when the person confirms (`attach_proof`).
 
 Nothing in this file imports `langgraph` or `langchain`.
 """
@@ -24,6 +26,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+
+import psycopg
 
 from staff_bot_v2.nodes.find_operation import MATCH_THRESHOLD
 
@@ -85,10 +89,6 @@ class PaymentWritten:
     destination: str
     currency: str
     before_amount: Decimal | None = None   # a correction: what the payment was
-
-
-def can_log(owner_id: int | None, *, salesperson_id: int, is_owner: bool) -> bool:
-    return is_owner or owner_id == salesperson_id
 
 
 def money(value) -> Decimal:
@@ -163,17 +163,15 @@ def find_identical_payment(conn, tenant_id: int, operation_id: int, amount: Deci
     return None
 
 
-def _lock_sale(cur, tenant_id: int, operation_id: int, salesperson_id: int, is_owner: bool, *, version_read: int | None):
+def _lock_sale(cur, tenant_id: int, operation_id: int, *, version_read: int | None):
     cur.execute("SELECT o.type, o.status, o.version, o.vendedor_id, o.currency, o.sale_price, c.name, o.destination FROM operations o JOIN clients c ON c.id = o.client_id "
                 "WHERE o.id = %s AND o.tenant_id = %s FOR UPDATE OF o", (operation_id, tenant_id))
     row = cur.fetchone()
     if row is None:
         raise PaymentConflict("esa venta ya no existe")
-    kind, status, version, owner, currency, price, client, destination = row
+    kind, status, version, _owner, currency, price, client, destination = row
     if kind != "sale" or status != "active":
         raise PaymentConflict("esa venta ya no acepta abonos")
-    if not can_log(owner, salesperson_id=salesperson_id, is_owner=is_owner):
-        raise PaymentConflict("solo quien registró la venta o el dueño de la franquicia puede apuntar abonos")
     if version_read is not None and version != version_read:
         raise PaymentConflict("esa venta cambió mientras confirmabas")
     return currency, price, client, destination
@@ -190,14 +188,14 @@ def _validate_amounts(amount: Decimal, original_amount: Decimal | None) -> None:
             raise PaymentConflict("el monto del abono no es válido")
 
 
-def record_payment(conn, tenant_id: int, salesperson_id: int, is_owner: bool, *, operation_id: int, amount: Decimal, original_amount: Decimal | None = None,
+def record_payment(conn, tenant_id: int, salesperson_id: int, *, operation_id: int, amount: Decimal, original_amount: Decimal | None = None,
                    original_currency: str | None = None, pay_date: date, idempotency_key: str, version_read: int | None = None, proposal_id: int | None = None,
                    commit: bool = True) -> PaymentWritten:
     """Writes one payment of the sale. `commit=False` leaves the transaction to the caller (the confirmation writes this and marks its proposal executed in ONE transaction)."""
     _validate_amounts(amount, original_amount)
     try:
         with conn.cursor() as cur:
-            currency, price, client, destination = _lock_sale(cur, tenant_id, operation_id, salesperson_id, is_owner, version_read=version_read)
+            currency, price, client, destination = _lock_sale(cur, tenant_id, operation_id, version_read=version_read)
             cur.execute("SELECT id FROM payments WHERE tenant_id = %s AND idempotency_key = %s", (tenant_id, idempotency_key))
             same = cur.fetchone()
             if same:  # a retry: the first try's row is the answer
@@ -224,7 +222,7 @@ def record_payment(conn, tenant_id: int, salesperson_id: int, is_owner: bool, *,
     return written
 
 
-def correct_payment(conn, tenant_id: int, salesperson_id: int, is_owner: bool, *, payment_id: int, amount: Decimal, original_amount: Decimal | None = None,
+def correct_payment(conn, tenant_id: int, salesperson_id: int, *, payment_id: int, amount: Decimal, original_amount: Decimal | None = None,
                     original_currency: str | None = None, pay_date: date, idempotency_key: str, version_read: int | None = None, proposal_id: int | None = None,
                     commit: bool = True) -> PaymentWritten:
     """PAG-08: the payment is marked `corrected` and a new one is added pointing at it; the history says what changed. Refused if the payment is no longer the current one."""
@@ -236,7 +234,7 @@ def correct_payment(conn, tenant_id: int, salesperson_id: int, is_owner: bool, *
             if row is None:
                 raise PaymentConflict("ese abono ya no existe")
             operation_id, before_amount, before_date, status = row
-            currency, price, client, destination = _lock_sale(cur, tenant_id, operation_id, salesperson_id, is_owner, version_read=version_read)
+            currency, price, client, destination = _lock_sale(cur, tenant_id, operation_id, version_read=version_read)
             cur.execute("SELECT id FROM payments WHERE tenant_id = %s AND idempotency_key = %s", (tenant_id, idempotency_key))
             same = cur.fetchone()
             if same:
@@ -264,5 +262,23 @@ def correct_payment(conn, tenant_id: int, salesperson_id: int, is_owner: bool, *
     return written
 
 
-__all__ = ["CENT", "MAX_OPTIONS", "OperationMatch", "PaymentConflict", "PaymentRow", "PaymentWritten", "SaleForPayment", "active_payments", "can_log", "correct_payment",
+def attach_proof(cur, tenant_id: int, salesperson_id: int, document_id: int, operation_id: int, payment_id: int) -> bool:
+    """PAG-04: the pending file becomes the payment's proof, in the caller's transaction. False (and nothing changes) if it is no longer pending (a retry already attached it) or the
+    sale already has that same file: the payment never fails because of its proof."""
+    cur.execute("SAVEPOINT proof")
+    try:
+        cur.execute("UPDATE documents SET operation_id = %s, payment_id = %s, status = 'attached', type = 'payment_proof' WHERE id = %s AND tenant_id = %s AND status = 'pending'",
+                    (operation_id, payment_id, document_id, tenant_id))
+        attached = cur.rowcount == 1
+        if attached:
+            cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, after, status) VALUES (%s, %s, 'document', %s, 'attached', 'payment_id', %s, 'ok')",
+                        (tenant_id, salesperson_id, document_id, str(payment_id)))
+        cur.execute("RELEASE SAVEPOINT proof")
+        return attached
+    except psycopg.errors.UniqueViolation:  # the same file is already in that sale
+        cur.execute("ROLLBACK TO SAVEPOINT proof")
+        return False
+
+
+__all__ = ["CENT", "MAX_OPTIONS", "OperationMatch", "PaymentConflict", "PaymentRow", "PaymentWritten", "SaleForPayment", "active_payments", "attach_proof", "correct_payment",
            "find_identical_payment", "find_operations", "load_sale", "money", "record_payment", "recent_sales"]
