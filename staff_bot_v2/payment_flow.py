@@ -22,6 +22,7 @@ Uses `langgraph` (the graph) and our own adapter for the model (no LangChain).
 """
 from __future__ import annotations
 
+import dataclasses
 from datetime import date
 from decimal import Decimal
 
@@ -97,8 +98,11 @@ def pay_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, refer
     return _ask_which_sale(conn, user, latest, text, proof, storage) if latest else _say(ResultType.NOT_FOUND)
 
 
-def sale_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int, text: str, *, today: date, storage=None, proof: dict | None = None) -> dict:
-    """The sale is known: validate it (PAG-05), read what the person said about the payment, and go on."""
+def sale_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int, text: str, *, today: date, storage=None, proof: dict | None = None,
+              action: str | None = None) -> dict:
+    """The sale is known: validate it (PAG-05), read what the person said about the payment, and go on. `action` is what the flow was already doing (log or correct) when this is
+    the continuation of a question or of a Corregir: the reading of the combined text must not change it. Found in the first real use: "Julian abono 15 mil" + Corregir + "Fueron 25 mil"
+    was read as a correction of a payment already recorded, when it was the summary of a payment NOT yet written."""
     sale = load_sale(conn, user["tenant_id"], operation_id)
     if sale is None:
         return _say(ResultType.NOT_FOUND)
@@ -111,6 +115,8 @@ def sale_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int,
                                    salesperson_id=user["salesperson_id"])
     except llm.InvalidOutputError:
         return _say(ResultType.UNCLEAR)  # never guess a payment
+    if action in ("log", "correct") and intent.action != "delete":
+        intent = dataclasses.replace(intent, action=action)
     if intent.action == "delete":
         return with_focus(_not_done("no borro abonos por aquí para que quede el historial. Sí puedo corregir el monto o la fecha."), sale.id)
     if intent.action == "correct":
@@ -142,9 +148,9 @@ def _needs_phrase(needs: list[str], sale: SaleForPayment, other_currency: str | 
 
 
 def _ask_data(conn, user: User, sale: SaleForPayment, text: str, needs: list[str], other_currency: str | None, *, extra: dict | None = None, storage=None,
-              proof: dict | None = None) -> dict:
+              proof: dict | None = None, action: str | None = None) -> dict:
     subject = {"flow": FLOW, "purpose": "data", "operation_id": sale.id, "text": text, "lead": f"Abono a la venta de {sale.client}.", "ask": _needs_phrase(needs, sale, other_currency),
-               "proof": _keep(conn, storage, user, sale.id, proof), **(extra or {})}
+               "proof": _keep(conn, storage, user, sale.id, proof), "action": action, **(extra or {})}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.PAYMENT_DATA, subject, [], operation_id=sale.id)
     return with_focus(_ask(messages), sale.id)
 
@@ -162,7 +168,7 @@ def log_step(conn, user: User, sale: SaleForPayment, intent: PaymentIntent, text
     pay_date, date_needs = _payment_date(intent, today)
     needs = [*needs, *date_needs]
     if needs:
-        return _ask_data(conn, user, sale, text, needs, original_currency or intent.currency, storage=storage, proof=proof)
+        return _ask_data(conn, user, sale, text, needs, original_currency or intent.currency, storage=storage, proof=proof, action="log")
     return _propose(conn, user, sale, ACTION_LOG, amount=amount, original_amount=original_amount, original_currency=original_currency, pay_date=pay_date, text=text,
                     storage=storage, proof=proof)
 
@@ -179,7 +185,7 @@ def correction_step(conn, user: User, sale: SaleForPayment, intent: PaymentInten
         return with_focus(_not_done("esa venta no tiene abonos registrados."), sale.id)
     if intent.amount is None and intent.pay_date is None:
         return _ask_data(conn, user, sale, text, ["amount"], None, extra={"lead": f"Corrijo un abono de la venta de {sale.client}.", "ask": "¿Cuál es el monto o la fecha correctos?"},
-                         storage=storage, proof=proof)
+                         storage=storage, proof=proof, action="correct")
     if len(payments) == 1:
         target = payments[0]
     else:  # which one: the one the person dated ("el de ayer") if exactly one has that date, else they are asked
@@ -204,7 +210,7 @@ def propose_correction(conn, user: User, sale: SaleForPayment, payment: PaymentR
     pay_date, date_needs = (intent.pay_date, []) if intent.pay_date and intent.pay_date <= today else (payment.date, ["date"] if intent.pay_date else [])
     needs = [*needs, *date_needs]
     if needs:
-        return _ask_data(conn, user, sale, text, needs, original_currency or intent.currency, storage=storage, proof=proof)
+        return _ask_data(conn, user, sale, text, needs, original_currency or intent.currency, storage=storage, proof=proof, action="correct")
     if money(amount) == payment.amount and pay_date == payment.date:
         return with_focus(_not_done("ese abono ya está así: no hay nada que corregir."), sale.id)
     return _propose(conn, user, sale, ACTION_CORRECT, amount=amount, original_amount=original_amount, original_currency=original_currency, pay_date=pay_date, text=text,
@@ -308,7 +314,8 @@ def correct_proposal(conn, user: User, proposal: confirm.Proposal) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     confirm.discard(conn, tenant_id, person, proposal.id)
     proof = {"document_id": proposal.data["document_id"], "name": proposal.data.get("proof_name")} if proposal.data.get("document_id") else None   # the proof goes on to the new proposal
-    subject = {"flow": FLOW, "purpose": "fix", "operation_id": proposal.data["operation_id"], "text": proposal.data.get("source_text", ""), "note": "Va, la corrijo.", "proof": proof}
+    subject = {"flow": FLOW, "purpose": "fix", "operation_id": proposal.data["operation_id"], "text": proposal.data.get("source_text", ""), "note": "Va, la corrijo.", "proof": proof,
+               "action": "correct" if proposal.action == ACTION_CORRECT else "log"}   # correcting the SUMMARY of a new payment is still a new payment
     _, messages = afd.open_question(conn, tenant_id, person, QuestionKind.FIX_WHAT, subject, [], operation_id=int(proposal.data["operation_id"]))
     return with_focus(_ask(messages), int(proposal.data["operation_id"]))
 
@@ -323,7 +330,7 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
         return sale_step(conn, adapter, user, int(chosen["value"]), subject["text"], today=today, storage=storage, proof=proof)
     if purpose in ("data", "fix"):
         joined = f"{subject['text']}. {'Corrección: ' if purpose == 'fix' else ''}{chosen['text']}"
-        return sale_step(conn, adapter, user, int(subject["operation_id"]), joined, today=today, storage=storage, proof=proof)
+        return sale_step(conn, adapter, user, int(subject["operation_id"]), joined, today=today, storage=storage, proof=proof, action=subject.get("action"))
     if purpose == "payment_which":
         sale = load_sale(conn, user["tenant_id"], int(subject["operation_id"]))
         payment = next((p for p in active_payments(conn, user["tenant_id"], int(subject["operation_id"])) if p.id == int(chosen["value"])), None)
