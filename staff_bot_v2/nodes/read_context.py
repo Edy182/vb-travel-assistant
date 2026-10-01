@@ -40,6 +40,8 @@ from staff_bot_v2.nodes.classify_request import MAX_DRAFTS_SHOWN, RouterContext
 
 LAST_BOT_MAX_AGE_MINUTES = 30  # a proposal
 MAX_LAST_BOT_CHARS = 500
+MAX_PREVIOUS_USER = 2   # how many of the person's earlier messages the router sees. Measured (document 06): 1 missed the case where an "ok" came in between, 2 passed all 8; more is not tried: the studies say more context can hurt
+MAX_PREVIOUS_USER_CHARS = 300
 MAX_EARLIER_BOT_LINES = 3  # with the last one: the "last four lines" of document 20, sheet 1
 MAX_EARLIER_BOT_CHARS = 300
 
@@ -140,6 +142,23 @@ def _recent_bot_lines(conn, tenant_id: int, salesperson_id: int, pending: Pendin
     return newest[:MAX_LAST_BOT_CHARS], earlier
 
 
+def _previous_user_messages(conn, tenant_id: int, salesperson_id: int, *, limit: int = MAX_PREVIOUS_USER) -> tuple[str, ...]:
+    """What the person said BEFORE the message being read, newest first, from the inbox: only messages whose turn ended (`processed_at`; the current burst is not processed yet), with
+    text (a button tap has none), within the same window as the bot's last line. The message is shown as data (`json.dumps` in the prompt), cut to a fixed size."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT text FROM inbox
+            WHERE tenant_id = %s AND vendedor_id = %s AND processed_at IS NOT NULL AND failed_at IS NULL AND COALESCE(text, '') <> ''
+              AND created_at > now() - make_interval(mins => %s)
+            ORDER BY id DESC LIMIT %s
+            """,
+            (tenant_id, salesperson_id, LAST_BOT_MAX_AGE_MINUTES, limit))
+        rows = cur.fetchall()
+    conn.commit()
+    return tuple(" ".join(text.split())[:MAX_PREVIOUS_USER_CHARS] for (text,) in rows)
+
+
 def _last_bot_text(conn, tenant_id: int, salesperson_id: int, pending: PendingQuestionInfo | None) -> str | None:
     return _recent_bot_lines(conn, tenant_id, salesperson_id, pending)[0]
 
@@ -184,6 +203,7 @@ def read_context(
         pending_question=pending.text if pending else None,
         last_bot=last_bot,
         earlier_bot=earlier_bot,
+        previous_user=_previous_user_messages(conn, tenant_id, salesperson_id) if last_bot or pending else (),   # only inside a conversation: with nothing recent said, nothing is "previous"
         open_drafts=_open_drafts(conn, tenant_id, salesperson_id, summarize_draft),
         channel_source=channel_source,
         file_names=tuple(file_names),

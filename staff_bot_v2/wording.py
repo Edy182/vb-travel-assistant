@@ -214,7 +214,7 @@ def result_messages(result: Result) -> list[OutputMessage]:
     if kind == ResultType.DOCUMENTS_LISTED:
         return _listed(data)
     if kind == ResultType.NOT_FOUND:
-        return _text("No encontré esa venta. Dime el nombre del cliente o el destino y la busco otra vez.")
+        return _text("No encontré esa venta. Mándame otra vez lo que necesitas, con el nombre del cliente o el destino.")  # not "dime el nombre": nothing is left open to receive a bare name
     if kind == ResultType.NO_PERMISSION:
         who = data.get("who", "el dueño de la franquicia")
         return _text(f"Eso solo lo puede hacer {who}. ¿Quieres que le avise?")

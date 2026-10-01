@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from staff_bot_v2 import confirm, drafts, llm, registration, spend, wording
 from staff_bot_v2.contracts import ResultType, State, User
+from staff_bot_v2.focus import in_focus, with_focus
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import FIELD_PHRASE, AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.read_material import Extraction, read_material
@@ -84,7 +85,7 @@ EMPTY_TUPLES = ("children_ages",)
 
 NO_FILE_READ = "todavía no leo PDF, imágenes ni zips. Pásame el texto (puedes copiar y pegar el chat o los datos)."
 NOTHING_TO_READ = "no vi datos de un viaje en tu mensaje. Mándame el nombre del cliente, el destino, las fechas y el precio."
-NO_OPEN_QUOTE = "no encontré una cotización abierta de eso. Dime el nombre del cliente o el destino y la busco otra vez."
+NO_OPEN_QUOTE = "no encontré una cotización abierta de eso. Mándame otra vez lo que necesitas con el nombre del cliente o el destino, por ejemplo «Marisol aceptó»."
 QUOTE_NOT_OPEN = "esa cotización ya no está abierta (¿ya es venta, o se perdió?)."
 TRIP_NOT_CHANGED = "Al convertir no cambio el cliente, el destino ni las fechas: eso se cambia aparte."
 # What the message that asks for the conversion may state ("Julián aceptó en 45 mil, comisión de 3 mil"): the sale's own fields. The client, destination and dates are the quote's.
@@ -548,9 +549,11 @@ def ask_which_quote(conn, user: User, quotes, text: str) -> dict:
     return {"output": messages}
 
 
-def convert_step(conn, adapter, user: User, text: str, reference: str | None, *, today: date, turn_key: str | None = None) -> dict:
+def convert_step(conn, adapter, user: User, text: str, reference: str | None, *, today: date, turn_key: str | None = None, focus: tuple[int, str, str] | None = None) -> dict:
     """"Julián aceptó": find the open quote the person means (by the reference the router read, or the whole message), and start converting it. Several: ask which.
-    Someone else's quote is said apart (only its owner or the franchise owner converts), never silently skipped."""
+    Someone else's quote is said apart (only its owner or the franchise owner converts), never silently skipped. If the message names nobody ("Conviértela en venta", after the bot
+    said a quote cannot take a payment) and an open quote is the operation being talked about (`active_operation`, document 20 section 1), it is that one: found in the first real
+    use of payments, where the bot itself had just suggested converting it."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     made = drafts.find_by_turn(conn, tenant_id, person, turn_key)
     if made is not None:  # this turn ran before and died: same draft, no second reading
@@ -559,13 +562,15 @@ def convert_step(conn, adapter, user: User, text: str, reference: str | None, *,
             return _not_done(QUOTE_NOT_OPEN)
         return advance(conn, user, draft.id, draft.data, draft.doubts, today=today)
     found = find_convertible_quotes(conn, tenant_id, reference or text)
+    if not found and focus and load_quote(conn, tenant_id, focus[0]) is not None:   # nothing named, and the one in focus is an open quote
+        return with_focus(start_conversion(conn, adapter, user, focus[0], text, today=today, turn_key=turn_key), focus[0])
     if not found:
         return _not_done(NO_OPEN_QUOTE)
     allowed = [q for q in found if can_convert(q.owner_id, salesperson_id=person, is_owner=user["role"] == "owner")]
     if not allowed:
         return _say(ResultType.NO_PERMISSION, who=f"{found[0].owner_name or 'quien la registró'} o el dueño de la franquicia")
     if len(allowed) == 1:
-        return start_conversion(conn, adapter, user, allowed[0].id, text, today=today, turn_key=turn_key)
+        return with_focus(start_conversion(conn, adapter, user, allowed[0].id, text, today=today, turn_key=turn_key), allowed[0].id)
     return ask_which_quote(conn, user, allowed, text)
 
 
@@ -683,7 +688,7 @@ def make_register(get_conn, adapter: llm.ProviderAdapter):
 
     def convert(state: State) -> dict:
         return _guarded(state, lambda: convert_step(get_conn(), adapter, state["user"], _text(state), state.get("operation_reference"),
-                                                    today=local_today(state), turn_key=state["input"].get("sid")))
+                                                    today=local_today(state), turn_key=state["input"].get("sid"), focus=in_focus(get_conn(), state["user"], state)))
 
     def by_request(state: State) -> str:
         first = (state.get("requests") or [None])[0]

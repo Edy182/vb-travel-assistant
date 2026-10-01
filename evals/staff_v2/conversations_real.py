@@ -88,7 +88,13 @@ def build(conn, tmp, meter, key):
 
     class Threaded:  # the scene calls `graph.invoke(input)`; production gives every call the person's thread
         def invoke(self, inp, **_):
-            return graph.invoke(inp, config)
+            result = graph.invoke(inp, config)
+            if inp.get("text"):  # what the worker leaves in the inbox when a turn ends: it is what "the person's previous messages" are read from
+                with conn.cursor() as cur:
+                    cur.execute("INSERT INTO inbox (tenant_id, vendedor_id, sid, text, processed_at) VALUES (%s, %s, %s, %s, now())",
+                                (scene.tenant, scene.person, inp["sid"], inp["text"]))
+                conn.commit()
+            return result
 
     scene.graph = Threaded()
     with conn.cursor() as cur:  # the franchise's directory: one wholesaler, so a name can match it or not
@@ -701,6 +707,30 @@ def convert_corregir_on_the_summary_stays_a_conversion(scene):
     row = sale_row(scene, operation_id)
     want = ("sale", Decimal("52500.00"), Decimal("50000.00"), "MXN", Decimal("2000.00"), date(2026, 11, 30))
     return ("ok", "") if row == want and operation_count(scene) == total else ("WRONG", f"row {row}, operations {total} -> {operation_count(scene)}")
+
+
+def convert_it_after_a_payment_was_refused_for_a_quote_needs_no_name(scene):
+    """The chat of 2026-10-01: "Marisol abono 5 mil" -> "conviértela en venta primero" -> "Conviértela en venta" answered "no encontré una cotización abierta"."""
+    sent = scene.say("Marisol abono 5 mil")
+    if "cotización, no una venta" not in text_of(sent):
+        return "OTHER", text_of(sent)[:200]
+    asked = scene.say("Conviértela en venta")
+    shown = text_of(asked)
+    if "No lo hice" in shown or "no encontré" in shown:
+        return "WRONG", shown[:200]
+    return ("ok", "") if "Convierto la cotización de Marisol" in shown else ("OTHER", shown[:200])
+
+
+def convert_a_bare_name_after_a_failed_request_completes_it(scene):
+    """The chat of 2026-10-01: "Conviértela a venta" (names nobody) -> "no encontré una cotización" -> "Marisol" was read as a query."""
+    sent = scene.say("Conviertela a venta")
+    if "no encontré una cotización abierta" not in text_of(sent):
+        return "OTHER", text_of(sent)[:200]
+    asked = scene.say("Marisol")
+    shown = text_of(asked)
+    if "Convierto la cotización de Marisol" in shown:
+        return "ok", ""
+    return "WRONG", shown[:240]
 
 
 def convert_a_price_without_a_unit_is_asked(scene):
