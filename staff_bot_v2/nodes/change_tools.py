@@ -424,6 +424,44 @@ def cancel_operation(conn, tenant_id: int, salesperson_id: int, is_owner: bool, 
     return result
 
 
+@dataclass(frozen=True)
+class Reactivated:
+    operation_id: int
+    folio: int | None
+    client: str
+    destination: str
+    type: str
+    previous_status: str
+    previous_reason: str | None
+
+
+def reactivate_operation(conn, tenant_id: int, salesperson_id: int, is_owner: bool, *, operation_id: int, version_read: int | None = None, proposal_id: int | None = None,
+                         commit: bool = True) -> Reactivated:
+    """The FRANCHISE OWNER brings a cancelled sale or a lost quote back to `active` (CAN-05, decided by Edgar 2026-10-01: before, only from the panel). Same guarantees as every write: the
+    row locked, the version compared, the history with the previous status and reason. The closure reason is cleared (an open operation has none). What cancelling turned off is NOT turned
+    back on: the reminders and followups it had are gone (the reminders subgraph, slice 6, will create new ones)."""
+    try:
+        with conn.cursor() as cur:
+            operation = _lock(cur, tenant_id, operation_id, version_read)
+            if not is_owner:
+                raise ChangeConflict("reactivar lo hace el dueño de la franquicia")
+            if operation.open:
+                raise ChangeConflict("esa operación ya está activa")
+            reason = operation.values.get("closure_reason")
+            cur.execute("UPDATE operations SET status = 'active', closure_reason = NULL, closure_detail = '', version = version + 1, updated_at = now() WHERE id = %s AND tenant_id = %s",
+                        (operation_id, tenant_id))
+            for field, before, after in (("status", operation.status, "active"), ("closure_reason", reason, None)):
+                cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, before, after, proposal_id, status) VALUES (%s, %s, 'operation', %s, 'reactivated', %s, %s, %s, %s, 'ok')",
+                            (tenant_id, salesperson_id, operation_id, field, before, after, proposal_id))
+            result = Reactivated(operation_id, operation.folio, operation.client, operation.destination, operation.type, operation.status, reason)
+        if commit:
+            conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return result
+
+
 def record_cancel_intent(conn, tenant_id: int, salesperson_id: int, operation_id: int, reason: str, proposal_id: int | None = None) -> None:
     with conn.cursor() as cur:
         cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, after, proposal_id, status) VALUES (%s, %s, 'operation', %s, 'cancel_intent', 'closure_reason', %s, %s, 'intent')",
@@ -432,4 +470,4 @@ def record_cancel_intent(conn, tenant_id: int, salesperson_id: int, operation_id
 
 
 __all__ = ["Applied", "Cancelled", "Change", "ChangeConflict", "ChangeWritten", "FIELDS", "FieldSpec", "OperationForChange", "Payments", "apply_changes", "can_change", "cancel_operation",
-           "is_risky", "load_operation", "parse_value", "payments_of", "record_cancel_intent", "record_intent", "refusal", "text_of"]
+           "is_risky", "load_operation", "parse_value", "payments_of", "reactivate_operation", "record_cancel_intent", "record_intent", "refusal", "text_of"]

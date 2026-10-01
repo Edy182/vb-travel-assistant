@@ -1143,6 +1143,37 @@ def cnl_data_entry_error_is_not_chosen_for_the_person(scene):
     return ("ok", "") if "Error de captura" not in shown.split("Motivo:")[-1] and row_of(scene, operation_id, "status")[0] == "active" else ("WRONG", shown[:240])
 
 
+def cnl_the_franchise_owner_reactivates_a_cancelled_sale_with_confirmation(scene):
+    from staff_bot_v2.nodes.change_tools import cancel_operation
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    cancel_operation(scene.conn, scene.tenant, scene.person, False, operation_id=operation_id, reason="Desistió")
+    sent = scene.say("reactiva la venta de Norma", role="owner")
+    shown = text_of(sent)
+    if "reactivar la venta" not in shown or not has_buttons(sent):
+        return "ASKED", shown[:240]
+    if row_of(scene, operation_id, "status")[0] != "cancelled":
+        return "WRONG", "reactivated before the tap"
+    scene.say(button=proposal_button(sent, "ok"), role="owner")
+    return ("ok", "") if row_of(scene, operation_id, "status", "closure_reason") == ("active", None) else ("WRONG", f"{row_of(scene, operation_id, 'status', 'closure_reason')}")
+
+
+def cnl_a_salesperson_who_is_not_the_owner_cannot_reactivate(scene):
+    from staff_bot_v2.nodes.change_tools import cancel_operation
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    cancel_operation(scene.conn, scene.tenant, scene.person, False, operation_id=operation_id, reason="Desistió")
+    said = text_of(scene.say("reactiva la venta de Norma"))
+    return ("ok", "") if "dueño de la franquicia" in said and row_of(scene, operation_id, "status")[0] == "cancelled" else ("WRONG", said[:240])
+
+
+def cnl_descartar_a_reactivation_writes_nothing(scene):
+    from staff_bot_v2.nodes.change_tools import cancel_operation
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    cancel_operation(scene.conn, scene.tenant, scene.person, False, operation_id=operation_id, reason="Desistió")
+    sent = scene.say("reactiva la venta de Norma", role="owner")
+    scene.say(button=proposal_button(sent, "no"), role="owner")
+    return ("ok", "") if row_of(scene, operation_id, "status")[0] == "cancelled" else ("WRONG", "reactivated")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl")]
 

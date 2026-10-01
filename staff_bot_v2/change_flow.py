@@ -33,22 +33,24 @@ from staff_bot_v2.focus import in_focus, with_focus
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.change_tools import (FIELDS, Change, ChangeConflict, OperationForChange, apply_changes, cancel_operation, can_change, is_risky, load_operation, parse_value,
-                                             payments_of, record_cancel_intent, record_intent, refusal, text_of)
+                                             payments_of, reactivate_operation, record_cancel_intent, record_intent, refusal, text_of)
 from staff_bot_v2.nodes.interpret_change import interpret_change
 from staff_bot_v2.nodes.interpret_reason import interpret_reason
 from staff_bot_v2.nodes.payment_tools import find_operations, recent_operations
-from staff_bot_v2.summaries import cancel_summary, change_summary, format_date, format_money
+from staff_bot_v2.summaries import cancel_summary, change_summary, format_date, format_money, reactivate_summary
 
 FLOW = "change"
 CHANGE_REQUEST, CANCEL_REQUEST = 5, 6
 ACTION_CHANGE = "change_operation"
 ACTION_CANCEL = "cancel_operation"
-ACTIONS = (ACTION_CHANGE, ACTION_CANCEL)
+ACTION_REACTIVATE = "reactivate_operation"
+ACTIONS = (ACTION_CHANGE, ACTION_CANCEL, ACTION_REACTIVATE)
 NO_PERMISSION_WHO = "el dueño de esa operación o de la franquicia"
 WHAT_CAN_BE_CHANGED = ("Puedo cambiar el precio, la comisión, las fechas, el destino, el hotel, el nombre o el teléfono del cliente, el proveedor, la moneda y otros datos de la operación. "
                        "Dime cuál y el valor nuevo, por ejemplo «el precio es 52,000».")
 DELETE_NOTE = "No borro operaciones para que quede el historial. Sí puedo cancelarla con un motivo."
-ALREADY_CLOSED = ("esa operación ya está cancelada. Reactivarla lo hace el dueño de la franquicia desde el panel; si solo quieres corregir el motivo, dime «el motivo es …».")
+ALREADY_CLOSED = ("esa operación ya está cancelada. Reactivarla lo hace el dueño de la franquicia (desde el panel o por aquí); si solo quieres corregir el motivo, dime «el motivo es …».")
+ALREADY_CLOSED_FOR_THE_OWNER = ("esa operación ya está cancelada. Si quieres que vuelva a estar activa dime «reactívala»; si solo quieres corregir el motivo, dime «el motivo es …».")
 NOT_CANCELLED = "esa operación no está cancelada, así que no hay nada que reactivar."
 
 
@@ -203,7 +205,13 @@ def cancel_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: in
     if not can_change(operation.owner_id, salesperson_id=person, is_owner=user["role"] == "owner"):
         return _say(ResultType.NO_PERMISSION, who=NO_PERMISSION_WHO)
     if not operation.open:
-        return _not_done(ALREADY_CLOSED, operation.id)
+        if user["role"] != "owner":
+            return _not_done(ALREADY_CLOSED, operation.id)   # no reading needed: one message covers cancelling again and reactivating
+        try:
+            wants = interpret_reason(conn, tenant_id, adapter, message_text=text, asked=False, salesperson_id=person).intent == "reactivate"   # the owner may: the model says whether they want it
+        except llm.InvalidOutputError:
+            wants = False
+        return _propose_reactivate(conn, user, operation, text) if wants else _not_done(ALREADY_CLOSED_FOR_THE_OWNER, operation.id)
     try:
         reading = interpret_reason(conn, tenant_id, adapter, message_text=text, asked=asked, salesperson_id=person)
     except llm.InvalidOutputError:
@@ -217,6 +225,16 @@ def cancel_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: in
             note = f"{note + ' ' if note else ''}¿Fue un error de captura? Dime «error de captura» si es eso, o elige otro motivo."
         return _ask_reason(conn, user, operation, text, note)
     return _propose_cancel(conn, user, operation, reading.reason, reading.detail, text)
+
+
+def _propose_reactivate(conn, user: User, operation: OperationForChange, text: str) -> dict:
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    reason = operation.values.get("closure_reason")
+    data = {"operation_id": operation.id, "source_text": text[-500:]}
+    proposal = confirm.create_proposal(conn, tenant_id, person, ACTION_REACTIVATE, data, version_read=operation.version,
+                                       before={"operation_id": operation.id, "version": operation.version, "status": operation.status, "reason": reason})
+    summary = reactivate_summary(kind=operation.type, client=operation.client, destination=operation.destination, folio=operation.folio, previous_status=operation.status, reason=reason)
+    return _ask(confirm.proposal_messages(proposal.id, summary), operation.id)
 
 
 def _propose_cancel(conn, user: User, operation: OperationForChange, reason: str, detail: str | None, text: str) -> dict:
@@ -237,6 +255,12 @@ def change_executor(tenant_id: int, salesperson_id: int, *, is_owner: bool):
     def execute(conn, proposal: confirm.Proposal) -> dict:
         data = proposal.data
         try:
+            if proposal.action == ACTION_REACTIVATE:
+                back = reactivate_operation(conn, tenant_id, salesperson_id, is_owner, operation_id=int(data["operation_id"]), version_read=proposal.version_read, proposal_id=proposal.id,
+                                            commit=False)
+                was = {"cancelled": "cancelada", "lost": "perdida"}.get(back.previous_status, back.previous_status)
+                return {"change": True, "operation_id": back.operation_id, "kind": back.type, "client": back.client, "destination": back.destination, "folio": back.folio,
+                        "changes": [{"label": "el estado", "before": was, "after": "activa"}]}   # said as a change of state: no new wording
             if proposal.action == ACTION_CANCEL:
                 cancelled = cancel_operation(conn, tenant_id, salesperson_id, is_owner, operation_id=int(data["operation_id"]), reason=data["reason"], detail=data.get("detail"),
                                              version_read=proposal.version_read, proposal_id=proposal.id, commit=False)
@@ -265,6 +289,8 @@ def correct_proposal(conn, user: User, proposal: confirm.Proposal) -> dict:
     confirm.discard(conn, tenant_id, person, proposal.id)
     operation_id = int(proposal.data["operation_id"])
     text = proposal.data.get("source_text", "")
+    if proposal.action == ACTION_REACTIVATE:   # nothing in a reactivation can be corrected: it is set aside and nothing is written
+        return _say(ResultType.GENERAL_ANSWER, text="Va, no la reactivo. Si quieres otra cosa dime qué necesitas.")
     if proposal.action == ACTION_CANCEL:
         operation = load_operation(conn, tenant_id, operation_id)
         if operation is None:
