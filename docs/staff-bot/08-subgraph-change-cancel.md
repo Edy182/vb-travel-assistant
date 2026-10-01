@@ -49,3 +49,7 @@ They come from reading 4 days of real messages while building the evaluation set
    the owner reactivates from the panel is kept; over WhatsApp `explain_reactivation` is added (code, no writes), which says so and offers to notify the owner.
    There were three such requests in 4 days: to be reviewed after use.
 This subgraph's diagram (`docs/staff-bot/diagramas/subgrafo-cambiar-cancelar.html`) gets updated with these nodes before merging.
+
+## Built (2026-10-01)
+See document 06, "Built: the change and cancel subgraph", for what was built, the declared extensions of sheets 9 and 10 (`scope`, `relative`, the intent on the first message), the reactivation message without the offer to notify, the practice consulted and the measurements.
+

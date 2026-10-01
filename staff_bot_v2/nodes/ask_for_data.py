@@ -75,6 +75,9 @@ class QuestionKind(StrEnum):
     WHICH_DRAFT = "which_draft"            # "sigue" with several drafts open: which one to resume? (REG-04)
     PAYMENT_DATA = "payment_data"          # what a payment still lacks (amount, equivalent, date); free text (document 10, rules 2 and 3)
     WHICH_PAYMENT = "which_payment"        # which of a sale's payments to correct (PAG-08)
+    CHANGE_DATA = "change_data"            # what a change still lacks (an ambiguous or relative value, CMB-08); free text, read together with the first message
+    WHICH_SCOPE = "which_scope"            # a client's data: this operation only, or every operation of the client (CMB-07)
+    CLOSURE_REASON = "closure_reason"      # why it is cancelled: the numbered list of document 08, free text read by `interpret_reason` (CAN-01)
 
 
 @dataclass(frozen=True)
@@ -178,6 +181,16 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         return f"{subject['lead']} {subject['ask']}".strip()
     if kind == QuestionKind.WHICH_PAYMENT:
         return f"La venta de {subject.get('client', 'esa venta')} tiene varios abonos. ¿Cuál corrijo?"
+    if kind == QuestionKind.CHANGE_DATA:
+        return f"{subject['lead']} {subject['ask']}".strip()
+    if kind == QuestionKind.WHICH_SCOPE:
+        return f"Cambio el nombre de {subject.get('client', 'ese cliente')}. ¿Solo en esta operación o en todas las suyas?"
+    if kind == QuestionKind.CLOSURE_REASON:
+        from staff_bot_v2.contracts import ClosureReason
+        listed = "\n".join(f"{i}. {r.value}" for i, r in enumerate(ClosureReason, start=1))
+        return f"{(subject.get('note') + ' ') if subject.get('note') else ''}¿Por qué se cancela {subject.get('what', 'esta operación')}?\n\n{listed}\n\nDime el número o con tus palabras."
+    if kind == QuestionKind.FIX_WHAT and subject.get("flow") == "change":
+        return ((f"{subject['note']} " if subject.get("note") else "") + "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «el precio es 52,000» o «el hotel es Riu».")
     if kind == QuestionKind.FIX_WHAT and subject.get("flow") == "payments":
         return ((f"{subject['note']} " if subject.get("note") else "") +
                 "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «fueron 4,500» o «fue el 3 de octubre».")
@@ -187,6 +200,8 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
                 "o «regresan el 28 de diciembre».")
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "convert":
         return "Tengo varias cotizaciones abiertas que podrían ser. ¿Cuál convierto?"
+    if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") in ("change_op", "cancel_op"):
+        return f"¿Cuál {'cambio' if subject['purpose'] == 'change_op' else 'cancelo'}? Tengo varias que podrían ser."
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "payment_sale":
         return "¿A cuál venta le apunto el abono?"
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "which":

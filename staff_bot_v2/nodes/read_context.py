@@ -80,7 +80,7 @@ class UnderstandContext:
 
 # The kinds of question that belong to a registration: the ones with a way back (resuming the draft), so the ones whose capture of typed replies is bounded.
 CAPTURE_BOUNDED_KINDS = (QuestionKind.COMPLETE_DRAFT.value, QuestionKind.WHICH_CURRENCY.value, QuestionKind.FIX_WHAT.value, QuestionKind.WHICH_DRAFT.value,
-                         QuestionKind.PAYMENT_DATA.value)
+                         QuestionKind.PAYMENT_DATA.value, QuestionKind.CHANGE_DATA.value, QuestionKind.CLOSURE_REASON.value)
 
 
 def default_draft_summary(goal: str, payload: dict) -> str:

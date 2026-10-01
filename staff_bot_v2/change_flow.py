@@ -1,0 +1,348 @@
+# -*- coding: utf-8 -*-
+"""The change and cancel subgraph, wired (document 08, requests 5 and 6): change a field of a sale or quote, and cancel one.
+
+    START --(request 5)--> change : identify -> interpret_change (model) -> validate (code) -> [scope?] -> risky? -> proposal (shared confirmation) | apply and report
+       +----(request 6)--> cancel : identify -> check cancellable -> interpret_reason (model) -> [ask the reason] -> payments -> proposal (always) -> cancel
+
+And the way back in: a reply to one of its questions (`answer`), the proposal's buttons (the parent graph's `proposal` node, with `change_executor` and `correct_proposal` here).
+
+DECLARED DECISIONS (each reversible; reasons and practice in document 06, "Built: the change and cancel subgraph"):
+- **The two paths stay separate** (document 08; CLAUDE.md rule): the router's request number decides the path, a question's `path` is kept by every continuation (an answer, Corregir), and the
+  model's reading never decides it again. Only a reading of "delete" or "reactivate" inside the cancel path changes what is said, never what is done.
+- **Money and deadlines ask for confirmation; the rest is applied and reported** (CMB-01), both with the intent in the history first (document 08, decision 3) and the version compared at the write.
+  Cancelling ALWAYS asks (CAN-02). The confirmation is the shared piece: a fingerprinted proposal, 24 hours, buttons or a typed yes.
+- **Questions are answered from the database, not from a paused graph** (document 05, section 15); what an answer needs rides in the question's `subject`.
+- **Steps are functions inside one node** (document 26).
+- **Extensions of sheets 9 and 10** (document 20): `interpret_change` also returns the scope and a `relative` flag; `interpret_reason` also reads the intent on the first message (cancel, delete,
+  reactivate). So the model understands what is said and the code only protects: no keyword rules.
+- **An operation that is already cancelled** is told so in one message that covers both "cancel it again" and "reactivate it": reactivating is the owner's, from the panel (CAN-05). The
+  offer to notify the owner is NOT made: there is no notification channel yet (slice 6, Meta templates), and the bot does not offer what it cannot do. "Delete" is explained and the
+  reason is asked (CAN-08).
+- **Deleting a payment's proof, a client's phone split and other cases** are not here: a phone belongs to the client; a name can be split (CMB-07).
+
+Uses `langgraph` (the graph) and our own adapter for the model (no LangChain).
+"""
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from staff_bot_v2 import confirm, llm, spend
+from staff_bot_v2.contracts import ResultType, State, User
+from staff_bot_v2.focus import in_focus, with_focus
+from staff_bot_v2.nodes import ask_for_data as afd
+from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
+from staff_bot_v2.nodes.change_tools import (FIELDS, Change, ChangeConflict, OperationForChange, apply_changes, cancel_operation, can_change, is_risky, load_operation, parse_value,
+                                             payments_of, record_cancel_intent, record_intent, refusal, text_of)
+from staff_bot_v2.nodes.interpret_change import interpret_change
+from staff_bot_v2.nodes.interpret_reason import interpret_reason
+from staff_bot_v2.nodes.payment_tools import find_operations, recent_operations
+from staff_bot_v2.summaries import cancel_summary, change_summary, format_date, format_money
+
+FLOW = "change"
+CHANGE_REQUEST, CANCEL_REQUEST = 5, 6
+ACTION_CHANGE = "change_operation"
+ACTION_CANCEL = "cancel_operation"
+ACTIONS = (ACTION_CHANGE, ACTION_CANCEL)
+NO_PERMISSION_WHO = "el dueño de esa operación o de la franquicia"
+WHAT_CAN_BE_CHANGED = ("Puedo cambiar el precio, la comisión, las fechas, el destino, el hotel, el nombre o el teléfono del cliente, el proveedor, la moneda y otros datos de la operación. "
+                       "Dime cuál y el valor nuevo, por ejemplo «el precio es 52,000».")
+DELETE_NOTE = "No borro operaciones para que quede el historial. Sí puedo cancelarla con un motivo."
+ALREADY_CLOSED = ("esa operación ya está cancelada. Reactivarla lo hace el dueño de la franquicia desde el panel; si solo quieres corregir el motivo, dime «el motivo es …».")
+NOT_CANCELLED = "esa operación no está cancelada, así que no hay nada que reactivar."
+
+
+def _result(result_type: ResultType, **data) -> dict:
+    return {"type": result_type.value, "data": data}   # not `kind`: results carry a `kind` of their own (sale or quote)
+
+
+def _say(result_type: ResultType, **data) -> dict:
+    return {"result": _result(result_type, **data)}
+
+
+def _not_done(reason: str, operation_id: int | None = None) -> dict:
+    return with_focus(_say(ResultType.NOT_DONE, reason=reason), operation_id)
+
+
+def _ask(messages, operation_id: int | None = None) -> dict:
+    return with_focus({"output": [m.model_dump() if hasattr(m, "model_dump") else m for m in messages]}, operation_id)
+
+
+def display(key: str, value: object, currency: str) -> str:
+    """A value as the person reads it (money with its currency, dates as "20 dic 2026", nothing as "sin dato")."""
+    if value is None or value == "":
+        return "sin dato"
+    kind = FIELDS[key].kind
+    if kind == "money":
+        return format_money(Decimal(str(value)), currency)
+    if kind == "date":
+        return format_date(value if isinstance(value, date) else date.fromisoformat(str(value)))
+    return str(value)
+
+
+def _serialize(changes) -> list[dict]:
+    return [{"field": c.field, "value": text_of(c.field, c.value)} for c in changes]
+
+
+def _parse(items: list[dict]) -> list[Change]:
+    return [Change(item["field"], parse_value(item["field"], item["value"])) for item in items]
+
+
+def _what(operation: OperationForChange) -> str:
+    return f"{'la venta' if operation.type == 'sale' else 'la cotización'} de {operation.client} a {operation.destination}".strip()
+
+
+# ---- identifying the operation ----
+
+def _option(match) -> Option:
+    kind = "" if match.type == "sale" else " · cotización"
+    state = {"active": "", "cancelled": " · cancelada", "lost": " · perdida"}[match.status]
+    return Option(str(match.id), match.client, f"{match.destination}{f' · folio {match.folio}' if match.folio else ''}{kind}{state}")
+
+
+def _ask_which(conn, user: User, matches, text: str, path: str) -> dict:
+    subject = {"flow": FLOW, "purpose": f"{path}_op", "text": text}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_OPERATION, subject, [_option(m) for m in matches])
+    return _ask(messages)
+
+
+def pick_operation(conn, user: User, reference: str | None, focus: tuple[int, str, str] | None, text: str, path: str) -> tuple[int | None, dict | None]:
+    """(the operation, None) or (None, what to say). The one the router named (every word must match; the active ones first), else the one being talked about, else the person picks
+    among the latest."""
+    tenant_id = user["tenant_id"]
+    if reference:
+        matches = find_operations(conn, tenant_id, reference)
+        if not matches:
+            return None, _say(ResultType.NOT_FOUND)
+        active = [m for m in matches if m.status == "active"]
+        chosen = matches[0] if len(matches) == 1 else active[0] if len(active) == 1 else matches[0] if not active else None
+        return (chosen.id, None) if chosen else (None, _ask_which(conn, user, matches, text, path))
+    if focus:
+        return focus[0], None
+    latest = recent_operations(conn, tenant_id)
+    return (None, _ask_which(conn, user, latest, text, path)) if latest else (None, _say(ResultType.NOT_FOUND))
+
+
+# ---- request 5: change ----
+
+def _ask_data(conn, user: User, operation: OperationForChange, text: str, ask: str, lead: str | None = None) -> dict:
+    subject = {"flow": FLOW, "purpose": "data", "path": "change", "operation_id": operation.id, "text": text, "lead": lead or f"Cambio en {_what(operation)}.", "ask": ask}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.CHANGE_DATA, subject, [], operation_id=operation.id)
+    return _ask(messages, operation.id)
+
+
+def change_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int, text: str, *, today: date, scope: str | None = None, known: list[dict] | None = None) -> dict:
+    """From an operation and a message to: a proposal, the change applied and reported, a question, or the reason nothing was done. `known` are changes already read (the answer to the
+    scope question): the model is not read again."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    operation = load_operation(conn, tenant_id, operation_id)
+    if operation is None:
+        return _say(ResultType.NOT_FOUND)
+    if known is None:
+        try:
+            checked = interpret_change(conn, tenant_id, adapter, message_text=text, operation=operation, today=today, salesperson_id=person)
+        except llm.InvalidOutputError:
+            return _say(ResultType.UNCLEAR)   # never guess a change
+        if checked.unclear:
+            return _not_done(WHAT_CAN_BE_CHANGED, operation.id)
+        if checked.ask:
+            return _ask_data(conn, user, operation, text, checked.ask)
+        changes, scope = list(checked.changes), scope or checked.scope
+    else:
+        changes = _parse(known)
+    why = refusal(operation, changes, salesperson_id=person, is_owner=user["role"] == "owner")
+    if why:
+        return _not_done(why, operation.id)
+    if any(c.field == "client_name" for c in changes) and operation.other_operations and scope is None:   # CMB-07
+        subject = {"flow": FLOW, "purpose": "scope", "path": "change", "operation_id": operation.id, "text": text, "changes": _serialize(changes), "client": operation.client}
+        options = [Option("operation", "Solo esta operación"), Option("client", f"Todas las de {operation.client}"[:60])]
+        _, messages = afd.open_question(conn, tenant_id, person, QuestionKind.WHICH_SCOPE, subject, options, operation_id=operation.id)
+        return _ask(messages, operation.id)
+    if is_risky(operation, changes):
+        return _propose_change(conn, user, operation, changes, scope, text)
+    record_intent(conn, tenant_id, person, operation.id, changes)
+    try:
+        written = apply_changes(conn, tenant_id, person, user["role"] == "owner", operation_id=operation.id, changes=changes, scope=scope, version_read=operation.version)
+    except ChangeConflict as error:
+        return _not_done(f"{error}. Dime otra vez el cambio.", operation.id)
+    return done(_changed_data(written), already=False)
+
+
+def _changed_data(written) -> dict:
+    return {"change": True, "operation_id": written.operation_id, "kind": written.type, "client": written.client, "destination": written.destination, "folio": written.folio,
+            "changes": [{"label": FIELDS[a.field].label, "before": display(a.field, a.before, written.currency), "after": display(a.field, a.after, written.currency)} for a in written.applied]}
+
+
+def _propose_change(conn, user: User, operation: OperationForChange, changes: list[Change], scope: str | None, text: str) -> dict:
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    data = {"operation_id": operation.id, "changes": _serialize(changes), "scope": scope, "source_text": text[-500:]}
+    proposal = confirm.create_proposal(conn, tenant_id, person, ACTION_CHANGE, data, version_read=operation.version, before={"operation_id": operation.id, "version": operation.version})
+    record_intent(conn, tenant_id, person, operation.id, changes, proposal.id)
+    rows = [(FIELDS[c.field].label, display(c.field, operation.values.get(c.field), operation.currency), display(c.field, c.value, operation.currency)) for c in changes]
+    note = None
+    if any(c.field == "client_name" for c in changes) and operation.other_operations:
+        note = ("Solo en esta operación: las demás del cliente conservan el nombre actual." if scope == "operation" else "Se cambia en todas las operaciones de ese cliente.")
+    summary = change_summary(kind=operation.type, client=operation.client, destination=operation.destination, folio=operation.folio, rows=rows, scope_note=note)
+    return _ask(confirm.proposal_messages(proposal.id, summary), operation.id)
+
+
+# ---- request 6: cancel ----
+
+def _ask_reason(conn, user: User, operation: OperationForChange, text: str, note: str | None = None) -> dict:
+    subject = {"flow": FLOW, "purpose": "reason", "path": "cancel", "operation_id": operation.id, "text": text, "what": _what(operation), "note": note}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.CLOSURE_REASON, subject, [], operation_id=operation.id)
+    return _ask(messages, operation.id)
+
+
+def cancel_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int, text: str, *, asked: bool = False, note: str | None = None) -> dict:
+    """From an operation and a message to: the confirmation of the cancellation, the question of why, or the reason nothing was done. `asked`: the text is the answer to "why?"."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    operation = load_operation(conn, tenant_id, operation_id)
+    if operation is None:
+        return _say(ResultType.NOT_FOUND)
+    if not can_change(operation.owner_id, salesperson_id=person, is_owner=user["role"] == "owner"):
+        return _say(ResultType.NO_PERMISSION, who=NO_PERMISSION_WHO)
+    if not operation.open:
+        return _not_done(ALREADY_CLOSED, operation.id)
+    try:
+        reading = interpret_reason(conn, tenant_id, adapter, message_text=text, asked=asked, salesperson_id=person)
+    except llm.InvalidOutputError:
+        return _ask_reason(conn, user, operation, text, "No me quedó claro.")   # a model failure never loses the cancellation: the list is shown again
+    if reading.intent == "reactivate":
+        return _not_done(NOT_CANCELLED, operation.id)
+    if reading.intent == "delete":
+        note = f"{note + ' ' if note else ''}{DELETE_NOTE}"
+    if reading.reason is None:
+        if reading.overruled:
+            note = f"{note + ' ' if note else ''}¿Fue un error de captura? Dime «error de captura» si es eso, o elige otro motivo."
+        return _ask_reason(conn, user, operation, text, note)
+    return _propose_cancel(conn, user, operation, reading.reason, reading.detail, text)
+
+
+def _propose_cancel(conn, user: User, operation: OperationForChange, reason: str, detail: str | None, text: str) -> dict:
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    paid = payments_of(conn, tenant_id, operation.id)
+    data = {"operation_id": operation.id, "reason": reason, "detail": detail, "source_text": text[-500:]}
+    proposal = confirm.create_proposal(conn, tenant_id, person, ACTION_CANCEL, data, version_read=operation.version, before={"operation_id": operation.id, "version": operation.version})
+    record_cancel_intent(conn, tenant_id, person, operation.id, reason, proposal.id)
+    mention = (f"Tiene {paid.count} abono{'s' if paid.count != 1 else ''} por {format_money(paid.total, operation.currency)}: los dejo registrados, no calculo reembolsos." if paid.count else None)
+    summary = cancel_summary(kind=operation.type, client=operation.client, destination=operation.destination, folio=operation.folio, reason=reason, payments=mention, detail=detail)
+    return _ask(confirm.proposal_messages(proposal.id, summary), operation.id)
+
+
+# ---- the confirmation ----
+
+def change_executor(tenant_id: int, salesperson_id: int, *, is_owner: bool):
+    """The `execute` for `confirm.confirm`, for the two actions: writes WITHOUT committing (`confirm` commits together with marking the proposal executed)."""
+    def execute(conn, proposal: confirm.Proposal) -> dict:
+        data = proposal.data
+        try:
+            if proposal.action == ACTION_CANCEL:
+                cancelled = cancel_operation(conn, tenant_id, salesperson_id, is_owner, operation_id=int(data["operation_id"]), reason=data["reason"], detail=data.get("detail"),
+                                             version_read=proposal.version_read, proposal_id=proposal.id, commit=False)
+                return {"cancel": True, "operation_id": cancelled.operation_id, "kind": cancelled.type, "client": cancelled.client, "destination": cancelled.destination,
+                        "reason": cancelled.reason, "payments_count": cancelled.payments.count, "payments_total": str(cancelled.payments.total), "currency": cancelled.currency}
+            written = apply_changes(conn, tenant_id, salesperson_id, is_owner, operation_id=int(data["operation_id"]), changes=_parse(data["changes"]), scope=data.get("scope"),
+                                    version_read=proposal.version_read, proposal_id=proposal.id, commit=False)
+        except ChangeConflict as error:
+            raise confirm.ConflictError(str(error), say=f"{error}. Dime otra vez lo que necesitas y lo preparo de nuevo.") from error
+        return _changed_data(written)
+    return execute
+
+
+def done(result: dict, *, already: bool) -> dict:
+    """What a confirmed (or directly applied) proposal says."""
+    if result.get("cancel"):
+        fields = {k: result[k] for k in ("kind", "client", "destination", "reason", "payments_count", "payments_total", "currency")}
+        return with_focus(_say(ResultType.CANCELLED, already=already, **fields), result.get("operation_id"))
+    fields = {k: result[k] for k in ("kind", "client", "destination", "changes")}
+    return with_focus(_say(ResultType.CHANGED, already=already, **fields), result.get("operation_id"))
+
+
+def correct_proposal(conn, user: User, proposal: confirm.Proposal) -> dict:
+    """`Corregir`: the proposal is set aside (nothing is written) and the person is asked what is wrong, KEEPING the path: a cancellation asks the reason again, a change asks what to fix."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    confirm.discard(conn, tenant_id, person, proposal.id)
+    operation_id = int(proposal.data["operation_id"])
+    text = proposal.data.get("source_text", "")
+    if proposal.action == ACTION_CANCEL:
+        operation = load_operation(conn, tenant_id, operation_id)
+        if operation is None:
+            return _say(ResultType.NOT_FOUND)
+        return _ask_reason(conn, user, operation, text, "Va, la corrijo.")
+    subject = {"flow": FLOW, "purpose": "fix", "path": "change", "operation_id": operation_id, "text": text, "note": "Va, la corrijo."}
+    _, messages = afd.open_question(conn, tenant_id, person, QuestionKind.FIX_WHAT, subject, [], operation_id=operation_id)
+    return _ask(messages, operation_id)
+
+
+# ---- the way back in: an answered question ----
+
+def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcome, *, today: date) -> dict:
+    """What an answered question leads to. A chosen id or scope comes from the options WE stored, never from the person's words; a typed answer is read together with the original message,
+    in the path the question belongs to."""
+    subject, chosen = outcome.subject, outcome.answer
+    purpose = subject.get("purpose")
+    if purpose == "change_op":
+        return change_step(conn, adapter, user, int(chosen["value"]), subject["text"], today=today)
+    if purpose == "cancel_op":
+        return cancel_step(conn, adapter, user, int(chosen["value"]), subject["text"])
+    if purpose in ("data", "fix"):
+        joined = f"{subject['text']}. {'Corrección: ' if purpose == 'fix' else ''}{chosen['text']}"
+        return change_step(conn, adapter, user, int(subject["operation_id"]), joined, today=today)
+    if purpose == "scope":
+        return change_step(conn, adapter, user, int(subject["operation_id"]), subject["text"], today=today, scope=chosen["value"], known=subject["changes"])
+    if purpose == "reason":
+        return cancel_step(conn, adapter, user, int(subject["operation_id"]), chosen["text"], asked=True, note=None)
+    raise ValueError(f"a {FLOW} question with no known purpose: {subject}")
+
+
+# ---- the graph ----
+
+def make_change(get_conn, adapter: llm.ProviderAdapter):
+    """The (uncompiled) `StateGraph` of the subgraph. The connection is never in the state."""
+    from langgraph.graph import END, START, StateGraph
+
+    from staff_bot_v2.register_flow import local_today
+
+    def _text(state: State) -> str:
+        return (state.get("context") or {}).get("queued_text") or state["input"].get("text", "")
+
+    def _guarded(state: State, run) -> dict:
+        try:
+            return run()
+        except (spend.BudgetExceeded, spend.ProviderCapError) as error:
+            control = dict(state.get("control") or {})
+            control["errors"] = [*control.get("errors", []), f"change: {type(error).__name__}"]
+            return {**_say(ResultType.NOT_AVAILABLE), "control": control}
+
+    def run(path: str, state: State) -> dict:
+        user, text = state["user"], _text(state)
+
+        def go() -> dict:
+            conn = get_conn()
+            operation_id, said = pick_operation(conn, user, state.get("operation_reference"), in_focus(conn, user, state), text, path)
+            if operation_id is None:
+                return said
+            if path == "change":
+                return change_step(conn, adapter, user, operation_id, text, today=local_today(state))
+            return cancel_step(conn, adapter, user, operation_id, text)
+        return _guarded(state, go)
+
+    def by_request(state: State) -> str:
+        first = (state.get("requests") or [None])[0]
+        if first == CHANGE_REQUEST:
+            return "change"
+        if first == CANCEL_REQUEST:
+            return "cancel"
+        raise ValueError(f"the change subgraph got request {first!r}; it handles {CHANGE_REQUEST} and {CANCEL_REQUEST}")
+
+    graph = StateGraph(State)
+    graph.add_node("change", lambda state: run("change", state))
+    graph.add_node("cancel", lambda state: run("cancel", state))
+    graph.add_conditional_edges(START, by_request, ["change", "cancel"])
+    graph.add_edge("change", END)
+    graph.add_edge("cancel", END)
+    return graph
+
+
+__all__ = ["ACTIONS", "FLOW", "answer", "change_executor", "correct_proposal", "done", "make_change"]

@@ -18,6 +18,8 @@ fill exactly this):
 - registered         {kind: "quote"|"sale", folio_number, client, destination, departure_date=None, return_date=None (ISO), already=False}
 - converted          {folio_number, client, destination, already=False}
 - payment_logged     {client, destination, amount, currency, balance (negative = credit), already=False, proof_saved=False}
+- changed            {kind, client, destination, changes: [{label, before, after}] (shown values), already=False}
+- cancelled          {kind, client, destination, reason, payments_count, payments_total, currency, already=False}
 - payment_corrected  {client, destination, amount, before_amount, currency, balance, already=False}
 - document_saved     {document_type, client, destination, already_had_it=False}
 - document_pending   {file_name}
@@ -184,6 +186,22 @@ def result_messages(result: Result) -> list[OutputMessage]:
         if data.get("departure_date") and data.get("return_date"):
             dates = f" ({format_date(date.fromisoformat(data['departure_date']))} al {format_date(date.fromisoformat(data['return_date']))})"
         return _text(f"Listo, registré {what} de {where}{dates}. Folio {data['folio_number']}.")
+    if kind == ResultType.CHANGED:
+        where = describe_operation(data.get("client") or "", data.get("destination") or "")
+        what = "la venta" if data.get("kind") == "sale" else "la cotización"
+        changes = data["changes"]
+        if len(changes) == 1:
+            only = changes[0]
+            return _text(f"Hecho: en {what} de {where}, {only['label']} pasó de {only['before']} a {only['after']}.")
+        listed = "\n".join(f"• {c['label'][0].upper() + c['label'][1:]}: de {c['before']} a {c['after']}" for c in changes)
+        return _text(f"Hecho: en {what} de {where}:\n{listed}")
+    if kind == ResultType.CANCELLED:
+        where = describe_operation(data.get("client") or "", data.get("destination") or "")
+        opening = f"Cancelé la venta de {where}." if data.get("kind") == "sale" else f"Marqué como perdida la cotización de {where}."
+        count, total = data.get("payments_count") or 0, data.get("payments_total")
+        paid = (f" Tenía {count} abono{'s' if count != 1 else ''} por {format_money(Decimal(total), data['currency'])}: quedan registrados, no calculo reembolsos." if count else "")
+        mistake = " Como es un error de captura, no cuenta en los reportes." if data.get("reason") == "Error de captura" else ""
+        return _text(f"{opening} Motivo: {data['reason']}.{paid}{mistake}")
     if kind in (ResultType.PAYMENT_LOGGED, ResultType.PAYMENT_CORRECTED):
         where = describe_operation(data.get("client") or "", data.get("destination") or "")
         paid = format_money(Decimal(data["amount"]), data["currency"])

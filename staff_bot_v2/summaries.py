@@ -130,3 +130,37 @@ def payment_summary(*, client: str, destination: str, folio: int | None, currenc
     if len(text) > MAX_SUMMARY_CHARS:
         raise ValueError(f"the summary has {len(text)} characters; the limit is {MAX_SUMMARY_CHARS}")
     return text
+
+
+def _where(client: str, destination: str, folio: int | None) -> str:
+    return f"{_cut(client, CAPS['name'])} a {_cut(destination, CAPS['place'])}" + (f" (folio {folio})" if folio else "")
+
+
+def change_summary(*, kind: str, client: str, destination: str, folio: int | None, rows: list[tuple[str, str, str]], scope_note: str | None = None) -> str:
+    """The summary of a change (document 08, decision 2: it shows BEFORE and AFTER; document 14, decision 8: built by code). `rows` are (what, before, after), already formatted."""
+    lines = [f"Esto entendí del cambio en la {'venta' if kind == 'sale' else 'cotización'}:", f"• {_where(client, destination, folio)}"]
+    for label, before, after in rows:
+        lines.append(f"• {label[0].upper() + label[1:]}: de {_cut(before, CAPS['name'])} a {_cut(after, CAPS['name'])}")
+    if scope_note:
+        lines.append(scope_note)
+    lines.append("¿Lo cambio así?")
+    text = "\n".join(lines)
+    if len(text) > MAX_SUMMARY_CHARS:
+        raise ValueError(f"the summary has {len(text)} characters; the limit is {MAX_SUMMARY_CHARS}")
+    return text
+
+
+def cancel_summary(*, kind: str, client: str, destination: str, folio: int | None, reason: str, payments: str | None = None, detail: str | None = None) -> str:
+    """The summary of a cancellation (CAN-02, CAN-03: it mentions the payments and only records them, no refund is computed)."""
+    what = "la venta" if kind == "sale" else "la cotización (se marca como perdida)"
+    lines = [f"Esto entendí: cancelar {what}:", f"• {_where(client, destination, folio)}", f"• Motivo: {reason}"]
+    if detail:
+        lines.append(f"• Detalle: {_cut(detail, CAPS['notes'])}")
+    if payments:
+        lines.append(f"• {payments}")
+    lines.append("¿La cancelo así?")
+    text = "\n".join(lines)
+    if len(text) > MAX_SUMMARY_CHARS:
+        raise ValueError(f"the summary has {len(text)} characters; the limit is {MAX_SUMMARY_CHARS}")
+    return text
+
