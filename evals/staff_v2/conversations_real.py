@@ -889,6 +889,64 @@ def pay_yesterdays_payment_is_corrected_not_added(scene):
     return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("10000.00"), "corrected"), (Decimal("4000.00"), "active")] else ("WRONG", f"rows {rows}")
 
 
+def pay_corregir_on_a_new_payment_stays_a_new_payment(scene):
+    """The first real chat of payments (2026-10-01): "Norma abono 15 mil" + Corregir + "Fueron 25 mil" answered "esa venta no tiene abonos registrados"."""
+    from decimal import Decimal
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    sent = scene.say("Norma abono 15 mil")
+    asked = scene.say(button=proposal_button(sent, "fix"))
+    if "¿Qué quieres corregir?" not in text_of(asked):
+        return "OTHER", text_of(asked)[:200]
+    again = scene.say("Fueron 25 mil")
+    shown = text_of(again)
+    if "Esto entendí del abono:" not in shown or "$25,000" not in shown:
+        return "WRONG", shown[:240]
+    scene.say(button=proposal_button(again, "ok"))
+    rows = pay_payments(scene, operation_id)
+    return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("25000.00"), "active")] else ("WRONG", f"rows {rows}")
+
+
+def pay_corregir_on_a_correction_stays_a_correction(scene):
+    from datetime import date
+    from decimal import Decimal
+    from staff_bot_v2.nodes.payment_tools import record_payment
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    record_payment(scene.conn, scene.tenant, scene.person, operation_id=operation_id, amount=Decimal("10000"), pay_date=date(2026, 9, 28), idempotency_key="seed")
+    sent = scene.say("el abono de ayer de Norma fueron 4 mil")
+    asked = scene.say(button=proposal_button(sent, "fix"))
+    if "¿Qué quieres corregir?" not in text_of(asked):
+        return "OTHER", text_of(asked)[:200]
+    again = scene.say("mejor 3 mil")
+    shown = text_of(again)
+    if "corrección" not in shown or "Antes: $10,000" not in shown or "$3,000" not in shown:
+        return "WRONG", shown[:240]
+    scene.say(button=proposal_button(again, "ok"))
+    rows = pay_payments(scene, operation_id)
+    return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("10000.00"), "corrected"), (Decimal("3000.00"), "active")] else ("WRONG", f"rows {rows}")
+
+
+def pay_discard_writes_nothing(scene):
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    sent = scene.say("Norma abonó 10 mil")
+    done = scene.say(button=proposal_button(sent, "no"))
+    return ("ok", "") if not pay_payments(scene, operation_id) and "descart" in text_of(done) else ("WRONG", f"{pay_payments(scene, operation_id)} {text_of(done)[:120]}")
+
+
+def pay_a_reply_to_the_question_completes_the_payment_it_was_about(scene):
+    from decimal import Decimal
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    asked = scene.say("Norma abonó")
+    if "monto" not in text_of(asked).lower():
+        return "OTHER", text_of(asked)[:200]
+    sent = scene.say("eran 10 mil")                                                              # "eran" sounds like a correction; it is still the payment being logged
+    shown = text_of(sent)
+    if "Esto entendí del abono:" not in shown or "$10,000" not in shown:
+        return "WRONG", shown[:240]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = pay_payments(scene, operation_id)
+    return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("10000.00"), "active")] else ("WRONG", f"rows {rows}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay")]
 

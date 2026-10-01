@@ -218,6 +218,13 @@ nunca "construir menos de lo que dice el diseño" sin decirlo.
   llevan su nota de por qué.
 - Los errores residuales anotados en los docs son deuda conocida: no esperar a que salgan en uso.
 - Correr `python evals/staff_v2/sin_contratos_huecos.py` (gratis): falla si un campo del estado declarado en el doc 20 no tiene quien lo escriba y lo lea.
+- **Caminos del subgrafo contra el doc**: si el doc del subgrafo separa dos caminos (p. ej. "nuevo abono" y "corregir", doc 10), el código los mantiene separados, y un flujo que
+  continúa (la respuesta a una pregunta, el botón Corregir) conserva el camino en el que iba; la lectura del modelo sobre el texto combinado no lo decide de nuevo. Juntar caminos
+  en una sola lectura del modelo es una desviación: se declara y se prueba con el modelo real.
+- **Cada camino y cada botón con el modelo real antes del PR, y no escribir "probado" sin eso.** Por cada subgrafo: Confirmar, Corregir (sobre cada tipo de propuesta), Descartar y la
+  respuesta a cada pregunta que pueda hacer, como escenarios de `evals/staff_v2/conversations_real.py` (~$0.015 cada uno, por nombre exacto con `--only`). Las pruebas con modelo
+  falso prueban el cableado, no lo que el modelo hace con un texto combinado: el guion decide por él. (2026-10-01: "Norma abono 15 mil" + Corregir + "Fueron 25 mil" se leyó como
+  corrección de un abono ya guardado; las pruebas con modelo falso pasaban y ningún escenario real cubría Corregir.)
 
 **Revisar el chat real tras cada despliegue** (`/debug/conversation`) y, para cada fallo, preguntar
 primero "¿esto ya estaba en los diseños?" antes de proponer el arreglo; si estaba, decirlo con

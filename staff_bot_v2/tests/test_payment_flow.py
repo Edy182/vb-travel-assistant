@@ -524,3 +524,48 @@ def test_a_payment_that_fails_to_be_written_leaves_its_proof_pending_not_linked(
     scene.conn.commit()
     scene.say(button=proposal_button(sent, "ok"))
     assert rows(scene.conn, a) == [] and documents(scene)[0][1:4] == ("pending", None, None)
+
+
+# ---- a flow that continues keeps its path (document 10: "new payment" and "correct" are two paths; document 14: a correction goes back to the subgraph that asked) ----
+
+def test_corregir_on_the_summary_of_a_NEW_payment_stays_a_new_payment_even_if_the_model_reads_the_combined_text_as_a_correction(scene):
+    """The first real chat (2026-10-01): "Julian abono 15 mil" + Corregir + "Fueron 25 mil" answered "esa venta no tiene abonos registrados"."""
+    a = sale(scene)
+    scene.model.will(route9(), reading(amount_words="15 mil", amount="15000"))
+    sent = scene.say("Norma abono 15 mil")
+    scene.say(button=proposal_button(sent, "fix"))
+    scene.model.will(answers(), reading(action="correct", amount_words="25 mil", amount="25000"))          # what the real model did with the combined text
+    again = scene.say("Fueron 25 mil")
+    assert "Esto entendí del abono:" in text_of(again) and "Monto: $25,000 MXN" in text_of(again) and "no tiene abonos" not in text_of(again)
+    scene.say(button=proposal_button(again, "ok"))
+    assert [(r[1], r[3]) for r in rows(scene.conn, a)] == [(Decimal("25000.00"), "active")]
+
+
+def test_corregir_on_the_summary_of_a_correction_stays_a_correction(scene):
+    a = sale(scene)
+    pay(scene.conn, scene.tenant, scene.person, a, "10000", pay_date=date(2026, 9, 27))
+    scene.model.will(route9(), reading(action="correct", amount_words="4 mil", amount="4000"))
+    sent = scene.say("el abono de Norma fueron 4 mil")
+    scene.say(button=proposal_button(sent, "fix"))
+    scene.model.will(answers(), reading(action="log", amount_words="3 mil", amount="3000"))                # read as a NEW payment this time
+    again = scene.say("fueron 3 mil")
+    assert "Esto entendí de la corrección de un abono:" in text_of(again) and "Antes: $10,000 MXN" in text_of(again)
+
+
+def test_a_question_about_what_a_new_payment_lacks_keeps_it_a_new_payment(scene):
+    a = sale(scene)
+    scene.model.will(route9(), reading())
+    scene.say("Norma abonó")
+    scene.model.will(answers(), reading(action="correct", amount_words="10 mil", amount="10000"))
+    sent = scene.say("eran 10 mil")                                                                       # "eran" sounds like a correction
+    assert "Esto entendí del abono:" in text_of(sent) and "no tiene abonos" not in text_of(sent)
+    scene.say(button=proposal_button(sent, "ok"))
+    assert len(rows(scene.conn, a)) == 1
+
+
+def test_a_delete_request_is_still_recognised_inside_a_continued_flow(scene):
+    a = sale(scene)
+    scene.model.will(route9(), reading())
+    scene.say("Norma abonó")
+    scene.model.will(answers(), reading(action="delete"))
+    assert "no borro abonos por aquí" in text_of(scene.say("mejor borra ese abono")) and rows(scene.conn, a) == []
