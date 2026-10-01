@@ -87,6 +87,7 @@ class RouterContext:
     pending_question: str | None = None
     last_bot: str | None = None
     earlier_bot: tuple[str, ...] = ()  # the bot's lines before the last one, newest first (document 20, sheet 1: "the last four lines"); empty = the prompt is what it always was
+    previous_user: tuple[str, ...] = ()  # what the PERSON said before this message, newest first (document 06, "Conversation memory"); empty = the prompt is what it always was
     open_drafts: tuple[str, ...] = ()
     channel_source: str = "text"  # "audio" = transcribed by speech to text: may contain errors
     file_names: tuple[str, ...] = ()
@@ -141,6 +142,9 @@ Rules:
   "Register it as a quote" with a file is 1.
 - A short follow-up that only makes sense as a continuation of what the bot just said ("y la franquicia", "¿y el de Ana?", "y en dólares") is the same kind of request as that
   message, not "unclear" and not out of scope: if the bot just answered a question about the person's data, the follow-up is a query (4).
+- A message that is only a name, a place or a short phrase that completes what the person asked in their PREVIOUS message (given as "The person's previous messages"), usually right after the
+  bot said it could not find or do something ("Marisol" after "conviértela en venta" failed), is that previous request again with the new detail: give the previous message's request
+  number and put the name in operation_reference. A message that is a complete request of its own is classified on its own, whatever came before.
 - A greeting, "ok", "ya está", "prueba" or a message you cannot tell the purpose of is special = "unclear".
   Audio messages are transcriptions and may contain errors: when a key word is doubtful, prefer "unclear".
 - special = "out_of_scope" is for anything not about the agency's sales, quotes and travel selling (sports, poems,
@@ -176,6 +180,7 @@ def build_user_prompt(text: str, context: RouterContext) -> str:
         f"Pending question: {_quote(context.pending_question)}\n"
         f"Bot's last message: {_quote(context.last_bot)}\n"
         + (f"Bot's earlier messages, newest first: {json.dumps(list(context.earlier_bot), ensure_ascii=False)}\n" if context.earlier_bot else "")
+        + (f"The person's previous messages, newest first: {json.dumps(list(context.previous_user), ensure_ascii=False)}\n" if context.previous_user else "")
         + f"Open drafts:\n{drafts}\n"
         f"Channel: {context.channel_source}\n"
         f"Files: {files}\n"

@@ -59,7 +59,7 @@ def _pending_from_dict(d: dict | None) -> PendingQuestionInfo | None:
 
 def _context_to_dict(u: UnderstandContext) -> dict:
     return {"pending": _pending_to_dict(u.pending) if u.pending else None, "pending_text": u.router.pending_question,
-            "last_bot": u.router.last_bot, "earlier_bot": list(u.router.earlier_bot), "open_drafts": list(u.router.open_drafts),
+            "last_bot": u.router.last_bot, "earlier_bot": list(u.router.earlier_bot), "previous_user": list(u.router.previous_user), "open_drafts": list(u.router.open_drafts),
             "open_questions": u.open_questions, "open_proposal_id": u.open_proposal, "channel_source": u.router.channel_source,
             "drafts": [{"id": d.id, "client": d.client, "destination": d.destination} for d in u.drafts],
             "file_names": list(u.router.file_names)}
@@ -67,7 +67,7 @@ def _context_to_dict(u: UnderstandContext) -> dict:
 
 def _router_context(ctx: dict) -> RouterContext:
     return RouterContext(pending_question=ctx["pending_text"], last_bot=ctx["last_bot"],
-                         earlier_bot=tuple(ctx.get("earlier_bot") or ()), open_drafts=tuple(ctx["open_drafts"]), channel_source=ctx["channel_source"],
+                         earlier_bot=tuple(ctx.get("earlier_bot") or ()), previous_user=tuple(ctx.get("previous_user") or ()), open_drafts=tuple(ctx["open_drafts"]), channel_source=ctx["channel_source"],
                          file_names=tuple(ctx["file_names"]))
 
 

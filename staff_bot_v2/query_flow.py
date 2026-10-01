@@ -68,13 +68,14 @@ def _answer(conn, adapter, user: User, question: str, results: dict) -> dict:
     return _say(ResultType.QUERY, text=text)
 
 
-def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today, recent_bot: tuple[str, ...] = (), focus: tuple[int, str, str] | None = None) -> dict:
+def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today, recent_bot: tuple[str, ...] = (), focus: tuple[int, str, str] | None = None,
+             previous_user: tuple[str, ...] = ()) -> dict:
     """From a question to: the answer, or which operation it is about, or that it cannot be answered. `recent_bot` and `focus` are the conversation's context (document 20, sheet 1
     and section 1): with them a follow-up ("y la franquicia", "de qué vendedor es") is read against what was just said; without them nothing changes."""
     tenant_id = user["tenant_id"]
     try:
         plan = plan_query(conn, tenant_id, adapter, message_text=text, today=today, salesperson_id=user["salesperson_id"], recent_bot=recent_bot,
-                          focus=focus[1:] if focus else None)
+                          focus=focus[1:] if focus else None, previous_user=previous_user)
     except llm.InvalidOutputError:
         return _say(ResultType.UNCLEAR)  # never guess what to read
     if plan.tool == "unsupported":
@@ -131,7 +132,7 @@ def make_query(get_conn, adapter: llm.ProviderAdapter):
         context = state.get("context") or {}
         recent = tuple(line for line in [context.get("last_bot"), *(context.get("earlier_bot") or ())] if line)
         return _guarded(state, lambda: ask_step(get_conn(), adapter, state["user"], _wording_text(state), today=register_flow.local_today(state), recent_bot=recent,
-                                                focus=_in_focus(get_conn(), state["user"], state)))
+                                                focus=_in_focus(get_conn(), state["user"], state), previous_user=tuple(context.get("previous_user") or ())))
 
     def general(state: State) -> dict:
         return _guarded(state, lambda: general_step(get_conn(), adapter, state["user"], _wording_text(state)))
