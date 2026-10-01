@@ -1221,6 +1221,29 @@ def pay_change_to_paid_x_is_a_correction_of_the_payment_not_a_new_one(scene):
     return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("48000.00"), "corrected"), (Decimal("45000.00"), "active")] else ("WRONG", f"rows {rows}")
 
 
+def pay_a_relative_ask_is_answered_once_and_corregir_keeps_the_payment(scene):
+    """The second chat of 2026-10-01: after "Quitale 2 mil" the final amount was asked three times ("Pagado, 35 mil", "35 mil"), and Corregir asked which payment again."""
+    from datetime import date
+    from decimal import Decimal
+    from staff_bot_v2.nodes.payment_tools import record_payment
+    operation_id = seed_sale(scene, "Julian Rivas", "Cancún", price="48000")
+    for key, amount in (("seed1", "23000"), ("seed2", "25000")):
+        record_payment(scene.conn, scene.tenant, scene.person, operation_id=operation_id, amount=Decimal(amount), pay_date=date(2026, 9, 30), idempotency_key=key)
+    scene.say("Cambia lo abonado de julian")
+    ask = text_of(scene.say("Quitale 2 mil"))
+    if "valor final" not in ask.lower():
+        return "WRONG", f"the relative amount was not asked for the final value: {ask[:200]}"
+    which = scene.say("Pagado, 35 mil")
+    if "valor final" in text_of(which).lower() or "cuál corrijo" not in text_of(which).lower():
+        return "WRONG", f"the final amount was asked again instead of which payment: {text_of(which)[:200]}"
+    chosen = scene.say(button=next(b["id"] for b in which[-1][1]["buttons"] if "25,000" in b["label"]))
+    scene.say(button=proposal_button(chosen, "fix"))
+    again = text_of(scene.say("Fueron 15 mil"))
+    if "cuál corrijo" in again.lower() or "Antes: $25,000" not in again or "$15,000" not in again:
+        return "WRONG", f"Corregir forgot the payment: {again[:240]}"
+    return "ok", ""
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl")]
 
