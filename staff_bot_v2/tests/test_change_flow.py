@@ -437,11 +437,12 @@ def test_asking_to_delete_explains_it_is_not_deleted_and_goes_on_with_the_reason
     assert values(scene, a, "status") == ("cancelled",) and scene.rows("SELECT count(*) FROM operations WHERE tenant_id = %s")[0][0] == 1       # CAN-08: nothing deleted
 
 
-def test_reactivating_is_the_owners_from_the_panel_and_a_cancelled_one_cannot_be_cancelled_again(scene):
-    a = quote(scene.conn, scene.tenant, scene.person, "Marisol Ruiz Vega", "Cancún", status="lost")
-    scene.model.will(routes(6, "Marisol"))
-    said = text_of(scene.say("reactiva la de Marisol"))
-    assert "ya está cancelada. Reactivarla lo hace el dueño de la franquicia desde el panel" in said and scene.model.calls == 1       # no second reading: one message covers both
+def test_reactivating_is_the_owners_and_a_not_cancelled_one_has_nothing_to_reactivate(scene):
+    """CAN-05 as decided by Edgar on 2026-10-01: the franchise owner can do it over WhatsApp (see the tests of the reactivation below); anyone else is told it is the owner's."""
+    a = quote(scene.conn, scene.tenant, scene.person, "Lorena Quiroz Vega", "Mérida", status="lost")
+    scene.model.will(routes(6, "Lorena"))
+    said = text_of(scene.say("reactiva la de Lorena"))
+    assert "ya está cancelada. Reactivarla lo hace el dueño de la franquicia (desde el panel o por aquí)" in said and scene.model.calls == 1       # no second reading: one message covers both
     assert values(scene, a, "status") == ("lost",)
     sale(scene)
     scene.model.will(routes(6), reason(intent="reactivate"))
@@ -531,3 +532,72 @@ def test_a_change_after_a_cancellation_cannot_touch_the_data(scene):
     scene.say(button=proposal_button(sent, "ok"))
     scene.model.will(routes(5), reading(item("price", "1 mil", "1000")))
     assert "está cancelada y ya no se edita" in text_of(scene.say("el precio de Norma es 1 mil")) and values(scene, a, "sale_price") == (Decimal("50000.00"),)
+
+
+# ---- the franchise owner reactivates (CAN-05, decided by Edgar 2026-10-01) ----
+
+def cancelled_sale(scene, why="Desistió"):
+    from staff_bot_v2.nodes.change_tools import cancel_operation
+    a = sale(scene)
+    cancel_operation(scene.conn, scene.tenant, scene.person, False, operation_id=a, reason=why)
+    return a
+
+
+def reactivation_proposal(scene):
+    scene.model.will(routes(6), reason(intent="reactivate"))
+    return scene.say("reactiva la de Norma", role="owner")
+
+
+def test_the_franchise_owner_reactivates_with_a_confirmation_that_says_why_it_was_closed_and_what_does_not_come_back(scene):
+    a = cancelled_sale(scene, "Mejor precio afuera")
+    sent = reactivation_proposal(scene)
+    shown = text_of(sent)
+    assert "Esto entendí: reactivar la venta:" in shown and "Estaba cancelada por: Mejor precio afuera" in shown and "recordatorios que se apagaron" in shown and "¿La reactivo así?" in shown
+    assert values(scene, a, "status") == ("cancelled",) and sent[-1][0] == "buttons"                        # nothing before the tap
+    done = scene.say(button=proposal_button(sent, "ok"), role="owner")
+    assert text_of(done) == "Hecho: en la venta de Norma Beltrán Ríos a Los Cabos, el estado pasó de cancelada a activa."
+    assert values(scene, a, "status", "closure_reason") == ("active", None)
+
+
+def test_a_salesperson_who_is_not_the_franchise_owner_is_told_it_is_the_owners_and_nothing_is_read(scene):
+    a = cancelled_sale(scene)
+    scene.model.will(routes(6))
+    said = text_of(scene.say("reactiva la de Norma"))
+    assert "Reactivarla lo hace el dueño de la franquicia" in said and scene.model.calls == 1 and values(scene, a, "status") == ("cancelled",)
+
+
+def test_the_owner_who_says_cancel_again_is_told_it_is_cancelled_and_how_to_reactivate_it(scene):
+    a = cancelled_sale(scene)
+    scene.model.will(routes(6), reason(intent="cancel", reason="Desistió"))
+    said = text_of(scene.say("cancela la de Norma, desistió", role="owner"))
+    assert "ya está cancelada. Si quieres que vuelva a estar activa dime «reactívala»" in said and values(scene, a, "status") == ("cancelled",)
+
+
+def test_descartar_a_reactivation_writes_nothing_and_corregir_sets_it_aside(scene):
+    a = cancelled_sale(scene)
+    sent = reactivation_proposal(scene)
+    assert "la descarté" in text_of(scene.say(button=proposal_button(sent, "no"), role="owner")) and values(scene, a, "status") == ("cancelled",)
+    sent = reactivation_proposal(scene)
+    assert "Va, no la reactivo" in text_of(scene.say(button=proposal_button(sent, "fix"), role="owner")) and values(scene, a, "status") == ("cancelled",)
+
+
+def test_a_reactivation_whose_operation_moved_before_the_tap_is_refused_and_the_second_tap_repeats_the_result(scene):
+    a = cancelled_sale(scene)
+    sent = reactivation_proposal(scene)
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET version = version + 1 WHERE id = %s", (a,))
+    scene.conn.commit()
+    assert "cambió mientras confirmabas" in text_of(scene.say(button=proposal_button(sent, "ok"), role="owner")) and values(scene, a, "status") == ("cancelled",)
+    sent = reactivation_proposal(scene)
+    button = proposal_button(sent, "ok")
+    scene.say(button=button, role="owner")
+    assert "pasó de cancelada a activa" in text_of(scene.say(button=button, role="owner")) and values(scene, a, "status") == ("active",)
+
+
+def test_a_lost_quote_is_reactivated_too(scene):
+    a = quote(scene.conn, scene.tenant, scene.person, "Marisol Ruiz Vega", "Cancún", status="lost")
+    scene.model.will(routes(6, "Marisol"), reason(intent="reactivate"))
+    sent = scene.say("reactiva la cotización de Marisol", role="owner")
+    assert "reactivar la cotización" in text_of(sent) and "Estaba perdida por: Desistió" in text_of(sent)
+    done = text_of(scene.say(button=proposal_button(sent, "ok"), role="owner"))
+    assert "el estado pasó de perdida a activa" in done and values(scene, a, "status") == ("active",)

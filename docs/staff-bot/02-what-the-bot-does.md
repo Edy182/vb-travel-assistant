@@ -90,7 +90,7 @@ the bot does on its own. Agreed with Edgar; the details of each point are being 
 - Cancelling (request 6): (1) the reason is mandatory and chosen from a numbered list; (2) the bot
   asks for confirmation with buttons before cancelling; (3) if there are payments, it mentions them and only records, it doesn't
   compute refunds; (4) each person cancels their own and the tenant's owner anyone's;
-  (5) reactivating is only done by the owner from the panel, not over WhatsApp: if someone asks for it over WhatsApp the bot
+  (5) **reactivating is only done by the franchise owner, from the panel or over WhatsApp with confirmation (decided by Edgar, 2026-10-01; this line used to say "from the panel, not over WhatsApp")**; anyone else who asks gets told it is the owner's; the older text follows: if someone asks for it over WhatsApp the bot
   explains it and offers to notify the owner (there were three such requests in 4 days; review after use whether it's worth letting
   the owner do it over WhatsApp with confirmation); asking to "delete" or "erase" an operation is treated as
   cancelling: the bot explains it isn't deleted so the history stays, and continues with the reason; (6) on cancelling,

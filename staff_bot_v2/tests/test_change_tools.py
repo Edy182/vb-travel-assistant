@@ -369,3 +369,74 @@ def test_cancelling_turns_off_the_reminders_and_keeps_the_documents_and_the_paym
         assert cur.fetchone() == (1,)
         cur.execute("SELECT count(*) FROM payments WHERE operation_id = %s", (a,))
         assert cur.fetchone() == (1,)                                                                  # recorded, never touched: no refunds are computed
+
+
+# ---- reactivating (CAN-05, decided by Edgar 2026-10-01): the franchise owner only ----
+
+def test_the_franchise_owner_brings_a_cancelled_sale_and_a_lost_quote_back_with_the_history(conn, who):
+    from staff_bot_v2.nodes.change_tools import reactivate_operation
+    tenant, me, _ = who
+    s, q = sale(conn, tenant, me), quote(conn, tenant, me, "Pedro Luna Soto", "Oaxaca")
+    cancel_operation(conn, tenant, me, False, operation_id=s, reason="Mejor precio afuera", detail="otra agencia")
+    cancel_operation(conn, tenant, me, False, operation_id=q, reason="Sin respuesta")
+    back_sale = reactivate_operation(conn, tenant, me, True, operation_id=s)
+    back_quote = reactivate_operation(conn, tenant, me, True, operation_id=q)
+    assert (back_sale.previous_status, back_sale.previous_reason, back_quote.previous_status) == ("cancelled", "Mejor precio afuera", "lost")
+    assert row(conn, s, "status", "closure_reason", "closure_detail", "version") == ("active", None, "", 3)
+    assert row(conn, q, "status", "closure_reason") == ("active", None)
+    assert [(h[1], h[2], h[3]) for h in history(conn, s) if h[0] == "reactivated"] == [("status", "cancelled", "active"), ("closure_reason", "Mejor precio afuera", None)]
+
+
+def test_only_the_franchise_owner_reactivates_and_only_what_is_closed_and_with_the_version_it_was_seen(conn, who):
+    from staff_bot_v2.nodes.change_tools import reactivate_operation
+    tenant, me, _ = who
+    a = sale(conn, tenant, me)
+    with pytest.raises(ChangeConflict, match="ya está activa"):
+        reactivate_operation(conn, tenant, me, True, operation_id=a)
+    cancel_operation(conn, tenant, me, False, operation_id=a, reason="Desistió")
+    with pytest.raises(ChangeConflict, match="dueño de la franquicia"):
+        reactivate_operation(conn, tenant, me, False, operation_id=a)                                # not even the person who registered it
+    with pytest.raises(ChangeConflict, match="cambió mientras confirmabas"):
+        reactivate_operation(conn, tenant, me, True, operation_id=a, version_read=1)
+    assert row(conn, a, "status") == ("cancelled",)
+    other = make_tenant(conn)
+    with pytest.raises(ChangeConflict):
+        reactivate_operation(conn, other, make_salesperson(conn, other), True, operation_id=a)       # another franchise's: it does not exist there
+
+
+def test_two_reactivations_at_the_same_instant_reactivate_once(conn, who):
+    from staff_bot_v2.nodes.change_tools import reactivate_operation
+    tenant, me, _ = who
+    a = sale(conn, tenant, me)
+    cancel_operation(conn, tenant, me, False, operation_id=a, reason="Desistió")
+    seen = load_operation(conn, tenant, a).version
+    outcomes = []
+
+    def attempt():
+        own = psycopg.connect(DSN)
+        try:
+            reactivate_operation(own, tenant, me, True, operation_id=a, version_read=seen)
+            outcomes.append("reactivated")
+        except ChangeConflict:
+            outcomes.append("refused")
+        finally:
+            own.close()
+
+    threads = [threading.Thread(target=attempt) for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join(timeout=30) for t in threads]
+    assert sorted(outcomes) == ["reactivated", "refused"]
+
+
+def test_what_cancelling_turned_off_is_not_turned_back_on(conn, who):
+    from staff_bot_v2.nodes.change_tools import reactivate_operation
+    tenant, me, _ = who
+    a = sale(conn, tenant, me)
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO notifications (tenant_id, vendedor_id, type, operation_id, expires_at, status) VALUES (%s, %s, 'payment_due_soon', %s, now() + interval '1 day', 'pending')", (tenant, me, a))
+    conn.commit()
+    cancel_operation(conn, tenant, me, False, operation_id=a, reason="Desistió")
+    reactivate_operation(conn, tenant, me, True, operation_id=a)
+    with conn.cursor() as cur:
+        cur.execute("SELECT status FROM notifications WHERE operation_id = %s", (a,))
+        assert cur.fetchall() == [("dismissed",)]                                                      # said in the summary: the reminders subgraph will create new ones

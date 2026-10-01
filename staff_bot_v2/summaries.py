@@ -164,3 +164,15 @@ def cancel_summary(*, kind: str, client: str, destination: str, folio: int | Non
         raise ValueError(f"the summary has {len(text)} characters; the limit is {MAX_SUMMARY_CHARS}")
     return text
 
+
+def reactivate_summary(*, kind: str, client: str, destination: str, folio: int | None, previous_status: str, reason: str | None) -> str:
+    """The summary of a reactivation (CAN-05): what comes back, why it had been closed, and the one thing that does not come back."""
+    what = "la venta" if kind == "sale" else "la cotización"
+    was = {"cancelled": "cancelada", "lost": "perdida"}.get(previous_status, previous_status)
+    lines = [f"Esto entendí: reactivar {what}:", f"• {_where(client, destination, folio)}", f"• Estaba {was}" + (f" por: {reason}" if reason else ""),
+             "• Los recordatorios que se apagaron al cancelar no se vuelven a prender.", "¿La reactivo así?"]
+    text = "\n".join(lines)
+    if len(text) > MAX_SUMMARY_CHARS:
+        raise ValueError(f"the summary has {len(text)} characters; the limit is {MAX_SUMMARY_CHARS}")
+    return text
+
