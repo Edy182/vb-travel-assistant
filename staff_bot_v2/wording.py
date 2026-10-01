@@ -17,6 +17,8 @@ The data each result carries (its "contract"; whoever returns the result must
 fill exactly this):
 - registered         {kind: "quote"|"sale", folio_number, client, destination, departure_date=None, return_date=None (ISO), already=False}
 - converted          {folio_number, client, destination, already=False}
+- payment_logged     {client, destination, amount, currency, balance (negative = credit), already=False, proof_saved=False}
+- payment_corrected  {client, destination, amount, before_amount, currency, balance, already=False}
 - document_saved     {document_type, client, destination, already_had_it=False}
 - document_pending   {file_name}
 - document_delivered {document_type, client, destination, file_name, has_more=False,
@@ -39,11 +41,12 @@ Nothing in this file imports `langgraph` or `langchain`.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 from staff_bot_v2.contracts import (
     AttachmentMessage, DocumentType, OutputMessage, Result, ResultType, TextMessage,
 )
-from staff_bot_v2.summaries import format_date
+from staff_bot_v2.summaries import format_date, format_money
 
 TYPE_LABEL = {
     DocumentType.ITINERARY: "itinerario", DocumentType.QUOTE: "cotización", DocumentType.VOUCHER: "voucher",
@@ -181,6 +184,24 @@ def result_messages(result: Result) -> list[OutputMessage]:
         if data.get("departure_date") and data.get("return_date"):
             dates = f" ({format_date(date.fromisoformat(data['departure_date']))} al {format_date(date.fromisoformat(data['return_date']))})"
         return _text(f"Listo, registré {what} de {where}{dates}. Folio {data['folio_number']}.")
+    if kind in (ResultType.PAYMENT_LOGGED, ResultType.PAYMENT_CORRECTED):
+        where = describe_operation(data.get("client") or "", data.get("destination") or "")
+        paid = format_money(Decimal(data["amount"]), data["currency"])
+        balance = Decimal(data["balance"])
+        if data.get("already"):
+            lead = f"Ese abono de {paid} de {where} ya estaba apuntado. No lo dupliqué."
+        elif kind == ResultType.PAYMENT_CORRECTED:
+            lead = f"Corregí el abono de {where}: ahora es de {paid} (era de {format_money(Decimal(data['before_amount']), data['currency'])})."
+        else:
+            lead = f"Apunté el abono de {paid} a la venta de {where}."
+        if balance < 0:
+            tail = f"Queda un saldo a favor de {format_money(-balance, data['currency'])}."
+        elif balance == 0:
+            tail = "Con eso queda liquidada."
+        else:
+            tail = f"Faltan {format_money(balance, data['currency'])}."
+        proof = " Guardé el comprobante con el abono." if data.get("proof_saved") else ""
+        return _text(f"{lead} {tail}{proof}")
     if kind == ResultType.DOCUMENT_SAVED:
         where = describe_operation(data["client"], data.get("destination", ""))
         if data.get("already_had_it"):

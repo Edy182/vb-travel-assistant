@@ -238,5 +238,5 @@ def test_a_salesperson_with_no_number_fails_loudly_and_writes_nothing(conn, who)
 def test_a_result_type_without_a_template_yet_fails_loudly(conn, who):
     tenant, person = who
     with pytest.raises(NotImplementedError):
-        _graph(conn).invoke(_state(tenant, person, "SM17", result=_result(ResultType.PAYMENT_LOGGED)))
+        _graph(conn).invoke(_state(tenant, person, "SM17", result=_result(ResultType.REMINDER_CREATED)))
     assert _outbox(conn, tenant, person) == []

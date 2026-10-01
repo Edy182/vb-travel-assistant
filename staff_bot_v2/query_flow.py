@@ -28,7 +28,7 @@ from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.answer_general import answer_general
 from staff_bot_v2.nodes.compose_answer import compose_answer
-from staff_bot_v2.nodes.find_operation import find_operation
+from staff_bot_v2.focus import in_focus as _in_focus, with_focus as _with_focus
 from staff_bot_v2.nodes.plan_query import CheckedPlan, plan_query
 from staff_bot_v2.nodes.query_tools import aggregate_summary, look_up_supplier, operation_detail, search_operations
 from staff_bot_v2.summaries import format_date
@@ -66,21 +66,6 @@ def _answer(conn, adapter, user: User, question: str, results: dict) -> dict:
     shown = {key: value for key, value in results.items() if key not in ("ids", "focus_id")}
     text, _ = compose_answer(conn, user["tenant_id"], adapter, question=question, results=shown, salesperson_id=user["salesperson_id"])
     return _say(ResultType.QUERY, text=text)
-
-
-def _in_focus(conn, user: User, state: State) -> tuple[int, str, str] | None:
-    """The operation being talked about (`active_operation`, document 20 section 1: written by the subgraphs, kept between turns), as (id, client, destination), but only while the
-    conversation is recent: it is used when the bot said something in the last minutes (`read_context.LAST_BOT_MAX_AGE_MINUTES`), so an operation from yesterday is never "that one".
-    Read again from the database, so what is gone or not in the franchise is not in focus."""
-    operation_id = state.get("active_operation")
-    if not operation_id or not (state.get("context") or {}).get("last_bot"):
-        return None
-    found = find_operation(conn, user["tenant_id"], int(operation_id))
-    return (found.id, found.client, found.destination) if found else None
-
-
-def _with_focus(update: dict, operation_id: int | None) -> dict:
-    return {**update, "active_operation": operation_id} if operation_id else update
 
 
 def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today, recent_bot: tuple[str, ...] = (), focus: tuple[int, str, str] | None = None) -> dict:

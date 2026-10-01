@@ -212,18 +212,18 @@ def test_a_keyboard_interrupt_is_not_swallowed(world):
 # --- what lives between turns ---
 
 def test_the_waiting_second_request_survives_to_the_next_turn(world):
-    world.model.will(route(3, 9))
+    world.model.will(route(3, 10))
     first = world.say("Julián aceptó y ya abonó 5 mil")
     [prompt] = [body for kind, body in first if kind == "buttons"]
     go = next(b["id"] for b in prompt["buttons"] if b["id"].endswith(":go"))
     second = world.say({"attachment": {"button": {"id": go, "label": "Sí, sigue"}}})
     assert world.model.calls == 1  # the tap is a shortcut: no model
-    assert "todavía no lo sé hacer" in text_of(second)  # payments isn't built, but the request was handed on
+    assert "todavía no lo sé hacer" in text_of(second)  # reminders are not built, but the request was handed on
 
 
 def test_each_salesperson_has_their_own_thread_and_their_own_queue(world):
     other = make_salesperson(world.conn, world.tenant)
-    world.model.will(route(3, 9))
+    world.model.will(route(3, 10))
     first = world.say("Julián aceptó y ya abonó 5 mil")
     go = next(b["id"] for kind, body in first if kind == "buttons" for b in body["buttons"] if b["id"].endswith(":go"))
     stranger = world.say({"attachment": {"button": {"id": go, "label": "Sí, sigue"}}}, person=other)

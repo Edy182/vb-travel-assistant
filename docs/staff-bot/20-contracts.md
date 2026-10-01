@@ -83,7 +83,7 @@ Haiku 4.5 ($1/$5 per million tokens) for short, closed tasks, Sonnet 5 ($2/$10) 
 | 8 | `answer_general` (doc 07) | Sonnet 5 | The question | Tenant data; has no tools | `text` (up to 600 characters) |
 | 9 | `interpret_change` (doc 08) | Haiku 4.5 | Message, the editable fields (fixed list) and the operation's current values | Other operations | `changes` (field from the fixed list, `new_value`, `scope`: operation or client) or `ambiguous` with its reason |
 | 10 | `interpret_reason` (doc 08) | Haiku 4.5 | The answer (number or text) and the `ClosureReason` list | Everything else | `reason` (from the list) or null, `detail` (up to 200 characters) |
-| 11 | `interpret_payment` (doc 10) | Haiku 4.5 | Message, the operation's currency and balance, today's date | Other operations | `amount`, `currency`, `date`, `equivalent_in_operation_currency`; each can be null |
+| 11 | `interpret_payment` (doc 10) | Haiku 4.5 | Message, the operation's currency and balance, today's date | Other operations | `amount`, `currency`, `date`, `equivalent_in_operation_currency`; each can be null; **added 2026-09-30 (document 06): `action` (log, correct, delete), `settles_balance`, `refers_to_date`, and the literal words of each amount** |
 | 12 | `interpret_reminder` (doc 11) | Haiku 4.5 | Message, today's date and day of week, the zone, operations (up to 10) | Nothing else | `action` (create, view, change, postpone, remove), `text`, `literal_when`, `proposed_when`, `operation_ref` |
 | 13 | `interpret_supplier` (doc 12) | Haiku 4.5 | Message | Other suppliers | `action` (add, change, delete), `supplier_name`, `contacts` (name, phone, email), `change` (field and value) |
 

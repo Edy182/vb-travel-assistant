@@ -577,6 +577,9 @@ def _converted(data: dict, *, already: bool) -> dict:
 
 def _done(result: dict, *, already: bool) -> dict:
     """What a confirmed proposal says: a registration or a conversion."""
+    if result.get("payment"):  # a confirmed payment or payment correction (document 10): the same confirmation piece, its own wording
+        from staff_bot_v2 import payment_flow
+        return payment_flow.done(result, already=already)
     said = _converted(result, already=already) if result.get("converted") else _registered(result, already=already)
     return {**said, "active_operation": result["operation_id"]} if result.get("operation_id") else said  # the operation being talked about (document 20, section 1)
 
@@ -593,12 +596,11 @@ EXPIRED_REASON = "esa propuesta ya venció (dura 24 horas). Mándame los datos o
 GONE_REASON = "esa propuesta ya no está vigente. Dime qué necesitas."
 
 
-def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: date) -> dict:
+def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: date, storage=None) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
 
     if action == "confirm_proposal":  # TRA-04, TRA-05: expired, discarded or already executed is never executed; a second tap gets the first result
-        done = confirm.confirm(conn, tenant_id, person, proposal_id,
-                               registration.registration_executor(tenant_id, person, today=today, is_owner=user["role"] == "owner"))
+        done = confirm.confirm(conn, tenant_id, person, proposal_id, _executor(tenant_id, person, today=today, is_owner=user["role"] == "owner"))
         if done.outcome == confirm.Outcome.EXECUTED:
             return _done(done.result, already=False)
         if done.outcome == confirm.Outcome.ALREADY_EXECUTED:
@@ -610,7 +612,11 @@ def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: d
         return _not_done(GONE_REASON)  # discarded, replaced by a newer one, or not this person's
 
     if action == "discard_proposal":  # REG-03: discarding registers nothing
+        from staff_bot_v2 import payment_flow
+        open_one = confirm.open_proposal(conn, tenant_id, person)
         done = confirm.discard(conn, tenant_id, person, proposal_id)
+        if done.outcome == confirm.Outcome.DISCARDED and open_one is not None and open_one.id == proposal_id and open_one.action in payment_flow.ACTIONS:
+            payment_flow.drop_proof(conn, storage, tenant_id, open_one)   # a payment's proof that was kept while the summary waited
         if done.outcome == confirm.Outcome.DISCARDED:
             _close_draft_of(conn, tenant_id, person, proposal_id, "discarded")
             return _say(ResultType.GENERAL_ANSWER, text="Listo, la descarté. No registré nada.")
@@ -621,6 +627,17 @@ def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: d
     if action == "correct_proposal":
         return _correct(conn, user, proposal_id)
     raise ValueError(f"unknown proposal action {action!r}")
+
+
+def _executor(tenant_id: int, person: int, *, today: date, is_owner: bool):
+    """The `execute` of the shared confirmation piece: the action of the proposal says which subgraph's write runs (registration and conversion, or a payment)."""
+    from staff_bot_v2 import payment_flow
+    register = registration.registration_executor(tenant_id, person, today=today, is_owner=is_owner)
+    pay = payment_flow.payment_executor(tenant_id, person)
+
+    def execute(conn, proposal):
+        return (pay if proposal.action in payment_flow.ACTIONS else register)(conn, proposal)
+    return execute
 
 
 def _close_draft_of(conn, tenant_id: int, person: int, proposal_id: int, status: str) -> None:
@@ -638,6 +655,9 @@ def _correct(conn, user: User, proposal_id: int) -> dict:
     proposal = confirm.open_proposal(conn, tenant_id, person)
     if proposal is None or proposal.id != proposal_id:
         return _not_done(GONE_REASON)
+    from staff_bot_v2 import payment_flow
+    if proposal.action in payment_flow.ACTIONS:
+        return payment_flow.correct_proposal(conn, user, proposal)
     data = OperationData.from_dict(proposal.data)
     draft_id = proposal.draft_id
     if draft_id is None or drafts.load_draft(conn, tenant_id, person, draft_id) is None:  # the draft expired meanwhile: rebuilt from what was proposed

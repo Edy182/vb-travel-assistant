@@ -73,6 +73,8 @@ class QuestionKind(StrEnum):
     FIX_WHAT = "fix_what"                  # "Corregir": what to change in the proposal; free text
     WHICH_PENDING = "which_pending"        # a reply that could answer one of several open questions: which one? (PED-03)
     WHICH_DRAFT = "which_draft"            # "sigue" with several drafts open: which one to resume? (REG-04)
+    PAYMENT_DATA = "payment_data"          # what a payment still lacks (amount, equivalent, date); free text (document 10, rules 2 and 3)
+    WHICH_PAYMENT = "which_payment"        # which of a sale's payments to correct (PAG-08)
 
 
 @dataclass(frozen=True)
@@ -172,12 +174,21 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         return "Tienes varios borradores sin terminar. ¿Cuál retomo?"
     if kind == QuestionKind.WHICH_PENDING:
         return "Tengo varias cosas pendientes contigo y no sé a cuál responde eso. ¿A cuál te refieres?"
+    if kind == QuestionKind.PAYMENT_DATA:
+        return f"{subject['lead']} {subject['ask']}".strip()
+    if kind == QuestionKind.WHICH_PAYMENT:
+        return f"La venta de {subject.get('client', 'esa venta')} tiene varios abonos. ¿Cuál corrijo?"
+    if kind == QuestionKind.FIX_WHAT and subject.get("flow") == "payments":
+        return ((f"{subject['note']} " if subject.get("note") else "") +
+                "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «fueron 4,500» o «fue el 3 de octubre».")
     if kind == QuestionKind.FIX_WHAT:
         return ((f"{subject['note']} " if subject.get("note") else "") +
                 "¿Qué quieres corregir? Dime el dato correcto completo, por ejemplo: «el precio total es 52,000» "
                 "o «regresan el 28 de diciembre».")
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "convert":
         return "Tengo varias cotizaciones abiertas que podrían ser. ¿Cuál convierto?"
+    if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "payment_sale":
+        return "¿A cuál venta le apunto el abono?"
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "which":
         return "Tengo varias ventas o cotizaciones que podrían ser. ¿De cuál hablas?"
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "send":
