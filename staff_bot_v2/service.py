@@ -101,6 +101,22 @@ def prune_checkpoints(conn) -> int:
     return deleted
 
 
+def make_maintenance(store, *, delete_proofs: bool, prune=prune_checkpoints):
+    """The daily job `Pruner` runs between turns: the checkpoints, and the orphan payment proofs (counted only, unless `PROOF_CLEANUP=delete`). A failure of the second never stops the
+    first or a turn."""
+    from staff_bot_v2 import maintenance
+
+    def run(conn) -> int:
+        deleted = prune(conn)
+        try:
+            maintenance.prune_orphan_proofs(conn, store, delete=delete_proofs)
+        except Exception:  # noqa: BLE001
+            conn.rollback()
+            log.exception("the orphan proof cleanup failed; it is retried at the next interval")
+        return deleted
+    return run
+
+
 class Pruner:
     """`maybe()` prunes at most once every `every` seconds (the first call prunes). Called between turns, in the worker's own thread, so it never overlaps a turn."""
 
@@ -179,7 +195,9 @@ def run_worker(stop: threading.Event | None = None) -> None:
         graph = make_graph(get_conn, adapter, router_adapter, store, checkpointer, env["PUBLIC_BASE_URL"], register_adapter)
         threading.Thread(target=send_forever, name="sender", daemon=True).start()
         log.info("worker started")
-        pruner = Pruner(get_conn)
+        from staff_bot_v2 import maintenance
+        pruner = Pruner(get_conn, prune=make_maintenance(store, delete_proofs=maintenance.proof_cleanup_enabled(os.environ)))
+        log.info("orphan payment proof cleanup: %s", "deleting" if maintenance.proof_cleanup_enabled(os.environ) else "dry run (PROOF_CLEANUP is not 'delete')")
         inbound.listen_and_claim(dsn, make_process_batch(get_conn, graph, fetch=fetch, between_turns=pruner.maybe), stop=stop)
 
 
