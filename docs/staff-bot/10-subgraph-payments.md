@@ -75,3 +75,14 @@ subgraphs, Postgres); it goes with the test of point 13.1 of document 05 (later 
 ## Built (2026-09-30)
 See document 06, "Built: the payments subgraph", for what was built, the declared extensions of sheet 11 (`action`, `settles_balance`), the permission rule, the proof of payment still unlinked, the practice consulted and the measurements.
 
+## Addition 2026-10-01 (Edgar): "that the total be 24 thousand" (rule PAG-10)
+
+The total paid is not stored (decision 2): it is the sum of the current payments, so it cannot be "set". When the message gives an amount to correct on a sale with several payments, the
+reading says whether it is the `total`, `payment` (one) or nothing (`scope`). Nothing: the bot asks "¿$24,000 es el total pagado o el monto de un abono?". One payment: the usual path
+(which one, then the correction). Total: the code computes the difference to the sum and asks which payment takes it, with the result in each option ("$23,000 → $14,000"), the most recent
+first; if the total goes up, "Nuevo +$7,000" (a new payment for the difference) is also offered. The choice goes to the ordinary correction (or new payment) with its summary, before and
+after, and confirmation. Never a negative adjustment (the payments stay greater than zero) and never a payment chosen by the bot. Options that would leave a payment at zero or less are not
+offered; if none fits, it says so; if the payments changed since the question, nothing is proposed. Support: the design of an append-only ledger with reversals that reverses and posts again
+with the same type (github.com/federicodecillia/wegrocery, PR 186), and the way Stripe handles it: payments are never edited, the adjustment is a separate act with an amount the person gives
+and the refund goes to a payment that fits or fails, it does not split (docs.stripe.com/invoicing/partial-payments). A deviation from this document: the ninth path (correct the total).
+

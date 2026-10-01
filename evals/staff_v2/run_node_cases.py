@@ -221,6 +221,8 @@ def _payment_call(case, operations):
         if got.currency != want["currency"] and not deltas:
             mild = want["currency"] is None and got.currency == case["sale_currency"]   # assumed the sale's own currency: harmless, the code treats it as the sale's
             problems.append(("FORM" if mild else "WRONG", f"currency {got.currency!r} (wanted {want['currency']!r})"))
+        if "scope" in want and got.scope != want["scope"]:   # only the cases written for PAG-10 say what the scope is; the others do not care
+            problems.append(("WRONG", f"scope {got.scope} (wanted {want['scope']})"))
         if got.relative != want.get("relative", False):
             problems.append(("INVENTED" if got.relative else "MISSED", f"relative {got.relative} (wanted {want.get('relative', False)})"))
         if got.settles_balance != want["settles_balance"]:

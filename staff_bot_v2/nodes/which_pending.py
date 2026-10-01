@@ -32,7 +32,8 @@ def describe(question: PendingQuestionInfo) -> Option:
         about, asks = "Tu pregunta", f"«{fit(subject.get('question', ''), 40)}»: de cuál venta"
     else:
         asks = {QuestionKind.WHICH_CURRENCY: "la moneda", QuestionKind.FIX_WHAT: "qué corregir", QuestionKind.PAYMENT_DATA: "un dato del abono",
-                QuestionKind.WHICH_PAYMENT: "cuál abono corregir", QuestionKind.CHANGE_DATA: "un dato del cambio",
+                QuestionKind.WHICH_PAYMENT: "cuál abono corregir", QuestionKind.AMOUNT_SCOPE: "si es el total o un abono",
+                QuestionKind.WHICH_FOR_TOTAL: "a cuál abono se ajusta el total", QuestionKind.CHANGE_DATA: "un dato del cambio",
                 QuestionKind.WHICH_SCOPE: "si aplica a todas las del cliente", QuestionKind.CLOSURE_REASON: "el motivo de la cancelación",
                 QuestionKind.WHICH_OPERATION: "de cuál venta es", QuestionKind.DOCUMENT_TYPE: "qué tipo de documento es",
                 QuestionKind.WHICH_DOCUMENT: "cuál documento mandar"}.get(kind, "una respuesta")

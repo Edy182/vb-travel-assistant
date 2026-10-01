@@ -75,6 +75,8 @@ class QuestionKind(StrEnum):
     WHICH_DRAFT = "which_draft"            # "sigue" with several drafts open: which one to resume? (REG-04)
     PAYMENT_DATA = "payment_data"          # what a payment still lacks (amount, equivalent, date); free text (document 10, rules 2 and 3)
     WHICH_PAYMENT = "which_payment"        # which of a sale's payments to correct (PAG-08)
+    AMOUNT_SCOPE = "amount_scope"          # an amount to correct on a sale with several payments: the total paid, or one payment? (PAG-10)
+    WHICH_FOR_TOTAL = "which_for_total"    # the total paid is to become X: which payment takes the difference, or is it a new one? (PAG-10)
     CHANGE_DATA = "change_data"            # what a change still lacks (an ambiguous or relative value, CMB-08); free text, read together with the first message
     WHICH_SCOPE = "which_scope"            # a client's data: this operation only, or every operation of the client (CMB-07)
     CLOSURE_REASON = "closure_reason"      # why it is cancelled: the numbered list of document 08, free text read by `interpret_reason` (CAN-01)
@@ -181,6 +183,12 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         return f"{subject['lead']} {subject['ask']}".strip()
     if kind == QuestionKind.WHICH_PAYMENT:
         return f"La venta de {subject.get('client', 'esa venta')} tiene varios abonos. ¿Cuál corrijo?"
+    if kind == QuestionKind.AMOUNT_SCOPE:
+        return f"En la venta de {subject.get('client', 'esa venta')} hay varios abonos. ¿{subject['amount']} es el total pagado o el monto de un abono?"
+    if kind == QuestionKind.WHICH_FOR_TOTAL:
+        change = (f"Hay que subir {subject['change']}. ¿Registro un abono nuevo o a cuál abono se lo sumo?" if subject.get("raise")
+                  else f"Hay que bajar {subject['change']}. ¿A cuál abono se lo quito?")
+        return f"Los abonos de {subject.get('client', 'esa venta')} suman {subject['current']} y quieres que sean {subject['target']}. {change}"
     if kind == QuestionKind.CHANGE_DATA:
         return f"{subject['lead']} {subject['ask']}".strip()
     if kind == QuestionKind.WHICH_SCOPE:

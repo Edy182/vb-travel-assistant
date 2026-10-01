@@ -18,7 +18,7 @@ from staff_bot_v2.tests.test_turn import PDF, TWICE, link_secret, scene  # noqa:
 
 
 def reading(**kw) -> PaymentReading:
-    base = dict(action="log", amount_words=None, amount=None, currency=None, date=None, equivalent_words=None, equivalent=None, settles_balance=False, refers_to_date=None, relative=False)
+    base = dict(action="log", amount_words=None, amount=None, currency=None, date=None, equivalent_words=None, equivalent=None, settles_balance=False, refers_to_date=None, relative=False, scope=None)
     return PaymentReading(**{**base, **kw})
 
 
@@ -312,7 +312,7 @@ def test_with_several_payments_the_one_dated_is_corrected_else_the_person_choose
     scene.model.will(route9(), reading(action="correct", amount_words="4 mil", amount="4000", refers_to_date="2026-09-28"))
     sent = scene.say("el abono de ayer de Norma fueron 4 mil")
     assert "Antes: $5,000 MXN del 28 sep 2026" in text_of(sent)                                        # the one dated yesterday
-    scene.model.will(route9(), reading(action="correct", amount_words="4 mil", amount="4000"))
+    scene.model.will(route9(), reading(action="correct", amount_words="4 mil", amount="4000", scope="payment"))
     asked = scene.say("el abono de Norma fueron 4 mil")
     assert "tiene varios abonos. ¿Cuál corrijo?" in text_of(asked) and "$10,000 MXN" in text_of(asked) and "$5,000 MXN" in text_of(asked)
     chosen = scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if b["label"] == "$10,000 MXN"))
@@ -681,7 +681,7 @@ def test_corregir_on_a_correction_keeps_the_payment_it_was_about_and_does_not_as
     a = sale(scene)
     pay(scene.conn, scene.tenant, scene.person, a, "23000", "k1", pay_date=date(2026, 9, 30))
     pay(scene.conn, scene.tenant, scene.person, a, "25000", "k2", pay_date=date(2026, 9, 30))
-    scene.model.will(route9(), reading(action="correct", amount_words="35 mil", amount="35000"))
+    scene.model.will(route9(), reading(action="correct", amount_words="35 mil", amount="35000", scope="payment"))
     asked = scene.say("Norma, pagado 35 mil")
     chosen = scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if b["label"] == "$25,000 MXN"))
     scene.say(button=proposal_button(chosen, "fix"))
@@ -690,3 +690,126 @@ def test_corregir_on_a_correction_keeps_the_payment_it_was_about_and_does_not_as
     assert "¿Cuál corrijo?" not in text_of(again) and "Antes: $25,000 MXN" in text_of(again) and "Monto: $15,000 MXN" in text_of(again)
     scene.say(button=proposal_button(again, "ok"))
     assert sorted(r[1] for r in rows(scene.conn, a) if r[3] == "active") == [Decimal("15000.00"), Decimal("23000.00")]
+
+
+# ---- PAG-10: "que quede en 24 mil": the total paid, or one payment? The code computes the difference, the person chooses which payment takes it ----
+
+def two_payments(scene):
+    a = sale(scene)
+    pay(scene.conn, scene.tenant, scene.person, a, "23000", "k1", pay_date=date(2026, 9, 29))
+    pay(scene.conn, scene.tenant, scene.person, a, "10000", "k2", pay_date=date(2026, 9, 30))
+    return a
+
+
+def tap(asked, label_part):
+    return next(b["id"] for b in asked[-1][1]["buttons"] if label_part in b["label"])
+
+
+def test_an_amount_that_may_be_the_total_asks_whether_it_is_the_total_or_one_payment(scene):
+    two_payments(scene)
+    scene.model.will(route9(), reading(action="correct", amount_words="24 mil", amount="24000"))
+    asked = scene.say("Norma, que quede en 24 mil")
+    assert "¿$24,000 MXN es el total pagado o el monto de un abono?" in text_of(asked)
+    assert [b["label"] for b in asked[-1][1]["buttons"]] == ["El total pagado", "Un abono"]
+
+
+def test_the_total_asks_which_payment_takes_the_difference_with_the_result_shown_and_the_most_recent_first(scene):
+    a = two_payments(scene)
+    scene.model.will(route9(), reading(action="correct", amount_words="24 mil", amount="24000"))
+    asked = scene.say("Norma, que quede en 24 mil")
+    which = scene.say(button=tap(asked, "total"))
+    assert "suman $33,000 MXN y quieres que sean $24,000 MXN. Hay que bajar $9,000 MXN." in text_of(which)
+    assert [b["label"] for b in which[-1][1]["buttons"]] == ["$10,000 → $1,000", "$23,000 → $14,000"]      # most recent first
+    sent = scene.say(button=tap(which, "$23,000"))
+    assert "Antes: $23,000 MXN" in text_of(sent) and "Monto: $14,000 MXN" in text_of(sent) and "Saldo después: $26,000 MXN" in text_of(sent)
+    scene.say(button=proposal_button(sent, "ok"))
+    assert sorted(r[1] for r in rows(scene.conn, a) if r[3] == "active") == [Decimal("10000.00"), Decimal("14000.00")]
+
+
+def test_a_scope_the_model_read_as_total_skips_the_first_question(scene):
+    two_payments(scene)
+    scene.model.will(route9(), reading(action="correct", amount_words="24 mil", amount="24000", scope="total"))
+    which = scene.say("Norma, que el total pagado quede en 24 mil")
+    assert "Hay que bajar $9,000 MXN" in text_of(which) and "total pagado o el monto" not in text_of(which)
+
+
+def test_one_payment_stays_the_old_path_and_never_asks_about_the_total(scene):
+    two_payments(scene)
+    scene.model.will(route9(), reading(action="correct", amount_words="4 mil", amount="4000", scope="payment"))
+    assert "tiene varios abonos. ¿Cuál corrijo?" in text_of(scene.say("el abono de Norma fueron 4 mil"))
+
+
+def test_the_answer_one_payment_goes_on_to_which_one(scene):
+    two_payments(scene)
+    scene.model.will(route9(), reading(action="correct", amount_words="24 mil", amount="24000"))
+    asked = scene.say("Norma, que quede en 24 mil")
+    assert "tiene varios abonos. ¿Cuál corrijo?" in text_of(scene.say(button=tap(asked, "Un abono")))
+
+
+def test_a_typed_del_total_answers_the_scope_question(scene):
+    two_payments(scene)
+    scene.model.will(route9(), reading(action="correct", amount_words="24 mil", amount="24000"))
+    scene.say("Norma, que quede en 24 mil")
+    scene.model.will(answers())
+    assert "Hay que bajar $9,000 MXN" in text_of(scene.say("del total"))
+
+
+def test_raising_the_total_offers_a_new_payment_for_the_difference_or_raising_one(scene):
+    a = two_payments(scene)
+    scene.model.will(route9(), reading(action="correct", amount_words="40 mil", amount="40000", scope="total"))
+    which = scene.say("Norma, el total pagado es de 40 mil")
+    assert "Hay que subir $7,000 MXN. ¿Registro un abono nuevo o a cuál abono se lo sumo?" in text_of(which)
+    assert [b["label"] for b in which[-1][1]["buttons"]][0] == "Nuevo +$7,000"
+    sent = scene.say(button=tap(which, "Nuevo"))
+    assert "Esto entendí del abono:" in text_of(sent) and "Monto: $7,000 MXN" in text_of(sent)
+    scene.say(button=proposal_button(sent, "ok"))
+    assert sorted(r[1] for r in rows(scene.conn, a) if r[3] == "active") == [Decimal("7000.00"), Decimal("10000.00"), Decimal("23000.00")]
+
+
+def test_a_total_equal_to_the_sum_says_there_is_nothing_to_change(scene):
+    two_payments(scene)
+    scene.model.will(route9(), reading(action="correct", amount_words="33 mil", amount="33000", scope="total"))
+    assert "ya suman $33,000 MXN" in text_of(scene.say("Norma, el total pagado es de 33 mil"))
+
+
+def test_a_total_no_payment_can_absorb_is_said_and_nothing_is_asked(scene):
+    a = sale(scene)
+    pay(scene.conn, scene.tenant, scene.person, a, "5000", "k1", pay_date=date(2026, 9, 29))
+    pay(scene.conn, scene.tenant, scene.person, a, "4000", "k2", pay_date=date(2026, 9, 30))
+    scene.model.will(route9(), reading(action="correct", amount_words="1 mil", amount="1000", scope="total"))
+    assert "ningún abono alcanza para bajar el total hasta $1,000 MXN" in text_of(scene.say("Norma, el total pagado es de 1 mil"))
+
+
+def test_options_that_would_leave_a_payment_at_zero_or_less_are_not_offered(scene):
+    two_payments(scene)
+    scene.model.will(route9(), reading(action="correct", amount_words="14 mil", amount="14000", scope="total"))
+    which = scene.say("Norma, el total pagado es de 14 mil")                       # down 19,000: only the 23,000 payment can take it
+    assert [b["label"] for b in which[-1][1]["buttons"]] == ["$23,000 → $4,000"]
+
+
+def test_if_the_payments_changed_since_the_question_nothing_is_proposed(scene):
+    a = two_payments(scene)
+    scene.model.will(route9(), reading(action="correct", amount_words="24 mil", amount="24000", scope="total"))
+    which = scene.say("Norma, que el total pagado quede en 24 mil")
+    pay(scene.conn, scene.tenant, scene.person, a, "1000", "k3", pay_date=date(2026, 9, 30))        # somebody logged one in the meantime
+    said = text_of(scene.say(button=tap(which, "$23,000")))
+    assert "cambiaron desde que te pregunté" in said and "Esto entendí" not in said
+
+
+def test_a_total_in_another_currency_than_the_sales_is_not_applied(scene):
+    two_payments(scene)
+    scene.model.will(route9(), reading(action="correct", amount_words="24 mil dólares", amount="24000", currency="USD", scope="total"))
+    assert "el total lo cuento en MXN" in text_of(scene.say("Norma, el total pagado es de 24 mil dólares"))
+
+
+def test_with_a_single_payment_an_amount_is_that_payment_and_asks_nothing_about_the_total(scene):
+    a = sale(scene)
+    pay(scene.conn, scene.tenant, scene.person, a, "23000", "k1", pay_date=date(2026, 9, 29))
+    scene.model.will(route9(), reading(action="correct", amount_words="24 mil", amount="24000"))
+    assert "Antes: $23,000 MXN" in text_of(scene.say("Norma, que quede en 24 mil"))
+
+
+def test_check_reading_keeps_the_scope_only_for_corrections_and_only_known_values():
+    assert check_reading(reading(action="correct", amount_words="24 mil", amount="24000", scope="total"), "que quede en 24 mil").scope == "total"
+    assert check_reading(reading(amount_words="5 mil", amount="5000", scope="total"), "abonó 5 mil").scope is None
+
