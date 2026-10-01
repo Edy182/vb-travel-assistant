@@ -129,6 +129,17 @@ def recent_sales(conn, tenant_id: int, *, limit: int = MAX_OPTIONS) -> list[Oper
     return [OperationMatch(*row) for row in rows]
 
 
+def recent_operations(conn, tenant_id: int, *, limit: int = MAX_OPTIONS) -> list[OperationMatch]:
+    """The franchise's OPEN operations (sales and quotes), most recently touched first: what the person picks from when a change or a cancellation names nobody."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT o.id, o.folio_number, c.name, o.destination, o.type, o.status FROM operations o JOIN clients c ON c.id = o.client_id "
+            "WHERE o.tenant_id = %s AND o.status = 'active' ORDER BY o.updated_at DESC, o.id DESC LIMIT %s", (tenant_id, limit))
+        rows = cur.fetchall()
+    conn.commit()
+    return [OperationMatch(*row) for row in rows]
+
+
 def load_sale(conn, tenant_id: int, operation_id: int) -> SaleForPayment | None:
     """The operation with what it has been paid (from `active_payments`), or None if it is not in this franchise."""
     with conn.cursor() as cur:
@@ -281,4 +292,4 @@ def attach_proof(cur, tenant_id: int, salesperson_id: int, document_id: int, ope
 
 
 __all__ = ["CENT", "MAX_OPTIONS", "OperationMatch", "PaymentConflict", "PaymentRow", "PaymentWritten", "SaleForPayment", "active_payments", "attach_proof", "correct_payment",
-           "find_identical_payment", "find_operations", "load_sale", "money", "record_payment", "recent_sales"]
+           "find_identical_payment", "find_operations", "load_sale", "money", "recent_operations", "record_payment", "recent_sales"]

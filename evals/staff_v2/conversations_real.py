@@ -1013,8 +1013,138 @@ def pay_a_reply_to_the_question_completes_the_payment_it_was_about(scene):
     return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("10000.00"), "active")] else ("WRONG", f"rows {rows}")
 
 
+# --- change and cancel (requests 5 and 6; CMB-01 to CMB-10, CAN-01 to CAN-08): every path and every button with the real models ---
+
+def row_of(scene, operation_id, *columns):
+    return scene.rows(f"SELECT {', '.join(columns)} FROM operations WHERE tenant_id = %s AND id = " + str(int(operation_id)))[0]
+
+
+def chg_a_plain_field_is_applied_and_reported_without_asking(scene):
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    sent = scene.say("cambia el hotel de Norma a Riu Palace")
+    if has_buttons(sent) or "Hecho" not in text_of(sent):
+        return "ASKED", text_of(sent)[:200]
+    return ("ok", "") if row_of(scene, operation_id, "hotel")[0] == "Riu Palace" else ("WRONG", f"hotel {row_of(scene, operation_id, 'hotel')}")
+
+
+def chg_a_price_asks_with_before_and_after_and_confirms(scene):
+    from decimal import Decimal
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    sent = scene.say("el precio de la venta de Norma es 52 mil")
+    shown = text_of(sent)
+    if "$50,000" not in shown or "$52,000" not in shown or not has_buttons(sent):
+        return "ASKED", shown[:240]
+    if row_of(scene, operation_id, "sale_price")[0] != Decimal("50000.00"):
+        return "WRONG", "written before the tap"
+    scene.say(button=proposal_button(sent, "ok"))
+    return ("ok", "") if row_of(scene, operation_id, "sale_price")[0] == Decimal("52000.00") else ("WRONG", f"price {row_of(scene, operation_id, 'sale_price')}")
+
+
+def chg_corregir_on_a_change_stays_a_change(scene):
+    from decimal import Decimal
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    sent = scene.say("el precio de la venta de Norma es 52 mil")
+    asked = scene.say(button=proposal_button(sent, "fix"))
+    if "¿Qué quieres corregir?" not in text_of(asked):
+        return "OTHER", text_of(asked)[:200]
+    again = scene.say("mejor 53 mil")
+    shown = text_of(again)
+    if "$53,000" not in shown or not has_buttons(again):
+        return "WRONG", shown[:240]
+    scene.say(button=proposal_button(again, "ok"))
+    return ("ok", "") if row_of(scene, operation_id, "sale_price")[0] == Decimal("53000.00") else ("WRONG", f"price {row_of(scene, operation_id, 'sale_price')}")
+
+
+def chg_descartar_a_change_writes_nothing(scene):
+    from decimal import Decimal
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    sent = scene.say("el precio de la venta de Norma es 52 mil")
+    scene.say(button=proposal_button(sent, "no"))
+    return ("ok", "") if row_of(scene, operation_id, "sale_price")[0] == Decimal("50000.00") else ("WRONG", "written")
+
+
+def chg_a_relative_value_is_asked_for_the_final_one_and_the_answer_completes_it(scene):
+    from decimal import Decimal
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    asked = scene.say("súbele 500 al precio de Norma")
+    if has_buttons(asked) or row_of(scene, operation_id, "sale_price")[0] != Decimal("50000.00"):
+        return "WRONG", f"computed or wrote a relative value: {text_of(asked)[:200]}"
+    sent = scene.say("50,500")
+    shown = text_of(sent)
+    return ("ok", "") if "$50,500" in shown and has_buttons(sent) else ("WRONG", shown[:240])
+
+
+def chg_cancelled_data_is_not_edited_but_the_reason_can_be_corrected(scene):
+    from staff_bot_v2.tests.test_convert_quote import quote
+    operation_id = quote(scene.conn, scene.tenant, scene.person, "Lorena Quiroz Vega", "Mérida", status="lost")   # a name the franchise of the scenarios does not already have
+    refused = text_of(scene.say("el precio de Lorena es 50 mil"))
+    if "cancelada" not in refused:
+        return "WRONG", refused[:200]
+    scene.say("el motivo de Lorena es Sin respuesta")
+    return ("ok", "") if row_of(scene, operation_id, "closure_reason")[0] == "Sin respuesta" else ("WRONG", f"reason {row_of(scene, operation_id, 'closure_reason')}")
+
+
+def cnl_a_cancellation_with_its_reason_asks_and_cancels_on_the_tap(scene):
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    sent = scene.say("cancela la venta de Norma, ya no quiso")
+    shown = text_of(sent)
+    if "Desistió" not in shown or not has_buttons(sent):
+        return "ASKED", shown[:240]
+    if row_of(scene, operation_id, "status")[0] != "active":
+        return "WRONG", "cancelled before the tap"
+    scene.say(button=proposal_button(sent, "ok"))
+    return ("ok", "") if row_of(scene, operation_id, "status", "closure_reason") == ("cancelled", "Desistió") else ("WRONG", f"{row_of(scene, operation_id, 'status', 'closure_reason')}")
+
+
+def cnl_without_a_reason_it_asks_the_list_and_a_number_answers_it(scene):
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    asked = text_of(scene.say("cancela la venta de Norma"))
+    if "1. Desistió" not in asked:
+        return "OTHER", asked[:200]
+    sent = scene.say("3")
+    if "Sin disponibilidad" not in text_of(sent):
+        return "WRONG", text_of(sent)[:200]
+    scene.say(button=proposal_button(sent, "ok"))
+    return ("ok", "") if row_of(scene, operation_id, "closure_reason")[0] == "Sin disponibilidad" else ("WRONG", "reason")
+
+
+def cnl_corregir_a_cancellation_asks_the_reason_again(scene):
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    sent = scene.say("cancela la venta de Norma, ya no quiso")
+    asked = scene.say(button=proposal_button(sent, "fix"))
+    if "¿Por qué se cancela" not in text_of(asked):
+        return "OTHER", text_of(asked)[:200]
+    again = scene.say("4")
+    if "Falta de pago" not in text_of(again):
+        return "WRONG", text_of(again)[:200]
+    scene.say(button=proposal_button(again, "ok"))
+    return ("ok", "") if row_of(scene, operation_id, "closure_reason")[0] == "Falta de pago" else ("WRONG", "reason")
+
+
+def cnl_descartar_a_cancellation_writes_nothing(scene):
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    sent = scene.say("cancela la venta de Norma, ya no quiso")
+    scene.say(button=proposal_button(sent, "no"))
+    return ("ok", "") if row_of(scene, operation_id, "status")[0] == "active" else ("WRONG", "cancelled")
+
+
+def cnl_delete_is_explained_and_becomes_a_cancellation_with_a_reason(scene):
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    asked = text_of(scene.say("borra la venta de Norma"))
+    if "No borro operaciones" not in asked or "¿Por qué se cancela" not in asked:
+        return "WRONG", asked[:240]
+    return ("ok", "") if row_of(scene, operation_id, "status")[0] == "active" else ("WRONG", "changed before the reason")
+
+
+def cnl_data_entry_error_is_not_chosen_for_the_person(scene):
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    asked = text_of(scene.say("cancela la venta de Norma, ya no va a viajar"))
+    shown = asked
+    return ("ok", "") if "Error de captura" not in shown.split("Motivo:")[-1] and row_of(scene, operation_id, "status")[0] == "active" else ("WRONG", shown[:240])
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
-             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay")]
+             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl")]
 
 
 def main():

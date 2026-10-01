@@ -44,7 +44,9 @@ from staff_bot_v2 import llm  # noqa: E402
 from staff_bot_v2.nodes import classify_file as classify  # noqa: E402
 from staff_bot_v2.nodes import classify_request as router  # noqa: E402
 from staff_bot_v2.nodes import interpret_document_request as interpret  # noqa: E402
+from staff_bot_v2.nodes import interpret_change as change_node  # noqa: E402
 from staff_bot_v2.nodes import interpret_payment as payment  # noqa: E402
+from staff_bot_v2.nodes import interpret_reason as reason_node  # noqa: E402
 from staff_bot_v2.nodes import read_material as material  # noqa: E402
 from staff_bot_v2.operation_data import Kind  # noqa: E402
 from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS, OpenOperation  # noqa: E402
@@ -225,6 +227,73 @@ def _payment_call(case, operations):
     return payment.SYSTEM_PROMPT, user, payment.PaymentReading, judge
 
 
+def _norma_sale():
+    from staff_bot_v2.nodes.change_tools import OperationForChange
+    values = {"client_name": "Norma Beltrán Ríos", "client_phone": None, "destination": "Los Cabos", "departure_city": None, "hotel": None, "hotel_category": None, "booking_number": None,
+              "notes": None, "departure_date": date(2026, 12, 20), "return_date": date(2026, 12, 27), "payment_due_date": date(2026, 11, 1), "price": Decimal("50000.00"), "currency": "MXN",
+              "commission": Decimal("3000.00"), "supplier": "Mayoreo Sol", "adults": 2, "children": None, "operation_date": date(2026, 9, 10), "closure_reason": None}
+    return OperationForChange(1, 1, "sale", "active", 1, 1, 1, "Norma Beltrán Ríos", "Los Cabos", values, 0)
+
+
+def _change_call(case, operations):
+    """`interpret_change`. INVENTED / WRONG / MISSED / ASKED by what they cost (see the cases file)."""
+    today = date(2026, 9, 29)
+    operation = _norma_sale()
+    user = change_node._user_prompt(case["message"], operation, today)
+
+    def judge(output):
+        got = change_node.check_reading(output, case["message"], operation)
+        want, problems = case["expected"], []
+        if case["unclear"]:
+            return [] if got.unclear or got.ask else [("INVENTED", f"changed something: {[(c.field, c.value) for c in got.changes]}")]
+        if case["ask"]:
+            if got.ask and any(word.lower() in got.ask.lower() for word in [case["ask"], *case.get("ask_also", [])]):
+                return []
+            if got.unclear and case["ask"] == "valor final":
+                return []   # "pásala un día antes": not knowing which field is also safe
+            return [("INVENTED", f"did not ask ({case['ask']!r}): {got.ask or [(c.field, c.value) for c in got.changes]}")]
+        if got.ask or got.unclear:
+            return [("ASKED", f"asked or gave up: {got.ask or 'unclear'}")]
+        have = {c.field: c.value for c in got.changes}
+        for field, value in want:
+            if field not in have:
+                problems.append(("MISSED", f"{field} not read"))
+                continue
+            shown = None if have[field] is None else (have[field].isoformat() if isinstance(have[field], date) else str(have[field]))
+            if value is None:
+                same = shown is None
+            elif value.startswith("~"):
+                same = shown is not None and _plain(value[1:]) in _plain(shown)
+            else:
+                same = shown is not None and _plain(shown) == _plain(value)
+            if not same:
+                problems.append(("WRONG", f"{field} {shown!r} (wanted {value!r})"))
+        for field in set(have) - {f for f, _ in want}:
+            problems.append(("INVENTED", f"{field} changed to {have[field]!r}: the message does not say it"))
+        if case.get("scope") != got.scope:
+            problems.append(("SCOPE", f"scope {got.scope!r} (wanted {case.get('scope')!r})"))
+        return problems
+
+    return change_node.SYSTEM_PROMPT, user, change_node.ChangeReading, judge
+
+
+def _reason_call(case, operations):
+    """`interpret_reason`. WRONG (another reason or intent) and INVENTED (a reason the message does not give) are serious; ASKED costs one question."""
+    user = reason_node._user_prompt(case["message"], case["asked"])
+
+    def judge(output):
+        got = reason_node.check_reading(output, case["message"])
+        problems = []
+        if got.intent != case["intent"]:
+            problems.append(("INTENT", f"{got.intent!r} (wanted {case['intent']!r})"))
+        if got.reason not in case["accept"]:
+            kind = "ASKED" if got.reason is None else "INVENTED" if case["reason"] is None else "WRONG"
+            problems.append((kind, f"reason {got.reason!r} (wanted {case['reason']!r})"))
+        return problems
+
+    return reason_node.SYSTEM_PROMPT, user, reason_node.ReasonReading, judge
+
+
 TOKENS_OF = {"read_material": MAX_OUTPUT_TOKENS * 2}
 
 NODES = {
@@ -233,6 +302,8 @@ NODES = {
     "interpret_document_request": ("request_cases.json", _interpret_call),
     "classify_request": ("router_cases.json", _router_call),
     "interpret_payment": ("payment_cases.json", _payment_call),
+    "interpret_change": ("change_cases.json", _change_call),
+    "interpret_reason": ("reason_cases.json", _reason_call),
 }
 
 

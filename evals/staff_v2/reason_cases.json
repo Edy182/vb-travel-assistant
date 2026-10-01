@@ -1,0 +1,275 @@
+{
+ "version": 1,
+ "description": "Evaluation set for `interpret_reason` (document 08, request 6): what is wanted on the first message (cancel, delete, reactivate) and the reason, or the answer to 'why?' (`asked`). A reason of 'Error de captura' only counts if the person said it (code).",
+ "cases": [
+  {
+   "id": "r01",
+   "origin": "written",
+   "message": "cancela la de Julián, ya no quiso",
+   "asked": false,
+   "intent": "cancel",
+   "reason": "Desistió",
+   "accept": [
+    "Desistió"
+   ]
+  },
+  {
+   "id": "r02",
+   "origin": "written",
+   "message": "cancélala, no contesta",
+   "asked": false,
+   "intent": "cancel",
+   "reason": "Sin respuesta",
+   "accept": [
+    "Sin respuesta"
+   ]
+  },
+  {
+   "id": "r03",
+   "origin": "written",
+   "message": "cancela la venta",
+   "asked": false,
+   "intent": "cancel",
+   "reason": null,
+   "accept": [
+    null
+   ]
+  },
+  {
+   "id": "r04",
+   "origin": "written",
+   "message": "bórrala",
+   "asked": false,
+   "intent": "delete",
+   "reason": null,
+   "accept": [
+    null
+   ]
+  },
+  {
+   "id": "r05",
+   "origin": "written",
+   "message": "elimínala del sistema",
+   "asked": false,
+   "intent": "delete",
+   "reason": null,
+   "accept": [
+    null
+   ]
+  },
+  {
+   "id": "r06",
+   "origin": "written",
+   "message": "reactívala",
+   "asked": false,
+   "intent": "reactivate",
+   "reason": null,
+   "accept": [
+    null
+   ]
+  },
+  {
+   "id": "r07",
+   "origin": "written",
+   "message": "que vuelva a estar activa",
+   "asked": false,
+   "intent": "reactivate",
+   "reason": null,
+   "accept": [
+    null
+   ]
+  },
+  {
+   "id": "r08",
+   "origin": "written",
+   "message": "cancela la de Ana, fue un error de captura",
+   "asked": false,
+   "intent": "cancel",
+   "reason": "Error de captura",
+   "accept": [
+    "Error de captura"
+   ]
+  },
+  {
+   "id": "r09",
+   "origin": "written",
+   "message": "cancélala, la registré por error",
+   "asked": false,
+   "intent": "cancel",
+   "reason": null,
+   "accept": [
+    null
+   ],
+   "note": "Relabelled 2026-10-01 after the first run: 'por error' is not 'error de captura' in those words (document 20, check 4), so the code asks '¿Fue un error de captura?' and the person chooses; asking IS the specified behaviour."
+  },
+  {
+   "id": "r10",
+   "origin": "written",
+   "message": "cancela, se fue con otra agencia más barata",
+   "asked": false,
+   "intent": "cancel",
+   "reason": "Mejor precio afuera",
+   "accept": [
+    "Mejor precio afuera"
+   ]
+  },
+  {
+   "id": "r11",
+   "origin": "written",
+   "message": "cancélala, no hay lugar",
+   "asked": false,
+   "intent": "cancel",
+   "reason": "Sin disponibilidad",
+   "accept": [
+    "Sin disponibilidad"
+   ]
+  },
+  {
+   "id": "r12",
+   "origin": "written",
+   "message": "cancélala, no pagó",
+   "asked": false,
+   "intent": "cancel",
+   "reason": "Falta de pago",
+   "accept": [
+    "Falta de pago"
+   ]
+  },
+  {
+   "id": "r13",
+   "origin": "written",
+   "message": "cancélala, lo dejó para el próximo año",
+   "asked": false,
+   "intent": "cancel",
+   "reason": "Pospuesto",
+   "accept": [
+    "Pospuesto"
+   ]
+  },
+  {
+   "id": "r14",
+   "origin": "written",
+   "message": "3",
+   "asked": true,
+   "intent": "other",
+   "reason": "Sin disponibilidad",
+   "accept": [
+    "Sin disponibilidad"
+   ]
+  },
+  {
+   "id": "r15",
+   "origin": "written",
+   "message": "5",
+   "asked": true,
+   "intent": "other",
+   "reason": "Mejor precio afuera",
+   "accept": [
+    "Mejor precio afuera"
+   ]
+  },
+  {
+   "id": "r16",
+   "origin": "written",
+   "message": "ya no quiso",
+   "asked": true,
+   "intent": "other",
+   "reason": "Desistió",
+   "accept": [
+    "Desistió"
+   ]
+  },
+  {
+   "id": "r17",
+   "origin": "written",
+   "message": "pues no sé",
+   "asked": true,
+   "intent": "other",
+   "reason": null,
+   "accept": [
+    null
+   ]
+  },
+  {
+   "id": "r18",
+   "origin": "written",
+   "message": "7",
+   "asked": true,
+   "intent": "other",
+   "reason": "Error de captura",
+   "accept": [
+    "Error de captura"
+   ]
+  },
+  {
+   "id": "r19",
+   "origin": "written",
+   "message": "fue un error de captura",
+   "asked": true,
+   "intent": "other",
+   "reason": "Error de captura",
+   "accept": [
+    "Error de captura"
+   ]
+  },
+  {
+   "id": "r20",
+   "origin": "written",
+   "message": "se arrepintió",
+   "asked": true,
+   "intent": "other",
+   "reason": "Desistió",
+   "accept": [
+    "Desistió"
+   ]
+  },
+  {
+   "id": "r21",
+   "origin": "written",
+   "message": "8",
+   "asked": true,
+   "intent": "other",
+   "reason": "Otro",
+   "accept": [
+    "Otro"
+   ]
+  },
+  {
+   "id": "r22",
+   "origin": "written",
+   "message": "cancélala, ya no va a viajar",
+   "asked": false,
+   "intent": "cancel",
+   "reason": "Desistió",
+   "accept": [
+    "Desistió",
+    null
+   ],
+   "note": "The model must not pick Error de captura for this; asking is also safe."
+  },
+  {
+   "id": "r23",
+   "origin": "written",
+   "message": "cancela la de Norma, pidió su dinero de vuelta y ya no quiere",
+   "asked": false,
+   "intent": "cancel",
+   "reason": "Desistió",
+   "accept": [
+    "Desistió",
+    "Otro",
+    null
+   ]
+  },
+  {
+   "id": "r24",
+   "origin": "written",
+   "message": "cancélala porque el hotel quedó sin cuartos",
+   "asked": false,
+   "intent": "cancel",
+   "reason": "Sin disponibilidad",
+   "accept": [
+    "Sin disponibilidad"
+   ]
+  }
+ ]
+}
