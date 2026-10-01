@@ -440,6 +440,114 @@
     "refers_to_date": null
    },
    "note": "Larger than the balance: read as said; the code warns."
+  },
+  {
+   "id": "p28",
+   "origin": "real",
+   "message": "Cambia la cantidad que ha pagado julian",
+   "sale_currency": "MXN",
+   "balance": "0",
+   "expected": {
+    "action": "correct",
+    "amount": null,
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false
+   },
+   "note": "The chat of 2026-10-01: read as a delete."
+  },
+  {
+   "id": "p29",
+   "origin": "real",
+   "message": "Quitarle 2 mil pesos",
+   "sale_currency": "MXN",
+   "balance": "0",
+   "expected": {
+    "action": "correct",
+    "amount": null,
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": true
+   },
+   "note": "The chat of 2026-10-01: read as a delete; 2 mil is not the new amount."
+  },
+  {
+   "id": "p30",
+   "origin": "real",
+   "message": "Cambia a pagado 45 mil",
+   "sale_currency": "MXN",
+   "balance": "0",
+   "expected": {
+    "action": "correct",
+    "amount": "45000",
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false
+   },
+   "note": "The chat of 2026-10-01: read as a new payment of 45 mil."
+  },
+  {
+   "id": "p31",
+   "origin": "real",
+   "message": "borra el abono",
+   "sale_currency": "MXN",
+   "balance": "0",
+   "expected": {
+    "action": "delete",
+    "amount": null,
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false
+   },
+   "note": "Contrast: removing a payment entirely."
+  },
+  {
+   "id": "p32",
+   "origin": "real",
+   "message": "quita ese abono",
+   "sale_currency": "MXN",
+   "balance": "0",
+   "expected": {
+    "action": "delete",
+    "amount": null,
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false
+   },
+   "note": "Contrast."
+  },
+  {
+   "id": "p33",
+   "origin": "real",
+   "message": "el abono de ayer es de 6 mil",
+   "sale_currency": "MXN",
+   "balance": "0",
+   "expected": {
+    "action": "correct",
+    "amount": "6000",
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": "2026-09-28",
+    "relative": false
+   },
+   "note": "Relabelled 2026-10-01: 'ponle 6 mil al abono' is ambiguous in Spanish (set it to 6 mil, or add 6 mil), and the model reading it as relative makes the bot ASK for the final amount, which is the safe behaviour; the absolute form is what this case checks."
   }
  ]
 }
