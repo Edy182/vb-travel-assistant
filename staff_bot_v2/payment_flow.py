@@ -117,6 +117,9 @@ def sale_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int,
         return _say(ResultType.UNCLEAR)  # never guess a payment
     if action in ("log", "correct") and intent.action != "delete":
         intent = dataclasses.replace(intent, action=action)
+    if intent.action == "correct" and intent.relative:   # "quítale 2 mil": the new amount is not 2 mil; the final value is asked, never computed
+        return _ask_data(conn, user, sale, text, ["amount"], None, extra={"lead": f"Corrijo un abono de la venta de {sale.client}.", "ask": "¿Cuál es el monto correcto del abono? Dime el valor final, no cuánto quitar o poner."},
+                         storage=storage, proof=proof, action="correct")
     if intent.action == "delete":
         return with_focus(_not_done("no borro abonos por aquí para que quede el historial. Sí puedo corregir el monto o la fecha."), sale.id)
     if intent.action == "correct":

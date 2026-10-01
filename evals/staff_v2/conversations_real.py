@@ -1174,6 +1174,53 @@ def cnl_descartar_a_reactivation_writes_nothing(scene):
     return ("ok", "") if row_of(scene, operation_id, "status")[0] == "cancelled" else ("WRONG", "reactivated")
 
 
+def cnl_cancel_by_first_name_in_lowercase_after_a_change_finds_the_sale(scene):
+    """The chat of 2026-10-01 (02:08): "Cancela la venta de marisol" answered "No encontré esa venta", and "Marisol Ruiz" a moment later found it."""
+    operation_id = seed_sale(scene, "Marisol Ruiz", "Cancún", price="30000")
+    scene.say("Cambia el hotel de fernando a riu palace")   # the person had just changed another operation: that one is "in focus"
+    said = text_of(scene.say("Cancela la venta de marisol"))
+    if "No encontré" in said:
+        return "WRONG", said[:200]
+    return ("ok", "") if "Marisol Ruiz" in said and row_of(scene, operation_id, "status")[0] == "active" else ("OTHER", said[:240])
+
+
+def pay_changing_what_was_paid_is_a_correction_never_a_delete_nor_a_new_payment(scene):
+    """The chat of 2026-10-01: "Cambia la cantidad que ha pagado" and "Quitarle 2 mil pesos" answered "no borro abonos", and "Cambia a pagado 45 mil" proposed a NEW payment."""
+    from datetime import date
+    from decimal import Decimal
+    from staff_bot_v2.nodes.payment_tools import record_payment
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="48000")
+    record_payment(scene.conn, scene.tenant, scene.person, operation_id=operation_id, amount=Decimal("48000"), pay_date=date(2026, 9, 29), idempotency_key="seed")
+    first = text_of(scene.say("Cambia la cantidad que ha pagado Norma"))
+    if "no borro" in first or "monto" not in first.lower():
+        return "WRONG", f"read as a delete or not asked: {first[:200]}"
+    second = text_of(scene.say("Quitarle 2 mil pesos"))
+    if "no borro" in second or "valor final" not in second.lower():
+        return "WRONG", f"a relative amount was not asked for the final value: {second[:200]}"
+    sent = scene.say("46 mil")
+    shown = text_of(sent)
+    if "corrección" not in shown or "$46,000" not in shown or "Antes: $48,000" not in shown:
+        return "WRONG", shown[:240]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = pay_payments(scene, operation_id)
+    return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("48000.00"), "corrected"), (Decimal("46000.00"), "active")] else ("WRONG", f"rows {rows}")
+
+
+def pay_change_to_paid_x_is_a_correction_of_the_payment_not_a_new_one(scene):
+    from datetime import date
+    from decimal import Decimal
+    from staff_bot_v2.nodes.payment_tools import record_payment
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="48000")
+    record_payment(scene.conn, scene.tenant, scene.person, operation_id=operation_id, amount=Decimal("48000"), pay_date=date(2026, 9, 29), idempotency_key="seed")
+    sent = scene.say("Norma, cambia a pagado 45 mil")
+    shown = text_of(sent)
+    if "corrección" not in shown or "$45,000" not in shown:
+        return "WRONG", shown[:240]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = pay_payments(scene, operation_id)
+    return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("48000.00"), "corrected"), (Decimal("45000.00"), "active")] else ("WRONG", f"rows {rows}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl")]
 

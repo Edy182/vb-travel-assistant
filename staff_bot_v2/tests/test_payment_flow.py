@@ -18,7 +18,7 @@ from staff_bot_v2.tests.test_turn import PDF, TWICE, link_secret, scene  # noqa:
 
 
 def reading(**kw) -> PaymentReading:
-    base = dict(action="log", amount_words=None, amount=None, currency=None, date=None, equivalent_words=None, equivalent=None, settles_balance=False, refers_to_date=None)
+    base = dict(action="log", amount_words=None, amount=None, currency=None, date=None, equivalent_words=None, equivalent=None, settles_balance=False, refers_to_date=None, relative=False)
     return PaymentReading(**{**base, **kw})
 
 
@@ -624,3 +624,38 @@ def test_a_quote_in_focus_from_a_while_ago_is_not_it(talking):
     talking.conn.commit()
     talking.model.will(converts())
     assert "no encontré una cotización abierta" in text_of(talking.say("Conviértela en venta"))
+
+
+# ---- found in the first real chat of change and cancel (2026-10-01): "Cambia la cantidad que ha pagado", "Quitarle 2 mil pesos", "Cambia a pagado 45 mil" ----
+
+def test_a_relative_amount_on_a_recorded_payment_is_asked_for_its_final_value_and_never_used_as_the_new_amount(scene):
+    a = sale(scene)
+    pay(scene.conn, scene.tenant, scene.person, a, "48000", pay_date=date(2026, 9, 29))
+    scene.model.will(route9(), reading(action="correct", amount_words="2 mil", amount="2000", relative=True))
+    asked = text_of(scene.say("Norma, quítale 2 mil pesos a lo pagado"))
+    assert "Dime el valor final, no cuánto quitar o poner." in asked and "Esto entendí" not in asked and [r[3] for r in rows(scene.conn, a)] == ["active"]
+    scene.model.will(answers(), reading(action="correct", amount_words="46 mil", amount="46000"))
+    sent = scene.say("46 mil")
+    assert "Antes: $48,000 MXN" in text_of(sent) and "Monto: $46,000 MXN" in text_of(sent)
+    scene.say(button=proposal_button(sent, "ok"))
+    assert [(r[1], r[3]) for r in rows(scene.conn, a)] == [(Decimal("48000.00"), "corrected"), (Decimal("46000.00"), "active")]
+
+
+def test_changing_what_was_paid_with_no_amount_asks_for_the_new_amount_and_never_says_it_does_not_delete(scene):
+    a = sale(scene)
+    pay(scene.conn, scene.tenant, scene.person, a, "48000", pay_date=date(2026, 9, 29))
+    scene.model.will(route9(), reading(action="correct"))
+    asked = text_of(scene.say("Norma, cambia la cantidad que ha pagado"))
+    assert "¿Cuál es el monto o la fecha correctos?" in asked and "no borro" not in asked and len(rows(scene.conn, a)) == 1
+
+
+def test_a_relative_flag_means_nothing_outside_a_correction(scene):
+    sale(scene)
+    scene.model.will(route9(), reading(amount_words="5 mil", amount="5000", relative=True))                 # a new payment: "abonó 5 mil" is what it is
+    assert "Esto entendí del abono:" in text_of(scene.say("Norma abonó 5 mil"))
+
+
+
+def test_check_reading_keeps_relative_only_for_corrections():
+    assert check_reading(reading(action="correct", amount_words="2 mil", amount="2000", relative=True), "quítale 2 mil").relative is True
+    assert check_reading(reading(amount_words="5 mil", amount="5000", relative=True), "abonó 5 mil").relative is False

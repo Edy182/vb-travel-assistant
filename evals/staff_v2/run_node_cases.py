@@ -208,18 +208,21 @@ def _payment_call(case, operations):
         want, problems = case["expected"], []
         if got.action != want["action"]:
             problems.append(("ACTION", f"{got.action!r} (wanted {want['action']!r})"))
-        for name, have in (("amount", got.amount), ("equivalent", got.equivalent)):
+        deltas = want.get("relative", False)          # a relative amount is never used: the flow asks for the final one, so what was read as an amount or a currency does not matter
+        for name, have in (() if deltas else (("amount", got.amount), ("equivalent", got.equivalent))):
             expected = None if want[name] is None else Decimal(want[name])
             if have != expected:
                 kind = "INVENTED" if expected is None else "MISSED" if have is None else "WRONG"
                 problems.append((kind, f"{name} {have!r} (wanted {expected!r})"))
-        for name, have in (("pay_date", got.pay_date), ("refers_to_date", got.refers_to_date)):
+        for name, have in (() if want["action"] == "delete" else (("pay_date", got.pay_date), ("refers_to_date", got.refers_to_date))):   # a delete is refused whatever dates were read
             expected = None if want[name] is None else date.fromisoformat(want[name])
             if have != expected:
                 problems.append(("INVENTED" if expected is None else "MISSED" if have is None else "WRONG", f"{name} {have!r} (wanted {expected!r})"))
-        if got.currency != want["currency"]:
+        if got.currency != want["currency"] and not deltas:
             mild = want["currency"] is None and got.currency == case["sale_currency"]   # assumed the sale's own currency: harmless, the code treats it as the sale's
             problems.append(("FORM" if mild else "WRONG", f"currency {got.currency!r} (wanted {want['currency']!r})"))
+        if got.relative != want.get("relative", False):
+            problems.append(("INVENTED" if got.relative else "MISSED", f"relative {got.relative} (wanted {want.get('relative', False)})"))
         if got.settles_balance != want["settles_balance"]:
             problems.append(("INVENTED" if got.settles_balance else "MISSED", f"settles_balance {got.settles_balance} (wanted {want['settles_balance']})"))
         return problems
