@@ -85,7 +85,7 @@ EMPTY_TUPLES = ("children_ages",)
 
 NO_FILE_READ = "todavía no leo PDF, imágenes ni zips. Pásame el texto (puedes copiar y pegar el chat o los datos)."
 NOTHING_TO_READ = "no vi datos de un viaje en tu mensaje. Mándame el nombre del cliente, el destino, las fechas y el precio."
-NO_OPEN_QUOTE = "no encontré una cotización abierta de eso. Dime el nombre del cliente o el destino y la busco otra vez."
+NO_OPEN_QUOTE = "no encontré una cotización abierta de eso. Mándame otra vez lo que necesitas con el nombre del cliente o el destino, por ejemplo «Marisol aceptó»."
 QUOTE_NOT_OPEN = "esa cotización ya no está abierta (¿ya es venta, o se perdió?)."
 TRIP_NOT_CHANGED = "Al convertir no cambio el cliente, el destino ni las fechas: eso se cambia aparte."
 # What the message that asks for the conversion may state ("Julián aceptó en 45 mil, comisión de 3 mil"): the sale's own fields. The client, destination and dates are the quote's.

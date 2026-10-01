@@ -119,7 +119,7 @@ Read-only database role; each one takes `tenant_id` and `vendedor_id` from the s
 | `payment_logged` | Apunté el abono de {monto} a la venta de {cliente}. Faltan {saldo}. / Queda un saldo a favor de {saldo}. |
 | `document_saved` | Guardé el {tipo} en la venta de {cliente} a {destino}. |
 | `document_pending` | Guardé {nombre_archivo} sin dueño. ¿De quién es? |
-| `not_found` | No encontré esa venta. Dime el nombre del cliente o el destino y la busco otra vez. |
+| `not_found` | No encontré esa venta. Mándame otra vez lo que necesitas, con el nombre del cliente o el destino. (Changed 2026-10-01: the first draft, "Dime el nombre... y la busco otra vez", invited a bare name as the reply, and nothing is left open to receive it; see document 06, "Converting it".) |
 | `no_permission` | Eso solo lo puede hacer {quien}. ¿Quieres que le avise? |
 | `cannot_delete` | No borro operaciones para que quede el historial. Sí puedo cancelarla con un motivo. |
 | `cannot_reactivate` | Reactivar una venta cancelada lo hace el dueño desde el panel. ¿Le aviso? |
