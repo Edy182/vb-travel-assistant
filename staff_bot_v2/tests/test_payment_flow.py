@@ -659,3 +659,34 @@ def test_a_relative_flag_means_nothing_outside_a_correction(scene):
 def test_check_reading_keeps_relative_only_for_corrections():
     assert check_reading(reading(action="correct", amount_words="2 mil", amount="2000", relative=True), "quítale 2 mil").relative is True
     assert check_reading(reading(amount_words="5 mil", amount="5000", relative=True), "abonó 5 mil").relative is False
+
+
+# ---- found in the second real chat of change and cancel (2026-10-01): the final amount was asked three times, and Corregir forgot which payment it was about ----
+
+def test_the_answer_to_a_relative_ask_is_read_without_the_relative_phrase(scene):
+    a = sale(scene)
+    pay(scene.conn, scene.tenant, scene.person, a, "48000", pay_date=date(2026, 9, 29))
+    scene.model.will(route9(), reading(action="correct"))
+    scene.say("Norma, cambia lo abonado")
+    scene.model.will(answers(), reading(action="correct", amount_words="2 mil", amount="2000", relative=True))
+    scene.say("Quítale 2 mil")
+    scene.model.will(answers(), reading(action="correct", amount_words="35 mil", amount="35000"))
+    sent = scene.say("35 mil")
+    last_read = scene.model.shown[-1]
+    assert "Quítale" not in last_read and "35 mil" in last_read                                          # what the model reads is the ask plus the answer, never the earlier delta
+    assert "Antes: $48,000 MXN" in text_of(sent) and "Monto: $35,000 MXN" in text_of(sent)
+
+
+def test_corregir_on_a_correction_keeps_the_payment_it_was_about_and_does_not_ask_which_again(scene):
+    a = sale(scene)
+    pay(scene.conn, scene.tenant, scene.person, a, "23000", "k1", pay_date=date(2026, 9, 30))
+    pay(scene.conn, scene.tenant, scene.person, a, "25000", "k2", pay_date=date(2026, 9, 30))
+    scene.model.will(route9(), reading(action="correct", amount_words="35 mil", amount="35000"))
+    asked = scene.say("Norma, pagado 35 mil")
+    chosen = scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if b["label"] == "$25,000 MXN"))
+    scene.say(button=proposal_button(chosen, "fix"))
+    scene.model.will(answers(), reading(action="correct", amount_words="15 mil", amount="15000"))
+    again = scene.say("Fueron 15 mil")
+    assert "¿Cuál corrijo?" not in text_of(again) and "Antes: $25,000 MXN" in text_of(again) and "Monto: $15,000 MXN" in text_of(again)
+    scene.say(button=proposal_button(again, "ok"))
+    assert sorted(r[1] for r in rows(scene.conn, a) if r[3] == "active") == [Decimal("15000.00"), Decimal("23000.00")]
