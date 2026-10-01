@@ -13,6 +13,7 @@ from staff_bot_v2.tests._factories import make_salesperson
 from staff_bot_v2.tests.test_convert_quote import quote
 from staff_bot_v2.tests.test_payment_tools import pay, rows
 from staff_bot_v2.tests.test_register_flow import conn, proposal_button  # noqa: F401
+from staff_bot_v2.tests.test_query_flow import talking  # noqa: F401
 from staff_bot_v2.tests.test_turn import PDF, TWICE, link_secret, scene  # noqa: F401
 
 
@@ -569,3 +570,57 @@ def test_a_delete_request_is_still_recognised_inside_a_continued_flow(scene):
     scene.say("Norma abonó")
     scene.model.will(answers(), reading(action="delete"))
     assert "no borro abonos por aquí" in text_of(scene.say("mejor borra ese abono")) and rows(scene.conn, a) == []
+
+
+# ---- "Conviértela en venta": the open quote in focus (found in the first real chat of payments: the bot had just said "conviértela en venta primero") ----
+
+def converts(reference=None):
+    return ClassifyRequestOutput(answers_pending=AP.NOT_APPLICABLE, requests=[3], special=None, operation_reference=reference)
+
+
+def test_converting_a_quote_that_a_payment_was_refused_for_works_without_naming_it_again(talking):
+    quote_id = quote(talking.conn, talking.tenant, talking.person, "Marisol Ruiz Vega", "Cancún")
+    quote(talking.conn, talking.tenant, talking.person, "Pedro Luna Soto", "Oaxaca")             # another open quote: without a focus "it" would be ambiguous
+    talking.model.will(route9(reference="Marisol"))
+    assert "es una cotización, no una venta. Conviértela en venta primero" in text_of(talking.say("Marisol abono 5 mil"))
+    assert talking.state_of()["active_operation"] == quote_id
+    talking.model.will(converts())
+    asked = talking.say("Conviértela en venta")
+    assert "Convierto la cotización de Marisol Ruiz Vega a Cancún en venta." in text_of(asked) and "No lo hice" not in text_of(asked)
+    assert talking.rows("SELECT type FROM operations WHERE tenant_id = %s AND id = " + str(quote_id)) == [("quote",)]      # nothing written before the yes
+
+
+def test_a_message_that_names_another_quote_converts_that_one_and_not_the_one_in_focus(talking):
+    marisol = quote(talking.conn, talking.tenant, talking.person, "Marisol Ruiz Vega", "Cancún")
+    pedro = quote(talking.conn, talking.tenant, talking.person, "Pedro Luna Soto", "Oaxaca")
+    talking.model.will(route9(reference="Marisol"))
+    talking.say("Marisol abono 5 mil")
+    talking.model.will(converts("Pedro"))
+    asked = talking.say("Pedro aceptó")
+    assert "Convierto la cotización de Pedro Luna Soto" in text_of(asked) and talking.state_of()["active_operation"] == pedro and marisol
+
+
+def test_with_nothing_named_and_a_sale_in_focus_nothing_is_converted(talking):
+    a = sale(talking)
+    talking.model.will(route9(), ten_thousand())
+    sent = talking.say("Norma abonó 10 mil")
+    talking.say(button=proposal_button(sent, "ok"))                                                  # a sale is now the operation being talked about
+    talking.model.will(converts())
+    assert "no encontré una cotización abierta" in text_of(talking.say("Conviértela en venta")) and talking.rows("SELECT type FROM operations WHERE tenant_id = %s AND id = " + str(a)) == [("sale",)]
+
+
+def test_with_nothing_named_and_nothing_in_focus_it_says_it_found_no_quote(talking):
+    quote(talking.conn, talking.tenant, talking.person, "Marisol Ruiz Vega", "Cancún")
+    talking.model.will(converts())
+    assert "no encontré una cotización abierta" in text_of(talking.say("Conviértela en venta"))
+
+
+def test_a_quote_in_focus_from_a_while_ago_is_not_it(talking):
+    quote(talking.conn, talking.tenant, talking.person, "Marisol Ruiz Vega", "Cancún")
+    talking.model.will(route9(reference="Marisol"))
+    talking.say("Marisol abono 5 mil")
+    with talking.conn.cursor() as cur:
+        cur.execute("UPDATE outbox SET created_at = now() - interval '2 hours' WHERE tenant_id = %s", (talking.tenant,))
+    talking.conn.commit()
+    talking.model.will(converts())
+    assert "no encontré una cotización abierta" in text_of(talking.say("Conviértela en venta"))
