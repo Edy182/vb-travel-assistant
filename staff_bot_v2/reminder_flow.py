@@ -253,8 +253,11 @@ def manage_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
     wants_when = intent.literal_when is not None or intent.proposed is not None or chosen_when is not None
     if intent.action == "postpone" and not wants_when:
         return _ask_postpone(conn, user, reminder, now)
-    if intent.action == "change" and not wants_when and not intent.text:
-        return _ask_data(conn, user, "change", text, intent, f"Cambio en «{reminder.text[:60]}».", "¿Qué cambio: lo que dice o cuándo?", reminder_id=reminder.id)
+    if intent.action == "change" and not wants_when and not intent.text:   # nothing to change was said: the person names the field (two taps), and then gives its value
+        subject = {"flow": FLOW, "purpose": "field", "path": "change", "text": text, "intent": intent.to_row(), "reminder_id": reminder.id,
+                   "ask": f"Cambio en «{reminder.text[:60]}». ¿Qué cambio?"}
+        _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.REMINDER_FIELD, subject, [Option("text", "Lo que dice"), Option("when", "Cuándo")])
+        return _ask(messages)
     if not wants_when:   # a change of the text only
         change_text(conn, tenant_id, person, reminder.id, intent.text)
         return _say(ResultType.REMINDER_CHANGED, kind="changed", text=intent.text, when=reminder.when.isoformat(timespec="minutes"))
@@ -328,6 +331,10 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
         if picked is None:
             return _not_done("esa venta ya no está. Dime otra vez el recordatorio.")
         return _proposal(conn, user, intent, subject["text"], when, moved, picked.id, f"{picked.client} a {picked.destination}".strip())
+    if purpose == "field":   # the field is named: now its value is asked, and the answer to THAT is read alone
+        lead = "Cambio en el recordatorio."
+        ask = "¿Qué debe decir ahora?" if chosen["value"] == "text" else WHEN_ASK["none"]
+        return _ask_data(conn, user, "change", subject["text"], ReminderIntent.from_row(subject["intent"]), lead, ask, reminder_id=subject["reminder_id"])
     if purpose == "reminder":
         return route(conn, user, ReminderIntent.from_row(subject["intent"]), subject["text"], now=now, reminder_id=int(chosen["value"]))
     if purpose == "postpone":

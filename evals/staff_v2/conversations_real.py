@@ -1451,6 +1451,20 @@ def rem_several_sales_that_fit_are_asked_which_and_the_choice_is_linked(scene):
     return ("ok", "") if scene.rows("SELECT operation_id FROM notifications WHERE tenant_id = %s")[0][0] == scene.ops["luis"] else ("WRONG", "the reminder is not linked to Luis")
 
 
+def rem_change_names_the_field_and_then_its_value(scene):
+    """The chat of 2026-10-02: "Cambia el primero" asked "¿lo que dice o cuándo?" and the answer "Cuando" brought the same question back twice."""
+    sent = scene.say("recuérdame mañana cobrarle a Javier")
+    scene.say(button=proposal_button(sent, "ok"))
+    asked = scene.say("cambia el recordatorio")
+    if "¿Qué cambio?" not in text_of(asked) or len(asked[-1][1]["buttons"]) != 2:
+        return "WRONG", text_of(asked)[:200]
+    when = text_of(scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if "Cuándo" in b["label"])))
+    if "¿Para cuándo" not in when:
+        return "WRONG", when[:200]
+    done = text_of(scene.say("el lunes"))
+    return ("ok", "") if "Cambié el recordatorio" in done and "lun 5 oct 2026, 9:00" in done else ("WRONG", done[:240])
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem")]
 

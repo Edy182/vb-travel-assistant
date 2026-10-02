@@ -306,7 +306,25 @@ def test_changing_what_it_says_keeps_its_moment_and_changing_nothing_asks_what(s
     scene.model.will(route10(), reading(action="change", text="cobrarle el saldo a Javier"))
     assert "Cambié el recordatorio: cobrarle el saldo a Javier, el vie 2 oct 2026, 9:00." in text_of(scene.say("cambia el recordatorio: cobrarle el saldo a Javier"))
     scene.model.will(route10(), reading(action="change"))
-    assert "¿Qué cambio: lo que dice o cuándo?" in text_of(scene.say("cambia el recordatorio"))
+    asked = scene.say("cambia el recordatorio")
+    assert "¿Qué cambio?" in text_of(asked) and [b["label"] for b in asked[-1][1]["buttons"]] == ["Lo que dice", "Cuándo"]
+
+
+def test_naming_the_field_leads_to_asking_its_value_and_that_answer_is_read_alone_never_the_same_question_again(scene, duck):
+    set_reminder(scene, duck, "cobrar a Javier", FRIDAY, "el viernes")
+    scene.model.will(route10(), reading(action="change"))
+    asked = scene.say("cambia el primero")
+    when = scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if b["label"] == "Cuándo"))
+    assert "¿Para cuándo lo quieres?" in text_of(when) and "¿Qué cambio?" not in text_of(when)
+    duck["el lunes"] = [Reading(datetime(2026, 10, 5, 0, 0), "day")]
+    scene.model.will(answers(), reading(literal_when="el lunes", proposed_when="2026-10-05T09:00"))
+    assert "Cambié el recordatorio: cobrar a Javier, el lun 5 oct 2026, 9:00." in text_of(scene.say("el lunes"))
+    scene.model.will(route10(), reading(action="change"))
+    asked = scene.say("cambia el recordatorio")
+    said = scene.say("lo que dice")                                                                         # typed: it matches the button without a model
+    assert "¿Qué debe decir ahora?" in text_of(said)
+    scene.model.will(answers(), reading(text="cobrarle el saldo a Javier"))
+    assert "Cambié el recordatorio: cobrarle el saldo a Javier, el lun 5 oct 2026, 9:00." in text_of(scene.say("cobrarle el saldo a Javier"))
 
 
 def test_the_buttons_of_a_notice_mark_it_done_or_offer_the_three_taps(scene, duck):

@@ -83,6 +83,7 @@ class QuestionKind(StrEnum):
     WHICH_WHEN = "which_when"              # the two readings of the date disagree and both are ahead: which one (REC-09)
     WHICH_REMINDER = "which_reminder"      # which of the person's reminders to change, postpone or remove
     POSTPONE_WHEN = "postpone_when"        # the three taps of "Posponer"
+    REMINDER_FIELD = "reminder_field"      # changing a reminder with no value said: what does the person change, what it says or when (two buttons)
     SUPPLIER_DATA = "supplier_data"        # what a supplier request still lacks (a name, a phone, what to change); free text, read together with the first message (document 12)
     WHICH_SUPPLIER = "which_supplier"      # a name that is similar to, or could be, several suppliers: which one, or a new one (PRV-01)
     WHICH_CONTACT = "which_contact"        # which of a supplier's contact people
@@ -198,7 +199,7 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         return f"Los abonos de {subject.get('client', 'esa venta')} suman {subject['current']} y quieres que sean {subject['target']}. {change}"
     if kind in (QuestionKind.SUPPLIER_DATA, QuestionKind.REMINDER_DATA):
         return f"{subject['lead']} {subject['ask']}".strip()
-    if kind in (QuestionKind.WHICH_WHEN, QuestionKind.WHICH_REMINDER, QuestionKind.POSTPONE_WHEN):
+    if kind in (QuestionKind.WHICH_WHEN, QuestionKind.WHICH_REMINDER, QuestionKind.POSTPONE_WHEN, QuestionKind.REMINDER_FIELD):
         return subject["ask"]
     if kind == QuestionKind.WHICH_SUPPLIER:
         return subject["ask"]
