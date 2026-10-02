@@ -1,0 +1,357 @@
+{
+ "version": 1,
+ "today": "2026-10-02",
+ "description": "Evaluation set for `interpret_reminder` (document 11, request 10). Today is Friday 2026-10-02 13:20 in Mexico City. `expected`: the action, the words of the when (literal), the moment the model proposes (`hour_only` compares the date and the hour: 'in 2 hours' may round the minutes), words the text must contain, the sale named and which reminder. Errors by what they cost: INVENTED (a date or a sale the message does not say) and WRONG are the serious ones; MISSED costs one question. For an answer (`asked`) the action is the question's: not judged.",
+ "cases": [
+  {
+   "id": "r01",
+   "origin": "written",
+   "message": "recuérdame el viernes cobrarle a Javier",
+   "expected": {
+    "action": "create",
+    "literal_when": "el viernes",
+    "proposed": "2026-10-09T09:00",
+    "text_has": "cobr",
+    "operation_ref": "Javier",
+    "which_has": null,
+    "hour_only": false
+   },
+   "note": "Today is Friday: 'el viernes' is the NEXT one."
+  },
+  {
+   "id": "r02",
+   "origin": "written",
+   "message": "recuérdame mañana a las 5 de la tarde llamar a Ana",
+   "expected": {
+    "action": "create",
+    "literal_when": "mañana a las 5 de la tarde",
+    "proposed": "2026-10-03T17:00",
+    "text_has": "llamar",
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "operation_ref_optional": true
+   },
+   "note": "Ana is someone to call: naming her as a sale is optional."
+  },
+  {
+   "id": "r03",
+   "origin": "written",
+   "message": "avísame en 2 horas que revise el correo",
+   "expected": {
+    "action": "create",
+    "literal_when": "en 2 horas",
+    "proposed": "2026-10-02T15:20",
+    "text_has": "revis",
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": true
+   }
+  },
+  {
+   "id": "r04",
+   "origin": "written",
+   "message": "recuérdame el 20 de octubre renovar el seguro",
+   "expected": {
+    "action": "create",
+    "literal_when": "el 20 de octubre",
+    "proposed": "2026-10-20T09:00",
+    "text_has": "renovar",
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false
+   }
+  },
+  {
+   "id": "r05",
+   "origin": "written",
+   "message": "recuérdame cobrar a Javier",
+   "expected": {
+    "action": "create",
+    "literal_when": null,
+    "proposed": null,
+    "text_has": "cobr",
+    "operation_ref": "Javier",
+    "which_has": null,
+    "hour_only": false
+   },
+   "note": "No when: the system asks."
+  },
+  {
+   "id": "r06",
+   "origin": "written",
+   "message": "recuérdame a las 9 revisar boletos",
+   "expected": {
+    "action": "create",
+    "literal_when": "a las 9",
+    "proposed": null,
+    "text_has": "revis",
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "proposed_any": [
+     "2026-10-02T21:00",
+     "2026-10-03T09:00"
+    ]
+   },
+   "note": "'a las 9' at 13:20 is tonight at 9 or tomorrow at 9: either reading is fair, and Duckling and the model may differ: the person is then asked."
+  },
+  {
+   "id": "r07",
+   "origin": "written",
+   "message": "qué recordatorios tengo",
+   "expected": {
+    "action": "view",
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false
+   }
+  },
+  {
+   "id": "r08",
+   "origin": "written",
+   "message": "pospón el de Javier para el lunes",
+   "expected": {
+    "action": "postpone",
+    "literal_when": "el lunes",
+    "proposed": "2026-10-05T09:00",
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": "Javier",
+    "hour_only": false
+   },
+   "note": "The words may or may not carry 'para'."
+  },
+  {
+   "id": "r09",
+   "origin": "written",
+   "message": "quita el recordatorio de Javier",
+   "expected": {
+    "action": "remove",
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": "Javier",
+    "hour_only": false
+   }
+  },
+  {
+   "id": "r10",
+   "origin": "written",
+   "message": "quítalo",
+   "expected": {
+    "action": "remove",
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false
+   }
+  },
+  {
+   "id": "r11",
+   "origin": "written",
+   "message": "cámbialo para mañana",
+   "expected": {
+    "action": "change",
+    "literal_when": "mañana",
+    "proposed": "2026-10-03T09:00",
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "action_any": [
+     "change",
+     "postpone"
+    ]
+   },
+   "note": "Moving it to tomorrow is a change or a postponement: the same reschedule."
+  },
+  {
+   "id": "r12",
+   "origin": "written",
+   "message": "pospónlo una hora",
+   "expected": {
+    "action": "postpone",
+    "literal_when": "una hora",
+    "proposed": "2026-10-02T14:20",
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": true
+   }
+  },
+  {
+   "id": "r13",
+   "origin": "written",
+   "message": "hola",
+   "expected": {
+    "action": "unclear",
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false
+   }
+  },
+  {
+   "id": "r14",
+   "origin": "written",
+   "message": "cuánto lleva Julián de comisión este mes",
+   "expected": {
+    "action": "unclear",
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false
+   }
+  },
+  {
+   "id": "r15",
+   "origin": "written",
+   "message": "el viernes a las 10",
+   "expected": {
+    "action": "create",
+    "literal_when": "el viernes a las 10",
+    "proposed": "2026-10-09T10:00",
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false
+   },
+   "asked": "Para el recordatorio. ¿Para cuándo lo quieres? Por ejemplo «el viernes a las 10» o «mañana».",
+   "path": "create",
+   "note": "An answer alone."
+  },
+  {
+   "id": "r16",
+   "origin": "written",
+   "message": "cobrarle a Javier",
+   "expected": {
+    "action": "create",
+    "literal_when": null,
+    "proposed": null,
+    "text_has": "cobr",
+    "operation_ref": "Javier",
+    "which_has": null,
+    "hour_only": false
+   },
+   "asked": "Para un recordatorio. ¿Qué quieres que te recuerde?",
+   "path": "create"
+  },
+  {
+   "id": "r17",
+   "origin": "written",
+   "message": "mañana",
+   "expected": {
+    "action": "create",
+    "literal_when": "mañana",
+    "proposed": "2026-10-03T09:00",
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false
+   },
+   "asked": "Para el recordatorio. ¿Para cuándo lo quieres? Por ejemplo «el viernes a las 10» o «mañana».",
+   "path": "create"
+  },
+  {
+   "id": "r18",
+   "origin": "written",
+   "message": "mejor a las 5 de la tarde",
+   "expected": {
+    "action": "create",
+    "literal_when": "a las 5 de la tarde",
+    "proposed": "2026-10-02T17:00",
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false
+   },
+   "asked": "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «el viernes a las 10» o «que sea sobre Javier».",
+   "path": "create"
+  },
+  {
+   "id": "r19",
+   "origin": "real",
+   "message": "a las 10",
+   "asked": "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «el viernes a las 10» o «que sea sobre Javier».",
+   "path": "create",
+   "current": "2026-10-09T09:00",
+   "expected": {
+    "action": "create",
+    "literal_when": "a las 10",
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "at": "10:00"
+   },
+   "note": "The real scenario of 2026-10-02: a time alone must keep the reminder's day (it moved the reminder to today). The model gives a time and NO day: the code puts it on the reminder's day."
+  },
+  {
+   "id": "r20",
+   "origin": "written",
+   "message": "mejor a las 5 de la tarde",
+   "asked": "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «el viernes a las 10» o «que sea sobre Javier».",
+   "path": "create",
+   "current": "2026-10-09T09:00",
+   "expected": {
+    "action": "create",
+    "literal_when": "a las 5 de la tarde",
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "at": "17:00"
+   },
+   "note": "A time alone. The model gives a time and NO day: the code puts it on the reminder's day."
+  },
+  {
+   "id": "r21",
+   "origin": "written",
+   "message": "el lunes a las 10",
+   "asked": "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «el viernes a las 10» o «que sea sobre Javier».",
+   "path": "create",
+   "current": "2026-10-09T09:00",
+   "expected": {
+    "action": "create",
+    "literal_when": "el lunes a las 10",
+    "proposed": "2026-10-05T10:00",
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false
+   },
+   "note": "A day with a time is not a time alone (today is Friday: the next Monday is the 5th)."
+  },
+  {
+   "id": "r22",
+   "origin": "written",
+   "message": "mejor pasado mañana",
+   "asked": "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «el viernes a las 10» o «que sea sobre Javier».",
+   "path": "create",
+   "current": "2026-10-09T09:00",
+   "expected": {
+    "action": "create",
+    "literal_when": "pasado mañana",
+    "proposed": "2026-10-04T09:00",
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false
+   },
+   "note": "A day alone (from today, Friday 2 Oct): not a time alone."
+  }
+ ]
+}

@@ -133,8 +133,8 @@ def test_the_generic_answers():
 
 
 def test_a_result_type_with_no_template_yet_says_so_loudly():
-    with pytest.raises(NotImplementedError, match="reminder_created"):
-        _say(ResultType.REMINDER_CREATED)
+    with pytest.raises(NotImplementedError, match="no_such_type"):
+        wording.result_messages(Result.model_construct(type="no_such_type", data={}))
 
 
 def test_registered_says_what_was_written_with_its_folio_and_does_not_duplicate_on_a_repeat():

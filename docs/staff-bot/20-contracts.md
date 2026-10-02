@@ -164,3 +164,6 @@ Two departures from the sheets, declared in document 06 ("Audit against the mast
 ## Status update (2026-09-30): errors, retries
 Section 6's "retry with growing delay, up to 3, only where retrying is safe" is applied with LangGraph's `RetryPolicy` on `respond`, `proposal` and `ask_which` for a dropped database connection only; the nodes with a model call are not retried (a re-run would repeat the call and could pass the
 inbox lease) and a model error is retried once by the SDK. A spent budget is never retried. See document 26.
+
+**Reminder results (added 2026-10-02, document 11):** `reminder_created` "Listo, te recuerdo {texto} el {momento}." (with the sale and, if it moved from the night, "Como no aviso de noche, lo moví a la mañana."); `reminder_changed` one sentence per
+kind (quité, marqué como hecho, pospuse, cambié); `reminders_listed` "Tienes N recordatorios pendientes:" and one line each, at most 5.

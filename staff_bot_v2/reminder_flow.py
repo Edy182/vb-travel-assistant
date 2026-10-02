@@ -1,0 +1,348 @@
+# -*- coding: utf-8 -*-
+"""The reminders subgraph, wired (document 11, request 10): set a reminder, list them, change, postpone and remove them, and the "Hecho" and "Posponer" buttons of a notice.
+
+    START --> reminders : read (model) -> action?
+        create  : what? -> when (the model's date and Duckling's, compared: REC-09) -> [choose / ask] -> proposal (ALWAYS confirmed: REC-01) -> save
+        view    : the person's next reminders                                                                                              (REC-06)
+        change / postpone / remove : which one? -> [when?] -> applied and reported, no confirmation (document 11, decision 6)
+        buttons : Hecho -> done; Posponer -> one tap on three options
+
+And the way back in: a reply to one of its questions (`answer`), the proposal's buttons (the parent graph's `proposal` node, with `reminder_executor` and `correct_proposal` here).
+
+DECLARED DECISIONS (each reversible; reasons and practice in document 06, "Built: the reminders subgraph"):
+- **A flow that continues fills slots, it does not read again** (CLAUDE.md, sheet 3 of document 20): every question carries the reading so far, the answer is read ALONE with the question it answers and
+  merged over it, and the path (create, change...) is the question's, never the model's second reading.
+- **The date is computed twice** (REC-09) with Duckling instead of `dateparser` (validated 2026-10-02: 29 of 30 expressions against 9 of 30); if Duckling is down the model's date stands and the
+  confirmation (REC-01) is the check. The decision of what is the moment is `resolve_when`, in code.
+- **A reminder is the person's own** (REC-05): everything is scoped by the person.
+- **The sale a reminder is about is linked only if exactly one matches**; with none or several it is left unlinked and the summary says so (it can be fixed with Corregir). Asking "which sale" is not built.
+- **Postponing from a button is three taps** (in one hour, tomorrow at 9:00, in three days at 9:00): chosen by us, document 11 says only "one-tap options".
+- **Not here:** the clock that sends them and the notices (request 14, slice 6 part B).
+
+Uses `langgraph` (the graph) and our own adapter for the model (no LangChain).
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from staff_bot_v2 import confirm, llm, spend
+from staff_bot_v2.contracts import ResultType, State, User
+from staff_bot_v2.nodes import ask_for_data as afd
+from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind, normalize
+from staff_bot_v2.nodes.duckling import parse_times
+from staff_bot_v2.nodes.interpret_reminder import ReminderIntent, interpret_reminder, merge
+from staff_bot_v2.nodes.payment_tools import find_operations
+from staff_bot_v2.nodes.reminder_tools import ReminderConflict, ReminderRow, change_text, close_reminder, create_reminder, get_reminder, list_reminders, reschedule
+from staff_bot_v2.nodes.resolve_when import DEFAULT_TIME, Outcome, parse_iso, resolve, settle
+from staff_bot_v2.summaries import format_moment, reminder_summary
+
+FLOW = "reminders"
+REQUEST = 10
+ACTION_CREATE = "create_reminder"
+ACTIONS = (ACTION_CREATE,)
+WHAT_I_DO = ("no entendí qué hacer con tus recordatorios. Puedo apuntar uno, mostrarte los que tienes, cambiarlos, posponerlos o quitarlos. Por ejemplo «recuérdame el viernes cobrarle a Javier».")
+GONE = "ese recordatorio ya no existe."
+NONE_PENDING = "no tienes recordatorios pendientes."
+FIX_ASK = "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «el viernes a las 10» o «que sea sobre Javier»."
+ORDINALS = {"primero": 1, "primer": 1, "segundo": 2, "tercero": 3, "tercer": 3, "cuarto": 4, "quinto": 5, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5}
+WHEN_ASK = {"past": "Esa fecha u hora ya pasó. ¿Para cuándo lo quieres?", "vague": "¿A qué hora o qué día exactamente? Por ejemplo «el viernes a las 10».",
+            "none": "¿Para cuándo lo quieres? Por ejemplo «el viernes a las 10» o «mañana»."}
+
+
+def _result(result_type: ResultType, **data) -> dict:
+    return {"type": result_type.value, "data": data}
+
+
+def _say(result_type: ResultType, **data) -> dict:
+    return {"result": _result(result_type, **data)}
+
+
+def _not_done(reason: str) -> dict:
+    return _say(ResultType.NOT_DONE, reason=reason)
+
+
+def _ask(messages) -> dict:
+    return {"output": [m.model_dump() if hasattr(m, "model_dump") else m for m in messages]}
+
+
+def zone_of(user: User) -> str:
+    name = user.get("timezone") or "America/Mexico_City"
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return "America/Mexico_City"
+    return name
+
+
+# ---- questions ----
+
+def _ask_data(conn, user: User, path: str, text: str, intent: ReminderIntent, lead: str, ask: str, *, reminder_id: int | None = None) -> dict:
+    """The question rides with the reading so far (`intent`): the answer is read alone and fills what is missing (`merge`)."""
+    subject = {"flow": FLOW, "purpose": "data", "path": path, "text": text, "intent": intent.to_row(), "lead": lead, "ask": ask, "reminder_id": reminder_id}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.REMINDER_DATA, subject, [])
+    return _ask(messages)
+
+
+def _ask_which_when(conn, user: User, path: str, text: str, intent: ReminderIntent, options: tuple[datetime, ...], *, reminder_id: int | None = None) -> dict:
+    """REC-09: the two readings disagree and both are ahead: the person picks (Duckling's first)."""
+    choices = [Option(moment.isoformat(timespec="minutes"), format_moment(moment)[:24]) for moment in options]
+    subject = {"flow": FLOW, "purpose": "when", "path": path, "text": text, "intent": intent.to_row(), "reminder_id": reminder_id,
+               "ask": "Entendí dos fechas distintas para eso. ¿Cuál es?"}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_WHEN, subject, choices)
+    return _ask(messages)
+
+
+def _ask_which_reminder(conn, user: User, path: str, text: str, intent: ReminderIntent, rows: list[ReminderRow]) -> dict:
+    choices = [Option(str(r.id), r.text[:24], format_moment(r.when)) for r in rows]
+    subject = {"flow": FLOW, "purpose": "reminder", "path": path, "text": text, "intent": intent.to_row(), "ask": "¿De cuál recordatorio hablas?"}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_REMINDER, subject, choices)
+    return _ask(messages)
+
+
+def postpone_choices(now: datetime) -> list[tuple[str, datetime]]:
+    """The three taps of "Posponer" (our choice, document 11 says only "one-tap options"): in an hour, tomorrow at nine, in three days at nine. None at night (REC-07)."""
+    tomorrow = datetime.combine(now.date() + timedelta(days=1), DEFAULT_TIME)
+    three_days = datetime.combine(now.date() + timedelta(days=3), DEFAULT_TIME)
+    return [("En 1 hora", settle(now + timedelta(hours=1), now).when), ("Mañana 9:00", tomorrow), ("En 3 días 9:00", three_days)]
+
+
+def _ask_postpone(conn, user: User, reminder: ReminderRow, now: datetime) -> dict:
+    choices = [Option(moment.isoformat(timespec="minutes"), label) for label, moment in postpone_choices(now)]
+    subject = {"flow": FLOW, "purpose": "postpone", "reminder_id": reminder.id, "ask": f"¿Hasta cuándo pospongo «{reminder.text[:60]}»?"}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.POSTPONE_WHEN, subject, choices)
+    return _ask(messages)
+
+
+# ---- reading ----
+
+def reminder_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, now: datetime, router_ref: str | None = None, prior: ReminderIntent | None = None, answer: str | None = None,
+                  asked: str | None = None, reminder_id: int | None = None) -> dict:
+    """From a message to: a proposal, a question, a change applied and reported, or the reason nothing was done. With a `prior` (the reading a question was opened with) the `answer` is read ALONE,
+    shown the question (`asked`), and merged over it: the path stays the question's."""
+    try:
+        intent = interpret_reminder(conn, user["tenant_id"], adapter, message_text=text if answer is None else answer, now=now, tz_name=zone_of(user),
+                                    salesperson_id=user["salesperson_id"], asked=asked, action=prior.action if prior else None, current=prior.proposed if prior else None)
+    except llm.InvalidOutputError:
+        return _say(ResultType.UNCLEAR)   # never guess a reminder
+    if prior is not None:
+        intent = merge(prior, intent)
+    elif intent.operation_ref is None and router_ref and intent.action == "create":
+        intent = ReminderIntent(intent.action, intent.text, intent.literal_when, intent.proposed, router_ref, intent.which, intent.time_only)
+    return route(conn, user, intent, text, now=now, reminder_id=reminder_id)
+
+
+def route(conn, user: User, intent: ReminderIntent, text: str, *, now: datetime, reminder_id: int | None = None, chosen_when: datetime | None = None) -> dict:
+    try:
+        if intent.action == "create":
+            return create_step(conn, user, intent, text, now=now, chosen_when=chosen_when)
+        if intent.action == "view":
+            return view_step(conn, user)
+        if intent.action in ("change", "postpone", "remove"):
+            return manage_step(conn, user, intent, text, now=now, reminder_id=reminder_id, chosen_when=chosen_when)
+    except ReminderConflict as error:
+        return _not_done(f"{error}.")
+    return _not_done(WHAT_I_DO)
+
+
+# ---- the moment ----
+
+def moment_of(conn, user: User, intent: ReminderIntent, now: datetime):
+    """The `Resolution` of the intent's when: the model's date and Duckling's, compared (REC-09)."""
+    readings = parse_times(intent.literal_when, now, zone_of(user)) if intent.literal_when else None
+    return resolve(intent.proposed, readings, now, time_only=intent.time_only)
+
+
+def _when_or_ask(conn, user: User, path: str, text: str, intent: ReminderIntent, now: datetime, *, reminder_id: int | None = None, chosen_when: datetime | None = None):
+    """(the moment and what was moved from the night, None) or (None, what to say): a question when the date is not settled."""
+    if chosen_when is not None:
+        done = settle(chosen_when, now)
+        return ((done.when, done.moved_from_night), None) if done.when else (None, _ask_data(conn, user, path, text, intent, "Para el recordatorio.", WHEN_ASK["past"], reminder_id=reminder_id))
+    res = moment_of(conn, user, intent, now)
+    if res.outcome == Outcome.OK:
+        return (res.when, res.moved_from_night), None
+    if res.outcome == Outcome.CHOOSE:
+        return None, _ask_which_when(conn, user, path, text, intent, res.options, reminder_id=reminder_id)
+    return None, _ask_data(conn, user, path, text, intent, "Para el recordatorio.", WHEN_ASK[res.why], reminder_id=reminder_id)
+
+
+# ---- create ----
+
+def _link(conn, user: User, intent: ReminderIntent) -> tuple[int | None, str | None]:
+    """The sale a reminder is about, only if exactly one matches (decision: never a guess)."""
+    if not intent.operation_ref:
+        return None, None
+    found = find_operations(conn, user["tenant_id"], intent.operation_ref)
+    if len(found) == 1:
+        return found[0].id, f"{found[0].client} a {found[0].destination}".strip()
+    return None, None
+
+
+def create_step(conn, user: User, intent: ReminderIntent, text: str, *, now: datetime, chosen_when: datetime | None = None) -> dict:
+    if not intent.text:
+        return _ask_data(conn, user, "create", text, intent, "Para un recordatorio.", "¿Qué quieres que te recuerde?")
+    got, said = _when_or_ask(conn, user, "create", text, intent, now, chosen_when=chosen_when)
+    if said:
+        return said
+    when, moved_from = got
+    operation_id, label = _link(conn, user, intent)
+    data = {"text": intent.text, "when": when.isoformat(timespec="minutes"), "operation_id": operation_id, "operation": label, "operation_ref": intent.operation_ref,
+            "moved_from": moved_from.isoformat(timespec="minutes") if moved_from else None, "source_text": text[-500:]}
+    proposal = confirm.create_proposal(conn, user["tenant_id"], user["salesperson_id"], ACTION_CREATE, data)
+    unlinked = intent.operation_ref if intent.operation_ref and operation_id is None else None
+    return _ask(confirm.proposal_messages(proposal.id, reminder_summary(text=intent.text, when=when, operation=label, moved_from=moved_from, unlinked_ref=unlinked)))
+
+
+# ---- view, change, postpone, remove ----
+
+def view_step(conn, user: User) -> dict:
+    rows, total = list_reminders(conn, user["tenant_id"], user["salesperson_id"])
+    items = [{"text": r.text, "when": r.when.isoformat(timespec="minutes"), "operation": f"{r.client} a {r.destination}" if r.client else None} for r in rows]
+    return _say(ResultType.REMINDERS_LISTED, items=items, total=total)
+
+
+def _by_words(rows: list[ReminderRow], which: str | None) -> list[ReminderRow] | None:
+    """The reminders the words point to: an ordinal ("el primero", "el 2"), or words that are in the text or in the sale's client or destination. None when the words point to nothing in
+    particular ("lo", "ese", "el recordatorio": the person means the one in mind), [] when they name something that matches no reminder."""
+    if not which:
+        return None
+    plain = normalize(which)
+    for word in plain.split():
+        if word in ORDINALS and ORDINALS[word] <= len(rows):
+            return [rows[ORDINALS[word] - 1]]
+    if "ultimo" in plain.split() and rows:
+        return [rows[-1]]
+    words = [w for w in plain.split() if len(w) >= 3 and w not in ("del", "las", "los", "recordatorio", "recordatorios", "ese", "esa", "con", "para")]
+    if not words:
+        return None
+    return [r for r in rows if all(w in normalize(f"{r.text} {r.client or ''} {r.destination or ''}") for w in words)]
+
+
+def manage_step(conn, user: User, intent: ReminderIntent, text: str, *, now: datetime, reminder_id: int | None = None, chosen_when: datetime | None = None) -> dict:
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    if reminder_id is not None:
+        reminder = get_reminder(conn, tenant_id, person, reminder_id)
+        if reminder is None:
+            return _not_done(GONE)
+    else:
+        rows, _ = list_reminders(conn, tenant_id, person, limit=10, alive=True)
+        if not rows:
+            return _not_done(NONE_PENDING)
+        found = _by_words(rows, intent.which)
+        if found is None:   # nothing in particular was said: the only reminder there is, or the person picks
+            found = rows if len(rows) == 1 else []
+        if len(found) != 1:
+            return _ask_which_reminder(conn, user, intent.action, text, intent, (found or rows)[:5])
+        reminder = found[0]
+    if intent.action == "remove":
+        close_reminder(conn, tenant_id, person, reminder.id, "dismissed")
+        return _say(ResultType.REMINDER_CHANGED, kind="removed", text=reminder.text)
+    wants_when = intent.literal_when is not None or intent.proposed is not None or chosen_when is not None
+    if intent.action == "postpone" and not wants_when:
+        return _ask_postpone(conn, user, reminder, now)
+    if intent.action == "change" and not wants_when and not intent.text:
+        return _ask_data(conn, user, "change", text, intent, f"Cambio en «{reminder.text[:60]}».", "¿Qué cambio: lo que dice o cuándo?", reminder_id=reminder.id)
+    if not wants_when:   # a change of the text only
+        change_text(conn, tenant_id, person, reminder.id, intent.text)
+        return _say(ResultType.REMINDER_CHANGED, kind="changed", text=intent.text, when=reminder.when.isoformat(timespec="minutes"))
+    got, said = _when_or_ask(conn, user, intent.action, text, intent, now, reminder_id=reminder.id, chosen_when=chosen_when)
+    if said:
+        return said
+    when, moved_from = got
+    reschedule(conn, tenant_id, person, reminder.id, when, text=intent.text if intent.action == "change" else None)
+    return _say(ResultType.REMINDER_CHANGED, kind="postponed" if intent.action == "postpone" else "changed", text=intent.text or reminder.text, when=when.isoformat(timespec="minutes"),
+                moved_from=moved_from.isoformat(timespec="minutes") if moved_from else None)
+
+
+# ---- the buttons of a notice ----
+
+def button_step(conn, user: User, notice_id: int, action: str, *, now: datetime) -> dict:
+    """"Hecho" and "Posponer" on a notice (REC-08): no model."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    reminder = get_reminder(conn, tenant_id, person, notice_id)
+    if reminder is None:
+        return _not_done(GONE)
+    if action == "done":
+        close_reminder(conn, tenant_id, person, reminder.id, "done")
+        return _say(ResultType.REMINDER_CHANGED, kind="done", text=reminder.text)
+    return _ask_postpone(conn, user, reminder, now)
+
+
+# ---- the confirmation ----
+
+def reminder_executor(tenant_id: int, salesperson_id: int, *, timezone_name: str):
+    """The `execute` for `confirm.confirm`: writes WITHOUT committing (`confirm` commits together with marking the proposal executed)."""
+    def execute(conn, proposal: confirm.Proposal) -> dict:
+        data = proposal.data
+        row, already = create_reminder(conn, tenant_id, salesperson_id, data["text"], datetime.fromisoformat(data["when"]), timezone_name, operation_id=data.get("operation_id"),
+                                       idempotency_key=f"proposal:{proposal.id}", proposal_id=proposal.id, commit=False)
+        return {"reminder": True, "text": row.text, "when": data["when"], "operation": data.get("operation"), "moved_from": data.get("moved_from"), "already": already}
+    return execute
+
+
+def done(result: dict, *, already: bool) -> dict:
+    return _say(ResultType.REMINDER_CREATED, text=result["text"], when=result["when"], operation=result.get("operation"), moved_from=result.get("moved_from"), already=already or result.get("already", False))
+
+
+def correct_proposal(conn, user: User, proposal: confirm.Proposal) -> dict:
+    """`Corregir`: the proposal is set aside (nothing is written) and the person is asked what is wrong; the question carries the proposal as the reading to correct, and the answer is read alone."""
+    confirm.discard(conn, user["tenant_id"], user["salesperson_id"], proposal.id)
+    data = proposal.data
+    prior = ReminderIntent("create", data["text"], None, parse_iso(data["when"]), data.get("operation_ref"))
+    subject = {"flow": FLOW, "purpose": "fix", "path": "create", "text": data.get("source_text", ""), "intent": prior.to_row(), "note": "Va, la corrijo.", "ask": FIX_ASK, "reminder_id": None}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.FIX_WHAT, subject, [])
+    return _ask(messages)
+
+
+# ---- the way back in: an answered question ----
+
+def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcome, *, now: datetime) -> dict:
+    """What an answered question leads to. A chosen id or moment comes from the options WE stored, never from the person's words; a typed answer is read ALONE, shown the question, and merged over
+    the reading the question was opened with: the path is the question's."""
+    subject, chosen = outcome.subject, outcome.answer
+    purpose = subject.get("purpose")
+    if purpose in ("data", "fix"):
+        return reminder_step(conn, adapter, user, subject["text"], now=now, prior=ReminderIntent.from_row(subject["intent"]), answer=chosen["text"], asked=subject["ask"],
+                             reminder_id=subject.get("reminder_id"))
+    if purpose == "when":
+        return route(conn, user, ReminderIntent.from_row(subject["intent"]), subject["text"], now=now, reminder_id=subject.get("reminder_id"), chosen_when=parse_iso(chosen["value"]))
+    if purpose == "reminder":
+        return route(conn, user, ReminderIntent.from_row(subject["intent"]), subject["text"], now=now, reminder_id=int(chosen["value"]))
+    if purpose == "postpone":
+        reminder = get_reminder(conn, user["tenant_id"], user["salesperson_id"], int(subject["reminder_id"]))
+        if reminder is None:
+            return _not_done(GONE)
+        intent = ReminderIntent("postpone", which=None)
+        return route(conn, user, intent, "", now=now, reminder_id=reminder.id, chosen_when=parse_iso(chosen["value"]))
+    raise ValueError(f"a {FLOW} question with no known purpose: {subject}")
+
+
+# ---- the graph ----
+
+def make_reminders(get_conn, adapter: llm.ProviderAdapter):
+    """The (uncompiled) `StateGraph` of the subgraph. The connection is never in the state."""
+    from langgraph.graph import END, START, StateGraph
+
+    def reminders(state: State) -> dict:
+        from staff_bot_v2.register_flow import local_now
+        user = state["user"]
+        text = (state.get("context") or {}).get("queued_text") or state["input"].get("text", "")
+        shortcut = (state.get("context") or {}).get("shortcut_data") or {}
+        try:
+            now = local_now(state)
+            if shortcut.get("notice_id") and shortcut.get("action") in ("done", "postpone"):
+                return button_step(get_conn(), user, int(shortcut["notice_id"]), shortcut["action"], now=now)
+            return reminder_step(get_conn(), adapter, user, text, now=now, router_ref=state.get("operation_reference"))
+        except (spend.BudgetExceeded, spend.ProviderCapError) as error:
+            control = dict(state.get("control") or {})
+            control["errors"] = [*control.get("errors", []), f"reminders: {type(error).__name__}"]
+            return {**_say(ResultType.NOT_AVAILABLE), "control": control}
+
+    graph = StateGraph(State)
+    graph.add_node("reminders", reminders)
+    graph.add_edge(START, "reminders")
+    graph.add_edge("reminders", END)
+    return graph
+
+
+__all__ = ["ACTIONS", "FLOW", "answer", "correct_proposal", "done", "make_reminders", "reminder_executor"]

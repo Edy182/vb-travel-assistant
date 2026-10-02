@@ -32,7 +32,7 @@ import re
 import sys
 import unicodedata
 from collections import Counter
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from dotenv import load_dotenv
@@ -48,6 +48,7 @@ from staff_bot_v2.nodes import interpret_change as change_node  # noqa: E402
 from staff_bot_v2.nodes import interpret_payment as payment  # noqa: E402
 from staff_bot_v2.nodes import interpret_reason as reason_node  # noqa: E402
 from staff_bot_v2.nodes import interpret_supplier as supplier_node  # noqa: E402
+from staff_bot_v2.nodes import interpret_reminder as reminder_node  # noqa: E402
 from staff_bot_v2.nodes import read_material as material  # noqa: E402
 from staff_bot_v2.operation_data import Kind  # noqa: E402
 from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS, OpenOperation  # noqa: E402
@@ -325,6 +326,49 @@ def _supplier_call(case, operations):
     return supplier_node.SYSTEM_PROMPT, user, supplier_node.SupplierReading, judge
 
 
+def _reminder_call(case, operations):
+    """`interpret_reminder`. INVENTED (a date or a sale the message does not give) and WRONG are serious; MISSED costs one question."""
+    now = datetime(2026, 10, 2, 13, 20)
+    user = reminder_node._user_prompt(case["message"], now, "America/Mexico_City", case.get("asked"), datetime.fromisoformat(case["current"]) if case.get("current") else None)
+
+    def judge(output):
+        got = reminder_node.check_reading(output, case["message"], action=case.get("path"))
+        want, problems = case["expected"], []
+
+        def compare(name, have, wanted):
+            if have != wanted:
+                problems.append(("INVENTED" if wanted is None else "MISSED" if have is None else "WRONG", f"{name} {have!r} (wanted {wanted!r})"))
+
+        if got.action not in want.get("action_any", [want["action"]]):
+            problems.append(("WRONG", f"action {got.action!r} (wanted {want['action']!r})"))
+        have_words, want_words = (None if got.literal_when is None else _plain(got.literal_when)), (None if want["literal_when"] is None else _plain(want["literal_when"]))
+        if have_words != want_words and not (have_words and want_words and (have_words in want_words or want_words in have_words)):   # "para el lunes" and "el lunes" are the same words
+            problems.append(("INVENTED" if want_words is None else "MISSED" if have_words is None else "WRONG", f"literal_when {have_words!r} (wanted {want_words!r})"))
+        if want.get("proposed_any"):
+            if got.proposed is None or got.proposed.isoformat(timespec="minutes") not in want["proposed_any"]:
+                problems.append(("WRONG", f"proposed {got.proposed} (wanted one of {want['proposed_any']})"))
+        elif want["proposed"] is None:
+            compare("proposed", got.proposed, None)
+        else:
+            expected = datetime.fromisoformat(want["proposed"])
+            same = got.proposed is not None and (got.proposed.replace(minute=0) == expected.replace(minute=0) if want.get("hour_only") else got.proposed == expected)
+            if not same:
+                problems.append(("MISSED" if got.proposed is None else "WRONG", f"proposed {got.proposed} (wanted {want['proposed']})"))
+        if want["text_has"] and not (got.text and want["text_has"] in got.text.lower()):
+            problems.append(("MISSED", f"text {got.text!r} (should have {want['text_has']!r})"))
+        if want.get("at") is not None and (got.at is None or got.at.strftime("%H:%M") != want["at"] or got.proposed is not None):
+            problems.append(("WRONG", f"a time alone: at={got.at} proposed={got.proposed} (wanted {want['at']} and no day)"))
+        if not want.get("operation_ref_optional"):
+            compare("operation_ref", got.operation_ref, want["operation_ref"])
+        if want["which_has"] and not (got.which and want["which_has"].lower() in got.which.lower()):
+            problems.append(("MISSED", f"which {got.which!r} (should have {want['which_has']!r})"))
+        if "asked" in case:   # an answer does not decide the action: the flow keeps its path
+            problems = [p for p in problems if not p[1].startswith("action")]
+        return problems
+
+    return reminder_node.SYSTEM_PROMPT, user, reminder_node.ReminderReading, judge
+
+
 TOKENS_OF = {"read_material": MAX_OUTPUT_TOKENS * 2}
 
 NODES = {
@@ -336,6 +380,7 @@ NODES = {
     "interpret_change": ("change_cases.json", _change_call),
     "interpret_reason": ("reason_cases.json", _reason_call),
     "interpret_supplier": ("supplier_cases.json", _supplier_call),
+    "interpret_reminder": ("reminder_cases.json", _reminder_call),
 }
 
 

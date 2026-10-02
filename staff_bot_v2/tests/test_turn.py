@@ -225,8 +225,7 @@ def test_a_new_topic_while_a_question_is_open_leaves_it_open_and_it_can_still_be
     scene.model.will(route(8), InterpretRequestOutput(operation_ref=None, document_type=DT.ITINERARY))
     scene.say("mándame el itinerario")
     qid = scene.question_id()
-    scene.model.will(route(10, answers=AP.NO))  # something else entirely: a reminder, which is not built yet
-    [(kind, body)] = scene.say("recuérdame cobrarle a Julián el viernes")
+    [(kind, body)] = scene.say(button="notice:1:understood")  # something else entirely: closing a notice, which is not built yet
     assert "todavía no lo sé hacer" in body["body"] and scene.question_id() == qid
     sent = scene.say(button=f"p:{qid}:1")  # options are newest-first: Marisol, then Julián, the one with the itinerary
     assert sent[-1][0] == "attachment" and scene.question_id() is None
@@ -349,9 +348,8 @@ def test_a_greeting_answers_without_the_model_or_any_subgraph(scene):
     assert "soy Voyage" in body["body"] and scene.model.calls == 0
 
 
-def test_a_request_of_a_subgraph_not_built_yet_says_so_honestly(scene):
-    scene.model.will(route(10))
-    [(kind, body)] = scene.say("recuérdame cobrarle a Julián el viernes")
+def test_a_piece_not_built_yet_says_so_honestly(scene):
+    [(kind, body)] = scene.say(button="notice:1:understood")      # closing a notice is request 14, the clock: not built yet
     assert "todavía no lo sé hacer" in body["body"]
 
 

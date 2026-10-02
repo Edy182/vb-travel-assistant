@@ -9,7 +9,7 @@ be a crash at the worst moment (`MAX_SUMMARY_CHARS` and a test with absurd input
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from staff_bot_v2.operation_data import Kind, OperationData
@@ -163,6 +163,30 @@ def cancel_summary(*, kind: str, client: str, destination: str, folio: int | Non
     if len(text) > MAX_SUMMARY_CHARS:
         raise ValueError(f"the summary has {len(text)} characters; the limit is {MAX_SUMMARY_CHARS}")
     return text
+
+
+WEEKDAYS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
+
+
+def format_moment(moment: datetime) -> str:
+    """"vie 9 oct 2026, 9:00": a reminder's moment as the person reads it (no seconds, 24 hours)."""
+    return f"{WEEKDAYS[moment.weekday()]} {format_date(moment.date())}, {moment.hour}:{moment.minute:02d}"
+
+
+def reminder_summary(*, text: str, when: datetime, operation: str | None, moved_from: datetime | None, unlinked_ref: str | None) -> str:
+    """The summary of a new reminder (REC-01: it always says how the WHEN was understood; REC-04: with a sale it says which; REC-07: it says when it moved a time off the night)."""
+    lines = ["Esto entendí del recordatorio:", f"• Qué: {_cut(text, 100)}", f"• Cuándo: {format_moment(when)}"]
+    if moved_from:
+        lines.append(f"• Pediste las {moved_from.hour}:{moved_from.minute:02d}; no aviso de noche, te aviso a las {when.hour}:{when.minute:02d}")
+    if operation:
+        lines.append(f"• Venta: {_cut(operation, CAPS['name'])}")
+    elif unlinked_ref:
+        lines.append(f"• Venta: ninguna (no encontré una sola que se parezca a «{_cut(unlinked_ref, 40)}»)")
+    lines.append("¿Lo programo así?")
+    text_out = "\n".join(lines)
+    if len(text_out) > MAX_SUMMARY_CHARS:
+        raise ValueError(f"the summary has {len(text_out)} characters; the limit is {MAX_SUMMARY_CHARS}")
+    return text_out
 
 
 def supplier_delete_summary(*, supplier: str, contact: str | None, contacts: int, operations: int) -> str:
