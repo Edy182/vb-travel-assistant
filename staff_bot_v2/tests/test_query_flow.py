@@ -89,7 +89,7 @@ def test_an_aggregate_needs_a_known_metric_and_a_supplier_lookup_needs_a_name_or
     assert check_plan(plan(tool="aggregate_summary", metric="commissions")).metric == "commissions"
     assert check_plan(plan(tool="aggregate_summary", metric=None)).tool == "unsupported"
     assert check_plan(plan(tool="look_up_supplier", supplier="Mayoreo Sol")).tool == "look_up_supplier"
-    assert check_plan(plan(tool="look_up_supplier")).tool == "unsupported"
+    assert check_plan(plan(tool="look_up_supplier")).tool == "look_up_supplier"                         # no name: the directory itself, listed
     assert check_plan(plan(tool="unsupported")).tool == "unsupported"
 
 

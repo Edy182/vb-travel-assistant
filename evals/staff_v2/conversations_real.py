@@ -785,6 +785,15 @@ def query_what_payments_a_sale_has_lists_each_one(scene):
     return ("ok", "") if "23,000" in text and "10,000" in text and "no tengo" not in text.lower() else ("WRONG", text[:300])
 
 
+def query_what_suppliers_i_have_lists_the_directory(scene):
+    """The chat of 2026-10-02: "Que preveedores tengo registrados" answered "no lo sé ver por aquí": a look-up with no name was refused by the code."""
+    from staff_bot_v2.nodes.supplier_tools import NewContact, create_supplier
+    create_supplier(scene.conn, scene.tenant, scene.person, "Yota Mayoreo", [NewContact("Rosa Luna", "+525512345678")])
+    create_supplier(scene.conn, scene.tenant, scene.person, "Yota Hoteles", [])
+    text = text_of(scene.say("Que preveedores tengo registrados"))
+    return ("ok", "") if "Yota Mayoreo" in text and "Yota Hoteles" in text and "no lo sé" not in text.lower() else ("WRONG", text[:300])
+
+
 def query_the_owner_asking_my_commission_gets_their_own_not_a_refusal(scene):
     seed_sale(scene, "Julian Rivas", "Cancun", commission="2000")
     text = text_of(scene.say("cuanto llevo de comision este mes", role="owner"))

@@ -146,6 +146,15 @@ def test_the_detail_of_an_operation_lists_its_active_payments_and_never_a_correc
     assert [(p["amount"], p["date"]) for p in op["payments"]] == [("15000.00", "2026-09-29"), ("23000.00", "2026-09-30")]
 
 
+def test_a_look_up_with_no_name_lists_the_directory_at_most_five_and_says_how_many_there_are(conn, who):
+    from staff_bot_v2.nodes.supplier_tools import create_supplier
+    tenant, me, _ = who
+    for name in ("Alfa", "Beta", "Gama", "Delta", "Epsilon", "Zeta"):
+        create_supplier(conn, tenant, me, f"Mayorista {name}", [])
+    found = look_up_supplier(conn, user_of(tenant, me))
+    assert found["total"] == 6 and found["shown"] == 5 and [s["supplier"] for s in found["suppliers"]][0] == "Mayorista Alfa"
+
+
 # ---- the walls ----
 
 def test_the_reads_run_as_the_reader_role_inside_a_read_only_transaction(conn, who):
