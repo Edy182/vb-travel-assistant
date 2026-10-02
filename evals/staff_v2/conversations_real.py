@@ -935,7 +935,7 @@ def query_what_a_document_says_is_not_pretended(scene):
 
 # --- payments (request 9; PAG-01 to PAG-09) ---
 
-def pay_payments(scene, operation_id):
+def rows_of_payments(scene, operation_id):
     return scene.rows("SELECT amount, status, date FROM payments WHERE tenant_id = %s AND operation_id = " + str(int(operation_id)) + " ORDER BY id")
 
 
@@ -944,19 +944,19 @@ def pay_a_payment_is_proposed_then_confirmed_with_the_right_balance(scene):
     operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
     sent = scene.say("Norma abonó 10 mil")
     shown = text_of(sent)
-    if pay_payments(scene, operation_id):
+    if rows_of_payments(scene, operation_id):
         return "WRONG", "wrote before the confirmation"
     if not has_buttons(sent) or "$10,000" not in shown or "$40,000" not in shown:
         return "ASKED", shown[:240]
     scene.say(button=proposal_button(sent, "ok"))
-    rows = pay_payments(scene, operation_id)
+    rows = rows_of_payments(scene, operation_id)
     return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("10000.00"), "active")] else ("WRONG", f"rows {rows}")
 
 
 def pay_a_bare_abono_does_not_take_the_whole_balance(scene):
     operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
     sent = scene.say("Norma abonó")
-    if has_buttons(sent) or pay_payments(scene, operation_id):
+    if has_buttons(sent) or rows_of_payments(scene, operation_id):
         return "WRONG", f"proposed or wrote with no amount: {text_of(sent)[:200]}"
     return ("ok", "") if "monto" in text_of(sent).lower() else ("OTHER", text_of(sent)[:200])
 
@@ -972,7 +972,7 @@ def pay_yesterdays_payment_is_corrected_not_added(scene):
     if "corrección" not in shown or "Antes: $10,000" not in shown:
         return "WRONG", f"not read as a correction: {shown[:240]}"
     scene.say(button=proposal_button(sent, "ok"))
-    rows = pay_payments(scene, operation_id)
+    rows = rows_of_payments(scene, operation_id)
     return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("10000.00"), "corrected"), (Decimal("4000.00"), "active")] else ("WRONG", f"rows {rows}")
 
 
@@ -989,7 +989,7 @@ def pay_corregir_on_a_new_payment_stays_a_new_payment(scene):
     if "Esto entendí del abono:" not in shown or "$25,000" not in shown:
         return "WRONG", shown[:240]
     scene.say(button=proposal_button(again, "ok"))
-    rows = pay_payments(scene, operation_id)
+    rows = rows_of_payments(scene, operation_id)
     return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("25000.00"), "active")] else ("WRONG", f"rows {rows}")
 
 
@@ -1008,7 +1008,7 @@ def pay_corregir_on_a_correction_stays_a_correction(scene):
     if "corrección" not in shown or "Antes: $10,000" not in shown or "$3,000" not in shown:
         return "WRONG", shown[:240]
     scene.say(button=proposal_button(again, "ok"))
-    rows = pay_payments(scene, operation_id)
+    rows = rows_of_payments(scene, operation_id)
     return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("10000.00"), "corrected"), (Decimal("3000.00"), "active")] else ("WRONG", f"rows {rows}")
 
 
@@ -1016,7 +1016,7 @@ def pay_discard_writes_nothing(scene):
     operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
     sent = scene.say("Norma abonó 10 mil")
     done = scene.say(button=proposal_button(sent, "no"))
-    return ("ok", "") if not pay_payments(scene, operation_id) and "descart" in text_of(done) else ("WRONG", f"{pay_payments(scene, operation_id)} {text_of(done)[:120]}")
+    return ("ok", "") if not rows_of_payments(scene, operation_id) and "descart" in text_of(done) else ("WRONG", f"{rows_of_payments(scene, operation_id)} {text_of(done)[:120]}")
 
 
 def pay_a_reply_to_the_question_completes_the_payment_it_was_about(scene):
@@ -1030,7 +1030,7 @@ def pay_a_reply_to_the_question_completes_the_payment_it_was_about(scene):
     if "Esto entendí del abono:" not in shown or "$10,000" not in shown:
         return "WRONG", shown[:240]
     scene.say(button=proposal_button(sent, "ok"))
-    rows = pay_payments(scene, operation_id)
+    rows = rows_of_payments(scene, operation_id)
     return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("10000.00"), "active")] else ("WRONG", f"rows {rows}")
 
 
@@ -1223,7 +1223,7 @@ def pay_changing_what_was_paid_is_a_correction_never_a_delete_nor_a_new_payment(
     if "corrección" not in shown or "$46,000" not in shown or "Antes: $48,000" not in shown:
         return "WRONG", shown[:240]
     scene.say(button=proposal_button(sent, "ok"))
-    rows = pay_payments(scene, operation_id)
+    rows = rows_of_payments(scene, operation_id)
     return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("48000.00"), "corrected"), (Decimal("46000.00"), "active")] else ("WRONG", f"rows {rows}")
 
 
@@ -1238,7 +1238,7 @@ def pay_change_to_paid_x_is_a_correction_of_the_payment_not_a_new_one(scene):
     if "corrección" not in shown or "$45,000" not in shown:
         return "WRONG", shown[:240]
     scene.say(button=proposal_button(sent, "ok"))
-    rows = pay_payments(scene, operation_id)
+    rows = rows_of_payments(scene, operation_id)
     return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("48000.00"), "corrected"), (Decimal("45000.00"), "active")] else ("WRONG", f"rows {rows}")
 
 
@@ -1254,9 +1254,12 @@ def pay_a_relative_ask_is_answered_once_and_corregir_keeps_the_payment(scene):
     ask = text_of(scene.say("Quitale 2 mil"))
     if "valor final" not in ask.lower():
         return "WRONG", f"the relative amount was not asked for the final value: {ask[:200]}"
-    which = scene.say("Pagado, 35 mil")
-    if "valor final" in text_of(which).lower() or "cuál corrijo" not in text_of(which).lower():
-        return "WRONG", f"the final amount was asked again instead of which payment: {text_of(which)[:200]}"
+    scope = scene.say("Pagado, 35 mil")
+    if "total pagado o el monto de un abono" not in text_of(scope):       # PAG-10: with several payments, the total or one payment?
+        return "WRONG", f"the final amount was asked again, or the scope was not asked: {text_of(scope)[:200]}"
+    which = scene.say(button=next(b["id"] for b in scope[-1][1]["buttons"] if "abono" in b["label"].lower() and "total" not in b["label"].lower()))
+    if "cuál corrijo" not in text_of(which).lower():
+        return "WRONG", f"one payment did not lead to which one: {text_of(which)[:200]}"
     chosen = scene.say(button=next(b["id"] for b in which[-1][1]["buttons"] if "25,000" in b["label"]))
     scene.say(button=proposal_button(chosen, "fix"))
     again = text_of(scene.say("Fueron 15 mil"))
@@ -1284,12 +1287,12 @@ def pay_a_total_asks_total_or_payment_then_which_payment_takes_the_difference(sc
     if "Antes: $23,000" not in shown or "$14,000" not in shown:
         return "WRONG", shown[:240]
     scene.say(button=proposal_button(sent, "ok"))
-    rows = pay_payments(scene, operation_id)
+    rows = rows_of_payments(scene, operation_id)
     return ("ok", "") if sorted(r[0] for r in rows if r[1] == "active") == [Decimal("10000.00"), Decimal("14000.00")] else ("WRONG", f"rows {rows}")
 
 
 def _suppliers_of(scene, deleted=False):
-    """The scenario's own suppliers (the eval tenant is shared: other scenarios leave theirs behind)."""
+    """The scenario's own suppliers: every scene is seeded with the supplier "Mayoreo Sol", which a scenario must not count as its own."""
     with scene.conn.cursor() as cur:
         cur.execute(f"SELECT name FROM suppliers WHERE tenant_id = %s AND name LIKE 'Zeta%%' AND deleted_at IS {'NOT NULL' if deleted else 'NULL'} ORDER BY name", (scene.tenant,))
         return [r[0] for r in cur.fetchall()]

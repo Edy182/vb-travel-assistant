@@ -659,3 +659,10 @@ def test_a_question_stored_before_the_slots_existed_is_asked_again_not_continued
     scene.model.will(answers())
     assert "esa pregunta ya no está vigente" in text_of(scene.say("52 mil"))
 
+
+def test_a_reference_the_router_returned_with_the_words_la_venta_de_still_finds_the_operation_for_a_change_and_for_a_cancellation(scene):
+    sale(scene)
+    scene.model.will(routes(5, reference="la venta de Norma"), reading(item("price", "52 mil", "52000")))
+    assert "El precio: de $50,000 MXN a $52,000 MXN" in text_of(scene.say("el precio de la venta de Norma es 52 mil"))
+    scene.model.will(routes(6, reference="la venta de Norma"), reason("cancel", "Desistió"))
+    assert "cancelar la venta" in text_of(scene.say("cancela la venta de Norma, ya no quiso")).lower()

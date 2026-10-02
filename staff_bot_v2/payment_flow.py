@@ -98,12 +98,26 @@ def pay_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, refer
     return _ask_which_sale(conn, user, latest, text, proof, storage) if latest else _say(ResultType.NOT_FOUND)
 
 
+def _merge(prior: PaymentIntent, got: PaymentIntent) -> PaymentIntent:
+    """What the person said in ANSWER, over what was already read. The flow keeps its path (`prior.action`: a correction stays a correction, a new payment a new payment), and what the answer
+    does not say stays as it was. Only a request to delete is taken from the answer: it is said, not applied."""
+    if got.action == "delete":
+        return got
+    amount = got.amount if got.amount is not None else prior.amount
+    return PaymentIntent(prior.action, amount, got.currency or prior.currency, got.pay_date or prior.pay_date, got.equivalent if got.equivalent is not None else prior.equivalent,
+                         settles_balance=got.settles_balance or (prior.settles_balance and got.amount is None), refers_to_date=got.refers_to_date or prior.refers_to_date,
+                         relative=got.relative or (prior.relative and got.amount is None), scope=got.scope or prior.scope)
+
+
 def sale_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int, text: str, *, today: date, storage=None, proof: dict | None = None,
-              action: str | None = None, payment_id: int | None = None) -> dict:
-    """The sale is known: validate it (PAG-05), read what the person said about the payment, and go on. `action` is what the flow was already doing (log or correct) when this is
-    the continuation of a question or of a Corregir: the reading of the combined text must not change it. Found in the first real use: "Julian abono 15 mil" + Corregir + "Fueron 25 mil"
-    was read as a correction of a payment already recorded, when it was the summary of a payment NOT yet written. `payment_id` is the payment a correction was already about (a
-    Corregir on its summary, or a question about its data): it is not asked again. Found in the second real chat of change and cancel (2026-10-01)."""
+              payment_id: int | None = None, prior: PaymentIntent | None = None, answer: str | None = None, asked: str | None = None) -> dict:
+    """The sale is known: validate it (PAG-05), read what the person said about the payment, and go on.
+
+    A flow that CONTINUES fills slots, it does not read again: `prior` is what the question was opened with (the first reading, or the proposal being corrected), `answer` is what the person
+    said in reply and `asked` the question; the answer is read ALONE and merged over `prior`, which keeps the path (log or correct). Reading the first message and the answer together, as
+    this did before, failed four times in real chats (2026-10-01 and 02): "Julian abono 15 mil" + Corregir + "Fueron 25 mil" was read as a correction of a payment already recorded; the
+    answer "35 mil" was read as relative again because "quítale 2 mil" was still in the text. `payment_id` is the payment a correction is about (a Corregir on its summary, or a question about
+    its data): it is not asked again."""
     sale = load_sale(conn, user["tenant_id"], operation_id)
     if sale is None:
         return _say(ResultType.NOT_FOUND)
@@ -112,17 +126,16 @@ def sale_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int,
     if sale.status != "active":
         return with_focus(_not_done("esa venta está cancelada y no acepta abonos."), sale.id)
     try:
-        intent = interpret_payment(conn, user["tenant_id"], adapter, message_text=text, sale_currency=sale.currency, balance=sale.balance, today=today,
-                                   salesperson_id=user["salesperson_id"])
+        intent = interpret_payment(conn, user["tenant_id"], adapter, message_text=text if answer is None else answer, sale_currency=sale.currency, balance=sale.balance, today=today,
+                                   salesperson_id=user["salesperson_id"], asked=asked)
     except llm.InvalidOutputError:
         return _say(ResultType.UNCLEAR)  # never guess a payment
-    if action in ("log", "correct") and intent.action != "delete":
-        intent = dataclasses.replace(intent, action=action)
+    if prior is not None:
+        intent = _merge(prior, intent)
     if intent.action == "correct" and intent.relative:   # "quítale 2 mil": the new amount is not 2 mil; the final value is asked, never computed
-        # the text kept for the answer does NOT carry "quítale 2 mil": read together with it, the answer "35 mil" was read as relative again and the same question came back three times
-        return _ask_data(conn, user, sale, f"Corregir lo abonado de {sale.client}", ["amount"], None,
+        return _ask_data(conn, user, sale, text, intent, ["amount"], None,
                          extra={"lead": f"Corrijo un abono de la venta de {sale.client}.", "ask": "¿Cuál es el monto correcto del abono? Dime el valor final, no cuánto quitar o poner.", "payment_id": payment_id},
-                         storage=storage, proof=proof, action="correct")
+                         storage=storage, proof=proof)
     if intent.action == "delete":
         return with_focus(_not_done("no borro abonos por aquí para que quede el historial. Sí puedo corregir el monto o la fecha."), sale.id)
     if intent.action == "correct":
@@ -156,10 +169,11 @@ def _needs_phrase(needs: list[str], sale: SaleForPayment, other_currency: str | 
     return f"Me falta {listed}. Mándamelo en un solo mensaje."
 
 
-def _ask_data(conn, user: User, sale: SaleForPayment, text: str, needs: list[str], other_currency: str | None, *, extra: dict | None = None, storage=None,
-              proof: dict | None = None, action: str | None = None) -> dict:
+def _ask_data(conn, user: User, sale: SaleForPayment, text: str, intent: PaymentIntent, needs: list[str], other_currency: str | None, *, extra: dict | None = None, storage=None,
+              proof: dict | None = None) -> dict:
+    """The question rides with the reading so far (`intent`): the answer is read alone and fills what is missing (`sale_step`, `prior`)."""
     subject = {"flow": FLOW, "purpose": "data", "operation_id": sale.id, "text": text, "lead": f"Abono a la venta de {sale.client}.", "ask": _needs_phrase(needs, sale, other_currency),
-               "proof": _keep(conn, storage, user, sale.id, proof), "action": action, **(extra or {})}
+               "proof": _keep(conn, storage, user, sale.id, proof), "intent": _intent_to_row(intent), **(extra or {})}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.PAYMENT_DATA, subject, [], operation_id=sale.id)
     return with_focus(_ask(messages), sale.id)
 
@@ -177,7 +191,7 @@ def log_step(conn, user: User, sale: SaleForPayment, intent: PaymentIntent, text
     pay_date, date_needs = _payment_date(intent, today)
     needs = [*needs, *date_needs]
     if needs:
-        return _ask_data(conn, user, sale, text, needs, original_currency or intent.currency, storage=storage, proof=proof, action="log")
+        return _ask_data(conn, user, sale, text, intent, needs, original_currency or intent.currency, storage=storage, proof=proof)
     return _propose(conn, user, sale, ACTION_LOG, amount=amount, original_amount=original_amount, original_currency=original_currency, pay_date=pay_date, text=text,
                     storage=storage, proof=proof)
 
@@ -189,14 +203,18 @@ def _payment_label(payment: PaymentRow) -> Option:
 
 
 def _intent_to_row(intent: PaymentIntent) -> dict:
-    return {"amount": None if intent.amount is None else str(intent.amount), "currency": intent.currency, "pay_date": intent.pay_date.isoformat() if intent.pay_date else None,
-            "equivalent": None if intent.equivalent is None else str(intent.equivalent), "refers_to_date": intent.refers_to_date.isoformat() if intent.refers_to_date else None}
+    return {"action": intent.action, "amount": None if intent.amount is None else str(intent.amount), "currency": intent.currency, "pay_date": intent.pay_date.isoformat() if intent.pay_date else None,
+            "equivalent": None if intent.equivalent is None else str(intent.equivalent), "refers_to_date": intent.refers_to_date.isoformat() if intent.refers_to_date else None,
+            "settles_balance": intent.settles_balance, "relative": intent.relative, "scope": intent.scope}
 
 
-def _intent_from_row(row: dict, *, scope: str | None) -> PaymentIntent:
-    return PaymentIntent("correct", None if row["amount"] is None else Decimal(row["amount"]), row["currency"], date.fromisoformat(row["pay_date"]) if row["pay_date"] else None,
-                         None if row["equivalent"] is None else Decimal(row["equivalent"]), refers_to_date=date.fromisoformat(row["refers_to_date"]) if row.get("refers_to_date") else None,
-                         scope=scope)
+def _intent_from_row(row: dict, **override) -> PaymentIntent:
+    """The reading a question was opened with, as it was (a question stored before a field existed reads it as empty)."""
+    intent = PaymentIntent(row.get("action", "correct"), None if row["amount"] is None else Decimal(row["amount"]), row["currency"],
+                           date.fromisoformat(row["pay_date"]) if row["pay_date"] else None, None if row["equivalent"] is None else Decimal(row["equivalent"]),
+                           settles_balance=bool(row.get("settles_balance")), refers_to_date=date.fromisoformat(row["refers_to_date"]) if row.get("refers_to_date") else None,
+                           relative=bool(row.get("relative")), scope=row.get("scope"))
+    return dataclasses.replace(intent, **override)
 
 
 def correction_step(conn, user: User, sale: SaleForPayment, intent: PaymentIntent, text: str, *, today: date, storage=None, proof: dict | None = None,
@@ -205,8 +223,8 @@ def correction_step(conn, user: User, sale: SaleForPayment, intent: PaymentInten
     if not payments:
         return with_focus(_not_done("esa venta no tiene abonos registrados."), sale.id)
     if intent.amount is None and intent.pay_date is None:
-        return _ask_data(conn, user, sale, text, ["amount"], None, extra={"lead": f"Corrijo un abono de la venta de {sale.client}.", "ask": "¿Cuál es el monto o la fecha correctos?", "payment_id": payment_id},
-                         storage=storage, proof=proof, action="correct")
+        return _ask_data(conn, user, sale, text, intent, ["amount"], None, extra={"lead": f"Corrijo un abono de la venta de {sale.client}.", "ask": "¿Cuál es el monto o la fecha correctos?", "payment_id": payment_id},
+                         storage=storage, proof=proof)
     if len(payments) == 1:
         target = payments[0]
     else:  # which one: the one the person dated ("el de ayer") if exactly one has that date, else they are asked
@@ -264,7 +282,7 @@ def propose_correction(conn, user: User, sale: SaleForPayment, payment: PaymentR
     pay_date, date_needs = (intent.pay_date, []) if intent.pay_date and intent.pay_date <= today else (payment.date, ["date"] if intent.pay_date else [])
     needs = [*needs, *date_needs]
     if needs:
-        return _ask_data(conn, user, sale, text, needs, original_currency or intent.currency, extra={"payment_id": payment.id}, storage=storage, proof=proof, action="correct")
+        return _ask_data(conn, user, sale, text, intent, needs, original_currency or intent.currency, extra={"payment_id": payment.id}, storage=storage, proof=proof)
     if money(amount) == payment.amount and pay_date == payment.date:
         return with_focus(_not_done("ese abono ya está así: no hay nada que corregir."), sale.id)
     return _propose(conn, user, sale, ACTION_CORRECT, amount=amount, original_amount=original_amount, original_currency=original_currency, pay_date=pay_date, text=text,
@@ -363,13 +381,28 @@ def done(result: dict, *, already: bool) -> dict:
     return with_focus(_say(kind, already=already, **fields), result.get("operation_id"))
 
 
+FIX_ASK = "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «fueron 4,500» o «fue el 3 de octubre»."
+
+
+def _intent_of(proposal: confirm.Proposal) -> PaymentIntent:
+    """The payment a summary shows, as a reading: what `Corregir` starts from. Correcting the SUMMARY of a new payment is still a new payment."""
+    data = proposal.data
+    action = "correct" if proposal.action == ACTION_CORRECT else "log"
+    day = date.fromisoformat(data["date"])
+    if proposal.action == ACTION_CORRECT and day.isoformat() == (proposal.before or {}).get("date"):
+        day = None   # the date of the payment being corrected is not something the person said: it stays as it is
+    if data.get("original_amount") and data.get("original_currency"):   # it came in another currency: the amount said, its currency and what it is worth
+        return PaymentIntent(action, Decimal(data["original_amount"]), data["original_currency"], day, Decimal(data["amount"]))
+    return PaymentIntent(action, Decimal(data["amount"]), None, day)
+
+
 def correct_proposal(conn, user: User, proposal: confirm.Proposal) -> dict:
     """`Corregir` on a payment summary: the proposal is set aside (nothing is written) and the person is asked what is wrong; the answer is read together with the original message."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     confirm.discard(conn, tenant_id, person, proposal.id)
     proof = {"document_id": proposal.data["document_id"], "name": proposal.data.get("proof_name")} if proposal.data.get("document_id") else None   # the proof goes on to the new proposal
     subject = {"flow": FLOW, "purpose": "fix", "operation_id": proposal.data["operation_id"], "text": proposal.data.get("source_text", ""), "note": "Va, la corrijo.", "proof": proof,
-               "action": "correct" if proposal.action == ACTION_CORRECT else "log", "payment_id": proposal.data.get("payment_id")}   # correcting the SUMMARY of a new payment is still a new payment
+               "intent": _intent_to_row(_intent_of(proposal)), "payment_id": proposal.data.get("payment_id")}   # correcting the SUMMARY of a new payment is still a new payment
     _, messages = afd.open_question(conn, tenant_id, person, QuestionKind.FIX_WHAT, subject, [], operation_id=int(proposal.data["operation_id"]))
     return with_focus(_ask(messages), int(proposal.data["operation_id"]))
 
@@ -400,10 +433,12 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
     purpose, proof = subject.get("purpose"), subject.get("proof")
     if purpose == "payment_sale":
         return sale_step(conn, adapter, user, int(chosen["value"]), subject["text"], today=today, storage=storage, proof=proof)
-    if purpose in ("data", "fix"):
-        joined = f"{subject['text']}. {'Corrección: ' if purpose == 'fix' else ''}{chosen['text']}"
-        return sale_step(conn, adapter, user, int(subject["operation_id"]), joined, today=today, storage=storage, proof=proof, action=subject.get("action"),
-                         payment_id=subject.get("payment_id"))
+    if purpose in ("data", "fix"):   # the answer is read alone and fills the slots of what was already read: nothing is joined and read again
+        if "intent" not in subject:   # a question stored before this existed (it lives 7 days): it cannot be continued, it is asked again
+            return with_focus(_not_done("esa pregunta ya no está vigente. Dime otra vez el abono."), int(subject["operation_id"]))
+        asked = subject["ask"] if purpose == "data" else FIX_ASK
+        return sale_step(conn, adapter, user, int(subject["operation_id"]), subject["text"], today=today, storage=storage, proof=proof, payment_id=subject.get("payment_id"),
+                         prior=_intent_from_row(subject["intent"]), answer=chosen["text"], asked=asked)
     if purpose == "amount_scope":
         sale = load_sale(conn, user["tenant_id"], int(subject["operation_id"]))
         if sale is None:

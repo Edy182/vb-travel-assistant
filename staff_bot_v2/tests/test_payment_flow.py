@@ -154,14 +154,14 @@ def test_an_identical_payment_is_a_question_not_a_block(scene):
 
 # ---- what is missing is asked, combined (PAG-02, document 15 rule 4) ----
 
-def test_without_an_amount_it_asks_and_the_answer_is_read_together_with_the_message(scene):
+def test_without_an_amount_it_asks_and_the_answer_is_read_alone_and_fills_the_amount(scene):
     a = sale(scene)
     scene.model.will(route9(), reading())
     asked = scene.say("Norma abonó")
     assert "Abono a la venta de Norma Beltrán Ríos. Me falta el monto del abono. Mándamelo en un solo mensaje." in text_of(asked)
     scene.model.will(answers(), ten_thousand())
     sent = scene.say("10 mil")
-    assert "Monto: $10,000 MXN" in text_of(sent) and "Norma abonó. 10 mil" in scene.model.shown[-1] and scene.model.calls == 4
+    assert "Monto: $10,000 MXN" in text_of(sent) and 'Message: "10 mil"' in scene.model.shown[-1] and "Norma abonó" not in scene.model.shown[-1] and scene.model.calls == 4
     scene.say(button=proposal_button(sent, "ok"))
     assert len(rows(scene.conn, a)) == 1
 
@@ -286,7 +286,7 @@ def test_corregir_asks_what_is_wrong_and_the_answer_makes_a_new_proposal_without
     assert "¿Qué quieres corregir?" in text_of(asked) and "fueron 4,500" in text_of(asked) and rows(scene.conn, a) == []
     scene.model.will(answers(), reading(amount_words="4,500", amount="4500"))
     again = scene.say("fueron 4,500")
-    assert "Monto: $4,500 MXN" in text_of(again) and "Norma abonó 10 mil. Corrección: fueron 4,500" in scene.model.shown[-1]
+    assert "Monto: $4,500 MXN" in text_of(again) and 'Message: "fueron 4,500"' in scene.model.shown[-1] and "Norma abonó 10 mil" not in scene.model.shown[-1]
     scene.say(button=proposal_button(again, "ok"))
     assert [r[1] for r in rows(scene.conn, a)] == [Decimal("4500.00")]
 
@@ -813,3 +813,46 @@ def test_check_reading_keeps_the_scope_only_for_corrections_and_only_known_value
     assert check_reading(reading(action="correct", amount_words="24 mil", amount="24000", scope="total"), "que quede en 24 mil").scope == "total"
     assert check_reading(reading(amount_words="5 mil", amount="5000", scope="total"), "abonó 5 mil").scope is None
 
+
+# ---- answers fill the slots of what was already read (2026-10-02): the answer is read alone and merged over the first reading ----
+
+def test_an_answer_with_only_a_date_keeps_the_amount_already_read_and_the_model_is_shown_the_question(scene):
+    a = sale(scene)
+    scene.model.will(route9(), reading(amount_words="10 mil", amount="10000", date="2026-10-05"))                 # a date in the future: asked again
+    asked = scene.say("Norma abonó 10 mil el 5 de octubre")
+    assert "Me falta la fecha del abono" in text_of(asked)
+    scene.model.will(answers(), reading(date="2026-09-28"))
+    sent = scene.say("fue el 28")
+    assert "Monto: $10,000 MXN" in text_of(sent) and "Fecha: 28 sep 2026" in text_of(sent)
+    assert "The assistant had asked" in scene.model.shown[-1] and "Me falta la fecha del abono" in scene.model.shown[-1] and "Norma abonó" not in scene.model.shown[-1]
+    scene.say(button=proposal_button(sent, "ok"))
+    assert [r[1] for r in rows(scene.conn, a)] == [Decimal("10000.00")]
+
+
+def test_an_answer_never_changes_the_path_a_new_payment_stays_a_new_payment_and_a_correction_a_correction(scene):
+    a = sale(scene)
+    pay(scene.conn, scene.tenant, scene.person, a, "10000", pay_date=date(2026, 9, 27))
+    scene.model.will(route9(), reading(action="correct"))
+    scene.say("Norma, cambia el abono")
+    scene.model.will(answers(), reading(action="log", amount_words="4 mil", amount="4000"))                           # the model reads the answer as a new payment...
+    assert "Esto entendí de la corrección de un abono:" in text_of(scene.say("fueron 4 mil"))                        # ...and it stays a correction
+    scene.model.will(route9(), reading())
+    scene.say("Norma abonó")
+    scene.model.will(answers(), reading(action="correct", amount_words="3 mil", amount="3000"))
+    assert "Esto entendí del abono:" in text_of(scene.say("3 mil"))
+
+
+def test_a_question_stored_before_the_slots_existed_is_asked_again_not_continued(scene):
+    from staff_bot_v2.nodes import ask_for_data as afd
+    from staff_bot_v2.nodes.ask_for_data import QuestionKind
+    a = sale(scene)
+    afd.open_question(scene.conn, scene.tenant, scene.person, QuestionKind.PAYMENT_DATA,
+                      {"flow": "payments", "purpose": "data", "operation_id": a, "text": "Norma abonó", "lead": "Abono.", "ask": "Me falta el monto del abono.", "proof": None, "action": "log"}, [], operation_id=a)
+    scene.model.will(answers())
+    assert "esa pregunta ya no está vigente" in text_of(scene.say("10 mil"))
+
+
+def test_a_reference_the_router_returned_with_the_words_la_venta_de_still_finds_the_sale(scene):
+    sale(scene)
+    scene.model.will(route9(reference="la venta de Norma"), ten_thousand())
+    assert "Esto entendí del abono:" in text_of(scene.say("en la venta de Norma abonó 10 mil"))
