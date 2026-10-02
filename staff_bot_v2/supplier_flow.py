@@ -15,8 +15,9 @@ DECLARED DECISIONS (each reversible; reasons and practice in document 06, "Built
 - **Change and delete are the franchise owner's** (rule 6), checked before anything is asked. Whoever else is told it is the owner's; the OFFER to notify the owner is NOT made (there is no
   notification channel yet: slice 6), the same limit as the change and cancel subgraph.
 - **Change is applied and reported, delete is confirmed** (decision 8): the confirmation says how many operations mention it and that they keep the names (rule 5).
-- **The path is kept**: the reading decides the action on the first message; every continuation (the answer to a question) keeps it, and the model's reading of the combined text never
-  decides it again (CLAUDE.md, "caminos del subgrafo").
+- **Every question is a slot or a choice** (CLAUDE.md, sheet 3 of document 20): only the FIRST message is read by the model. A question carries the reading so far; a value is put in its slot by code
+  (the name, a new name, a phone or an email, a contact's name) and a choice between alternatives (what to change, which field, what to delete) is a question with buttons. Nothing is joined to the
+  first message and read again, so the path (add, change, delete) is the question's by construction.
 - **A similar supplier is never taken silently for a change or a delete** (it would rename or delete the wrong one): the person chooses among the candidates, or says none.
 - **Steps are functions inside one node** (document 26). Questions live in Postgres rows, not interrupts (document 05, section 15).
 - The initial load (rule 7) and offering to add from a sale (rule 8, `REG-13`) are not here: see document 06.
@@ -31,10 +32,10 @@ from staff_bot_v2 import confirm, llm, spend
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
-from staff_bot_v2.nodes.interpret_supplier import ContactIntent, SupplierIntent, interpret_supplier
+from staff_bot_v2.nodes.interpret_supplier import ContactIntent, SupplierIntent, complete_contact, interpret_supplier, parse_contact_answer
 from staff_bot_v2.nodes.resolve_supplier import Outcome, resolve_supplier
 from staff_bot_v2.nodes.supplier_tools import (ContactRow, NewContact, Saved, SupplierConflict, SupplierRow, add_contacts, change_contact, create_supplier, delete_supplier, find_contacts,
-                                               load_supplier, rename_supplier, usage_count)
+                                               load_supplier, normalize_phone, rename_supplier, usage_count, valid_email)
 from staff_bot_v2.summaries import supplier_delete_summary
 
 FLOW = "suppliers"
@@ -66,12 +67,18 @@ def _ask(messages) -> dict:
 
 # ---- questions ----
 
-def _ask_data(conn, user: User, path: str, text: str, lead: str, ask: str, *, supplier_id: int | None = None, intent: SupplierIntent | None = None, asks_name: bool = False) -> dict:
-    """`asks_name`: the question is "which supplier?", so the answer IS the name: the first reading rides in the question and the answer fills the name, with no second reading (the
-    combined text "borra los 2 proveedores. Zeta Uno" was read with no name, and the same question came back)."""
-    subject = {"flow": FLOW, "purpose": "data", "path": path, "text": text, "lead": lead, "ask": ask, "supplier_id": supplier_id,
-               "asks": "supplier_name" if asks_name else None, "intent": intent.to_row() if intent else None}
+def _ask_data(conn, user: User, path: str, text: str, lead: str, ask: str, *, intent: SupplierIntent, asks: str, supplier_id: int | None = None, contact_id: int | None = None) -> dict:
+    """A question about ONE value. It rides with the reading so far (`intent`) and says which slot the answer fills (`asks`): the supplier's name, its new name, a contact's new value, or what a
+    contact lacks. The answer is put in that slot by code: nothing is joined to the first message and read again (that failed in the real chats of 2026-10-02: the same question came back)."""
+    subject = {"flow": FLOW, "purpose": "data", "path": path, "text": text, "lead": lead, "ask": ask, "supplier_id": supplier_id, "contact_id": contact_id, "asks": asks, "intent": intent.to_row()}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.SUPPLIER_DATA, subject, [])
+    return _ask(messages)
+
+
+def _ask_choice(conn, user: User, what: str, text: str, intent: SupplierIntent, ask: str, options: list[Option], *, supplier_id: int | None, contact_id: int | None = None) -> dict:
+    """A choice between alternatives (what to change, which field, what to delete) is a question with BUTTONS, not free text: a typed "Cuándo" or "el proveedor completo" names an option, it is not a value."""
+    subject = {"flow": FLOW, "purpose": "choice", "what": what, "text": text, "intent": intent.to_row(), "ask": ask, "supplier_id": supplier_id, "contact_id": contact_id}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.SUPPLIER_CHOICE, subject, options)
     return _ask(messages)
 
 
@@ -92,14 +99,14 @@ def _ask_which_contact(conn, user: User, path: str, intent: SupplierIntent, text
 
 # ---- reading ----
 
-def supplier_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, path: str | None = None, supplier_id: int | None = None) -> dict:
-    """From a message to: a write reported, a question, the proposal of a delete, or the reason nothing was done. `path` is what the flow was already doing when this is the continuation of a
-    question: the reading of the combined text must not change it."""
+def supplier_step(conn, adapter: llm.ProviderAdapter, user: User, text: str) -> dict:
+    """From the FIRST message of a request to: a write reported, a question, the proposal of a delete, or the reason nothing was done. A continuation never comes back here: its answer fills a slot of
+    the reading the question carries (`answer`)."""
     try:
-        intent = interpret_supplier(conn, user["tenant_id"], adapter, message_text=text, salesperson_id=user["salesperson_id"], action=path)
+        intent = interpret_supplier(conn, user["tenant_id"], adapter, message_text=text, salesperson_id=user["salesperson_id"])
     except llm.InvalidOutputError:
         return _say(ResultType.UNCLEAR)   # never guess a change to the directory
-    return route(conn, user, intent, text, supplier_id=supplier_id)
+    return route(conn, user, intent, text)
 
 
 def route(conn, user: User, intent: SupplierIntent, text: str, *, supplier_id: int | None = None, contact_id: int | None = None, new: bool = False) -> dict:
@@ -127,7 +134,7 @@ def _pick_supplier(conn, user: User, intent: SupplierIntent, text: str, path: st
         return (supplier, None) if supplier else (None, _not_done(GONE))
     if not intent.supplier_name:
         return None, _ask_data(conn, user, path, text, "Sobre el directorio de proveedores.", "¿De cuál proveedor hablas? Si son varios, los hago de uno en uno: dime el primero.",
-                                  intent=intent, asks_name=True)
+                                  intent=intent, asks="supplier_name")
     match = resolve_supplier(conn, tenant_id, intent.supplier_name)
     if match.outcome == Outcome.EXACT:
         return load_supplier(conn, tenant_id, match.chosen.id), None
@@ -172,11 +179,12 @@ def _saved(kind: str, saved: Saved, intent: SupplierIntent) -> dict:
 def add_step(conn, user: User, intent: SupplierIntent, text: str, *, supplier_id: int | None = None, new: bool = False) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     if not intent.supplier_name and supplier_id is None:
-        return _ask_data(conn, user, "add", text, "Para el directorio de proveedores.", "¿Cómo se llama el proveedor?", intent=intent, asks_name=True)
+        return _ask_data(conn, user, "add", text, "Para el directorio de proveedores.", "¿Cómo se llama el proveedor?", intent=intent, asks="supplier_name")
     incomplete = next((c for c in intent.contacts if c.problem), None)   # rule 2: a contact is a name and a phone or an email
     if incomplete:
         who = incomplete.name or "esa persona"
-        return _ask_data(conn, user, "add", text, f"Contacto de {intent.supplier_name or 'ese proveedor'}.", CONTACT_ASK[incomplete.problem].format(name=who), supplier_id=supplier_id)
+        return _ask_data(conn, user, "add", text, f"Contacto de {intent.supplier_name or 'ese proveedor'}.", CONTACT_ASK[incomplete.problem].format(name=who), intent=intent, asks="contact_fix",
+                         supplier_id=supplier_id)
     supplier = None
     if supplier_id is not None:
         supplier = load_supplier(conn, tenant_id, supplier_id)
@@ -203,21 +211,25 @@ def change_step(conn, user: User, intent: SupplierIntent, text: str, *, supplier
     if supplier is None:
         return said
     if intent.target is None:
-        return _ask_data(conn, user, "change", text, f"Cambio en {supplier.name}.", "¿Qué cambio: el nombre del proveedor o un dato de una persona de contacto?", supplier_id=supplier.id)
+        return _ask_choice(conn, user, "change_target", text, intent, f"Cambio en {supplier.name}. ¿Qué cambio?", [Option("supplier", "Su nombre"), Option("contact", "Un contacto")], supplier_id=supplier.id)
     if intent.target == "supplier":
         if intent.field in ("phone", "email"):
             return _not_done("el teléfono y el correo son de las personas de contacto, no del proveedor. Dime de cuál persona.")
-        if intent.field != "name" or intent.new_value_problem:
-            return _ask_data(conn, user, "change", text, f"Cambio en {supplier.name}.", "¿Cuál es el nombre nuevo?", supplier_id=supplier.id)
+        if intent.field != "name" or intent.new_value is None:
+            return _ask_data(conn, user, "change", text, f"Cambio en {supplier.name}.", "¿Cuál es el nombre nuevo?", intent=intent, asks="new_name", supplier_id=supplier.id)
         before, after = rename_supplier(conn, tenant_id, person, supplier.id, intent.new_value)
         return _say(ResultType.SUPPLIER_SAVED, kind="renamed", supplier=after, before=before, after=after)
     contact, said = _pick_contact(conn, user, intent, text, "change", supplier, contact_id)
     if contact is None:
         return said
-    if intent.field is None or intent.new_value_problem:
+    if intent.field is None:
+        return _ask_choice(conn, user, "contact_field", text, intent, f"Cambio en {contact.name}, de {supplier.name}. ¿Qué dato?",
+                           [Option("name", "Su nombre"), Option("phone", "Su teléfono"), Option("email", "Su correo")], supplier_id=supplier.id, contact_id=contact.id)
+    if intent.new_value is None:
         ask = {"phone_invalid": f"Ese teléfono no parece válido. Mándame el de {contact.name} completo (10 dígitos).", "email_invalid": f"Ese correo no parece válido. Mándame el de {contact.name} otra vez."
-               }.get(intent.new_value_problem, f"¿Qué dato de {contact.name} cambio y a qué valor?")
-        return _ask_data(conn, user, "change", text, f"Cambio en {contact.name}, de {supplier.name}.", ask, supplier_id=supplier.id)
+               }.get(intent.new_value_problem) or {"name": f"¿Cómo se llama ahora {contact.name}?", "phone": f"¿Cuál es el teléfono nuevo de {contact.name}?",
+                                                   "email": f"¿Cuál es el correo nuevo de {contact.name}?"}[intent.field]
+        return _ask_data(conn, user, "change", text, f"Cambio en {contact.name}, de {supplier.name}.", ask, intent=intent, asks="contact_value", supplier_id=supplier.id, contact_id=contact.id)
     name, before, after = change_contact(conn, tenant_id, person, contact.id, intent.field, intent.new_value)
     return _say(ResultType.SUPPLIER_SAVED, kind="contact_changed", supplier=supplier.name, contact=name, label=FIELD_LABEL[intent.field], before=before, after=after)
 
@@ -235,7 +247,7 @@ def delete_step(conn, user: User, intent: SupplierIntent, text: str, *, supplier
         if contact is None:
             return said
     elif intent.target is None and supplier.contacts:   # with no contacts there is nothing but the supplier to delete: it is not asked
-        return _ask_data(conn, user, "delete", text, f"Sobre {supplier.name}.", "¿Borro el proveedor completo o solo a una persona de contacto? Si es una persona, dime cuál.", supplier_id=supplier.id)
+        return _ask_choice(conn, user, "delete_target", text, intent, f"Sobre {supplier.name}. ¿Qué borro?", [Option("supplier", "Todo el proveedor"), Option("contact", "Una persona")], supplier_id=supplier.id)
     operations = usage_count(conn, tenant_id, contact_id=contact.id) if contact else usage_count(conn, tenant_id, supplier_id=supplier.id)
     data = {"supplier_id": supplier.id, "contact_id": contact.id if contact else None, "source_text": text[-500:]}
     proposal = confirm.create_proposal(conn, tenant_id, person, ACTION_DELETE, data, version_read=supplier.version, before={"supplier_id": supplier.id, "version": supplier.version})
@@ -271,16 +283,38 @@ def correct_proposal(conn, user: User, proposal: confirm.Proposal) -> dict:
 
 # ---- the way back in: an answered question ----
 
+def _fill(intent: SupplierIntent, asks: str, said: str) -> SupplierIntent:
+    """The answer put in the slot the question asked about (code: the person answers about ONE value). A value that is not valid leaves the slot empty with its problem, and the flow asks again."""
+    if asks == "supplier_name":
+        return dataclasses.replace(intent, supplier_name=said[:MAX_NAME_ANSWER])
+    if asks == "new_name":
+        return dataclasses.replace(intent, target="supplier", field="name", new_value=said[:MAX_NAME_ANSWER], new_value_problem=None)
+    if asks == "contact_value":
+        value, problem = {"name": (said[:MAX_NAME_ANSWER] or None, "missing"), "phone": (normalize_phone(said), "phone_invalid"), "email": (valid_email(said), "email_invalid")}[intent.field]
+        return dataclasses.replace(intent, new_value=value, new_value_problem=None if value else problem)
+    if asks == "contact_fix":
+        contacts = list(intent.contacts)
+        index = next(i for i, c in enumerate(contacts) if c.problem)
+        phone_text, email_text = parse_contact_answer(said)
+        contacts[index] = complete_contact(contacts[index], name=said if contacts[index].problem == "name" else None, phone_text=phone_text, email_text=email_text)
+        return dataclasses.replace(intent, contacts=tuple(contacts))
+    raise ValueError(f"a supplier question that asks for {asks!r}")
+
+
 def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcome) -> dict:
     """What an answered question leads to. A chosen id comes from the options WE stored, never from the person's words; a typed answer is read together with the original message, in the path the
     question belongs to."""
     subject, chosen = outcome.subject, outcome.answer
     purpose = subject.get("purpose")
-    if purpose == "data" and subject.get("asks") == "supplier_name":
-        name = " ".join(chosen["text"].split())[:MAX_NAME_ANSWER]
-        return route(conn, user, dataclasses.replace(SupplierIntent.from_row(subject["intent"]), supplier_name=name), subject["text"], supplier_id=subject.get("supplier_id"))
-    if purpose == "data":
-        return supplier_step(conn, adapter, user, f"{subject['text']}. {chosen['text']}", path=subject["path"], supplier_id=subject.get("supplier_id"))
+    if purpose == "data":   # the answer fills the slot the question was about; no model reads it and nothing is joined to the first message
+        if "intent" not in subject or not subject.get("asks"):   # a question stored before this existed: it cannot be continued
+            return _not_done("esa pregunta ya no está vigente. Dime otra vez qué necesitas del directorio.")
+        return route(conn, user, _fill(SupplierIntent.from_row(subject["intent"]), subject["asks"], " ".join(chosen["text"].split())), subject["text"], supplier_id=subject.get("supplier_id"),
+                     contact_id=subject.get("contact_id"))
+    if purpose == "choice":
+        intent = SupplierIntent.from_row(subject["intent"])
+        field_of = {"change_target": "target", "delete_target": "target", "contact_field": "field"}[subject["what"]]
+        return route(conn, user, dataclasses.replace(intent, **{field_of: chosen["value"]}), subject["text"], supplier_id=subject.get("supplier_id"), contact_id=subject.get("contact_id"))
     if purpose == "supplier":
         intent = SupplierIntent.from_row(subject["intent"])
         if chosen["value"] == "none":

@@ -1465,6 +1465,28 @@ def rem_change_names_the_field_and_then_its_value(scene):
     return ("ok", "") if "Cambié el recordatorio" in done and "lun 5 oct 2026, 9:00" in done else ("WRONG", done[:240])
 
 
+def sup_changing_a_contact_names_the_field_with_buttons_and_the_value_is_taken_as_typed(scene):
+    """The questions of the suppliers are slots and choices (2026-10-02): the first message is read by the model, every answer after it is not."""
+    from staff_bot_v2.nodes.supplier_tools import NewContact, create_supplier
+    create_supplier(scene.conn, scene.tenant, scene.person, "Zeta Tours", [NewContact("Rosa Luna", "+525512345678")])
+    asked = scene.say("Cambia los datos del contacto Rosa del proveedor Zeta Tours", role="owner")
+    if "¿Qué dato?" not in text_of(asked) or len(asked[-1][1]["buttons"]) != 3:
+        return "WRONG", text_of(asked)[:200]
+    value = text_of(scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if "teléfono" in b["label"]), role="owner"))
+    if "teléfono nuevo" not in value:
+        return "WRONG", value[:200]
+    done = text_of(scene.say("55 9999 0000", role="owner"))
+    return ("ok", "") if "pasó de +525512345678 a +525599990000" in done else ("WRONG", done[:240])
+
+
+def sup_a_contact_that_lacks_a_phone_takes_the_answer_as_the_phone(scene):
+    asked = text_of(scene.say("Agrega a Zeta Viajes, contacto Luis Soto"))
+    if "Me falta el teléfono o el correo de Luis Soto" not in asked:
+        return "WRONG", asked[:200]
+    done = text_of(scene.say("998 123 4567"))
+    return ("ok", "") if "agregué a Zeta Viajes al directorio con Luis Soto" in done else ("WRONG", done[:240])
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem")]
 
