@@ -254,3 +254,14 @@ def test_the_latest_sales_are_active_sales_only_and_of_this_franchise(conn, who)
     other = make_tenant(conn)
     sale(conn, other, make_salesperson(conn, other), "Ajeno Ajeno", "Roma")
     assert [m.id for m in recent_sales(conn, tenant)] == [a]
+
+
+def test_the_words_the_router_adds_around_a_name_do_not_stop_the_lookup_and_a_reference_of_only_those_finds_nothing(conn):
+    from staff_bot_v2.nodes.find_operation import significant_words
+    tenant = make_tenant(conn)
+    me = make_salesperson(conn, tenant)
+    marisol = quote(conn, tenant, me, "Marisol Ruiz", "Cancún", kind="sale")
+    assert [m.id for m in find_operations(conn, tenant, "la venta de marisol")] == [marisol]          # the first real chat of change and cancel: "cancela la venta de marisol"
+    assert [m.id for m in find_operations(conn, tenant, "la cotización de Marisol Ruiz")] == [marisol]
+    assert find_operations(conn, tenant, "la venta") == [] and find_operations(conn, tenant, "") == []
+    assert significant_words("La Venta de Julián") == "julian" and significant_words("del Valle") == "valle" and significant_words(None) == ""

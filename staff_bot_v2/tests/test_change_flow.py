@@ -601,3 +601,11 @@ def test_a_lost_quote_is_reactivated_too(scene):
     assert "reactivar la cotización" in text_of(sent) and "Estaba perdida por: Desistió" in text_of(sent)
     done = text_of(scene.say(button=proposal_button(sent, "ok"), role="owner"))
     assert "el estado pasó de perdida a activa" in done and values(scene, a, "status") == ("active",)
+
+
+def test_a_reference_the_router_returned_with_the_words_la_venta_de_still_finds_the_operation_for_a_change_and_for_a_cancellation(scene):
+    sale(scene)
+    scene.model.will(routes(5, reference="la venta de Norma"), reading(item("price", "52 mil", "52000")))
+    assert "El precio: de $50,000 MXN a $52,000 MXN" in text_of(scene.say("el precio de la venta de Norma es 52 mil"))
+    scene.model.will(routes(6, reference="la venta de Norma"), reason("cancel", "Desistió"))
+    assert "cancelar la venta" in text_of(scene.say("cancela la venta de Norma, ya no quiso")).lower()

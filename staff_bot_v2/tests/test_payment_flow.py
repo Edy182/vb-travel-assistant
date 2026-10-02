@@ -813,3 +813,8 @@ def test_check_reading_keeps_the_scope_only_for_corrections_and_only_known_value
     assert check_reading(reading(action="correct", amount_words="24 mil", amount="24000", scope="total"), "que quede en 24 mil").scope == "total"
     assert check_reading(reading(amount_words="5 mil", amount="5000", scope="total"), "abonó 5 mil").scope is None
 
+
+def test_a_reference_the_router_returned_with_the_words_la_venta_de_still_finds_the_sale(scene):
+    sale(scene)
+    scene.model.will(route9(reference="la venta de Norma"), ten_thousand())
+    assert "Esto entendí del abono:" in text_of(scene.say("en la venta de Norma abonó 10 mil"))
