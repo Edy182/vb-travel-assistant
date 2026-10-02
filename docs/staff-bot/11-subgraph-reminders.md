@@ -72,3 +72,19 @@ overdue ones, and what gets confirmed and what doesn't.
 
 **Not verified:** the rate in pesos (I only have the USD one, from third parties) and whether 2026-10-01 changes the charge inside the window; that the double computation of the date gets it right
 on a real set of Spanish expressions.
+
+## Built 2026-10-02 (slice 6, part A: request 10; the clock of request 14 is part B)
+
+Code: `staff_bot_v2/reminder_flow.py` (graph and steps), `nodes/interpret_reminder.py` (model), `nodes/resolve_when.py` (the moment, in code), `nodes/duckling.py` (the second computation), `nodes/reminder_tools.py`
+(the `notifications` rows of type `requested_reminder`). Everything above holds, with these declared departures:
+
+- **Duckling instead of `dateparser`** (decision 1 named the library and asked to validate it on real Spanish expressions: done, 2026-10-02, 30 expressions: `dateparser` understood about 9, several WRONG
+  without saying so; Duckling 29). Duckling is a Haskell server (BSD-3) that we run as a service of our own; it also says the grain of what it read, which is what REC-02 needs. It is only the CHECK: down, the model's date
+  stands and the confirmation (REC-01) is the person's check. The wall clock goes to it as if it were UTC, because the public image's time-zone database predates Mexico's end of daylight saving time.
+- **A date read with a different day or time by the two is asked** (REC-09: the person picks between them, Duckling's first); **a past or a vague one is asked** (REC-03); **a day with no time gets 9:00** (REC-02);
+  **a time at night moves to 8:00 and the summary says so before the yes** (REC-07). The day and the time are two slots: the model gives each (empty when not said), the code puts a
+  time said with no day on the day the reminder already had, and only the TIME is compared with Duckling's (found in the first real run: "a las 10" moved a Friday reminder to today).
+- **The sale is linked only if exactly one matches**; with none or several the summary says "ninguna" and Corregir fixes it. Asking "which sale" is not built.
+- **Postponing from a button is three taps** (in an hour, tomorrow at 9:00, in three days at 9:00): our choice, the design says "one-tap options".
+- **Result texts** (`reminder_created`, `reminder_changed`, `reminders_listed`) were not in section 5 of document 20: written here and added there.
+- **Part B, not built:** the clock that sends them and the notices, with the six templates (document 29) and the buttons "Hecho" and "Posponer" being OFFERED (REC-08 is half done: their handling is built).

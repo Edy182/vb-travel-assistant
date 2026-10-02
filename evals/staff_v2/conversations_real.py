@@ -1364,8 +1364,82 @@ def sup_a_delete_with_no_name_asks_which_and_goes_one_at_a_time(scene):
     return ("ok", "") if _suppliers_of(scene) == ["Zeta Dos"] else ("WRONG", str(_suppliers_of(scene)))
 
 
+def _reminders_of(scene):
+    return scene.rows("SELECT text, expires_local, status FROM notifications WHERE tenant_id = %s AND type = 'requested_reminder' ORDER BY id")
+
+
+def rem_a_day_alone_gets_nine_and_the_reminder_is_written_only_on_the_tap(scene):
+    """REC-01 and REC-02 with the real models and the real Duckling ("now" is Tuesday 2026-09-29 06:00 in Mexico City)."""
+    sent = scene.say("recuérdame mañana cobrarle a Javier")
+    shown = text_of(sent)
+    if "mié 30 sep 2026, 9:00" not in shown or not has_buttons(sent) or _reminders_of(scene):
+        return "WRONG", shown[:260]
+    scene.say(button=proposal_button(sent, "ok"))
+    return ("ok", "") if [r[2] for r in _reminders_of(scene)] == ["pending"] else ("WRONG", str(_reminders_of(scene)))
+
+
+def rem_a_time_said_is_kept(scene):
+    shown = text_of(scene.say("recuérdame el viernes a las 10 de la mañana la junta con Mayoreo Sol"))
+    return ("ok", "") if "vie 2 oct 2026, 10:00" in shown else ("WRONG", shown[:260])
+
+
+def rem_a_time_at_night_is_moved_to_the_morning_and_the_summary_says_so(scene):
+    shown = text_of(scene.say("recuérdame mañana a las 11 de la noche revisar los pagos"))
+    return ("ok", "") if "no aviso de noche" in shown and "8:00" in shown else ("WRONG", shown[:260])
+
+
+def rem_with_no_when_it_asks_and_the_answer_completes_it(scene):
+    asked = text_of(scene.say("recuérdame cobrarle a Javier"))
+    if "¿Para cuándo" not in asked:
+        return "WRONG", asked[:200]
+    shown = text_of(scene.say("el viernes"))
+    return ("ok", "") if "Qué:" in shown and "cobrar" in shown.lower() and "vie 2 oct 2026, 9:00" in shown else ("WRONG", shown[:260])
+
+
+def rem_view_postpone_and_remove(scene):
+    sent = scene.say("recuérdame mañana cobrarle a Javier")
+    scene.say(button=proposal_button(sent, "ok"))
+    listed = text_of(scene.say("qué recordatorios tengo"))
+    if "Tienes 1 recordatorio pendiente" not in listed or "cobrar" not in listed.lower():
+        return "WRONG", f"list: {listed[:200]}"
+    asked = scene.say("pospónlo")
+    if "En 1 hora" not in text_of(asked):
+        return "WRONG", f"postpone: {text_of(asked)[:200]}"
+    scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if "3 días" in b["label"]))
+    if _reminders_of(scene)[0][1].isoformat(timespec="minutes") != "2026-10-02T09:00":
+        return "WRONG", str(_reminders_of(scene))
+    removed = text_of(scene.say("quita el recordatorio de Javier"))
+    return ("ok", "") if "Quité el recordatorio" in removed and _reminders_of(scene)[0][2] == "dismissed" else ("WRONG", f"{removed[:160]} {_reminders_of(scene)}")
+
+
+def rem_corregir_sets_the_proposal_aside_and_the_answer_changes_the_day(scene):
+    sent = scene.say("recuérdame mañana cobrarle a Javier")
+    asked = text_of(scene.say(button=proposal_button(sent, "fix")))
+    if "¿Qué quieres corregir?" not in asked or _reminders_of(scene):
+        return "WRONG", asked[:200]
+    shown = text_of(scene.say("mejor pasado mañana"))
+    return ("ok", "") if "jue 1 oct 2026, 9:00" in shown and "cobrar" in shown.lower() else ("WRONG", shown[:260])
+
+
+def rem_a_time_only_correction_keeps_the_day_and_the_done_button_closes_the_notice(scene):
+    """Every button and every answer with the real models: Corregir, a time alone (it keeps the day the reminder had: the first real run moved it to today), Confirmar and the "Hecho" of a notice."""
+    sent = scene.say("recuérdame el viernes cobrarle a Javier")
+    scene.say(button=proposal_button(sent, "fix"))
+    which = scene.say("a las 10")
+    proposal = which   # a time alone is a proposal on the same Friday, never a question and never today
+    if "vie 2 oct 2026, 10:00" not in text_of(proposal):
+        return "WRONG", text_of(proposal)[:260]
+    scene.say(button=proposal_button(proposal, "ok"))
+    notice = scene.rows("SELECT id FROM notifications WHERE tenant_id = %s AND type = 'requested_reminder'")[0][0]
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE notifications SET status = 'sent', sent_at = now() WHERE id = %s", (notice,))
+    scene.conn.commit()
+    closed = text_of(scene.say(button=f"notice:{notice}:done"))
+    return ("ok", "") if "marqué como hecho" in closed and _reminders_of(scene)[0][2] == "done" else ("WRONG", f"{closed[:160]} {_reminders_of(scene)}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
-             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup")]
+             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem")]
 
 
 def main():

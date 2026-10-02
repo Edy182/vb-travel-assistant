@@ -212,13 +212,15 @@ def test_a_keyboard_interrupt_is_not_swallowed(world):
 # --- what lives between turns ---
 
 def test_the_waiting_second_request_survives_to_the_next_turn(world):
+    from staff_bot_v2.nodes.interpret_reminder import ReminderReading
     world.model.will(route(3, 10))
     first = world.say("Julián aceptó y ya abonó 5 mil")
     [prompt] = [body for kind, body in first if kind == "buttons"]
     go = next(b["id"] for b in prompt["buttons"] if b["id"].endswith(":go"))
+    world.model.will(ReminderReading(action="view", text=None, literal_when=None, day=None, time=None, operation_ref=None, which=None))
     second = world.say({"attachment": {"button": {"id": go, "label": "Sí, sigue"}}})
-    assert world.model.calls == 1  # the tap is a shortcut: no model
-    assert "todavía no lo sé hacer" in text_of(second)  # reminders are not built, but the request was handed on
+    assert world.model.calls == 2  # the tap is a shortcut (no model to route it); the one call is the waiting request's own reading
+    assert "No tienes recordatorios pendientes" in text_of(second)  # the request that was waiting was handed on to its subgraph
 
 
 def test_each_salesperson_has_their_own_thread_and_their_own_queue(world):

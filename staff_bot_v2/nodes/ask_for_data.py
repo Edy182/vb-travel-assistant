@@ -79,6 +79,10 @@ class QuestionKind(StrEnum):
     WHICH_FOR_TOTAL = "which_for_total"    # the total paid is to become X: which payment takes the difference, or is it a new one? (PAG-10)
     CHANGE_DATA = "change_data"            # what a change still lacks (an ambiguous or relative value, CMB-08); free text, read together with the first message
     WHICH_SCOPE = "which_scope"            # a client's data: this operation only, or every operation of the client (CMB-07)
+    REMINDER_DATA = "reminder_data"        # what a reminder still lacks (what, or when); free text, read ALONE and merged over the first reading (document 11)
+    WHICH_WHEN = "which_when"              # the two readings of the date disagree and both are ahead: which one (REC-09)
+    WHICH_REMINDER = "which_reminder"      # which of the person's reminders to change, postpone or remove
+    POSTPONE_WHEN = "postpone_when"        # the three taps of "Posponer"
     SUPPLIER_DATA = "supplier_data"        # what a supplier request still lacks (a name, a phone, what to change); free text, read together with the first message (document 12)
     WHICH_SUPPLIER = "which_supplier"      # a name that is similar to, or could be, several suppliers: which one, or a new one (PRV-01)
     WHICH_CONTACT = "which_contact"        # which of a supplier's contact people
@@ -192,8 +196,10 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         change = (f"Hay que subir {subject['change']}. ¿Registro un abono nuevo o a cuál abono se lo sumo?" if subject.get("raise")
                   else f"Hay que bajar {subject['change']}. ¿A cuál abono se lo quito?")
         return f"Los abonos de {subject.get('client', 'esa venta')} suman {subject['current']} y quieres que sean {subject['target']}. {change}"
-    if kind == QuestionKind.SUPPLIER_DATA:
+    if kind in (QuestionKind.SUPPLIER_DATA, QuestionKind.REMINDER_DATA):
         return f"{subject['lead']} {subject['ask']}".strip()
+    if kind in (QuestionKind.WHICH_WHEN, QuestionKind.WHICH_REMINDER, QuestionKind.POSTPONE_WHEN):
+        return subject["ask"]
     if kind == QuestionKind.WHICH_SUPPLIER:
         return subject["ask"]
     if kind == QuestionKind.WHICH_CONTACT:
@@ -208,6 +214,8 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         return f"{(subject.get('note') + ' ') if subject.get('note') else ''}¿Por qué se cancela {subject.get('what', 'esta operación')}?\n\n{listed}\n\nDime el número o con tus palabras."
     if kind == QuestionKind.FIX_WHAT and subject.get("flow") == "change":
         return ((f"{subject['note']} " if subject.get("note") else "") + "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «el precio es 52,000» o «el hotel es Riu».")
+    if kind == QuestionKind.FIX_WHAT and subject.get("flow") == "reminders":
+        return ((f"{subject['note']} " if subject.get("note") else "") + subject["ask"])
     if kind == QuestionKind.FIX_WHAT and subject.get("flow") == "payments":
         return ((f"{subject['note']} " if subject.get("note") else "") +
                 "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «fueron 4,500» o «fue el 3 de octubre».")

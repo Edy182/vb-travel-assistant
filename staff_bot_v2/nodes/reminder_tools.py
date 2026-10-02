@@ -1,0 +1,161 @@
+# -*- coding: utf-8 -*-
+"""The data layer of the reminders (document 11, request 10): the `notifications` rows of type `requested_reminder`. No model, no graph.
+
+- **Stored twice, on purpose** (document 19, "Local future time"): `expires_at` in UTC, which the clock claims, and `expires_local` (the wall-clock time without a zone) with the zone's NAME, because a
+  future UTC instant would shift if the zone's rules changed.
+- **A reminder is the person's own** (REC-05): every read and write is scoped by the tenant AND the person; someone else's reminder does not exist for them.
+- **Every write is one transaction** with its history row and the row locked (`FOR UPDATE`); `commit=False` is for the shared confirmation, which commits together with marking the proposal executed.
+- **A reminder that was already sent can still be marked done or postponed** (the buttons of the notice come after the sending): the statuses that count as "its own and alive" are
+  `pending`, `claimed` and `sent`; a postponed one goes back to `pending`.
+- Sending is NOT here: the clock is request 14 (`notify`).
+
+Nothing in this file imports `langgraph` or `langchain`.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+ALIVE = ("pending", "claimed", "sent")
+MAX_LISTED = 5
+MAX_TEXT = 200
+
+
+class ReminderConflict(Exception):
+    """What was asked can no longer be written (it is gone, or it already ran its course). The message is the reason in the person's words; nothing was written."""
+
+
+@dataclass(frozen=True)
+class ReminderRow:
+    id: int
+    text: str
+    when: datetime                  # wall-clock in `timezone`, no tzinfo
+    timezone: str
+    status: str
+    operation_id: int | None = None
+    client: str | None = None
+    destination: str | None = None
+
+
+def to_utc(when: datetime, tz_name: str) -> datetime:
+    return when.replace(tzinfo=ZoneInfo(tz_name)).astimezone(timezone.utc)
+
+
+def _history(cur, tenant_id: int, salesperson_id: int, entity_id: int, action: str, *, before: str | None = None, after: str | None = None, proposal_id: int | None = None) -> None:
+    cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, before, after, proposal_id, status) VALUES (%s, %s, 'notification', %s, %s, 'when', %s, %s, %s, 'ok')",
+                (tenant_id, salesperson_id, entity_id, action, before, after, proposal_id))
+
+
+SELECT = ("SELECT n.id, n.text, n.expires_local, n.timezone, n.status, n.operation_id, c.name, o.destination FROM notifications n "
+          "LEFT JOIN operations o ON o.id = n.operation_id LEFT JOIN clients c ON c.id = o.client_id ")
+
+
+def create_reminder(conn, tenant_id: int, salesperson_id: int, text: str, when: datetime, tz_name: str, *, operation_id: int | None = None, idempotency_key: str | None = None,
+                    proposal_id: int | None = None, commit: bool = True) -> tuple[ReminderRow, bool]:
+    """(the reminder, whether it already existed). The same `idempotency_key` twice (a second tap on Confirmar) finds the first one."""
+    try:
+        with conn.cursor() as cur:
+            if idempotency_key:
+                cur.execute(SELECT + "WHERE n.tenant_id = %s AND n.idempotency_key = %s", (tenant_id, idempotency_key))
+                same = cur.fetchone()
+                if same:
+                    conn.commit()
+                    return ReminderRow(*same), True
+            cur.execute("INSERT INTO notifications (tenant_id, vendedor_id, type, text, operation_id, expires_at, expires_local, timezone, idempotency_key) "
+                        "VALUES (%s, %s, 'requested_reminder', %s, %s, %s, %s, %s, %s) RETURNING id",
+                        (tenant_id, salesperson_id, text[:MAX_TEXT], operation_id, to_utc(when, tz_name), when, tz_name, idempotency_key))
+            reminder_id = cur.fetchone()[0]
+            _history(cur, tenant_id, salesperson_id, reminder_id, "reminder_created", after=when.isoformat(timespec="minutes"), proposal_id=proposal_id)
+            cur.execute(SELECT + "WHERE n.id = %s AND n.tenant_id = %s", (reminder_id, tenant_id))
+            row = ReminderRow(*cur.fetchone())
+        if commit:
+            conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return row, False
+
+
+def list_reminders(conn, tenant_id: int, salesperson_id: int, limit: int = MAX_LISTED, *, alive: bool = False) -> tuple[list[ReminderRow], int]:
+    """(the person's next reminders, soonest first, how many there are in all). `alive` also counts the ones already sent (to find the one a notice was about)."""
+    statuses = list(ALIVE) if alive else ["pending"]
+    with conn.cursor() as cur:
+        cur.execute(SELECT + "WHERE n.tenant_id = %s AND n.vendedor_id = %s AND n.type = 'requested_reminder' AND n.status = ANY(%s) ORDER BY n.expires_at, n.id LIMIT %s",
+                    (tenant_id, salesperson_id, statuses, limit))
+        rows = [ReminderRow(*r) for r in cur.fetchall()]
+        cur.execute("SELECT count(*) FROM notifications WHERE tenant_id = %s AND vendedor_id = %s AND type = 'requested_reminder' AND status = 'pending'", (tenant_id, salesperson_id))
+        total = cur.fetchone()[0]
+    conn.commit()
+    return rows, total
+
+
+def get_reminder(conn, tenant_id: int, salesperson_id: int, reminder_id: int) -> ReminderRow | None:
+    """The person's own reminder if it is still alive (pending, claimed or sent); None for someone else's, a removed one or one that is done."""
+    with conn.cursor() as cur:
+        cur.execute(SELECT + "WHERE n.id = %s AND n.tenant_id = %s AND n.vendedor_id = %s AND n.type = 'requested_reminder' AND n.status = ANY(%s)",
+                    (reminder_id, tenant_id, salesperson_id, list(ALIVE)))
+        row = cur.fetchone()
+    conn.commit()
+    return ReminderRow(*row) if row else None
+
+
+def _locked(cur, tenant_id: int, salesperson_id: int, reminder_id: int):
+    cur.execute("SELECT text, expires_local, timezone FROM notifications WHERE id = %s AND tenant_id = %s AND vendedor_id = %s AND type = 'requested_reminder' AND status = ANY(%s) FOR UPDATE",
+                (reminder_id, tenant_id, salesperson_id, list(ALIVE)))
+    row = cur.fetchone()
+    if row is None:
+        raise ReminderConflict("ese recordatorio ya no existe")
+    return row
+
+
+def reschedule(conn, tenant_id: int, salesperson_id: int, reminder_id: int, when: datetime, *, text: str | None = None, commit: bool = True) -> tuple[datetime, datetime]:
+    """Postpones (or changes the text and the time of) a reminder: it goes back to `pending` for its new moment and can be sent again. Returns (what it was, what it is)."""
+    try:
+        with conn.cursor() as cur:
+            old_text, old_when, tz_name = _locked(cur, tenant_id, salesperson_id, reminder_id)
+            cur.execute("UPDATE notifications SET expires_at = %s, expires_local = %s, text = %s, status = 'pending', claimed_at = NULL, sent_at = NULL, attempts = 0 WHERE id = %s AND tenant_id = %s",
+                        (to_utc(when, tz_name), when, (text or old_text)[:MAX_TEXT], reminder_id, tenant_id))
+            _history(cur, tenant_id, salesperson_id, reminder_id, "reminder_postponed" if text is None else "reminder_changed", before=old_when.isoformat(timespec="minutes"),
+                     after=when.isoformat(timespec="minutes"))
+        if commit:
+            conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return old_when, when
+
+
+def change_text(conn, tenant_id: int, salesperson_id: int, reminder_id: int, text: str, *, commit: bool = True) -> str:
+    """Changes only what the reminder says (it keeps its moment). Returns what it said before."""
+    try:
+        with conn.cursor() as cur:
+            old_text, _, _ = _locked(cur, tenant_id, salesperson_id, reminder_id)
+            cur.execute("UPDATE notifications SET text = %s WHERE id = %s AND tenant_id = %s", (text[:MAX_TEXT], reminder_id, tenant_id))
+            _history(cur, tenant_id, salesperson_id, reminder_id, "reminder_text_changed", before=old_text, after=text[:MAX_TEXT])
+        if commit:
+            conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return old_text
+
+
+def close_reminder(conn, tenant_id: int, salesperson_id: int, reminder_id: int, status: str, *, commit: bool = True) -> str:
+    """`done` (the person did it) or `dismissed` (the person removed it). Returns its text."""
+    if status not in ("done", "dismissed"):
+        raise ValueError(status)
+    try:
+        with conn.cursor() as cur:
+            text, when, _ = _locked(cur, tenant_id, salesperson_id, reminder_id)
+            cur.execute("UPDATE notifications SET status = %s WHERE id = %s AND tenant_id = %s", (status, reminder_id, tenant_id))
+            _history(cur, tenant_id, salesperson_id, reminder_id, "reminder_done" if status == "done" else "reminder_removed", before=when.isoformat(timespec="minutes"))
+        if commit:
+            conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return text
+
+
+__all__ = ["ALIVE", "MAX_LISTED", "ReminderConflict", "ReminderRow", "change_text", "close_reminder", "create_reminder", "get_reminder", "list_reminders", "reschedule", "to_utc"]
