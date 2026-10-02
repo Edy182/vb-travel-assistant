@@ -202,12 +202,12 @@ def _material_call(case, operations):
 def _payment_call(case, operations):
     """`interpret_payment`. INVENTED / WRONG / MISSED by what they cost (see the cases file); ACTION when it reads log, correct or delete wrongly."""
     today = date(2026, 9, 29)
-    user = payment._user_prompt(case["message"], case["sale_currency"], Decimal(case["balance"]), today)
+    user = payment._user_prompt(case["message"], case["sale_currency"], Decimal(case["balance"]), today, case.get("asked"))
 
     def judge(output):
         got = payment.check_reading(output, case["message"])
         want, problems = case["expected"], []
-        if got.action != want["action"]:
+        if "asked" not in case and got.action != want["action"]:   # an answer to a question does not decide the action: the flow keeps its path
             problems.append(("ACTION", f"{got.action!r} (wanted {want['action']!r})"))
         deltas = want.get("relative", False)          # a relative amount is never used: the flow asks for the final one, so what was read as an amount or a currency does not matter
         for name, have in (() if deltas else (("amount", got.amount), ("equivalent", got.equivalent))):
@@ -245,7 +245,7 @@ def _change_call(case, operations):
     """`interpret_change`. INVENTED / WRONG / MISSED / ASKED by what they cost (see the cases file)."""
     today = date(2026, 9, 29)
     operation = _norma_sale()
-    user = change_node._user_prompt(case["message"], operation, today)
+    user = change_node._user_prompt(case["message"], operation, today, case.get("asked"))
 
     def judge(output):
         got = change_node.check_reading(output, case["message"], operation)

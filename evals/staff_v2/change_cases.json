@@ -414,6 +414,113 @@
    "unclear": false,
    "scope": null,
    "note": "Never computed by the model."
+  },
+  {
+   "id": "c33",
+   "origin": "written",
+   "message": "50,500",
+   "asked": {
+    "field": "price",
+    "ask": "¿En cuánto queda el precio? Dime el valor final, no cuánto sube o baja."
+   },
+   "expected": [
+    [
+     "price",
+     "50500.00"
+    ]
+   ],
+   "ask": null,
+   "unclear": false,
+   "scope": null,
+   "note": "The answer to the final value, alone."
+  },
+  {
+   "id": "c34",
+   "origin": "written",
+   "message": "mejor 53 mil",
+   "asked": {
+    "field": "price",
+    "ask": "¿En cuánto queda el precio? Dime el valor final, no cuánto sube o baja."
+   },
+   "expected": [
+    [
+     "price",
+     "53000.00"
+    ]
+   ],
+   "ask": null,
+   "unclear": false,
+   "scope": null,
+   "note": "Informal answer."
+  },
+  {
+   "id": "c35",
+   "origin": "written",
+   "message": "el 24 de diciembre",
+   "asked": {
+    "field": "departure_date",
+    "ask": "¿De qué mes es la fecha de salida? Dime la fecha completa, por ejemplo «el 24 de diciembre»."
+   },
+   "expected": [
+    [
+     "departure_date",
+     "2026-12-24"
+    ]
+   ],
+   "ask": null,
+   "unclear": false,
+   "scope": null,
+   "note": "A complete date as the answer."
+  },
+  {
+   "id": "c36",
+   "origin": "written",
+   "message": "mejor 53 mil",
+   "asked": {
+    "fix": true
+   },
+   "expected": [
+    [
+     "price",
+     "53000.00"
+    ]
+   ],
+   "ask": null,
+   "unclear": false,
+   "scope": null,
+   "note": "Corregir: the one field it says."
+  },
+  {
+   "id": "c37",
+   "origin": "written",
+   "message": "el hotel es Riu Palace",
+   "asked": {
+    "fix": true
+   },
+   "expected": [
+    [
+     "hotel",
+     "Riu Palace"
+    ]
+   ],
+   "ask": null,
+   "unclear": false,
+   "scope": null,
+   "note": "Corregir with another field."
+  },
+  {
+   "id": "c38",
+   "origin": "written",
+   "message": "sube 500",
+   "asked": {
+    "field": "price",
+    "ask": "¿En cuánto queda el precio? Dime el valor final, no cuánto sube o baja."
+   },
+   "expected": [],
+   "ask": "valor final",
+   "unclear": false,
+   "scope": null,
+   "note": "Still relative after being asked for the final value: asked again."
   }
  ]
 }
