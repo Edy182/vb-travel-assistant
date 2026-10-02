@@ -302,7 +302,7 @@ def test_deleting_a_supplier_always_asks_and_says_how_many_operations_mention_it
     scene.model.will(route11(), reading(action="delete", supplier_name="Mayoreo Sol", target="supplier"))
     sent = scene.say("borra a Mayoreo Sol", role="owner")
     shown = text_of(sent)
-    assert "borrar un proveedor del directorio" in shown and "Sus 1 contacto dejan de aparecer" in shown and "1 operación lo mencionan y conservan su nombre" in shown
+    assert "borrar un proveedor del directorio" in shown and "Su contacto deja de aparecer" in shown and "1 operación lo mencionan y conservan su nombre" in shown
     assert names(scene.conn, scene.tenant) == ["Mayoreo Sol"]                                                          # nothing is written until the person confirms
     done = text_of(scene.say(button=proposal_button(sent, "ok"), role="owner"))
     assert done == "Borré a Mayoreo Sol del directorio. 1 operación lo mencionan y conservan su nombre." and names(scene.conn, scene.tenant) == []

@@ -132,7 +132,7 @@ def check_plan(plan: QueryPlan) -> CheckedPlan:
         return CheckedPlan("aggregate_summary" if metric else "unsupported", metric=metric, whose=plan.whose if metric == "commissions" else None, date_from=date_from, date_to=date_to)
     if plan.tool == "look_up_supplier":
         supplier, person = _text(plan.supplier), _text(plan.person)
-        return CheckedPlan("look_up_supplier" if supplier or person else "unsupported", supplier=supplier, person=person)
+        return CheckedPlan("look_up_supplier", supplier=supplier, person=person)   # with no name it is the directory itself ("qué proveedores tengo"): the tool lists the first few and says how many there are
     if plan.tool == "search_operations":
         folio = plan.folio_number if plan.folio_number and plan.folio_number > 0 else None
         date_field = plan.date_field if (date_from or date_to) else None

@@ -173,7 +173,7 @@ def supplier_delete_summary(*, supplier: str, contact: str | None, contacts: int
     else:
         lines = ["Esto entendí: borrar un proveedor del directorio:", f"• {_cut(supplier, CAPS['name'])}"]
         if contacts:
-            lines.append(f"• Sus {contacts} contacto{'s' if contacts != 1 else ''} dejan de aparecer")
+            lines.append(f"• Sus {contacts} contactos dejan de aparecer" if contacts != 1 else "• Su contacto deja de aparecer")
         lines += [mention, "¿Lo borro así?"]
     text = "\n".join(lines)
     if len(text) > MAX_SUMMARY_CHARS:
