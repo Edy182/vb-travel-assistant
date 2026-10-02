@@ -27,11 +27,25 @@ Nothing in this file imports `langgraph` or `langchain`.
 """
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass
 
 from staff_bot_v2.nodes.common import MAX_OPERATIONS, OpenOperation
 
 MATCH_THRESHOLD = 0.7
+
+# Words that name no one: what is left of "la venta de Marisol" once the person's own name for the thing is taken out. The router sometimes returns the reference with them ("la venta de
+# Norma", 1 time in 3 in a probe of 2026-10-02) and the lookups that need EVERY word to match found nothing: "No encontré esa venta". That intermittent NOT_FOUND was the unexplained
+# "cancela la venta de marisol" of the first real chat of change and cancel.
+FILLER_WORDS = frozenset({"el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al", "para", "por", "con", "que", "venta", "ventas", "cotizacion", "cotizaciones", "cliente", "clienta",
+                          "viaje", "folio", "operacion"})
+
+
+def significant_words(reference: str | None) -> str:
+    """The words of a reference that can name a client or a destination (no accents, lower case), or "" if there are none."""
+    plain = unicodedata.normalize("NFKD", reference or "").encode("ascii", "ignore").decode("ascii").lower()
+    return " ".join(word for word in re.findall(r"[a-z0-9]+", plain) if word not in FILLER_WORDS)
 
 
 @dataclass(frozen=True)
