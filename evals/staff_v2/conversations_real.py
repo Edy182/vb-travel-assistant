@@ -1403,10 +1403,10 @@ def rem_view_postpone_and_remove(scene):
     if "Tienes 1 recordatorio pendiente" not in listed or "cobrar" not in listed.lower():
         return "WRONG", f"list: {listed[:200]}"
     asked = scene.say("pospónlo")
-    if "En 1 hora" not in text_of(asked):
+    if "1 hora después" not in text_of(asked) or "Está para el mié 30 sep 2026, 9:00" not in text_of(asked):
         return "WRONG", f"postpone: {text_of(asked)[:200]}"
     scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if "3 días" in b["label"]))
-    if _reminders_of(scene)[0][1].isoformat(timespec="minutes") != "2026-10-02T09:00":
+    if _reminders_of(scene)[0][1].isoformat(timespec="minutes") != "2026-10-03T09:00":   # three days after ITS moment (tomorrow 30 Sep), not after today
         return "WRONG", str(_reminders_of(scene))
     removed = text_of(scene.say("quita el recordatorio de Javier"))
     return ("ok", "") if "Quité el recordatorio" in removed and _reminders_of(scene)[0][2] == "dismissed" else ("WRONG", f"{removed[:160]} {_reminders_of(scene)}")
@@ -1436,6 +1436,19 @@ def rem_a_time_only_correction_keeps_the_day_and_the_done_button_closes_the_noti
     scene.conn.commit()
     closed = text_of(scene.say(button=f"notice:{notice}:done"))
     return ("ok", "") if "marqué como hecho" in closed and _reminders_of(scene)[0][2] == "done" else ("WRONG", f"{closed[:160]} {_reminders_of(scene)}")
+
+
+def rem_several_sales_that_fit_are_asked_which_and_the_choice_is_linked(scene):
+    """REC-04, as everywhere else in the bot: "Duarte" fits two sales (Ana and Luis), so the person picks."""
+    asked = scene.say("recuérdame mañana cobrarle a Duarte")
+    if "varias ventas que se parecen" not in text_of(asked) or "Ninguna venta" not in text_of(asked):
+        return "WRONG", text_of(asked)[:260]
+    sent = scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if "Luis" in b["label"]))
+    shown = text_of(sent)
+    if "Venta: Luis Duarte a Los Cabos" not in shown or "mié 30 sep 2026, 9:00" not in shown:
+        return "WRONG", shown[:260]
+    scene.say(button=proposal_button(sent, "ok"))
+    return ("ok", "") if scene.rows("SELECT operation_id FROM notifications WHERE tenant_id = %s")[0][0] == scene.ops["luis"] else ("WRONG", "the reminder is not linked to Luis")
 
 
 SCENARIOS = [v for k, v in sorted(globals().items())

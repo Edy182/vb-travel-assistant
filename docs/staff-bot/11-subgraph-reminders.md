@@ -84,7 +84,9 @@ Code: `staff_bot_v2/reminder_flow.py` (graph and steps), `nodes/interpret_remind
 - **A date read with a different day or time by the two is asked** (REC-09: the person picks between them, Duckling's first); **a past or a vague one is asked** (REC-03); **a day with no time gets 9:00** (REC-02);
   **a time at night moves to 8:00 and the summary says so before the yes** (REC-07). The day and the time are two slots: the model gives each (empty when not said), the code puts a
   time said with no day on the day the reminder already had, and only the TIME is compared with Duckling's (found in the first real run: "a las 10" moved a Friday reminder to today).
-- **The sale is linked only if exactly one matches**; with none or several the summary says "ninguna" and Corregir fixes it. Asking "which sale" is not built.
-- **Postponing from a button is three taps** (in an hour, tomorrow at 9:00, in three days at 9:00): our choice, the design says "one-tap options".
+- **The sale** (REC-04): one match is linked, several are ASKED with a "Ninguna venta" option (as in the rest of the bot); none leaves it unlinked and the summary says so. (The first version left several
+  unlinked: a shortcut, corrected 2026-10-02 after Edgar's first real use.)
+- **Postponing is three taps** (an hour later, the next day at 9:00, three days later at 9:00): our choice, the design says "one-tap options". They count from the reminder's own moment if it has not run and
+  from now if it did, and each shows its exact moment.
 - **Result texts** (`reminder_created`, `reminder_changed`, `reminders_listed`) were not in section 5 of document 20: written here and added there.
 - **Part B, not built:** the clock that sends them and the notices, with the six templates (document 29) and the buttons "Hecho" and "Posponer" being OFFERED (REC-08 is half done: their handling is built).
