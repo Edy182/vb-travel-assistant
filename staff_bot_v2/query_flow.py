@@ -35,7 +35,7 @@ from staff_bot_v2.summaries import format_date
 
 FLOW = "query"
 QUERY_REQUEST, GENERAL_REQUEST = 4, 12
-UNSUPPORTED = ("eso todavía no lo sé ver por aquí: no leo lo que dicen los documentos. Sí puedo contestar sobre tus ventas, cotizaciones, comisiones, pagos, viajes y proveedores.")
+UNSUPPORTED = ("eso todavía no lo sé ver por aquí. Sí puedo contestar sobre tus ventas, cotizaciones, comisiones, pagos, viajes y proveedores (lo que dicen los documentos todavía no lo leo).")
 
 
 def _say(kind: ResultType, **data) -> dict:
