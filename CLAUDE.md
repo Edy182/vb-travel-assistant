@@ -221,6 +221,11 @@ nunca "construir menos de lo que dice el diseño" sin decirlo.
 - **Caminos del subgrafo contra el doc**: si el doc del subgrafo separa dos caminos (p. ej. "nuevo abono" y "corregir", doc 10), el código los mantiene separados, y un flujo que
   continúa (la respuesta a una pregunta, el botón Corregir) conserva el camino en el que iba; la lectura del modelo sobre el texto combinado no lo decide de nuevo. Juntar caminos
   en una sola lectura del modelo es una desviación: se declara y se prueba con el modelo real.
+- **Una pregunta y su respuesta son la hoja 3 del doc 20 (`complete_draft`), no un texto unido.** La pregunta se abre guardando lo que ya se leyó (la lectura parcial, o la propuesta que se
+  corrige); la respuesta se lee SOLA, con la pregunta a la vista, y el modelo devuelve solo lo que ella dice; el código la mezcla sobre lo ya leído y conserva el camino. Nunca se une el
+  mensaje original con la respuesta para leerlo otra vez: el modelo lee distinto la mezcla y falló cuatro veces en chat real (2026-10-01 y 02: abonos, "quítale 2 mil", cambio de datos,
+  proveedores), cada una arreglada "donde salió" hasta que se vio que era una sola causa. Antes de abrir el PR de un subgrafo con preguntas: ¿la pregunta guarda lo ya leído y la respuesta
+  se lee sola? Si no, es una desviación de la hoja 3 y se declara.
 - **Cada camino y cada botón con el modelo real antes del PR, y no escribir "probado" sin eso.** Por cada subgrafo: Confirmar, Corregir (sobre cada tipo de propuesta), Descartar y la
   respuesta a cada pregunta que pueda hacer, como escenarios de `evals/staff_v2/conversations_real.py` (~$0.015 cada uno, por nombre exacto con `--only`). Las pruebas con modelo
   falso prueban el cableado, no lo que el modelo hace con un texto combinado: el guion decide por él. (2026-10-01: "Norma abono 15 mil" + Corregir + "Fueron 25 mil" se leyó como
