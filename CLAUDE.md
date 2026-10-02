@@ -194,6 +194,15 @@ real (2026-09-30), y otra vez con la consulta, donde `active_operation` y "las �
 del doc 20 quedaron declarados y nunca construidos. Cada fallo fue de fidelidad mía, no de los
 diseños. Esta sección es el procedimiento, no una sugerencia.
 
+**Nada de parches ni atajos (Edgar, 2026-10-02).** Para eso están los diseños. Un arreglo "donde salió el fallo" sin preguntar cuál es la causa y qué dice el diseño sobre ella es un parche, y
+queda prohibido: cuatro fallos de chat real tenían una sola causa (una respuesta unida al mensaje anterior, contra la hoja 3 del doc 20) y se arreglaron uno por uno antes de verlo. Reglas:
+- **Ante un fallo, primero la causa:** ¿qué dice el diseño? ¿lo cumplí? Si no lo cumplí, se arregla cumpliéndolo, en todos los lugares donde aplica, no solo donde falló. Si el diseño no lo
+  cubre, se dice y se decide con Edgar; no se improvisa una regla de código o de prompt para la frase que falló.
+- **Un atajo es una desviación,** aunque funcione: unir textos para leer menos, forzar un valor con un parámetro, guardar un texto "neutro" para que el modelo no se confunda, una lista de
+  palabras que tapa lo que el modelo devuelve. Se declara en el momento, con su razón, o no se hace.
+- **Cuando el mismo tipo de fallo sale dos veces, se deja de arreglar el síntoma:** se busca el patrón en los demás subgrafos y se arregla de raíz en todos, con su regresión.
+- **Las heurísticas que quedan se nombran** (umbrales sin medir, listas de palabras) y llevan la nota de qué dato las reemplazaría.
+
 **Antes de construir un subgrafo o pieza (todo, no solo su propio doc):**
 1. Leer el doc del subgrafo **y los contratos transversales**: `20-contracts.md` (§1 estado: cada
    campo con "escrito por" y "se conserva entre turnos"; §3 hojas: cada "Ve" y "Nunca ve"; §4
