@@ -267,7 +267,7 @@ def test_a_supplier_contact_question_is_answered_from_the_directory(scene):
 def test_a_question_that_needs_a_documents_content_is_said_not_to_be_supported(scene):
     scene.model.will(route(4), plan(tool="unsupported"))
     [(kind, body)] = scene.say("qué dice el voucher de Julián")
-    assert "no leo lo que dicen los documentos" in body["body"] and scene.model.calls == 2
+    assert "lo que dicen los documentos todavía no lo leo" in body["body"] and "no leo lo que dicen" not in body["body"].split("(")[0] and scene.model.calls == 2
 
 
 def test_a_plan_the_model_cannot_fill_asks_the_person_instead_of_guessing(scene):
