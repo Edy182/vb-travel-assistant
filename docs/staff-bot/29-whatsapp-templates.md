@@ -48,3 +48,19 @@ last variable), which was the open point above: that part is settled for creatio
 
 The status is read with `GET https://content.twilio.com/v1/Content/{sid}/ApprovalRequests` (the `whatsapp` object: `status`, `category`, `rejection_reason`). **Not drafted yet:** the seventh template that merges several notices (document 17, rule 6).
 
+## Status check, 2026-10-02 13:16 (about 15 hours after submitting)
+
+Five are `pending` as UTILITY. **`borrador_sin_respuesta_v1` is `pending` as MARKETING**: Meta (or Twilio's pre-check) changed the category, which costs 3.6 times more per message (document 17). It is not final until the review ends. Options when it does: accept it (a draft left unanswered is a rare, low-volume notice), or send a softer text as `_v2` (the "¿Quieres retomarla o descartarla?" and the two buttons read as a push to act). Not decided: Edgar's call.
+
+## The seventh template, drafted (NOT submitted)
+
+Document 17 (rule 6, AVI-06) merges several notices of the same day into one message with a single summary template, which makes seven, not six; the six were drafted first because the summary depends on a rule that
+Meta's own page does not state: third-party sources say a template parameter cannot hold a line break, a tab or more than four spaces (Meta's error 132018), and the official error-codes page I opened does not
+say it. So the summary is written to need none of that: ONE line with separators, at most three notices per summary (the rest go in a second message), and the text of each notice short.
+
+| Name | Body | Variables | Button |
+|---|---|---|---|
+| `resumen_avisos_v1` | Aviso de Voyage: tienes {{1}} avisos para hoy. {{2}} Respóndeme por aquí si quieres apuntar un abono o ver alguno. | 1 how many, 2 the summary on one line: "Pago por vencer: Julián Rivas a Cancún, $15,000 MXN el 20 dic; viaje próximo: Ana Duarte a Oaxaca el 5 ene" | Entendido |
+
+Sample values for approval: 1 "3", 2 a line like the one above, and the button id's variable "123". It has no per-notice buttons because a tap could not say which notice it answers: the person answers in text.
+
