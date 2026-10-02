@@ -100,7 +100,7 @@ def route(conn, user: User, intent: SupplierIntent, text: str, *, supplier_id: i
     if intent.action == "unclear":
         return _not_done(WHAT_I_DO)
     if intent.action in ("change", "delete") and user["role"] != "owner":   # rule 6, before anything is asked
-        return _not_done(f"eso solo lo puede hacer {NO_PERMISSION_WHO}.")   # not NO_PERMISSION: its template offers to notify the owner, and nothing can do that yet
+        return _say(ResultType.NO_PERMISSION, who=NO_PERMISSION_WHO)
     try:
         if intent.action == "add":
             return add_step(conn, user, intent, text, supplier_id=supplier_id, new=new)

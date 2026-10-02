@@ -126,7 +126,7 @@ def test_every_document_type_has_a_singular_and_a_plural_label(doc_type):
 
 def test_the_generic_answers():
     assert "No encontré esa venta" in _say(ResultType.NOT_FOUND)[0].body
-    assert _say(ResultType.NO_PERMISSION)[0].body == "Eso solo lo puede hacer el dueño de la franquicia. ¿Quieres que le avise?"
+    assert _say(ResultType.NO_PERMISSION)[0].body == "Eso solo lo puede hacer el dueño de la franquicia."
     assert "solo lo puede hacer Gisela" in _say(ResultType.NO_PERMISSION, who="Gisela")[0].body
     assert "Algo falló de mi lado" in _say(ResultType.NOT_AVAILABLE)[0].body
     assert _say(ResultType.NOT_DONE, reason="esa venta ya está cancelada")[0].body == "No lo hice: esa venta ya está cancelada"

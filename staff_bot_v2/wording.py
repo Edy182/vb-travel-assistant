@@ -269,7 +269,7 @@ def result_messages(result: Result) -> list[OutputMessage]:
         return _text("No encontré esa venta. Mándame otra vez lo que necesitas, con el nombre del cliente o el destino.")  # not "dime el nombre": nothing is left open to receive a bare name
     if kind == ResultType.NO_PERMISSION:
         who = data.get("who", "el dueño de la franquicia")
-        return _text(f"Eso solo lo puede hacer {who}. ¿Quieres que le avise?")
+        return _text(f"Eso solo lo puede hacer {who}.")   # no offer to notify them: nothing can do it yet (slice 6, Meta templates)
     if kind == ResultType.NOT_AVAILABLE:
         return _text("Algo falló de mi lado. Intenta de nuevo en un momento.")
     if kind == ResultType.NOT_DONE:
