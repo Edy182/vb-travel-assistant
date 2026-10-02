@@ -643,6 +643,158 @@
     "scope": null
    },
    "note": "PAG-10: ambiguous on purpose, the system asks. 'Pagado, 35 mil' of the chat is not a case: alone it is a new payment, and in the chat the flow already knows it is a correction."
+  },
+  {
+   "id": "p40",
+   "origin": "real",
+   "message": "35 mil",
+   "asked": "Corrijo un abono de la venta de Julian Rivas. ¿Cuál es el monto correcto del abono? Dime el valor final, no cuánto quitar o poner.",
+   "sale_currency": "MXN",
+   "balance": "15000",
+   "expected": {
+    "action": "correct",
+    "amount": "35000",
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false
+   },
+   "note": "The chat of 2026-10-01: the final amount, alone, after 'quítale 2 mil'; it was read as relative again when joined to the first message."
+  },
+  {
+   "id": "p41",
+   "origin": "real",
+   "message": "Pagado, 35 mil",
+   "asked": "Corrijo un abono de la venta de Julian Rivas. ¿Cuál es el monto correcto del abono? Dime el valor final, no cuánto quitar o poner.",
+   "sale_currency": "MXN",
+   "balance": "15000",
+   "expected": {
+    "action": "correct",
+    "amount": "35000",
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false
+   },
+   "note": "The chat of 2026-10-01."
+  },
+  {
+   "id": "p42",
+   "origin": "written",
+   "message": "fueron 25 mil",
+   "asked": "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «fueron 4,500» o «fue el 3 de octubre».",
+   "sale_currency": "MXN",
+   "balance": "15000",
+   "expected": {
+    "action": "correct",
+    "amount": "25000",
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false
+   },
+   "note": "Corregir on a summary: the answer alone."
+  },
+  {
+   "id": "p43",
+   "origin": "real",
+   "message": "Fueron 15 mil",
+   "asked": "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «fueron 4,500» o «fue el 3 de octubre».",
+   "sale_currency": "MXN",
+   "balance": "15000",
+   "expected": {
+    "action": "correct",
+    "amount": "15000",
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false
+   },
+   "note": "The chat of 2026-10-01 (Corregir after choosing the payment)."
+  },
+  {
+   "id": "p44",
+   "origin": "written",
+   "message": "fue el 25 de septiembre",
+   "asked": "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «fueron 4,500» o «fue el 3 de octubre».",
+   "sale_currency": "MXN",
+   "balance": "15000",
+   "expected": {
+    "action": "correct",
+    "amount": null,
+    "currency": null,
+    "pay_date": "2026-09-25",
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false
+   },
+   "note": "A date alone."
+  },
+  {
+   "id": "p45",
+   "origin": "written",
+   "message": "5 mil",
+   "asked": "Abono a la venta de Norma Beltrán. Me falta el monto del abono. Mándamelo en un solo mensaje.",
+   "sale_currency": "MXN",
+   "balance": "15000",
+   "expected": {
+    "action": "log",
+    "amount": "5000",
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false
+   },
+   "note": "The amount a new payment lacked."
+  },
+  {
+   "id": "p46",
+   "origin": "written",
+   "message": "ya liquidó",
+   "asked": "Abono a la venta de Norma Beltrán. Me falta el monto del abono. Mándamelo en un solo mensaje.",
+   "sale_currency": "MXN",
+   "balance": "15000",
+   "expected": {
+    "action": "log",
+    "amount": null,
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": true,
+    "refers_to_date": null,
+    "relative": false
+   },
+   "note": "The whole balance, as the answer to the missing amount."
+  },
+  {
+   "id": "p47",
+   "origin": "written",
+   "message": "quítale 3 mil",
+   "asked": "Corrijo un abono de la venta de Julian Rivas. ¿Cuál es el monto correcto del abono? Dime el valor final, no cuánto quitar o poner.",
+   "sale_currency": "MXN",
+   "balance": "15000",
+   "expected": {
+    "action": "correct",
+    "amount": "3000",
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": true
+   },
+   "note": "Still relative: asked again."
   }
  ]
 }
