@@ -111,7 +111,7 @@
     {"id": "AVI-03", "doc": "02", "text": "To the operation's owner and, if the payment is overdue without being recorded, also to the franchise owner", "cases": []},
     {"id": "AVI-04", "doc": "02", "text": "If it's already paid or cancelled, it doesn't notify", "cases": []},
     {"id": "AVI-05", "doc": "02", "text": "Log payment and Understood buttons", "cases": ["router:a06", "router:a07"], "partial": "shortcuts only"},
-    {"id": "AVI-06", "doc": "02", "text": "Several notices on the same day are merged into a single message", "cases": []},
+    {"id": "AVI-06", "doc": "02", "text": "Several notices on the same day are merged into a single message", "cases": [], "partial": "DEFERRED (Edgar delegated, 2026-10-02): each notice goes out on its own until the first franchises show how often several fall on the same day; the seventh template is drafted in document 29, not submitted"},
     {"id": "AVI-07", "doc": "02", "text": "Never at night; automatic sending is at 9 am Mexico time", "cases": []},
     {"id": "AVI-08", "doc": "02", "text": "If the deadline passed without payment, it notifies every day for three days and then asks whether to cancel", "cases": []},
     {"id": "AVI-09", "doc": "17", "text": "After an outage only today's stage of periodic notices is sent; requested reminders go out late with a delay notice", "cases": []},

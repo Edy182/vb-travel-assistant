@@ -64,3 +64,9 @@ say it. So the summary is written to need none of that: ONE line with separators
 
 Sample values for approval: 1 "3", 2 a line like the one above, and the button id's variable "123". It has no per-notice buttons because a tap could not say which notice it answers: the person answers in text.
 
+## Decision of 2026-10-02: the seventh template is NOT submitted yet (a declared deviation from AVI-06)
+
+Edgar left it to my judgment. Merging notices only saves messages when one person has several notices the same day, which will be rare with the first franchises; the summary loses the buttons of each
+notice (a tap could not say which one it answers); and it is one more template that Meta may reclassify as marketing. So until the first franchises show how often it happens, **each notice goes out on its own**
+(AVI-06 is deferred, not dropped). The draft above stays as it is, ready to be created and submitted when the data says it is worth it.
+
