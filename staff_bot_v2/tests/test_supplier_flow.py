@@ -238,9 +238,9 @@ def test_a_name_missing_is_asked(scene):
 def test_someone_who_is_not_the_owner_cannot_change_or_delete_and_is_told_before_anything_is_asked(scene):
     create_supplier(scene.conn, scene.tenant, scene.person, "Mayoreo Sol", [NewContact("Pedro", "+525512345678")])
     scene.model.will(route11(), reading(action="delete", supplier_name="Mayoreo Sol", target="supplier"))
-    assert "No lo hice: eso solo lo puede hacer el dueño de la franquicia." in text_of(scene.say("borra a Mayoreo Sol"))
+    assert "Eso solo lo puede hacer el dueño de la franquicia." in text_of(scene.say("borra a Mayoreo Sol"))
     scene.model.will(route11(), reading(action="change", supplier_name="Mayoreo Sol"))
-    assert "No lo hice: eso solo lo puede hacer el dueño de la franquicia." in text_of(scene.say("cambia Mayoreo Sol"))
+    assert "Eso solo lo puede hacer el dueño de la franquicia." in text_of(scene.say("cambia Mayoreo Sol"))
     assert names(scene.conn, scene.tenant) == ["Mayoreo Sol"]
 
 

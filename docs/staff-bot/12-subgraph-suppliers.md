@@ -61,7 +61,7 @@ already there). Everything above holds. Declared:
   literally appear in the message (the rule of `read_material`).
 - **A similar supplier is never taken silently for a change or a delete** (it would rename or delete the wrong one): the person chooses among the candidates or says none. For an add, a similar name
   asks "is it the same or a new one" (rule 1), as designed.
-- **The refusal for someone who is not the owner does not offer to notify the owner**: nothing can do it yet (slice 6). It uses `not_done`, not the `no_permission` template, which does offer it.
+- **The refusal for someone who is not the owner does not offer to notify the owner**: nothing can do it yet (slice 6). Since 2026-10-02 this holds for every subgraph: the `no_permission` template no longer carries the offer (document 20, section 5).
 - **`Corregir` on a delete sets it aside** and writes nothing: nothing in a delete can be corrected.
 - **Phones:** `phonenumbers` (new dependency in both requirements files), Mexico as the default region. One habit is handled by us: the old mobile prefix (`+52 1 55...`) is dropped when what
   remains is a valid number, because the library calls the number with the prefix invalid. A number that is not valid is asked about, never stored.

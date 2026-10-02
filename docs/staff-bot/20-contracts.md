@@ -120,7 +120,7 @@ Read-only database role; each one takes `tenant_id` and `vendedor_id` from the s
 | `document_saved` | Guardé el {tipo} en la venta de {cliente} a {destino}. |
 | `document_pending` | Guardé {nombre_archivo} sin dueño. ¿De quién es? |
 | `not_found` | No encontré esa venta. Mándame otra vez lo que necesitas, con el nombre del cliente o el destino. (Changed 2026-10-01: the first draft, "Dime el nombre... y la busco otra vez", invited a bare name as the reply, and nothing is left open to receive it; see document 06, "Converting it".) |
-| `no_permission` | Eso solo lo puede hacer {quien}. ¿Quieres que le avise? |
+| `no_permission` | Eso solo lo puede hacer {quien}. (Changed 2026-10-02: the first draft added "¿Quieres que le avise?", an offer nothing can honor until the notifications exist, slice 6; it comes back with them.) |
 | `cannot_delete` | No borro operaciones para que quede el historial. Sí puedo cancelarla con un motivo. |
 | `cannot_reactivate` | Reactivar una venta cancelada lo hace el dueño desde el panel. ¿Le aviso? |
 | `greeting` | Hola, soy Voyage. Puedo registrar una venta, consultar una operación o apuntar un abono. ¿Qué necesitas? |
