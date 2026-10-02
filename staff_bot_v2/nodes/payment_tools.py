@@ -29,7 +29,7 @@ from decimal import Decimal
 
 import psycopg
 
-from staff_bot_v2.nodes.find_operation import MATCH_THRESHOLD
+from staff_bot_v2.nodes.find_operation import MATCH_THRESHOLD, significant_words
 
 MAX_OPTIONS = 5
 CENT = Decimal("0.01")
@@ -97,7 +97,11 @@ def money(value) -> Decimal:
 
 def find_operations(conn, tenant_id: int, reference: str, *, limit: int = MAX_OPTIONS) -> list[OperationMatch]:
     """Operations of the franchise (any type, any status: a quote or a cancelled sale is FOUND and then refused with its own reason, PAG-05) whose client or destination has a word like
-    EVERY word of `reference` (same similarity and threshold as `find_operation`), active sales first, then the most recently touched."""
+    EVERY word of `reference` (same similarity and threshold as `find_operation`), active sales first, then the most recently touched. Words that name no one ("la venta de") are not
+    required to match, and a reference made only of them finds nothing."""
+    reference = significant_words(reference)
+    if not reference:
+        return []
     with conn.cursor() as cur:
         cur.execute(
             """

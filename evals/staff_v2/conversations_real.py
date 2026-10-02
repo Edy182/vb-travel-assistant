@@ -1292,7 +1292,7 @@ def pay_a_total_asks_total_or_payment_then_which_payment_takes_the_difference(sc
 
 
 def _suppliers_of(scene, deleted=False):
-    """The scenario's own suppliers (the eval tenant is shared: other scenarios leave theirs behind)."""
+    """The scenario's own suppliers: every scene is seeded with the supplier "Mayoreo Sol", which a scenario must not count as its own."""
     with scene.conn.cursor() as cur:
         cur.execute(f"SELECT name FROM suppliers WHERE tenant_id = %s AND name LIKE 'Zeta%%' AND deleted_at IS {'NOT NULL' if deleted else 'NULL'} ORDER BY name", (scene.tenant,))
         return [r[0] for r in cur.fetchall()]

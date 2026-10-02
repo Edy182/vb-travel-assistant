@@ -851,3 +851,8 @@ def test_a_question_stored_before_the_slots_existed_is_asked_again_not_continued
     scene.model.will(answers())
     assert "esa pregunta ya no está vigente" in text_of(scene.say("10 mil"))
 
+
+def test_a_reference_the_router_returned_with_the_words_la_venta_de_still_finds_the_sale(scene):
+    sale(scene)
+    scene.model.will(route9(reference="la venta de Norma"), ten_thousand())
+    assert "Esto entendí del abono:" in text_of(scene.say("en la venta de Norma abonó 10 mil"))

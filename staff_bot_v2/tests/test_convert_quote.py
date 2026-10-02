@@ -547,3 +547,10 @@ def test_a_conversion_turn_that_runs_again_does_not_read_the_model_a_second_time
     scene.graph.invoke(state)
     scene.graph.invoke(state)
     assert scene.model.calls == 3 and scene.rows("SELECT count(*) FROM drafts WHERE tenant_id = %s") == [(1,)]
+
+
+def test_words_that_name_no_one_in_the_reference_do_not_have_to_match_and_a_reference_of_only_those_finds_nothing(conn, who):
+    tenant, person = who
+    julian = quote(conn, tenant, person)
+    assert [q.id for q in find_convertible_quotes(conn, tenant, "la cotización de Julián")] == [julian]
+    assert find_convertible_quotes(conn, tenant, "la cotización de la venta") == []
