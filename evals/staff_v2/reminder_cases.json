@@ -355,6 +355,81 @@
     "hour_only": false
    },
    "note": "A day alone (from today, Friday 2 Oct): not a time alone."
+  },
+  {
+   "id": "r23",
+   "origin": "real",
+   "message": "Posponer",
+   "expected": {
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "action": "postpone"
+   },
+   "note": "The real chat of 2026-10-02: a bare verb read as unclear."
+  },
+  {
+   "id": "r24",
+   "origin": "real",
+   "message": "Posponlo otra vez",
+   "expected": {
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "action": "postpone"
+   },
+   "note": "The real chat of 2026-10-02."
+  },
+  {
+   "id": "r25",
+   "origin": "written",
+   "message": "Cámbialo",
+   "expected": {
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "action": "change"
+   },
+   "note": "A bare verb."
+  },
+  {
+   "id": "r26",
+   "origin": "written",
+   "message": "Borra un recordatorio",
+   "expected": {
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "action": "remove"
+   },
+   "note": "A bare verb with an object but no which."
+  },
+  {
+   "id": "r27",
+   "origin": "written",
+   "message": "Quitar",
+   "expected": {
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "action": "remove"
+   },
+   "note": "A bare verb."
   }
  ]
 }
