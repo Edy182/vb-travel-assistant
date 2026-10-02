@@ -51,3 +51,20 @@ own judgment: routing the query to query, not rewriting sales on rename, and wha
 
 **Not verified:** that `pg_trgm`'s 0.3 threshold works with real supplier names (it has to be tested with
 the initial load); `phonenumbers`' official documentation.
+
+## Built 2026-10-02 (slice 7, request 11): what the code does and where it departs from the above
+
+Code: `staff_bot_v2/supplier_flow.py` (the graph and the steps), `nodes/interpret_supplier.py` (the model node), `nodes/supplier_tools.py` (data), `nodes/resolve_supplier.py` (the similarity,
+already there). Everything above holds. Declared:
+
+- **`interpret_supplier` also returns** `target` (supplier or contact), `contact_name`, `field` and `new_value` (sheet 13 said "`change` (field and value)"), and every name, phone and email must
+  literally appear in the message (the rule of `read_material`).
+- **A similar supplier is never taken silently for a change or a delete** (it would rename or delete the wrong one): the person chooses among the candidates or says none. For an add, a similar name
+  asks "is it the same or a new one" (rule 1), as designed.
+- **The refusal for someone who is not the owner does not offer to notify the owner**: nothing can do it yet (slice 6). It uses `not_done`, not the `no_permission` template, which does offer it.
+- **`Corregir` on a delete sets it aside** and writes nothing: nothing in a delete can be corrected.
+- **Phones:** `phonenumbers` (new dependency in both requirements files), Mexico as the default region. One habit is handled by us: the old mobile prefix (`+52 1 55...`) is dropped when what
+  remains is a valid number, because the library calls the number with the prefix invalid. A number that is not valid is asked about, never stored.
+- **Changing a supplier's name or a contact's data is applied and reported without confirming** (decision 8); only deleting confirms.
+- **Not built here:** the initial load (rule 7, done once outside the chat: Edgar's data has not been delivered) and offering to add the supplier from a sale (rule 8, `REG-13`: still the
+  deviation of 2026-09-29, a sale adds it when written). The 0.4 threshold of `resolve_supplier` is still our own starting point, not tuned with real names.

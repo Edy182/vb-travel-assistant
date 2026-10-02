@@ -47,6 +47,7 @@ from staff_bot_v2.nodes import interpret_document_request as interpret  # noqa: 
 from staff_bot_v2.nodes import interpret_change as change_node  # noqa: E402
 from staff_bot_v2.nodes import interpret_payment as payment  # noqa: E402
 from staff_bot_v2.nodes import interpret_reason as reason_node  # noqa: E402
+from staff_bot_v2.nodes import interpret_supplier as supplier_node  # noqa: E402
 from staff_bot_v2.nodes import read_material as material  # noqa: E402
 from staff_bot_v2.operation_data import Kind  # noqa: E402
 from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS, OpenOperation  # noqa: E402
@@ -299,6 +300,31 @@ def _reason_call(case, operations):
     return reason_node.SYSTEM_PROMPT, user, reason_node.ReasonReading, judge
 
 
+def _supplier_call(case, operations):
+    """`interpret_supplier`. WRONG (another action or value) and INVENTED (a value the message does not give) are serious; MISSED costs one question."""
+    user = supplier_node._user_prompt(case["message"])
+
+    def judge(output):
+        got = supplier_node.check_reading(output, case["message"])
+        want, problems = case["expected"], []
+
+        def compare(name, have, wanted):
+            if have != wanted:
+                kind = "INVENTED" if wanted is None else "MISSED" if have is None else "WRONG"
+                problems.append((kind, f"{name} {have!r} (wanted {wanted!r})"))
+
+        compare("action", got.action, want["action"])
+        compare("supplier_name", got.supplier_name, want["supplier_name"])
+        have_contacts = [{"name": k.name, "phone": k.phone, "email": k.email, "problem": k.problem} for k in got.contacts]
+        if have_contacts != want["contacts"]:
+            problems.append(("WRONG", f"contacts {have_contacts!r} (wanted {want['contacts']!r})"))
+        for name in ("target", "contact_name", "field", "new_value"):
+            compare(name, getattr(got, name), want[name])
+        return problems
+
+    return supplier_node.SYSTEM_PROMPT, user, supplier_node.SupplierReading, judge
+
+
 TOKENS_OF = {"read_material": MAX_OUTPUT_TOKENS * 2}
 
 NODES = {
@@ -309,6 +335,7 @@ NODES = {
     "interpret_payment": ("payment_cases.json", _payment_call),
     "interpret_change": ("change_cases.json", _change_call),
     "interpret_reason": ("reason_cases.json", _reason_call),
+    "interpret_supplier": ("supplier_cases.json", _supplier_call),
 }
 
 

@@ -165,6 +165,22 @@ def cancel_summary(*, kind: str, client: str, destination: str, folio: int | Non
     return text
 
 
+def supplier_delete_summary(*, supplier: str, contact: str | None, contacts: int, operations: int) -> str:
+    """The summary of deleting a supplier or one of its contact people (PRV-05): what goes, and what stays (the operations keep the names)."""
+    mention = (f"• {operations} operación{'es' if operations != 1 else ''} lo mencionan y conservan su nombre" if operations else "• Ninguna operación lo menciona")
+    if contact:
+        lines = ["Esto entendí: quitar a una persona de contacto del directorio:", f"• {_cut(contact, CAPS['name'])}, de {_cut(supplier, CAPS['name'])}", mention, "¿La quito así?"]
+    else:
+        lines = ["Esto entendí: borrar un proveedor del directorio:", f"• {_cut(supplier, CAPS['name'])}"]
+        if contacts:
+            lines.append(f"• Sus {contacts} contacto{'s' if contacts != 1 else ''} dejan de aparecer")
+        lines += [mention, "¿Lo borro así?"]
+    text = "\n".join(lines)
+    if len(text) > MAX_SUMMARY_CHARS:
+        raise ValueError(f"the summary has {len(text)} characters; the limit is {MAX_SUMMARY_CHARS}")
+    return text
+
+
 def reactivate_summary(*, kind: str, client: str, destination: str, folio: int | None, previous_status: str, reason: str | None) -> str:
     """The summary of a reactivation (CAN-05): what comes back, why it had been closed, and the one thing that does not come back."""
     what = "la venta" if kind == "sale" else "la cotización"

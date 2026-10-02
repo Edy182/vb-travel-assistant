@@ -1,0 +1,306 @@
+{
+ "version": 1,
+ "description": "Evaluation set for `interpret_supplier` (document 12, request 11): what is wanted (add, change, delete), the supplier, the contact people with E.164 phones and emails, and what a change or delete affects. Names, phones and emails must literally appear in the message (code); an invalid phone is a problem to ask about, never guessed. Looking the directory up is request 4, so here it is unclear.",
+ "cases": [
+  {
+   "id": "s01",
+   "origin": "written",
+   "message": "agrega a Mayoreo Sol",
+   "expected": {
+    "action": "add",
+    "supplier_name": "Mayoreo Sol",
+    "contacts": [],
+    "target": null,
+    "contact_name": null,
+    "field": null,
+    "new_value": null
+   }
+  },
+  {
+   "id": "s02",
+   "origin": "written",
+   "message": "agrega a Mayoreo Sol, contacto Pedro Ruiz 55 1234 5678",
+   "expected": {
+    "action": "add",
+    "supplier_name": "Mayoreo Sol",
+    "contacts": [
+     {
+      "name": "Pedro Ruiz",
+      "phone": "+525512345678",
+      "email": null,
+      "problem": null
+     }
+    ],
+    "target": null,
+    "contact_name": null,
+    "field": null,
+    "new_value": null
+   }
+  },
+  {
+   "id": "s03",
+   "origin": "written",
+   "message": "nuevo proveedor Sol Viajes, contacto Ana Díaz ana@solviajes.mx",
+   "expected": {
+    "action": "add",
+    "supplier_name": "Sol Viajes",
+    "contacts": [
+     {
+      "name": "Ana Díaz",
+      "phone": null,
+      "email": "ana@solviajes.mx",
+      "problem": null
+     }
+    ],
+    "target": null,
+    "contact_name": null,
+    "field": null,
+    "new_value": null
+   }
+  },
+  {
+   "id": "s04",
+   "origin": "written",
+   "message": "a Mayoreo Sol agrégale a Pedro, 55 1234 5678 y a Ana, ana@sol.mx",
+   "expected": {
+    "action": "add",
+    "supplier_name": "Mayoreo Sol",
+    "contacts": [
+     {
+      "name": "Pedro",
+      "phone": "+525512345678",
+      "email": null,
+      "problem": null
+     },
+     {
+      "name": "Ana",
+      "phone": null,
+      "email": "ana@sol.mx",
+      "problem": null
+     }
+    ],
+    "target": null,
+    "contact_name": null,
+    "field": null,
+    "new_value": null
+   }
+  },
+  {
+   "id": "s05",
+   "origin": "written",
+   "message": "agrega un proveedor con contacto Pedro 55 1234 5678",
+   "expected": {
+    "action": "add",
+    "supplier_name": null,
+    "contacts": [
+     {
+      "name": "Pedro",
+      "phone": "+525512345678",
+      "email": null,
+      "problem": null
+     }
+    ],
+    "target": null,
+    "contact_name": null,
+    "field": null,
+    "new_value": null
+   }
+  },
+  {
+   "id": "s06",
+   "origin": "written",
+   "message": "agrega a Mayoreo Sol, contacto Pedro",
+   "expected": {
+    "action": "add",
+    "supplier_name": "Mayoreo Sol",
+    "contacts": [
+     {
+      "name": "Pedro",
+      "phone": null,
+      "email": null,
+      "problem": "method"
+     }
+    ],
+    "target": null,
+    "contact_name": null,
+    "field": null,
+    "new_value": null
+   }
+  },
+  {
+   "id": "s07",
+   "origin": "written",
+   "message": "el teléfono de Pedro de Mayoreo Sol es 55 9999 0000",
+   "expected": {
+    "action": "change",
+    "supplier_name": "Mayoreo Sol",
+    "contacts": [],
+    "target": "contact",
+    "contact_name": "Pedro",
+    "field": "phone",
+    "new_value": "+525599990000"
+   }
+  },
+  {
+   "id": "s08",
+   "origin": "written",
+   "message": "Mayoreo Sol ahora se llama Sol Viajes",
+   "expected": {
+    "action": "change",
+    "supplier_name": "Mayoreo Sol",
+    "contacts": [],
+    "target": "supplier",
+    "contact_name": null,
+    "field": "name",
+    "new_value": "Sol Viajes"
+   }
+  },
+  {
+   "id": "s09",
+   "origin": "written",
+   "message": "cambia el correo de Ana de Sol Viajes a ana@nuevo.mx",
+   "expected": {
+    "action": "change",
+    "supplier_name": "Sol Viajes",
+    "contacts": [],
+    "target": "contact",
+    "contact_name": "Ana",
+    "field": "email",
+    "new_value": "ana@nuevo.mx"
+   }
+  },
+  {
+   "id": "s10",
+   "origin": "written",
+   "message": "borra a Mayoreo Sol",
+   "expected": {
+    "action": "delete",
+    "supplier_name": "Mayoreo Sol",
+    "contacts": [],
+    "target": "supplier",
+    "contact_name": null,
+    "field": null,
+    "new_value": null
+   }
+  },
+  {
+   "id": "s11",
+   "origin": "written",
+   "message": "quita a Pedro de Mayoreo Sol",
+   "expected": {
+    "action": "delete",
+    "supplier_name": "Mayoreo Sol",
+    "contacts": [],
+    "target": "contact",
+    "contact_name": "Pedro",
+    "field": null,
+    "new_value": null
+   }
+  },
+  {
+   "id": "s12",
+   "origin": "written",
+   "message": "elimina el contacto Ana de Sol Viajes",
+   "expected": {
+    "action": "delete",
+    "supplier_name": "Sol Viajes",
+    "contacts": [],
+    "target": "contact",
+    "contact_name": "Ana",
+    "field": null,
+    "new_value": null
+   }
+  },
+  {
+   "id": "s13",
+   "origin": "written",
+   "message": "qué proveedores tengo",
+   "expected": {
+    "action": "unclear",
+    "supplier_name": null,
+    "contacts": [],
+    "target": null,
+    "contact_name": null,
+    "field": null,
+    "new_value": null
+   }
+  },
+  {
+   "id": "s14",
+   "origin": "written",
+   "message": "cuál es el teléfono de Mayoreo Sol",
+   "expected": {
+    "action": "unclear",
+    "supplier_name": null,
+    "contacts": [],
+    "target": null,
+    "contact_name": null,
+    "field": null,
+    "new_value": null
+   }
+  },
+  {
+   "id": "s15",
+   "origin": "written",
+   "message": "agrega a Hoteles del Caribe, contacto Luis 998 123 4567",
+   "expected": {
+    "action": "add",
+    "supplier_name": "Hoteles del Caribe",
+    "contacts": [
+     {
+      "name": "Luis",
+      "phone": "+529981234567",
+      "email": null,
+      "problem": null
+     }
+    ],
+    "target": null,
+    "contact_name": null,
+    "field": null,
+    "new_value": null
+   }
+  },
+  {
+   "id": "s16",
+   "origin": "written",
+   "message": "agrega a Mayoreo Sol, contacto Pedro +52 1 55 1234 5678",
+   "expected": {
+    "action": "add",
+    "supplier_name": "Mayoreo Sol",
+    "contacts": [
+     {
+      "name": "Pedro",
+      "phone": "+525512345678",
+      "email": null,
+      "problem": null
+     }
+    ],
+    "target": null,
+    "contact_name": null,
+    "field": null,
+    "new_value": null
+   }
+  },
+  {
+   "id": "s17",
+   "origin": "written",
+   "message": "agrega a Mayoreo Sol, contacto Pedro 5555 1234",
+   "expected": {
+    "action": "add",
+    "supplier_name": "Mayoreo Sol",
+    "contacts": [
+     {
+      "name": "Pedro",
+      "phone": null,
+      "email": null,
+      "problem": "phone_invalid"
+     }
+    ],
+    "target": null,
+    "contact_name": null,
+    "field": null,
+    "new_value": null
+   }
+  }
+ ]
+}
