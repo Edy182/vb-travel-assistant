@@ -35,7 +35,7 @@ def describe(question: PendingQuestionInfo) -> Option:
                 QuestionKind.WHICH_PAYMENT: "cuál abono corregir", QuestionKind.AMOUNT_SCOPE: "si es el total o un abono",
                 QuestionKind.WHICH_FOR_TOTAL: "a cuál abono se ajusta el total", QuestionKind.SUPPLIER_DATA: "un dato del proveedor",
                 QuestionKind.REMINDER_DATA: "un dato del recordatorio", QuestionKind.WHICH_WHEN: "cuál fecha es", QuestionKind.WHICH_REMINDER: "cuál recordatorio es",
-                QuestionKind.POSTPONE_WHEN: "hasta cuándo posponer",
+                QuestionKind.POSTPONE_WHEN: "hasta cuándo posponer", QuestionKind.REMINDER_FIELD: "qué cambiar del recordatorio",
                 QuestionKind.WHICH_SUPPLIER: "cuál proveedor es", QuestionKind.WHICH_CONTACT: "cuál contacto es", QuestionKind.CHANGE_DATA: "un dato del cambio",
                 QuestionKind.WHICH_SCOPE: "si aplica a todas las del cliente", QuestionKind.CLOSURE_REASON: "el motivo de la cancelación",
                 QuestionKind.WHICH_OPERATION: "de cuál venta es", QuestionKind.DOCUMENT_TYPE: "qué tipo de documento es",
