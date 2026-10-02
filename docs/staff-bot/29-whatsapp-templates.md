@@ -1,0 +1,33 @@
+# The six WhatsApp templates (DRAFT for Edgar's approval, 2026-10-02)
+
+Nothing here has been submitted. Slice 6 (reminders and notifications, document 17) needs six templates approved by Meta, requested through Twilio. This document is the text of each one, the rules
+they have to follow (read on Twilio's pages, not from memory), and what is still open. Edgar approves the text and the categories; only then are they created and submitted.
+
+## How it works (read on twilio.com/docs, 2026-10-02)
+
+- **Meta approves, Twilio is the way in.** A template is created in Twilio (Console: Messaging > Content Template Builder, or the Content API) and submitted with `POST https://content.twilio.com/v1/Content/{ContentSid}/ApprovalRequests/whatsapp` with a `name` and a `category` ([Content API quickstart](https://www.twilio.com/docs/content/create-and-send-your-first-content-api-template)); the status is read from the same path: received, pending, approved, rejected (with `rejection_reason`).
+- **Prerequisites** ([key concepts](https://www.twilio.com/docs/whatsapp/key-concepts)): a WhatsApp sender registered in Twilio (it exists: the bot answers the agency's number) and Meta's Business Verification of the business. **The verification status is not visible from here: Edgar checks it in Twilio.** Outside the 24-hour window only an approved template can be sent.
+- **Rules of the text** ([Content Template Builder](https://www.twilio.com/docs/content/create-templates-with-the-content-template-builder), [templates tutorial](https://www.twilio.com/docs/whatsapp/tutorial/send-whatsapp-notification-messages-templates)): variables `{{1}}`, `{{2}}`... numbered with no gaps; not adjacent to each other; not at the start or the end of the body; at least `2x + 1` words that are not variables for every `x` variables; sample values are required for approval; no several line breaks in a row; the name has only lowercase letters, digits and underscores; **a deleted template's name cannot be reused for 30 days**, so each name has to be right the first time.
+- **Timing:** Twilio's pages say Meta usually answers within an hour and at most one business day; document 17 says up to 24 hours.
+- **Category:** all six are written as UTILITY (information for the salesperson about their own sales). Meta may reclassify one as MARKETING, which costs 3.6 times more per message (document 17). The riskiest is `seguimiento_cotizacion`.
+
+## The drafts
+
+Language `es_MX`, category UTILITY, quick-reply buttons (titles up to 20 characters, document 28). Sample values for approval: client "Julián Rivas", destination "Cancún", amount "$15,000 MXN", date "20 dic 2026", days "3".
+
+| Name | Body | Variables | Buttons |
+|---|---|---|---|
+| `recordatorio_v1` | Recordatorio de Voyage: {{1}}. Venta relacionada: {{2}}. ¿Ya lo hiciste o lo pospones? | 1 the reminder's text, 2 the sale or "ninguna" | Hecho, Posponer |
+| `pago_por_vencer_v1` | Aviso de Voyage: la venta de {{1}} a {{2}} tiene un pago pendiente de {{3}} que vence el {{4}}. Puedes apuntar el abono por aquí cuando lo recibas. | 1 client, 2 destination, 3 amount due, 4 due date | Apuntar abono, Entendido |
+| `pago_vencido_v1` | Aviso de Voyage: el pago de la venta de {{1}} a {{2}} lleva {{3}} días vencido y no hay un abono registrado. ¿Qué quieres hacer? | 1 client, 2 destination, 3 days overdue | Apuntar abono, Cancelar venta, Entendido |
+| `viaje_proximo_v1` | Aviso de Voyage: {{1}} viaja a {{2}} el {{3}}. Revisa que su venta y sus documentos estén completos antes de la salida. | 1 client, 2 destination, 3 departure date | Entendido |
+| `seguimiento_cotizacion_v1` | Aviso de Voyage: la cotización de {{1}} a {{2}} lleva {{3}} días sin respuesta. Dime cómo va para actualizar su estado. | 1 client, 2 destination, 3 days since the quote | Sigue interesado, Aceptó, Se cayó |
+| `borrador_sin_respuesta_v1` | Aviso de Voyage: tienes sin terminar la cotización de {{1}} y le falta {{2}}. ¿Quieres retomarla o descartarla? | 1 client, 2 what is missing | Retomar, Descartar |
+
+## Declared differences from document 20 (section 5) and open points
+
+- **The `_v1` suffix** is new (document 20 names them without it): because of the 30-day lock on a deleted name, a correction goes out as `_v2` instead of waiting a month.
+- **"Optional" variable of `recordatorio`** (document 20): a template variable cannot be optional, so a reminder with no sale sends "ninguna".
+- **The button ids carry the notice** (`notice:<id>:done`...). Whether Twilio accepts a variable inside a quick-reply id for an approved template is NOT verified (document 28 verified it for session buttons). If it does not, the notice is found from the button's title and the person's last notice.
+- **Merging several notices into one message** (rule 6 of document 17) needs a seventh, summary template and the line-break rules of a variable, which are not verified: not drafted here.
+- **Not verified:** that Meta keeps these as utility, above all `seguimiento_cotizacion`; if it is reclassified, its text is softened or it is sent only inside the 24-hour window.
