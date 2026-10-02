@@ -230,9 +230,12 @@ def test_a_contact_with_no_phone_or_email_is_asked_for_and_the_answer_completes_
     assert said == "Listo, agregué a Mayoreo Sol al directorio con Pedro." and "Esto entendí" not in said          # ...and the path is kept: an add
 
 
-def test_a_name_missing_is_asked(scene):
+def test_a_name_missing_is_asked_and_the_answer_is_the_name_of_the_supplier_with_the_contact_already_read(scene):
     scene.model.will(route11(), reading(contacts=[person("Pedro", "55 1234 5678")]))
     assert "¿Cómo se llama el proveedor?" in text_of(scene.say("agrega un proveedor con contacto Pedro 55 1234 5678"))
+    scene.model.will(answers())
+    assert text_of(scene.say("Sol Viajes")) == "Listo, agregué a Sol Viajes al directorio con Pedro."
+    assert contacts_of(scene.conn, scene.tenant, "Sol Viajes") == [("Pedro", "+525512345678", None)]
 
 
 def test_someone_who_is_not_the_owner_cannot_change_or_delete_and_is_told_before_anything_is_asked(scene):
@@ -330,7 +333,7 @@ def test_discarding_or_correcting_a_delete_writes_nothing(scene):
 
 
 def test_a_delete_with_no_target_asks_and_the_answer_keeps_the_delete_path(scene):
-    create_supplier(scene.conn, scene.tenant, scene.person, "Mayoreo Sol", [])
+    create_supplier(scene.conn, scene.tenant, scene.person, "Mayoreo Sol", [NewContact("Pedro", "+525512345678")])
     scene.model.will(route11(), reading(action="delete", supplier_name="Mayoreo Sol"))
     assert "¿Borro el proveedor completo o solo a una persona de contacto?" in text_of(scene.say("borra lo de Mayoreo Sol", role="owner"))
     scene.model.will(answers(), reading(action="add", supplier_name="Mayoreo Sol", target="supplier"))     # read as an add on the combined text...
@@ -349,6 +352,28 @@ def test_a_confirmation_after_the_supplier_changed_is_refused_and_nothing_is_del
 def test_a_message_that_is_not_about_the_directory_says_what_can_be_done(scene):
     scene.model.will(route11(), reading(action="unclear"))
     assert "Puedo agregar un proveedor o un contacto" in text_of(scene.say("qué proveedores tengo"))
+
+
+def test_a_delete_with_no_supplier_named_asks_which_one_at_a_time_and_the_answer_keeps_the_path(scene):
+    create_supplier(scene.conn, scene.tenant, scene.person, "Hoteldo", [])
+    create_supplier(scene.conn, scene.tenant, scene.person, "Travel Inn", [])
+    scene.model.will(route11(), reading(action="delete"))
+    assert "Si son varios, los hago de uno en uno" in text_of(scene.say("borra los 2 proveedores", role="owner"))
+    scene.model.will(answers())                                                                  # the router reads the reply; the NAME is not read by a model
+    sent = scene.say("Hoteldo", role="owner")
+    assert "borrar un proveedor del directorio" in text_of(sent) and "• Hoteldo" in text_of(sent) and scene.model.calls == 3
+    assert names(scene.conn, scene.tenant) == ["Hoteldo", "Travel Inn"]
+
+
+def test_a_supplier_with_no_contacts_is_deleted_without_asking_whether_it_is_the_supplier_or_a_person(scene):
+    create_supplier(scene.conn, scene.tenant, scene.person, "Mayoreo Sol", [])
+    scene.model.will(route11(), reading(action="delete", supplier_name="Mayoreo Sol"))
+    assert "borrar un proveedor del directorio" in text_of(scene.say("borra a Mayoreo Sol", role="owner"))
+
+
+def test_the_not_understood_message_reads_after_its_prefix(scene):
+    scene.model.will(route11(), reading(action="unclear"))
+    assert text_of(scene.say("qué proveedores tengo")).startswith("No lo hice: no entendí qué hacer con el directorio. Puedo agregar")
 
 
 def test_a_model_that_fails_twice_is_never_guessed(scene):
