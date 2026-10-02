@@ -1,6 +1,6 @@
-# The six WhatsApp templates (DRAFT for Edgar's approval, 2026-10-02)
+# The six WhatsApp templates (approved by Edgar and SUBMITTED to Meta through Twilio, 2026-10-02)
 
-Nothing here has been submitted. Slice 6 (reminders and notifications, document 17) needs six templates approved by Meta, requested through Twilio. This document is the text of each one, the rules
+Edgar approved the text and the names on 2026-10-02 and the six were created and submitted the same day (status below). Slice 6 (reminders and notifications, document 17) needs six templates approved by Meta, requested through Twilio. This document is the text of each one, the rules
 they have to follow (read on Twilio's pages, not from memory), and what is still open. Edgar approves the text and the categories; only then are they created and submitted.
 
 ## How it works (read on twilio.com/docs, 2026-10-02)
@@ -31,3 +31,20 @@ Language `es_MX`, category UTILITY, quick-reply buttons (titles up to 20 charact
 - **The button ids carry the notice** (`notice:<id>:done`...). Whether Twilio accepts a variable inside a quick-reply id for an approved template is NOT verified (document 28 verified it for session buttons). If it does not, the notice is found from the button's title and the person's last notice.
 - **Merging several notices into one message** (rule 6 of document 17) needs a seventh, summary template and the line-break rules of a variable, which are not verified: not drafted here.
 - **Not verified:** that Meta keeps these as utility, above all `seguimiento_cotizacion`; if it is reclassified, its text is softened or it is sent only inside the 24-hour window.
+
+## Submitted 2026-10-02 (by the Content API, category UTILITY, language `es_MX`)
+
+Twilio accepted all six at creation and at the approval request (`received`, then `pending` at Meta). It also accepted a variable inside every button id (`notice:{{n}}:<action>`, with the notice id as the
+last variable), which was the open point above: that part is settled for creation; whether Meta keeps the category as UTILITY is still open until the answer arrives.
+
+| Name | Content SID |
+|---|---|
+| `recordatorio_v1` | `HX94482ea8b890aa3b1ca36bf1720df729` |
+| `pago_por_vencer_v1` | `HX03e2ea0ad18f8837b73da992e91de697` |
+| `pago_vencido_v1` | `HX88b3d445aa6858ffeda005e368dbbfd5` |
+| `viaje_proximo_v1` | `HX4550787ff69365a07789d50c1dd11919` |
+| `seguimiento_cotizacion_v1` | `HX40d63650eecf1853d5e696a7e2cf21d8` |
+| `borrador_sin_respuesta_v1` | `HX1043cd12731f2ffe121356b5ac785904` |
+
+The status is read with `GET https://content.twilio.com/v1/Content/{sid}/ApprovalRequests` (the `whatsapp` object: `status`, `category`, `rejection_reason`). **Not drafted yet:** the seventh template that merges several notices (document 17, rule 6).
+
