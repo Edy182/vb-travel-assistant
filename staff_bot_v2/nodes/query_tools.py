@@ -161,7 +161,8 @@ def search_operations(conn, user: User, *, client: str | None = None, destinatio
 
 
 def operation_detail(conn, user: User, operation_id: int) -> dict | None:
-    """One operation with its flights and passengers (what "what time does Javier leave?" needs), or None if it is not in the franchise."""
+    """One operation with its flights, passengers and payments (what "what time does Javier leave?" and "what payments does Julian have?" need), or None if it is not in the franchise.
+    The payments come from `active_payments`, never from `payments` (a corrected one would be counted with its replacement); the balance is still `search_operations`' own figure."""
     found = search_operations(conn, user, operation_id=operation_id)
     if not found["operations"]:
         return None
@@ -173,6 +174,9 @@ def operation_detail(conn, user: User, operation_id: int) -> dict | None:
         cur.execute("SELECT name, type, age, is_primary FROM passengers WHERE operation_id = %s AND tenant_id = %s ORDER BY is_primary DESC, id LIMIT 10",
                     (operation_id, user["tenant_id"]))
         passengers = cur.fetchall()
+        cur.execute("SELECT amount, currency, original_amount, original_currency, date FROM active_payments WHERE operation_id = %s AND tenant_id = %s ORDER BY date, id LIMIT 20",
+                    (operation_id, user["tenant_id"]))
+        payments = cur.fetchall()
 
     def local(moment: datetime | None) -> str | None:
         return moment.astimezone(zone).strftime("%Y-%m-%d %H:%M") if moment else None
@@ -181,6 +185,8 @@ def operation_detail(conn, user: User, operation_id: int) -> dict | None:
     operation["flights"] = [{"leg": leg, "airline": airline or None, "number": number or None, "from": origin or None, "to": to or None, "departs": local(departs),
                              "arrives": local(arrives)} for leg, airline, number, origin, to, departs, arrives in flights]
     operation["passengers"] = [{"name": name, "type": kind, "age": age, "primary": primary} for name, kind, age, primary in passengers]
+    operation["payments"] = [{"amount": _money(amount), "currency": currency, "paid_in": _money(original) if original is not None else None, "paid_currency": original_currency,
+                              "date": _day(when)} for amount, currency, original, original_currency, when in payments]
     return {"tool": "search_operations", "total": 1, "shown": 1, "operations": [operation], "ids": [operation_id]}
 
 
