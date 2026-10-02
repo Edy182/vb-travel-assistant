@@ -34,7 +34,7 @@ from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.change_tools import (FIELDS, Change, ChangeConflict, OperationForChange, apply_changes, cancel_operation, can_change, is_risky, load_operation, parse_value,
                                              payments_of, reactivate_operation, record_cancel_intent, record_intent, refusal, text_of)
-from staff_bot_v2.nodes.interpret_change import interpret_change
+from staff_bot_v2.nodes.interpret_change import ChangeItem, check_items, interpret_change
 from staff_bot_v2.nodes.interpret_reason import interpret_reason
 from staff_bot_v2.nodes.payment_tools import find_operations, recent_operations
 from staff_bot_v2.summaries import cancel_summary, change_summary, format_date, format_money, reactivate_summary
@@ -127,29 +127,44 @@ def pick_operation(conn, user: User, reference: str | None, focus: tuple[int, st
 
 # ---- request 5: change ----
 
-def _ask_data(conn, user: User, operation: OperationForChange, text: str, ask: str, lead: str | None = None) -> dict:
-    subject = {"flow": FLOW, "purpose": "data", "path": "change", "operation_id": operation.id, "text": text, "lead": lead or f"Cambio en {_what(operation)}.", "ask": ask}
+def _ask_data(conn, user: User, operation: OperationForChange, text: str, ask: str, lead: str | None = None, *, changes: list[Change] = (), pending: str | None = None,
+              rest: tuple = (), scope: str | None = None) -> dict:
+    """The question rides with what was already read (`changes`, the valid entries), the field it is about (`pending`), the entries still to ask (`rest`) and the scope: the answer is read alone and
+    fills that slot (`change_step`)."""
+    subject = {"flow": FLOW, "purpose": "data", "path": "change", "operation_id": operation.id, "text": text, "lead": lead or f"Cambio en {_what(operation)}.", "ask": ask,
+               "changes": _serialize(changes), "pending": pending, "rest": list(rest), "scope": scope}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.CHANGE_DATA, subject, [], operation_id=operation.id)
     return _ask(messages, operation.id)
 
 
-def change_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int, text: str, *, today: date, scope: str | None = None, known: list[dict] | None = None) -> dict:
-    """From an operation and a message to: a proposal, the change applied and reported, a question, or the reason nothing was done. `known` are changes already read (the answer to the
-    scope question): the model is not read again."""
+def change_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int, text: str, *, today: date, scope: str | None = None, known: list[dict] | None = None,
+                asked: dict | None = None, answer: str | None = None) -> dict:
+    """From an operation and a message to: a proposal, the change applied and reported, a question, or the reason nothing was done.
+
+    A flow that CONTINUES fills slots, it does not read again. `known` are the changes already read (the valid entries of the first reading, or the proposal being corrected): with no `answer`
+    (the answer to the scope question) the model is not read at all. With an `answer`, it is read ALONE, shown the question it answers (`asked`: `{"field", "ask", "rest"}` for a value that
+    was asked, `{"fix": True}` for a Corregir), and only what it says goes over `known`. Reading the first message and the answer together, as this did before, failed in real chats
+    (2026-10-01 and 02: payments and suppliers, the same cause)."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     operation = load_operation(conn, tenant_id, operation_id)
     if operation is None:
         return _say(ResultType.NOT_FOUND)
-    if known is None:
+    if known is None or answer is not None:
         try:
-            checked = interpret_change(conn, tenant_id, adapter, message_text=text, operation=operation, today=today, salesperson_id=person)
+            checked = interpret_change(conn, tenant_id, adapter, message_text=text if answer is None else answer, operation=operation, today=today, salesperson_id=person,
+                                       asked=None if answer is None else {k: v for k, v in (asked or {}).items() if k in ("field", "ask", "fix")})
         except llm.InvalidOutputError:
             return _say(ResultType.UNCLEAR)   # never guess a change
-        if checked.unclear:
-            return _not_done(WHAT_CAN_BE_CHANGED, operation.id)
-        if checked.ask:
-            return _ask_data(conn, user, operation, text, checked.ask)
-        changes, scope = list(checked.changes), scope or checked.scope
+        if answer is None:
+            if checked.unclear:
+                return _not_done(WHAT_CAN_BE_CHANGED, operation.id)
+            changes, scope, ask, pending, rest = list(checked.changes), scope or checked.scope, checked.ask, checked.pending, checked.rest
+        else:
+            changes, scope, ask, pending, rest = _fill(checked, _parse(known or []), asked or {}, text, scope, operation)
+            if changes is None:
+                return _not_done(WHAT_CAN_BE_CHANGED, operation.id)
+        if ask:
+            return _ask_data(conn, user, operation, text, ask, changes=changes, pending=pending, rest=rest, scope=scope)
     else:
         changes = _parse(known)
     why = refusal(operation, changes, salesperson_id=person, is_owner=user["role"] == "owner")
@@ -168,6 +183,28 @@ def change_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: in
     except ChangeConflict as error:
         return _not_done(f"{error}. Dime otra vez el cambio.", operation.id)
     return done(_changed_data(written), already=False)
+
+
+def _fill(checked, base: list[Change], asked: dict, text: str, scope: str | None, operation: OperationForChange):
+    """(the changes, the scope, what is still asked, its field, the entries still to ask), from the reading of an ANSWER and what was already read; the changes are None when the answer says
+    nothing usable. A value asked is filled only in the field the question was about; a correction replaces the fields it says and keeps the others; the entries that were waiting to be asked
+    are checked against the ORIGINAL message and asked one at a time."""
+    scope = scope or checked.scope
+    if asked.get("fix"):
+        if checked.unclear and not checked.changes and not checked.ask:
+            return None, scope, None, None, ()
+        by_field = {c.field: c for c in base}
+        by_field.update({c.field: c for c in checked.changes})
+        return list(by_field.values()), scope, checked.ask, checked.pending, checked.rest
+    field = asked.get("field")
+    new = [c for c in checked.changes if c.field == field]
+    if not new:   # the answer did not give the value asked (or gave one for another field): the same question, with what was already read kept
+        return base, scope, checked.ask if checked.pending == field and checked.ask else asked.get("ask") or "No me quedó claro. ¿Me lo dices otra vez?", field, tuple(asked.get("rest") or ())
+    changes = [*[c for c in base if c.field != field], *new]
+    if asked.get("rest"):
+        later = check_items([ChangeItem(**raw) for raw in asked["rest"]], text)
+        return [*changes, *later.changes], scope, later.ask, later.pending, later.rest
+    return changes, scope, None, None, ()
 
 
 def _changed_data(written) -> dict:
@@ -296,7 +333,8 @@ def correct_proposal(conn, user: User, proposal: confirm.Proposal) -> dict:
         if operation is None:
             return _say(ResultType.NOT_FOUND)
         return _ask_reason(conn, user, operation, text, "Va, la corrijo.")
-    subject = {"flow": FLOW, "purpose": "fix", "path": "change", "operation_id": operation_id, "text": text, "note": "Va, la corrijo."}
+    subject = {"flow": FLOW, "purpose": "fix", "path": "change", "operation_id": operation_id, "text": text, "note": "Va, la corrijo.", "changes": proposal.data["changes"],
+               "scope": proposal.data.get("scope")}
     _, messages = afd.open_question(conn, tenant_id, person, QuestionKind.FIX_WHAT, subject, [], operation_id=operation_id)
     return _ask(messages, operation_id)
 
@@ -312,9 +350,12 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
         return change_step(conn, adapter, user, int(chosen["value"]), subject["text"], today=today)
     if purpose == "cancel_op":
         return cancel_step(conn, adapter, user, int(chosen["value"]), subject["text"])
-    if purpose in ("data", "fix"):
-        joined = f"{subject['text']}. {'Corrección: ' if purpose == 'fix' else ''}{chosen['text']}"
-        return change_step(conn, adapter, user, int(subject["operation_id"]), joined, today=today)
+    if purpose in ("data", "fix"):   # the answer is read alone and fills the slots of what was already read: nothing is joined and read again
+        if "changes" not in subject:   # a question stored before this existed (it lives 7 days): it cannot be continued, it is asked again
+            return _not_done("esa pregunta ya no está vigente. Dime otra vez qué quieres cambiar.", int(subject["operation_id"]))
+        asked = {"fix": True} if purpose == "fix" else {"field": subject.get("pending"), "ask": subject.get("ask"), "rest": subject.get("rest")}
+        return change_step(conn, adapter, user, int(subject["operation_id"]), subject["text"], today=today, scope=subject.get("scope"), known=subject["changes"], asked=asked,
+                           answer=chosen["text"])
     if purpose == "scope":
         return change_step(conn, adapter, user, int(subject["operation_id"]), subject["text"], today=today, scope=chosen["value"], known=subject["changes"])
     if purpose == "reason":

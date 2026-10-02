@@ -179,7 +179,7 @@ def test_corregir_asks_what_is_wrong_keeps_the_path_and_the_answer_makes_a_new_p
     assert "¿Qué quieres corregir?" in text_of(asked) and "«el precio es 52,000»" in text_of(asked) and values(scene, a, "sale_price") == (Decimal("50000.00"),)
     scene.model.will(answers(), reading(item("price", "53 mil", "53000")))
     again = scene.say("mejor 53 mil")
-    assert "El precio: de $50,000 MXN a $53,000 MXN" in text_of(again) and "Corrección: mejor 53 mil" in scene.model.shown[-1]
+    assert "El precio: de $50,000 MXN a $53,000 MXN" in text_of(again) and 'Message: "mejor 53 mil"' in scene.model.shown[-1] and "Corrección" not in scene.model.shown[-1]
     scene.say(button=proposal_button(again, "ok"))
     assert values(scene, a, "sale_price") == (Decimal("53000.00"),)
 
@@ -601,3 +601,61 @@ def test_a_lost_quote_is_reactivated_too(scene):
     assert "reactivar la cotización" in text_of(sent) and "Estaba perdida por: Desistió" in text_of(sent)
     done = text_of(scene.say(button=proposal_button(sent, "ok"), role="owner"))
     assert "el estado pasó de perdida a activa" in done and values(scene, a, "status") == ("active",)
+
+
+# ---- answers fill the slots of what was already read (2026-10-02): the answer is read alone; nothing already read is lost ----
+
+def test_the_valid_entries_are_kept_while_another_is_asked_and_the_answer_is_read_alone_and_fills_only_that_slot(scene):
+    a = sale(scene)
+    scene.model.will(routes(5), reading(item("departure_date", "el 24", "2026-12-24"), item("hotel", "Riu", "Riu")))              # the entry with the problem comes FIRST: the valid one after it must not be lost
+    assert "¿De qué mes es la fecha de salida?" in text_of(scene.say("la salida de Norma es el 24 y el hotel Riu"))
+    assert values(scene, a, "hotel")[0] in ("", None)                  # nothing written while something is asked
+    scene.model.will(answers(), reading(item("departure_date", "el 24 de diciembre", "2026-12-24")))
+    sent = scene.say("el 24 de diciembre")
+    assert "Riu" in text_of(sent) and "24 dic 2026" in text_of(sent)                                                  # the hotel read in the first message was not lost
+    assert "The assistant had asked about the field departure_date" in scene.model.shown[-1] and "Riu" not in scene.model.shown[-1]
+
+
+def test_two_entries_with_a_problem_are_asked_one_after_the_other_and_none_is_dropped(scene):
+    a = sale(scene)
+    scene.model.will(routes(5), reading(item("price", None, None, relative=True), item("departure_date", "el 24", "2026-12-24")))
+    assert "Dime el valor final" in text_of(scene.say("súbele 500 al precio de Norma y la salida el 24"))
+    scene.model.will(answers(), reading(item("price", "53 mil", "53000")))
+    assert "¿De qué mes es la fecha de salida?" in text_of(scene.say("53 mil"))
+    scene.model.will(answers(), reading(item("departure_date", "el 24 de diciembre", "2026-12-24")))
+    sent = scene.say("el 24 de diciembre")
+    assert "El precio: de $50,000 MXN a $53,000 MXN" in text_of(sent) and "24 dic 2026" in text_of(sent)
+    scene.say(button=proposal_button(sent, "ok"))
+    assert values(scene, a, "sale_price", "departure_date") == (Decimal("53000.00"), values(scene, a, "departure_date")[0]) and values(scene, a, "departure_date")[0].isoformat() == "2026-12-24"
+
+
+def test_an_answer_about_another_field_does_not_fill_the_slot_asked(scene):
+    a = sale(scene)
+    scene.model.will(routes(5), reading(item("price", None, None, relative=True)))
+    scene.say("súbele 500 al precio de Norma")
+    scene.model.will(answers(), reading(item("hotel", "Riu", "Riu")))
+    again = text_of(scene.say("mejor ponle hotel Riu"))
+    assert "Dime el valor final" in again and values(scene, a, "sale_price") == (Decimal("50000.00"),)
+
+
+def test_corregir_replaces_the_field_it_says_and_keeps_the_other_changes_of_the_proposal(scene):
+    a = sale(scene)
+    scene.model.will(routes(5), reading(item("price", "52 mil", "52000"), item("hotel", "Riu", "Riu")))
+    sent = scene.say("el precio de Norma es 52 mil y el hotel Riu")
+    scene.say(button=proposal_button(sent, "fix"))
+    scene.model.will(answers(), reading(item("price", "53 mil", "53000")))
+    again = scene.say("mejor 53 mil")
+    assert "de $50,000 MXN a $53,000 MXN" in text_of(again) and "Riu" in text_of(again)
+    scene.say(button=proposal_button(again, "ok"))
+    assert values(scene, a, "sale_price") == (Decimal("53000.00"),)
+
+
+def test_a_question_stored_before_the_slots_existed_is_asked_again_not_continued(scene):
+    from staff_bot_v2.nodes import ask_for_data as afd
+    from staff_bot_v2.nodes.ask_for_data import QuestionKind
+    a = sale(scene)
+    afd.open_question(scene.conn, scene.tenant, scene.person, QuestionKind.CHANGE_DATA,
+                      {"flow": "change", "purpose": "data", "path": "change", "operation_id": a, "text": "súbele 500", "lead": "Cambio.", "ask": "¿En cuánto queda?"}, [], operation_id=a)
+    scene.model.will(answers())
+    assert "esa pregunta ya no está vigente" in text_of(scene.say("52 mil"))
+
