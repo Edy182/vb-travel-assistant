@@ -841,3 +841,13 @@ def test_an_answer_never_changes_the_path_a_new_payment_stays_a_new_payment_and_
     scene.model.will(answers(), reading(action="correct", amount_words="3 mil", amount="3000"))
     assert "Esto entendí del abono:" in text_of(scene.say("3 mil"))
 
+
+def test_a_question_stored_before_the_slots_existed_is_asked_again_not_continued(scene):
+    from staff_bot_v2.nodes import ask_for_data as afd
+    from staff_bot_v2.nodes.ask_for_data import QuestionKind
+    a = sale(scene)
+    afd.open_question(scene.conn, scene.tenant, scene.person, QuestionKind.PAYMENT_DATA,
+                      {"flow": "payments", "purpose": "data", "operation_id": a, "text": "Norma abonó", "lead": "Abono.", "ask": "Me falta el monto del abono.", "proof": None, "action": "log"}, [], operation_id=a)
+    scene.model.will(answers())
+    assert "esa pregunta ya no está vigente" in text_of(scene.say("10 mil"))
+

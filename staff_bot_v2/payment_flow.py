@@ -434,6 +434,8 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
     if purpose == "payment_sale":
         return sale_step(conn, adapter, user, int(chosen["value"]), subject["text"], today=today, storage=storage, proof=proof)
     if purpose in ("data", "fix"):   # the answer is read alone and fills the slots of what was already read: nothing is joined and read again
+        if "intent" not in subject:   # a question stored before this existed (it lives 7 days): it cannot be continued, it is asked again
+            return with_focus(_not_done("esa pregunta ya no está vigente. Dime otra vez el abono."), int(subject["operation_id"]))
         asked = subject["ask"] if purpose == "data" else FIX_ASK
         return sale_step(conn, adapter, user, int(subject["operation_id"]), subject["text"], today=today, storage=storage, proof=proof, payment_id=subject.get("payment_id"),
                          prior=_intent_from_row(subject["intent"]), answer=chosen["text"], asked=asked)
