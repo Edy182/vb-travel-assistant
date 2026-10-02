@@ -70,6 +70,8 @@ You are given today's date, the weekday and the time zone.
 Rules:
 - action: create for a new reminder ("recuérdame...", "avísame..."); view to list them ("qué recordatorios tengo", "mis pendientes"); change to change what one says or when; postpone to move one to
   later ("pospón el de Javier para el lunes", "mejor mañana"); remove to delete one ("quita el recordatorio de Javier"); unclear for anything else (a question about sales, a payment...).
+- A request about a reminder with no details ("posponer", "cámbialo", "quita un recordatorio", "posponlo otra vez") is still that action: the system asks the rest. Use unclear only for what is not
+  about reminders at all.
 - text: what to remind, short, in the person's words and WITHOUT the time ("cobrarle a Javier"). Null if the message gives none.
 - literal_when: the words that say when, copied exactly. day: the DAY, YYYY-MM-DD, resolved from today's date and the weekday ("el viernes" is the NEXT Friday if today is Friday; "mañana" is tomorrow);
   null if the message says no day. time: the TIME, HH:MM in 24 hours ("a las 5 de la tarde" is 17:00); null if it says no time. Never invent either. For a NEW reminder that gives only a time
