@@ -1279,8 +1279,65 @@ def pay_a_total_asks_total_or_payment_then_which_payment_takes_the_difference(sc
     return ("ok", "") if sorted(r[0] for r in rows if r[1] == "active") == [Decimal("10000.00"), Decimal("14000.00")] else ("WRONG", f"rows {rows}")
 
 
+def _suppliers_of(scene, deleted=False):
+    """The scenario's own suppliers (the eval tenant is shared: other scenarios leave theirs behind)."""
+    with scene.conn.cursor() as cur:
+        cur.execute(f"SELECT name FROM suppliers WHERE tenant_id = %s AND name LIKE 'Zeta%%' AND deleted_at IS {'NOT NULL' if deleted else 'NULL'} ORDER BY name", (scene.tenant,))
+        return [r[0] for r in cur.fetchall()]
+
+
+def sup_a_supplier_with_a_contact_is_added_and_the_same_phone_again_is_not_duplicated(scene):
+    """Request 11, add: no confirmation (decision 8); the contact's phone is stored in E.164; the same phone twice on one supplier is said, not duplicated."""
+    first = text_of(scene.say("Agrega a Zeta Viajes, contacto Luis Soto 998 123 4567"))
+    if "agregué a Zeta Viajes" not in first or "Luis Soto" not in first:
+        return "WRONG", first[:240]
+    second = text_of(scene.say("A Zeta Viajes agrégale a Marta, 998 123 4567"))
+    with scene.conn.cursor() as cur:
+        cur.execute("SELECT k.name, k.phone_e164 FROM supplier_contacts k JOIN suppliers s ON s.id = k.supplier_id WHERE k.tenant_id = %s AND s.name = 'Zeta Viajes' AND k.deleted_at IS NULL", (scene.tenant,))
+        saved = cur.fetchall()
+    if saved != [("Luis Soto", "+529981234567")]:
+        return "WRONG", f"contacts {saved}; said: {second[:200]}"
+    return ("ok", "") if "ya estaba con ese teléfono" in second else ("WRONG", second[:240])
+
+
+def sup_a_similar_name_asks_whether_it_is_the_same(scene):
+    """PRV-01: "Zeta Mayoreo Soles" when "Zeta Mayoreo Sol" exists asks, and "Es uno nuevo" creates it."""
+    from staff_bot_v2.nodes.supplier_tools import create_supplier
+    create_supplier(scene.conn, scene.tenant, scene.person, "Zeta Mayoreo Sol", [])
+    asked = scene.say("Agrega a Zeta Mayoreo Soles")
+    if "parecidos" not in text_of(asked):
+        return "WRONG", f"no question about the similar name: {text_of(asked)[:240]}"
+    scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if "nuevo" in b["label"]))
+    return ("ok", "") if _suppliers_of(scene) == ["Zeta Mayoreo Sol", "Zeta Mayoreo Soles"] else ("WRONG", str(_suppliers_of(scene)))
+
+
+def sup_only_the_owner_deletes_and_it_asks_first(scene):
+    """Rule 6 and PRV-05: a salesperson is told it is the owner's; the owner is shown how many operations mention it and the supplier goes only on Confirmar."""
+    from staff_bot_v2.nodes.supplier_tools import NewContact, create_supplier
+    create_supplier(scene.conn, scene.tenant, scene.person, "Zeta Hoteles", [NewContact("Rosa Luna", "+525512345678")])
+    told = text_of(scene.say("Borra a Zeta Hoteles", role="salesperson"))
+    if "dueño" not in told or _suppliers_of(scene) != ["Zeta Hoteles"]:
+        return "WRONG", f"a salesperson: {told[:200]}"
+    sent = scene.say("Borra a Zeta Hoteles", role="owner")
+    shown = text_of(sent)
+    if "borrar un proveedor del directorio" not in shown or _suppliers_of(scene) != ["Zeta Hoteles"]:
+        return "WRONG", f"the owner: {shown[:240]}"
+    scene.say(button=proposal_button(sent, "ok"), role="owner")
+    return ("ok", "") if _suppliers_of(scene) == [] and _suppliers_of(scene, deleted=True) == ["Zeta Hoteles"] else ("WRONG", str(_suppliers_of(scene)))
+
+
+def sup_the_owner_changes_a_contacts_phone(scene):
+    from staff_bot_v2.nodes.supplier_tools import NewContact, create_supplier
+    create_supplier(scene.conn, scene.tenant, scene.person, "Zeta Tours", [NewContact("Rosa Luna", "+525512345678")])
+    said = text_of(scene.say("El teléfono de Rosa de Zeta Tours es 55 9999 0000", role="owner"))
+    with scene.conn.cursor() as cur:
+        cur.execute("SELECT phone_e164 FROM supplier_contacts WHERE tenant_id = %s AND name = 'Rosa Luna' AND deleted_at IS NULL", (scene.tenant,))
+        phone = cur.fetchone()[0]
+    return ("ok", "") if phone == "+525599990000" and "Hecho" in said else ("WRONG", f"{phone}: {said[:200]}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
-             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl")]
+             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup")]
 
 
 def main():

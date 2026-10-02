@@ -585,6 +585,9 @@ def _done(result: dict, *, already: bool) -> dict:
     if result.get("payment"):  # a confirmed payment or payment correction (document 10): the same confirmation piece, its own wording
         from staff_bot_v2 import payment_flow
         return payment_flow.done(result, already=already)
+    if result.get("supplier_deleted"):  # a confirmed delete of a supplier or a contact (document 12)
+        from staff_bot_v2 import supplier_flow
+        return supplier_flow.done(result, already=already)
     if result.get("change") or result.get("cancel"):  # a confirmed change or cancellation (document 08)
         from staff_bot_v2 import change_flow
         return change_flow.done(result, already=already)
@@ -639,14 +642,17 @@ def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: d
 
 def _executor(tenant_id: int, person: int, *, today: date, is_owner: bool):
     """The `execute` of the shared confirmation piece: the action of the proposal says which subgraph's write runs (registration and conversion, or a payment)."""
-    from staff_bot_v2 import change_flow, payment_flow
+    from staff_bot_v2 import change_flow, payment_flow, supplier_flow
     register = registration.registration_executor(tenant_id, person, today=today, is_owner=is_owner)
     pay = payment_flow.payment_executor(tenant_id, person)
     change = change_flow.change_executor(tenant_id, person, is_owner=is_owner)
+    suppliers = supplier_flow.supplier_executor(tenant_id, person, is_owner=is_owner)
 
     def execute(conn, proposal):
         if proposal.action in payment_flow.ACTIONS:
             return pay(conn, proposal)
+        if proposal.action in supplier_flow.ACTIONS:
+            return suppliers(conn, proposal)
         return (change if proposal.action in change_flow.ACTIONS else register)(conn, proposal)
     return execute
 
@@ -666,7 +672,9 @@ def _correct(conn, user: User, proposal_id: int) -> dict:
     proposal = confirm.open_proposal(conn, tenant_id, person)
     if proposal is None or proposal.id != proposal_id:
         return _not_done(GONE_REASON)
-    from staff_bot_v2 import change_flow, payment_flow
+    from staff_bot_v2 import change_flow, payment_flow, supplier_flow
+    if proposal.action in supplier_flow.ACTIONS:
+        return supplier_flow.correct_proposal(conn, user, proposal)
     if proposal.action in payment_flow.ACTIONS:
         return payment_flow.correct_proposal(conn, user, proposal)
     if proposal.action in change_flow.ACTIONS:

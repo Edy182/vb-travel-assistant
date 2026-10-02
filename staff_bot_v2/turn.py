@@ -18,7 +18,7 @@ database row (`ask_for_data.answer_question`), not from a paused graph: a live p
 when a new message arrives on its thread (document 05, section 15), the row is not. A NEW topic while
 a question is open is routed by `understand` like any request and leaves the question open.
 
-`not_built`: the subgraphs that do not exist yet (reminders, suppliers) answer honestly that they can't do it yet, instead
+`not_built`: the subgraphs that do not exist yet (reminders) answer honestly that they can't do it yet, instead
 of failing or pretending. Each one is replaced by its real subgraph as it is built.
 
 Uses `langgraph`.
@@ -28,7 +28,7 @@ from __future__ import annotations
 import psycopg
 from langgraph.types import RetryPolicy
 
-from staff_bot_v2 import change_flow, documents_flow, llm, payment_flow, query_flow, register_flow
+from staff_bot_v2 import change_flow, documents_flow, llm, payment_flow, query_flow, register_flow, supplier_flow
 from staff_bot_v2.contracts import ResultType, State
 from staff_bot_v2.nodes import which_pending
 from staff_bot_v2.nodes.ask_for_data import AnswerStatus, Reply, answer_question
@@ -43,7 +43,7 @@ TRANSIENT_DB_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
 DB_RETRY = RetryPolicy(max_attempts=3, initial_interval=0.5, backoff_factor=2.0, retry_on=TRANSIENT_DB_ERRORS)
 
 # The pieces `understand` may hand the turn to, and the node each one runs in.
-BUILT_ROUTES = {"documents": "documents", "register_convert": "register", "query": "query", "payments": "payments", "change_cancel": "change", "resume_pending": "resume_pending", "respond": "respond",
+BUILT_ROUTES = {"documents": "documents", "register_convert": "register", "query": "query", "payments": "payments", "change_cancel": "change", "suppliers": "suppliers", "resume_pending": "resume_pending", "respond": "respond",
                 "ask_which_pending": "ask_which", "resume_draft": "resume_draft",
                 "confirm_proposal": "proposal", "correct_proposal": "proposal", "discard_proposal": "proposal"}
 
@@ -72,6 +72,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
         which_pending.FLOW: lambda conn, user, outcome, state: which_answered(conn, user, outcome, state),
         query_flow.FLOW: lambda conn, user, outcome, state: query_flow.answer(conn, query_model, user, outcome),
         change_flow.FLOW: lambda conn, user, outcome, state: change_flow.answer(conn, adapter, user, outcome, today=register_flow.local_today(state)),
+        supplier_flow.FLOW: lambda conn, user, outcome, state: supplier_flow.answer(conn, adapter, user, outcome),
         payment_flow.FLOW: lambda conn, user, outcome, state: payment_flow.answer(conn, adapter, user, outcome, today=register_flow.local_today(state), storage=storage),
     }
 
@@ -124,6 +125,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("query", query_flow.make_query(get_conn, query_model).compile())
     graph.add_node("payments", payment_flow.make_payments(get_conn, adapter, storage).compile())
     graph.add_node("change", change_flow.make_change(get_conn, adapter).compile())
+    graph.add_node("suppliers", supplier_flow.make_suppliers(get_conn, adapter).compile())
     graph.add_node("register", register_flow.make_register(get_conn, register_model).compile())
     graph.add_node("proposal", proposal, retry_policy=DB_RETRY)
     graph.add_node("resume_pending", resume_pending)
@@ -132,8 +134,8 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("not_built", not_built)
     graph.add_node("respond", make_respond(get_conn), retry_policy=DB_RETRY)
     graph.add_edge(START, "understand")
-    graph.add_conditional_edges("understand", by_route, ["documents", "query", "payments", "change", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "respond", "not_built"])
-    for node in ("documents", "query", "payments", "change", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "not_built"):
+    graph.add_conditional_edges("understand", by_route, ["documents", "query", "payments", "change", "suppliers", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "respond", "not_built"])
+    for node in ("documents", "query", "payments", "change", "suppliers", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "not_built"):
         graph.add_edge(node, "respond")
     graph.add_edge("respond", END)
     return graph

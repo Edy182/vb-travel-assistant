@@ -169,6 +169,32 @@ def _listed(data: dict) -> list[OutputMessage]:
     return _text(f"De {where} tengo: {inventory}. ¿Cuál te mando?")
 
 
+def _names(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " y " + names[-1]
+
+
+def _supplier_saved(data: dict) -> str:
+    """The sentence of a supplier added, extended with contacts, renamed or changed in one of its people (document 12)."""
+    kind, supplier = data["kind"], data["supplier"]
+    added, skipped = data.get("added") or [], data.get("skipped") or []
+    if kind == "renamed":
+        return f"Hecho: el proveedor {data['before']} ahora se llama {data['after']}."
+    if kind == "contact_changed":
+        return f"Hecho: en {supplier}, {data['label']} de {data['contact']} pasó de {data['before'] or 'sin dato'} a {data['after']}."
+    if kind == "created":
+        text = f"Listo, agregué a {supplier} al directorio" + (f" con {_names(added)}." if added else ".")
+    elif added:
+        text = f"{supplier} ya estaba en el directorio. Le agregué a {_names(added)}."
+    else:
+        text = f"{supplier} ya estaba en el directorio y {_names(skipped)} ya estaba con ese teléfono. No dupliqué nada."
+        skipped = []
+    if skipped:
+        text += f" {_names(skipped)} ya estaba con ese teléfono."
+    for dropped in data.get("dropped") or []:
+        text += f" No guardé {dropped}: no parecía válido."
+    return text
+
+
 def result_messages(result: Result) -> list[OutputMessage]:
     """The messages for one result."""
     kind, data = result.type, result.data
@@ -220,6 +246,14 @@ def result_messages(result: Result) -> list[OutputMessage]:
             tail = f"Faltan {format_money(balance, data['currency'])}."
         proof = " Guardé el comprobante con el abono." if data.get("proof_saved") else ""
         return _text(f"{lead} {tail}{proof}")
+    if kind == ResultType.SUPPLIER_SAVED:
+        return _text(_supplier_saved(data))
+    if kind == ResultType.SUPPLIER_DELETED:
+        mention = (f" {data['operations']} operación{'es' if data['operations'] != 1 else ''} lo mencionan y conservan su nombre." if data.get("operations") else "")
+        if data.get("already"):
+            return _text("Eso ya estaba borrado del directorio.")
+        lead = f"Quité a {data['contact']} de {data['supplier']}." if data.get("contact") else f"Borré a {data['supplier']} del directorio."
+        return _text(f"{lead}{mention}")
     if kind == ResultType.DOCUMENT_SAVED:
         where = describe_operation(data["client"], data.get("destination", ""))
         if data.get("already_had_it"):
