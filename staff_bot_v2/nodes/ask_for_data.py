@@ -231,6 +231,8 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         return "¿A cuál venta le apunto el abono?"
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "which":
         return "Tengo varias ventas o cotizaciones que podrían ser. ¿De cuál hablas?"
+    if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "sale":   # the sale a reminder is about (REC-04): the question carries its own words
+        return subject["ask"]
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "send":
         return f"¿De cuál venta quieres {subject.get('type_label') or 'el documento'}?"
     if kind == QuestionKind.WHICH_OPERATION:

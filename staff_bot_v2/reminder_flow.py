@@ -15,8 +15,11 @@ DECLARED DECISIONS (each reversible; reasons and practice in document 06, "Built
 - **The date is computed twice** (REC-09) with Duckling instead of `dateparser` (validated 2026-10-02: 29 of 30 expressions against 9 of 30); if Duckling is down the model's date stands and the
   confirmation (REC-01) is the check. The decision of what is the moment is `resolve_when`, in code.
 - **A reminder is the person's own** (REC-05): everything is scoped by the person.
-- **The sale a reminder is about is linked only if exactly one matches**; with none or several it is left unlinked and the summary says so (it can be fixed with Corregir). Asking "which sale" is not built.
-- **Postponing from a button is three taps** (in one hour, tomorrow at 9:00, in three days at 9:00): chosen by us, document 11 says only "one-tap options".
+- **The sale a reminder is about** (REC-04): exactly one match is linked; SEVERAL are asked, with a "Ninguna venta" option, like everywhere else in the bot (the first version left them unlinked: a shortcut,
+  caught by Edgar's own use); none leaves it unlinked and the summary says so.
+- **Postponing is three taps** (an hour later, the next day at 9:00, three days later at 9:00): chosen by us, document 11 says only "one-tap options". They count from the reminder's own moment when it has
+  not run yet and from now when it did (whichever is later), and each shows its exact moment: counted from now, "tomorrow at 9:00" on a reminder already set for tomorrow at 9:00 moved nothing.
+  A typed duration ("pospónlo una hora") still counts from now and the result is reported, not confirmed (decision 6).
 - **Not here:** the clock that sends them and the notices (request 14, slice 6 part B).
 
 Uses `langgraph` (the graph) and our own adapter for the model (no LangChain).
@@ -100,16 +103,20 @@ def _ask_which_reminder(conn, user: User, path: str, text: str, intent: Reminder
     return _ask(messages)
 
 
-def postpone_choices(now: datetime) -> list[tuple[str, datetime]]:
-    """The three taps of "Posponer" (our choice, document 11 says only "one-tap options"): in an hour, tomorrow at nine, in three days at nine. None at night (REC-07)."""
-    tomorrow = datetime.combine(now.date() + timedelta(days=1), DEFAULT_TIME)
-    three_days = datetime.combine(now.date() + timedelta(days=3), DEFAULT_TIME)
-    return [("En 1 hora", settle(now + timedelta(hours=1), now).when), ("Mañana 9:00", tomorrow), ("En 3 días 9:00", three_days)]
+def postpone_choices(now: datetime, scheduled: datetime | None = None) -> list[tuple[str, datetime]]:
+    """The three taps of "Posponer" (our choice, document 11 says only "one-tap options"): an hour later, the next day at nine, three days later at nine. They count from the reminder's own moment
+    when it has not run yet, and from now when it already did: from whichever is LATER (a reminder set for tomorrow at 9:00 is not postponed "an hour" from this minute: that would be earlier than
+    it already is). None at night (REC-07)."""
+    base = max(now, scheduled) if scheduled else now
+    next_day = datetime.combine(base.date() + timedelta(days=1), DEFAULT_TIME)
+    three_days = datetime.combine(base.date() + timedelta(days=3), DEFAULT_TIME)
+    return [("1 hora después", settle(base + timedelta(hours=1), now).when), ("Al día siguiente", next_day), ("3 días después", three_days)]
 
 
 def _ask_postpone(conn, user: User, reminder: ReminderRow, now: datetime) -> dict:
-    choices = [Option(moment.isoformat(timespec="minutes"), label) for label, moment in postpone_choices(now)]
-    subject = {"flow": FLOW, "purpose": "postpone", "reminder_id": reminder.id, "ask": f"¿Hasta cuándo pospongo «{reminder.text[:60]}»?"}
+    choices = [Option(moment.isoformat(timespec="minutes"), label, format_moment(moment)) for label, moment in postpone_choices(now, reminder.when)]
+    subject = {"flow": FLOW, "purpose": "postpone", "reminder_id": reminder.id,
+               "ask": f"¿Hasta cuándo pospongo «{reminder.text[:60]}»? Está para el {format_moment(reminder.when)}."}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.POSTPONE_WHEN, subject, choices)
     return _ask(messages)
 
@@ -168,14 +175,21 @@ def _when_or_ask(conn, user: User, path: str, text: str, intent: ReminderIntent,
 
 # ---- create ----
 
-def _link(conn, user: User, intent: ReminderIntent) -> tuple[int | None, str | None]:
-    """The sale a reminder is about, only if exactly one matches (decision: never a guess)."""
-    if not intent.operation_ref:
-        return None, None
-    found = find_operations(conn, user["tenant_id"], intent.operation_ref)
-    if len(found) == 1:
-        return found[0].id, f"{found[0].client} a {found[0].destination}".strip()
-    return None, None
+def _which_sale(conn, user: User, intent: ReminderIntent, text: str, when: datetime, moved_from: datetime | None, found) -> dict:
+    """REC-04: the words fit several sales, so the person picks (or says none), as everywhere else in the bot. The moment already settled rides in the question: it is not worked out again."""
+    choices = [Option(str(m.id), m.client[:24], f"{m.destination}{'' if m.type == 'sale' else ' · cotización'}") for m in found[:5]] + [Option("none", "Ninguna venta")]
+    subject = {"flow": FLOW, "purpose": "sale", "path": "create", "text": text, "intent": intent.to_row(), "when": when.isoformat(timespec="minutes"),
+               "moved_from": moved_from.isoformat(timespec="minutes") if moved_from else None, "ask": f"Hay varias ventas que se parecen a «{intent.operation_ref}». ¿De cuál es el recordatorio?"}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_OPERATION, subject, choices)
+    return _ask(messages)
+
+
+def _proposal(conn, user: User, intent: ReminderIntent, text: str, when: datetime, moved_from: datetime | None, operation_id: int | None, label: str | None) -> dict:
+    data = {"text": intent.text, "when": when.isoformat(timespec="minutes"), "operation_id": operation_id, "operation": label, "operation_ref": intent.operation_ref,
+            "moved_from": moved_from.isoformat(timespec="minutes") if moved_from else None, "source_text": text[-500:]}
+    proposal = confirm.create_proposal(conn, user["tenant_id"], user["salesperson_id"], ACTION_CREATE, data)
+    unlinked = intent.operation_ref if intent.operation_ref and operation_id is None else None
+    return _ask(confirm.proposal_messages(proposal.id, reminder_summary(text=intent.text, when=when, operation=label, moved_from=moved_from, unlinked_ref=unlinked)))
 
 
 def create_step(conn, user: User, intent: ReminderIntent, text: str, *, now: datetime, chosen_when: datetime | None = None) -> dict:
@@ -185,12 +199,11 @@ def create_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
     if said:
         return said
     when, moved_from = got
-    operation_id, label = _link(conn, user, intent)
-    data = {"text": intent.text, "when": when.isoformat(timespec="minutes"), "operation_id": operation_id, "operation": label, "operation_ref": intent.operation_ref,
-            "moved_from": moved_from.isoformat(timespec="minutes") if moved_from else None, "source_text": text[-500:]}
-    proposal = confirm.create_proposal(conn, user["tenant_id"], user["salesperson_id"], ACTION_CREATE, data)
-    unlinked = intent.operation_ref if intent.operation_ref and operation_id is None else None
-    return _ask(confirm.proposal_messages(proposal.id, reminder_summary(text=intent.text, when=when, operation=label, moved_from=moved_from, unlinked_ref=unlinked)))
+    found = find_operations(conn, user["tenant_id"], intent.operation_ref) if intent.operation_ref else []
+    if len(found) > 1:
+        return _which_sale(conn, user, intent, text, when, moved_from, found)
+    one = found[0] if found else None
+    return _proposal(conn, user, intent, text, when, moved_from, one.id if one else None, f"{one.client} a {one.destination}".strip() if one else None)
 
 
 # ---- view, change, postpone, remove ----
@@ -306,6 +319,15 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
                              reminder_id=subject.get("reminder_id"))
     if purpose == "when":
         return route(conn, user, ReminderIntent.from_row(subject["intent"]), subject["text"], now=now, reminder_id=subject.get("reminder_id"), chosen_when=parse_iso(chosen["value"]))
+    if purpose == "sale":   # the person chose the sale (or none): the moment was settled before and is not worked out again
+        intent = ReminderIntent.from_row(subject["intent"])
+        when, moved = parse_iso(subject["when"]), parse_iso(subject.get("moved_from"))
+        if chosen["value"] == "none":
+            return _proposal(conn, user, intent, subject["text"], when, moved, None, None)
+        picked = next((m for m in find_operations(conn, user["tenant_id"], intent.operation_ref or "") if str(m.id) == chosen["value"]), None)
+        if picked is None:
+            return _not_done("esa venta ya no está. Dime otra vez el recordatorio.")
+        return _proposal(conn, user, intent, subject["text"], when, moved, picked.id, f"{picked.client} a {picked.destination}".strip())
     if purpose == "reminder":
         return route(conn, user, ReminderIntent.from_row(subject["intent"]), subject["text"], now=now, reminder_id=int(chosen["value"]))
     if purpose == "postpone":

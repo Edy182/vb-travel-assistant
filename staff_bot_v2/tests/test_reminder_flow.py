@@ -296,9 +296,9 @@ def test_postpone_with_a_when_moves_it_and_without_one_offers_three_taps(scene, 
     assert rows_of(scene)[0][1] == datetime(2026, 10, 5, 9, 0)
     scene.model.will(route10(), reading(action="postpone"))
     asked = scene.say("pospónlo")
-    assert [b["label"] for b in asked[-1][1]["buttons"]] == ["En 1 hora", "Mañana 9:00", "En 3 días 9:00"]
-    said = text_of(scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if b["label"] == "Mañana 9:00")))
-    assert "para el mié 30 sep 2026, 9:00" in said and rows_of(scene)[0][1] == datetime(2026, 9, 30, 9, 0)
+    assert [b["label"] for b in asked[-1][1]["buttons"]] == ["1 hora después", "Al día siguiente", "3 días después"]
+    said = text_of(scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if b["label"] == "Al día siguiente")))
+    assert "para el mar 6 oct 2026, 9:00" in said and rows_of(scene)[0][1] == datetime(2026, 10, 6, 9, 0)      # the day after ITS moment (Monday 5th), not after today
 
 
 def test_changing_what_it_says_keeps_its_moment_and_changing_nothing_asks_what(scene, duck):
@@ -317,8 +317,8 @@ def test_the_buttons_of_a_notice_mark_it_done_or_offer_the_three_taps(scene, duc
     scene.conn.commit()
     asked = scene.say(button=f"notice:{notice}:postpone")
     assert "¿Hasta cuándo pospongo «cobrar a Javier»?" in text_of(asked) and scene.model.calls == 2        # the buttons need no model (the two calls are the creation)
-    scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if b["label"] == "En 3 días 9:00"))
-    assert rows_of(scene)[0] == ("cobrar a Javier", datetime(2026, 10, 2, 9, 0), "pending")
+    scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if b["label"] == "3 días después"))
+    assert rows_of(scene)[0] == ("cobrar a Javier", datetime(2026, 10, 5, 9, 0), "pending")                       # three days after its own moment (Friday the 2nd)
     assert text_of(scene.say(button=f"notice:{notice}:done")) == "Listo, marqué como hecho: cobrar a Javier."
     assert rows_of(scene)[0][2] == "done" and "ya no existe" in text_of(scene.say(button=f"notice:{notice}:done"))
 
@@ -347,4 +347,49 @@ def test_a_pronoun_is_not_a_name_the_only_reminder_is_the_one_meant_but_a_name_t
     scene.model.will(route10(), reading(action="remove", which="el de Marisol"))
     asked = scene.say("quita el de Marisol")                                                                  # one reminder, but not the one named: asked, never removed
     assert "¿De cuál recordatorio hablas?" in text_of(asked) and [r[2] for r in rows_of(scene)][-1] == "pending"
+
+
+# ---- the options count from the reminder's own moment; several sales are asked ----
+
+def test_the_three_taps_count_from_the_reminders_moment_when_it_has_not_run_and_say_the_exact_moment(scene, duck):
+    set_reminder(scene, duck, "cobrar a Javier", FRIDAY, "el viernes")                       # set for Friday 9:00; now is Tuesday 06:00
+    scene.model.will(route10(), reading(action="postpone"))
+    asked = scene.say("pospónlo")
+    body = text_of(asked)
+    assert "Está para el vie 2 oct 2026, 9:00." in body
+    assert "1. 1 hora después — vie 2 oct 2026, 10:00" in body and "2. Al día siguiente — sáb 3 oct 2026, 9:00" in body and "3. 3 días después — lun 5 oct 2026, 9:00" in body
+
+
+def test_the_three_taps_count_from_now_when_the_reminder_already_ran(scene):
+    past, _ = create_reminder(scene.conn, scene.tenant, scene.person, "cobrar a Javier", datetime(2026, 9, 25, 9, 0), ZONE)
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE notifications SET status = 'sent', sent_at = now() WHERE id = %s", (past.id,))
+    scene.conn.commit()
+    body = text_of(scene.say(button=f"notice:{past.id}:postpone"))                                       # now is Tuesday 29 Sep 06:00: an hour from NOW, not from last week
+    assert "1. 1 hora después — mar 29 sep 2026, 7:00" in body and "2. Al día siguiente — mié 30 sep 2026, 9:00" in body and "3. 3 días después — vie 2 oct 2026, 9:00" in body
+
+
+def test_several_sales_that_fit_the_words_are_asked_and_the_moment_already_settled_is_not_worked_out_again(scene, duck):
+    scene.operation("Javier Mora Díaz", "Cancún")
+    scene.operation("Javier Pérez Roa", "Japón")
+    duck["mañana"] = [Reading(datetime(2026, 9, 30, 0, 0), "day")]
+    scene.model.will(route10("Javier"), reading(text="cobrar", literal_when="mañana", proposed_when="2026-09-30T09:00"))
+    asked = scene.say("recuérdame mañana cobrar a Javier")
+    assert "Hay varias ventas que se parecen a «Javier». ¿De cuál es el recordatorio?" in text_of(asked) and "¿De quién es este archivo?" not in text_of(asked)
+    assert [b["label"] for b in asked[-1][1]["buttons"]][-1] == "Ninguna venta" and len(asked[-1][1]["buttons"]) == 3
+    duck.clear()                                                                                           # a second reading of the date would find nothing: it must not happen
+    sent = scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if "Mora" in b["label"]))
+    assert "Venta: Javier Mora Díaz a Cancún" in text_of(sent) and "Cuándo: mié 30 sep 2026, 9:00" in text_of(sent)
+    scene.say(button=proposal_button(sent, "ok"))
+    assert scene.rows("SELECT operation_id FROM notifications WHERE tenant_id = %s")[0][0] is not None
+
+
+def test_none_of_the_sales_is_a_valid_answer_and_the_summary_says_so(scene, duck):
+    scene.operation("Javier Mora Díaz", "Cancún")
+    scene.operation("Javier Pérez Roa", "Japón")
+    duck["mañana"] = [Reading(datetime(2026, 9, 30, 0, 0), "day")]
+    scene.model.will(route10("Javier"), reading(text="cobrar", literal_when="mañana", proposed_when="2026-09-30T09:00"))
+    asked = scene.say("recuérdame mañana cobrar a Javier")
+    sent = scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if b["label"] == "Ninguna venta"))
+    assert "Venta: ninguna" in text_of(sent) and "Cuándo: mié 30 sep 2026, 9:00" in text_of(sent)
 
