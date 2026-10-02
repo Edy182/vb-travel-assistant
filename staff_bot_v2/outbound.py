@@ -56,6 +56,7 @@ def enqueue_message(
     idempotency_key: Optional[str] = None,
     template: Optional[str] = None,
     variables: Optional[dict] = None,
+    commit: bool = True,
 ) -> dict:
     """Stores a message in the outbox. Idempotent by `idempotency_key`
     (constitution, principle 4): a retry with the same key neither duplicates
@@ -79,14 +80,16 @@ def enqueue_message(
         )
         row = cur.fetchone()
         if row is None:
-            conn.commit()
+            if commit:
+                conn.commit()
             return {"id": None, "already_queued": True}
         message_id = row[0]
         # Instant notification, with the same polling backup as inbound.py
         # (NOTIFY is lost if nobody is listening at that instant -- official
         # PostgreSQL docs).
-        cur.execute("SELECT pg_notify(%s, %s)", (NOTIFY_CHANNEL, str(salesperson_id)))
-    conn.commit()
+        cur.execute("SELECT pg_notify(%s, %s)", (NOTIFY_CHANNEL, str(salesperson_id)))   # delivered when the transaction commits
+    if commit:   # `commit=False`: the caller writes this together with something else in ONE transaction (the clock: the notice is marked sent in the same commit)
+        conn.commit()
     return {"id": message_id, "already_queued": False}
 
 
@@ -283,16 +286,17 @@ class TwilioSendProvider:
 
     'text' and 'attachment': the pattern proven in production by `app.py::send_whatsapp_message`. 'buttons': REAL quick-reply buttons through Twilio's Content API when
     the worker was given the template sids (`twilio_content`, `TWILIO_CONTENT_SIDS`); otherwise, or if Twilio rejects the template, the same message as numbered text, so
-    nothing is lost. 'list': numbered text (the tap of a list row is not documented, `twilio_content`). 'template' (bot-initiated, outside the 24-hour window): not built.
+    nothing is lost. 'list': numbered text (the tap of a list row is not documented, `twilio_content`). 'template' (bot-initiated, outside the 24-hour window): the approved templates of document 29, by `TWILIO_TEMPLATE_SIDS`.
     """
 
-    def __init__(self, account_sid: str, auth_token: str, from_number: str, client=None, content_sids: dict | None = None):
+    def __init__(self, account_sid: str, auth_token: str, from_number: str, client=None, content_sids: dict | None = None, template_sids: dict | None = None):
         if client is None:
             from twilio.rest import Client as TwilioClient
             client = TwilioClient(account_sid, auth_token)
         self._client = client
         self._from = self._normalize(from_number)
         self._content_sids = dict(content_sids or {})
+        self._template_sids = dict(template_sids or {})   # the notice templates approved by Meta (document 29): name -> Content sid
 
     def _send_buttons(self, body: dict, destination: str) -> str | None:
         """Real buttons, or None when this message can't go that way or Twilio refused it (the caller then sends the text version)."""
@@ -344,8 +348,14 @@ class TwilioSendProvider:
             result = self._client.messages.create(
                 body=text_for_channel(message_type, body), from_=self._from, to=destination,
             )
+        elif message_type == "template":
+            # Bot-initiated, outside the 24-hour window: an approved template with its variables (the buttons' ids carry the notice). A template the worker was not given is a configuration
+            # error, never a silent text: the outbox keeps the message and retries it.
+            name = message.get("template") or body.get("template")
+            if name not in self._template_sids:
+                raise RuntimeError(f"the template {name!r} is not in TWILIO_TEMPLATE_SIDS: not sent")
+            result = self._client.messages.create(
+                content_sid=self._template_sids[name], content_variables=json.dumps(message.get("variables") or {}, ensure_ascii=False), from_=self._from, to=destination)
         else:
-            raise NotImplementedError(
-                f"type={message_type!r}: templates need Twilio's Content API, not verified yet"
-            )
+            raise NotImplementedError(f"type={message_type!r}: not a message the sender knows")
         return result.sid
