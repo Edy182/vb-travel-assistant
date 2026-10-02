@@ -133,6 +133,19 @@ def test_the_detail_of_an_operation_brings_its_flights_in_the_franchise_zone_and
     assert op["passengers"][0]["name"] == "Javier Mora Díaz"
 
 
+def test_the_detail_of_an_operation_lists_its_active_payments_and_never_a_corrected_one(conn, who):
+    from staff_bot_v2.nodes.payment_tools import correct_payment
+    from staff_bot_v2.tests.test_payment_tools import pay
+    tenant, me, _ = who
+    sale = quote(conn, tenant, me, "Julian Rivas", "Cancún", kind="sale")
+    pay(conn, tenant, me, sale, "23000", "k1", pay_date=date(2026, 9, 30))
+    second = pay(conn, tenant, me, sale, "25000", "k2", pay_date=date(2026, 9, 29))
+    correct_payment(conn, tenant, me, payment_id=second.payment_id, amount=Decimal("15000"), original_amount=None, original_currency=None, pay_date=date(2026, 9, 29),
+                    idempotency_key="k3", version_read=None, proposal_id=None, commit=True)
+    [op] = operation_detail(conn, user_of(tenant, me), sale)["operations"]
+    assert [(p["amount"], p["date"]) for p in op["payments"]] == [("15000.00", "2026-09-29"), ("23000.00", "2026-09-30")]
+
+
 # ---- the walls ----
 
 def test_the_reads_run_as_the_reader_role_inside_a_read_only_transaction(conn, who):

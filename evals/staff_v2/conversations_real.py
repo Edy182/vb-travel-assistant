@@ -773,6 +773,18 @@ def query_commission_this_month_is_the_figure_of_the_tools(scene):
     return ("ok", "") if "3,000" in text or "3000" in text else ("WRONG", text[:200])
 
 
+def query_what_payments_a_sale_has_lists_each_one(scene):
+    """The chat of 2026-10-01: "Que abonos tiene" answered that the detail of each payment was not recorded (the tool did not return them)."""
+    from datetime import date
+    from decimal import Decimal
+    from staff_bot_v2.nodes.payment_tools import record_payment
+    operation_id = seed_sale(scene, "Ernesto Valdés Ochoa", "Cancún", price="48000")
+    for key, amount, day in (("seed1", "23000", date(2026, 9, 29)), ("seed2", "10000", date(2026, 9, 30))):
+        record_payment(scene.conn, scene.tenant, scene.person, operation_id=operation_id, amount=Decimal(amount), pay_date=day, idempotency_key=key)
+    text = text_of(scene.say("qué abonos tiene ernesto"))
+    return ("ok", "") if "23,000" in text and "10,000" in text and "no tengo" not in text.lower() else ("WRONG", text[:300])
+
+
 def query_the_owner_asking_my_commission_gets_their_own_not_a_refusal(scene):
     seed_sale(scene, "Julian Rivas", "Cancun", commission="2000")
     text = text_of(scene.say("cuanto llevo de comision este mes", role="owner"))
