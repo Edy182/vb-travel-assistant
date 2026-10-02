@@ -235,8 +235,8 @@ def test_a_salesperson_with_no_number_fails_loudly_and_writes_nothing(conn, who)
     assert _outbox(conn, tenant, nobody) == []
 
 
-def test_a_result_type_without_a_template_yet_fails_loudly(conn, who):
+def test_a_result_type_the_contract_does_not_know_fails_loudly_and_writes_nothing(conn, who):
     tenant, person = who
-    with pytest.raises(NotImplementedError):
-        _graph(conn).invoke(_state(tenant, person, "SM17", result=_result(ResultType.REMINDER_CREATED)))
+    with pytest.raises(Exception):   # every type of the contract has its template now (reminders were the last): an unknown one is refused by the contract itself
+        _graph(conn).invoke(_state(tenant, person, "SM17", result={"type": "no_such_type", "data": {}}))
     assert _outbox(conn, tenant, person) == []

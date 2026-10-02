@@ -1421,16 +1421,12 @@ def rem_corregir_sets_the_proposal_aside_and_the_answer_changes_the_day(scene):
     return ("ok", "") if "jue 1 oct 2026, 9:00" in shown and "cobrar" in shown.lower() else ("WRONG", shown[:260])
 
 
-def rem_a_time_only_correction_asks_which_day_and_the_done_button_closes_the_notice(scene):
-    """Every button and every answer with the real models: Corregir, a time alone (Duckling cannot settle it without the date: the person picks), Confirmar and the "Hecho" of a notice."""
+def rem_a_time_only_correction_keeps_the_day_and_the_done_button_closes_the_notice(scene):
+    """Every button and every answer with the real models: Corregir, a time alone (it keeps the day the reminder had: the first real run moved it to today), Confirmar and the "Hecho" of a notice."""
     sent = scene.say("recuérdame el viernes cobrarle a Javier")
     scene.say(button=proposal_button(sent, "fix"))
     which = scene.say("a las 10")
-    if "dos fechas distintas" not in text_of(which):
-        # the model and Duckling may agree on the Friday: then it is a proposal, which is also right
-        proposal = which
-    else:
-        proposal = scene.say(button=next(b["id"] for b in which[-1][1]["buttons"] if "2 oct" in b["label"]))
+    proposal = which   # a time alone is a proposal on the same Friday, never a question and never today
     if "vie 2 oct 2026, 10:00" not in text_of(proposal):
         return "WRONG", text_of(proposal)[:260]
     scene.say(button=proposal_button(proposal, "ok"))
