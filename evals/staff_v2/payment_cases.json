@@ -548,6 +548,101 @@
     "relative": false
    },
    "note": "Relabelled 2026-10-01: 'ponle 6 mil al abono' is ambiguous in Spanish (set it to 6 mil, or add 6 mil), and the model reading it as relative makes the bot ASK for the final amount, which is the safe behaviour; the absolute form is what this case checks."
+  },
+  {
+   "id": "p34",
+   "origin": "written",
+   "message": "que quede en 24 mil",
+   "sale_currency": "MXN",
+   "balance": "15000",
+   "expected": {
+    "action": "correct",
+    "amount": "24000",
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false,
+    "scope": null
+   },
+   "note": "PAG-10: does not say total or payment: the system asks."
+  },
+  {
+   "id": "p35",
+   "origin": "written",
+   "message": "que el total pagado quede en 24 mil",
+   "sale_currency": "MXN",
+   "balance": "15000",
+   "expected": {
+    "action": "correct",
+    "amount": "24000",
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false,
+    "scope": "total"
+   },
+   "note": "PAG-10: the whole sum."
+  },
+  {
+   "id": "p36",
+   "origin": "written",
+   "message": "ajusta el total pagado a 20 mil",
+   "sale_currency": "MXN",
+   "balance": "15000",
+   "expected": {
+    "action": "correct",
+    "amount": "20000",
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false,
+    "scope": "total"
+   },
+   "note": "PAG-10: the whole sum."
+  },
+  {
+   "id": "p37",
+   "origin": "written",
+   "message": "ese abono fue de 4 mil",
+   "sale_currency": "MXN",
+   "balance": "15000",
+   "expected": {
+    "action": "correct",
+    "amount": "4000",
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false,
+    "scope": "payment"
+   },
+   "note": "PAG-10: one payment."
+  },
+  {
+   "id": "p38",
+   "origin": "written",
+   "message": "cambia lo abonado a 30 mil",
+   "sale_currency": "MXN",
+   "balance": "15000",
+   "expected": {
+    "action": "correct",
+    "amount": "30000",
+    "currency": null,
+    "pay_date": null,
+    "equivalent": null,
+    "settles_balance": false,
+    "refers_to_date": null,
+    "relative": false,
+    "scope": null
+   },
+   "note": "PAG-10: ambiguous on purpose, the system asks. 'Pagado, 35 mil' of the chat is not a case: alone it is a new payment, and in the chat the flow already knows it is a correction."
   }
  ]
 }

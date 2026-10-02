@@ -122,14 +122,16 @@ the bot does on its own. Agreed with Edgar; the details of each point are being 
   sale's owner or the tenant's owner can ask for; (6) each document delivered leaves a record of
   who asked and when.
 
-- Logging a payment (request 9), eight rules; the bot only records, it doesn't collect: (1) it always confirms
+- Logging a payment (request 9), ten rules (the ninth and tenth are below); the bot only records, it doesn't collect: (1) it always confirms
   amount and sale before saving; (2) the currency is the sale's and, if the payment comes in another, it asks
   for its equivalent; (3) it proposes the payment date (today) and it's corrected in the summary; (4) a proof
   sent along with the payment is saved as a payment-proof document tied to that payment;
   (5) only for sales: for a quote it replies that it should be converted first, and a cancelled sale doesn't
   accept payments; (6) a payment larger than the balance warns and asks for confirmation, it isn't blocked; (7) an identical payment
   (amount, date and sale) asks whether it's another one; (8) correcting a payment is allowed with confirmation and
-  history, and deleting it isn't done over WhatsApp.
+  history, and deleting it isn't done over WhatsApp; (9) the balance is computed from the current payments; (10) **added 2026-10-01 (Edgar):** when someone gives an amount to
+  correct on a sale with several payments and does not say whether it is the total paid or one payment, the bot asks; if it is the total, the code computes the difference and the person
+  chooses which payment takes it (or a new payment, if the total goes up); it is always an ordinary correction or a new payment with confirmation, never an adjustment entry.
 
 - Setting a reminder (request 10), eight rules: (1) it always confirms how it understood the when;
   (2) default time 9:00 am Mexico time; (3) if the date already passed or is ambiguous, it asks;

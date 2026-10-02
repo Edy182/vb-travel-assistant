@@ -1256,6 +1256,29 @@ def pay_a_relative_ask_is_answered_once_and_corregir_keeps_the_payment(scene):
     return "ok", ""
 
 
+def pay_a_total_asks_total_or_payment_then_which_payment_takes_the_difference(scene):
+    """PAG-10: "que quede en 24 mil" on a sale with two payments: the total or one payment? "del total" typed; then the person chooses which payment takes the 9,000 less."""
+    from datetime import date
+    from decimal import Decimal
+    from staff_bot_v2.nodes.payment_tools import record_payment
+    operation_id = seed_sale(scene, "Beatriz Olmos Pardo", "Cancún", price="48000")
+    for key, amount, day in (("seed1", "23000", date(2026, 9, 29)), ("seed2", "10000", date(2026, 9, 30))):
+        record_payment(scene.conn, scene.tenant, scene.person, operation_id=operation_id, amount=Decimal(amount), pay_date=day, idempotency_key=key)
+    first = scene.say("Cambia lo abonado de Beatriz, que quede en 24 mil")
+    if "total pagado o el monto de un abono" not in text_of(first):
+        return "WRONG", f"the scope was not asked: {text_of(first)[:200]}"
+    which = scene.say("del total")
+    if "Hay que bajar $9,000" not in text_of(which):
+        return "WRONG", f"'del total' did not lead to the choice of payment: {text_of(which)[:200]}"
+    sent = scene.say(button=next(b["id"] for b in which[-1][1]["buttons"] if "$23,000" in b["label"]))
+    shown = text_of(sent)
+    if "Antes: $23,000" not in shown or "$14,000" not in shown:
+        return "WRONG", shown[:240]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = pay_payments(scene, operation_id)
+    return ("ok", "") if sorted(r[0] for r in rows if r[1] == "active") == [Decimal("10000.00"), Decimal("14000.00")] else ("WRONG", f"rows {rows}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl")]
 

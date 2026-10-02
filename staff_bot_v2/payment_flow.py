@@ -120,7 +120,7 @@ def sale_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int,
         intent = dataclasses.replace(intent, action=action)
     if intent.action == "correct" and intent.relative:   # "quítale 2 mil": the new amount is not 2 mil; the final value is asked, never computed
         # the text kept for the answer does NOT carry "quítale 2 mil": read together with it, the answer "35 mil" was read as relative again and the same question came back three times
-        return _ask_data(conn, user, sale, f"Corregir un abono de {sale.client}", ["amount"], None,
+        return _ask_data(conn, user, sale, f"Corregir lo abonado de {sale.client}", ["amount"], None,
                          extra={"lead": f"Corrijo un abono de la venta de {sale.client}.", "ask": "¿Cuál es el monto correcto del abono? Dime el valor final, no cuánto quitar o poner.", "payment_id": payment_id},
                          storage=storage, proof=proof, action="correct")
     if intent.action == "delete":
@@ -188,6 +188,17 @@ def _payment_label(payment: PaymentRow) -> Option:
     return Option(str(payment.id), format_money(payment.amount, payment.currency), format_date(payment.date))
 
 
+def _intent_to_row(intent: PaymentIntent) -> dict:
+    return {"amount": None if intent.amount is None else str(intent.amount), "currency": intent.currency, "pay_date": intent.pay_date.isoformat() if intent.pay_date else None,
+            "equivalent": None if intent.equivalent is None else str(intent.equivalent), "refers_to_date": intent.refers_to_date.isoformat() if intent.refers_to_date else None}
+
+
+def _intent_from_row(row: dict, *, scope: str | None) -> PaymentIntent:
+    return PaymentIntent("correct", None if row["amount"] is None else Decimal(row["amount"]), row["currency"], date.fromisoformat(row["pay_date"]) if row["pay_date"] else None,
+                         None if row["equivalent"] is None else Decimal(row["equivalent"]), refers_to_date=date.fromisoformat(row["refers_to_date"]) if row.get("refers_to_date") else None,
+                         scope=scope)
+
+
 def correction_step(conn, user: User, sale: SaleForPayment, intent: PaymentIntent, text: str, *, today: date, storage=None, proof: dict | None = None,
                     payment_id: int | None = None) -> dict:
     payments = active_payments(conn, user["tenant_id"], sale.id)
@@ -201,6 +212,15 @@ def correction_step(conn, user: User, sale: SaleForPayment, intent: PaymentInten
     else:  # which one: the one the person dated ("el de ayer") if exactly one has that date, else they are asked
         same_day = [p for p in payments if intent.refers_to_date and p.date == intent.refers_to_date]
         target = same_day[0] if len(same_day) == 1 else None
+    if target is None and payment_id is None and intent.amount is not None and intent.pay_date is None:   # PAG-10: an amount that may be the total paid, not one payment's
+        if intent.scope == "total":
+            return total_step(conn, user, sale, payments, intent.amount, intent.currency, text, storage=storage, proof=proof)
+        if intent.scope is None:
+            subject = {"flow": FLOW, "purpose": "amount_scope", "operation_id": sale.id, "text": text, "client": sale.client, "amount": format_money(intent.amount, intent.currency or sale.currency),
+                       "proof": _keep(conn, storage, user, sale.id, proof), "intent": _intent_to_row(intent)}
+            _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.AMOUNT_SCOPE, subject,
+                                            [Option("total", "El total pagado"), Option("payment", "Un abono")], operation_id=sale.id)
+            return with_focus(_ask(messages), sale.id)
     if target is None:
         subject = {"flow": FLOW, "purpose": "payment_which", "operation_id": sale.id, "text": text, "client": sale.client, "proof": _keep(conn, storage, user, sale.id, proof),
                    "intent": {"amount": None if intent.amount is None else str(intent.amount), "currency": intent.currency,
@@ -209,6 +229,30 @@ def correction_step(conn, user: User, sale: SaleForPayment, intent: PaymentInten
                                         operation_id=sale.id)
         return with_focus(_ask(messages), sale.id)
     return propose_correction(conn, user, sale, target, intent, text, today=today, storage=storage, proof=proof)
+
+
+def total_step(conn, user: User, sale: SaleForPayment, payments: list[PaymentRow], target: Decimal, currency: str | None, text: str, *, storage=None, proof: dict | None = None) -> dict:
+    """PAG-10: "the total paid is X". The total is not stored, it is the sum of the payments, so it is reached by moving ONE payment (or adding one): the code computes the difference
+    and the options show the result, the person chooses which one takes it, and what follows is the usual correction (or new payment) with its summary. Never a negative adjustment
+    and never a payment chosen by the bot. The most recent payment comes first (the refunds of Stripe default to it)."""
+    if currency and currency != sale.currency:
+        return with_focus(_not_done(f"el total lo cuento en {sale.currency}. Dime el monto en esa moneda."), sale.id)
+    current = sum((p.amount for p in payments), Decimal(0))
+    target = money(target)
+    change = target - current
+    if change == 0:
+        return with_focus(_not_done(f"los abonos de esa venta ya suman {format_money(current, sale.currency)}: no hay nada que cambiar."), sale.id)
+    ordered = sorted(payments, key=lambda p: (p.date, p.id), reverse=True)
+    short = lambda amount: format_money(amount, sale.currency).removesuffix(f" {sale.currency}")   # a button holds 20 characters: the currency is in the question
+    options = [Option("new", f"Nuevo +{short(change)}", "abono nuevo por la diferencia")] if change > 0 else []
+    options += [Option(str(p.id), f"{short(p.amount)} → {short(p.amount + change)}", format_date(p.date)) for p in ordered if p.amount + change > 0]
+    if not options:
+        return with_focus(_not_done(f"ningún abono alcanza para bajar el total hasta {format_money(target, sale.currency)}. Corrígelos uno por uno."), sale.id)
+    subject = {"flow": FLOW, "purpose": "total_target", "operation_id": sale.id, "text": text, "client": sale.client, "current_amount": str(current), "change_amount": str(change),
+               "current": format_money(current, sale.currency), "target": format_money(target, sale.currency), "change": format_money(abs(change), sale.currency),
+               "raise": change > 0, "proof": _keep(conn, storage, user, sale.id, proof)}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_FOR_TOTAL, subject, options[:6], operation_id=sale.id)
+    return with_focus(_ask(messages), sale.id)
 
 
 def propose_correction(conn, user: User, sale: SaleForPayment, payment: PaymentRow, intent: PaymentIntent, text: str, *, today: date, storage=None,
@@ -332,6 +376,24 @@ def correct_proposal(conn, user: User, proposal: confirm.Proposal) -> dict:
 
 # ---- the way back in: an answered question ----
 
+def _apply_total(conn, user: User, subject: dict, chosen: dict, *, today: date, storage=None, proof: dict | None = None) -> dict:
+    """The person chose what takes the difference to the total. The payments are read again: if they are not what the question showed, nothing is proposed (the figures in the options
+    would be wrong)."""
+    sale = load_sale(conn, user["tenant_id"], int(subject["operation_id"]))
+    if sale is None:
+        return _say(ResultType.NOT_FOUND)
+    payments = active_payments(conn, user["tenant_id"], sale.id)
+    if str(sum((p.amount for p in payments), Decimal(0))) != subject["current_amount"]:
+        return with_focus(_not_done("los abonos de esa venta cambiaron desde que te pregunté. Dime otra vez cuánto debe sumar el total."), sale.id)
+    change = Decimal(subject["change_amount"])
+    if chosen["value"] == "new":
+        return _propose(conn, user, sale, ACTION_LOG, amount=change, original_amount=None, original_currency=None, pay_date=today, text=subject["text"], storage=storage, proof=proof)
+    payment = next((p for p in payments if p.id == int(chosen["value"])), None)
+    if payment is None or payment.amount + change <= 0:
+        return _say(ResultType.NOT_FOUND)
+    return propose_correction(conn, user, sale, payment, PaymentIntent("correct", payment.amount + change), subject["text"], today=today, storage=storage, proof=proof)
+
+
 def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcome, *, today: date, storage=None) -> dict:
     """What an answered question leads to. A chosen id comes from the options WE stored, never from the person's words; a typed answer is read together with the original message."""
     subject, chosen = outcome.subject, outcome.answer
@@ -342,6 +404,14 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
         joined = f"{subject['text']}. {'Corrección: ' if purpose == 'fix' else ''}{chosen['text']}"
         return sale_step(conn, adapter, user, int(subject["operation_id"]), joined, today=today, storage=storage, proof=proof, action=subject.get("action"),
                          payment_id=subject.get("payment_id"))
+    if purpose == "amount_scope":
+        sale = load_sale(conn, user["tenant_id"], int(subject["operation_id"]))
+        if sale is None:
+            return _say(ResultType.NOT_FOUND)
+        intent = _intent_from_row(subject["intent"], scope=chosen["value"])
+        return correction_step(conn, user, sale, intent, subject["text"], today=today, storage=storage, proof=proof)
+    if purpose == "total_target":
+        return _apply_total(conn, user, subject, chosen, today=today, storage=storage, proof=proof)
     if purpose == "payment_which":
         sale = load_sale(conn, user["tenant_id"], int(subject["operation_id"]))
         payment = next((p for p in active_payments(conn, user["tenant_id"], int(subject["operation_id"])) if p.id == int(chosen["value"])), None)

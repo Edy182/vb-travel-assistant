@@ -45,6 +45,7 @@ class PaymentReading(BaseModel):
     equivalent: str | None = Field(description="That equivalent as a plain number, or null.")
     settles_balance: bool = Field(description="true if the message says the whole balance was paid ('liquidó', 'pagó todo', 'ya terminó de pagar') with no amount given.")
     refers_to_date: str | None = Field(description="Only for correct: the date (YYYY-MM-DD) of the payment being corrected if the message says which one ('el de ayer'), else null.")
+    scope: Literal["total", "payment"] | None = Field(description="Only for correct with an amount: total if the person means the whole sum paid on the sale ('que el total pagado quede en 24 mil', 'en total van 24 mil'); payment if they mean ONE payment ('el abono de ayer', 'ese abono'); null if the message does not say ('que quede en 24 mil', 'pagado 35 mil'). When unsure, null.")
     relative: bool = Field(description="true if the amount depends on the old one instead of being the new value ('quítale 2 mil', 'súmale 500', 'que sean 2 mil menos'). false for a stated amount.")
 
 
@@ -59,6 +60,7 @@ class PaymentIntent:
     settles_balance: bool = False
     refers_to_date: date | None = None
     relative: bool = False
+    scope: str | None = None   # correct only: "total" (the sum of all the sale's payments), "payment" (one of them) or None (not said: the person is asked)
 
 
 SYSTEM_PROMPT = """A salesperson at a Mexican travel agency tells a WhatsApp assistant about a payment (an "abono") a client made on a sale. Messages are short, informal Spanish.
@@ -69,6 +71,9 @@ Rules:
   abono", "elimina ese pago", "quita ese abono").
 - "Cambia la cantidad que ha pagado", "corrige lo que pagó", "modifica el abono", "cambia a pagado 45 mil", "ponle 6 mil al abono" are corrections (correct), also when no amount is said. "Quítale
   2 mil" or "súmale 500" to what was paid is a correction with a RELATIVE amount (relative true): never delete, and never copy 2 mil as the new amount.
+- scope (correct with an amount only): "total" when the person means the WHOLE sum paid on the sale ("que el total pagado quede en 24 mil", "en total van 24 mil"); "payment" when they
+  mean ONE payment ("el abono de ayer fueron 4 mil", "ese abono"); null when the message does not say which ("que quede en 24 mil", "pagado 35 mil", "cambia lo abonado a 30 mil"). When
+  unsure, null: the system asks, and a wrong guess changes the wrong figure.
 - A message that says what a payment ALREADY RECORDED really was ("el abono de ayer fueron 4 mil", "eran 3,000, no 2,000", "me equivoqué") is a correction, not a new payment: the
   words "el abono" plus an earlier date and a different amount point to it. A message that says somebody paid something ("pagó 4 mil ayer") is a new payment.
 - For a correction: date is the NEW date if the person gives one; refers_to_date is the date of the payment being corrected ("el de ayer", "no el 26").
@@ -124,7 +129,7 @@ def check_reading(reading: PaymentReading, message: str) -> PaymentIntent:
     return PaymentIntent(
         action=reading.action, amount=amount, currency=reading.currency if reading.currency in CURRENCIES else None, pay_date=_day(reading.date),
         equivalent=_number(reading.equivalent_words, reading.equivalent, message), settles_balance=settles, refers_to_date=_day(reading.refers_to_date),
-        relative=bool(reading.relative) and reading.action == "correct")
+        relative=bool(reading.relative) and reading.action == "correct", scope=reading.scope if reading.action == "correct" and reading.scope in ("total", "payment") else None)
 
 
 def interpret_payment(conn, tenant_id: int, adapter: llm.ProviderAdapter, *, message_text: str, sale_currency: str, balance: Decimal | None, today: date,
