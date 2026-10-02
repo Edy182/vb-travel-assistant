@@ -301,6 +301,36 @@
     "field": null,
     "new_value": null
    }
+  },
+  {
+   "id": "s18",
+   "origin": "real",
+   "message": "borralos",
+   "expected": {
+    "action": "delete",
+    "supplier_name": null,
+    "contacts": [],
+    "target": null,
+    "contact_name": null,
+    "field": null,
+    "new_value": null
+   },
+   "note": "The chat of 2026-10-02: read as unclear because no supplier is named; it is a delete and the system asks which."
+  },
+  {
+   "id": "s19",
+   "origin": "real",
+   "message": "borra los 2 proveedores",
+   "expected": {
+    "action": "delete",
+    "supplier_name": null,
+    "contacts": [],
+    "target": null,
+    "contact_name": null,
+    "field": null,
+    "new_value": null
+   },
+   "note": "The chat of 2026-10-02: read as unclear because no supplier is named; it is a delete and the system asks which."
   }
  ]
 }

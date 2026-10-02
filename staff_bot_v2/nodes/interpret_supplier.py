@@ -85,6 +85,8 @@ Rules:
 - action: add for a new supplier ("agrega a Mayoreo Sol") or new contact people for one ("a Mayoreo Sol agrégale a Pedro, 55 1234 5678"); change to rename a supplier or change a contact's
   name, phone or email ("el teléfono de Pedro de Mayoreo Sol es 55 9999 0000", "Mayoreo Sol ahora se llama Sol Viajes"); delete to remove a supplier or a contact ("borra a Mayoreo Sol",
   "quita a Pedro de Mayoreo Sol"); unclear for anything else, including looking something up.
+- A request to delete, change or add with no supplier named ("bórralos", "borra los 2 proveedores", "cámbialo") is still that action: leave supplier_name null, the system asks which one. Use
+  unclear only for what is not about the directory at all.
 - supplier_name: the supplier exactly as written. For a rename it is the CURRENT name; the new one goes in new_value.
 - contacts (add only): each person with the name, phone and email exactly as written; leave null what is not written. NEVER invent a name, a phone or an email.
 - change and delete: target says whether it is the supplier itself or one of its people; contact_name is that person's name; for a change, field and new_value say what becomes what.

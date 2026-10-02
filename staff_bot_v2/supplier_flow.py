@@ -25,6 +25,8 @@ Uses `langgraph` (the graph) and our own adapter for the model (no LangChain).
 """
 from __future__ import annotations
 
+import dataclasses
+
 from staff_bot_v2 import confirm, llm, spend
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.nodes import ask_for_data as afd
@@ -40,8 +42,9 @@ REQUEST = 11
 ACTION_DELETE = "delete_supplier"
 ACTIONS = (ACTION_DELETE,)
 NO_PERMISSION_WHO = "el dueño de la franquicia"
-WHAT_I_DO = ("Puedo agregar un proveedor o un contacto, cambiar sus datos o borrarlos. Dime cuál y los datos, por ejemplo «agrega a Mayoreo Sol, contacto Pedro 55 1234 5678».")
+WHAT_I_DO = ("no entendí qué hacer con el directorio. Puedo agregar un proveedor o un contacto, cambiar sus datos o borrarlos. Dime cuál y los datos, por ejemplo «agrega a Mayoreo Sol, contacto Pedro 55 1234 5678».")
 GONE = "ese proveedor ya no está en el directorio."
+MAX_NAME_ANSWER = 120
 FIELD_LABEL = {"name": "el nombre", "phone": "el teléfono", "email": "el correo"}
 
 
@@ -63,8 +66,11 @@ def _ask(messages) -> dict:
 
 # ---- questions ----
 
-def _ask_data(conn, user: User, path: str, text: str, lead: str, ask: str, *, supplier_id: int | None = None) -> dict:
-    subject = {"flow": FLOW, "purpose": "data", "path": path, "text": text, "lead": lead, "ask": ask, "supplier_id": supplier_id}
+def _ask_data(conn, user: User, path: str, text: str, lead: str, ask: str, *, supplier_id: int | None = None, intent: SupplierIntent | None = None, asks_name: bool = False) -> dict:
+    """`asks_name`: the question is "which supplier?", so the answer IS the name: the first reading rides in the question and the answer fills the name, with no second reading (the
+    combined text "borra los 2 proveedores. Zeta Uno" was read with no name, and the same question came back)."""
+    subject = {"flow": FLOW, "purpose": "data", "path": path, "text": text, "lead": lead, "ask": ask, "supplier_id": supplier_id,
+               "asks": "supplier_name" if asks_name else None, "intent": intent.to_row() if intent else None}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.SUPPLIER_DATA, subject, [])
     return _ask(messages)
 
@@ -120,7 +126,8 @@ def _pick_supplier(conn, user: User, intent: SupplierIntent, text: str, path: st
         supplier = load_supplier(conn, tenant_id, supplier_id)
         return (supplier, None) if supplier else (None, _not_done(GONE))
     if not intent.supplier_name:
-        return None, _ask_data(conn, user, path, text, "Sobre el directorio de proveedores.", "¿De cuál proveedor hablas?")
+        return None, _ask_data(conn, user, path, text, "Sobre el directorio de proveedores.", "¿De cuál proveedor hablas? Si son varios, los hago de uno en uno: dime el primero.",
+                                  intent=intent, asks_name=True)
     match = resolve_supplier(conn, tenant_id, intent.supplier_name)
     if match.outcome == Outcome.EXACT:
         return load_supplier(conn, tenant_id, match.chosen.id), None
@@ -165,7 +172,7 @@ def _saved(kind: str, saved: Saved, intent: SupplierIntent) -> dict:
 def add_step(conn, user: User, intent: SupplierIntent, text: str, *, supplier_id: int | None = None, new: bool = False) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     if not intent.supplier_name and supplier_id is None:
-        return _ask_data(conn, user, "add", text, "Para el directorio de proveedores.", "¿Cómo se llama el proveedor?")
+        return _ask_data(conn, user, "add", text, "Para el directorio de proveedores.", "¿Cómo se llama el proveedor?", intent=intent, asks_name=True)
     incomplete = next((c for c in intent.contacts if c.problem), None)   # rule 2: a contact is a name and a phone or an email
     if incomplete:
         who = incomplete.name or "esa persona"
@@ -227,7 +234,7 @@ def delete_step(conn, user: User, intent: SupplierIntent, text: str, *, supplier
         contact, said = _pick_contact(conn, user, intent, text, "delete", supplier, contact_id)
         if contact is None:
             return said
-    elif intent.target is None:
+    elif intent.target is None and supplier.contacts:   # with no contacts there is nothing but the supplier to delete: it is not asked
         return _ask_data(conn, user, "delete", text, f"Sobre {supplier.name}.", "¿Borro el proveedor completo o solo a una persona de contacto? Si es una persona, dime cuál.", supplier_id=supplier.id)
     operations = usage_count(conn, tenant_id, contact_id=contact.id) if contact else usage_count(conn, tenant_id, supplier_id=supplier.id)
     data = {"supplier_id": supplier.id, "contact_id": contact.id if contact else None, "source_text": text[-500:]}
@@ -269,6 +276,9 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
     question belongs to."""
     subject, chosen = outcome.subject, outcome.answer
     purpose = subject.get("purpose")
+    if purpose == "data" and subject.get("asks") == "supplier_name":
+        name = " ".join(chosen["text"].split())[:MAX_NAME_ANSWER]
+        return route(conn, user, dataclasses.replace(SupplierIntent.from_row(subject["intent"]), supplier_name=name), subject["text"], supplier_id=subject.get("supplier_id"))
     if purpose == "data":
         return supplier_step(conn, adapter, user, f"{subject['text']}. {chosen['text']}", path=subject["path"], supplier_id=subject.get("supplier_id"))
     if purpose == "supplier":

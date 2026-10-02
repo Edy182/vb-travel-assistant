@@ -1348,6 +1348,22 @@ def sup_the_owner_changes_a_contacts_phone(scene):
     return ("ok", "") if phone == "+525599990000" and "Hecho" in said else ("WRONG", f"{phone}: {said[:200]}")
 
 
+def sup_a_delete_with_no_name_asks_which_and_goes_one_at_a_time(scene):
+    """The chat of 2026-10-02: "Borra los 2 proveedores" answered "no lo hice: puedo agregar un proveedor..." because no name was said."""
+    from staff_bot_v2.nodes.supplier_tools import create_supplier
+    create_supplier(scene.conn, scene.tenant, scene.person, "Zeta Uno", [])
+    create_supplier(scene.conn, scene.tenant, scene.person, "Zeta Dos", [])
+    asked = text_of(scene.say("Borra los 2 proveedores Zeta", role="owner"))
+    if "de uno en uno" not in asked:
+        return "WRONG", f"no question about which one: {asked[:240]}"
+    sent = scene.say("Zeta Uno", role="owner")
+    shown = text_of(sent)
+    if "borrar un proveedor del directorio" not in shown or "Zeta Uno" not in shown:
+        return "WRONG", f"the answer did not lead to the delete of that one: {shown[:240]}"
+    scene.say(button=proposal_button(sent, "ok"), role="owner")
+    return ("ok", "") if _suppliers_of(scene) == ["Zeta Dos"] else ("WRONG", str(_suppliers_of(scene)))
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup")]
 
