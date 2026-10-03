@@ -220,8 +220,8 @@ def _supplier_saved(data: dict) -> str:
 
 
 GREETING_TEXT = ("Hola, soy Voyage. Registro cotizaciones y ventas, consulto operaciones, apunto abonos, guardo o te mando archivos y pongo recordatorios. "
-                 "Mándame el texto, un PDF o una captura.\n\nSi tienes un chat exportado de WhatsApp, toca el botón o escribe /zip y te doy el enlace para subirlo. ¿Qué necesitas?")
-UPLOAD_HINT = "Si tienes un chat exportado de WhatsApp, escribe /zip y te doy el enlace para subirlo."
+                 "Mándame el texto, un PDF o una captura.\n\nSi tienes un chat exportado de WhatsApp, toca el botón o escribe /chat y te doy el enlace para subirlo. ¿Qué necesitas?")
+UPLOAD_HINT = "Si tienes un chat exportado de WhatsApp, escribe /chat y te doy el enlace para subirlo."
 
 
 def result_messages(result: Result) -> list[OutputMessage]:

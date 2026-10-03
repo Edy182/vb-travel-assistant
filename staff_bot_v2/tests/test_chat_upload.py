@@ -274,7 +274,7 @@ def test_a_staged_chat_nobody_answered_is_deleted_after_its_question_died_and_no
 
 # ---- the person can find out (document 34 C) ----
 
-@pytest.mark.parametrize("text", ["zip", "/zip", "/ZIP", "ZIP", "el zip", "Tengo un zip", "export", "Exportar", "exportación", "chat", "subir un chat", "Subir conversación", "tengo una conversación exportada", "¡zip!", " zip. "])
+@pytest.mark.parametrize("text", ["zip", "/zip", "/chat", "/CHAT", "ZIP", "el zip", "Tengo un zip", "export", "Exportar", "exportación", "chat", "subir un chat", "Subir conversación", "tengo una conversación exportada", "¡zip!", " zip. "])
 def test_the_words_that_ask_for_the_link_are_recognised_with_accents_case_and_punctuation_ignored(text):
     from staff_bot_v2.nodes.shortcuts import asks_for_the_upload_link
     assert asks_for_the_upload_link(text) is True
@@ -292,7 +292,7 @@ def test_the_greeting_says_what_it_reads_and_offers_the_link_as_a_button_and_as_
     monkeypatch.setenv(download_links.SECRET_ENV, "s" * 32)
     [(kind, body)] = scene.say("Hola")
     assert kind == "buttons" and [(b["label"], b["id"]) for b in body["buttons"]] == [("Subir un chat", "help:upload")] and scene.model.calls == 0
-    for fact in ("PDF", "captura", "chat exportado de WhatsApp", "/zip", "enlace"):
+    for fact in ("PDF", "captura", "chat exportado de WhatsApp", "/chat", "enlace"):
         assert fact in body["body"]
     [(kind, link)] = scene.say(button="help:upload")                                       # the tap gives the same link as the word, with no model
     assert kind == "text" and "/subir/" in link["body"] and scene.model.calls == 0
@@ -311,5 +311,5 @@ def test_not_understanding_teaches_the_word_at_the_moment_a_person_is_lost(scene
     from staff_bot_v2 import wording
     from staff_bot_v2.contracts import Result, ResultType
     [message] = wording.result_messages(Result(type=ResultType.UNCLEAR, data={}))
-    assert "escribe /zip" in message.body and wording.UPLOAD_HINT in message.body
+    assert "escribe /chat" in message.body and wording.UPLOAD_HINT in message.body
 
