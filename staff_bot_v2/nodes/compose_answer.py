@@ -117,6 +117,76 @@ def _list(results: dict) -> str:
     return head + "\n\n" + "\n\n".join(blocks) + "\n\n" + foot
 
 
+KIND_WORD = {"sale": "Venta", "quote": "Cotización"}
+STATUS_WORD = {"active": "activa", "cancelled": "cancelada", "lost": "cancelada"}      # a lost quote reads as cancelled (CAN-09)
+LEG_WORD = {"outbound": "Ida", "return": "Vuelta", "other": "Vuelo"}
+PASSENGER_WORD = {"adult": "adulto", "child": "menor"}
+NOTES_MAX = 300
+# What a franchise expects to find in a record, in the order it is named when it is missing; the ones that only mean something for a sale are marked.
+EXPECTED = (("departure_date", "fecha de salida", False), ("return_date", "fecha de regreso", False), ("price", "precio", False), ("client_phone", "teléfono del cliente", False), ("hotel", "hotel", False),
+            ("departure_city", "ciudad de salida", False), ("supplier", "proveedor", False), ("booking_number", "número de reserva", True), ("payment_due_date", "fecha límite de pago", True))
+
+
+def _clean(value) -> str:
+    """A value from the database inside a message: one line, and without the marks that would turn part of it into bold or italics."""
+    return " ".join(str(value).translate(FORMAT_MARKS).split())
+
+
+def _amount(value, currency: str | None) -> str:
+    return _money(value, currency) if currency else f"${Decimal(value):,.2f}"
+
+
+def _moment(value: str) -> str:
+    """"2026-12-20 17:45" as "20 dic 2026 17:45"."""
+    return f"{_when(value[:10])} {value[11:16]}"
+
+
+def render_detail(op: dict) -> str:
+    """The whole record of ONE operation as a card (Edgar, 2026-10-03: "el detalle en un formato ordenado de lista"; document 07): the folio and the client in bold, the state, then the groups Viaje, Dinero, Abonos, Reserva and Notas, one
+    "label: value" per line and no separator marks; a group with nothing to say is not shown; what is not recorded goes in ONE last line (never an invented value, never the word None). Built by code: every value in it IS a value of the
+    record, so it needs no check, and the commission appears only when the tool let this person see it (the tool puts a parenthesised note in its place otherwise)."""
+    sale, currency = op["type"] == "sale", op.get("currency")
+    folio = f"Folio {op['folio']}" if op.get("folio") is not None else "Sin folio"
+    reason = f" (motivo: {_clean(op['closure_reason'])})" if op["status"] in CANCELLED_STATUSES and op.get("closure_reason") else ""
+    head = [f"*{folio}: {_clean(op['client'])}*", f"{KIND_WORD[op['type']]} {STATUS_WORD[op['status']]}{reason}"]
+
+    trip = [("Destino", op.get("destination")), ("Ciudad de salida", op.get("departure_city")), ("Salida", op.get("departure_date") and _when(op["departure_date"])),
+            ("Regreso", op.get("return_date") and _when(op["return_date"])), ("Hotel", op.get("hotel")), ("Categoría", op.get("hotel_category"))]
+    for flight in op.get("flights") or []:
+        route = " a ".join(part for part in (flight.get("from"), flight.get("to")) if part)
+        said = ", ".join(part for part in (" ".join(p for p in (flight.get("airline"), flight.get("number")) if p), route, flight.get("departs") and _moment(flight["departs"])) if part)
+        trip.append((LEG_WORD.get(flight["leg"], "Vuelo"), said))
+    passengers = op.get("passengers") or []
+    if passengers:
+        trip.append(("Pasajeros", ", ".join(f"{_clean(p['name'])} ({PASSENGER_WORD.get(p['type'], p['type'])}{f', {p['age']} años' if p.get('age') else ''})" for p in passengers)))
+    elif op.get("adults") or op.get("children"):
+        counts = [f"{op['adults']} adulto{'s' if op['adults'] != 1 else ''}" if op.get("adults") else None, f"{op['children']} menor{'es' if op['children'] != 1 else ''}" if op.get("children") else None]
+        trip.append(("Viajan", ", ".join(c for c in counts if c)))
+
+    visible_commission = op.get("commission") is not None and not str(op["commission"]).startswith("(")
+    money = [("Precio", op.get("price") and _amount(op["price"], currency)), ("Cotizado originalmente", op.get("quoted_price") and _amount(op["quoted_price"], currency)),
+             ("Pagado", op.get("paid") and _amount(op["paid"], currency)), ("Saldo", op.get("balance") and _amount(op["balance"], currency)),
+             ("Fecha límite de pago", op.get("payment_due_date") and _when(op["payment_due_date"])), ("Comisión", _amount(op["commission"], currency) if visible_commission else None)]
+    payments = [(_when(p["date"]), _amount(p["amount"], p["currency"]) + (f" (pagó {_amount(p['paid_in'], p['paid_currency'])})" if p.get("paid_in") and p.get("paid_currency") and p["paid_currency"] != p["currency"] else ""))
+                for p in op.get("payments") or []]
+    booking = [("Proveedor", op.get("supplier")), ("Número de reserva", op.get("booking_number")), ("Vendedor", op.get("salesperson")), ("Teléfono del cliente", op.get("client_phone")),
+               ("Fecha de venta" if sale else "Fecha de cotización", (op.get("booked_on") if sale else op.get("quoted_on")) and _when(op.get("booked_on") if sale else op.get("quoted_on")))]
+
+    def group(title, rows):
+        lines = [f"{label}: {_clean(value)}" for label, value in rows if value]
+        return f"*{title}*\n" + "\n".join(lines) if lines else None
+
+    notes = " ".join(str(op["notes"]).split()) if op.get("notes") else ""
+    blocks = ["\n".join(head), group("Viaje", trip), group("Dinero", money), group("Abonos", payments), group("Reserva", booking),
+              f"*Notas*\n{_clean(notes[:NOTES_MAX])}{'…' if len(notes) > NOTES_MAX else ''}" if notes else None]
+    missing = [name for key, name, only_sale in EXPECTED if (sale or not only_sale) and not op.get(key)]
+    if sale and not visible_commission and op.get("commission") is None:
+        missing.append("comisión")
+    if missing:
+        blocks.append("Sin registrar: " + ", ".join(missing))
+    return "\n\n".join(block for block in blocks if block)
+
+
 def _money_lines(items: list[dict], label: str) -> str:
     return "\n".join(f"• {label}: {_money(i['total'], i['currency'])} ({i['count']})" for i in items)
 

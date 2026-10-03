@@ -27,7 +27,8 @@ from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.answer_general import answer_general
-from staff_bot_v2.nodes.compose_answer import compose_answer, render
+from staff_bot_v2.nodes.compose_answer import compose_answer, render, render_detail
+from staff_bot_v2.nodes.find_operation import asks_for_a_folio, folio_in
 from staff_bot_v2.focus import in_focus as _in_focus, with_focus as _with_focus
 from staff_bot_v2.nodes.plan_query import CheckedPlan, plan_query
 from staff_bot_v2.nodes.query_tools import aggregate_summary, look_up_supplier, operation_detail, search_operations
@@ -88,6 +89,13 @@ def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today
         detail = operation_detail(conn, user, focus[0])
         return _with_focus(_answer(conn, adapter, user, text, detail), focus[0]) if detail else _say(ResultType.NOT_FOUND)
     results = _run_plan(conn, user, plan, today=today)
+    if plan.tool == "search_operations" and asks_for_a_folio(text):
+        # "folio 7", "dime del folio 7": the person asked for THE OPERATION (the footer of every list invites it), not for one fact about it: the whole record as a card, built by code (document 07, update 2026-10-03)
+        if results["total"] == 0:
+            return _say(ResultType.NOT_FOUND, folio=folio_in(text))
+        detail = operation_detail(conn, user, results["ids"][0]) if results["total"] == 1 else None
+        if detail is not None:
+            return _with_focus(_say(ResultType.QUERY, text=render_detail(detail["operations"][0])), results["ids"][0])
     operation_id = results.get("focus_id")   # a figure that comes from ONE operation leaves that operation in focus
     if plan.tool == "search_operations" and plan.one_operation:
         if results["total"] == 0:
