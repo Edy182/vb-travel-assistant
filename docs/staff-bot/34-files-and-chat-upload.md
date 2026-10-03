@@ -1,7 +1,7 @@
 # Reading files and uploading chats (design, 2026-10-02)
 
-**Status: PROPOSED. Nothing in this document is built.** It integrates into the designs what documents 03, 06, 09, 20 and 24 already say about PDFs, images and exported chats, corrects one assumption that
-turned out false (an exported chat can never arrive by WhatsApp through Twilio) and declares every departure. Decisions that are Edgar's are marked **[EDGAR]**. The old bot already did part of this
+**Status: PROPOSED. Nothing in this document is built.** Decisions D4, D8, D9 and D10 were taken on 2026-10-02 on Edgar's delegation, with the reasons below; each is reversible. It integrates into the designs what documents 03, 06, 09, 20 and 24 already say about PDFs, images and exported chats, corrects one assumption that
+turned out false (an exported chat can never arrive by WhatsApp through Twilio) and declares every departure. The old bot already did part of this
 (`crm/media.py`, `crm/subida.py`, `app.py` route `/subir/<token>`); what it learned is used here.
 
 ## What the designs already say (read first, written list)
@@ -51,32 +51,47 @@ Everything becomes TEXT before `read_material` runs, so REG-08, REG-10, the draf
   FAQ) and pre-shrunk to 1568 px on the long edge unless the samples show small print being lost (above that, high-resolution models spend up to 4784 tokens per image).
   **Cost, from Anthropic's pages:** a PDF page is about 1,500 to 3,000 text tokens plus its image; an image of 1000x1000 px is about 1,300 tokens. At the prices in document 20 that is cents of a dollar per file; to be measured, not promised.
 - **D4. ID documents:** `sensitive: true` means nothing is transcribed and nothing is read; the bot says it does not read identity documents and suggests saving it ("guarda el pasaporte de Julián"), as in document 09
-  decision 5. This is the mitigation document 20 already proposed. **It does not avoid sending the picture to the provider** (the type cannot be known without looking): residual risk 2, declared, to be accepted
-  or not by Edgar together with the data-handling review document 20 already asks for. **[EDGAR]**
+  decision 5. This is the mitigation document 20 already proposed. **It does not avoid sending the picture to the provider** (the type cannot be known without looking): residual risk 2.
+  **DECIDED (2026-10-02): accepted, with four limits that make it small.** (1) A file is read only when the router decided the message is a REGISTRATION (request 1 or 2, which sees names and types, not content); a file sent
+  on its own goes to the documents flow, which saves and never reads. (2) A file whose name or message suggests an ID is not sent at all (document 20's second mitigation). (3) The instruction answers only `sensitive`
+  without transcribing. (4) Anthropic's retention page says retained data is never used for training without express permission, and zero data retention exists by contract
+  ([API and data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)); asking for it is Edgar's business decision, not a prerequisite. Minimization is the principle: nothing is sent
+  that the registration did not ask for, and nothing is kept longer than needed (see D10).
 - **D5. Where it sits and what the state holds:** inside the register subgraph, before `read_material`. The graph state keeps only references (the file's path or `document_id`), never bytes; the transcript is
   written to `drafts.material` (the database), keyed by the turn like drafts are (`source_turn`), so a re-run does not pay twice. The two LangGraph pages read for this (persistence and the graph API,
   docs.langchain.com) say nothing about binary data in the state; the only related warning is that checkpoints grow without bound. So the rule comes from our own documents 05 section 15, 09 and 26. Model nodes are not
   retried by the graph (`turn.py` retries only dropped database connections), and the spend caps apply (document 30).
 - **D6. The person sees it:** an immediate "Recibí el archivo, lo estoy leyendo" (document 18), and the summary adds one line: "Leído de un archivo: revisa las cifras contra el original." Reason: a digit misread
   by the transcription (an 8 for a 3) passes the literal check, because the check is against the transcript. The confirmation summary is the last barrier (document 24).
+- **D10. The source file goes into the client's file WITH the operation, without a second question (DECIDED 2026-10-02).** A PDF or image sent to register is kept as a PENDING document while the summary waits
+  and is attached to the new quote or sale in the same transaction that writes it, only when the person confirms; "Descartar" deletes it. This is the pattern payments already use for a proof of payment (PAG-04, document 10
+  decision 5), and document 09 says saving a document asks for no confirmation. The summary says it in one line ("También guardo el archivo en su expediente") so it is not silent. Reasons: one question per turn
+  (PED-04), and the file is the evidence of where the data came from. **Exceptions:** an identity document is never attached by this path (the documents flow decides and asks for the owner); an **exported chat is NOT
+  saved**, because it holds a third party's whole conversation (minimization): the data read from it and the evidence snippets stay in the draft and the person can ask to keep something explicitly. **Finding while
+  writing this:** `drafts.material` (up to 20,000 characters of the original text, which can be a pasted chat) is never cleared when a draft is confirmed, discarded or expired. It should be emptied when the draft closes; it is a
+  small separate change, listed in the order of work, not part of this design's code.
 - **D7. Gate before building the model part:** at least 10 real samples (text PDFs, a scanned PDF, screenshots of wholesalers' portals) in `evals/staff_v2/material_cases.json`, as the documents require
   for every model node. The text-PDF path needs no model and can be built first.
 
 ### B. Exported chats: the upload page
 Chosen because the alternatives do not work today: the attachment never arrives (above); waiting for Meta direct is a later decision (document 22); asking people to paste the text is what they cannot do with a
-60,000-line chat. **[EDGAR]** decides D8 and D9.
+60,000-line chat. D8 and D9 are decided below.
 1. **The trigger (no model):** a message whose text is only a file name ending in `.zip` or `.txt`, with no attachment (what WhatsApp leaves) is a shortcut (`understand`, document 13): the bot answers "WhatsApp no
    me deja recibir ese tipo de archivo. Súbelo aquí: <link>". *Not verified in v2 with a real attempt; the old bot's logs say this is what arrives.*
-2. **The link:** signed token (the same family as `download_links.py`: tenant, salesperson, purpose `upload`, expiry), no password, **D8: valid 1 hour** (proposed; the old bot used 30 days, which leaves a capability
-   in the chat history). A new link is one new file-name message away. Revoking all of them is changing the secret.
+2. **The link:** signed token (the same family as `download_links.py`: tenant, salesperson, purpose `upload`, expiry), no password, **D8, DECIDED (2026-10-02): valid 1 hour** (the old bot used 30 days, which leaves a capability
+   in the chat history). The W3C's good practices for capability URLs (a URL whose possession is the only credential; [W3C TAG](https://www.w3.org/TR/capability-urls/)) are the reason: it must be `https`, unguessable,
+   EXPIRE (single-use or time-limited), answer `410 Gone` when expired, cause no side effect on `GET` (ours only shows the form), carry no third-party scripts or links (the page is inline, as the old one was),
+   send `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`, and be revocable. A new link is one new file-name message away; revoking all of them is changing the secret.
 3. **The page `GET/POST /subir/<token>`:** a mobile form. The upload limit is raised for this route only (the webhook's 1 MB stays), 25 MB. By OWASP's file-upload guidance
    ([cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)): the type is decided by the file's real signature, never by the name or the declared type; names are never used;
    nothing is stored on the web server's disk; the size limit is checked AFTER decompression with a safe count; and "ZIP files are not recommended since they can contain all types of files". So:
    `.txt` is accepted as it is (the page tells people to export WITHOUT media: smaller and safer), and a `.zip` is opened only like this: at most 10,000 entries, encrypted refused, only the LARGEST `.txt` entry is read,
    in memory, through a reader that stops at 20 MB uncompressed (and refuses a compression ratio above 100); everything else in the zip (the photos) is ignored, never extracted. The text is decoded UTF-8 and the MOST RECENT
    150,000 characters are kept (the old bot's cut: the sale is in the recent part).
-4. **After the upload (no model):** the text is stored as a pending document of the person (document 09 decision 2: a file waiting for its owner) and the bot, through the outbox, asks **D9: "¿Es una cotización o una
-   venta?"** with two buttons, always (the chat does not say which; guessing would be the wrong default). The question's subject carries the document id, not the text. The answer starts `register_step` with that material;
+4. **After the upload (no model):** the text is stored as a pending document of the person (document 09 decision 2: a file waiting for its owner) and the bot, through the outbox, asks **D9, DECIDED (2026-10-02): "¿Es una cotización o una
+   venta?"** with two buttons, always. The chat does not say which, and the answer changes what is asked next (a sale also needs currency, commission and the payment due date), so a wrong guess costs turns, not one tap.
+   LangGraph's own patterns agree on asking: approval before a consequential step, and validating input with a question stored in the state and a conditional edge, never a loop inside one node
+   ([interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)); this bot keeps its questions as database rows instead of `interrupt()` (document 05 section 15), which is the same pattern with the pause outside the graph. The question's subject carries the document id, not the text. The answer starts `register_step` with that material;
    from there it is the normal flow: reading, summary, confirmation, in WhatsApp. This is a new `QuestionKind` (`MATERIAL_KIND`) in document 15's catalogue.
 5. **Limits of the capability:** the link can only create pending material for that person, never an operation (an operation still needs the person's confirmation in WhatsApp). At most 3 open uploads per person; at most
    5 posts per token. Every upload is written to the history. No session, so no CSRF surface beyond the token itself.
@@ -91,12 +106,13 @@ Chosen because the alternatives do not work today: the attachment never arrives 
 5. Office documents (docx, xlsx) arrive through Twilio but stay out of the allowlist (document 09); not covered here.
 
 ## Order of work and where it lands in the plan
-A new slice, **2b**, after slice 7: (1) `prepare_material` with local PDF text and the caps, no model; (2) `transcribe_document` for images and scans, after the samples (D7); (3) the upload page and the
+A new slice, **2b**, after slice 7: (0) clear `drafts.material` when a draft closes (D10, a small PR of its own); (1) `prepare_material` with local PDF text, the caps and the pending-document attachment (D10), no model; (2) `transcribe_document` for images and scans, after the samples (D7); (3) the upload page and the
 `MATERIAL_KIND` question. Each is its own PR. New rules: `REG-14` (files are turned into text before reading; a text PDF without a model; an ID document never transcribed) and `REG-15` (an exported chat arrives
 through the one-hour upload link; zip bounded; the bot asks quote or sale).
 
 ## Practice read for this document (pages opened, 2026-10-02)
 Anthropic: [PDF support](https://platform.claude.com/docs/en/build-with-claude/pdf-support), [Vision](https://platform.claude.com/docs/en/build-with-claude/vision). Twilio: [WhatsApp media](https://www.twilio.com/docs/whatsapp/guidance-whatsapp-media-messages).
 OWASP: [File upload cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html). pypdf: [extract text](https://pypdf.readthedocs.io/en/stable/user/extract-text.html).
-LangGraph: [persistence](https://docs.langchain.com/oss/python/langgraph/persistence) and [graph API](https://docs.langchain.com/oss/python/langgraph/graph-api): no guidance on binary data in the state.
+LangGraph: [persistence](https://docs.langchain.com/oss/python/langgraph/persistence) and [graph API](https://docs.langchain.com/oss/python/langgraph/graph-api): no guidance on binary data in the state; [interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts): approval and input-validation patterns.
+W3C: [Good practices for capability URLs](https://www.w3.org/TR/capability-urls/). Anthropic: [API and data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention).
 **Not verified:** that Twilio really delivers a bare file name for a zip (only the old bot's records say so); the 16 versus 20 MB limit; which of Sonnet and Haiku transcribes better; the real cost per file; Anthropic's data-handling terms for identity documents.
