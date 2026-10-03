@@ -8,7 +8,7 @@ to follow up on it. Today the bot doesn't distinguish quote from sale as request
 sale with the status "cotizada".
 
 ## What can be sent
-PDF, screenshot, link, exported chat (.txt or .zip) or dictated text. Several consecutive messages
+PDF, screenshot, link, exported chat (.txt or .zip) or dictated text. **Updated 2026-10-02 (document 34):** Twilio does not deliver `.zip` or `.txt` over WhatsApp, so an exported chat reaches the bot only through a one-hour upload link; PDFs and images are turned into text before reading. Several consecutive messages
 get joined into a single burst (12 s wait with files, 4 s with text). Not audio.
 
 ## What data the bot tries to extract (twenty fields, almost all can stay empty)

@@ -123,6 +123,9 @@ delivery with a signed link; `classify_request` with the 89-case set; `ask_for_d
 **Rules to write first:** `PRV-02`, `PRV-03`, `PRV-06`, `PRV-07`, `PRV-08` and `REG-13`.
 **Tasks:** `interpret_supplier`; similar names with `pg_trgm` and its threshold tuned with the initial load; E.164 phone numbers; soft delete.
 
+## Slice 2b: files and exported chats (proposed 2026-10-02, document 34, NOT built)
+**Rules:** `REG-14`, `REG-15`. **Tasks, one PR each:** (1) `prepare_material` with the caps and the local text of PDFs (no model); (2) `transcribe_document` for images and scanned PDFs, after at least 10 real samples are in the evaluation set; (3) the upload page, its signed link and the `MATERIAL_KIND` question. **Decisions for Edgar:** D4 (identity documents reach the provider before they are recognised), D8 (link valid 1 hour or 30 days), D9 (always ask quote or sale).
+
 ## Slice 8: audio (part of requests 1 and 2)
 **Pieces:** document 06. **Tasks:** try 5 to 10 real audio clips in Mexican Spanish with the speech provider, pick one, integrate the transcription with confidence and retries before the graph. **Done:** `REG-12` with a complete case. It's the easiest slice to cut.
 
