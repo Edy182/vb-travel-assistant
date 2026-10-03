@@ -335,6 +335,26 @@ def register_complete_quote(scene):
     return ("ok", "") if rows == want else ("WRONG", f"wrote {rows}")
 
 
+def register_a_wholesalers_pdf_with_text_is_read_and_proposed(scene):
+    """The real quote of a wholesaler (`evals/crm/casos/cotizacion_megatravel.pdf`, with its text layer): `prepare_material` reads its text locally and the model reads the quote from it."""
+    import pathlib
+    from datetime import date
+    from decimal import Decimal
+    pdf = (pathlib.Path(ROOT) / "evals" / "crm" / "casos" / "cotizacion_megatravel.pdf").read_bytes()
+    sent = scene.say("registra esta cotización", files=[("cotizacion.pdf", "application/pdf", pdf)])
+    if new_operations(scene):
+        return "WRONG", "wrote before the confirmation"
+    if not has_buttons(sent):
+        return "ASKED", text_of(sent)[:300]
+    shown = text_of(sent)
+    if "Lorena Gutierrez Mena" not in shown or "74,350" not in shown:
+        return "WRONG", shown[:300]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = new_operations(scene)
+    ok = len(rows) == 1 and rows[0][0] == "quote" and rows[0][2] == date(2027, 2, 12) and rows[0][3] == date(2027, 2, 18) and rows[0][4] == Decimal("74350.00")
+    return ("ok", "") if ok else ("WRONG", f"wrote {rows}")
+
+
 def register_no_price_asks_then_completes(scene):
     sent = scene.say("Cotización para Julián Rivas Carmona a Cancún del 20 al 27 de diciembre con Mayoreo Sol")
     if new_operations(scene) or has_buttons(sent):

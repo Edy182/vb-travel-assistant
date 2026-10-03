@@ -20,3 +20,5 @@ boto3>=1.35
 # zoneinfo (the salesperson's local date) needs the time-zone data, which a slim image doesn't carry.
 tzdata
 phonenumbers>=8.13
+# prepare_material (document 34): the text of a PDF with a text layer, read locally with no model. BSD licence (PyMuPDF is AGPL: not used).
+pypdf>=6.9.1

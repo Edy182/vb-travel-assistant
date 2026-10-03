@@ -35,6 +35,7 @@ from staff_bot_v2.focus import in_focus, with_focus
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import FIELD_PHRASE, AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.read_material import Extraction, read_material
+from staff_bot_v2.nodes.prepare_material import prepare_material
 from staff_bot_v2.nodes.convert_operation import can_convert, find_convertible_quotes, load_quote
 from staff_bot_v2.nodes.resolve_supplier import Outcome as SupplierOutcome
 from staff_bot_v2.nodes.resolve_supplier import resolve_supplier
@@ -83,7 +84,8 @@ CLEARED_BY = {Field.RETURN_DATE: ("return_date",), Field.PRICE: ("price",), Fiel
               Field.CURRENCY: ("currency",), Field.ADULTS: ("adults",)}
 EMPTY_TUPLES = ("children_ages",)
 
-NO_FILE_READ = "todavía no leo PDF, imágenes ni zips. Pásame el texto (puedes copiar y pegar el chat o los datos)."
+NO_FILE_READ = "no pude leer el archivo. Pásame el texto (puedes copiar y pegar los datos del viaje)."
+SEND_THE_TEXT = " Pásame el texto (puedes copiar y pegar los datos del viaje)."
 NOTHING_TO_READ = "no vi datos de un viaje en tu mensaje. Mándame el nombre del cliente, el destino, las fechas y el precio."
 NO_OPEN_QUOTE = "no encontré una cotización abierta de eso. Mándame otra vez lo que necesitas con el nombre del cliente o el destino, por ejemplo «Marisol aceptó»."
 QUOTE_NOT_OPEN = "esa cotización ya no está abierta (¿ya es venta, o se perdió?)."
@@ -254,15 +256,14 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
 # --- request 1 and 2: the first message ---
 
 def _material_of(text: str, files: list[dict]) -> tuple[str, str | None]:
-    """The text to read, and a note for the person when an attachment could not be read. A `.txt` is an exported chat."""
-    parts, unread = [text.strip()] if text.strip() else [], False
-    for file in files:
-        if file.get("mime") == "text/plain" and file.get("path"):
-            with open(file["path"], "rb") as f:
-                parts.append(f.read(wording.MAX_TEXT_CHARS * 40).decode("utf-8", errors="replace"))
-        else:
-            unread = True
-    return "\n\n".join(parts), ("No leí el archivo adjunto: " + NO_FILE_READ) if unread else None
+    """The text to read, and a note for the person about each attachment that could not be read, with the reason (`prepare_material`: a `.txt` and a PDF with a text layer are read)."""
+    prepared = prepare_material(text, files)
+    return prepared.text, " ".join(prepared.notes) or None
+
+
+def _unread_reason(note: str | None) -> str:
+    """What `No lo hice:` says when nothing could be read and a file was sent: the reason of each file that was not read (`prepare_material`), then what to do."""
+    return (note[0].lower() + note[1:] + SEND_THE_TEXT) if note else NO_FILE_READ
 
 
 def _nothing_read(extraction: Extraction) -> bool:
@@ -274,7 +275,7 @@ def _nothing_read(extraction: Extraction) -> bool:
 def register_step(conn, adapter, user: User, text: str, files: list[dict], kind: Kind, *, today: date, turn_key: str | None = None) -> dict:
     material, file_note = _material_of(text, files)
     if not material.strip():
-        return _not_done(NO_FILE_READ if files else NOTHING_TO_READ)
+        return _not_done(_unread_reason(file_note) if files else NOTHING_TO_READ)
     made = drafts.find_by_turn(conn, user["tenant_id"], user["salesperson_id"], turn_key)
     if made is not None:  # this turn ran before and died: same draft, no second reading (it costs, and a model may answer differently)
         draft, status = made
@@ -287,7 +288,7 @@ def register_step(conn, adapter, user: User, text: str, files: list[dict], kind:
     except llm.InvalidOutputError:
         return _not_done("no pude leer ese texto. Mándalo otra vez, o dame los datos uno por uno.")
     if _nothing_read(extraction):
-        return _not_done(NO_FILE_READ if file_note else NOTHING_TO_READ)  # the data was probably in the file that was not read
+        return _not_done(_unread_reason(file_note) if file_note else NOTHING_TO_READ)  # the data was probably in the file that was not read
     draft = drafts.create_draft(conn, user["tenant_id"], user["salesperson_id"], extraction.data, doubts=extraction.doubts,
                                 material=material, model=adapter.model, turn_key=turn_key)
     update = advance(conn, user, draft.id, extraction.data, extraction.doubts, today=today, price_unclear=extraction.price_unit_unclear)
