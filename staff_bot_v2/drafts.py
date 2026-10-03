@@ -9,6 +9,8 @@ the fields the reader was unsure of (`doubts`), and where it came from (`materia
 - A draft lives `DRAFT_LIFETIME_DAYS` days (7, the same as a pending question) since its last change; every change renews it (sliding expiry, as Shopify's 1 year of
   inactivity for draft orders; carts elsewhere expire in absolute terms, 7 days by default).
 - All reads and writes are scoped to the franchise AND the salesperson: another person's draft is simply not found.
+- **The original text (`material`) lives only as long as the draft is open.** It can be a whole pasted chat, someone else's conversation, and nothing reads it after the draft is written, so closing the draft
+  (confirmed, discarded or expired) empties it, and the daily job (`maintenance.expire_drafts`) closes the drafts whose life ran out. Data minimization (document 34, D10): keep what the registration needed, no longer.
 - `merge_reading` adds what a new reading found to the data the draft already has. By default it only FILLS EMPTY fields: an answer to "¿cuál es el precio?" must never
   overwrite the client's name it read a moment ago. A CORRECTION ("Corregir") may overwrite: it says so.
 """
@@ -137,7 +139,7 @@ def close_draft(conn, tenant_id: int, salesperson_id: int, draft_id: int, status
         raise ValueError(f"a draft is closed as confirmed, discarded or expired, not {status!r}")
     with conn.cursor() as cur:
         cur.execute(
-            "UPDATE drafts SET status = %s, resulting_operation_id = %s, confirmed_at = CASE WHEN %s = 'confirmed' THEN now() END, updated_at = now() "
+            "UPDATE drafts SET status = %s, resulting_operation_id = %s, confirmed_at = CASE WHEN %s = 'confirmed' THEN now() END, updated_at = now(), material = '{}'::jsonb "
             "WHERE id = %s AND tenant_id = %s AND vendedor_id = %s AND status = 'open'",
             (status, operation_id, status, draft_id, tenant_id, salesperson_id))
         done = cur.rowcount == 1

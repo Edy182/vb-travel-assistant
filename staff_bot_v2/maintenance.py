@@ -18,6 +18,11 @@ kept outside the database ([EBS provider, archived](https://learn.microsoft.com/
   object delete and the commit is a row pointing at nothing, which the next run deletes: nothing leaks without a row.)
 - **Dry run by default**: it only counts and logs what it WOULD delete until `PROOF_CLEANUP=delete` is set. Deleting a file cannot be undone.
 
+**Expired drafts.** A draft lives 7 days from its last change (`drafts.DRAFT_LIFETIME_DAYS`); after that every read already treats it as gone (`load_draft` checks `expires_at`), but nothing changed its
+status, so it stayed `open` with the original text of the message (`material`: up to 20,000 characters, possibly a pasted chat) for ever. `expire_drafts` closes them as `expired` and empties the text
+(document 34, D10). It is the same thing `close_draft` does, for the drafts nobody closed; the statement carries the same condition the reads use, so a draft that is being worked on at that moment (its
+`expires_at` just moved) is not touched. Not a dry run: no code reads that text again and the draft is already dead for every reader.
+
 Nothing in this file imports `langgraph` or `langchain`.
 """
 from __future__ import annotations
@@ -66,6 +71,17 @@ def remove_orphan_proof(conn, storage, document_id: int, tenant_id: int, *, grac
         conn.rollback()
         log.exception("could not delete orphan payment proof %s", document_id)
         return False
+
+
+def expire_drafts(conn) -> int:
+    """Closes as `expired`, and empties the stored text of, every open draft whose life has run out. Returns how many."""
+    with conn.cursor() as cur:
+        cur.execute("UPDATE drafts SET status = 'expired', material = '{}'::jsonb, updated_at = now() WHERE status = 'open' AND expires_at IS NOT NULL AND expires_at <= now()")
+        closed = cur.rowcount
+    conn.commit()
+    if closed:
+        log.info("drafts: %s expired and their original text emptied", closed)
+    return closed
 
 
 def prune_orphan_proofs(conn, storage, *, delete: bool = False, grace_hours: int = GRACE_HOURS) -> int:
