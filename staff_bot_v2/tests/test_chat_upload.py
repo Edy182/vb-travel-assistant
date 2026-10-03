@@ -270,3 +270,46 @@ def test_a_staged_chat_nobody_answered_is_deleted_after_its_question_died_and_no
     maintenance.prune_chat_uploads(scene.conn, scene.storage)
     ids = [r[0] for r in scene.rows("SELECT id FROM documents WHERE tenant_id = %s")]
     assert old not in ids and recent in ids and pending_pdf.id in ids
+
+
+# ---- the person can find out (document 34 C) ----
+
+@pytest.mark.parametrize("text", ["zip", "/zip", "/ZIP", "ZIP", "el zip", "Tengo un zip", "export", "Exportar", "exportación", "chat", "subir un chat", "Subir conversación", "tengo una conversación exportada", "¡zip!", " zip. "])
+def test_the_words_that_ask_for_the_link_are_recognised_with_accents_case_and_punctuation_ignored(text):
+    from staff_bot_v2.nodes.shortcuts import asks_for_the_upload_link
+    assert asks_for_the_upload_link(text) is True
+    assert resolve_shortcut(text=text, button_id=None, pending=None, queue=[], has_files=False) == Shortcut("upload_link")
+
+
+@pytest.mark.parametrize("text", ["subir", "tengo un pdf", "el export de Julián tiene el precio de 48 mil", "registra el chat de Julián", "zip de Julián", "hola", "mándame el itinerario", "chateamos mañana"])
+def test_a_longer_message_or_another_request_that_mentions_the_word_is_not_a_request_for_the_link(text):
+    from staff_bot_v2.nodes.shortcuts import asks_for_the_upload_link
+    assert asks_for_the_upload_link(text) is False
+    assert resolve_shortcut(text=text, button_id=None, pending=None, queue=[], has_files=False) != Shortcut("upload_link")
+
+
+def test_the_greeting_says_what_it_reads_and_offers_the_link_as_a_button_and_as_a_word(scene, monkeypatch):
+    monkeypatch.setenv(download_links.SECRET_ENV, "s" * 32)
+    [(kind, body)] = scene.say("Hola")
+    assert kind == "buttons" and [(b["label"], b["id"]) for b in body["buttons"]] == [("Subir un chat", "help:upload")] and scene.model.calls == 0
+    for fact in ("PDF", "captura", "chat exportado de WhatsApp", "/zip", "enlace"):
+        assert fact in body["body"]
+    [(kind, link)] = scene.say(button="help:upload")                                       # the tap gives the same link as the word, with no model
+    assert kind == "text" and "/subir/" in link["body"] and scene.model.calls == 0
+
+
+def test_the_word_gives_the_link_while_a_question_waits_and_leaves_the_question_open(scene, monkeypatch):
+    monkeypatch.setenv(download_links.SECRET_ENV, "s" * 32)
+    supplier(scene, "Mayoreo Sol")
+    scene.say(button=f"upload:{stage(scene)}")                                              # a question is open: quote or sale
+    question = scene.question_id()
+    [(kind, link)] = scene.say("zip")
+    assert "/subir/" in link["body"] and scene.question_id() == question
+
+
+def test_not_understanding_teaches_the_word_at_the_moment_a_person_is_lost(scene):
+    from staff_bot_v2 import wording
+    from staff_bot_v2.contracts import Result, ResultType
+    [message] = wording.result_messages(Result(type=ResultType.UNCLEAR, data={}))
+    assert "escribe /zip" in message.body and wording.UPLOAD_HINT in message.body
+

@@ -137,7 +137,7 @@ def test_a_message_posted_to_the_webhook_is_answered_through_the_worker_and_the_
         worker.join(timeout=10)
     assert RecordingProvider.sent, "nothing was delivered within 30 s"
     [message] = RecordingProvider.sent
-    assert message["type"] == "text" and "soy Voyage" in message["body"]["body"]
+    assert message["type"] == "buttons" and "soy Voyage" in message["body"]["body"]
     assert message["destination"].endswith(number[-10:])
 
 

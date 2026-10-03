@@ -22,7 +22,9 @@ that costs ~0.0056 USD (Sonnet 5.5) and removes a way for the model to be wrong.
    does not block it (first real use, 2026-09-30: one left unanswered from the test before sent a "1" to the router, which asked "a cual te refieres?"). Anything that is not
    a clear yes / fix / discard goes on as before: the model reads it, and a write is never done on an ambiguous word.
 4. A RESUME of a draft ("sigue lo de Julián", "retoma la de Cancún"): a short phrase starting with a resume verb about a draft that exists; REG-04.
-5. THE NAME OF AN EXPORTED CHAT (`.zip` or `.txt`) as the whole message, with no attachment: Twilio does not deliver those files over WhatsApp, so what arrives is only the name (document 34 B.1) and the answer is
+5. THE WORDS THAT ASK FOR THE UPLOAD LINK ("zip", "export", "subir un chat"...) as the whole message, and the "Subir un chat" button of the greeting (`help:upload`): the person who knows they have an exported chat does not have
+   to try to send it first and fail (document 34 C). The same answer as the next one.
+   THE NAME OF AN EXPORTED CHAT (`.zip` or `.txt`) as the whole message, with no attachment: Twilio does not deliver those files over WhatsApp, so what arrives is only the name (document 34 B.1) and the answer is
    the upload link; and the tap that the upload page puts in the inbox once the chat is staged (`upload:<document>`), which opens the question "¿cotización o venta?".
 6. A GREETING with nothing pending: rule PED-09, a hello is not a request. Not with a
    file, and not with a question open (there it might be an answer, so the model decides).
@@ -66,6 +68,18 @@ def looks_like_an_exported_chat_name(text: str) -> bool:
     return 0 < len(stripped) <= 150 and "\n" not in stripped and stripped.lower().endswith((".zip", ".txt"))
 
 
+# What a person writes when they have the exported chat of a conversation: the ONE thing they need to know (the greeting and the "no entendí" teach it; document 34 C). Whole message only: someone who writes a
+# paragraph that mentions "export" is telling something, not asking for the link. "subir" alone is NOT here: it is also what someone with a PDF would say, and for a PDF the answer is "send it here".
+UPLOAD_WORDS = frozenset({
+    "zip", "el zip", "un zip", "tengo un zip", "tengo el zip", "es un zip", "export", "el export", "un export", "tengo el export", "exportar", "exporte", "exportacion", "la exportacion",
+    "chat", "el chat", "un chat", "chat exportado", "el chat exportado", "conversacion exportada", "subir chat", "subir un chat", "subir el chat", "subir conversacion", "subir una conversacion",
+    "subir la conversacion", "tengo un chat", "tengo un chat exportado", "tengo una conversacion exportada"})
+
+
+def asks_for_the_upload_link(text: str) -> bool:
+    return normalize(text).strip(" .,!¡?¿\n") in UPLOAD_WORDS
+
+
 def is_greeting(text: str) -> bool:
     words = normalize(text).split()
     return 0 < len(words) <= MAX_GREETING_WORDS and all(w in GREETING_WORDS for w in words)
@@ -81,6 +95,9 @@ def _button(button_id: str, pending: PendingQuestionInfo | None, queue: list[dic
         notice_id, action = int(match.group(1)), match.group(2)
         route = "reminders" if action in ("done", "postpone") else "notices"   # a reminder's buttons, or a payment notice's (`notice_flow`)
         return Shortcut(route, {"notice_id": notice_id, "action": action})
+
+    if button_id == "help:upload":
+        return Shortcut("upload_link")
 
     match = re.fullmatch(r"upload:(\d+)", button_id)
     if match:
@@ -195,7 +212,7 @@ def resolve_shortcut(*, text: str, button_id: str | None, pending: PendingQuesti
     """A shortcut, or None: then the model decides."""
     if button_id:
         return _button(button_id, pending, queue)
-    if not has_files and looks_like_an_exported_chat_name(text):
+    if not has_files and (looks_like_an_exported_chat_name(text) or asks_for_the_upload_link(text)):
         return Shortcut("upload_link")
     # `open_proposal` is only given when the summary is the NEWEST thing the bot said (`read_context` drops it when a question came after): a question left
     # unanswered from last week must not steal the "1" that confirms today's summary. It goes FIRST for the same reason; an answer that is not a yes / fix / discard
