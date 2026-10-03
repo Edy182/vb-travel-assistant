@@ -31,7 +31,7 @@ def describe(question: PendingQuestionInfo) -> Option:
     elif kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "which":  # a question about the data that matched several operations: the person knows it by what they asked
         about, asks = "Tu pregunta", f"«{fit(subject.get('question', ''), 40)}»: de cuál venta"
     else:
-        asks = {QuestionKind.WHICH_CURRENCY: "la moneda", QuestionKind.FIX_WHAT: "qué corregir", QuestionKind.PAYMENT_DATA: "un dato del abono",
+        asks = {QuestionKind.MATERIAL_KIND: "si la conversación es una cotización o una venta", QuestionKind.WHICH_CURRENCY: "la moneda", QuestionKind.FIX_WHAT: "qué corregir", QuestionKind.PAYMENT_DATA: "un dato del abono",
                 QuestionKind.WHICH_PAYMENT: "cuál abono corregir", QuestionKind.AMOUNT_SCOPE: "si es el total o un abono",
                 QuestionKind.WHICH_FOR_TOTAL: "a cuál abono se ajusta el total", QuestionKind.SUPPLIER_DATA: "un dato del proveedor", QuestionKind.SUPPLIER_CHOICE: "una elección sobre el proveedor",
                 QuestionKind.REMINDER_DATA: "un dato del recordatorio", QuestionKind.WHICH_WHEN: "cuál fecha es", QuestionKind.WHICH_REMINDER: "cuál recordatorio es",

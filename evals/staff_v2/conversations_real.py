@@ -430,6 +430,31 @@ def register_a_picture_of_an_identity_document_is_never_read(scene):
     return "ok", ""
 
 
+def register_an_uploaded_chat_is_asked_quote_or_sale_then_read_and_not_kept(scene):
+    """The old bot's real exported chat (`export_conversacion.txt`) as the upload page stages it: the tap opens "¿cotización o venta?", the answer reads the chat, the person confirms, and the chat is not kept anywhere."""
+    from datetime import date
+    from decimal import Decimal
+    from staff_bot_v2 import chat_upload
+    text = _case_file("export_conversacion.txt").decode("utf-8")
+    document_id = chat_upload.stage_chat(scene.conn, scene.storage, scene.tenant, scene.person, text)
+    asked = scene.say(button=f"upload:{document_id}")
+    buttons = [b for _, body in asked for b in body.get("buttons", [])]
+    if [b["label"] for b in buttons] != ["Cotización", "Venta"]:
+        return "OTHER", text_of(asked)[:200]
+    sent = scene.say(button=buttons[0]["id"])
+    if new_operations(scene):
+        return "WRONG", "wrote before the confirmation"
+    if not has_buttons(sent):                      # "58,400 los tres" may not be taken as the total: the rule is to ask, and the answer completes it
+        sent = scene.say("58,400 es el total para los tres, el mayorista es Mayoreo Sol")
+    if not has_buttons(sent) or "Valeria Mendoza" not in text_of(sent):
+        return "ASKED", text_of(sent)[:300]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = new_operations(scene)
+    left = scene.rows("SELECT count(*) FROM documents WHERE tenant_id = %s")[0][0]
+    ok = len(rows) == 1 and rows[0][0] == "quote" and "Canc" in rows[0][1] and rows[0][2] == date(2027, 1, 5) and rows[0][3] == date(2027, 1, 10) and rows[0][4] == Decimal("58400.00") and left == 0
+    return ("ok", "") if ok else ("WRONG", f"wrote {rows}, documents left {left}")
+
+
 def register_no_price_asks_then_completes(scene):
     sent = scene.say("Cotización para Julián Rivas Carmona a Cancún del 20 al 27 de diciembre con Mayoreo Sol")
     if new_operations(scene) or has_buttons(sent):

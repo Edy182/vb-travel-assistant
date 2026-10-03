@@ -95,8 +95,8 @@ Chosen because the alternatives do not work today: the attachment never arrives 
    LangGraph's own patterns agree on asking: approval before a consequential step, and validating input with a question stored in the state and a conditional edge, never a loop inside one node
    ([interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)); this bot keeps its questions as database rows instead of `interrupt()` (document 05 section 15), which is the same pattern with the pause outside the graph. The question's subject carries the document id, not the text. The answer starts `register_step` with that material;
    from there it is the normal flow: reading, summary, confirmation, in WhatsApp. This is a new `QuestionKind` (`MATERIAL_KIND`) in document 15's catalogue.
-5. **Limits of the capability:** the link can only create pending material for that person, never an operation (an operation still needs the person's confirmation in WhatsApp). At most 3 open uploads per person; at most
-   5 posts per token. Every upload is written to the history. No session, so no CSRF surface beyond the token itself.
+5. **Limits of the capability:** the link can only create pending material for that person, never an operation (an operation still needs the person's confirmation in WhatsApp). At most 3 open uploads per person (**built; the "at most 5 posts per token" of the first draft is NOT built: a token is stateless and the cap of three open uploads per person bounds the same abuse**). No session, so no CSRF surface beyond the token itself.
+   **Built as the first draft did not say:** the staged text reaches the turn pipeline as a TAP put in the person's inbox by the page (`upload:<document>`), so the question is written by `respond`, the only writer to the outbox, one turn at a time per person; the page itself never writes to WhatsApp. The staged text is the chat cut to the last 150,000 characters (`read_material`'s own cap).
 6. The upload costs no model call; reading the chat costs one `read_material` call (about 0.010 USD, document 06).
 
 ## Residual risks, named
@@ -109,7 +109,7 @@ Chosen because the alternatives do not work today: the attachment never arrives 
 
 ## Order of work and where it lands in the plan
 A new slice, **2b**, after slice 7: (0) clear `drafts.material` when a draft closes (D10) **(DONE 2026-10-02: `drafts.close_draft` and the daily `maintenance.expire_drafts`)**; (1) `prepare_material` with local PDF text and the caps, no model **(DONE 2026-10-02, `nodes/prepare_material.py`)**, then the pending-document attachment (D10) **(DONE 2026-10-02)**; (2) `transcribe_document` for images and scans **(DONE 2026-10-02, evaluated on the old bot's real screenshot, the same screenshot as a picture-only PDF and a made-up passport page)**; (3) the upload page and the
-`MATERIAL_KIND` question. Each is its own PR. New rules: `REG-14` (files are turned into text before reading; a text PDF without a model; an ID document never transcribed) and `REG-15` (an exported chat arrives
+`MATERIAL_KIND` question **(DONE 2026-10-02, `chat_upload.py`, the `/subir/<token>` routes of `webhook.py`)**. Each was its own PR. New rules: `REG-14` (files are turned into text before reading; a text PDF without a model; an ID document never transcribed) and `REG-15` (an exported chat arrives
 through the one-hour upload link; zip bounded; the bot asks quote or sale).
 
 ## Practice read for this document (pages opened, 2026-10-02)

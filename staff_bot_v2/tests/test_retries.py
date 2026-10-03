@@ -112,7 +112,7 @@ def test_the_nodes_with_a_model_call_have_no_retry_policy_on_purpose():
     graph = turn.make_turn_graph(lambda: None, Script(), None, base_url="https://x.test")
     assert isinstance(graph, StateGraph)
     policies = {name: node.retry_policy for name, node in graph.nodes.items()}
-    assert {n for n, p in policies.items() if p} == {"proposal", "ask_which", "respond"}, policies
+    assert {n for n, p in policies.items() if p} == {"proposal", "ask_which", "chat_uploaded", "respond"}, policies   # chat_uploaded opens one question (idempotent by content) and calls no model
 
 
 # --- the connection heals itself ---

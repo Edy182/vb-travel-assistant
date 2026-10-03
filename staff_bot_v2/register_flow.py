@@ -29,7 +29,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from staff_bot_v2 import confirm, drafts, llm, registration, spend, wording
+from staff_bot_v2 import chat_upload, confirm, drafts, llm, registration, spend, wording
 from staff_bot_v2.contracts import DocumentType, ResultType, State, User
 from staff_bot_v2.documents import MAX_FILE_BYTES, validate_file
 from staff_bot_v2.nodes.save_document import save_document
@@ -536,10 +536,36 @@ def resume_node(state: State, conn, adapter) -> dict:
     return _guarded(state, lambda: resume_turn(conn, adapter, state["user"], shortcut["draft_ids"], shortcut.get("text") or "", today=local_today(state)))
 
 
-def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date) -> dict:
+def ask_chat_kind(conn, user: User, document_id: int, storage) -> dict:
+    """The upload page staged a chat for this person and put a tap in their inbox (`chat_upload.stage_chat`): ask whether it is a quote or a sale (document 34 D9). Only THEIR staged chat is asked about."""
+    if storage is None or chat_upload.staged_text(conn, storage, user["tenant_id"], user["salesperson_id"], document_id) is None:
+        return _not_done(CHAT_GONE)
+    subject = {"flow": FLOW, "purpose": "chat_kind", "document_id": document_id}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.MATERIAL_KIND, subject, [Option("quote", "Cotización"), Option("sale", "Venta")])
+    return {"output": messages}
+
+
+CHAT_GONE = "esa conversación ya no está disponible. Súbela otra vez (mándame el nombre del archivo y te doy el enlace)."
+
+
+def _read_uploaded_chat(conn, adapter, user: User, subject: dict, chosen: str, *, today: date, storage) -> dict:
+    """The answer to "¿cotización o venta?": the staged chat is read like any text (`register_step`), and it is deleted as soon as it has been read (document 34 D10: an exported chat is never kept). A reading
+    that raises (a spent budget) leaves it for the question that is asked again."""
+    document_id = int(subject["document_id"])
+    text = chat_upload.staged_text(conn, storage, user["tenant_id"], user["salesperson_id"], document_id) if storage is not None else None
+    if text is None:
+        return _not_done(CHAT_GONE)
+    update = register_step(conn, adapter, user, text, [], Kind.SALE if chosen == "sale" else Kind.QUOTE, today=today, turn_key=f"chat-{document_id}", storage=storage)
+    drafts.drop_pending(conn, storage, user["tenant_id"], [document_id])
+    return update
+
+
+def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date, storage=None) -> dict:
     """What an answered question of a draft leads to. The value of an option comes from the row WE stored, never from the person's words."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     subject, kind, chosen = outcome.subject, outcome.kind, outcome.answer
+    if kind == QuestionKind.MATERIAL_KIND:
+        return _read_uploaded_chat(conn, adapter, user, subject, chosen["value"], today=today, storage=storage)
     if kind == QuestionKind.WHICH_DRAFT:
         return resume(conn, user, int(chosen["value"]), today=today, adapter=adapter, text=subject.get("text") or "")
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "convert":
@@ -574,15 +600,17 @@ def _reopen(conn, user: User, draft_id: int, data: OperationData, kind: Question
     return _ask_field(conn, user, draft_id, data, fields[0], note=note, fields=fields)
 
 
-def answer_turn(state: State, conn, adapter, outcome: AnswerOutcome) -> dict:
+def answer_turn(state: State, conn, adapter, outcome: AnswerOutcome, storage=None) -> dict:
     """`answer`, for the parent graph: a spend limit is said and recorded, and the question is asked again (its row was closed when the
     answer arrived, so without this the person's answer would simply vanish)."""
     user = state["user"]
     try:
-        return answer(conn, adapter, user, outcome, today=local_today(state))
+        return answer(conn, adapter, user, outcome, today=local_today(state), storage=storage)
     except (spend.BudgetExceeded, spend.ProviderCapError) as error:
         control = dict(state.get("control") or {})
         control["errors"] = [*control.get("errors", []), f"register: {type(error).__name__}"]
+        if outcome.kind == QuestionKind.MATERIAL_KIND:   # the staged chat is still there: the same question again
+            return {**ask_chat_kind(conn, user, int(outcome.subject["document_id"]), storage), "control": control}
         draft = drafts.load_draft(conn, user["tenant_id"], user["salesperson_id"], int(outcome.subject["draft_id"]))
         if draft is None or outcome.kind not in (QuestionKind.COMPLETE_DRAFT, QuestionKind.FIX_WHAT):
             return {**_say(ResultType.NOT_AVAILABLE), "control": control}
