@@ -1726,6 +1726,22 @@ def query_a_cancelled_quote_is_always_said_cancelled_never_lost_and_never_looks_
     return "ok", ""
 
 
+def cnl_a_file_saved_in_a_cancelled_quote_names_the_type_and_says_cancelled(scene):
+    """Edgar, 2026-10-03: a cancelled operation is named as cancelled by EVERY message that names it. The real router and the real file classifier decide where the file goes; the sentence is code. Two operations of the same
+    client: the file is for the one the message names by its folio, which is the lost quote."""
+    from staff_bot_v2.tests.test_convert_quote import quote
+    quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún")
+    lost = quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún", status="lost")
+    _with_folio(scene, lost, 7003)
+    asked = scene.say("este voucher es del folio 7003", files=[("voucher.pdf", "application/pdf", _case_file("cotizacion_megatravel.pdf"))])
+    said = text_of(asked)
+    if "¿De quién es este archivo?" in said:                  # the model is not shown folios: with one candidate it still asks (measured, document 36); the option is labelled and "1" takes it
+        if "Valerie Bala Cano — Cancún (cancelada)" not in said:
+            return "WRONG", f"the option is not labelled: {said[:300]}"
+        said = text_of(scene.say("1"))
+    return ("ok", "") if "en la cotización de Valerie Bala Cano a Cancún (cancelada)" in said else ("WRONG", said[:300])
+
+
 def _with_folio(scene, operation_id, number):
     with scene.conn.cursor() as cur:
         cur.execute("UPDATE operations SET folio_number = NULL WHERE tenant_id = %s AND folio_number = %s", (scene.tenant, number))

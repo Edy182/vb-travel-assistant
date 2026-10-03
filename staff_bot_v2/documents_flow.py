@@ -40,7 +40,7 @@ from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.check_permission import can_see_sensitive, check_permission
 from staff_bot_v2.nodes.choose_document import ChoiceOutcome, choose_document
 from staff_bot_v2.nodes.classify_file import classify_file
-from staff_bot_v2.nodes.find_operation import find_operation, list_candidate_operations
+from staff_bot_v2.nodes.find_operation import find_operation, list_candidate_operations, statuses_of
 from staff_bot_v2.nodes.interpret_document_request import interpret_document_request
 from staff_bot_v2.nodes.prepare_delivery import DeliverableDocument, DeliveryMode, prepare_delivery
 from staff_bot_v2.nodes.record_delivery import record_delivery
@@ -66,13 +66,14 @@ def _ask(messages: list[dict]) -> dict:
     return {"output": messages}
 
 
-def _operation_options(operations) -> list[Option]:
-    return [Option(str(op.id), op.client, op.destination) for op in operations]
+def _operation_options(conn, tenant_id: int, operations) -> list[Option]:
+    status = statuses_of(conn, tenant_id, [op.id for op in operations])
+    return [Option(str(op.id), op.client, f"{op.destination}{wording.status_tag(status.get(op.id))}".strip()) for op in operations]
 
 
 def _describe(conn, tenant_id: int, operation_id: int) -> dict:
     op = find_operation(conn, tenant_id, operation_id)
-    return {"client": op.client, "destination": op.destination}
+    return {"client": op.client, "destination": op.destination, "status": op.status, "type": op.type}
 
 
 # --- request 8: send a file back ---
@@ -104,7 +105,7 @@ def send_document(conn, user: User, operation_id: int, document_id: int, *, has_
                     "valid_seconds": plan.link_valid_seconds}
     record_delivery(conn, tenant_id, user["salesperson_id"], document_id)
     return {**_say(ResultType.DOCUMENT_DELIVERED, document_type=doc_type.value, client=op.client,
-                   destination=op.destination, file_name=file_name, has_more=has_more, delivery=delivery),
+                   destination=op.destination, status=op.status, type=op.type, file_name=file_name, has_more=has_more, delivery=delivery),
             "active_operation": op.id}  # the operation being talked about (document 20, section 1)
 
 
@@ -127,7 +128,7 @@ def deliver_step(conn, user: User, operation_id: int, doc_type: DocumentType | N
         _, messages = afd.open_question(conn, tenant_id, user["salesperson_id"], QuestionKind.WHICH_DOCUMENT,
                                         subject, options, operation_id=op.id)
         return _ask(messages)
-    return _say(ResultType.DOCUMENTS_LISTED, client=op.client, destination=op.destination,
+    return _say(ResultType.DOCUMENTS_LISTED, client=op.client, destination=op.destination, status=op.status, type=op.type,
                 requested_type=doc_type.value if choice.outcome == ChoiceOutcome.NONE_OF_TYPE else None,
                 available=[{"type": t.value, "count": n} for t, n in choice.available])
 
@@ -138,7 +139,7 @@ def _ask_which_operation_to_send(conn, user: User, operations, doc_type: Documen
     subject = {"flow": FLOW, "purpose": "send", "document_type": doc_type.value if doc_type else None,
                "type_label": wording.the(doc_type) if doc_type else None}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_OPERATION,
-                                    subject, _operation_options(operations))
+                                    subject, _operation_options(conn, user["tenant_id"], operations))
     return _ask(messages)
 
 
@@ -179,7 +180,7 @@ def _ask_after_saving_pending(conn, user: User, document_id: int, file_name: str
     if not candidates:
         return _say(ResultType.DOCUMENT_PENDING, file_name=file_name)
     _, messages = afd.open_question(conn, tenant_id, person, QuestionKind.WHICH_OPERATION, subject,
-                                    _operation_options(candidates))
+                                    _operation_options(conn, tenant_id, candidates))
     return _ask(messages)
 
 
