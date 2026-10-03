@@ -114,6 +114,8 @@ def make_understand(get_conn, adapter):
         merged = {**ctx, "shortcut_data": shortcut.data}
         if route == "greeting":
             update.update(route="respond", result=_result(ResultType.GREETING))
+        elif route == "greeting_pending":
+            update.update(route="respond", result=_result(ResultType.GREETING, pending_text=ctx["pending"]["text"]))
         elif route == "stale_button":
             update.update(route="respond", result=_result(
                 ResultType.NOT_DONE, reason="esa opción ya no está vigente. Dime qué necesitas."))

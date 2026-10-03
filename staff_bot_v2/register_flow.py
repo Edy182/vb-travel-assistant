@@ -292,6 +292,21 @@ def _brand_of(conn, adapter, user: User, page: links.Page) -> str | None:
         return None
 
 
+def _pages_of(conn, adapter, user: User, reply: str) -> tuple[str, list[str]]:
+    """The pages of the allowed links of an ANSWER to a question (document 35, L8): ("\n\n" + their text, or "" when there are none; a note for each link that could not be opened). The page is read only to FILL what the question
+    asked for (the callers fill only what was empty), never to overwrite: `Corregir` does not open links."""
+    opened, notes = links.open_links(reply)
+    pages = "\n\n".join(links.as_material(page, _brand_of(conn, adapter, user, page)) for page in opened)
+    return ("\n\n" + pages if pages else ""), notes
+
+
+def _with_notes(update: dict, notes: list[str]) -> dict:
+    """The notes about links that could not be opened, FIRST (so they merge with the texts before the question: `respond` allows 3 messages a turn)."""
+    if notes and update.get("output"):
+        update["output"] = [*[m.model_dump() for m in wording.text_messages(" ".join(notes))], *update["output"]]
+    return update
+
+
 def _keep_source_files(conn, storage, user: User, draft_id: int, files: list[ModelFile]) -> int:
     """Document 34 D10: the PDFs and pictures that were READ are kept as pending documents of the franchise (not yet anyone's operation); the draft records their ids, and the confirmation attaches them to the
     operation. Nothing is kept without storage (tests, a worker without a bucket), for a file that cannot be validated, or for an exported chat (never)."""
@@ -365,8 +380,8 @@ def register_step(conn, adapter, user: User, text: str, files: list[dict], kind:
 
 # --- the way back in: an answered question ---
 
-def _read_labelled(conn, adapter, user: User, field: Field, reply: str, kind: Kind, today: date) -> Extraction:
-    return read_material(conn, user["tenant_id"], adapter, material=f"{FIELD_LABEL[field]}: {reply}", kind=kind, today=today,
+def _read_labelled(conn, adapter, user: User, field: Field, reply: str, kind: Kind, today: date, pages: str = "") -> Extraction:
+    return read_material(conn, user["tenant_id"], adapter, material=f"{FIELD_LABEL[field]}: {reply}{pages}", kind=kind, today=today,
                          salesperson_id=user["salesperson_id"])
 
 
@@ -385,7 +400,7 @@ def _filled(field: Field, data: OperationData) -> bool:
     return value is not None
 
 
-def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, today: date) -> dict:
+def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, today: date, pages: str = "") -> dict:
     """The reply to "¿<field>?" applied to the draft; asks the same thing again, with a note, when it could not be read."""
     data, doubts, draft_id = draft.data, dict(draft.doubts), draft.id
     text = " ".join(reply.split())
@@ -403,7 +418,7 @@ def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, toda
             return _ask_field(conn, user, draft_id, data, field, note="No pude leer el proveedor.")
         return advance(conn, user, draft_id, data.with_(supplier_id=None, supplier_name=clean_name(text)), _without(doubts, "supplier"), today=today)
 
-    extraction = _read_labelled(conn, adapter, user, field, reply, data.kind, today)
+    extraction = _read_labelled(conn, adapter, user, field, reply, data.kind, today, pages)
     merged = drafts.merge_reading(data, extraction.data)
     if not _filled(field, merged):
         return _ask_field(conn, user, draft_id, data, field, note=_misread_note(field, extraction))
@@ -419,11 +434,20 @@ def _fill_fields(conn, adapter, user: User, draft, fields: list[Field], reply: s
     must be in the reply, a price only as a total, no percentage as an amount). Only what was EMPTY is filled, and what is still missing is asked
     again by `advance`: a half answer is progress, not a failure."""
     if len(fields) == 1:
-        return _fill_field(conn, adapter, user, draft, fields[0], reply, today)
+        if fields[0] not in MATERIAL_KEYS:  # a name, a destination, a supplier: taken as typed, a link is not one
+            return _fill_field(conn, adapter, user, draft, fields[0], reply, today)
+        pages, notes = _pages_of(conn, adapter, user, reply)
+        return _with_notes(_fill_field(conn, adapter, user, draft, fields[0], reply, today, pages), notes)
     return _read_into(conn, adapter, user, draft, fields, reply, today)
 
 
 def _read_into(conn, adapter, user: User, draft, fields: list[Field], reply: str, today: date, *, say_unread: bool = True) -> dict:
+    """`reply` (and the pages of its allowed links, document 35 L8) read next to what was missing: see `_read_material_into`."""
+    pages, notes = _pages_of(conn, adapter, user, reply)
+    return _with_notes(_read_material_into(conn, adapter, user, draft, fields, reply + pages, today, say_unread=say_unread), notes)
+
+
+def _read_material_into(conn, adapter, user: User, draft, fields: list[Field], reply: str, today: date, *, say_unread: bool = True) -> dict:
     """`reply` read next to what was missing (`fields`) and merged into `draft`: it fills only what was empty, and `advance` asks again for what is still missing. When nothing
     could be read: a note and the same group again (`say_unread`), or just the plain question (a resume whose "data" turned out to be nothing)."""
     data, doubts = draft.data, dict(draft.doubts)

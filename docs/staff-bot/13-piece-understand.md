@@ -135,7 +135,7 @@ state; the PARENT graph does the routing (this piece never runs another one). Th
   because the measured prompt never had them; add them together with a new measurement.
 - **`shortcuts`** (no model): a tapped button by its id (confirm/correct/discard a proposal, a notice's buttons, an option
   of the pending question, the waiting request's "Sí, sigue" / "Ya no"); a tap that belongs to nothing open is STALE and the
-  person is told it no longer applies; a greeting with nothing pending (PED-09). **Declared addition:** a typed answer that
+  person is told it no longer applies; a greeting with nothing pending (PED-09). **Declared addition PED-12 (2026-10-03):** a greeting WITH a question open is not an answer to it either: it says hello, shows the question again (`pending.text`, at most 700 characters) and offers the way out, with no model, and the question stays open and keeps taking its answer. Before, it went to the router and got "No estoy seguro de lo que necesitas" (a real chat, 80 minutes after the price question of a registration; the first time, 2026-10-02, it was a stale reminder question, fixed with a shorter window). Not the list of what the bot does: one idea per message. **Declared addition:** a typed answer that
   is wholly one option of an open question ("2", "rivas") resumes it without the model (saves ~0.0056 USD and a way to be
   wrong). The 7 button cases of the evaluation set are used as tests.
 - **`gate`**: the rules of request 13. It answers the pending question, or asks which if unsure, or says what it can do
