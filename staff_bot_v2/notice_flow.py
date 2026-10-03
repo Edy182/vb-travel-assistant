@@ -9,8 +9,10 @@ which sale or quote.
     `notice:<id>:still_interested` quote follow-up: the quote stays open; the answer is written to the dated follow-up history (CNV-05) and the next notice is counted from today (CNV-04).
     `notice:<id>:accepted`         quote follow-up: the quote starts converting into a sale (`register_flow.start_conversion`: it asks only what a sale still lacks, then the usual confirmation).
     `notice:<id>:fell_through`     quote follow-up: the cancel path starts for the quote and asks the reason; confirmed, the quote is closed as lost with it (CNV-06, CAN-01).
+    `notice:<id>:close_quote`      the fourth message of the follow-up ("¿La cierro?"): the same cancel path as `fell_through`.
+    `notice:<id>:keep_open`        the fourth message: the quote stays open and nothing more is asked about it.
 
-Each notice type has the buttons its template carries (`BUTTONS`); a tap of any other one (an id made up, an old template) is gone. The notice must be the tapper's own and still alive (`pending` or
+Each notice type (and, for the follow-up, each stage) has the buttons its template carries (`buttons_of`); a tap of any other one (an id made up, an old template) is gone. The notice must be the tapper's own and still alive (`pending` or
 `sent`): a tap on someone else's, a closed one or one that does not exist says so, like the reminders' buttons. A tap that starts a payment, a cancellation or a conversion does NOT change the quote or
 sale (the person may not finish); the follow-up buttons do close the NOTICE and record the answer, because the person answered it.
 
@@ -26,8 +28,14 @@ from staff_bot_v2.focus import with_focus
 
 GONE = "ese aviso ya no está vigente."
 FOLLOWUP_REPLIES = ("still_interested", "accepted", "fell_through")
+ASK_REPLIES = ("close_quote", "keep_open")
 BUTTONS = {"payment_due_soon": ("log_payment", "understood"), "payment_overdue": ("log_payment", "cancel_sale", "understood"), "upcoming_trip": ("understood",),
            "quote_followup": FOLLOWUP_REPLIES}
+
+
+def buttons_of(kind: str, stage: int) -> tuple[str, ...]:
+    """The buttons the template of this notice carries: the quote follow-up's fourth message (`notify.ASK_STAGE`) has its own two."""
+    return ASK_REPLIES if kind == "quote_followup" and stage == notify.ASK_STAGE else BUTTONS[kind]
 ALIVE = ("pending", "sent")
 
 
@@ -74,7 +82,7 @@ def button_step(conn, adapter, user: User, notice_id: int, action: str, *, today
     if found is None:
         return _result(ResultType.NOT_DONE, reason=GONE)
     kind, operation_id, stage = found
-    if action not in BUTTONS[kind]:
+    if action not in buttons_of(kind, stage):
         return _result(ResultType.NOT_DONE, reason=GONE)
     if action == "understood":
         with conn.cursor() as cur:
@@ -87,11 +95,14 @@ def button_step(conn, adapter, user: User, notice_id: int, action: str, *, today
         return change_flow.start_cancel(conn, user, operation_id)
     _answer_followup(conn, user, notice_id, operation_id, action)
     if action == "still_interested":
-        more = (f"Te vuelvo a avisar en {_days_between_followups(conn, tenant_id)} días." if stage < notify.FOLLOWUP_MAX else "Era el último aviso de esta cotización.")
+        days = _days_between_followups(conn, tenant_id)
+        more = f"Te vuelvo a avisar en {days} días." if stage < notify.FOLLOWUP_MAX else f"En {days} días te pregunto si la cierro."
         return with_focus(_result(ResultType.GENERAL_ANSWER, text=f"Anotado: sigue interesado. {more}"), operation_id)
+    if action == "keep_open":
+        return with_focus(_result(ResultType.GENERAL_ANSWER, text="Va, la dejo abierta. Ya no te aviso más de esta cotización."), operation_id)
     if action == "accepted":
         return with_focus(register_flow.start_conversion(conn, adapter, user, operation_id, "", today=today), operation_id)
-    return change_flow.start_cancel(conn, user, operation_id)   # fell_through: the reason is asked and the quote is closed as lost on the confirmation
+    return change_flow.start_cancel(conn, user, operation_id)   # fell_through and close_quote: the reason is asked and the quote is closed as lost on the confirmation
 
 
 def make_notices(get_conn, adapter):

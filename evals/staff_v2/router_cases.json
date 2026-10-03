@@ -161,6 +161,8 @@
     {"id": "a07b", "button": "notice:9:cancel_sale", "expected": "notices"},
     {"id": "a07c", "button": "notice:9:still_interested", "expected": "notices"},
     {"id": "a07d", "button": "notice:9:accepted", "expected": "notices"},
-    {"id": "a07e", "button": "notice:9:fell_through", "expected": "notices"}
+    {"id": "a07e", "button": "notice:9:fell_through", "expected": "notices"},
+    {"id": "a07f", "button": "notice:9:close_quote", "expected": "notices"},
+    {"id": "a07g", "button": "notice:9:keep_open", "expected": "notices"}
   ]
 }

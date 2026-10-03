@@ -15,7 +15,8 @@ Four pieces so far: the REQUESTED REMINDERS (document 11), the PAYMENT notices (
   departure date (a moved departure gets its own notice), checked again when sent.
 - **The quote follow-up** (`generate_followups`, CNV-04): an ACTIVE QUOTE with nobody's answer gets a notice `dias_seguimiento_cotizacion` days (the franchise's setting, 3 by default) after its quote date,
   at 9:00, for its owner only; at most three in all. The next one is that many days after the last notice or after the person's reply ("still interested", kept in the dated history, CNV-05),
-  whichever is later. A quote that fell due while the clock was off is caught up only within one interval: an old forgotten quote never floods the person the day the clock is turned on.
+  whichever is later. After the third one comes a FOURTH message, the question "do I close it?" (`cierre_cotizacion_v1`, CNV-04: "at most three notices; then it asks whether to close it"), on the same
+  schedule; nothing follows it. A quote that fell due while the clock was off is caught up only within one interval: an old forgotten quote never floods the person the day the clock is turned on.
 - **Still valid when sent** (AVI-04): a payment notice is checked again at the moment of sending; a sale that was paid or cancelled meanwhile is not notified (the row is dismissed). A trip notice is dismissed when
   the sale was cancelled, lost its departure date, or the departure already passed.
 - **Who** (AVI-03): the sale's owner; an OVERDUE payment also goes to the franchise's owner(s), who are not copied on the others (document 17, decision 9).
@@ -41,13 +42,15 @@ from staff_bot_v2.summaries import format_date, format_money, format_moment
 log = logging.getLogger(__name__)
 TEMPLATE_OF = {"requested_reminder": "recordatorio_v1", "payment_due_soon": "pago_por_vencer_v1", "payment_overdue": "pago_vencido_v1", "upcoming_trip": "viaje_proximo_v1",
                "quote_followup": "seguimiento_cotizacion_v1"}
+ASK_TEMPLATE = "cierre_cotizacion_v1"   # the fourth message of a quote's follow-up: same type, stage `ASK_STAGE`
 NIGHT_FROM, NIGHT_TO, MORNING = time(22, 0), time(7, 0), time(8, 0)
 NOTICE_AT = time(9, 0)                 # AVI-07: the automatic notices go at nine in the morning
 LATE_AFTER = timedelta(minutes=30)
 MAX_PER_TICK = 20
 DUE_SOON_DAYS = (7, 3, 1)              # AVI-02: days BEFORE the due date (numbers proposed in document 02)
 OVERDUE_DAYS = (1, 2, 3)               # AVI-08: every day for three days after it
-FOLLOWUP_MAX = 3                       # CNV-04: at most three follow-up notices per quote
+FOLLOWUP_MAX = 3                       # CNV-04: at most three follow-up notices per quote...
+ASK_STAGE = FOLLOWUP_MAX + 1           # ...and then one more message that asks whether to close it (`cierre_cotizacion_v1`); nothing follows it
 TRIP_DAYS = 3                          # AVI-02: the trip notice goes three days before the departure (a number proposed in document 02)
 ZONE = "America/Mexico_City"
 
@@ -92,8 +95,9 @@ def trip_message(row: dict) -> tuple[str, dict]:
 
 
 def followup_message(row: dict, today: date) -> tuple[str, dict]:
-    """(the template, its variables) for a quote follow-up. `seguimiento_cotizacion_v1`: 1 client, 2 destination, 3 days since the quote, 4 the notice's id."""
-    return TEMPLATE_OF["quote_followup"], {"1": _clean(row["client"]), "2": _clean(row["destination"]), "3": str(max((today - row["quote_date"]).days, 0)), "4": str(row["id"])}
+    """(the template, its variables) for a quote follow-up. `seguimiento_cotizacion_v1` (stages 1 to 3) and `cierre_cotizacion_v1` (the question of the stage 4) take the same variables: 1 client,
+    2 destination, 3 days since the quote, 4 the notice's id."""
+    return (ASK_TEMPLATE if row.get("stage") == ASK_STAGE else TEMPLATE_OF["quote_followup"]), {"1": _clean(row["client"]), "2": _clean(row["destination"]), "3": str(max((today - row["quote_date"]).days, 0)), "4": str(row["id"])}
 
 
 def stage_of(due: date, today: date) -> tuple[str, int] | None:
@@ -192,7 +196,7 @@ def generate_followups(conn, *, now_utc: datetime | None = None) -> int:
                 "WHERE o.type = 'quote' AND o.status = 'active' AND o.vendedor_id IS NOT NULL AND o.quote_date IS NOT NULL")
             quotes = cur.fetchall()
         for op_id, tenant_id, owner_id, quote_date, tz_name, every, notices, last_notice, last_reply in quotes:
-            if notices >= FOLLOWUP_MAX:
+            if notices >= ASK_STAGE:
                 continue
             tz_name = tz_name or ZONE
             zone = ZoneInfo(tz_name)
@@ -226,14 +230,14 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT n.id, n.tenant_id, n.vendedor_id, n.type, n.text, n.expires_at, n.expires_local, n.timezone, v.whatsapp, c.name, o.destination, o.currency, o.type, o.status, "
+                "SELECT n.id, n.tenant_id, n.vendedor_id, n.type, n.text, n.expires_at, n.expires_local, n.timezone, n.stage, v.whatsapp, c.name, o.destination, o.currency, o.type, o.status, "
                 "o.payment_due_date, o.departure_date, o.quote_date, COALESCE(o.sale_price, 0) - COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0) "
                 "FROM notifications n JOIN vendedores v ON v.id = n.vendedor_id AND v.tenant_id = n.tenant_id "
                 "LEFT JOIN operations o ON o.id = n.operation_id LEFT JOIN clients c ON c.id = o.client_id "
                 "WHERE n.type = ANY(%s) AND n.status = 'pending' AND n.expires_at <= %s ORDER BY n.expires_at, n.id LIMIT %s FOR UPDATE OF n SKIP LOCKED",
                 (list(TEMPLATE_OF), now_utc, limit))
             due = cur.fetchall()
-        for id_, tenant_id, person, kind, text, expires_at, expires_local, tz_name, number, client, destination, currency, op_type, op_status, due_date, departure, quote_date, balance in due:
+        for id_, tenant_id, person, kind, text, expires_at, expires_local, tz_name, stage, number, client, destination, currency, op_type, op_status, due_date, departure, quote_date, balance in due:
             if not number:
                 log.warning("notice %s cannot be sent: the person has no WhatsApp number", id_)
                 continue
@@ -254,7 +258,7 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
                     with conn.cursor() as cur:
                         cur.execute("UPDATE notifications SET status = 'dismissed' WHERE id = %s AND tenant_id = %s", (id_, tenant_id))
                     continue
-                template, variables = followup_message({"id": id_, "client": client, "destination": destination, "quote_date": quote_date}, now_local.date())
+                template, variables = followup_message({"id": id_, "stage": stage, "client": client, "destination": destination, "quote_date": quote_date}, now_local.date())
             else:
                 if not (op_type == "sale" and op_status == "active" and balance > 0 and due_date is not None):   # AVI-04: paid or cancelled since it was made: not notified
                     with conn.cursor() as cur:
@@ -274,4 +278,4 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
     return sent
 
 
-__all__ = ["TEMPLATE_OF", "followup_message", "generate_followups", "generate_payment_notices", "generate_trip_notices", "may_send", "payment_message", "reminder_message", "stage_of", "tick", "trip_message"]
+__all__ = ["ASK_STAGE", "ASK_TEMPLATE", "TEMPLATE_OF", "followup_message", "generate_followups", "generate_payment_notices", "generate_trip_notices", "may_send", "payment_message", "reminder_message", "stage_of", "tick", "trip_message"]
