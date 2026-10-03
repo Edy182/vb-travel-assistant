@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from staff_bot_v2.confirm import open_proposal
-from staff_bot_v2.nodes.ask_for_data import CAPTURE_WINDOW_HOURS, Option, QuestionKind, build_question
+from staff_bot_v2.nodes.ask_for_data import CAPTURE_WINDOW_HOURS, SHORT_CAPTURE_HOURS, Option, QuestionKind, build_question
 from staff_bot_v2.nodes.classify_request import MAX_DRAFTS_SHOWN, RouterContext
 
 LAST_BOT_MAX_AGE_MINUTES = 30  # a proposal
@@ -80,7 +80,11 @@ class UnderstandContext:
 
 # The kinds of question that belong to a registration: the ones with a way back (resuming the draft), so the ones whose capture of typed replies is bounded.
 CAPTURE_BOUNDED_KINDS = (QuestionKind.COMPLETE_DRAFT.value, QuestionKind.WHICH_CURRENCY.value, QuestionKind.FIX_WHAT.value, QuestionKind.WHICH_DRAFT.value,
-                         QuestionKind.PAYMENT_DATA.value, QuestionKind.CHANGE_DATA.value, QuestionKind.CLOSURE_REASON.value)
+                         QuestionKind.PAYMENT_DATA.value, QuestionKind.CHANGE_DATA.value, QuestionKind.CLOSURE_REASON.value,
+                         QuestionKind.AMOUNT_SCOPE.value, QuestionKind.WHICH_PAYMENT.value, QuestionKind.WHICH_FOR_TOTAL.value, QuestionKind.WHICH_SCOPE.value)
+# The questions of reminders and suppliers: bounded to `SHORT_CAPTURE_HOURS` (see there).
+SHORT_CAPTURE_KINDS = (QuestionKind.REMINDER_DATA.value, QuestionKind.WHICH_WHEN.value, QuestionKind.WHICH_REMINDER.value, QuestionKind.POSTPONE_WHEN.value, QuestionKind.REMINDER_FIELD.value,
+                       QuestionKind.SUPPLIER_DATA.value, QuestionKind.SUPPLIER_CHOICE.value, QuestionKind.WHICH_SUPPLIER.value, QuestionKind.WHICH_CONTACT.value)
 
 
 def default_draft_summary(goal: str, payload: dict) -> str:
@@ -103,9 +107,10 @@ def pending_questions(conn, tenant_id: int, salesperson_id: int) -> list[Pending
             WHERE tenant_id = %s AND vendedor_id = %s AND status = 'open'
               AND (expires_at IS NULL OR expires_at > now())
               AND (created_at > now() - make_interval(hours => %s) OR NOT (data ->> 'kind' = ANY(%s)))
+              AND (created_at > now() - make_interval(hours => %s) OR NOT (data ->> 'kind' = ANY(%s)))
             ORDER BY id DESC
             """,
-            (tenant_id, salesperson_id, CAPTURE_WINDOW_HOURS, list(CAPTURE_BOUNDED_KINDS)),
+            (tenant_id, salesperson_id, CAPTURE_WINDOW_HOURS, list(CAPTURE_BOUNDED_KINDS), SHORT_CAPTURE_HOURS, list(SHORT_CAPTURE_KINDS)),
         )
         rows = cur.fetchall()
     found = []
