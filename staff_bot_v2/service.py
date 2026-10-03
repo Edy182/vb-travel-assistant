@@ -114,7 +114,7 @@ def make_maintenance(store, *, delete_proofs: bool, prune=prune_checkpoints):
             conn.rollback()
             log.exception("the orphan proof cleanup failed; it is retried at the next interval")
         try:
-            maintenance.expire_drafts(conn)
+            maintenance.expire_drafts(conn, store)
         except Exception:  # noqa: BLE001
             conn.rollback()
             log.exception("the expired drafts cleanup failed; it is retried at the next interval")

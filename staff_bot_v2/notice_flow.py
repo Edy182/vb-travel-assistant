@@ -79,7 +79,7 @@ def _days_between_followups(conn, tenant_id: int) -> int:
     return max(int(row[0] or 3), 1) if row else 3
 
 
-def _draft_button(conn, user: User, notice_id: int, draft_id: int, action: str, *, today: date) -> dict:
+def _draft_button(conn, user: User, notice_id: int, draft_id: int, action: str, *, today: date, storage=None) -> dict:
     """"Retomar" and "Descartar" on a draft's notice: the notice is closed (the person answered it) and the draft goes on or is discarded."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     with conn.cursor() as cur:
@@ -87,10 +87,10 @@ def _draft_button(conn, user: User, notice_id: int, draft_id: int, action: str, 
     conn.commit()
     if action == "resume":
         return register_flow.resume(conn, user, draft_id, today=today)
-    return register_flow.discard_draft(conn, user, draft_id)
+    return register_flow.discard_draft(conn, user, draft_id, storage)
 
 
-def button_step(conn, adapter, user: User, notice_id: int, action: str, *, today: date) -> dict:
+def button_step(conn, adapter, user: User, notice_id: int, action: str, *, today: date, storage=None) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     found = get_notice(conn, tenant_id, person, notice_id)
     if found is None:
@@ -99,7 +99,7 @@ def button_step(conn, adapter, user: User, notice_id: int, action: str, *, today
     if action not in buttons_of(kind, stage):
         return _result(ResultType.NOT_DONE, reason=GONE)
     if kind == "draft_no_response":
-        return _draft_button(conn, user, notice_id, draft_id, action, today=today)
+        return _draft_button(conn, user, notice_id, draft_id, action, today=today, storage=storage)
     if action == "understood":
         with conn.cursor() as cur:
             cur.execute("UPDATE notifications SET status = 'done' WHERE id = %s AND tenant_id = %s AND vendedor_id = %s", (notice_id, tenant_id, person))
@@ -121,7 +121,7 @@ def button_step(conn, adapter, user: User, notice_id: int, action: str, *, today
     return change_flow.start_cancel(conn, user, operation_id)   # fell_through and close_quote: the reason is asked and the quote is closed as lost on the confirmation
 
 
-def make_notices(get_conn, adapter):
+def make_notices(get_conn, adapter, storage=None):
     """The (uncompiled) `StateGraph` of the piece. The connection is never in the state. `adapter` only names the model of the draft a conversion opens: the taps read nothing."""
     from langgraph.graph import END, START, StateGraph
 
@@ -129,7 +129,7 @@ def make_notices(get_conn, adapter):
 
     def notices(state: State) -> dict:
         shortcut = (state.get("context") or {}).get("shortcut_data") or {}
-        return button_step(get_conn(), adapter, state["user"], int(shortcut["notice_id"]), shortcut["action"], today=local_today(state))
+        return button_step(get_conn(), adapter, state["user"], int(shortcut["notice_id"]), shortcut["action"], today=local_today(state), storage=storage)
 
     graph = StateGraph(State)
     graph.add_node("notices", notices)

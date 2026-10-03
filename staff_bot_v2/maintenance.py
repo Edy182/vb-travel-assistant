@@ -73,8 +73,15 @@ def remove_orphan_proof(conn, storage, document_id: int, tenant_id: int, *, grac
         return False
 
 
-def expire_drafts(conn) -> int:
-    """Closes as `expired`, and empties the stored text of, every open draft whose life has run out. Returns how many."""
+def expire_drafts(conn, storage=None) -> int:
+    """Closes as `expired`, and empties the stored text of, every open draft whose life has run out; the source files it kept (document 34 D10) are deleted first. Returns how many."""
+    from staff_bot_v2 import drafts
+    with conn.cursor() as cur:
+        cur.execute("SELECT tenant_id, material FROM drafts WHERE status = 'open' AND expires_at IS NOT NULL AND expires_at <= now()")
+        dying = cur.fetchall()
+    conn.commit()
+    for tenant_id, material in dying:
+        drafts.drop_pending(conn, storage, tenant_id, drafts._file_ids(material))
     with conn.cursor() as cur:
         cur.execute("UPDATE drafts SET status = 'expired', material = '{}'::jsonb, updated_at = now() WHERE status = 'open' AND expires_at IS NOT NULL AND expires_at <= now()")
         closed = cur.rowcount
