@@ -29,7 +29,7 @@ from decimal import Decimal
 
 import psycopg
 
-from staff_bot_v2.nodes.find_operation import MATCH_THRESHOLD, significant_words
+from staff_bot_v2.nodes.find_operation import MATCH_THRESHOLD, folio_in, significant_words
 
 MAX_OPTIONS = 5
 CENT = Decimal("0.01")
@@ -95,10 +95,19 @@ def money(value) -> Decimal:
     return Decimal(value).quantize(CENT)
 
 
-def find_operations(conn, tenant_id: int, reference: str, *, limit: int = MAX_OPTIONS) -> list[OperationMatch]:
+def find_operations(conn, tenant_id: int, reference: str, *, limit: int = MAX_OPTIONS, text: str = "") -> list[OperationMatch]:
     """Operations of the franchise (any type, any status: a quote or a cancelled sale is FOUND and then refused with its own reason, PAG-05) whose client or destination has a word like
     EVERY word of `reference` (same similarity and threshold as `find_operation`), active sales first, then the most recently touched. Words that name no one ("la venta de") are not
-    required to match, and a reference made only of them finds nothing."""
+    required to match, and a reference made only of them finds nothing. **A folio ("folio 3", in the reference or in the message `text`) names ONE operation of the franchise, exactly**: it
+    is that one or nothing, never the similar ones (document 36)."""
+    folio = folio_in(reference) or folio_in(text)
+    if folio is not None:
+        with conn.cursor() as cur:
+            cur.execute("SELECT o.id, o.folio_number, c.name, o.destination, o.type, o.status FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %s AND o.folio_number = %s",
+                        (tenant_id, folio))
+            rows = cur.fetchall()
+        conn.commit()
+        return [OperationMatch(*row) for row in rows]
     reference = significant_words(reference)
     if not reference:
         return []

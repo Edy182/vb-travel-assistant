@@ -37,6 +37,7 @@ taxonomy, the graph, each subgraph and shared piece, the data model, the contrac
 | 33 | `33-service-and-webhook.md` | The service on Railway: webhook, downloads, worker, the text fallback for buttons, what to check before the first deploy |
 | 34 | `34-files-and-chat-upload.md` | Reading PDFs and images (text first, transcription only when needed), the exported chat that Twilio cannot deliver (a one-hour upload page); PROPOSED, not built |
 | 35 | `35-reading-links.md` | Reading the public link of a wholesaler's quote: an allowlist of portals, a separate browser service, the logo read by its own node; BUILT, not deployed (needs the renderer service) |
+| 36 | `36-operations-by-folio.md` | Naming an operation by its folio ("cancela el folio 3"): read with a rule, looked up exactly inside the franchise, in every flow that identifies an operation; BUILT, not deployed |
 | 29 | `29-model-interface.md` | Per-provider adapter (Anthropic/OpenAI/Google), verified with real calls; 3-provider comparison blocked until slice 1 |
 | 30 | `30-llm-spend.md` | Per-call trace, daily/monthly caps per franchise, Anthropic cap errors identified |
 | 31 | `31-langsmith-off.md` | Clients always wrapped with LangSmith, `LANGSMITH_TRACING` decides; a real compatibility bug found and patched |

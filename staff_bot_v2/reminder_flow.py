@@ -35,6 +35,7 @@ from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind, normalize
 from staff_bot_v2.nodes.duckling import parse_times
 from staff_bot_v2.nodes.interpret_reminder import ReminderIntent, interpret_reminder, merge
+from staff_bot_v2.nodes.find_operation import folio_in
 from staff_bot_v2.nodes.payment_tools import find_operations
 from staff_bot_v2.nodes.reminder_tools import ReminderConflict, ReminderRow, change_text, close_reminder, create_reminder, get_reminder, list_reminders, reschedule
 from staff_bot_v2.nodes.resolve_when import DEFAULT_TIME, Outcome, parse_iso, resolve, settle
@@ -199,7 +200,7 @@ def create_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
     if said:
         return said
     when, moved_from = got
-    found = find_operations(conn, user["tenant_id"], intent.operation_ref) if intent.operation_ref else []
+    found = find_operations(conn, user["tenant_id"], intent.operation_ref or "", text=text) if intent.operation_ref or folio_in(text) else []
     if len(found) > 1:
         return _which_sale(conn, user, intent, text, when, moved_from, found)
     one = found[0] if found else None

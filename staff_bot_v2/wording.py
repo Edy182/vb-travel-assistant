@@ -318,6 +318,8 @@ def result_messages(result: Result) -> list[OutputMessage]:
         return _delivered(data)
     if kind == ResultType.DOCUMENTS_LISTED:
         return _listed(data)
+    if kind == ResultType.NOT_FOUND and data.get("folio") is not None:
+        return _text(f"No encontré el folio {data['folio']} en tu franquicia. Revisa el número, o dime el nombre del cliente o el destino.")
     if kind == ResultType.NOT_FOUND:
         return _text("No encontré esa venta. Mándame otra vez lo que necesitas, con el nombre del cliente o el destino.")  # not "dime el nombre": nothing is left open to receive a bare name
     if kind == ResultType.NO_PERMISSION:

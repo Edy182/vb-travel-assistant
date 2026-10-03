@@ -715,7 +715,7 @@ def convert_step(conn, adapter, user: User, text: str, reference: str | None, *,
         if status != "open":
             return _not_done(QUOTE_NOT_OPEN)
         return advance(conn, user, draft.id, draft.data, draft.doubts, today=today)
-    found = find_convertible_quotes(conn, tenant_id, reference or text)
+    found = find_convertible_quotes(conn, tenant_id, reference or text, text=text)
     if not found and focus and load_quote(conn, tenant_id, focus[0]) is not None:   # nothing named, and the one in focus is an open quote
         return with_focus(start_conversion(conn, adapter, user, focus[0], text, today=today, turn_key=turn_key), focus[0])
     if not found:

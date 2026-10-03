@@ -1714,6 +1714,59 @@ def avi_the_discard_button_of_a_draft_registers_nothing_and_a_new_message_starts
     return ("ok", "") if has_buttons(sent) else ("ASKED", text_of(sent)[:200])
 
 
+def _with_folio(scene, operation_id, number):
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET folio_number = NULL WHERE tenant_id = %s AND folio_number = %s", (scene.tenant, number))
+        cur.execute("UPDATE operations SET folio_number = %s WHERE id = %s AND tenant_id = %s", (number, operation_id, scene.tenant))
+    scene.conn.commit()
+    return operation_id
+
+
+def ref_a_quote_is_cancelled_by_its_folio_as_lost_and_its_twin_is_left_alone(scene):
+    """Document 36, the real chat of 2026-10-03: "Cancela el folio 3" got "No encontré esa venta". Two quotes of the same client and destination; the folio says which."""
+    from staff_bot_v2.tests.test_convert_quote import quote
+    first = _with_folio(scene, quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún"), 7002)
+    second = _with_folio(scene, quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún"), 7003)
+    sent = scene.say("Cancela el folio 7003, ya no quiso")
+    if not has_buttons(sent) or "cotización" not in text_of(sent):
+        return "ASKED", text_of(sent)[:300]
+    if row_of(scene, second, "status")[0] != "active":
+        return "WRONG", "cancelled before the tap"
+    scene.say(button=proposal_button(sent, "ok"))
+    got = (row_of(scene, second, "status", "closure_reason"), row_of(scene, first, "status"))
+    return ("ok", "") if got == (("lost", "Desistió"), ("active",)) else ("WRONG", f"{got}")
+
+
+def ref_a_payment_goes_to_the_sale_of_its_folio_not_to_the_twin_with_the_same_client(scene):
+    _with_folio(scene, seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000"), 7001)
+    _with_folio(scene, seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="20000"), 7002)
+    sent = scene.say("abona 10 mil al folio 7001")
+    shown = text_of(sent)
+    return ("ok", "") if has_buttons(sent) and "Saldo después: $40,000 MXN" in shown else ("ASKED", shown[:300])
+
+
+def ref_a_conversion_names_its_quote_by_folio(scene):
+    from staff_bot_v2.tests.test_convert_quote import quote
+    _with_folio(scene, quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún"), 7002)
+    _with_folio(scene, quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún"), 7003)
+    shown = text_of(scene.say("El folio 7002 aceptó"))
+    drafts = scene.rows("SELECT d.operation_id FROM drafts d WHERE d.tenant_id = %s AND d.status = 'open'")
+    return ("ok", "") if drafts and "no encontré" not in shown.lower() else ("ASKED", shown[:300])
+
+
+def ref_a_reminder_links_to_the_operation_of_its_folio(scene):
+    _with_folio(scene, seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos"), 7001)
+    sent = scene.say("recuérdame cobrar el folio 7001 mañana a las 10")
+    shown = text_of(sent)
+    return ("ok", "") if has_buttons(sent) and "Norma Beltrán Ríos a Los Cabos" in shown else ("ASKED", shown[:300])
+
+
+def ref_a_folio_that_does_not_exist_is_said_with_its_number(scene):
+    seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    said = text_of(scene.say("Cancela el folio 7099"))
+    return ("ok", "") if "No encontré el folio 7099 en tu franquicia" in said else ("WRONG", said[:300])
+
+
 HOTELDO_LINK = "https://ag00098279-hoteldo.e-agencias.com/quotations/PR555b90a0da1b4cf2af901768aef4458529797889"   # the public link of `evals/crm/casos.json`, case enlace_cotizacion_hoteldo
 
 
@@ -1792,7 +1845,7 @@ def register_a_hoteldo_link_as_the_answer_to_the_price_and_supplier_question_fil
 
 
 SCENARIOS = [v for k, v in sorted(globals().items())
-             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi")]
+             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 
 
 def main():

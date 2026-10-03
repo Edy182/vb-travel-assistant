@@ -42,6 +42,18 @@ FILLER_WORDS = frozenset({"el", "la", "los", "las", "un", "una", "unos", "unas",
                           "viaje", "folio", "operacion"})
 
 
+# "folio 3", "Folio #3", "el folio número 3", "folio: 3", "folio3": the number the bot itself says in every confirmation ("Folio 3") and the person answers with. A number of fixed shape is read with a rule, not with
+# the model (Rasa's own guidance for ids and order numbers: deterministic, precise, it does not generalise beyond the pattern). A bare "el 3" is NOT read: it is a price, a date or a count as often as a folio.
+_FOLIO = re.compile(r"\bfolio\s*(?:n[uú]m(?:ero)?\.?|n[o°º]\.?|#|:)?\s*#?\s*(\d{1,7})\b", re.IGNORECASE)
+
+
+def folio_in(text: str | None) -> int | None:
+    """The folio the text names with the WORD folio (the first one), or None. The number only says WHICH operation of the franchise: whose it is, and whether the person may touch it, is checked
+    where it is used (OWASP API1, object-level authorization on every use of an id that comes from the user)."""
+    found = _FOLIO.search(text or "")
+    return int(found.group(1)) if found else None
+
+
 def significant_words(reference: str | None) -> str:
     """The words of a reference that can name a client or a destination (no accents, lower case), or "" if there are none."""
     plain = unicodedata.normalize("NFKD", reference or "").encode("ascii", "ignore").decode("ascii").lower()
@@ -65,7 +77,12 @@ def list_candidate_operations(
 ) -> list[OpenOperation]:
     """Up to `limit` operations of the tenant, ordered as described in the
     module docstring. The message is only compared, never executed: it goes to
-    the database as a query parameter."""
+    the database as a query parameter. A message that names a folio ("este PDF es del folio 3") has ONE candidate: that operation of the franchise, or none if there is no such folio."""
+    folio = folio_in(message_text)
+    if folio is not None:
+        with conn.cursor() as cur:
+            cur.execute("SELECT o.id, c.name, o.destination FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %s AND o.folio_number = %s", (tenant_id, folio))
+            return [OpenOperation(id=row[0], client=row[1], destination=row[2]) for row in cur.fetchall()]
     with conn.cursor() as cur:
         cur.execute(
             """

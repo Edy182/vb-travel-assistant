@@ -37,6 +37,7 @@ from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.interpret_payment import PaymentIntent, interpret_payment
 from staff_bot_v2.nodes.payment_tools import (PaymentConflict, PaymentRow, SaleForPayment, active_payments, attach_proof, correct_payment, find_identical_payment,
                                               find_operations, load_sale, money, recent_sales, record_payment)
+from staff_bot_v2.nodes.find_operation import folio_in
 from staff_bot_v2.summaries import format_date, format_money, payment_summary
 
 FLOW = "payments"
@@ -83,10 +84,11 @@ def pay_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, refer
     """From the message to: a proposal, or a question, or the reason nothing was done. The sale is the one the router named (every word must match), else the one in focus
     (the operation being talked about, document 20 section 1), else the person is asked among the latest sales."""
     tenant_id = user["tenant_id"]
-    if reference:
-        matches = find_operations(conn, tenant_id, reference)
+    folio = folio_in(reference) or folio_in(text)             # "folio 3" names one operation, even when the router gave no reference (document 36)
+    if reference or folio:
+        matches = find_operations(conn, tenant_id, reference or "", text=text)
         if not matches:
-            return _say(ResultType.NOT_FOUND)
+            return _say(ResultType.NOT_FOUND, folio=folio)
         active = [m for m in matches if m.type == "sale" and m.status == "active"]
         chosen = matches[0] if len(matches) == 1 else active[0] if len(active) == 1 else None
         if chosen is None:
