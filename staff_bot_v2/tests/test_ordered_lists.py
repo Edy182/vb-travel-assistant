@@ -2,8 +2,8 @@
 """A list of operations is ordered and built by code (Edgar, 2026-10-03: "deberia darlas en orden ... una lista bien ordenada"). Found in a real chat: "Que cotizaciones tengo" came out as folios 2, 6, 4, 3 (active first, then by
 registration date, so the folio did not rule) and its wording changed from one answer to the next (a bullet, a dash, and a comment of the model's own: "El folio 3 parece duplicado del 2").
 
-Order: the best name match, then ACTIVE before cancelled, then the NEWEST folio first (a cap of 5 must never hide the last one registered), a record with no folio last. Form: one header, one line per operation with the same fields
-in the same order, one footer; no model writes it. The model keeps the questions about ONE operation and about figures."""
+Order: the best name match, then ACTIVE before cancelled, then the NEWEST folio first (a cap of 5 must never hide the last one registered), a record with no folio last. Form: one header, one card of two lines per operation (the folio and the client in bold, then the detail with commas, no separator marks), the cancelled ones under their own title, one footer; no model writes it.
+The query PICKS the newest and the list SHOWS them from the smallest folio to the largest. The model keeps the questions about ONE operation and about figures."""
 import re
 
 import pytest
@@ -81,34 +81,65 @@ OPS = [dict(folio=6, type="quote", status="active", client="Fernando Zapata Burg
 
 def test_the_whole_text_of_a_list():
     text = _list({"tool": "search_operations", "total": 3, "shown": 3, "operations": OPS})
-    assert text == ("Tienes 3 cotizaciones:\n"
-                    "• Folio 6 · Fernando Zapata Burgos · Punta Cana · sin fecha de salida · sin precio\n"
-                    "• Folio 2 · Valerie Bala · Cancún · sale 19 dic 2026 · $28,502 MXN\n"
-                    "• Folio 3 (cancelada) · Valerie Bala · Cancún · sale 19 dic 2026 · $28,502 MXN\n\n"
-                    "Para ver el detalle de una, escribe «folio» y su número.")
+    assert text == ("*Tienes 3 cotizaciones*\n\n"
+                    "🟢 *Activas*\n"
+                    "*Folio 2: Valerie Bala*\nCancún, sale 19 dic 2026, $28,502 MXN\n\n"
+                    "*Folio 6: Fernando Zapata Burgos*\nPunta Cana, sin fecha, sin precio\n\n"
+                    "🔴 *Canceladas*\n"
+                    "*Folio 3: Valerie Bala*\nCancún, sale 19 dic 2026, $28,502 MXN\n\n"
+                    "Para ver todos los datos de una, escribe por ejemplo «folio 6».")
 
 
-def test_one_operation_is_singular_and_a_mixed_list_names_the_type_of_each_line():
+def test_the_cards_are_shown_from_the_smallest_folio_to_the_largest_and_the_one_with_no_folio_last():
+    ops = [dict(OPS[0], folio=6), dict(OPS[0], folio=None), dict(OPS[0], folio=2), dict(OPS[0], folio=4)]
+    text = _list({"tool": "search_operations", "total": 4, "shown": 4, "operations": ops})
+    assert re.findall(r"^\*(Folio \d+|Sin folio):", text, re.MULTILINE) == ["Folio 2", "Folio 4", "Folio 6", "Sin folio"]
+
+
+def test_the_group_titles_appear_only_when_there_is_a_cancelled_one_and_a_group_with_nobody_has_none():
+    no_cancelled = _list({"tool": "search_operations", "total": 2, "shown": 2, "operations": OPS[:2]})
+    assert "Activas" not in no_cancelled and "Canceladas" not in no_cancelled and "🟢" not in no_cancelled
+    only_cancelled = _list({"tool": "search_operations", "total": 1, "shown": 1, "operations": OPS[2:]})
+    assert "🔴 *Canceladas*" in only_cancelled and "Activas" not in only_cancelled and "🟢" not in only_cancelled
+
+
+def test_one_operation_is_singular_and_a_mixed_list_names_the_type_of_each_card():
     one = _list({"tool": "search_operations", "total": 1, "shown": 1, "operations": OPS[:1]})
-    assert one.startswith("Tienes 1 cotización:\n")
+    assert one.startswith("*Tienes 1 cotización*\n")
     mixed = _list({"tool": "search_operations", "total": 2, "shown": 2, "operations": [dict(OPS[1], type="sale", balance="1000.00"), OPS[2]]})
-    assert mixed.startswith("Tienes 2 operaciones:\n") and "• Venta Folio 2 ·" in mixed and "$28,502 MXN · saldo $1,000 MXN" in mixed and "• Cotización Folio 3 (cancelada) ·" in mixed
+    assert mixed.startswith("*Tienes 2 operaciones*\n") and "*Venta Folio 2: Valerie Bala*\nCancún, sale 19 dic 2026, $28,502 MXN, saldo $1,000 MXN" in mixed and "*Cotización Folio 3: Valerie Bala*" in mixed
 
 
-def test_a_truncated_list_says_how_many_and_how_to_narrow_it():
+def test_a_truncated_list_says_how_many_it_shows_and_how_to_narrow_it():
     text = _list({"tool": "search_operations", "total": 9, "shown": 3, "operations": OPS})
-    assert text.startswith("Tienes 9 cotizaciones; te muestro las 3 primeras:\n") and text.endswith("Para acotar, dime el cliente, el destino o las fechas. Para ver el detalle de una, escribe «folio» y su número.")
+    assert text.startswith("*Tienes 9 cotizaciones; te muestro las 3 más recientes*\n") and text.endswith("Para acotar, dime el cliente, el destino o las fechas. Para ver todos los datos de una, escribe por ejemplo «folio 6».")
+
+
+def test_the_example_of_the_footer_is_a_folio_that_is_in_the_list_and_without_any_folio_there_is_no_example():
+    assert _list({"tool": "search_operations", "total": 3, "shown": 3, "operations": [dict(OPS[0], folio=n) for n in (2, 9, 4)]}).endswith("escribe por ejemplo «folio 9».")
+    assert _list({"tool": "search_operations", "total": 1, "shown": 1, "operations": [dict(OPS[0], folio=None)]}).endswith("Para ver todos los datos de una, escribe «folio» y su número.")
 
 
 def test_the_list_itself_never_shows_more_than_the_cap_even_if_it_is_given_more_rows():
     many = [dict(OPS[1], folio=number) for number in range(20, 8, -1)]                                       # twelve rows: the tool caps at 5, and the list does not trust it
     text = _list({"tool": "search_operations", "total": 12, "shown": 12, "operations": many})
-    assert text.count("\n• ") == 5 and text.startswith("Tienes 12 cotizaciones")
+    assert len(re.findall(r"^\*Folio \d+:", text, re.MULTILINE)) == 5 and text.startswith("*Tienes 12 cotizaciones")
 
 
 def test_what_is_not_recorded_is_said_and_the_word_none_never_appears():
     text = _list({"tool": "search_operations", "total": 1, "shown": 1, "operations": [dict(OPS[0], folio=None)]})
-    assert "Sin folio · Fernando Zapata Burgos · Punta Cana · sin fecha de salida · sin precio" in text and "None" not in text
+    assert "*Sin folio: Fernando Zapata Burgos*\nPunta Cana, sin fecha, sin precio" in text and "None" not in text
+
+
+def test_the_marks_of_the_formatting_inside_a_clients_name_cannot_break_the_bold_line():
+    text = _list({"tool": "search_operations", "total": 1, "shown": 1, "operations": [dict(OPS[0], client="Ana *VIP* _Luna_ ~x~ `y`")]})
+    assert "*Folio 6: Ana VIP Luna x y*\n" in text
+
+
+def test_no_separator_marks_between_the_fields_of_a_card():
+    """Edgar: "no me gustan los puntos que usas como separadores"."""
+    text = _list({"tool": "search_operations", "total": 3, "shown": 3, "operations": OPS})
+    assert "·" not in text and "•" not in text and " | " not in text
 
 
 def test_a_list_never_carries_a_commission_a_phone_or_a_hidden_field():
@@ -123,14 +154,23 @@ def test_every_figure_of_a_list_is_in_its_results():
 
 # --- the flow ---
 
-def test_the_question_what_quotes_do_i_have_is_answered_by_code_in_order_and_the_model_never_composes_it(scene):
+def test_the_question_what_quotes_do_i_have_is_answered_by_code_picks_the_newest_and_shows_them_in_order(scene):
     four_quotes(scene)
     scene.model.will(route(4), plan(operation_type="quote", destination="Reikiavik"))
     [(kind, body)] = scene.say("Que cotizaciones tengo")
     assert scene.model.calls == 2                                                                  # the router and the plan: nothing writes the answer
-    assert body["body"].startswith("Tienes 5 cotizaciones:\n")
-    assert re.findall(r"^• (Folio \d+(?: \(cancelada\))?|Sin folio)", body["body"], re.MULTILINE) == ["Folio 7006", "Folio 7003", "Folio 7002", "Sin folio", "Folio 7004 (cancelada)"]
-    assert body["body"].endswith("\n\nPara ver el detalle de una, escribe «folio» y su número.")
+    assert body["body"].startswith("*Tienes 5 cotizaciones*\n\n🟢 *Activas*\n")
+    assert re.findall(r"^\*(Folio \d+|Sin folio):", body["body"], re.MULTILINE) == ["Folio 7002", "Folio 7003", "Folio 7006", "Sin folio", "Folio 7004"]
+    assert "🔴 *Canceladas*\n*Folio 7004:" in body["body"] and body["body"].endswith("\n\nPara ver todos los datos de una, escribe por ejemplo «folio 7006».")
+
+
+def test_with_more_than_the_cap_the_newest_are_the_ones_shown_and_they_are_shown_in_order(scene):
+    for number in range(7001, 7008):
+        numbered(scene, quote(scene.conn, scene.tenant, scene.person, f"Cliente{number}", "Berlín"), number)
+    scene.model.will(route(4), plan(operation_type="quote", destination="Berlín"))
+    [(kind, body)] = scene.say("Que cotizaciones tengo en Berlín")
+    assert body["body"].startswith("*Tienes 7 cotizaciones; te muestro las 5 más recientes*")
+    assert re.findall(r"^\*Folio (\d+):", body["body"], re.MULTILINE) == ["7003", "7004", "7005", "7006", "7007"]
 
 
 def test_the_same_question_twice_gives_the_same_text(scene):

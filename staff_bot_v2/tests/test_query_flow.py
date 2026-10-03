@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """The query subgraph (document 07; rules CST-01 to CST-06, CST-08, GEN-01 to GEN-06): the checks of the model's figures, the nodes one by one, and whole conversations through the
 parent graph with a fake model."""
+import re
 from datetime import date
 
 import pytest
@@ -242,8 +243,8 @@ def test_a_list_longer_than_five_says_how_many_there_are_and_shows_five_built_by
         sale(scene, f"Cliente Número{index} Prueba", "Cancún")
     scene.model.will(route(4), plan(destination="Cancún"))                                       # the router and the plan only: nothing composes the answer
     [(kind, body)] = scene.say("mis ventas a Cancún")
-    assert scene.model.calls == 2 and body["body"].startswith("Tienes 7 ventas; te muestro las 5 primeras:") and body["body"].count("Número") == 5
-    assert body["body"].endswith("Para acotar, dime el cliente, el destino o las fechas. Para ver el detalle de una, escribe «folio» y su número.")
+    assert scene.model.calls == 2 and body["body"].startswith("*Tienes 7 ventas; te muestro las 5 más recientes*") and body["body"].count("Número") == 5
+    assert re.search(r"Para acotar, dime el cliente, el destino o las fechas\. Para ver todos los datos de una, escribe por ejemplo «folio \d+»\.$", body["body"])
 
 
 def test_the_model_inventing_a_balance_is_caught_and_the_user_gets_the_real_one(scene):
