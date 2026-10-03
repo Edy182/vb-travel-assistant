@@ -81,3 +81,16 @@ Submitted by the Content API, category UTILITY, language `es_MX`, the same way a
 | `cierre_cotizacion_v1` | Aviso de Voyage: la cotización de {{1}} a {{2}} lleva {{3}} días sin respuesta y ya te avisé tres veces. ¿La cierro como perdida? | 1 client, 2 destination, 3 days since the quote (4 the notice's id, in the buttons) | Sí, cerrarla (`notice:<id>:close_quote`), Dejarla abierta (`notice:<id>:keep_open`) |
 
 Content SID: `HXc5fa7cdb4dddec42bd03e191bb76d696`. Status when submitted: `received`. The follow-up templates may be reclassified as MARKETING by Meta (as three of the six were); it is checked when Meta answers.
+
+## Two more templates, submitted 2026-10-02 (drafts with no reply, PED-07)
+
+Written with the notice of drafts with no reply (document 17). They replace the drafted `borrador_sin_respuesta_v1` (still `pending` at Meta, now unused): its text says "la cotización" and would be wrong for a sale draft.
+Submitted by the Content API, category UTILITY, language `es_MX`.
+
+| Name | Body | Variables | Buttons |
+|---|---|---|---|
+| `borrador_pendiente_v2` | Aviso de Voyage: tienes sin terminar {{1}} y le falta {{2}}. ¿Quieres retomarla o descartarla? | 1 what it is ("la cotización de Julián Rivas" or "la venta de ..."), 2 what it lacks ("salida, regreso, precio" or "confirmarla") | Retomar (`notice:<id>:resume`), Descartar (`notice:<id>:discard`) |
+| `borrador_por_descartar_v1` | Aviso de Voyage: {{1}} lleva varios días sin terminar y se descartará en un día si no la retomas. ¿Quieres retomarla o descartarla ya? | 1 what it is | Retomar, Descartar |
+
+Content SIDs: `borrador_pendiente_v2` `HXed1d2889ccefde1216f0d8fe8d14fb9b`, `borrador_por_descartar_v1` `HX766dd672d510bc10df92acd2c3670209`. Status when submitted: `received`.
+Status check 2026-10-02 (first six): `pago_por_vencer_v1`, `pago_vencido_v1` and `viaje_proximo_v1` pending as UTILITY; `recordatorio_v1`, `seguimiento_cotizacion_v1` and `borrador_sin_respuesta_v1` pending as MARKETING.
