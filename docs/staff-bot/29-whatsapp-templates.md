@@ -1,0 +1,96 @@
+# The six WhatsApp templates (approved by Edgar and SUBMITTED to Meta through Twilio, 2026-10-02)
+
+Edgar approved the text and the names on 2026-10-02 and the six were created and submitted the same day (status below). Slice 6 (reminders and notifications, document 17) needs six templates approved by Meta, requested through Twilio. This document is the text of each one, the rules
+they have to follow (read on Twilio's pages, not from memory), and what is still open. Edgar approves the text and the categories; only then are they created and submitted.
+
+## How it works (read on twilio.com/docs, 2026-10-02)
+
+- **Meta approves, Twilio is the way in.** A template is created in Twilio (Console: Messaging > Content Template Builder, or the Content API) and submitted with `POST https://content.twilio.com/v1/Content/{ContentSid}/ApprovalRequests/whatsapp` with a `name` and a `category` ([Content API quickstart](https://www.twilio.com/docs/content/create-and-send-your-first-content-api-template)); the status is read from the same path: received, pending, approved, rejected (with `rejection_reason`).
+- **Prerequisites** ([key concepts](https://www.twilio.com/docs/whatsapp/key-concepts)): a WhatsApp sender registered in Twilio (it exists: the bot answers the agency's number) and Meta's Business Verification of the business. **The verification status is not visible from here: Edgar checks it in Twilio.** Outside the 24-hour window only an approved template can be sent.
+- **Rules of the text** ([Content Template Builder](https://www.twilio.com/docs/content/create-templates-with-the-content-template-builder), [templates tutorial](https://www.twilio.com/docs/whatsapp/tutorial/send-whatsapp-notification-messages-templates)): variables `{{1}}`, `{{2}}`... numbered with no gaps; not adjacent to each other; not at the start or the end of the body; at least `2x + 1` words that are not variables for every `x` variables; sample values are required for approval; no several line breaks in a row; the name has only lowercase letters, digits and underscores; **a deleted template's name cannot be reused for 30 days**, so each name has to be right the first time.
+- **Timing:** Twilio's pages say Meta usually answers within an hour and at most one business day; document 17 says up to 24 hours.
+- **Category:** all six are written as UTILITY (information for the salesperson about their own sales). Meta may reclassify one as MARKETING, which costs 3.6 times more per message (document 17). The riskiest is `seguimiento_cotizacion`.
+
+## The drafts
+
+Language `es_MX`, category UTILITY, quick-reply buttons (titles up to 20 characters, document 28). Sample values for approval: client "Julián Rivas", destination "Cancún", amount "$15,000 MXN", date "20 dic 2026", days "3".
+
+| Name | Body | Variables | Buttons |
+|---|---|---|---|
+| `recordatorio_v1` | Recordatorio de Voyage: {{1}}. Venta relacionada: {{2}}. ¿Ya lo hiciste o lo pospones? | 1 the reminder's text, 2 the sale or "ninguna" | Hecho, Posponer |
+| `pago_por_vencer_v1` | Aviso de Voyage: la venta de {{1}} a {{2}} tiene un pago pendiente de {{3}} que vence el {{4}}. Puedes apuntar el abono por aquí cuando lo recibas. | 1 client, 2 destination, 3 amount due, 4 due date | Apuntar abono, Entendido |
+| `pago_vencido_v1` | Aviso de Voyage: el pago de la venta de {{1}} a {{2}} lleva {{3}} días vencido y no hay un abono registrado. ¿Qué quieres hacer? | 1 client, 2 destination, 3 days overdue | Apuntar abono, Cancelar venta, Entendido |
+| `viaje_proximo_v1` | Aviso de Voyage: {{1}} viaja a {{2}} el {{3}}. Revisa que su venta y sus documentos estén completos antes de la salida. | 1 client, 2 destination, 3 departure date | Entendido |
+| `seguimiento_cotizacion_v1` | Aviso de Voyage: la cotización de {{1}} a {{2}} lleva {{3}} días sin respuesta. Dime cómo va para actualizar su estado. | 1 client, 2 destination, 3 days since the quote | Sigue interesado, Aceptó, Se cayó |
+| `borrador_sin_respuesta_v1` | Aviso de Voyage: tienes sin terminar la cotización de {{1}} y le falta {{2}}. ¿Quieres retomarla o descartarla? | 1 client, 2 what is missing | Retomar, Descartar |
+
+## Declared differences from document 20 (section 5) and open points
+
+- **The `_v1` suffix** is new (document 20 names them without it): because of the 30-day lock on a deleted name, a correction goes out as `_v2` instead of waiting a month.
+- **"Optional" variable of `recordatorio`** (document 20): a template variable cannot be optional, so a reminder with no sale sends "ninguna".
+- **The button ids carry the notice** (`notice:<id>:done`...). Whether Twilio accepts a variable inside a quick-reply id for an approved template is NOT verified (document 28 verified it for session buttons). If it does not, the notice is found from the button's title and the person's last notice.
+- **Merging several notices into one message** (rule 6 of document 17) needs a seventh, summary template and the line-break rules of a variable, which are not verified: not drafted here.
+- **Not verified:** that Meta keeps these as utility, above all `seguimiento_cotizacion`; if it is reclassified, its text is softened or it is sent only inside the 24-hour window.
+
+## Submitted 2026-10-02 (by the Content API, category UTILITY, language `es_MX`)
+
+Twilio accepted all six at creation and at the approval request (`received`, then `pending` at Meta). It also accepted a variable inside every button id (`notice:{{n}}:<action>`, with the notice id as the
+last variable), which was the open point above: that part is settled for creation; whether Meta keeps the category as UTILITY is still open until the answer arrives.
+
+| Name | Content SID |
+|---|---|
+| `recordatorio_v1` | `HX94482ea8b890aa3b1ca36bf1720df729` |
+| `pago_por_vencer_v1` | `HX03e2ea0ad18f8837b73da992e91de697` |
+| `pago_vencido_v1` | `HX88b3d445aa6858ffeda005e368dbbfd5` |
+| `viaje_proximo_v1` | `HX4550787ff69365a07789d50c1dd11919` |
+| `seguimiento_cotizacion_v1` | `HX40d63650eecf1853d5e696a7e2cf21d8` |
+| `borrador_sin_respuesta_v1` | `HX1043cd12731f2ffe121356b5ac785904` |
+
+The status is read with `GET https://content.twilio.com/v1/Content/{sid}/ApprovalRequests` (the `whatsapp` object: `status`, `category`, `rejection_reason`). **Not drafted yet:** the seventh template that merges several notices (document 17, rule 6).
+
+## Status check, 2026-10-02 13:16 (about 15 hours after submitting)
+
+Five are `pending` as UTILITY. **`borrador_sin_respuesta_v1` is `pending` as MARKETING**: Meta (or Twilio's pre-check) changed the category, which costs 3.6 times more per message (document 17). It is not final until the review ends. Options when it does: accept it (a draft left unanswered is a rare, low-volume notice), or send a softer text as `_v2` (the "¿Quieres retomarla o descartarla?" and the two buttons read as a push to act). Not decided: Edgar's call.
+
+## The seventh template, drafted (NOT submitted)
+
+Document 17 (rule 6, AVI-06) merges several notices of the same day into one message with a single summary template, which makes seven, not six; the six were drafted first because the summary depends on a rule that
+Meta's own page does not state: third-party sources say a template parameter cannot hold a line break, a tab or more than four spaces (Meta's error 132018), and the official error-codes page I opened does not
+say it. So the summary is written to need none of that: ONE line with separators, at most three notices per summary (the rest go in a second message), and the text of each notice short.
+
+| Name | Body | Variables | Button |
+|---|---|---|---|
+| `resumen_avisos_v1` | Aviso de Voyage: tienes {{1}} avisos para hoy. {{2}} Respóndeme por aquí si quieres apuntar un abono o ver alguno. | 1 how many, 2 the summary on one line: "Pago por vencer: Julián Rivas a Cancún, $15,000 MXN el 20 dic; viaje próximo: Ana Duarte a Oaxaca el 5 ene" | Entendido |
+
+Sample values for approval: 1 "3", 2 a line like the one above, and the button id's variable "123". It has no per-notice buttons because a tap could not say which notice it answers: the person answers in text.
+
+## Decision of 2026-10-02: the seventh template is NOT submitted yet (a declared deviation from AVI-06)
+
+Edgar left it to my judgment. Merging notices only saves messages when one person has several notices the same day, which will be rare with the first franchises; the summary loses the buttons of each
+notice (a tap could not say which one it answers); and it is one more template that Meta may reclassify as marketing. So until the first franchises show how often it happens, **each notice goes out on its own**
+(AVI-06 is deferred, not dropped). The draft above stays as it is, ready to be created and submitted when the data says it is worth it.
+
+
+## Another template, submitted 2026-10-02 (the question that closes a quote's follow-up, CNV-04)
+
+Built with the fourth message of the quote follow-up (document 17): after three follow-ups and an interval, "¿La cierro como perdida?". It is a SEVENTH template submitted (the merge summary `resumen_avisos_v1` above stays drafted, not submitted).
+Submitted by the Content API, category UTILITY, language `es_MX`, the same way as the six.
+
+| Name | Body | Variables | Buttons |
+|---|---|---|---|
+| `cierre_cotizacion_v1` | Aviso de Voyage: la cotización de {{1}} a {{2}} lleva {{3}} días sin respuesta y ya te avisé tres veces. ¿La cierro como perdida? | 1 client, 2 destination, 3 days since the quote (4 the notice's id, in the buttons) | Sí, cerrarla (`notice:<id>:close_quote`), Dejarla abierta (`notice:<id>:keep_open`) |
+
+Content SID: `HXc5fa7cdb4dddec42bd03e191bb76d696`. Status when submitted: `received`. The follow-up templates may be reclassified as MARKETING by Meta (as three of the six were); it is checked when Meta answers.
+
+## Two more templates, submitted 2026-10-02 (drafts with no reply, PED-07)
+
+Written with the notice of drafts with no reply (document 17). They replace the drafted `borrador_sin_respuesta_v1` (still `pending` at Meta, now unused): its text says "la cotización" and would be wrong for a sale draft.
+Submitted by the Content API, category UTILITY, language `es_MX`.
+
+| Name | Body | Variables | Buttons |
+|---|---|---|---|
+| `borrador_pendiente_v2` | Aviso de Voyage: tienes sin terminar {{1}} y le falta {{2}}. ¿Quieres retomarla o descartarla? | 1 what it is ("la cotización de Julián Rivas" or "la venta de ..."), 2 what it lacks ("salida, regreso, precio" or "confirmarla") | Retomar (`notice:<id>:resume`), Descartar (`notice:<id>:discard`) |
+| `borrador_por_descartar_v1` | Aviso de Voyage: {{1}} lleva varios días sin terminar y se descartará en un día si no la retomas. ¿Quieres retomarla o descartarla ya? | 1 what it is | Retomar, Descartar |
+
+Content SIDs: `borrador_pendiente_v2` `HXed1d2889ccefde1216f0d8fe8d14fb9b`, `borrador_por_descartar_v1` `HX766dd672d510bc10df92acd2c3670209`. Status when submitted: `received`.
+Status check 2026-10-02 (first six): `pago_por_vencer_v1`, `pago_vencido_v1` and `viaje_proximo_v1` pending as UTILITY; `recordatorio_v1`, `seguimiento_cotizacion_v1` and `borrador_sin_respuesta_v1` pending as MARKETING.
