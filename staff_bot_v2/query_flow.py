@@ -27,7 +27,7 @@ from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.answer_general import answer_general
-from staff_bot_v2.nodes.compose_answer import compose_answer
+from staff_bot_v2.nodes.compose_answer import compose_answer, render
 from staff_bot_v2.focus import in_focus as _in_focus, with_focus as _with_focus
 from staff_bot_v2.nodes.plan_query import CheckedPlan, plan_query
 from staff_bot_v2.nodes.query_tools import aggregate_summary, look_up_supplier, operation_detail, search_operations
@@ -61,9 +61,12 @@ def _run_plan(conn, user: User, plan: CheckedPlan, *, today) -> dict:
                              folio_number=plan.folio_number, booking_number=plan.booking_number, date_field=plan.date_field, date_from=plan.date_from, date_to=plan.date_to)
 
 
-def _answer(conn, adapter, user: User, question: str, results: dict) -> dict:
-    """The database ids never go to the model (and so are never "figures" `verify_figures` would accept): they stay in the code, which used them to ask which one."""
+def _answer(conn, adapter, user: User, question: str, results: dict, *, listing: bool = False) -> dict:
+    """The database ids never go to the model (and so are never "figures" `verify_figures` would accept): they stay in the code, which used them to ask which one.
+    A `listing` (the person asked for several operations, no one in particular) is built by code: always the same list, in order, no model and no comment of its own (document 07, update 2026-10-03)."""
     shown = {key: value for key, value in results.items() if key not in ("ids", "focus_id")}
+    if listing:
+        return _say(ResultType.QUERY, text=render(shown))
     text, _ = compose_answer(conn, user["tenant_id"], adapter, question=question, results=shown, salesperson_id=user["salesperson_id"])
     return _say(ResultType.QUERY, text=text)
 
@@ -95,7 +98,7 @@ def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today
             return {"output": messages}
         operation_id = results["ids"][0]
         results = operation_detail(conn, user, operation_id) or results
-    return _with_focus(_answer(conn, adapter, user, text, results), operation_id)
+    return _with_focus(_answer(conn, adapter, user, text, results, listing=plan.tool == "search_operations" and not plan.one_operation), operation_id)
 
 
 def general_step(conn, adapter: llm.ProviderAdapter, user: User, text: str) -> dict:

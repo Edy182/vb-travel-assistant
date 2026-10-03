@@ -151,7 +151,7 @@ def search_operations(conn, user: User, *, client: str | None = None, destinatio
         where.append(f"{column} <= %(date_to)s")
         params["date_to"] = date_to
     sql = (f"SELECT {_OPERATION_COLUMNS}, count(*) OVER () FROM operations o JOIN clients c ON c.id = o.client_id LEFT JOIN vendedores v ON v.id = o.vendedor_id "
-           f"WHERE {' AND '.join(where)} ORDER BY {score} DESC, (o.status = 'active') DESC, COALESCE(o.sale_date, o.quote_date) DESC NULLS LAST, o.id DESC LIMIT %(limit)s")
+           f"WHERE {' AND '.join(where)} ORDER BY {score} DESC, (o.status = 'active') DESC, o.folio_number DESC NULLS LAST, o.id DESC LIMIT %(limit)s")   # the order of the list the person reads (document 07, update 2026-10-03)
     with as_reader(conn, tenant_id) as reader, reader.cursor() as cur:
         cur.execute(sql, params)
         found = cur.fetchall()

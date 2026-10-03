@@ -21,6 +21,7 @@ from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS
 from staff_bot_v2.nodes.query_tools import MAX_ROWS
 from staff_bot_v2.nodes.verify_figures import unverified_figures
 from staff_bot_v2.summaries import format_date, format_money
+from staff_bot_v2.wording import status_tag
 
 MAX_ANSWER_CHARS = 700
 NOTHING_FOUND = "No encontré nada con esos datos. ¿Me dices el nombre del cliente o el destino y lo busco otra vez?"
@@ -61,19 +62,38 @@ def _when(value: str | None) -> str:
     return format_date(date.fromisoformat(value)) if value else "sin fecha"
 
 
-def _operation_line(op: dict) -> str:
-    kind = "Venta" if op["type"] == "sale" else "Cotización"
-    extra = {"cancelled": " (cancelada)", "lost": " (cancelada)"}.get(op["status"], "")   # a lost quote is a cancelled one to the person (Edgar, 2026-10-03: "claramente cancelado siempre")
-    price = f", {_money(op['price'], op['currency'])}" if op.get("price") else ""
-    trip = f", sale {_when(op['departure_date'])}" if op.get("departure_date") else ""
-    balance = f", saldo {_money(op['balance'], op['currency'])}" if op.get("balance") else ""
-    folio = f" folio {op['folio']}" if op.get("folio") is not None else " sin folio"       # an operation recorded before folios existed: never the word None
-    return f"• {kind}{folio}{extra}: {op['client']} a {op['destination']}{trip}{price}{balance}"
-
-
 def _more(results: dict) -> str:
     return (f"\nHay {results['total']} en total; te muestro los primeros {results['shown']}. Dime cliente, destino o fechas para acotar."
             if results.get("total", 0) > results.get("shown", 0) else "")
+
+
+NOUN = {"quote": ("cotización", "cotizaciones"), "sale": ("venta", "ventas"), "mixed": ("operación", "operaciones")}
+
+
+def _list_line(op: dict, mixed: bool) -> str:
+    """One operation of a list, always the same fields in the same order: the folio (with its type when the list mixes quotes and sales, and "(cancelada)" when it is: a lost quote reads as cancelled, CAN-09), client, destination,
+    the departure date, the price and, for an active sale, the balance. What is not recorded is said ("sin precio"), never left out and never the word None."""
+    folio = f"Folio {op['folio']}" if op.get("folio") is not None else "Sin folio"
+    kind = ("Venta " if op["type"] == "sale" else "Cotización ") if mixed else ""
+    label = f"{kind}{folio}{status_tag(op['status'])}"
+    parts = [label, op["client"], op["destination"], f"sale {_when(op['departure_date'])}" if op.get("departure_date") else "sin fecha de salida",
+             _money(op["price"], op["currency"]) if op.get("price") else "sin precio"]
+    if op.get("balance"):
+        parts.append(f"saldo {_money(op['balance'], op['currency'])}")
+    return "• " + " · ".join(parts)
+
+
+def _list(results: dict) -> str:
+    """The list of operations, built by code (Edgar, 2026-10-03: "una lista bien ordenada"): the same shape every time, in the order the tool returned them (active first, the newest folio on top), with no
+    comment of its own. Every figure in it IS a figure of the results, so it needs no check."""
+    operations = results["operations"][:MAX_ROWS]
+    kinds = {op["type"] for op in operations}
+    noun = NOUN[kinds.pop() if len(kinds) == 1 else "mixed"]
+    total, shown = results.get("total", len(operations)), len(operations)
+    word = noun[0] if total == 1 else noun[1]
+    head = f"Tienes {total} {word}:" if total <= shown else f"Tienes {total} {word}; te muestro las {shown} primeras:"
+    foot = ("Para acotar, dime el cliente, el destino o las fechas. Para ver el detalle de una, escribe «folio» y su número." if total > shown else "Para ver el detalle de una, escribe «folio» y su número.")   # the phrase the real model reads right after a list (measured)
+    return head + "\n" + "\n".join(_list_line(op, len(set(o["type"] for o in operations)) > 1) for op in operations) + "\n\n" + foot
 
 
 def _money_lines(items: list[dict], label: str) -> str:
@@ -94,7 +114,7 @@ def render(results: dict) -> str:
     if tool == "search_operations":
         if not results["operations"]:
             return NOTHING_FOUND
-        return "\n".join(_operation_line(op) for op in results["operations"][:MAX_ROWS]) + _more(results)
+        return _list(results)
     if tool == "look_up_supplier":
         if not results["suppliers"]:
             return "No tengo ese proveedor en tu directorio."
