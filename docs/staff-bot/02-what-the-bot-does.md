@@ -185,3 +185,5 @@ the bot does on its own. Agreed with Edgar; the details of each point are being 
   step: derive from there the taxonomy of objects, tools, actions and memory.
 - Who can do what: today only the owner edits others' sales.
 - Whatever gets discovered with use.
+
+**Update 2026-10-03 (Edgar, after a real chat; rule CAN-09):** an operation that is cancelled is ALWAYS listed as cancelled ("cancelada"), and that includes a quote that was lost: the person does not see two words for one thing. The status stays `lost` underneath (conversion counts it as lost); only what the person reads changes, in the lists built by code, in the "which one?" options and in the model's own answers (a prompt rule). The sentences of the act itself ("Marqué como perdida la cotización", "estaba perdida por") are unchanged: a decision of Edgar if he wants those too. An operation with no folio (recorded before the folio counter of 2026-09-29) is listed "sin folio", never "folio None".

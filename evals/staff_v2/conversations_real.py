@@ -1714,6 +1714,18 @@ def avi_the_discard_button_of_a_draft_registers_nothing_and_a_new_message_starts
     return ("ok", "") if has_buttons(sent) else ("ASKED", text_of(sent)[:200])
 
 
+def query_a_cancelled_quote_is_always_said_cancelled_never_lost_and_never_looks_active(scene):
+    """Edgar, 2026-10-03: "si lo lista, debe poner claramente cancelado siempre". A lost quote next to its active twin, asked about in the model's own words and as a list."""
+    from staff_bot_v2.tests.test_convert_quote import quote
+    quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún")
+    quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún", status="lost")
+    listed = text_of(scene.say("qué cotizaciones tengo de Valerie"))
+    told = text_of(scene.say("cuéntame de las cotizaciones de Valerie, cuál sigue viva"))
+    if "perdida" in (listed + told).lower() or "cancelada" not in listed.lower():             # the model answers these in its own words: "cancelada", never "perdida"
+        return "WRONG", f"list: {listed[:200]} / told: {told[:250]}"
+    return "ok", ""
+
+
 def _with_folio(scene, operation_id, number):
     with scene.conn.cursor() as cur:
         cur.execute("UPDATE operations SET folio_number = NULL WHERE tenant_id = %s AND folio_number = %s", (scene.tenant, number))
