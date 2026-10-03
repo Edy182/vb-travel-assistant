@@ -69,7 +69,7 @@ First step of slice 2 (document 21). What a quote or a sale IS before it is writ
   entry of a wholesaler even when several work with the same one. A single catalog shared by all franchises would be a different design of the directory (document 12), not decided.
 
 ## Built: `read_material` and its evaluation (2026-09-29, `nodes/read_material.py`, `evals/staff_v2/material_cases.json`)
-The model node of registering, **text only**: a message, an exported chat, text copied from a portal. Reading a PDF or a screenshot needs the adapters to send files, not just text: not built.
+The model node of registering, **text only**: a message, an exported chat, text copied from a portal. Reading a PDF or a screenshot needs the adapters to send files, not just text: not built; designed in document 34 (PDF text read locally, images and scans through `transcribe_document` before this node, the exported chat through an upload page).
 The old bot's extraction set has 4 cases and its real data 11 extractions (mostly Edgar's own tests): too few to choose a model, so this set was written first (36 cases, N=36 from the
 specification, by the same author as the prompt: weak evidence).
 - **Two layers.** The model fills `MaterialOutput` (19 fields, each with its value, the exact words it came from and an "unsure" flag); the code checks it and only an `Extraction` leaves.
@@ -168,7 +168,7 @@ the summary is proposed with its three buttons, and `Confirmar` writes the opera
 - **Failures never lose the answer**: the question row is already closed when its answer arrives, so a spend limit or a reading that is invalid twice asks the SAME question again with a note.
 - **The day** is the franchise's (`tenants.zona_horaria`), from the message's instant, not the server's UTC: at 21:00 in Mexico City it is already tomorrow in UTC, and "sale el 20 de diciembre" is
   resolved against today. `tzdata` was added to the service's requirements (a slim image has no zone data).
-- **Material is text**: the message, or an attached `.txt` (an exported chat). A PDF, image or zip is said not to be read yet (the adapters take text only).
+- **Material is text**: the message, or an attached `.txt` (an exported chat). A PDF, image or zip is said not to be read yet (the adapters take text only). **Note 2026-10-02:** a `.txt` or `.zip` can never arrive as an attachment through Twilio (document 34), so that branch is only reached by the upload page when it is built.
 - **Tests**: 34 conversations through the parent graph (real Postgres, fake model that counts its calls) plus unit tests; 21 mutations of the flow, the shortcut and the confirmation, all
   caught after adding four tests they asked for (the required-versus-optional note, the conflict path, a supplier deleted while its options were shown, the fingerprint including the draft).
   Two real defects came out of writing them: `_say(kind, **data)` collided with a result's own `kind`, and the "what to fix" question ignored its note.

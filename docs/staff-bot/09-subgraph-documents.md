@@ -41,7 +41,7 @@ twice) only has its fingerprint half until `check_duplicate` exists.
 - **Allowlist (our decision, reversible):** PDF, JPEG, PNG, WebP, and exported chats (.txt, .zip). Office
   files (doc, docx, xlsx, pptx) stay out even though WhatsApp allows them: a docx is a zip, and letting one in
   needs inspecting the archive. A wholesaler sending Word or Excel gets a "not supported" reply for now (the plan to accept them is in "Deliberately pending: Word, Excel and PowerPoint" below).
-- **Zip contents are not inspected here.** Whoever reads an exported chat must bound how much it
+- **Zip contents are not inspected here** (document 34, section B.3, now says how they are read: only the largest `.txt`, in memory, bounded; and that a zip can only arrive through the upload page). Whoever reads an exported chat must bound how much it
   decompresses. No number is set: no source backs one.
 - **`[NEEDS CLARIFICATION]` size limit.** The design says 16 MB. Twilio's media guidance
   (`twilio.com/docs/whatsapp/guidance-whatsapp-media-messages`, read 2026-09-28) says 20 MB in general and 5 MB
