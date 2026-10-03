@@ -1487,8 +1487,45 @@ def sup_a_contact_that_lacks_a_phone_takes_the_answer_as_the_phone(scene):
     return ("ok", "") if "agregué a Zeta Viajes al directorio con Luis Soto" in done else ("WRONG", done[:240])
 
 
+# --- the buttons of the payment notices (request 14; AVI-05, AVI-08): the tap uses no model, the answer to the question it opens does ---
+
+def _payment_notice(scene, operation_id, kind="payment_overdue"):
+    scene.conn.execute("INSERT INTO notifications (tenant_id, vendedor_id, type, operation_id, expires_at, expires_local, stage, status, sent_at) "
+                       "VALUES (%s, %s, %s, %s, now(), now()::timestamp, 1, 'sent', now())", (scene.tenant, scene.person, kind, operation_id))
+    scene.conn.commit()
+    return scene.rows("SELECT max(id) FROM notifications WHERE tenant_id = %s")[0][0]
+
+
+def avi_apuntar_abono_asks_the_amount_and_the_answer_makes_the_proposal(scene):
+    from decimal import Decimal
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    notice = _payment_notice(scene, operation_id)
+    asked = scene.say(button=f"notice:{notice}:log_payment")
+    if "monto" not in text_of(asked).lower():
+        return "OTHER", text_of(asked)[:200]
+    sent = scene.say("fueron 15 mil")
+    if "Esto entendí del abono:" not in text_of(sent) or "$15,000" not in text_of(sent):
+        return "WRONG", text_of(sent)[:240]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = rows_of_payments(scene, operation_id)
+    return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("15000.00"), "active")] else ("WRONG", f"rows {rows}")
+
+
+def avi_cancelar_venta_asks_the_reason_and_cancels_only_on_the_tap(scene):
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    notice = _payment_notice(scene, operation_id)
+    asked = text_of(scene.say(button=f"notice:{notice}:cancel_sale"))
+    if "¿Por qué se cancela" not in asked or row_of(scene, operation_id, "status")[0] != "active":
+        return "OTHER", asked[:200]
+    sent = scene.say("el cliente ya no quiere viajar")
+    if "Desistió" not in text_of(sent) or row_of(scene, operation_id, "status")[0] != "active":
+        return "WRONG", text_of(sent)[:200]
+    scene.say(button=proposal_button(sent, "ok"))
+    return ("ok", "") if row_of(scene, operation_id, "status", "closure_reason") == ("cancelled", "Desistió") else ("WRONG", "reason")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
-             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem")]
+             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi")]
 
 
 def main():

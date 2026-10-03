@@ -129,8 +129,8 @@ def make_understand(get_conn, adapter):
             update["route"] = route
         else:  # confirm/correct/discard a proposal, reminders, payments, close a notice
             update["route"] = route
-            if route in ("reminders", "payments"):
-                update["requests"] = [10 if route == "reminders" else 9]
+            if route == "reminders":
+                update["requests"] = [10]
         update["context"] = merged
         return update
 

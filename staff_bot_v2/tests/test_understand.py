@@ -81,8 +81,8 @@ def _ask(conn, who, options=OPS):
 # --- shortcuts: the model is never called ---
 
 @pytest.mark.parametrize("button, route", [("c:5:ok", "confirm_proposal"), ("c:5:fix", "correct_proposal"),
-                                           ("c:5:no", "discard_proposal"), ("notice:3:understood", "close_notice"),
-                                           ("notice:3:done", "reminders"), ("notice:3:log_payment", "payments")])
+                                           ("c:5:no", "discard_proposal"), ("notice:3:understood", "notices"), ("notice:3:cancel_sale", "notices"),
+                                           ("notice:3:done", "reminders"), ("notice:3:log_payment", "notices")])
 def test_a_button_routes_without_the_model(conn, who, button, route):
     model = FakeModel()
     result = _run(conn, model, _state(who, "", button=button))

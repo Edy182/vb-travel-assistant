@@ -75,4 +75,26 @@ The clock is a thread of the worker (`clock_forever`, every `NOTIFY_EVERY_SECOND
 - **A late reminder says so** (decision 5): more than 30 minutes past its moment, its text carries "(era para el ...)"; it is never dropped.
 - **The send is switched on by configuration**: the worker only starts the clock, and the provider only knows a template, when `TWILIO_TEMPLATE_SIDS` has it (the Content sids of the templates Meta APPROVED, document 29).
   Until then the reminders stay `pending` and go, marked late, when it is set. **Not verified:** a real send of a template (the six were pending at Meta when this was built).
-- **Not built yet:** the automatic notices (payments 7/3/1 days, overdue, trips, quote follow-up, drafts with no reply), the owner's copy of an overdue payment, the limit of notices and merging several into one (AVI-06 is deferred, document 29).
+- **Not built yet:** the trips, quote follow-up and drafts-with-no-reply notices, the limit of notices (`ask_to_close`) and merging several into one (AVI-06 is deferred, document 29).
+
+## Built 2026-10-02 (slice 6, part B, second piece: the payment notices; `notify.py`, `notice_flow.py`)
+
+Same clock, same claim, same night window, same template path; what is new is that the notices are CREATED by the clock instead of by a person.
+
+- **`generate_payment_notices`** runs at the start of every tick. For each active sale with a due date and a balance it works out, in the franchise's own zone, whether TODAY is one of its days (`stage_of`): 7, 3 or 1 days
+  before the due date (`pago_por_vencer_v1`) and 1, 2 or 3 days after it (`pago_vencido_v1`). It inserts the row for 9:00 local (AVI-07), `ON CONFLICT DO NOTHING` on the key
+  `<type>:<sale>:<due date>:<stage>:<person>`. **Only today's stage** (AVI-09, decision 5): after an outage the missed days are not made up. The key carries the due date so a moved due date gets its own notices
+  (a mutation found the first version of the test did not prove that: a moved date changed the stage too, so the key never collided; the test now moves the date by one day so the stage repeats).
+- **Who** (AVI-03, decision 9): the sale's owner; an OVERDUE payment is also made for each franchise owner (`es_dueno`), once if the owner is the sale's owner. Coming-due notices never go to the owner.
+- **Still valid when sent** (AVI-04): the send re-reads the sale; paid (balance 0 or less), cancelled, lost or with no due date since the row was made: the row is `dismissed`, nothing is sent. The amount in the message is the balance
+  AT THE MOMENT OF SENDING, not when the row was made.
+- **The buttons** (`notice_flow.py`, no model): "Apuntar abono" starts the payment flow for that sale and asks the amount (`payment_flow.start_log`); "Cancelar venta" starts the cancel path and asks the reason
+  (`change_flow.start_cancel`), then the usual confirmation; "Entendido" closes the notice (`done`). A tap on someone else's notice, a closed one or one that is not a payment notice says "ese aviso ya no está vigente".
+  Starting a payment or a cancellation does not close the notice (the person may not finish).
+- **Declared departures, for Edgar to decide:**
+  1. **AVI-08 says that after three days without payment the bot "asks whether to cancel".** Built: the three overdue notices all carry the "Cancelar venta" button (as the template table already says: Registrar pago, Cancelar venta, Entendido), so
+     the person can cancel from any of them; there is no separate fourth message. Reason: a fourth message needs a fourth template (document 29 has six) and the button already gives the same path.
+  2. The clock ticks every minute (reminders need that), not every 5 minutes as the first draft said.
+  3. The route of the log-payment button changed from `payments` to `notices` (the router's evaluation set a06/a07 were updated, a07b added): the tap needs the notice row, not a model reading.
+- **Not verified:** a real template send (the templates are still at Meta), and the real conversation of each button with the real model: the taps use no model, the questions they open were already measured in the payments and cancel flows.
+
