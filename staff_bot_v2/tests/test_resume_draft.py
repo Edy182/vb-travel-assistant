@@ -161,6 +161,37 @@ def test_the_questions_of_documents_keep_their_seven_days_they_have_no_way_back_
     assert read_context(conn, *who).pending.id == qid
 
 
+SUBJECT = {"lead": "Lead.", "ask": "¿Pregunta?", "amount": "$1", "change": "$2", "current": "$3", "target": "$4", "client": "Ana Duarte", "supplier": "Mayoreo Sol", "note": None}   # enough for any question to be written again
+
+
+@pytest.mark.parametrize("kind", [QuestionKind.REMINDER_DATA, QuestionKind.WHICH_WHEN, QuestionKind.WHICH_REMINDER, QuestionKind.POSTPONE_WHEN, QuestionKind.REMINDER_FIELD,
+                                  QuestionKind.SUPPLIER_DATA, QuestionKind.SUPPLIER_CHOICE, QuestionKind.WHICH_SUPPLIER, QuestionKind.WHICH_CONTACT])
+def test_the_questions_of_reminders_and_suppliers_capture_for_three_hours_and_then_no_more_but_the_row_stays_open(conn, who, kind):
+    fresh = question(conn, who, kind, hours_old=2, subject=SUBJECT)
+    assert read_context(conn, *who).pending.id == fresh
+    with conn.cursor() as cur:
+        cur.execute("UPDATE pending_questions SET created_at = created_at - interval '2 hours' WHERE id = %s", (fresh,))
+    conn.commit()
+    assert read_context(conn, *who).pending is None and read_context(conn, *who).open_questions == 0
+    with conn.cursor() as cur:
+        cur.execute("SELECT status FROM pending_questions WHERE id = %s", (fresh,))
+        assert cur.fetchone()[0] == "open"
+
+
+@pytest.mark.parametrize("kind", [QuestionKind.AMOUNT_SCOPE, QuestionKind.WHICH_PAYMENT, QuestionKind.WHICH_FOR_TOTAL, QuestionKind.WHICH_SCOPE])
+def test_the_remaining_questions_of_payments_and_changes_are_bounded_to_the_24_hours_like_their_siblings(conn, who, kind):
+    assert read_context(conn, *who).pending is None
+    young = question(conn, who, kind, hours_old=20, subject=SUBJECT)
+    assert read_context(conn, *who).pending.id == young
+    question(conn, who, kind, hours_old=30, subject={**SUBJECT, "again": True})
+    assert read_context(conn, *who).pending.id == young                       # the 30-hour-old one is not the pending question: only the young one captures
+
+
+def test_the_question_of_an_uploaded_chat_keeps_its_seven_days_like_a_file_waiting_for_its_owner(conn, who):
+    qid = question(conn, who, QuestionKind.MATERIAL_KIND, hours_old=30, subject={"flow": "register", "purpose": "chat_kind", "document_id": 1})
+    assert read_context(conn, *who).pending.id == qid
+
+
 # --- whole conversations ---
 
 def dormant(scene, client="Julián Rivas Carmona"):
@@ -171,6 +202,16 @@ def dormant(scene, client="Julián Rivas Carmona"):
         cur.execute("UPDATE pending_questions SET created_at = created_at - interval '2 days' WHERE tenant_id = %s", (scene.tenant,))
         cur.execute("UPDATE drafts SET updated_at = updated_at - interval '2 days' WHERE tenant_id = %s", (scene.tenant,))
     scene.conn.commit()
+
+
+def test_a_hello_after_a_reminder_question_nobody_answered_for_hours_is_greeted_like_any_hello(scene):
+    """The real chat of 2026-10-02: a reminder question left at 15:13 and a "Hola" at 23:05 that got "No estoy seguro de lo que necesitas"."""
+    afd.open_question(scene.conn, scene.tenant, scene.person, QuestionKind.REMINDER_DATA, {"flow": "reminders", "purpose": "data", "ask": "¿Para cuándo?", "lead": "Recordatorio", "text": "x", "intent": {}},
+                      [])
+    scene.conn.execute("UPDATE pending_questions SET created_at = created_at - interval '8 hours' WHERE tenant_id = %s", (scene.tenant,))
+    scene.conn.commit()
+    [(kind, body)] = scene.say("Hola")
+    assert kind == "buttons" and "soy Voyage" in body["body"] and scene.model.calls == 0
 
 
 def test_a_late_answer_is_no_longer_captured_and_resuming_brings_the_draft_back_without_the_model(scene):

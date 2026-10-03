@@ -62,6 +62,10 @@ QUESTION_LIFETIME_DAYS = 7  # rule PED-07: discard notice at 7 days (numbers pro
 # collected data apart and restore it on purpose (document 06). After it a late answer finds its draft by asking to resume it ("sigue lo de Julián"). Only the questions of a
 # registration: the documents' have no resume path yet, so theirs keep the 7 days.
 CAPTURE_WINDOW_HOURS = 24
+# The questions of a REMINDER or a SUPPLIER capture for much less: they are cheap to ask again ("recuérdame el viernes cobrarle a Javier") and have no draft to bring back, so a question the person walked away from
+# must not keep swallowing their messages, a hello included, for the rest of its seven days. Found in a real chat (2026-10-02): a reminder question left at 15:13 made the "Hola" of 23:05 answer "No estoy seguro de
+# lo que necesitas". Three hours is a heuristic of ours, generous next to the session lengths of Lex (5 minutes by default), Dialogflow CX (30) and Rasa (60); a measured number would replace it.
+SHORT_CAPTURE_HOURS = 3
 
 
 class QuestionKind(StrEnum):
