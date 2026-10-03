@@ -29,7 +29,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from staff_bot_v2 import confirm, llm, spend
+from staff_bot_v2 import confirm, llm, spend, wording
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind, normalize
@@ -178,7 +178,7 @@ def _when_or_ask(conn, user: User, path: str, text: str, intent: ReminderIntent,
 
 def _which_sale(conn, user: User, intent: ReminderIntent, text: str, when: datetime, moved_from: datetime | None, found) -> dict:
     """REC-04: the words fit several sales, so the person picks (or says none), as everywhere else in the bot. The moment already settled rides in the question: it is not worked out again."""
-    choices = [Option(str(m.id), m.client[:24], f"{m.destination}{'' if m.type == 'sale' else ' · cotización'}") for m in found[:5]] + [Option("none", "Ninguna venta")]
+    choices = [Option(str(m.id), m.client[:24], f"{m.destination}{'' if m.type == 'sale' else ' · cotización'}{' · cancelada' if wording.status_tag(m.status) else ''}") for m in found[:5]] + [Option("none", "Ninguna venta")]
     subject = {"flow": FLOW, "purpose": "sale", "path": "create", "text": text, "intent": intent.to_row(), "when": when.isoformat(timespec="minutes"),
                "moved_from": moved_from.isoformat(timespec="minutes") if moved_from else None, "ask": f"Hay varias ventas que se parecen a «{intent.operation_ref}». ¿De cuál es el recordatorio?"}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_OPERATION, subject, choices)
@@ -204,7 +204,7 @@ def create_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
     if len(found) > 1:
         return _which_sale(conn, user, intent, text, when, moved_from, found)
     one = found[0] if found else None
-    return _proposal(conn, user, intent, text, when, moved_from, one.id if one else None, f"{one.client} a {one.destination}".strip() if one else None)
+    return _proposal(conn, user, intent, text, when, moved_from, one.id if one else None, wording.describe_operation(one.client, one.destination, one.status).strip() if one else None)
 
 
 # ---- view, change, postpone, remove ----
@@ -331,7 +331,7 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
         picked = next((m for m in find_operations(conn, user["tenant_id"], intent.operation_ref or "") if str(m.id) == chosen["value"]), None)
         if picked is None:
             return _not_done("esa venta ya no está. Dime otra vez el recordatorio.")
-        return _proposal(conn, user, intent, subject["text"], when, moved, picked.id, f"{picked.client} a {picked.destination}".strip())
+        return _proposal(conn, user, intent, subject["text"], when, moved, picked.id, wording.describe_operation(picked.client, picked.destination, picked.status).strip())
     if purpose == "field":   # the field is named: now its value is asked, and the answer to THAT is read alone
         lead = "Cambio en el recordatorio."
         ask = "¿Qué debe decir ahora?" if chosen["value"] == "text" else WHEN_ASK["none"]

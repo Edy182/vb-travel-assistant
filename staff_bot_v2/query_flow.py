@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from staff_bot_v2 import llm, register_flow, spend
+from staff_bot_v2 import llm, register_flow, spend, wording
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
@@ -47,7 +47,7 @@ def _options(results: dict) -> list[Option]:
     out = []
     for op_id, op in zip(results["ids"], results["operations"]):
         when = format_date(date.fromisoformat(op["departure_date"])) if op.get("departure_date") else None
-        detail = " · ".join(part for part in (op["destination"], when, f"folio {op['folio']}" if op.get("folio") else None) if part)
+        detail = " · ".join(part for part in (op["destination"], when, f"folio {op['folio']}" if op.get("folio") else None, "cancelada" if wording.status_tag(op.get("status")) else None) if part)
         out.append(Option(str(op_id), op["client"], detail))
     return out
 

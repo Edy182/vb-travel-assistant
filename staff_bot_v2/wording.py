@@ -86,9 +86,22 @@ def count_phrase(doc_type, count: int) -> str:
     return f"{count} {TYPE_LABEL[kind] if count == 1 else TYPE_LABEL_PLURAL[kind]}"
 
 
-def describe_operation(client: str, destination: str) -> str:
-    """"Julián Rivas a Japón", or just the client if the operation has no destination."""
-    return f"{client} a {destination}" if destination else client
+CANCELLED_STATUSES = ("cancelled", "lost")   # a quote that fell through is `lost` underneath and reads as cancelled to the person (CAN-09)
+
+
+def status_tag(status: str | None) -> str:
+    """" (cancelada)" for a cancelled sale or a lost quote, "" for anything else. THE one word the person reads for it: every message that names an operation takes it from here."""
+    return " (cancelada)" if status in CANCELLED_STATUSES else ""
+
+
+def operation_word(kind: str | None) -> str:
+    """"la cotización" or "la venta" (a sale when the type is not known: what every message said before it carried the type)."""
+    return "la cotización" if kind == "quote" else "la venta"
+
+
+def describe_operation(client: str, destination: str, status: str | None = None) -> str:
+    """"Julián Rivas a Japón", or just the client if the operation has no destination, and " (cancelada)" when it is (CAN-09): a cancelled operation never reads as an active one, whatever the message is about."""
+    return (f"{client} a {destination}" if destination else client) + status_tag(status)
 
 
 def humanize_seconds(seconds: int) -> str:
@@ -139,7 +152,7 @@ _text = text_messages
 
 def _delivered(data: dict) -> list[OutputMessage]:
     kind = the(data["document_type"])
-    where = describe_operation(data["client"], data.get("destination", ""))
+    where = describe_operation(data["client"], data.get("destination", ""), data.get("status"))
     delivery = data["delivery"]
     more = " Tengo más de ese tipo; te mandé el más reciente." if data.get("has_more") else ""
     mode = delivery["mode"]
@@ -157,10 +170,10 @@ def _delivered(data: dict) -> list[OutputMessage]:
 
 
 def _listed(data: dict) -> list[OutputMessage]:
-    where = describe_operation(data["client"], data.get("destination", ""))
+    where = describe_operation(data["client"], data.get("destination", ""), data.get("status"))
     available = data.get("available") or []
     if not available:
-        return _text(f"La venta de {where} no tiene documentos guardados.")
+        return _text(f"{operation_word(data.get('type')).capitalize()} de {where} no tiene documentos guardados.")
     inventory = ", ".join(count_phrase(item["type"], item["count"]) for item in available)
     requested = data.get("requested_type")
     if requested:
@@ -308,10 +321,10 @@ def result_messages(result: Result) -> list[OutputMessage]:
         lead = f"Quité a {data['contact']} de {data['supplier']}." if data.get("contact") else f"Borré a {data['supplier']} del directorio."
         return _text(f"{lead}{mention}")
     if kind == ResultType.DOCUMENT_SAVED:
-        where = describe_operation(data["client"], data.get("destination", ""))
+        where = describe_operation(data["client"], data.get("destination", ""), data.get("status"))
         if data.get("already_had_it"):
-            return _text(f"Ya tenía {that(data['document_type'])} en la venta de {where}; no lo dupliqué.")
-        return _text(f"Guardé {the(data['document_type'])} en la venta de {where}.")
+            return _text(f"Ya tenía {that(data['document_type'])} en {operation_word(data.get('type'))} de {where}; no lo dupliqué.")
+        return _text(f"Guardé {the(data['document_type'])} en {operation_word(data.get('type'))} de {where}.")
     if kind == ResultType.DOCUMENT_PENDING:
         return _text(f"Guardé {data['file_name']} sin dueño. ¿De quién es?")
     if kind == ResultType.DOCUMENT_DELIVERED:

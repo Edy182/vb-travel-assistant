@@ -264,7 +264,7 @@ def test_a_file_that_names_its_owner_and_type_is_saved_straight_away(scene):
     op = scene.operation()
     scene.model.will(route(7), file_says(DT.VOUCHER, 1))
     [(kind, body)] = scene.say("voucher de Julián", files=[("hotel.pdf", "application/pdf", PDF)])
-    assert "Guardé el voucher en la venta de Julián Rivas a Japón" in body["body"]
+    assert "Guardé el voucher en la cotización de Julián Rivas a Japón" in body["body"]       # it IS a quote: the message used to say "venta" for any operation
     [(status, doc_op, key)] = scene.rows("SELECT status, operation_id, storage_key FROM documents WHERE tenant_id = %s")
     assert (status, doc_op) == ("attached", op) and scene.storage.get(scene.tenant, key) == PDF
 
@@ -287,7 +287,7 @@ def test_a_file_with_no_owner_is_kept_pending_and_the_short_reply_attaches_it_wi
     assert scene.rows("SELECT status, operation_id FROM documents WHERE tenant_id = %s") == [("pending", None)]
     calls = scene.model.calls
     [(kind, body)] = scene.say("marisol")
-    assert scene.model.calls == calls and "Guardé el comprobante de pago en la venta de Marisol Ruiz" in body["body"]
+    assert scene.model.calls == calls and "Guardé el comprobante de pago en la cotización de Marisol Ruiz" in body["body"]
     assert scene.rows("SELECT status, type FROM documents WHERE tenant_id = %s") == [("attached", "payment_proof")]
 
 

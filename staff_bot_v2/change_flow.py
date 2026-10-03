@@ -99,7 +99,7 @@ def _what(operation: OperationForChange) -> str:
 
 def _option(match) -> Option:
     kind = "" if match.type == "sale" else " · cotización"
-    state = {"active": "", "cancelled": " · cancelada", "lost": " · perdida"}[match.status]
+    state = {"active": "", "cancelled": " · cancelada", "lost": " · cancelada"}[match.status]   # a lost quote reads as cancelled, always
     return Option(str(match.id), match.client, f"{match.destination}{f' · folio {match.folio}' if match.folio else ''}{kind}{state}")
 
 

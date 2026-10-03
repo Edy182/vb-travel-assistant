@@ -368,3 +368,7 @@ the whole flow is certified.
 ## Status update (2026-09-29, audit against this document)
 Of the "Not built" list above, done since: intake puts the bytes on disk (`twilio_media.py`, `runner.build_input`), the `/d/<token>` route (`webhook.py`, document 33) and the bucket wiring (`storage.py`). `ask_which_pending` is built (document 15). Still not built: opening links (`open_link` isn't called),
 transcribing a PDF's text, and remembering the list shown after "De X tengo: ... ¿Cuál te mando?" (the reply is a new request that asks whose it is).
+
+### Updated 2026-10-03: a cancelled operation is named as cancelled, and a quote is not a sale
+
+The messages that save, hand over and list documents say "(cancelada)" for a cancelled sale or a lost quote (CAN-09) and use the type of the operation ("la cotización de ...", before: always "la venta de ..."). `find_operation` carries the type for what the person reads; `list_candidate_operations`, what the model is shown, is unchanged. Tests: `test_cancelled_everywhere.py`.

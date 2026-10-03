@@ -69,6 +69,7 @@ class OperationRecord:
     client: str
     destination: str
     status: str  # active, cancelled or lost
+    type: str = "sale"   # sale or quote: for what the person reads ("la cotización de ..."), never for the model
 
 
 def list_candidate_operations(
@@ -113,7 +114,7 @@ def find_operation(conn, tenant_id: int, operation_id: int) -> OperationRecord |
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT o.id, o.vendedor_id, c.name, o.destination, o.status
+            SELECT o.id, o.vendedor_id, c.name, o.destination, o.status, o.type
             FROM operations o
             JOIN clients c ON c.id = o.client_id
             WHERE o.id = %s AND o.tenant_id = %s
@@ -123,4 +124,13 @@ def find_operation(conn, tenant_id: int, operation_id: int) -> OperationRecord |
         row = cur.fetchone()
     if row is None:
         return None
-    return OperationRecord(id=row[0], salesperson_id=row[1], client=row[2], destination=row[3], status=row[4])
+    return OperationRecord(id=row[0], salesperson_id=row[1], client=row[2], destination=row[3], status=row[4], type=row[5])
+
+
+def statuses_of(conn, tenant_id: int, operation_ids: list[int]) -> dict[int, str]:
+    """{operation id: status} of the franchise's operations, to LABEL options the person reads (a candidate list shown to the model has no status, on purpose)."""
+    if not operation_ids:
+        return {}
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, status FROM operations WHERE tenant_id = %s AND id = ANY(%s)", (tenant_id, list(operation_ids)))
+        return {row[0]: row[1] for row in cur.fetchall()}
