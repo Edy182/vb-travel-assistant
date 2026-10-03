@@ -43,6 +43,7 @@ sys.path.insert(0, ROOT)
 from staff_bot_v2 import llm  # noqa: E402
 from staff_bot_v2.nodes import classify_file as classify  # noqa: E402
 from staff_bot_v2.nodes import classify_request as router  # noqa: E402
+from staff_bot_v2.nodes import plan_query as plan_node  # noqa: E402
 from staff_bot_v2.nodes import interpret_document_request as interpret  # noqa: E402
 from staff_bot_v2.nodes import interpret_change as change_node  # noqa: E402
 from staff_bot_v2.nodes import interpret_payment as payment  # noqa: E402
@@ -238,6 +239,27 @@ def _payment_call(case, operations):
     return payment.SYSTEM_PROMPT, user, payment.PaymentReading, judge
 
 
+def _plan_call(case, operations):
+    """`plan_query` (request 4): the tool, whether the question is about ONE operation, and whether it asks for the WHOLE record (a card) or for one fact. UNWANTED CARD = a single fact asked and the whole record given (an
+    answer too long); MISSED CARD = the whole record asked and one paragraph given (what it was before the card); TOOL / ONE OPERATION = the plan took another path (the serious ones)."""
+    today = date(2026, 9, 29)
+    context = case.get("context", {})
+    focus = tuple(context["focus"]) if context.get("focus") else None
+    user = plan_node._user_prompt(case["message"], today, tuple(context.get("recent_bot", ())), focus, tuple(context.get("previous_user", ())))
+
+    def judge(output):
+        got, want, problems = plan_node.check_plan(output), case["expected"], []
+        if got.tool != want["tool"]:
+            problems.append(("TOOL", f"{got.tool!r} (wanted {want['tool']!r})"))
+        elif want["tool"] == "search_operations" and got.one_operation != want["one_operation"]:
+            problems.append(("ONE OPERATION", f"{got.one_operation} (wanted {want['one_operation']})"))
+        if hasattr(got, "whole_record") and got.whole_record != want["whole_record"]:
+            problems.append(("MISSED CARD" if want["whole_record"] else "UNWANTED CARD", f"whole_record {got.whole_record} (wanted {want['whole_record']})"))
+        return problems
+
+    return plan_node.SYSTEM_PROMPT, user, plan_node.QueryPlan, judge
+
+
 def _norma_sale():
     from staff_bot_v2.nodes.change_tools import OperationForChange
     values = {"client_name": "Norma Beltrán Ríos", "client_phone": None, "destination": "Los Cabos", "departure_city": None, "hotel": None, "hotel_category": None, "booking_number": None,
@@ -385,6 +407,7 @@ NODES = {
     "interpret_reason": ("reason_cases.json", _reason_call),
     "interpret_supplier": ("supplier_cases.json", _supplier_call),
     "interpret_reminder": ("reminder_cases.json", _reminder_call),
+    "plan_query": ("plan_cases.json", _plan_call),
 }
 
 

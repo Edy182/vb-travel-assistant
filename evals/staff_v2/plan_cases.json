@@ -1,0 +1,326 @@
+{
+ "version": 1,
+ "description": "plan_query cases (request 4): which tool, whether the question is about ONE operation, and whether it asks for the WHOLE record or for one fact (the card of document 07, CST-10/11). Written from the specification; the labels are Claude's proposal and Edgar reviews them.",
+ "cases": [
+  {
+   "id": "w01",
+   "origin": "written",
+   "message": "dime de Norma",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": true
+   },
+   "decision": "2026-10-03, Edgar: asking for the operation by NAME should give the same card as by folio. whole_record is true when the person asks for the operation itself and for no single fact; false for one thing, a list or a figure."
+  },
+  {
+   "id": "w02",
+   "origin": "written",
+   "message": "info de Marisol Ruiz",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": true
+   }
+  },
+  {
+   "id": "w03",
+   "origin": "written",
+   "message": "qué sabes de la venta de Julián",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": true
+   }
+  },
+  {
+   "id": "w04",
+   "origin": "written",
+   "message": "datos de la cotización de Ana",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": true
+   }
+  },
+  {
+   "id": "w05",
+   "origin": "written",
+   "message": "detalle de la venta de Norma",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": true
+   }
+  },
+  {
+   "id": "w06",
+   "origin": "written",
+   "message": "folio 7",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": true
+   }
+  },
+  {
+   "id": "w07",
+   "origin": "written",
+   "message": "dime del folio 7",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": true
+   }
+  },
+  {
+   "id": "w08",
+   "origin": "written",
+   "message": "cuéntame de la de Cancún",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": true
+   }
+  },
+  {
+   "id": "w09",
+   "origin": "written",
+   "message": "muéstrame lo de Marisol",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": true
+   }
+  },
+  {
+   "id": "w10",
+   "origin": "written",
+   "message": "todo de la venta de Luis",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": true
+   }
+  },
+  {
+   "id": "w11",
+   "origin": "written",
+   "message": "dame todos los datos de esa",
+   "context": {
+    "focus": [
+     "Norma Beltrán Ríos",
+     "Los Cabos"
+    ]
+   },
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": true
+   },
+   "decision": "with an operation in focus and no name: it is about that operation, as the plan prompt already says"
+  },
+  {
+   "id": "f01",
+   "origin": "written",
+   "message": "a qué hora sale Julián",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "f02",
+   "origin": "written",
+   "message": "cuánto debe Norma",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "f03",
+   "origin": "written",
+   "message": "qué hotel tiene Marisol",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "f04",
+   "origin": "written",
+   "message": "cuándo regresa Ana",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "f05",
+   "origin": "written",
+   "message": "cuál es el teléfono de Luis",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "f06",
+   "origin": "written",
+   "message": "quién vendió lo de Norma",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "f07",
+   "origin": "written",
+   "message": "ya pagó Julián",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "f08",
+   "origin": "written",
+   "message": "cuánto pagó Norma",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "f09",
+   "origin": "written",
+   "message": "de qué vendedor es",
+   "context": {
+    "focus": [
+     "Norma Beltrán Ríos",
+     "Los Cabos"
+    ]
+   },
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "f10",
+   "origin": "written",
+   "message": "cuál es la comisión de la venta de Marisol",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "f11",
+   "origin": "written",
+   "message": "a qué hora sale el folio 7",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "f12",
+   "origin": "written",
+   "message": "en qué aerolínea viaja Julián",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "l01",
+   "origin": "written",
+   "message": "qué ventas tengo",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": false,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "l02",
+   "origin": "written",
+   "message": "mis cotizaciones a Cancún",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": false,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "l03",
+   "origin": "written",
+   "message": "cuánto llevo de comisión este mes",
+   "context": {},
+   "expected": {
+    "tool": "aggregate_summary",
+    "one_operation": false,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "l04",
+   "origin": "written",
+   "message": "quién viaja esta semana",
+   "context": {},
+   "expected": {
+    "tool": "aggregate_summary",
+    "one_operation": false,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "l05",
+   "origin": "written",
+   "message": "quién es mi contacto en Mayoreo Sol",
+   "context": {},
+   "expected": {
+    "tool": "look_up_supplier",
+    "one_operation": false,
+    "whole_record": false
+   }
+  }
+ ]
+}

@@ -32,6 +32,8 @@ class QueryPlan(BaseModel):
         description="search_operations: sales or quotes (one, or a list). aggregate_summary: a figure for a period (commissions, payments due, upcoming trips, conversion, sales). "
                     "look_up_supplier: a supplier or one of its contacts. unsupported: the question needs something none of these give (for example what a document says).")
     one_operation: bool = Field(description="search_operations only: true if the question is about ONE particular sale or quote (its price, dates, hotel, flight, balance...); false for a list or a count.")
+    whole_record: bool = Field(description="search_operations with one_operation true only: true if the person asks for the operation ITSELF, all of its data or its details in general, with no particular fact "
+                                           "('dime de Norma', 'info de Marisol', 'folio 7'); false if they ask for one thing (a time, an amount, a date, a phone, a hotel, who sold it, whether it is paid) or for a list, a count or a figure.")
     client: str | None = Field(description="The client's name as the person said it (first name, surname or both), or null.")
     destination: str | None = Field(description="The destination as said, or null.")
     operation_type: Literal["quote", "sale"] | None = Field(description="quote or sale if the question says which, else null. Null when it doesn't say.")
@@ -57,6 +59,7 @@ class CheckedPlan:
     """What the rest of the system gets, already checked by code."""
     tool: str
     one_operation: bool = False
+    whole_record: bool = False
     client: str | None = None
     destination: str | None = None
     operation_type: str | None = None
@@ -78,6 +81,9 @@ Messages are usually short, informal Spanish. You do NOT answer: you choose ONE 
 Tools:
 - search_operations: look up sales or quotes. Set one_operation to true when the question is about one particular trip ("what time does Javier leave?", "how much did Norma pay?",
   "what hotel is Julián's?"); false for a list or a count ("my sales to Cancún", "which quotes are open?").
+  Set whole_record to true when it is about ONE particular trip and the person asks for the operation ITSELF, all of its data or its details in general, with no particular fact asked
+  ("dime de Norma", "info de Marisol", "qué sabes de la venta de Julián", "datos de la cotización de Ana", "folio 7"); false when they ask for one thing (a time, an amount, a date, a phone,
+  a hotel, who sold it, whether it is paid) and for any list, count or figure.
 - aggregate_summary: a figure for a period. Pick the metric: commissions, payments_due, upcoming_trips, conversion or sales_by_period.
 - look_up_supplier: the directory of suppliers and their contacts ("who is my contact at Mayoreo Sol?").
 - unsupported: anything else about the data, for example what a PDF or voucher SAYS (this tool set does not read documents' contents).
@@ -136,7 +142,7 @@ def check_plan(plan: QueryPlan) -> CheckedPlan:
     if plan.tool == "search_operations":
         folio = plan.folio_number if plan.folio_number and plan.folio_number > 0 else None
         date_field = plan.date_field if (date_from or date_to) else None
-        return CheckedPlan("search_operations", one_operation=bool(plan.one_operation), client=_text(plan.client), destination=_text(plan.destination),
+        return CheckedPlan("search_operations", one_operation=bool(plan.one_operation), whole_record=bool(plan.one_operation and plan.whole_record), client=_text(plan.client), destination=_text(plan.destination),
                            operation_type=plan.operation_type, status=plan.status, folio_number=folio, booking_number=_text(plan.booking_number),
                            date_field=date_field, date_from=date_from, date_to=date_to)
     return CheckedPlan("unsupported")

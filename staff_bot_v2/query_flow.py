@@ -62,12 +62,14 @@ def _run_plan(conn, user: User, plan: CheckedPlan, *, today) -> dict:
                              folio_number=plan.folio_number, booking_number=plan.booking_number, date_field=plan.date_field, date_from=plan.date_from, date_to=plan.date_to)
 
 
-def _answer(conn, adapter, user: User, question: str, results: dict, *, listing: bool = False) -> dict:
+def _answer(conn, adapter, user: User, question: str, results: dict, *, listing: bool = False, card: bool = False) -> dict:
     """The database ids never go to the model (and so are never "figures" `verify_figures` would accept): they stay in the code, which used them to ask which one.
     A `listing` (the person asked for several operations, no one in particular) is built by code: always the same list, in order, no model and no comment of its own (document 07, update 2026-10-03)."""
     shown = {key: value for key, value in results.items() if key not in ("ids", "focus_id")}
     if listing:
         return _say(ResultType.QUERY, text=render(shown))
+    if card:   # the person asked for the operation itself, not for one fact about it: the whole record as a card, built by code (document 07, CST-10 and CST-11)
+        return _say(ResultType.QUERY, text=render_detail(shown["operations"][0]))
     text, _ = compose_answer(conn, user["tenant_id"], adapter, question=question, results=shown, salesperson_id=user["salesperson_id"])
     return _say(ResultType.QUERY, text=text)
 
@@ -87,7 +89,7 @@ def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today
     if focus and plan.tool == "search_operations" and plan.one_operation and not (plan.client or plan.destination or plan.folio_number or plan.booking_number):
         # The model said the question is about ONE operation and named none: the referent is the one in focus. The code decides that, from what the model said and what is stored.
         detail = operation_detail(conn, user, focus[0])
-        return _with_focus(_answer(conn, adapter, user, text, detail), focus[0]) if detail else _say(ResultType.NOT_FOUND)
+        return _with_focus(_answer(conn, adapter, user, text, detail, card=plan.whole_record), focus[0]) if detail else _say(ResultType.NOT_FOUND)
     results = _run_plan(conn, user, plan, today=today)
     if plan.tool == "search_operations" and asks_for_a_folio(text):
         # "folio 7", "dime del folio 7": the person asked for THE OPERATION (the footer of every list invites it), not for one fact about it: the whole record as a card, built by code (document 07, update 2026-10-03)
@@ -101,12 +103,12 @@ def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today
         if results["total"] == 0:
             return _say(ResultType.NOT_FOUND)
         if results["total"] > 1:
-            subject = {"flow": FLOW, "purpose": "which", "question": text}
+            subject = {"flow": FLOW, "purpose": "which", "question": text, "whole_record": plan.whole_record}
             _, messages = afd.open_question(conn, tenant_id, user["salesperson_id"], QuestionKind.WHICH_OPERATION, subject, _options(results))
             return {"output": messages}
         operation_id = results["ids"][0]
         results = operation_detail(conn, user, operation_id) or results
-    return _with_focus(_answer(conn, adapter, user, text, results, listing=plan.tool == "search_operations" and not plan.one_operation), operation_id)
+    return _with_focus(_answer(conn, adapter, user, text, results, listing=plan.tool == "search_operations" and not plan.one_operation, card=plan.whole_record), operation_id)   # `check_plan` keeps whole_record only for ONE operation of search_operations
 
 
 def general_step(conn, adapter: llm.ProviderAdapter, user: User, text: str) -> dict:
@@ -121,7 +123,7 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
     detail = operation_detail(conn, user, int(outcome.answer["value"]))
     if detail is None:
         return _say(ResultType.NOT_FOUND)
-    return _with_focus(_answer(conn, adapter, user, outcome.subject["question"], detail), int(outcome.answer["value"]))
+    return _with_focus(_answer(conn, adapter, user, outcome.subject["question"], detail, card=bool(outcome.subject.get("whole_record"))), int(outcome.answer["value"]))
 
 
 def make_query(get_conn, adapter: llm.ProviderAdapter):

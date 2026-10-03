@@ -5,9 +5,10 @@ answer from the model."""
 import pytest
 
 from staff_bot_v2.nodes.compose_answer import AnswerText, render_detail
+from staff_bot_v2.nodes.plan_query import QueryPlan, check_plan
 from staff_bot_v2.nodes.find_operation import asks_for_a_folio
 from staff_bot_v2.tests.test_convert_quote import quote
-from staff_bot_v2.tests.test_query_flow import plan, sale
+from staff_bot_v2.tests.test_query_flow import plan, sale, talking  # noqa: F401
 from staff_bot_v2.tests.test_register_flow import conn  # noqa: F401
 from staff_bot_v2.tests.test_turn import link_secret, route, scene  # noqa: F401
 
@@ -160,3 +161,57 @@ def test_the_card_leaves_the_operation_in_focus_so_the_next_message_can_say_the_
     scene.model.will(plan(one_operation=True, folio_number=n))
     answered = query_flow.ask_step(scene.conn, scene.model, scene.person_state(), f"folio {n}", today=TODAY)
     assert answered["active_operation"] == a and answered["result"]["data"]["text"].startswith(f"*Folio {n}: Norma Beltrán Ríos*")
+
+
+# --- by NAME: the plan says the person asked for the whole record (`whole_record`) ---
+
+def test_the_card_by_name_when_the_plan_says_the_whole_record_is_asked_and_the_model_does_not_write_it(scene):
+    a = sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000", commission="3000")
+    scene.model.will(route(4), plan(one_operation=True, whole_record=True, client="Norma"))
+    [(kind, body)] = scene.say("dime de Norma")
+    assert scene.model.calls == 2 and body["body"].startswith(f"*Folio {folio_of(scene, a)}: Norma Beltrán Ríos*\nVenta activa\n\n*Viaje*")
+
+
+def test_a_question_about_one_fact_by_name_is_still_answered_by_the_model(scene):
+    sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000", commission="3000")
+    scene.model.will(route(4), plan(one_operation=True, whole_record=False, client="Norma"), AnswerText(text="Norma debe $50,000 MXN."))
+    [(kind, body)] = scene.say("cuánto debe Norma")
+    assert scene.model.calls == 3 and body["body"] == "Norma debe $50,000 MXN."
+
+
+def test_two_matches_ask_which_and_the_choice_is_answered_with_the_card_when_the_whole_record_was_asked(scene):
+    a = sale(scene, "Julián Rivas Carmona", "Cancún")
+    sale(scene, "Julián Soto Vega", "Mérida")
+    scene.model.will(route(4), plan(one_operation=True, whole_record=True, client="Julián"))
+    [(kind, body)] = scene.say("dime de Julián")
+    assert kind == "buttons" and "¿De cuál hablas?" in body["body"] and scene.model.calls == 2
+    sent = scene.say(button=next(b["id"] for b in body["buttons"] if "Rivas" in b["label"]))
+    assert scene.model.calls == 2 and sent[-1][1]["body"].startswith(f"*Folio {folio_of(scene, a)}: Julián Rivas Carmona*") and "Soto" not in sent[-1][1]["body"]
+
+
+def test_the_choice_of_a_question_about_one_fact_is_still_answered_by_the_model(scene):
+    sale(scene, "Julián Rivas Carmona", "Cancún")
+    sale(scene, "Julián Soto Vega", "Mérida")
+    scene.model.will(route(4), plan(one_operation=True, whole_record=False, client="Julián"))
+    [(kind, body)] = scene.say("cuándo sale Julián")
+    scene.model.will(AnswerText(text="Julián Rivas Carmona sale el 20 de diciembre."))
+    sent = scene.say(button=next(b["id"] for b in body["buttons"] if "Rivas" in b["label"]))
+    assert scene.model.calls == 3 and sent[-1][1]["body"] == "Julián Rivas Carmona sale el 20 de diciembre."
+
+
+def test_the_whole_record_by_name_with_an_operation_in_focus_and_no_name_is_that_operations_card(scene, talking):
+    a = sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000", commission="3000")
+    scene.model.will(route(4), plan(one_operation=True, whole_record=True, client="Norma"))
+    scene.say("dime de Norma")
+    scene.model.will(route(4), plan(one_operation=True, whole_record=True))                         # "dame todos los datos de esa": no name, the one in focus
+    [(kind, body)] = scene.say("dame todos los datos de esa")
+    assert body["body"].startswith(f"*Folio {folio_of(scene, a)}: Norma Beltrán Ríos*")
+
+
+@pytest.mark.parametrize("tool, one, whole, expected", [("search_operations", True, True, True), ("search_operations", True, False, False), ("search_operations", False, True, False),
+                                                         ("aggregate_summary", True, True, False), ("look_up_supplier", True, True, False), ("unsupported", True, True, False)])
+def test_the_whole_record_travels_only_with_one_operation_of_search_operations(tool, one, whole, expected):
+    base = dict(tool=tool, one_operation=one, whole_record=whole, client=None, destination=None, operation_type=None, status=None, folio_number=None, booking_number=None, date_field=None, date_from=None, date_to=None,
+                metric="commissions" if tool == "aggregate_summary" else None, whose=None, supplier=None, person=None)
+    assert check_plan(QueryPlan(**base)).whole_record is expected
+
