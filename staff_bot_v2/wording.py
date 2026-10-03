@@ -46,7 +46,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from staff_bot_v2.contracts import (
-    AttachmentMessage, DocumentType, OutputMessage, Result, ResultType, TextMessage,
+    AttachmentMessage, ButtonsMessage, DocumentType, MessageButton, OutputMessage, Result, ResultType, TextMessage,
 )
 from staff_bot_v2.summaries import format_date, format_money, format_moment
 
@@ -219,6 +219,11 @@ def _supplier_saved(data: dict) -> str:
     return text
 
 
+GREETING_TEXT = ("Hola, soy Voyage. Registro cotizaciones y ventas, consulto operaciones, apunto abonos, guardo o te mando archivos y pongo recordatorios. "
+                 "Mándame el texto, un PDF o una captura.\n\nSi tienes un chat exportado de WhatsApp, toca el botón o escribe /chat y te doy el enlace para subirlo. ¿Qué necesitas?")
+UPLOAD_HINT = "Si tienes un chat exportado de WhatsApp, escribe /chat y te doy el enlace para subirlo."
+
+
 def result_messages(result: Result) -> list[OutputMessage]:
     """The messages for one result."""
     kind, data = result.type, result.data
@@ -313,14 +318,15 @@ def result_messages(result: Result) -> list[OutputMessage]:
     if kind in (ResultType.QUERY, ResultType.GENERAL_ANSWER):
         return _text(data["text"])  # already checked by whoever produced it
     if kind == ResultType.GREETING:
-        return _text("Hola, soy Voyage. Puedo registrar una venta, consultar una operación o apuntar un abono. "
-                     "¿Qué necesitas?")
+        # Capability transparency (document 34 C): what it does, what it reads, and the ONE thing a person cannot discover by trying (a chat exported from WhatsApp cannot be sent: it takes a link), as a button and
+        # as a word, so it works whether the buttons are real or the message went out as text.
+        return [ButtonsMessage(body=GREETING_TEXT, buttons=[MessageButton(id="help:upload", label="Subir un chat")])]
     if kind == ResultType.OUT_OF_SCOPE:
         return _text("Con eso no te puedo ayudar; me encargo de tus ventas y cotizaciones.")
     if kind == ResultType.UNCLEAR:
         return _text("No estoy seguro de lo que necesitas. Puedo registrar una venta o cotización, consultar una "
                      "operación, apuntar un abono, guardar o mandarte un archivo, o poner un recordatorio. "
-                     "¿Cuál de esas?")
+                     f"{UPLOAD_HINT} ¿Cuál de esas?")
     raise NotImplementedError(f"no message template yet for the result type '{kind}'")
 
 

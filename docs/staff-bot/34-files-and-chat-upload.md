@@ -99,6 +99,25 @@ Chosen because the alternatives do not work today: the attachment never arrives 
    **Built as the first draft did not say:** the staged text reaches the turn pipeline as a TAP put in the person's inbox by the page (`upload:<document>`), so the question is written by `respond`, the only writer to the outbox, one turn at a time per person; the page itself never writes to WhatsApp. The staged text is the chat cut to the last 150,000 characters (`read_material`'s own cap).
 6. The upload costs no model call; reading the chat costs one `read_material` call (about 0.010 USD, document 06).
 
+### C. Making the mechanism discoverable (2026-10-02, built)
+The problem: a person who has an exported chat does not know that WhatsApp cannot deliver it. Left alone, they export a zip, send it, get a bare file name as the message, and only then are given the link: a failed attempt first.
+The old bot's answer (`crm/whatsapp_flow.py`) was ONE word taught in two places: the welcome message and the "no entendí" fallback ("escribe *zip* o *export* y te paso el enlace"), a whole-message match that runs BEFORE the router (instant, costs no token, never wrong), with the router
+left for whoever words it differently. It chose "zip" and not "subir" on purpose: "subir" is also what someone with a PDF would say, and for a PDF the answer is "send it here".
+
+**What the practice says (pages read 2026-10-02):** capability transparency, that a user can tell what the bot can and cannot do before typing, and a welcome message that names the main capabilities with example prompts or buttons
+([Jotform](https://www.jotform.com/ai/agents/chatbot-best-practices/), [chatbot.com](https://www.chatbot.com/chatbot-best-practices/), [Infobip](https://www.infobip.com/docs/answers/create-chatbot/design-guidelines)); quick-reply buttons to steer people to supported tasks; a fallback that
+"shifts the user's attention from the chatbot's failure to possible solutions" instead of a dead end; and Microsoft's own checklist: "Is the bot discoverable and easy to invoke? Does the bot guide the user when they're stuck?"
+([Bot Framework CUX](https://learn.microsoft.com/en-us/azure/bot-service/bot-service-design-principles?view=azure-bot-service-4.0)). The "teach it where people get lost" idea of the old bot is the fallback practice, applied to the one thing that cannot be found by trying.
+
+**Built (no model anywhere):** (1) the greeting says what the bot does and reads (text, PDF, screenshot) and carries a **"Subir un chat" button** (`help:upload`, a real quick-reply when buttons are real) AND the typed command **/chat** (chosen over /zip because people think "tengo un chat exportado", not "tengo un zip"; and "chat" does not collide with a PDF; "zip", "export" and the file name keep working but are not advertised), so it works if the message goes out as text; typing /chat works today as a plain message, and when the channel moves to Meta direct the same string can be registered as a command ("/chat: Subir un chat de WhatsApp") so that it also appears in the "/" menu; (2) the words that ask for
+the link ("zip", "export", "exportar", "chat", "subir un chat"... whole message, accents and case ignored) are a shortcut that answers with the link, also while a question is open (the question stays open); (3) the "no entendí" reply ends with the same hint; (4) the
+name of the file (what WhatsApp leaves) already got the link. A longer message that merely mentions the word is not a request for the link (it goes to the router like any request). **Not done, on purpose:** a router rule for free phrasings ("cómo te mando el chat"): the router would
+have to be measured, and the four doors above already cover the person who knows the word, the one who taps, the one who is lost and the one who tries to send the file.
+
+**Meta's conversational components (not usable today, recorded for later):** the WhatsApp Business Platform has *ice breakers* (up to 4 tappable questions of at most 80 characters shown the first time someone chats) and *commands* (up to 30 strings shown when the person types "/", each with a hint of up to 256 characters)
+([Meta](https://developers.facebook.com/docs/whatsapp/cloud-api/phone-numbers/conversational-components)); BSPs such as 360dialog, Bird and Clickatell expose them, but a search of Twilio's own documentation found no mention of them, so they are NOT assumed available on Twilio. When the channel moves to Meta direct
+(the rule of document 22: at 5 franchises or when Twilio's charge passes 10 % of the subscription), a command `/chat` with the hint "Subir un chat de WhatsApp" and an ice breaker "Tengo un chat exportado" would make the mechanism visible BEFORE the first message. **Not verified:** that they work on a Twilio sender.
+
 ## Residual risks, named
 1. The transcript can be wrong where the picture is right (OCR-like errors); only the person's check against the original catches it (D6).
 2. The picture of an ID document sent by mistake reaches the provider before it is known to be one (D4).

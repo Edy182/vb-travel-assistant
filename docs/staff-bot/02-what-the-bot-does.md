@@ -161,7 +161,7 @@ the bot does on its own. Agreed with Edgar; the details of each point are being 
   "no" or a "wait" never confirms, confirming requires a clear yes or the button; (6) if the user changes
   the subject, the new thing is handled and the draft is left waiting; (7) drafts with no reply: reminder
   at 1 day and at 3 days, and at 7 days a notice that it's being discarded (numbers proposed by Claude, to be
-  confirmed in use); (8) when it doesn't understand, it says so and offers options instead of repeating the summary; (9) a greeting isn't a
+  confirmed in use); (8) when it doesn't understand, it says so and offers options instead of repeating the summary; (9) a greeting (updated 2026-10-02, document 34 C: it also says what it reads and offers the exported-chat upload as a button and as the word «zip») isn't a
   request: it gets a short introduction with three examples of what it can do (decision of 26-Sep).
 
 - The bot's own notifications (request 14), eight rules: (1) it notifies about payments coming due, upcoming
