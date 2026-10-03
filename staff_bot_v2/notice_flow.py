@@ -9,6 +9,8 @@ which sale or quote.
     `notice:<id>:still_interested` quote follow-up: the quote stays open; the answer is written to the dated follow-up history (CNV-05) and the next notice is counted from today (CNV-04).
     `notice:<id>:accepted`         quote follow-up: the quote starts converting into a sale (`register_flow.start_conversion`: it asks only what a sale still lacks, then the usual confirmation).
     `notice:<id>:fell_through`     quote follow-up: the cancel path starts for the quote and asks the reason; confirmed, the quote is closed as lost with it (CNV-06, CAN-01).
+    `notice:<id>:resume`           a draft's notice (PED-07): the draft is asked about again from where it was (`register_flow.resume`).
+    `notice:<id>:discard`          a draft's notice: the draft is discarded, nothing is registered (`register_flow.discard_draft`).
     `notice:<id>:close_quote`      the fourth message of the follow-up ("¿La cierro?"): the same cancel path as `fell_through`.
     `notice:<id>:keep_open`        the fourth message: the quote stays open and nothing more is asked about it.
 
@@ -30,7 +32,7 @@ GONE = "ese aviso ya no está vigente."
 FOLLOWUP_REPLIES = ("still_interested", "accepted", "fell_through")
 ASK_REPLIES = ("close_quote", "keep_open")
 BUTTONS = {"payment_due_soon": ("log_payment", "understood"), "payment_overdue": ("log_payment", "cancel_sale", "understood"), "upcoming_trip": ("understood",),
-           "quote_followup": FOLLOWUP_REPLIES}
+           "quote_followup": FOLLOWUP_REPLIES, "draft_no_response": ("resume", "discard")}
 
 
 def buttons_of(kind: str, stage: int) -> tuple[str, ...]:
@@ -43,11 +45,12 @@ def _result(kind: ResultType, **data) -> dict:
     return {"result": {"type": kind.value, "data": data}}
 
 
-def get_notice(conn, tenant_id: int, salesperson_id: int, notice_id: int) -> tuple[str, int, int] | None:
-    """(its type, its sale or quote, its stage) for the person's own live automatic notice; None for someone else's, a closed one, one with no operation or one that is not an automatic notice
-    (a reminder)."""
+def get_notice(conn, tenant_id: int, salesperson_id: int, notice_id: int) -> tuple[str, int | None, int, int | None] | None:
+    """(its type, its sale or quote, its stage, its draft) for the person's own live automatic notice; None for someone else's, a closed one, one with neither an operation nor a draft, or one that is
+    not an automatic notice (a reminder)."""
     with conn.cursor() as cur:
-        cur.execute("SELECT type, operation_id, stage FROM notifications WHERE id = %s AND tenant_id = %s AND vendedor_id = %s AND type = ANY(%s) AND status = ANY(%s) AND operation_id IS NOT NULL",
+        cur.execute("SELECT type, operation_id, stage, draft_id FROM notifications WHERE id = %s AND tenant_id = %s AND vendedor_id = %s AND type = ANY(%s) AND status = ANY(%s) "
+                    "AND (operation_id IS NOT NULL OR draft_id IS NOT NULL)",
                     (notice_id, tenant_id, salesperson_id, list(BUTTONS), list(ALIVE)))
         row = cur.fetchone()
     conn.commit()
@@ -76,14 +79,27 @@ def _days_between_followups(conn, tenant_id: int) -> int:
     return max(int(row[0] or 3), 1) if row else 3
 
 
+def _draft_button(conn, user: User, notice_id: int, draft_id: int, action: str, *, today: date) -> dict:
+    """"Retomar" and "Descartar" on a draft's notice: the notice is closed (the person answered it) and the draft goes on or is discarded."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    with conn.cursor() as cur:
+        cur.execute("UPDATE notifications SET status = 'done' WHERE id = %s AND tenant_id = %s AND vendedor_id = %s", (notice_id, tenant_id, person))
+    conn.commit()
+    if action == "resume":
+        return register_flow.resume(conn, user, draft_id, today=today)
+    return register_flow.discard_draft(conn, user, draft_id)
+
+
 def button_step(conn, adapter, user: User, notice_id: int, action: str, *, today: date) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     found = get_notice(conn, tenant_id, person, notice_id)
     if found is None:
         return _result(ResultType.NOT_DONE, reason=GONE)
-    kind, operation_id, stage = found
+    kind, operation_id, stage, draft_id = found
     if action not in buttons_of(kind, stage):
         return _result(ResultType.NOT_DONE, reason=GONE)
+    if kind == "draft_no_response":
+        return _draft_button(conn, user, notice_id, draft_id, action, today=today)
     if action == "understood":
         with conn.cursor() as cur:
             cur.execute("UPDATE notifications SET status = 'done' WHERE id = %s AND tenant_id = %s AND vendedor_id = %s", (notice_id, tenant_id, person))

@@ -11,7 +11,7 @@ import pytest
 from staff_bot_v2 import notify, outbound
 from staff_bot_v2.nodes.reminder_tools import create_reminder, get_reminder, reschedule, to_utc
 from staff_bot_v2.tests._factories import make_salesperson, make_tenant
-from datetime import date
+from datetime import date, timedelta
 from staff_bot_v2.tests.test_convert_quote import quote
 from staff_bot_v2.tests.test_payment_tools import pay
 from staff_bot_v2.tests.test_register_flow import conn  # noqa: F401
@@ -43,6 +43,7 @@ def an_empty_clock(conn):
     conn.execute("UPDATE operations SET payment_due_date = %s WHERE type = 'sale' AND payment_due_date BETWEEN %s AND %s", (date(2030, 1, 1), date(2026, 9, 20), date(2026, 10, 20)))
     conn.execute("UPDATE operations SET departure_date = NULL WHERE type = 'sale' AND departure_date BETWEEN %s AND %s", (date(2026, 9, 20), date(2026, 10, 20)))   # and the trip notices
     conn.execute("UPDATE operations SET quote_date = %s WHERE type = 'quote' AND quote_date BETWEEN %s AND %s", (date(2026, 1, 1), date(2026, 9, 1), date(2026, 10, 20)))   # and the quote follow-ups
+    conn.execute("UPDATE drafts SET status = 'expired' WHERE status = 'open'")                     # and the drafts other files leave open: the draft notices look at every franchise's
     # A quote that an earlier run of these tests left with its follow-up chain would be asked about again on a later day of this one: close those.
     conn.execute("UPDATE operations SET status = 'lost', closure_reason = 'Sin respuesta' WHERE type = 'quote' AND status = 'active' AND id IN (SELECT operation_id FROM notifications WHERE type = 'quote_followup')")
     conn.commit()
@@ -531,6 +532,106 @@ def test_the_follow_up_day_is_decided_in_the_franchises_own_zone(world):
     a_quote(world, date(2026, 9, 29))
     notify.generate_followups(world.conn, now_utc=datetime(2026, 10, 3, 5, 0, tzinfo=timezone.utc))      # 22:00 of the 2nd in Tijuana: three days after the 29th
     assert len(followups(world)) == 1 and followups(world)[0][3] == datetime(2026, 10, 2, 9, 0)
+
+
+# ---- drafts with no reply (PED-07; AVI-07, AVI-09) ----
+
+def a_draft(world, touched, *, kind="quote", full=False, owner=None, **kw):
+    """An open draft last changed at `touched` (franchise time), living seven days from then, as `drafts` makes it."""
+    from decimal import Decimal
+    from staff_bot_v2 import drafts
+    from staff_bot_v2.operation_data import Kind, OperationData
+    data = OperationData(kind=Kind.SALE if kind == "sale" else Kind.QUOTE, primary_passenger="Julián Rivas", destination="Cancún",
+                         **({"departure_date": date(2026, 12, 20), "return_date": date(2026, 12, 27), "price": Decimal("50000"), "currency": "MXN", "supplier_name": "Mayoreo Sol"} if full else {}), **kw)
+    draft = drafts.create_draft(world.conn, world.tenant, owner or world.person, data)
+    world.conn.execute("UPDATE drafts SET updated_at = %s, expires_at = %s WHERE id = %s", (utc_of(touched), utc_of(touched + timedelta(days=7)), draft.id))
+    world.conn.commit()
+    return draft.id
+
+
+def draft_notices(world):
+    with world.conn.cursor() as cur:
+        cur.execute("SELECT vendedor_id, stage, status, expires_local FROM notifications WHERE tenant_id = %s AND type = 'draft_no_response' ORDER BY id", (world.tenant,))
+        return cur.fetchall()
+
+
+@pytest.mark.parametrize("today, stage", [(1, None), (2, 1), (3, None), (4, 3), (5, None), (6, None), (7, 6), (8, None)])
+def test_a_draft_nobody_touches_gets_a_notice_after_one_three_and_six_days(world, today, stage):
+    a_draft(world, local(1, 15, 0))
+    notify.generate_draft_notices(world.conn, now_utc=utc_of(local(today, 6, 0)))
+    assert [s for _, s, *_ in draft_notices(world)] == ([] if stage is None else [stage])
+
+
+def test_the_draft_notice_is_for_nine_for_the_owner_and_never_made_twice(world):
+    a_draft(world, local(1, 15, 0))
+    assert notify.generate_draft_notices(world.conn, now_utc=utc_of(local(2, 6, 0))) == 1 and notify.generate_draft_notices(world.conn, now_utc=utc_of(local(2, 7, 0))) == 0
+    assert draft_notices(world) == [(world.person, 1, "pending", local(2, 9, 0))]
+
+
+def test_a_draft_that_is_touched_starts_counting_again(world):
+    draft = a_draft(world, local(1, 15, 0))
+    notify.generate_draft_notices(world.conn, now_utc=utc_of(local(2, 6, 0)))
+    world.conn.execute("UPDATE drafts SET updated_at = %s, expires_at = %s WHERE id = %s", (utc_of(local(3, 10, 0)), utc_of(local(10, 10, 0)), draft))   # the person worked on it on the 3rd
+    world.conn.commit()
+    notify.generate_draft_notices(world.conn, now_utc=utc_of(local(4, 6, 0)))                                                                   # one day of silence again, not three
+    assert [stage for _, stage, *_ in draft_notices(world)] == [1, 1]
+
+
+def test_a_confirmed_a_discarded_and_an_expired_draft_get_no_notice_and_neither_does_one_that_ends_before_the_notice(world):
+    for status in ("confirmed", "discarded", "expired"):
+        draft = a_draft(world, local(1, 15, 0))
+        world.conn.execute("UPDATE drafts SET status = %s WHERE id = %s", (status, draft))
+    ending = a_draft(world, local(1, 15, 0))
+    world.conn.execute("UPDATE drafts SET expires_at = %s WHERE id = %s", (utc_of(local(2, 8, 0)), ending))
+    world.conn.commit()
+    notify.generate_draft_notices(world.conn, now_utc=utc_of(local(2, 6, 0)))
+    assert draft_notices(world) == []
+
+
+def test_a_draft_notice_is_sent_at_nine_with_what_it_is_and_what_it_lacks_and_not_before(world):
+    a_draft(world, local(1, 15, 0))
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 8, 30))) == 0 and outbox(world.conn, world.tenant) == []
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 9, 1))) == 1
+    [(kind, template, variables, _, _)] = outbox(world.conn, world.tenant)
+    notice_id = world.conn.execute("SELECT id FROM notifications WHERE tenant_id = %s", (world.tenant,)).fetchone()[0]
+    assert (kind, template) == ("template", "borrador_pendiente_v2") and variables == {"1": "la cotización de Julián Rivas", "2": "salida, regreso, precio", "3": str(notice_id)}
+
+
+def test_the_warning_of_the_sixth_day_has_its_own_template_and_says_nothing_is_lacking(world):
+    a_draft(world, local(1, 15, 0))
+    assert notify.tick(world.conn, now_utc=utc_of(local(7, 9, 1))) == 1
+    [(kind, template, variables, _, _)] = outbox(world.conn, world.tenant)
+    notice_id = world.conn.execute("SELECT id FROM notifications WHERE tenant_id = %s", (world.tenant,)).fetchone()[0]
+    assert (kind, template) == ("template", "borrador_por_descartar_v1") and variables == {"1": "la cotización de Julián Rivas", "2": str(notice_id)}
+
+
+def test_a_sale_draft_is_called_a_sale_and_a_complete_one_only_lacks_its_confirmation(world):
+    a_draft(world, local(1, 15, 0), kind="sale")
+    a_draft(world, local(1, 15, 0), full=True)
+    notify.tick(world.conn, now_utc=utc_of(local(2, 9, 1)))
+    rows = sorted((variables["1"], variables["2"]) for _, _, variables, _, _ in outbox(world.conn, world.tenant))
+    assert rows[0] == ("la cotización de Julián Rivas", "confirmarla") and rows[1][0] == "la venta de Julián Rivas" and "salida" in rows[1][1]
+
+
+def test_a_draft_notice_is_checked_again_when_sent_closed_or_touched_since_is_not_asked_about(world):
+    closed = a_draft(world, local(1, 15, 0))
+    touched = a_draft(world, local(1, 15, 0))
+    notify.generate_draft_notices(world.conn, now_utc=utc_of(local(2, 6, 0)))
+    world.conn.execute("UPDATE drafts SET status = 'discarded' WHERE id = %s", (closed,))
+    world.conn.execute("UPDATE drafts SET updated_at = %s WHERE id = %s", (utc_of(local(2, 8, 0)), touched))
+    world.conn.commit()
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 9, 1))) == 0 and outbox(world.conn, world.tenant) == []
+    assert [status for _, _, status, _ in draft_notices(world)] == ["dismissed", "dismissed"]
+
+
+def test_the_days_of_silence_are_counted_in_the_franchises_own_zone(world):
+    world.conn.execute("UPDATE tenants SET zona_horaria = 'America/Tijuana' WHERE id = %s", (world.tenant,))
+    world.conn.commit()
+    a_draft(world, datetime(2026, 10, 1, 23, 0))                                                    # 23:00 of the 1st in Tijuana (06:00 UTC of the 2nd)
+    world.conn.execute("UPDATE drafts SET updated_at = %s WHERE tenant_id = %s", (datetime(2026, 10, 2, 6, 0, tzinfo=timezone.utc), world.tenant))
+    world.conn.commit()
+    notify.generate_draft_notices(world.conn, now_utc=datetime(2026, 10, 3, 5, 0, tzinfo=timezone.utc))   # 22:00 of the 2nd in Tijuana: one day after the 1st
+    assert [stage for _, stage, *_ in draft_notices(world)] == [1]
 
 
 # ---- the provider and the configuration ----

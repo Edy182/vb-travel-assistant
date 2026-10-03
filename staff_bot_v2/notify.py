@@ -2,8 +2,8 @@
 """`notify`: the clock (document 17, request 14). It is NOT a graph step (decision 1): a separate loop of the worker that finds what is due and writes it to the outbox, where the sender already
 takes it from. No model.
 
-Four pieces so far: the REQUESTED REMINDERS (document 11), the PAYMENT notices (a payment coming due, a payment overdue), the UPCOMING TRIP notice and the QUOTE FOLLOW-UP. The last automatic notice
-(drafts with no reply) will use the same claim, the same night window and the same template path.
+Five pieces: the REQUESTED REMINDERS (document 11), the PAYMENT notices (a payment coming due, a payment overdue), the UPCOMING TRIP notice, the QUOTE FOLLOW-UP and the DRAFTS WITH NO REPLY. All of them use
+the same claim, the same night window and the same template path.
 
 - **One transaction per tick** (the transactional outbox): the due rows are claimed with `FOR UPDATE SKIP LOCKED`, each one is written to the outbox and marked `sent`, and everything commits together. A
   crash before the commit leaves the rows `pending` and nothing in the outbox; after it the sender retries what it could not deliver. So no "claimed" row can be left hanging and no rescuer is needed
@@ -17,6 +17,8 @@ Four pieces so far: the REQUESTED REMINDERS (document 11), the PAYMENT notices (
   at 9:00, for its owner only; at most three in all. The next one is that many days after the last notice or after the person's reply ("still interested", kept in the dated history, CNV-05),
   whichever is later. After the third one comes a FOURTH message, the question "do I close it?" (`cierre_cotizacion_v1`, CNV-04: "at most three notices; then it asks whether to close it"), on the same
   schedule; nothing follows it. A quote that fell due while the clock was off is caught up only within one interval: an old forgotten quote never floods the person the day the clock is turned on.
+- **Drafts with no reply** (`generate_draft_notices`, PED-07): an open draft that nobody has touched for 1 and for 3 days gets a reminder ("tienes sin terminar la cotización de X y le falta Y": Retomar,
+  Descartar) and at 6 days a last warning that it will be discarded in a day (the draft lives 7 days from its last change); for its owner only, at 9:00. A change to the draft starts the count again.
 - **Still valid when sent** (AVI-04): a payment notice is checked again at the moment of sending; a sale that was paid or cancelled meanwhile is not notified (the row is dismissed). A trip notice is dismissed when
   the sale was cancelled, lost its departure date, or the departure already passed.
 - **Who** (AVI-03): the sale's owner; an OVERDUE payment also goes to the franchise's owner(s), who are not copied on the others (document 17, decision 9).
@@ -41,7 +43,11 @@ from staff_bot_v2.summaries import format_date, format_money, format_moment
 
 log = logging.getLogger(__name__)
 TEMPLATE_OF = {"requested_reminder": "recordatorio_v1", "payment_due_soon": "pago_por_vencer_v1", "payment_overdue": "pago_vencido_v1", "upcoming_trip": "viaje_proximo_v1",
-               "quote_followup": "seguimiento_cotizacion_v1"}
+               "quote_followup": "seguimiento_cotizacion_v1",
+               "draft_no_response": "borrador_pendiente_v2"}
+DRAFT_DAYS = (1, 3, 6)                 # PED-07: days of silence that get a notice; the last one is the warning that the draft is about to be discarded (its life is 7 days)
+DRAFT_WARN_DAYS = 6
+DRAFT_WARN_TEMPLATE = "borrador_por_descartar_v1"
 ASK_TEMPLATE = "cierre_cotizacion_v1"   # the fourth message of a quote's follow-up: same type, stage `ASK_STAGE`
 NIGHT_FROM, NIGHT_TO, MORNING = time(22, 0), time(7, 0), time(8, 0)
 NOTICE_AT = time(9, 0)                 # AVI-07: the automatic notices go at nine in the morning
@@ -98,6 +104,16 @@ def followup_message(row: dict, today: date) -> tuple[str, dict]:
     """(the template, its variables) for a quote follow-up. `seguimiento_cotizacion_v1` (stages 1 to 3) and `cierre_cotizacion_v1` (the question of the stage 4) take the same variables: 1 client,
     2 destination, 3 days since the quote, 4 the notice's id."""
     return (ASK_TEMPLATE if row.get("stage") == ASK_STAGE else TEMPLATE_OF["quote_followup"]), {"1": _clean(row["client"]), "2": _clean(row["destination"]), "3": str(max((today - row["quote_date"]).days, 0)), "4": str(row["id"])}
+
+
+def draft_message(row: dict) -> tuple[str, dict]:
+    """(the template, its variables) for a draft with no reply. `borrador_pendiente_v2` (days 1 and 3): 1 what it is ("la cotización de Julián Rivas"), 2 what it lacks, 3 the notice's id;
+    `borrador_por_descartar_v1` (day 6, the warning): 1 what it is, 2 the notice's id."""
+    from staff_bot_v2.register_flow import describe_draft   # lazy: the register flow is heavy and does not need to load with the clock
+    what, lacks = describe_draft(row["data"])
+    if row["stage"] >= DRAFT_WARN_DAYS:
+        return DRAFT_WARN_TEMPLATE, {"1": _clean(what), "2": str(row["id"])}
+    return TEMPLATE_OF["draft_no_response"], {"1": _clean(what), "2": _clean(lacks), "3": str(row["id"])}
 
 
 def stage_of(due: date, today: date) -> tuple[str, int] | None:
@@ -220,24 +236,59 @@ def generate_followups(conn, *, now_utc: datetime | None = None) -> int:
     return made
 
 
+def generate_draft_notices(conn, *, now_utc: datetime | None = None) -> int:
+    """Creates today's notices for the open drafts nobody has touched for `DRAFT_DAYS` days (rows `pending` for 9:00 local). The days are counted in the franchise's zone from the draft's last change; the
+    key carries that change, so a draft that is touched starts again. Returns how many rows were new."""
+    now_utc = now_utc or datetime.now(timezone.utc)
+    made = 0
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT d.id, d.tenant_id, d.vendedor_id, d.updated_at, d.expires_at, t.zona_horaria FROM drafts d JOIN tenants t ON t.id = d.tenant_id "
+                "WHERE d.status = 'open' AND d.updated_at <= %s AND (d.expires_at IS NULL OR d.expires_at > %s)", (now_utc, now_utc))
+            found = cur.fetchall()
+        for draft_id, tenant_id, owner_id, updated_at, expires_at, tz_name in found:
+            tz_name = tz_name or ZONE
+            zone = ZoneInfo(tz_name)
+            today = now_utc.astimezone(zone).date()
+            idle = (today - updated_at.astimezone(zone).date()).days
+            at = datetime.combine(today, NOTICE_AT)
+            if idle not in DRAFT_DAYS or (expires_at is not None and expires_at <= to_utc(at, tz_name)):   # not a day of notice, or the draft ends before the notice would go
+                continue
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO notifications (tenant_id, vendedor_id, type, draft_id, expires_at, expires_local, timezone, stage, idempotency_key) VALUES (%s, %s, 'draft_no_response', %s, %s, %s, %s, %s, %s) "
+                    "ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING",
+                    (tenant_id, owner_id, draft_id, to_utc(at, tz_name), at, tz_name, idle, f"draft_no_response:{draft_id}:{updated_at.isoformat()}:{idle}"))
+                made += cur.rowcount
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return made
+
+
 def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) -> int:
     """Creates today's payment and trip notices and sends what is due now. Returns how many notices were queued. The sending is one transaction: claim, write to the outbox, mark sent, commit."""
     now_utc = now_utc or datetime.now(timezone.utc)
     generate_payment_notices(conn, now_utc=now_utc)
     generate_trip_notices(conn, now_utc=now_utc)
     generate_followups(conn, now_utc=now_utc)
+    generate_draft_notices(conn, now_utc=now_utc)
     sent = 0
     try:
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT n.id, n.tenant_id, n.vendedor_id, n.type, n.text, n.expires_at, n.expires_local, n.timezone, n.stage, v.whatsapp, c.name, o.destination, o.currency, o.type, o.status, "
-                "o.payment_due_date, o.departure_date, o.quote_date, COALESCE(o.sale_price, 0) - COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0) "
+                "o.payment_due_date, o.departure_date, o.quote_date, COALESCE(o.sale_price, 0) - COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0), "
+                "dr.status, dr.expires_at, dr.updated_at, dr.payload "
                 "FROM notifications n JOIN vendedores v ON v.id = n.vendedor_id AND v.tenant_id = n.tenant_id "
                 "LEFT JOIN operations o ON o.id = n.operation_id LEFT JOIN clients c ON c.id = o.client_id "
+                "LEFT JOIN drafts dr ON dr.id = n.draft_id AND dr.tenant_id = n.tenant_id "
                 "WHERE n.type = ANY(%s) AND n.status = 'pending' AND n.expires_at <= %s ORDER BY n.expires_at, n.id LIMIT %s FOR UPDATE OF n SKIP LOCKED",
                 (list(TEMPLATE_OF), now_utc, limit))
             due = cur.fetchall()
-        for id_, tenant_id, person, kind, text, expires_at, expires_local, tz_name, stage, number, client, destination, currency, op_type, op_status, due_date, departure, quote_date, balance in due:
+        for id_, tenant_id, person, kind, text, expires_at, expires_local, tz_name, stage, number, client, destination, currency, op_type, op_status, due_date, departure, quote_date, balance, draft_status, draft_expires, draft_updated, draft_payload in due:
             if not number:
                 log.warning("notice %s cannot be sent: the person has no WhatsApp number", id_)
                 continue
@@ -253,6 +304,14 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
                         cur.execute("UPDATE notifications SET status = 'dismissed' WHERE id = %s AND tenant_id = %s", (id_, tenant_id))
                     continue
                 template, variables = trip_message({"id": id_, "client": client, "destination": destination, "departure": departure})
+            elif kind == "draft_no_response":
+                idle = (now_local.date() - draft_updated.astimezone(zone).date()).days if draft_updated else None
+                if not (draft_status == "open" and (draft_expires is None or draft_expires > now_utc) and idle == stage):   # confirmed, discarded, expired or touched since: not asked about
+                    with conn.cursor() as cur:
+                        cur.execute("UPDATE notifications SET status = 'dismissed' WHERE id = %s AND tenant_id = %s", (id_, tenant_id))
+                    continue
+                from staff_bot_v2.operation_data import OperationData
+                template, variables = draft_message({"id": id_, "stage": stage, "data": OperationData.from_dict(draft_payload)})
             elif kind == "quote_followup":
                 if not (op_type == "quote" and op_status == "active" and quote_date is not None):   # converted, lost or cancelled since: not notified
                     with conn.cursor() as cur:
@@ -278,4 +337,4 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
     return sent
 
 
-__all__ = ["ASK_STAGE", "ASK_TEMPLATE", "TEMPLATE_OF", "followup_message", "generate_followups", "generate_payment_notices", "generate_trip_notices", "may_send", "payment_message", "reminder_message", "stage_of", "tick", "trip_message"]
+__all__ = ["ASK_STAGE", "ASK_TEMPLATE", "TEMPLATE_OF", "draft_message", "followup_message", "generate_draft_notices", "generate_followups", "generate_payment_notices", "generate_trip_notices", "may_send", "payment_message", "reminder_message", "stage_of", "tick", "trip_message"]

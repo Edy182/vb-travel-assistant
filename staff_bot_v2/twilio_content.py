@@ -50,7 +50,7 @@ def template_for(buttons: int) -> dict:
             "types": {"twilio/quick-reply": {"body": "{{1}}", "actions": actions}}}
 
 
-TEMPLATE_NAMES = ("recordatorio_v1", "pago_por_vencer_v1", "pago_vencido_v1", "viaje_proximo_v1", "seguimiento_cotizacion_v1", "cierre_cotizacion_v1", "borrador_sin_respuesta_v1")
+TEMPLATE_NAMES = ("recordatorio_v1", "pago_por_vencer_v1", "pago_vencido_v1", "viaje_proximo_v1", "seguimiento_cotizacion_v1", "cierre_cotizacion_v1", "borrador_sin_respuesta_v1", "borrador_pendiente_v2", "borrador_por_descartar_v1")
 
 
 def parse_template_sids(raw: str | None) -> dict[str, str]:

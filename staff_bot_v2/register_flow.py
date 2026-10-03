@@ -416,6 +416,29 @@ SHORT_FIELD = {Field.PRIMARY_PASSENGER: "nombre completo", Field.DESTINATION: "d
                Field.PRICE: "precio", Field.CURRENCY: "moneda", Field.COMMISSION: "comisión", Field.SUPPLIER: "proveedor", Field.PAYMENT_DUE_DATE: "pago límite"}
 
 
+def describe_draft(data: OperationData) -> tuple[str, str]:
+    """(what it is, what it lacks) in the words of a notice: "la cotización de Julián Rivas", "regreso, precio" ("confirmarla" when only the confirmation is left)."""
+    kind = "la venta" if data.kind == Kind.SALE else "la cotización"
+    who = data.primary_passenger or data.destination
+    absent = ", ".join(SHORT_FIELD[f] for f in missing(data)[:3])
+    return (f"{kind} de {who}" if who else f"{kind} que empezaste"), (absent or "confirmarla")
+
+
+def discard_draft(conn, user: User, draft_id: int) -> dict:
+    """"Descartar" on a draft's notice: the draft, its open question and its waiting summary are closed, nothing is registered (REG-03). The data is not kept."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    draft = drafts.load_draft(conn, tenant_id, person, draft_id)
+    if draft is None:
+        return _not_done("ese borrador ya no está vigente.")
+    what, _ = describe_draft(draft.data)
+    with conn.cursor() as cur:
+        cur.execute("UPDATE pending_questions SET status = 'discarded' WHERE tenant_id = %s AND vendedor_id = %s AND draft_id = %s AND status = 'open'", (tenant_id, person, draft_id))
+        cur.execute("UPDATE proposals SET status = 'discarded' WHERE tenant_id = %s AND vendedor_id = %s AND draft_id = %s AND status = 'pending'", (tenant_id, person, draft_id))
+    conn.commit()
+    drafts.close_draft(conn, tenant_id, person, draft_id, "discarded")
+    return _say(ResultType.GENERAL_ANSWER, text=f"Descarté {what}. No registré nada.")
+
+
 def resume(conn, user: User, draft_id: int, *, today: date, adapter=None, text: str = "") -> dict:
     """"Sigue lo de Julián" (REG-04): the draft is asked about again from where it was. The data outlives the question (document 06: Lex, Dialogflow CX and Rasa keep the collected
     data apart from the session and restore it on purpose), so the old question is closed and a fresh one is asked: an identical open one would be reused, with its old age."""
