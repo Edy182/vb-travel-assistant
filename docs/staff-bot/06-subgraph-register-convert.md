@@ -434,3 +434,14 @@ ignored it by `expires_at`, but no code changed its status). No code reads that 
 `maintenance.expire_drafts`, in the daily job, closes as `expired` the open drafts past their life and empties theirs. **Declared:** the drafts closed BEFORE this change keep their text (rewriting existing data is a separate decision,
 asked of Edgar, not done here). **Measured:** 8 new tests, 6 mutations on a throwaway copy (all caught). No model call anywhere in it, so no real-model scenario applies.
 
+### Built: a PDF with a text layer is read (2026-10-02, slice 2b task 1; `nodes/prepare_material.py`, `register_flow._material_of`)
+
+**Read first:** document 34 (A, D1, D2, D7), document 06 ("Retrieval: `prepare_material`"), document 09 (the allowlist and the zip open point), document 24, `read_material` and its REG-10 check. **Built as designed:** the code step before `read_material`;
+a PDF with a text layer is read locally with `pypdf` (no model); everything is text before reading, so the literal-evidence check, the doubts and the questions did not change. **Declared:** the caps (5 files per message, 10 pages, 5 MB), the
+"scanned" heuristic (fewer than 80 characters per page on average, a guess, to be replaced by a real scanned sample), each unread file is named with its reason and the message "todavía no leo PDF, imágenes ni zips" is gone;
+the file names are stripped before they are shown; `pypdf` (BSD) rather than PyMuPDF (AGPL), and its decompression limit lowered to 20 MB. **Practice, with the pages opened:** pypdf's own documentation (a scanned page returns little or no text and it is not an OCR;
+a huge content stream can need gigabytes of memory, so the caps come before opening the file). **Measured:** 12 tests of the step (the old bot's real PDF, the heuristic on both sides of its boundary, a protected, a corrupted and a hostile PDF, the caps, names), 3 through
+the parent graph, 14 mutations on a throwaway copy (all caught), and 1 scenario with the real model on the old bot's real wholesaler PDF (client, dates, price and the registration all right; $0.021). **A correction of my own:** I asked Edgar for samples before
+looking in the repo, where the old bot's evaluation already had a wholesaler PDF and a portal screenshot with their expected values; the old bot built both readings without more. **Not built yet:** images and scanned PDFs (`transcribe_document`), attaching the source file to the
+operation on confirmation (D10), the upload page for exported chats.
+

@@ -70,8 +70,9 @@ Everything becomes TEXT before `read_material` runs, so REG-08, REG-10, the draf
   saved**, because it holds a third party's whole conversation (minimization): the data read from it and the evidence snippets stay in the draft and the person can ask to keep something explicitly. **Finding while
   writing this:** `drafts.material` (up to 20,000 characters of the original text, which can be a pasted chat) is never cleared when a draft is confirmed, discarded or expired. It should be emptied when the draft closes; it is a
   small separate change, listed in the order of work, not part of this design's code.
-- **D7. Gate before building the model part:** at least 10 real samples (text PDFs, a scanned PDF, screenshots of wholesalers' portals) in `evals/staff_v2/material_cases.json`, as the documents require
-  for every model node. The text-PDF path needs no model and can be built first.
+- **D7. Samples.** (Corrected 2026-10-02.) The repo already had two labelled real-looking files from the old bot's evaluation, a wholesaler's PDF and a screenshot of a portal quote
+  (`evals/crm/casos/cotizacion_megatravel.pdf`, `captura_travelinn.png`, with their expected values in `casos.json`), and the old bot built both readings without asking anyone for more. They are the first cases;
+  more real samples WIDEN the evaluation (a scanned PDF above all, which the repo does not have) but do not gate the building. The text-PDF path needs no model and is built.
 
 ### B. Exported chats: the upload page
 Chosen because the alternatives do not work today: the attachment never arrives (above); waiting for Meta direct is a later decision (document 22); asking people to paste the text is what they cannot do with a
@@ -106,7 +107,7 @@ Chosen because the alternatives do not work today: the attachment never arrives 
 5. Office documents (docx, xlsx) arrive through Twilio but stay out of the allowlist (document 09); not covered here.
 
 ## Order of work and where it lands in the plan
-A new slice, **2b**, after slice 7: (0) clear `drafts.material` when a draft closes (D10) **(DONE 2026-10-02: `drafts.close_draft` and the daily `maintenance.expire_drafts`)**; (1) `prepare_material` with local PDF text, the caps and the pending-document attachment (D10), no model; (2) `transcribe_document` for images and scans, after the samples (D7); (3) the upload page and the
+A new slice, **2b**, after slice 7: (0) clear `drafts.material` when a draft closes (D10) **(DONE 2026-10-02: `drafts.close_draft` and the daily `maintenance.expire_drafts`)**; (1) `prepare_material` with local PDF text and the caps, no model **(DONE 2026-10-02, `nodes/prepare_material.py`)**, then the pending-document attachment (D10), its own PR; (2) `transcribe_document` for images and scans, after the samples (D7); (3) the upload page and the
 `MATERIAL_KIND` question. Each is its own PR. New rules: `REG-14` (files are turned into text before reading; a text PDF without a model; an ID document never transcribed) and `REG-15` (an exported chat arrives
 through the one-hour upload link; zip bounded; the bot asks quote or sale).
 

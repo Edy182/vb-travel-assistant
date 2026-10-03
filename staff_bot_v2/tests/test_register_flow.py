@@ -311,15 +311,36 @@ def test_a_correction_that_gives_a_price_without_saying_it_is_the_total_asks_for
 
 # --- what is not the message's text ---
 
-def test_a_pdf_alone_is_said_not_to_be_read_yet_and_an_exported_chat_is_read(scene):
+def test_a_pdf_that_cannot_be_read_is_said_with_its_reason_and_an_exported_chat_is_read(scene):
     supplier(scene, "Mayoreo Sol")
     scene.model.will(route(1), reading())  # the words alone say nothing about a trip: the data was in the file
     said = scene.say("registra esta cotización", files=[("cotizacion.pdf", "application/pdf", b"%PDF-1.4\n%%EOF\n")])
-    assert "todavía no leo PDF" in bodies(said)[0] and draft_status(scene) == []
+    assert bodies(said)[0] == "No lo hice: no leí «cotizacion.pdf»: no pude abrirlo. Pásame el texto (puedes copiar y pegar los datos del viaje)." and draft_status(scene) == []
 
     scene.model.will(route(1), reading(**FULL))
     proposed = scene.say("registra esta cotización", files=[("chat.txt", "text/plain", MESSAGE.encode())])
     assert "Julián Rivas Carmona" in proposed[0][1]["body"]
+
+
+def test_a_quote_in_a_pdf_with_text_is_read_from_its_text_and_proposed(scene):
+    """The text of the PDF reaches the model as material (and is what `read_material` checks every value against); the person gets the usual summary."""
+    import pathlib
+    supplier(scene, "Mayoreo Sol")
+    pdf = (pathlib.Path(__file__).resolve().parents[2] / "evals" / "crm" / "casos" / "cotizacion_megatravel.pdf").read_bytes()
+    from_the_pdf = dict(client_name=got("Lorena Gutierrez Mena"), destination=got("Riviera Maya"), departure_date=got("2027-02-12", "12 de febrero de 2027"),
+                        return_date=got("2027-02-18", "18 de febrero de 2027"), price=got("74350", "$ 74,350.00 MXN"), price_basis="total", supplier=got("Mayoreo Sol", "Mayoreo Sol"))
+    scene.model.will(route(1), reading(**from_the_pdf))
+    sent = scene.say("registra esta cotización y el mayorista es Mayoreo Sol", files=[("cotizacion.pdf", "application/pdf", pdf)])
+    assert "Lorena Gutierrez Mena" in scene.model.shown[-1] and "Bahia Principe Grand Coba" in scene.model.shown[-1]
+    assert any(body.get("buttons") for _, body in sent) and "Lorena Gutierrez Mena" in bodies(sent)[-1] and "74,350" in bodies(sent)[-1]
+
+
+def test_a_scanned_pdf_alone_is_said_to_be_scanned_and_nothing_is_guessed(scene):
+    from staff_bot_v2.tests.test_prepare_material import blank_pdf
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading())
+    said = scene.say("registra esta cotización", files=[("escaneo.pdf", "application/pdf", blank_pdf(1))])
+    assert "no leí «escaneo.pdf»: parece escaneado" in bodies(said)[0] and draft_status(scene) == []
 
 
 def test_a_message_with_no_trip_data_creates_no_draft(scene):
@@ -444,7 +465,7 @@ def test_the_worst_case_of_notices_and_a_waiting_request_still_fits_the_three_me
     sent = scene.say(MESSAGE + " Pagar antes del 5 de enero de 2027. Y mándame el itinerario de Julián.",
                      files=[("foto.jpg", "image/jpeg", b"\xff\xd8\xff\xe0 jpeg")])
     assert [kind for kind, _ in sent] == ["text", "buttons", "buttons"]  # notices merged, the summary, the queue's "¿Sigo con eso?"
-    assert "No leí el archivo adjunto" in sent[0][1]["body"] and "Quité ese dato" in sent[0][1]["body"]
+    assert "No leí «foto.jpg»" in sent[0][1]["body"] and "Quité ese dato" in sent[0][1]["body"]
 
 
 def test_correcting_the_supplier_relinks_it_to_the_new_entry_and_never_keeps_the_old_id(scene):
