@@ -21,7 +21,7 @@ TODAY = date(2026, 9, 29)
 
 
 def plan(**kw) -> QueryPlan:
-    base = dict(tool="search_operations", one_operation=False, client=None, destination=None, operation_type=None, status=None, folio_number=None, booking_number=None,
+    base = dict(tool="search_operations", one_operation=False, whole_record=False, client=None, destination=None, operation_type=None, status=None, folio_number=None, booking_number=None,
                 date_field=None, date_from=None, date_to=None, metric=None, whose=None, supplier=None, person=None)
     return QueryPlan(**{**base, **kw})
 

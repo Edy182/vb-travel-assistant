@@ -1786,6 +1786,37 @@ def query_the_detail_of_a_folio_is_a_card_for_a_sale_and_for_a_quote_and_one_fac
     return ("ok", "") if "$" in prose else ("WRONG", f"no amount in the answer: {prose[:300]}")
 
 
+def query_the_detail_by_name_is_the_same_card_and_one_fact_by_name_stays_in_prose(scene):
+    """Edgar, 2026-10-03: "por nombre no debería salir igual?". The real plan says whether the person asks for the WHOLE record (`whole_record`); the card is code. "dime de Norma" and "info de Marisol" are the card; "cuánto debe Norma" is still
+    one sentence from the model; two Julián ask which and the choice gets the card. The destination is new on every run: the test database keeps what earlier runs registered."""
+    import time
+    from staff_bot_v2.tests.test_convert_quote import quote
+    stamp = int(time.time()) % 1000000
+    place = f"Tromso{stamp}"
+    seed_sale(scene, f"Norma Beltrán{stamp} Ríos", place, price="50000", commission="3000")
+    quote(scene.conn, scene.tenant, scene.person, f"Marisol Ortega{stamp}", place)
+    sale_card = text_of(scene.say(f"dime de Norma Beltrán{stamp}"))
+    if not sale_card.startswith("*Folio ") or "Venta activa\n\n*Viaje*" not in sale_card or "*Dinero*\nPrecio: $50,000 MXN" not in sale_card:
+        return "WRONG", f"by name, a sale: {sale_card[:400]}"
+    quote_card = text_of(scene.say(f"info de Marisol Ortega{stamp}"))
+    if not quote_card.startswith("*Folio ") or "Cotización activa\n\n*Viaje*" not in quote_card:
+        return "WRONG", f"by name, a quote: {quote_card[:400]}"
+    prose = text_of(scene.say(f"cuánto debe Norma Beltrán{stamp}"))
+    if prose.startswith("*Folio") or "*Viaje*" in prose or "$" not in prose:
+        return "WRONG", f"one fact should stay in prose: {prose[:300]}"
+    seed_sale(scene, f"Ana{stamp} Luna", place)             # short names, different at the end: a button label is cut at about 20 characters
+    seed_sale(scene, f"Ana{stamp} Soto", place)
+    asked = scene.say(f"dime de Ana{stamp}")
+    if not has_buttons(asked):
+        return "ASKED", text_of(asked)[:300]
+    labels = [b["label"] for _, body in asked for b in (body.get("buttons") or [])]
+    pick = next((b["id"] for _, body in asked for b in (body.get("buttons") or []) if "Luna" in b["label"]), None)
+    if pick is None:
+        return "WRONG", f"no button for Luna among {labels}"
+    chosen = text_of(scene.say(button=pick))
+    return ("ok", "") if chosen.startswith("*Folio ") and "Luna" in chosen and "Soto" not in chosen else ("WRONG", f"the choice: {chosen[:300]}")
+
+
 def _with_folio(scene, operation_id, number):
     with scene.conn.cursor() as cur:
         cur.execute("UPDATE operations SET folio_number = NULL WHERE tenant_id = %s AND folio_number = %s", (scene.tenant, number))
