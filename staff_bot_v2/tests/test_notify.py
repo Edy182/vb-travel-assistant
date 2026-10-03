@@ -42,6 +42,7 @@ def an_empty_clock(conn):
     # The same goes for the payment notices: the generator looks at every franchise's sales, and the other files leave sales behind whose due dates fall in these tests' days.
     conn.execute("UPDATE operations SET payment_due_date = %s WHERE type = 'sale' AND payment_due_date BETWEEN %s AND %s", (date(2030, 1, 1), date(2026, 9, 20), date(2026, 10, 20)))
     conn.execute("UPDATE operations SET departure_date = NULL WHERE type = 'sale' AND departure_date BETWEEN %s AND %s", (date(2026, 9, 20), date(2026, 10, 20)))   # and the trip notices
+    conn.execute("UPDATE operations SET quote_date = %s WHERE type = 'quote' AND quote_date BETWEEN %s AND %s", (date(2026, 1, 1), date(2026, 9, 1), date(2026, 10, 20)))   # and the quote follow-ups
     conn.commit()
 
 
@@ -367,6 +368,155 @@ def test_the_trip_day_is_decided_in_the_franchises_own_zone(world):
     a_trip(world, date(2026, 10, 5))
     notify.generate_trip_notices(world.conn, now_utc=datetime(2026, 10, 3, 5, 0, tzinfo=timezone.utc))                      # 22:00 of the 2nd in Tijuana: three days before the 5th
     assert len(trip_notices(world)) == 1
+
+
+# ---- the quote follow-up (CNV-04, CNV-05; AVI-07, AVI-09) ----
+
+def a_quote(world, quote_date, client="Julián Rivas", owner=None, **kw):
+    operation = quote(world.conn, world.tenant, owner or world.person, client, "Cancún", kind="quote", **kw)
+    world.conn.execute("UPDATE operations SET quote_date = %s WHERE id = %s", (quote_date, operation))
+    world.conn.commit()
+    return operation
+
+
+def followups(world):
+    with world.conn.cursor() as cur:
+        cur.execute("SELECT vendedor_id, stage, status, expires_local FROM notifications WHERE tenant_id = %s AND type = 'quote_followup' ORDER BY id", (world.tenant,))
+        return cur.fetchall()
+
+
+def generate_on(world, day, hour=6):
+    return notify.generate_followups(world.conn, now_utc=utc_of(local(day, hour, 0)))
+
+
+def replied(world, operation, when_utc):
+    world.conn.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, before, after, status, created_at) VALUES (%s, %s, 'operation', %s, 'followup', 'reply', '1', "
+                       "'still_interested', 'ok', %s)", (world.tenant, world.person, operation, when_utc))
+    world.conn.commit()
+
+
+@pytest.mark.parametrize("today, made", [(1, 0), (2, 1), (3, 1)])
+def test_the_first_follow_up_is_made_three_days_after_the_quote_and_caught_up_within_one_interval(world, today, made):
+    a_quote(world, date(2026, 9, 29))                                                            # due on the 2nd
+    generate_on(world, today)
+    assert len(followups(world)) == made
+
+
+def test_the_first_follow_up_is_for_nine_for_the_owner_and_never_made_twice(world):
+    a_quote(world, date(2026, 9, 29))
+    assert generate_on(world, 2) == 1 and generate_on(world, 2, 7) == 0
+    assert followups(world) == [(world.person, 1, "pending", local(2, 9, 0))]
+
+
+def test_an_old_quote_does_not_flood_the_person_when_the_clock_starts(world):
+    a_quote(world, date(2026, 9, 20))                                                            # twelve days old: its day passed long ago
+    generate_on(world, 2)
+    assert followups(world) == []
+
+
+def test_an_outage_is_caught_up_for_one_interval_and_not_longer(world):
+    a_quote(world, date(2026, 9, 29))                                                            # due on the 2nd
+    generate_on(world, 5)                                                                        # a full interval late: too late
+    assert followups(world) == []
+    other = a_quote(world, date(2026, 9, 30), client="Ana Duarte")                              # due on the 3rd
+    generate_on(world, 5)                                                                        # two days late: still caught up
+    assert [(person, stage) for person, stage, *_ in followups(world)] == [(world.person, 1)]
+
+
+def test_the_next_follow_up_comes_one_interval_after_the_last_and_there_are_three_at_most(world):
+    a_quote(world, date(2026, 9, 29))
+    for day, expected in [(2, 1), (4, 1), (5, 2), (7, 2), (8, 3), (11, 3), (14, 3)]:
+        generate_on(world, day)
+        assert len(followups(world)) == expected, day
+    assert [stage for _, stage, *_ in followups(world)] == [1, 2, 3]
+
+
+def test_a_dismissed_follow_up_still_counts_toward_the_three(world):
+    a_quote(world, date(2026, 9, 29))
+    for day in (2, 5, 8):
+        generate_on(world, day)
+    world.conn.execute("UPDATE notifications SET status = 'dismissed' WHERE tenant_id = %s", (world.tenant,))
+    world.conn.commit()
+    generate_on(world, 11)
+    assert len(followups(world)) == 3
+
+
+def test_a_dismissed_follow_up_in_the_middle_is_counted_so_the_next_one_is_the_third_not_a_repeat_of_the_second(world):
+    a_quote(world, date(2026, 9, 29))
+    generate_on(world, 2)
+    generate_on(world, 5)
+    world.conn.execute("UPDATE notifications SET status = 'dismissed' WHERE tenant_id = %s AND stage = 2", (world.tenant,))
+    world.conn.commit()
+    generate_on(world, 8)
+    assert [stage for _, stage, *_ in followups(world)] == [1, 2, 3]
+
+
+def test_a_reply_of_still_interested_moves_the_next_notice_to_one_interval_after_the_reply(world):
+    operation = a_quote(world, date(2026, 9, 29))
+    generate_on(world, 2)
+    replied(world, operation, utc_of(local(3, 15, 0)))                                           # answered on the 3rd: the next is on the 6th, not the 5th
+    generate_on(world, 5)
+    assert len(followups(world)) == 1
+    generate_on(world, 6)
+    assert len(followups(world)) == 2
+
+
+def test_the_interval_is_the_franchises_own_setting(world):
+    world.conn.execute("UPDATE tenants SET dias_seguimiento_cotizacion = 5 WHERE id = %s", (world.tenant,))
+    world.conn.commit()
+    a_quote(world, date(2026, 9, 27))                                                            # five days before the 2nd
+    a_quote(world, date(2026, 9, 29), client="Ana Duarte")                                      # only three
+    generate_on(world, 2)
+    assert len(followups(world)) == 1
+
+
+def test_only_an_active_quote_gets_a_follow_up_a_sale_a_lost_and_a_cancelled_one_do_not(world):
+    a_quote(world, date(2026, 9, 29))
+    lost = a_quote(world, date(2026, 9, 29), client="Ana Duarte")
+    world.conn.execute("UPDATE operations SET status = 'lost', closure_reason = 'Sin respuesta' WHERE id = %s", (lost,))
+    sold = quote(world.conn, world.tenant, world.person, "Luis Duarte", "Los Cabos", kind="sale")
+    world.conn.execute("UPDATE operations SET quote_date = %s WHERE id = %s", (date(2026, 9, 29), sold))
+    world.conn.commit()
+    generate_on(world, 2)
+    assert len(followups(world)) == 1
+
+
+def test_the_follow_up_goes_only_to_the_owner_of_the_quote_not_to_the_franchise_owner(world):
+    boss = make_salesperson(world.conn, world.tenant, owner=True)
+    a_quote(world, date(2026, 9, 29))
+    generate_on(world, 2)
+    assert [person for person, *_ in followups(world)] == [world.person] and boss not in [person for person, *_ in followups(world)]
+
+
+def test_a_follow_up_is_sent_at_nine_with_the_days_since_the_quote_and_not_before(world):
+    a_quote(world, date(2026, 9, 29))
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 8, 30))) == 0 and outbox(world.conn, world.tenant) == []
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 9, 1))) == 1
+    [(kind, template, variables, _, _)] = outbox(world.conn, world.tenant)
+    notice_id = world.conn.execute("SELECT id FROM notifications WHERE tenant_id = %s", (world.tenant,)).fetchone()[0]
+    assert (kind, template) == ("template", "seguimiento_cotizacion_v1") and variables == {"1": "Julián Rivas", "2": "Cancún", "3": "3", "4": str(notice_id)}
+
+
+def test_a_follow_up_is_checked_again_when_sent_a_quote_converted_or_lost_since_is_not_asked_about(world):
+    sold = quote(world.conn, world.tenant, world.person, "Ana Duarte", "Cancún", kind="sale")                  # a sale made complete by the factory, shown as a quote while the notice is made
+    world.conn.execute("UPDATE operations SET type = 'quote', quote_date = %s WHERE id = %s", (date(2026, 9, 29), sold))
+    lost = a_quote(world, date(2026, 9, 29), client="Luis Duarte")
+    world.conn.commit()
+    generate_on(world, 2)
+    assert len(followups(world)) == 2
+    world.conn.execute("UPDATE operations SET type = 'sale' WHERE id = %s", (sold,))                            # converted since
+    world.conn.execute("UPDATE operations SET status = 'lost', closure_reason = 'Sin respuesta' WHERE id = %s", (lost,))
+    world.conn.commit()
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 9, 1))) == 0 and outbox(world.conn, world.tenant) == []
+    assert [status for _, _, status, _ in followups(world)] == ["dismissed", "dismissed"]
+
+
+def test_the_follow_up_day_is_decided_in_the_franchises_own_zone(world):
+    world.conn.execute("UPDATE tenants SET zona_horaria = 'America/Tijuana' WHERE id = %s", (world.tenant,))
+    world.conn.commit()
+    a_quote(world, date(2026, 9, 29))
+    notify.generate_followups(world.conn, now_utc=datetime(2026, 10, 3, 5, 0, tzinfo=timezone.utc))      # 22:00 of the 2nd in Tijuana: three days after the 29th
+    assert len(followups(world)) == 1 and followups(world)[0][3] == datetime(2026, 10, 2, 9, 0)
 
 
 # ---- the provider and the configuration ----

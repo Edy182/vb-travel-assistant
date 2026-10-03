@@ -126,7 +126,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("query", query_flow.make_query(get_conn, query_model).compile())
     graph.add_node("payments", payment_flow.make_payments(get_conn, adapter, storage).compile())
     graph.add_node("change", change_flow.make_change(get_conn, adapter).compile())
-    graph.add_node("notices", notice_flow.make_notices(get_conn).compile())
+    graph.add_node("notices", notice_flow.make_notices(get_conn, register_model).compile())
     graph.add_node("suppliers", supplier_flow.make_suppliers(get_conn, adapter).compile())
     graph.add_node("reminders", reminder_flow.make_reminders(get_conn, adapter).compile())
     graph.add_node("register", register_flow.make_register(get_conn, register_model).compile())

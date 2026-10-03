@@ -75,7 +75,7 @@ The clock is a thread of the worker (`clock_forever`, every `NOTIFY_EVERY_SECOND
 - **A late reminder says so** (decision 5): more than 30 minutes past its moment, its text carries "(era para el ...)"; it is never dropped.
 - **The send is switched on by configuration**: the worker only starts the clock, and the provider only knows a template, when `TWILIO_TEMPLATE_SIDS` has it (the Content sids of the templates Meta APPROVED, document 29).
   Until then the reminders stay `pending` and go, marked late, when it is set. **Not verified:** a real send of a template (the six were pending at Meta when this was built).
-- **Not built yet:** the quote follow-up and drafts-with-no-reply notices, the limit of notices (`ask_to_close`) and merging several into one (AVI-06 is deferred, document 29).
+- **Not built yet:** the drafts-with-no-reply notice, the limit of notices (`ask_to_close`) and merging several into one (AVI-06 is deferred, document 29).
 
 ## Built 2026-10-02 (slice 6, part B, second piece: the payment notices; `notify.py`, `notice_flow.py`)
 
@@ -111,5 +111,23 @@ destination, `{{3}}` departure date, `{{4}}` the notice's id), its only button i
 - **Declared, for Edgar to decide:** the design says "3 days before" but not what a missing departure date means; a sale with none gets no notice (a sale requires one, document 02, so it should not happen).
   The check "documents complete" in the template's text is a reminder to the person, the bot does NOT check the documents (document 02 does not say it should); if you want it to say WHAT is missing, that is a
   later piece (it needs the document list per sale).
+- **Not verified:** a real template send (the template is still at Meta).
+
+## Built 2026-10-02 (slice 6, part B, fourth piece: the quote follow-up; `notify.py`, `notice_flow.py`)
+
+`generate_followups` runs in every tick: every ACTIVE QUOTE with a quote date and an owner gets a notice `dias_seguimiento_cotizacion` days (the franchise's setting, 3 by default, `tenants`) after its quote date,
+for 9:00 local, to its owner only (CNV-04, AVI-03). Template `seguimiento_cotizacion_v1` (`{{1}}` client, `{{2}}` destination, `{{3}}` days since the quote, `{{4}}` the notice's id), three buttons.
+
+- **Taps, no model** (`notice_flow`): "Sigue interesado" writes a dated line to the history (entity `operation`, action `followup`, CNV-05), closes the notice and says when it will ask again; "Aceptó" starts converting that
+  quote (`register_flow.start_conversion`: asks only what a sale lacks, then the usual confirmation, CNV-01 to CNV-03); "Se cayó" starts the cancel path for the quote, which asks the reason and, confirmed, closes the
+  quote as `lost` (CNV-06, CAN-01). Each answer is a history line; none changes the quote by itself.
+- **When the next one comes** (declared; the design says "at most three" and "still interested (postponed)" and nothing more): one interval after the LAST notice or after the person's last reply, whichever is later; never
+  more than three in all (a notice dismissed because the quote closed still counts). The reply "still interested" does not reset the count.
+- **Catch-up** (declared, AVI-09's spirit): a notice that fell due while the clock was off is made only if it is less than one interval late. Without it, the day the clock is turned on every old forgotten quote
+  would get a notice at once. Consequence: a quote older than one interval at that moment is never followed up automatically (the person can still ask the bot about it).
+- **Still valid when sent**: converted, lost or cancelled since: the row is dismissed and nothing goes out. CAN-06 (cancelling turns the follow-ups off) was already built.
+- **Deviation, for Edgar to decide:** "at most 3 notices, THEN IT ASKS whether to close it" (CNV-04) is NOT built: it would be a seventh template (document 29 has six, like the fourth overdue message of AVI-08). After the
+  third notice the quote simply stays open and quiet. The text of the third answer to "Sigue interesado" says it was the last notice.
+- **Days in the text** are the days since the quote date, not since the last answer (a quote with a second notice says 6 days, not 3).
 - **Not verified:** a real template send (the template is still at Meta).
 

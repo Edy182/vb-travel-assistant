@@ -1524,6 +1524,41 @@ def avi_cancelar_venta_asks_the_reason_and_cancels_only_on_the_tap(scene):
     return ("ok", "") if row_of(scene, operation_id, "status", "closure_reason") == ("cancelled", "Desistió") else ("WRONG", "reason")
 
 
+def avi_the_accepted_button_of_a_follow_up_converts_the_same_record(scene):
+    from datetime import date
+    from decimal import Decimal
+    operation_id = norma_quote(scene)
+    notice = _payment_notice(scene, operation_id, kind="quote_followup")
+    sent = scene.say(button=f"notice:{notice}:accepted")
+    if "Convierto la cotización de Norma Beltrán Ríos" not in text_of(sent) or sale_row(scene, operation_id)[0] != "quote":
+        return "OTHER", f"did not start a conversion: {text_of(sent)[:160]}"
+    sent = scene.say("pesos")
+    if "Me falta" not in text_of(sent):
+        return "ASKED", f"after the currency: {text_of(sent)[:200]}"
+    sent = scene.say("3 mil, pagan antes del 30 de noviembre")
+    if not has_buttons(sent):
+        return "ASKED", f"a complete answer was not enough: {text_of(sent)[:200]}"
+    scene.say("1")
+    row = sale_row(scene, operation_id)
+    answered = scene.rows("SELECT after FROM history WHERE tenant_id = %s AND action = 'followup'")
+    want = ("sale", Decimal("52500.00"), Decimal("52500.00"), "MXN", Decimal("3000.00"), date(2026, 11, 30))
+    return ("ok", "") if row == want and answered == [("accepted",)] else ("WRONG", f"row {row}, answers {answered}")
+
+
+def avi_the_fell_through_button_of_a_follow_up_closes_the_quote_as_lost_with_the_reason(scene):
+    operation_id = norma_quote(scene)
+    notice = _payment_notice(scene, operation_id, kind="quote_followup")
+    asked = text_of(scene.say(button=f"notice:{notice}:fell_through"))
+    if "¿Por qué se cancela la cotización" not in asked or row_of(scene, operation_id, "status")[0] != "active":
+        return "OTHER", asked[:200]
+    sent = scene.say("se fue con otra agencia")
+    if "Motivo:" not in text_of(sent) or row_of(scene, operation_id, "status")[0] != "active":
+        return "WRONG", text_of(sent)[:200]
+    scene.say(button=proposal_button(sent, "ok"))
+    status, reason = row_of(scene, operation_id, "status", "closure_reason")
+    return ("ok", "") if status == "lost" and reason else ("WRONG", f"{status} / {reason}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi")]
 
