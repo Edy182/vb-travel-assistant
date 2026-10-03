@@ -1742,6 +1742,26 @@ def cnl_a_file_saved_in_a_cancelled_quote_names_the_type_and_says_cancelled(scen
     return ("ok", "") if "en la cotización de Valerie Bala Cano a Cancún (cancelada)" in said else ("WRONG", said[:300])
 
 
+def query_a_list_of_quotes_is_ordered_and_always_the_same_shape(scene):
+    """Edgar, 2026-10-03: the list comes ordered (active first, the newest folio on top, the cancelled one last) and written by code, so the same question gives the same text; and "dime del folio N" still reaches ONE operation
+    through the plan the model fills (the folio parameter that the query subgraph has had since it was built). The destination is new on every run: the test database keeps what earlier runs registered."""
+    import re
+    import time
+    from staff_bot_v2.tests.test_convert_quote import quote
+    place = f"Tromso{int(time.time()) % 1000000}"
+    for client, folio, status in (("Ana Uno", 7002, "active"), ("Bea Dos", 7004, "lost"), ("Caro Tres", 7006, "active"), ("Dani Cuatro", 7003, "active")):
+        _with_folio(scene, quote(scene.conn, scene.tenant, scene.person, client, place, status=status), folio)
+    first = text_of(scene.say(f"qué cotizaciones tengo a {place}"))
+    second = text_of(scene.say(f"Que cotizaciones tengo a {place}"))
+    order = re.findall(r"^• (Folio \d+(?: \(cancelada\))?)", first, re.MULTILINE)
+    if order != ["Folio 7006", "Folio 7003", "Folio 7002", "Folio 7004 (cancelada)"] or not first.startswith("Tienes 4 cotizaciones:") or "perdida" in first:
+        return "WRONG", first[:400]
+    if first != second:
+        return "WRONG", f"not the same text: {first[:150]} / {second[:150]}"
+    detail = text_of(scene.say("dime del folio 7003"))
+    return ("ok", "") if "Dani Cuatro" in detail and "Ana Uno" not in detail else ("WRONG", f"folio detail: {detail[:300]}")
+
+
 def _with_folio(scene, operation_id, number):
     with scene.conn.cursor() as cur:
         cur.execute("UPDATE operations SET folio_number = NULL WHERE tenant_id = %s AND folio_number = %s", (scene.tenant, number))

@@ -236,13 +236,14 @@ def test_the_franchise_owner_does_see_it(scene):
     assert "4500.00" in owner_scene.model.shown[2] and body["body"] == "Su comisión es $4,500 MXN."
 
 
-def test_a_list_longer_than_five_says_how_many_there_are_and_the_model_was_given_only_five(scene):
+def test_a_list_longer_than_five_says_how_many_there_are_and_shows_five_built_by_code_without_the_model(scene):
+    """CHANGED 2026-10-03 (Edgar: "una lista bien ordenada"): a list is built by code, not written by the model; the cap and the count are the same."""
     for index in range(7):
         sale(scene, f"Cliente Número{index} Prueba", "Cancún")
-    scene.model.will(route(4), plan(destination="Cancún"), said("Tienes 7 ventas a Cancún; te muestro las primeras 5. Dime cliente o fechas para acotar."))
+    scene.model.will(route(4), plan(destination="Cancún"))                                       # the router and the plan only: nothing composes the answer
     [(kind, body)] = scene.say("mis ventas a Cancún")
-    assert '"total": 7' in scene.model.shown[2] and '"shown": 5' in scene.model.shown[2] and scene.model.shown[2].count("Número") == 5
-    assert "7 ventas" in body["body"]
+    assert scene.model.calls == 2 and body["body"].startswith("Tienes 7 ventas; te muestro las 5 primeras:") and body["body"].count("Número") == 5
+    assert body["body"].endswith("Para acotar, dime el cliente, el destino o las fechas. Para ver el detalle de una, escribe «folio» y su número.")
 
 
 def test_the_model_inventing_a_balance_is_caught_and_the_user_gets_the_real_one(scene):
