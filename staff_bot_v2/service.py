@@ -179,8 +179,9 @@ def run_worker(stop: threading.Event | None = None) -> None:
     register_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=READ_MATERIAL_MODEL)
     fetch = TwilioMediaFetcher(env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"])
     content_sids = twilio_content.parse_sids(os.environ.get("TWILIO_CONTENT_SIDS"))  # a malformed one stops the start, not the first message
+    template_sids = twilio_content.parse_template_sids(os.environ.get("TWILIO_TEMPLATE_SIDS"))   # only the templates Meta approved: until then nothing bot-initiated is sent
     provider = outbound.TwilioSendProvider(env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"],
-                                           env["TWILIO_WHATSAPP_NUMBER"], content_sids=content_sids)
+                                           env["TWILIO_WHATSAPP_NUMBER"], content_sids=content_sids, template_sids=template_sids)
     log.info("buttons: %s", "real (%s templates)" % len(content_sids) if content_sids else "numbered text (TWILIO_CONTENT_SIDS is not set)")
 
     def send_forever():
@@ -190,10 +191,28 @@ def run_worker(stop: threading.Event | None = None) -> None:
             log.exception("the sender died; exiting so the platform restarts the service")
             os._exit(1)
 
+    def clock_forever():
+        """The clock (`notify`): every minute, what is due is written to the outbox. A failed tick is logged and tried again at the next one: it never stops the worker."""
+        from staff_bot_v2 import notify
+        every = float(os.environ.get("NOTIFY_EVERY_SECONDS", "60"))
+        conn = Connection(dsn)
+        while not stop.wait(every):
+            try:
+                sent = notify.tick(conn())
+                if sent:
+                    log.info("notify: %s reminder(s) queued", sent)
+            except Exception:
+                log.exception("notify: the tick failed; trying again in %ss", every)
+
     with PostgresSaver.from_conn_string(dsn) as checkpointer:
         checkpointer.setup()
         graph = make_graph(get_conn, adapter, router_adapter, store, checkpointer, env["PUBLIC_BASE_URL"], register_adapter)
         threading.Thread(target=send_forever, name="sender", daemon=True).start()
+        if "recordatorio_v1" in template_sids:   # the clock runs only when its template is approved and configured: until then the reminders wait, pending, and go (marked late) when it is
+            threading.Thread(target=clock_forever, name="clock", daemon=True).start()
+            log.info("clock: on (reminders are sent with the template %s)", "recordatorio_v1")
+        else:
+            log.info("clock: off (TWILIO_TEMPLATE_SIDS has no recordatorio_v1: the reminders wait)")
         log.info("worker started")
         from staff_bot_v2 import maintenance
         pruner = Pruner(get_conn, prune=make_maintenance(store, delete_proofs=maintenance.proof_cleanup_enabled(os.environ)))

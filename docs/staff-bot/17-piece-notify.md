@@ -62,3 +62,17 @@ Official: free inside the window, review, categories and pausing of templates (M
 after an outage, and the escalation rules.
 
 **Not verified:** the October 1 change; line-break rules in template variables; that Meta doesn't reclassify followup notices as marketing; how many notices per month there will be.
+
+## Built 2026-10-02 (slice 6, part B, first piece: the requested reminders; `staff_bot_v2/notify.py`)
+
+The clock is a thread of the worker (`clock_forever`, every `NOTIFY_EVERY_SECONDS`, 60 by default) that takes the due `requested_reminder` rows and writes each to the outbox as the template `recordatorio_v1`
+(`{{1}}` the text, `{{2}}` the sale, `{{3}}` the notice's id, which the buttons `notice:<id>:done|postpone` carry). Everything above holds, with these declared departures:
+
+- **One transaction per tick instead of a claim and a rescuer** (document 11, decision 3): the due rows are locked with `FOR UPDATE SKIP LOCKED`, written to the outbox and marked `sent`, and committed together
+  (the transactional outbox: `enqueue_message(..., commit=False)`). A crash before the commit leaves them pending; after it the sender retries. No row can be left "claimed", so no rescuer.
+- **Idempotency by the notice and its moment** (`notice:<id>:<when>`): a postponed reminder has a new moment and is sent again.
+- **The night window** is a pure function, `may_send` (REC-07, AVI-09): nothing between 22:00 and 07:00; what waited goes at 8:00; a moment the person SET between 7:00 and 8:00 goes on time.
+- **A late reminder says so** (decision 5): more than 30 minutes past its moment, its text carries "(era para el ...)"; it is never dropped.
+- **The send is switched on by configuration**: the worker only starts the clock, and the provider only knows a template, when `TWILIO_TEMPLATE_SIDS` has it (the Content sids of the templates Meta APPROVED, document 29).
+  Until then the reminders stay `pending` and go, marked late, when it is set. **Not verified:** a real send of a template (the six were pending at Meta when this was built).
+- **Not built yet:** the automatic notices (payments 7/3/1 days, overdue, trips, quote follow-up, drafts with no reply), the owner's copy of an overdue payment, the limit of notices and merging several into one (AVI-06 is deferred, document 29).
