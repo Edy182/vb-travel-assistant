@@ -50,6 +50,26 @@ def template_for(buttons: int) -> dict:
             "types": {"twilio/quick-reply": {"body": "{{1}}", "actions": actions}}}
 
 
+TEMPLATE_NAMES = ("recordatorio_v1", "pago_por_vencer_v1", "pago_vencido_v1", "viaje_proximo_v1", "seguimiento_cotizacion_v1", "cierre_cotizacion_v1", "borrador_sin_respuesta_v1", "borrador_pendiente_v2", "borrador_por_descartar_v1")
+
+
+def parse_template_sids(raw: str | None) -> dict[str, str]:
+    """`TWILIO_TEMPLATE_SIDS` (a JSON object of the notice templates' names -> Content sid, document 29). Empty or missing is fine: nothing bot-initiated is sent (the notices wait); a malformed one is
+    refused at start. Only set it for the templates Meta has APPROVED."""
+    if not raw or not raw.strip():
+        return {}
+    try:
+        found = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f"TWILIO_TEMPLATE_SIDS is not valid JSON: {error}") from error
+    if not isinstance(found, dict) or not set(found) <= set(TEMPLATE_NAMES):
+        raise RuntimeError(f"TWILIO_TEMPLATE_SIDS must be a JSON object whose keys are among {list(TEMPLATE_NAMES)}")
+    bad = [k for k, v in found.items() if not isinstance(v, str) or not SID_PATTERN.match(v)]
+    if bad:
+        raise RuntimeError(f"TWILIO_TEMPLATE_SIDS has a value that is not a Content sid (HX + 32 hex): {bad}")
+    return found
+
+
 def parse_sids(raw: str | None) -> dict[str, str]:
     """`TWILIO_CONTENT_SIDS` (a JSON object of shape -> sid). Empty or missing is fine (text only); a malformed one is refused at start, not at the first message."""
     if not raw or not raw.strip():

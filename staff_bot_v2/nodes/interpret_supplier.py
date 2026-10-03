@@ -118,11 +118,11 @@ def _clean_name(words: str | None, message: str) -> str | None:
     return " ".join(words.split()) if _said(words, message) else None
 
 
-def check_contact(item: ContactReading, message: str) -> ContactIntent:
-    name = _clean_name(item.name, message)
-    phone_raw = item.phone if _phone_said(item.phone, message) else None
-    email_raw = item.email if _said(item.email, message) else None
-    phone, email = normalize_phone(phone_raw), valid_email(email_raw)
+EMAIL_IN_TEXT = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def _grade(name: str | None, phone: str | None, email: str | None, phone_raw: str | None, email_raw: str | None) -> ContactIntent:
+    """The rules of a contact (PRV-02): a name and a valid phone or email; one that was said and is not valid is a problem to ask about (never guessed), or is said as dropped if the other way is good."""
     if name is None:
         return ContactIntent(None, phone, email, problem="name")
     if phone is None and email is None:
@@ -132,10 +132,32 @@ def check_contact(item: ContactReading, message: str) -> ContactIntent:
     return ContactIntent(name, phone, email, dropped=dropped)
 
 
-def check_reading(reading: SupplierReading, message: str, *, action: str | None = None) -> SupplierIntent:
-    """Our own rules over the model's answer. `action` is the path a flow was already on (the continuation of a question): it decides what is kept, so that the reading of the combined
-    text cannot change the path and drop what belongs to it."""
-    action = action or reading.action
+def check_contact(item: ContactReading, message: str) -> ContactIntent:
+    name = _clean_name(item.name, message)
+    phone_raw = item.phone if _phone_said(item.phone, message) else None
+    email_raw = item.email if _said(item.email, message) else None
+    return _grade(name, normalize_phone(phone_raw), valid_email(email_raw), phone_raw, email_raw)
+
+
+def parse_contact_answer(answer: str) -> tuple[str | None, str | None]:
+    """(a phone, an email) as written in the answer to "me falta el teléfono o el correo": the email is what looks like one, the phone is what is left. Code, not a model: the person answers a
+    question about ONE value and there is nothing to understand (the answer used to be joined to the first message and read again)."""
+    found = EMAIL_IN_TEXT.search(answer)
+    email = found.group(0) if found else None
+    rest = (answer[:found.start()] + " " + answer[found.end():]) if found else answer
+    return (rest.strip() if len(_digits(rest)) >= 7 else None), email
+
+
+def complete_contact(contact: ContactIntent, *, name: str | None = None, phone_text: str | None = None, email_text: str | None = None) -> ContactIntent:
+    """The contact with what an answer gave over what it had, graded by the same rules as a reading."""
+    phone = normalize_phone(phone_text) if phone_text else contact.phone
+    email = valid_email(email_text) if email_text else contact.email
+    return _grade(" ".join(name.split())[:120] if name else contact.name, phone, email, phone_text, email_text)
+
+
+def check_reading(reading: SupplierReading, message: str) -> SupplierIntent:
+    """Our own rules over the model's answer."""
+    action = reading.action
     supplier_name = _clean_name(reading.supplier_name, message)
     contacts = tuple(check_contact(c, message) for c in (reading.contacts or [])[:MAX_CONTACTS]) if action == "add" else ()
     target = reading.target if action in ("change", "delete") else None
@@ -158,9 +180,9 @@ def check_reading(reading: SupplierReading, message: str, *, action: str | None 
     return SupplierIntent(action, supplier_name, contacts, target, contact_name, field, value, problem)
 
 
-def interpret_supplier(conn, tenant_id: int, adapter: llm.ProviderAdapter, *, message_text: str, salesperson_id: int | None = None, action: str | None = None) -> SupplierIntent:
+def interpret_supplier(conn, tenant_id: int, adapter: llm.ProviderAdapter, *, message_text: str, salesperson_id: int | None = None) -> SupplierIntent:
     """Request 11 (document 12). Only decides what was SAID; finding the supplier, the permission, the confirmation and the write are other steps. Raises `llm.InvalidOutputError` if the
     model cannot fill the schema twice: the caller says it did not understand instead of guessing."""
     result = spend.call_model_with_spend(conn, tenant_id, "interpret_supplier", adapter, system=SYSTEM_PROMPT, user=_user_prompt(message_text), schema=SupplierReading,
                                          salesperson_id=salesperson_id, max_tokens=MAX_OUTPUT_TOKENS)
-    return check_reading(result.output, message_text, action=action)
+    return check_reading(result.output, message_text)

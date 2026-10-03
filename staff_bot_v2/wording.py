@@ -42,13 +42,13 @@ Nothing in this file imports `langgraph` or `langchain`.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from staff_bot_v2.contracts import (
     AttachmentMessage, DocumentType, OutputMessage, Result, ResultType, TextMessage,
 )
-from staff_bot_v2.summaries import format_date, format_money
+from staff_bot_v2.summaries import format_date, format_money, format_moment
 
 TYPE_LABEL = {
     DocumentType.ITINERARY: "itinerario", DocumentType.QUOTE: "cotización", DocumentType.VOUCHER: "voucher",
@@ -169,6 +169,30 @@ def _listed(data: dict) -> list[OutputMessage]:
     return _text(f"De {where} tengo: {inventory}. ¿Cuál te mando?")
 
 
+def _reminders_listed(data: dict) -> str:
+    items = data.get("items") or []
+    if not items:
+        return "No tienes recordatorios pendientes."
+    lines = [f"{n}. {item['text']}: {format_moment(datetime.fromisoformat(item['when']))}" + (f" ({item['operation']})" if item.get("operation") else "") for n, item in enumerate(items, start=1)]
+    head = f"Tienes {data['total']} recordatorio{'s' if data['total'] != 1 else ''} pendiente{'s' if data['total'] != 1 else ''}"
+    if data["total"] > len(items):
+        head += f"; te muestro los primeros {len(items)}"
+    return head + ":\n" + "\n".join(lines)
+
+
+def _reminder_changed(data: dict) -> str:
+    kind, text = data["kind"], data["text"]
+    if kind == "removed":
+        return f"Quité el recordatorio de {text}."
+    if kind == "done":
+        return f"Listo, marqué como hecho: {text}."
+    moment = format_moment(datetime.fromisoformat(data["when"]))
+    moved = " Como no aviso de noche, lo moví a la mañana." if data.get("moved_from") else ""
+    if kind == "postponed":
+        return f"Pospuse el recordatorio de {text} para el {moment}.{moved}"
+    return f"Cambié el recordatorio: {text}, el {moment}.{moved}"
+
+
 def _names(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " y " + names[-1]
 
@@ -246,6 +270,16 @@ def result_messages(result: Result) -> list[OutputMessage]:
             tail = f"Faltan {format_money(balance, data['currency'])}."
         proof = " Guardé el comprobante con el abono." if data.get("proof_saved") else ""
         return _text(f"{lead} {tail}{proof}")
+    if kind == ResultType.REMINDER_CREATED:
+        if data.get("already"):
+            return _text("Ese recordatorio ya estaba programado. No lo dupliqué.")
+        sale = f" (venta de {data['operation']})" if data.get("operation") else ""
+        moved = " Como no aviso de noche, lo moví a la mañana." if data.get("moved_from") else ""
+        return _text(f"Listo, te recuerdo {data['text']} el {format_moment(datetime.fromisoformat(data['when']))}{sale}.{moved}")
+    if kind == ResultType.REMINDER_CHANGED:
+        return _text(_reminder_changed(data))
+    if kind == ResultType.REMINDERS_LISTED:
+        return _text(_reminders_listed(data))
     if kind == ResultType.SUPPLIER_SAVED:
         return _text(_supplier_saved(data))
     if kind == ResultType.SUPPLIER_DELETED:

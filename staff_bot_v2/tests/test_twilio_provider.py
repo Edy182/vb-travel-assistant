@@ -74,10 +74,11 @@ def test_a_list_goes_out_numbered_with_its_descriptions():
     assert "3. Fernando Zapata — Punta Cana" in text and text.endswith("Escribe el número o el nombre.")
 
 
-def test_a_template_is_still_refused_not_guessed():
-    provider, _ = _provider()
-    with pytest.raises(NotImplementedError):
-        provider.send({"type": "template", "destination": "+5215500000000", "body": {}})
+def test_a_template_the_worker_was_not_given_is_refused_not_sent_as_text():
+    provider, client = _provider()
+    with pytest.raises(RuntimeError, match="not in TWILIO_TEMPLATE_SIDS"):
+        provider.send({"type": "template", "destination": "+5215500000000", "body": {}, "template": "recordatorio_v1", "variables": {}})
+    assert client.sent == []                                                                  # nothing went out: not as a template and not as plain text
 
 
 def test_a_non_interactive_message_is_not_a_channel_fallback_case():

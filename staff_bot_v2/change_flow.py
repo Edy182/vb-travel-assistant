@@ -264,6 +264,18 @@ def cancel_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: in
     return _propose_cancel(conn, user, operation, reading.reason, reading.detail, text)
 
 
+def start_cancel(conn, user: User, operation_id: int) -> dict:
+    """"Cancelar venta" on an overdue-payment notice (document 17): no model, the button says the intent. The same checks as `cancel_step`, then the reason is asked and the usual confirmation follows."""
+    operation = load_operation(conn, user["tenant_id"], operation_id)
+    if operation is None:
+        return _say(ResultType.NOT_FOUND)
+    if not can_change(operation.owner_id, salesperson_id=user["salesperson_id"], is_owner=user["role"] == "owner"):
+        return _say(ResultType.NO_PERMISSION, who=NO_PERMISSION_WHO)
+    if not operation.open:
+        return _not_done(ALREADY_CLOSED, operation.id)
+    return _ask_reason(conn, user, operation, "")
+
+
 def _propose_reactivate(conn, user: User, operation: OperationForChange, text: str) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     reason = operation.values.get("closure_reason")
@@ -412,4 +424,4 @@ def make_change(get_conn, adapter: llm.ProviderAdapter):
     return graph
 
 
-__all__ = ["ACTIONS", "FLOW", "answer", "change_executor", "correct_proposal", "done", "make_change"]
+__all__ = ["ACTIONS", "FLOW", "answer", "change_executor", "correct_proposal", "done", "make_change", "start_cancel"]

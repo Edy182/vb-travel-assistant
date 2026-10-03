@@ -225,9 +225,10 @@ def test_a_contact_with_no_phone_or_email_is_asked_for_and_the_answer_completes_
     scene.model.will(route11(), reading(supplier_name="Mayoreo Sol", contacts=[person("Pedro")]))
     assert "Me falta el teléfono o el correo de Pedro." in text_of(scene.say("agrega a Mayoreo Sol, contacto Pedro"))
     assert names(scene.conn, scene.tenant) == []                                                                       # nothing written while it is incomplete
-    scene.model.will(answers(), reading(action="delete", supplier_name="Mayoreo Sol", contacts=[person("Pedro", "55 1234 5678")]))   # the model reads the combined text as another action...
+    scene.model.will(answers())                                                                                       # the router reads the reply; the PHONE is put in the slot by code
     said = text_of(scene.say("55 1234 5678"))
-    assert said == "Listo, agregué a Mayoreo Sol al directorio con Pedro." and "Esto entendí" not in said          # ...and the path is kept: an add
+    assert said == "Listo, agregué a Mayoreo Sol al directorio con Pedro." and scene.model.calls == 3
+    assert contacts_of(scene.conn, scene.tenant, "Mayoreo Sol") == [("Pedro", "+525512345678", None)]
 
 
 def test_a_name_missing_is_asked_and_the_answer_is_the_name_of_the_supplier_with_the_contact_already_read(scene):
@@ -335,10 +336,10 @@ def test_discarding_or_correcting_a_delete_writes_nothing(scene):
 def test_a_delete_with_no_target_asks_and_the_answer_keeps_the_delete_path(scene):
     create_supplier(scene.conn, scene.tenant, scene.person, "Mayoreo Sol", [NewContact("Pedro", "+525512345678")])
     scene.model.will(route11(), reading(action="delete", supplier_name="Mayoreo Sol"))
-    assert "¿Borro el proveedor completo o solo a una persona de contacto?" in text_of(scene.say("borra lo de Mayoreo Sol", role="owner"))
-    scene.model.will(answers(), reading(action="add", supplier_name="Mayoreo Sol", target="supplier"))     # read as an add on the combined text...
-    sent = scene.say("el proveedor completo", role="owner")
-    assert "borrar un proveedor del directorio" in text_of(sent)                                                 # ...and still a delete
+    asked = scene.say("borra lo de Mayoreo Sol", role="owner")
+    assert "¿Qué borro?" in text_of(asked) and [b["label"] for b in asked[-1][1]["buttons"]] == ["Todo el proveedor", "Una persona"]     # a choice between alternatives: buttons
+    sent = scene.say("todo el proveedor", role="owner")                                                        # typed: it matches the button, and no model reads it (not even the router)
+    assert "borrar un proveedor del directorio" in text_of(sent) and scene.model.calls == 2
 
 
 def test_a_confirmation_after_the_supplier_changed_is_refused_and_nothing_is_deleted(scene):
@@ -380,3 +381,66 @@ def test_a_model_that_fails_twice_is_never_guessed(scene):
     from staff_bot_v2.tests.test_turn import TWICE as BAD
     scene.model.will(route11(), *BAD)
     assert "No estoy seguro de lo que necesitas" in text_of(scene.say("borra a Mayoreo Sol", role="owner"))
+
+
+# ---- every question is a slot or a choice: no answer is joined to the first message and read again (2026-10-02) ----
+
+def test_changing_a_supplier_with_no_target_asks_with_buttons_and_the_new_name_is_taken_as_typed(scene):
+    create_supplier(scene.conn, scene.tenant, scene.person, "Mayoreo Sol", [NewContact("Pedro", "+525512345678")])
+    scene.model.will(route11(), reading(action="change", supplier_name="Mayoreo Sol"))
+    asked = scene.say("cambia lo de Mayoreo Sol", role="owner")
+    assert "Cambio en Mayoreo Sol. ¿Qué cambio?" in text_of(asked) and [b["label"] for b in asked[-1][1]["buttons"]] == ["Su nombre", "Un contacto"]
+    name = scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if b["label"] == "Su nombre"), role="owner")
+    assert "¿Cuál es el nombre nuevo?" in text_of(name)
+    scene.model.will(answers())
+    assert text_of(scene.say("Sol Viajes", role="owner")) == "Hecho: el proveedor Mayoreo Sol ahora se llama Sol Viajes." and scene.model.calls == 3 and names(scene.conn, scene.tenant) == ["Sol Viajes"]
+
+
+def test_changing_a_contact_names_the_field_with_buttons_then_asks_the_value_and_a_bad_phone_is_asked_again(scene):
+    create_supplier(scene.conn, scene.tenant, scene.person, "Mayoreo Sol", [NewContact("Pedro", "+525512345678")])
+    scene.model.will(route11(), reading(action="change", supplier_name="Mayoreo Sol", target="contact", contact_name="Pedro"))
+    asked = scene.say("cambia a Pedro de Mayoreo Sol", role="owner")
+    assert [b["label"] for b in asked[-1][1]["buttons"]] == ["Su nombre", "Su teléfono", "Su correo"]
+    value = scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if b["label"] == "Su teléfono"), role="owner")
+    assert "¿Cuál es el teléfono nuevo de Pedro?" in text_of(value)
+    scene.model.will(answers())
+    assert "Ese teléfono no parece válido" in text_of(scene.say("5555 1234", role="owner"))                       # code says no to it, and nothing was written
+    assert contacts_of(scene.conn, scene.tenant, "Mayoreo Sol")[0][1] == "+525512345678"
+    scene.model.will(answers())
+    assert "pasó de +525512345678 a +525599990000" in text_of(scene.say("55 9999 0000", role="owner")) and scene.model.calls == 4
+
+
+def test_the_email_of_a_contact_is_asked_and_typing_the_field_name_matches_its_button(scene):
+    create_supplier(scene.conn, scene.tenant, scene.person, "Mayoreo Sol", [NewContact("Pedro", "+525512345678")])
+    scene.model.will(route11(), reading(action="change", supplier_name="Mayoreo Sol", target="contact", contact_name="Pedro"))
+    scene.say("cambia a Pedro de Mayoreo Sol", role="owner")
+    assert "¿Cuál es el correo nuevo de Pedro?" in text_of(scene.say("su correo", role="owner"))               # typed: it matches the button, no model at all
+    scene.model.will(answers())
+    assert "el correo de Pedro pasó de sin dato a pedro@sol.mx" in text_of(scene.say("pedro@sol.mx", role="owner"))
+
+
+def test_a_contact_that_lacks_a_phone_takes_the_answer_as_a_phone_or_an_email_and_a_bad_one_is_asked_again(scene):
+    scene.model.will(route11(), reading(supplier_name="Mayoreo Sol", contacts=[person("Pedro")]))
+    scene.say("agrega a Mayoreo Sol, contacto Pedro")
+    scene.model.will(answers())
+    assert "no parece válido" in text_of(scene.say("12345678"))
+    assert names(scene.conn, scene.tenant) == []
+    scene.model.will(answers())
+    assert text_of(scene.say("pedro@sol.mx")) == "Listo, agregué a Mayoreo Sol al directorio con Pedro." and contacts_of(scene.conn, scene.tenant, "Mayoreo Sol") == [("Pedro", None, "pedro@sol.mx")]
+
+
+def test_a_contact_that_lacks_a_name_takes_the_answer_as_the_name_and_keeps_the_phone(scene):
+    scene.model.will(route11(), reading(supplier_name="Mayoreo Sol", contacts=[person(None, "55 1234 5678")]))
+    assert "Me falta el nombre de la persona de contacto." in text_of(scene.say("agrega a Mayoreo Sol, contacto 55 1234 5678"))
+    scene.model.will(answers())
+    assert text_of(scene.say("Pedro Ruiz")) == "Listo, agregué a Mayoreo Sol al directorio con Pedro Ruiz." and contacts_of(scene.conn, scene.tenant, "Mayoreo Sol") == [("Pedro Ruiz", "+525512345678", None)]
+
+
+def test_a_question_stored_before_the_slots_existed_is_asked_again_not_continued(scene):
+    from staff_bot_v2.nodes import ask_for_data as afd
+    from staff_bot_v2.nodes.ask_for_data import QuestionKind
+    afd.open_question(scene.conn, scene.tenant, scene.person, QuestionKind.SUPPLIER_DATA,
+                      {"flow": "suppliers", "purpose": "data", "path": "add", "text": "agrega a Sol", "lead": "Contacto.", "ask": "Me falta el teléfono.", "supplier_id": None, "asks": None, "intent": None}, [])
+    scene.model.will(answers())
+    assert "esa pregunta ya no está vigente" in text_of(scene.say("55 1234 5678"))
+

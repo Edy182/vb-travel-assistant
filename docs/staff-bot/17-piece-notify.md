@@ -62,3 +62,103 @@ Official: free inside the window, review, categories and pausing of templates (M
 after an outage, and the escalation rules.
 
 **Not verified:** the October 1 change; line-break rules in template variables; that Meta doesn't reclassify followup notices as marketing; how many notices per month there will be.
+
+## Built 2026-10-02 (slice 6, part B, first piece: the requested reminders; `staff_bot_v2/notify.py`)
+
+The clock is a thread of the worker (`clock_forever`, every `NOTIFY_EVERY_SECONDS`, 60 by default) that takes the due `requested_reminder` rows and writes each to the outbox as the template `recordatorio_v1`
+(`{{1}}` the text, `{{2}}` the sale, `{{3}}` the notice's id, which the buttons `notice:<id>:done|postpone` carry). Everything above holds, with these declared departures:
+
+- **One transaction per tick instead of a claim and a rescuer** (document 11, decision 3): the due rows are locked with `FOR UPDATE SKIP LOCKED`, written to the outbox and marked `sent`, and committed together
+  (the transactional outbox: `enqueue_message(..., commit=False)`). A crash before the commit leaves them pending; after it the sender retries. No row can be left "claimed", so no rescuer.
+- **Idempotency by the notice and its moment** (`notice:<id>:<when>`): a postponed reminder has a new moment and is sent again.
+- **The night window** is a pure function, `may_send` (REC-07, AVI-09): nothing between 22:00 and 07:00; what waited goes at 8:00; a moment the person SET between 7:00 and 8:00 goes on time.
+- **A late reminder says so** (decision 5): more than 30 minutes past its moment, its text carries "(era para el ...)"; it is never dropped.
+- **The send is switched on by configuration**: the worker only starts the clock, and the provider only knows a template, when `TWILIO_TEMPLATE_SIDS` has it (the Content sids of the templates Meta APPROVED, document 29).
+  Until then the reminders stay `pending` and go, marked late, when it is set. **Not verified:** a real send of a template (the six were pending at Meta when this was built).
+- **Not built yet:** merging several notices into one (AVI-06 is deferred, document 29). Every other notice of the design is built.
+
+## Built 2026-10-02 (slice 6, part B, second piece: the payment notices; `notify.py`, `notice_flow.py`)
+
+Same clock, same claim, same night window, same template path; what is new is that the notices are CREATED by the clock instead of by a person.
+
+- **`generate_payment_notices`** runs at the start of every tick. For each active sale with a due date and a balance it works out, in the franchise's own zone, whether TODAY is one of its days (`stage_of`): 7, 3 or 1 days
+  before the due date (`pago_por_vencer_v1`) and 1, 2 or 3 days after it (`pago_vencido_v1`). It inserts the row for 9:00 local (AVI-07), `ON CONFLICT DO NOTHING` on the key
+  `<type>:<sale>:<due date>:<stage>:<person>`. **Only today's stage** (AVI-09, decision 5): after an outage the missed days are not made up. The key carries the due date so a moved due date gets its own notices
+  (a mutation found the first version of the test did not prove that: a moved date changed the stage too, so the key never collided; the test now moves the date by one day so the stage repeats).
+- **Who** (AVI-03, decision 9): the sale's owner; an OVERDUE payment is also made for each franchise owner (`es_dueno`), once if the owner is the sale's owner. Coming-due notices never go to the owner.
+- **Still valid when sent** (AVI-04): the send re-reads the sale; paid (balance 0 or less), cancelled, lost or with no due date since the row was made: the row is `dismissed`, nothing is sent. The amount in the message is the balance
+  AT THE MOMENT OF SENDING, not when the row was made.
+- **The buttons** (`notice_flow.py`, no model): "Apuntar abono" starts the payment flow for that sale and asks the amount (`payment_flow.start_log`); "Cancelar venta" starts the cancel path and asks the reason
+  (`change_flow.start_cancel`), then the usual confirmation; "Entendido" closes the notice (`done`). A tap on someone else's notice, a closed one or one that is not a payment notice says "ese aviso ya no está vigente".
+  Starting a payment or a cancellation does not close the notice (the person may not finish).
+- **Declared departures, for Edgar to decide:**
+  1. **AVI-08 says that after three days without payment the bot "asks whether to cancel".** Built: the three overdue notices all carry the "Cancelar venta" button (as the template table already says: Registrar pago, Cancelar venta, Entendido), so
+     the person can cancel from any of them; there is no separate fourth message. Reason: a fourth message needs a fourth template (document 29 has six) and the button already gives the same path.
+  2. The clock ticks every minute (reminders need that), not every 5 minutes as the first draft said.
+  3. The route of the log-payment button changed from `payments` to `notices` (the router's evaluation set a06/a07 were updated, a07b added): the tap needs the notice row, not a model reading.
+- **Not verified:** a real template send (the templates are still at Meta), and the real conversation of each button with the real model: the taps use no model, the questions they open were already measured in the payments and cancel flows.
+
+## Built 2026-10-02 (slice 6, part B, third piece: the upcoming-trip notice; `notify.py`, `notice_flow.py`)
+
+`generate_trip_notices` runs in every tick next to the payment generator: for each ACTIVE SALE whose departure date is exactly 3 days from the franchise's today (AVI-02; `TRIP_DAYS`, a number proposed in
+document 02), it makes one row for 9:00 local (AVI-07), for the sale's owner only (AVI-03: the franchise owner is not copied, document 17 decision 9). The template is `viaje_proximo_v1` (`{{1}}` client, `{{2}}`
+destination, `{{3}}` departure date, `{{4}}` the notice's id), its only button is "Entendido".
+
+- **Same discipline as the payment notices:** only today's day (AVI-09), a key with the departure date (a moved departure gets its own notice), a quote never gets one (a quote is not a trip), and the notice is
+  checked again when sent: a sale cancelled since, with no departure date, or whose departure is already past, is dismissed and nothing goes out. The date in the message is the sale's date AT SENDING.
+- **Each notice type has the buttons its template carries** (`notice_flow.BUTTONS`): a tap of any other button on it is "ya no está vigente". Before this, any button worked on any payment notice (a coming-payment
+  notice accepted `cancel_sale`, which its template does not have); declared change, found while adding the trip notice (whose only button is "Entendido").
+- **Declared, for Edgar to decide:** the design says "3 days before" but not what a missing departure date means; a sale with none gets no notice (a sale requires one, document 02, so it should not happen).
+  The check "documents complete" in the template's text is a reminder to the person, the bot does NOT check the documents (document 02 does not say it should); if you want it to say WHAT is missing, that is a
+  later piece (it needs the document list per sale).
+- **Not verified:** a real template send (the template is still at Meta).
+
+## Built 2026-10-02 (slice 6, part B, fourth piece: the quote follow-up; `notify.py`, `notice_flow.py`)
+
+`generate_followups` runs in every tick: every ACTIVE QUOTE with a quote date and an owner gets a notice `dias_seguimiento_cotizacion` days (the franchise's setting, 3 by default, `tenants`) after its quote date,
+for 9:00 local, to its owner only (CNV-04, AVI-03). Template `seguimiento_cotizacion_v1` (`{{1}}` client, `{{2}}` destination, `{{3}}` days since the quote, `{{4}}` the notice's id), three buttons.
+
+- **Taps, no model** (`notice_flow`): "Sigue interesado" writes a dated line to the history (entity `operation`, action `followup`, CNV-05), closes the notice and says when it will ask again; "Aceptó" starts converting that
+  quote (`register_flow.start_conversion`: asks only what a sale lacks, then the usual confirmation, CNV-01 to CNV-03); "Se cayó" starts the cancel path for the quote, which asks the reason and, confirmed, closes the
+  quote as `lost` (CNV-06, CAN-01). Each answer is a history line; none changes the quote by itself.
+- **When the next one comes** (declared; the design says "at most three" and "still interested (postponed)" and nothing more): one interval after the LAST notice or after the person's last reply, whichever is later; never
+  more than three in all (a notice dismissed because the quote closed still counts). The reply "still interested" does not reset the count.
+- **Catch-up** (declared, AVI-09's spirit): a notice that fell due while the clock was off is made only if it is less than one interval late. Without it, the day the clock is turned on every old forgotten quote
+  would get a notice at once. Consequence: a quote older than one interval at that moment is never followed up automatically (the person can still ask the bot about it).
+- **Still valid when sent**: converted, lost or cancelled since: the row is dismissed and nothing goes out. CAN-06 (cancelling turns the follow-ups off) was already built.
+- **"Then it asks whether to close it" (CNV-04)** was first left out (it needs a seventh template) and built right after (see below).
+- **Days in the text** are the days since the quote date, not since the last answer (a quote with a second notice says 6 days, not 3).
+- **Not verified:** a real template send (the template is still at Meta).
+
+## Built 2026-10-02 (slice 6, part B, fifth piece: the question "do I close it?" after the third follow-up; `notify.py`, `notice_flow.py`)
+
+CNV-04: "at most three notices; then it asks whether to close it". After the third follow-up of a quote, one interval later, a FOURTH message goes out: the same notice type (`quote_followup`) with stage 4 and its own template,
+`cierre_cotizacion_v1` ("la cotización de X a Y lleva N días sin respuesta y ya te avisé tres veces. ¿La cierro como perdida?", buttons "Sí, cerrarla" and "Dejarla abierta"). Nothing follows it: a quote has at most four
+messages. Same variables as the follow-up (client, destination, days since the quote, the notice's id), same schedule rule (an interval after the last notice or reply), same night window, same re-check when sent.
+
+- **Buttons, no model:** `close_quote` writes the answer to the dated history and starts the cancel path (the reason is asked, the quote is closed as lost on the confirmation, as "Se cayó"); `keep_open` writes the answer,
+  closes the notice and says nothing more will be asked about that quote. The buttons of each stage are only its own (`notice_flow.buttons_of`): the first three notices have "Sigue interesado / Aceptó / Se cayó", the fourth
+  has its two, and a tap of the other stage's button is "ya no está vigente".
+- **"Sigue interesado" on the third notice** now says "En N días te pregunto si la cierro" (before this piece it said it was the last notice).
+- **Template:** submitted to Meta through Twilio on 2026-10-02 as `cierre_cotizacion_v1` (Content sid `HXc5fa7cdb4dddec42bd03e191bb76d696`), category requested UTILITY; document 29 lists it. The three follow-up-like templates
+  were classified MARKETING by Meta in the first round: the same can happen to this one (about 3.6 times the price per message, document 17 "Cost"); it is checked when Meta answers.
+- **Not verified:** a real send (the template is pending).
+
+## Built 2026-10-02 (slice 6, part B, sixth piece: drafts with no reply; `notify.py`, `notice_flow.py`, `register_flow.py`)
+
+PED-07: "drafts with no reply: reminder at 1 and 3 days; at 7, a notice that it's being discarded". `generate_draft_notices` makes, for every OPEN, unexpired draft that nobody has changed for 1, 3 and 6 calendar days
+(franchise zone, counted from the draft's last change), a notice for 9:00 for the draft's owner. Days 1 and 3 use `borrador_pendiente_v2` ("tienes sin terminar la cotización de Julián Rivas y le falta salida, regreso, precio",
+Retomar / Descartar; "confirmarla" when only the confirmation is left; "la venta de ..." for a sale draft); day 6 uses `borrador_por_descartar_v1` ("... se descartará en un día si no la retomas"). A change to the draft
+(an answer, a correction) starts the count again (the key carries the last change); a draft that was confirmed, discarded or expired, or touched since the notice was made, is dismissed when sent.
+
+- **Buttons, no model** (`notice_flow._draft_button`): "Retomar" closes the notice and asks about the draft again from where it was (`register_flow.resume`, the same as "sigue lo de Julián"); "Descartar" closes the
+  notice and discards the draft, its open question and its waiting summary, registering nothing (`register_flow.discard_draft`).
+- **Declared, for Edgar to decide:**
+  1. **The warning goes on day 6, not day 7.** The draft lives 7 days from its last change (`DRAFT_LIFETIME_DAYS`); a notice at 9:00 of day 7 would arrive after the draft ended for any draft touched before 9:00 of
+     its last day, and the person could no longer "Retomar". The text says "en un día", not "mañana", because the exact hour of the end varies by up to a day.
+  2. **Two NEW templates instead of the drafted `borrador_sin_respuesta_v1`**, whose text says "la cotización" and would be wrong for a sale draft (and has no way to say what is lacking beyond one field). The old one
+     stays `pending` at Meta, unused; delete it when convenient. The two new ones were submitted 2026-10-02 (document 29).
+  3. **"Descartar" discards on the tap, with no second confirmation:** the button is the explicit request, nothing registered is lost (the draft is data the person had not confirmed). Reversible only by sending the data again.
+  4. Conversion drafts ("Aceptó" started one) are notified too, as "la venta de X".
+- **Not verified:** a real template send (both templates are pending at Meta).
+

@@ -1364,8 +1364,238 @@ def sup_a_delete_with_no_name_asks_which_and_goes_one_at_a_time(scene):
     return ("ok", "") if _suppliers_of(scene) == ["Zeta Dos"] else ("WRONG", str(_suppliers_of(scene)))
 
 
+def _reminders_of(scene):
+    return scene.rows("SELECT text, expires_local, status FROM notifications WHERE tenant_id = %s AND type = 'requested_reminder' ORDER BY id")
+
+
+def rem_a_day_alone_gets_nine_and_the_reminder_is_written_only_on_the_tap(scene):
+    """REC-01 and REC-02 with the real models and the real Duckling ("now" is Tuesday 2026-09-29 06:00 in Mexico City)."""
+    sent = scene.say("recuérdame mañana cobrarle a Javier")
+    shown = text_of(sent)
+    if "mié 30 sep 2026, 9:00" not in shown or not has_buttons(sent) or _reminders_of(scene):
+        return "WRONG", shown[:260]
+    scene.say(button=proposal_button(sent, "ok"))
+    return ("ok", "") if [r[2] for r in _reminders_of(scene)] == ["pending"] else ("WRONG", str(_reminders_of(scene)))
+
+
+def rem_a_time_said_is_kept(scene):
+    shown = text_of(scene.say("recuérdame el viernes a las 10 de la mañana la junta con Mayoreo Sol"))
+    return ("ok", "") if "vie 2 oct 2026, 10:00" in shown else ("WRONG", shown[:260])
+
+
+def rem_a_time_at_night_is_moved_to_the_morning_and_the_summary_says_so(scene):
+    shown = text_of(scene.say("recuérdame mañana a las 11 de la noche revisar los pagos"))
+    return ("ok", "") if "no aviso de noche" in shown and "8:00" in shown else ("WRONG", shown[:260])
+
+
+def rem_with_no_when_it_asks_and_the_answer_completes_it(scene):
+    asked = text_of(scene.say("recuérdame cobrarle a Javier"))
+    if "¿Para cuándo" not in asked:
+        return "WRONG", asked[:200]
+    shown = text_of(scene.say("el viernes"))
+    return ("ok", "") if "Qué:" in shown and "cobrar" in shown.lower() and "vie 2 oct 2026, 9:00" in shown else ("WRONG", shown[:260])
+
+
+def rem_view_postpone_and_remove(scene):
+    sent = scene.say("recuérdame mañana cobrarle a Javier")
+    scene.say(button=proposal_button(sent, "ok"))
+    listed = text_of(scene.say("qué recordatorios tengo"))
+    if "Tienes 1 recordatorio pendiente" not in listed or "cobrar" not in listed.lower():
+        return "WRONG", f"list: {listed[:200]}"
+    asked = scene.say("pospónlo")
+    if "1 hora después" not in text_of(asked) or "Está para el mié 30 sep 2026, 9:00" not in text_of(asked):
+        return "WRONG", f"postpone: {text_of(asked)[:200]}"
+    scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if "3 días" in b["label"]))
+    if _reminders_of(scene)[0][1].isoformat(timespec="minutes") != "2026-10-03T09:00":   # three days after ITS moment (tomorrow 30 Sep), not after today
+        return "WRONG", str(_reminders_of(scene))
+    removed = text_of(scene.say("quita el recordatorio de Javier"))
+    return ("ok", "") if "Quité el recordatorio" in removed and _reminders_of(scene)[0][2] == "dismissed" else ("WRONG", f"{removed[:160]} {_reminders_of(scene)}")
+
+
+def rem_corregir_sets_the_proposal_aside_and_the_answer_changes_the_day(scene):
+    sent = scene.say("recuérdame mañana cobrarle a Javier")
+    asked = text_of(scene.say(button=proposal_button(sent, "fix")))
+    if "¿Qué quieres corregir?" not in asked or _reminders_of(scene):
+        return "WRONG", asked[:200]
+    shown = text_of(scene.say("mejor pasado mañana"))
+    return ("ok", "") if "jue 1 oct 2026, 9:00" in shown and "cobrar" in shown.lower() else ("WRONG", shown[:260])
+
+
+def rem_a_time_only_correction_keeps_the_day_and_the_done_button_closes_the_notice(scene):
+    """Every button and every answer with the real models: Corregir, a time alone (it keeps the day the reminder had: the first real run moved it to today), Confirmar and the "Hecho" of a notice."""
+    sent = scene.say("recuérdame el viernes cobrarle a Javier")
+    scene.say(button=proposal_button(sent, "fix"))
+    which = scene.say("a las 10")
+    proposal = which   # a time alone is a proposal on the same Friday, never a question and never today
+    if "vie 2 oct 2026, 10:00" not in text_of(proposal):
+        return "WRONG", text_of(proposal)[:260]
+    scene.say(button=proposal_button(proposal, "ok"))
+    notice = scene.rows("SELECT id FROM notifications WHERE tenant_id = %s AND type = 'requested_reminder'")[0][0]
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE notifications SET status = 'sent', sent_at = now() WHERE id = %s", (notice,))
+    scene.conn.commit()
+    closed = text_of(scene.say(button=f"notice:{notice}:done"))
+    return ("ok", "") if "marqué como hecho" in closed and _reminders_of(scene)[0][2] == "done" else ("WRONG", f"{closed[:160]} {_reminders_of(scene)}")
+
+
+def rem_several_sales_that_fit_are_asked_which_and_the_choice_is_linked(scene):
+    """REC-04, as everywhere else in the bot: "Duarte" fits two sales (Ana and Luis), so the person picks."""
+    asked = scene.say("recuérdame mañana cobrarle a Duarte")
+    if "varias ventas que se parecen" not in text_of(asked) or "Ninguna venta" not in text_of(asked):
+        return "WRONG", text_of(asked)[:260]
+    sent = scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if "Luis" in b["label"]))
+    shown = text_of(sent)
+    if "Venta: Luis Duarte a Los Cabos" not in shown or "mié 30 sep 2026, 9:00" not in shown:
+        return "WRONG", shown[:260]
+    scene.say(button=proposal_button(sent, "ok"))
+    return ("ok", "") if scene.rows("SELECT operation_id FROM notifications WHERE tenant_id = %s")[0][0] == scene.ops["luis"] else ("WRONG", "the reminder is not linked to Luis")
+
+
+def rem_change_names_the_field_and_then_its_value(scene):
+    """The chat of 2026-10-02: "Cambia el primero" asked "¿lo que dice o cuándo?" and the answer "Cuando" brought the same question back twice."""
+    sent = scene.say("recuérdame mañana cobrarle a Javier")
+    scene.say(button=proposal_button(sent, "ok"))
+    asked = scene.say("cambia el recordatorio")
+    if "¿Qué cambio?" not in text_of(asked) or len(asked[-1][1]["buttons"]) != 2:
+        return "WRONG", text_of(asked)[:200]
+    when = text_of(scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if "Cuándo" in b["label"])))
+    if "¿Para cuándo" not in when:
+        return "WRONG", when[:200]
+    done = text_of(scene.say("el lunes"))
+    return ("ok", "") if "Cambié el recordatorio" in done and "lun 5 oct 2026, 9:00" in done else ("WRONG", done[:240])
+
+
+def sup_changing_a_contact_names_the_field_with_buttons_and_the_value_is_taken_as_typed(scene):
+    """The questions of the suppliers are slots and choices (2026-10-02): the first message is read by the model, every answer after it is not."""
+    from staff_bot_v2.nodes.supplier_tools import NewContact, create_supplier
+    create_supplier(scene.conn, scene.tenant, scene.person, "Zeta Tours", [NewContact("Rosa Luna", "+525512345678")])
+    asked = scene.say("Cambia los datos del contacto Rosa del proveedor Zeta Tours", role="owner")
+    if "¿Qué dato?" not in text_of(asked) or len(asked[-1][1]["buttons"]) != 3:
+        return "WRONG", text_of(asked)[:200]
+    value = text_of(scene.say(button=next(b["id"] for b in asked[-1][1]["buttons"] if "teléfono" in b["label"]), role="owner"))
+    if "teléfono nuevo" not in value:
+        return "WRONG", value[:200]
+    done = text_of(scene.say("55 9999 0000", role="owner"))
+    return ("ok", "") if "pasó de +525512345678 a +525599990000" in done else ("WRONG", done[:240])
+
+
+def sup_a_contact_that_lacks_a_phone_takes_the_answer_as_the_phone(scene):
+    asked = text_of(scene.say("Agrega a Zeta Viajes, contacto Luis Soto"))
+    if "Me falta el teléfono o el correo de Luis Soto" not in asked:
+        return "WRONG", asked[:200]
+    done = text_of(scene.say("998 123 4567"))
+    return ("ok", "") if "agregué a Zeta Viajes al directorio con Luis Soto" in done else ("WRONG", done[:240])
+
+
+# --- the buttons of the payment notices (request 14; AVI-05, AVI-08): the tap uses no model, the answer to the question it opens does ---
+
+def _payment_notice(scene, operation_id, kind="payment_overdue"):
+    scene.conn.execute("INSERT INTO notifications (tenant_id, vendedor_id, type, operation_id, expires_at, expires_local, stage, status, sent_at) "
+                       "VALUES (%s, %s, %s, %s, now(), now()::timestamp, 1, 'sent', now())", (scene.tenant, scene.person, kind, operation_id))
+    scene.conn.commit()
+    return scene.rows("SELECT max(id) FROM notifications WHERE tenant_id = %s")[0][0]
+
+
+def avi_apuntar_abono_asks_the_amount_and_the_answer_makes_the_proposal(scene):
+    from decimal import Decimal
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    notice = _payment_notice(scene, operation_id)
+    asked = scene.say(button=f"notice:{notice}:log_payment")
+    if "monto" not in text_of(asked).lower():
+        return "OTHER", text_of(asked)[:200]
+    sent = scene.say("fueron 15 mil")
+    if "Esto entendí del abono:" not in text_of(sent) or "$15,000" not in text_of(sent):
+        return "WRONG", text_of(sent)[:240]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = rows_of_payments(scene, operation_id)
+    return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("15000.00"), "active")] else ("WRONG", f"rows {rows}")
+
+
+def avi_cancelar_venta_asks_the_reason_and_cancels_only_on_the_tap(scene):
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    notice = _payment_notice(scene, operation_id)
+    asked = text_of(scene.say(button=f"notice:{notice}:cancel_sale"))
+    if "¿Por qué se cancela" not in asked or row_of(scene, operation_id, "status")[0] != "active":
+        return "OTHER", asked[:200]
+    sent = scene.say("el cliente ya no quiere viajar")
+    if "Desistió" not in text_of(sent) or row_of(scene, operation_id, "status")[0] != "active":
+        return "WRONG", text_of(sent)[:200]
+    scene.say(button=proposal_button(sent, "ok"))
+    return ("ok", "") if row_of(scene, operation_id, "status", "closure_reason") == ("cancelled", "Desistió") else ("WRONG", "reason")
+
+
+def avi_the_accepted_button_of_a_follow_up_converts_the_same_record(scene):
+    from datetime import date
+    from decimal import Decimal
+    operation_id = norma_quote(scene)
+    notice = _payment_notice(scene, operation_id, kind="quote_followup")
+    sent = scene.say(button=f"notice:{notice}:accepted")
+    if "Convierto la cotización de Norma Beltrán Ríos" not in text_of(sent) or sale_row(scene, operation_id)[0] != "quote":
+        return "OTHER", f"did not start a conversion: {text_of(sent)[:160]}"
+    sent = scene.say("pesos")
+    if "Me falta" not in text_of(sent):
+        return "ASKED", f"after the currency: {text_of(sent)[:200]}"
+    sent = scene.say("3 mil, pagan antes del 30 de noviembre")
+    if not has_buttons(sent):
+        return "ASKED", f"a complete answer was not enough: {text_of(sent)[:200]}"
+    scene.say("1")
+    row = sale_row(scene, operation_id)
+    answered = scene.rows("SELECT after FROM history WHERE tenant_id = %s AND action = 'followup'")
+    want = ("sale", Decimal("52500.00"), Decimal("52500.00"), "MXN", Decimal("3000.00"), date(2026, 11, 30))
+    return ("ok", "") if row == want and answered == [("accepted",)] else ("WRONG", f"row {row}, answers {answered}")
+
+
+def avi_the_fell_through_button_of_a_follow_up_closes_the_quote_as_lost_with_the_reason(scene):
+    operation_id = norma_quote(scene)
+    notice = _payment_notice(scene, operation_id, kind="quote_followup")
+    asked = text_of(scene.say(button=f"notice:{notice}:fell_through"))
+    if "¿Por qué se cancela la cotización" not in asked or row_of(scene, operation_id, "status")[0] != "active":
+        return "OTHER", asked[:200]
+    sent = scene.say("se fue con otra agencia")
+    if "Motivo:" not in text_of(sent) or row_of(scene, operation_id, "status")[0] != "active":
+        return "WRONG", text_of(sent)[:200]
+    scene.say(button=proposal_button(sent, "ok"))
+    status, reason = row_of(scene, operation_id, "status", "closure_reason")
+    return ("ok", "") if status == "lost" and reason else ("WRONG", f"{status} / {reason}")
+
+
+def _draft_notice(scene, supplier_name="Mayoreo Sol"):
+    from staff_bot_v2 import drafts
+    from staff_bot_v2.operation_data import Kind, OperationData
+    draft = drafts.create_draft(scene.conn, scene.tenant, scene.person, OperationData(kind=Kind.QUOTE, primary_passenger="Julián Rivas Carmona", destination="Cancún", supplier_name=supplier_name)).id
+    scene.conn.execute("INSERT INTO notifications (tenant_id, vendedor_id, type, draft_id, expires_at, expires_local, stage, status, sent_at) VALUES (%s, %s, 'draft_no_response', %s, now(), now()::timestamp, 1, 'sent', now())",
+                       (scene.tenant, scene.person, draft))
+    scene.conn.commit()
+    return draft, scene.rows("SELECT max(id) FROM notifications WHERE tenant_id = %s")[0][0]
+
+
+def avi_the_resume_button_of_a_draft_asks_again_and_the_answer_completes_it(scene):
+    from datetime import date
+    from decimal import Decimal
+    draft, notice = _draft_notice(scene)
+    asked = text_of(scene.say(button=f"notice:{notice}:resume"))
+    if "Me falta" not in asked or new_operations(scene):
+        return "OTHER", asked[:200]
+    sent = scene.say("salen el 20 de diciembre de 2026 y regresan el 27, 50 mil pesos en total")
+    if not has_buttons(sent):
+        return "ASKED", text_of(sent)[:200]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = new_operations(scene)
+    return ("ok", "") if len(rows) == 1 and rows[0][0] == "quote" and rows[0][2] == date(2026, 12, 20) and rows[0][4] == Decimal("50000.00") else ("WRONG", f"wrote {rows}")
+
+
+def avi_the_discard_button_of_a_draft_registers_nothing_and_a_new_message_starts_clean(scene):
+    draft, notice = _draft_notice(scene)
+    said = text_of(scene.say(button=f"notice:{notice}:discard"))
+    status = scene.rows("SELECT status FROM drafts WHERE tenant_id = %s AND id = " + str(int(draft)))[0][0]
+    if "Descarté la cotización de Julián Rivas Carmona" not in said or status != "discarded" or new_operations(scene):
+        return "WRONG", f"{said[:120]} / {status}"
+    sent = scene.say("Cotización para Ana Duarte Ruiz a Oaxaca del 3 al 10 de enero con Mayoreo Sol, 20 mil pesos en total")
+    return ("ok", "") if has_buttons(sent) else ("ASKED", text_of(sent)[:200])
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
-             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup")]
+             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi")]
 
 
 def main():
