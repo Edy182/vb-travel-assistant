@@ -42,7 +42,10 @@ MAX_ATTEMPTS = 3
 # document 34) and each call is bounded by `llm.CALL_TIMEOUT_SECONDS * (1 + llm.CALL_MAX_RETRIES)` = 60 s, so 360 s is the longest a turn can take on the model; 420 s adds the database and the file.
 # (A test keeps the two in step.) Too short: a slow turn is handled twice (the outbox keys stop a double SEND, not a double model call).
 # Too long: after a crash the person waits this long for an answer.
-LEASE_SECONDS = 420
+#
+# Document 35 adds, per link of the message (at most `links.MAX_LINKS`): one call to the page reader (`links.CALL_TIMEOUT_SECONDS`, 60 s) and one `read_page_brand` call (60 s with its retry): 360 + 2 * 60 + 2 * 60 = 600 s on the
+# slowest turn; 720 s leaves the same 120 s for the database and the files.
+LEASE_SECONDS = 720
 NOTIFY_CHANNEL = "burst_ready"
 
 

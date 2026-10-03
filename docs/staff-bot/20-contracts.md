@@ -167,3 +167,8 @@ inbox lease) and a model error is retried once by the SDK. A spent budget is nev
 
 **Reminder results (added 2026-10-02, document 11):** `reminder_created` "Listo, te recuerdo {texto} el {momento}." (with the sale and, if it moved from the night, "Como no aviso de noche, lo moví a la mañana."); `reminder_changed` one sentence per
 kind (quité, marqué como hecho, pospuse, cambié); `reminders_listed` "Tienes N recordatorios pendientes:" and one line each, at most 5.
+
+### Sheet 4b: read_page_brand (added 2026-10-03, document 35; a DEVIATION declared there)
+
+**Sees:** ONE picture, the top of a quote page opened from a link the salesperson wrote, and a fixed instruction. **Never sees:** the message, the page text, the draft, any other tenant data. **Returns:** `brand` (a short string). The code keeps one line of at most 60 characters with no address; anything else is dropped and the supplier is asked as usual.
+Writes to the state: nothing (its result is a line of the material). Cost: one image and ~20 output tokens per link.

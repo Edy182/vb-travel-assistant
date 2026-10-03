@@ -1,0 +1,4 @@
+# Keep `playwright` in step with the tag of the base image in Dockerfile.renderer.
+flask
+gunicorn
+playwright==1.58.0

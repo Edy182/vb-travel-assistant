@@ -1,0 +1,24 @@
+# ─────────────────────────────────────────────────────────────────────────
+# renderer — the page reader of the staff bot (document 35). Its own Railway service, NOT the bot's image.
+#
+# Set RAILWAY_DOCKERFILE_PATH=Dockerfile.renderer on the service. Variables: RENDERER_SECRET (the same value the bot's
+# `RENDERER_SECRET` has) and, optionally, LINK_ALLOWED_HOSTS. Nothing else: this service reaches no database and no bucket.
+#
+# The base image is Microsoft's official Playwright image; its tag MUST match the pinned `playwright` version below, or the
+# browser the package asks for is not the one in the image.
+# ─────────────────────────────────────────────────────────────────────────
+FROM mcr.microsoft.com/playwright/python:v1.58.0-noble
+
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app
+COPY renderer/requirements.txt .
+RUN pip install -r requirements.txt
+COPY renderer/app.py .
+
+# The image ships a non-root user (pwuser) for the browser.
+USER pwuser
+EXPOSE 8080
+
+# ONE worker, ONE thread: one browser at a time is the rule of the service (300 MB each); a second request waits up to 30 s and then says "busy".
+CMD ["sh", "-c", "exec gunicorn app:app --bind 0.0.0.0:${PORT:-8080} --workers 1 --threads 2 --timeout 90 --worker-tmp-dir /dev/shm --access-logfile -"]

@@ -386,4 +386,7 @@ def test_the_lease_is_derived_from_the_longest_a_turn_can_take_not_guessed():
     from staff_bot_v2 import llm
     longest_turn_on_the_model = 6 * llm.CALL_TIMEOUT_SECONDS * (1 + llm.CALL_MAX_RETRIES)
     assert longest_turn_on_the_model == 360
-    assert inbound.LEASE_SECONDS > longest_turn_on_the_model   # with room for the database and a file
+    from staff_bot_v2 import links
+    longest_turn = longest_turn_on_the_model + links.MAX_LINKS * (links.CALL_TIMEOUT_SECONDS + llm.CALL_TIMEOUT_SECONDS * (1 + llm.CALL_MAX_RETRIES))   # per link: the reader, and the brand of its logo
+    assert longest_turn == 600
+    assert inbound.LEASE_SECONDS >= longest_turn + 120   # with room for the database and the files
