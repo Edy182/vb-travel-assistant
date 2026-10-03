@@ -75,7 +75,7 @@ The clock is a thread of the worker (`clock_forever`, every `NOTIFY_EVERY_SECOND
 - **A late reminder says so** (decision 5): more than 30 minutes past its moment, its text carries "(era para el ...)"; it is never dropped.
 - **The send is switched on by configuration**: the worker only starts the clock, and the provider only knows a template, when `TWILIO_TEMPLATE_SIDS` has it (the Content sids of the templates Meta APPROVED, document 29).
   Until then the reminders stay `pending` and go, marked late, when it is set. **Not verified:** a real send of a template (the six were pending at Meta when this was built).
-- **Not built yet:** the trips, quote follow-up and drafts-with-no-reply notices, the limit of notices (`ask_to_close`) and merging several into one (AVI-06 is deferred, document 29).
+- **Not built yet:** the quote follow-up and drafts-with-no-reply notices, the limit of notices (`ask_to_close`) and merging several into one (AVI-06 is deferred, document 29).
 
 ## Built 2026-10-02 (slice 6, part B, second piece: the payment notices; `notify.py`, `notice_flow.py`)
 
@@ -97,4 +97,19 @@ Same clock, same claim, same night window, same template path; what is new is th
   2. The clock ticks every minute (reminders need that), not every 5 minutes as the first draft said.
   3. The route of the log-payment button changed from `payments` to `notices` (the router's evaluation set a06/a07 were updated, a07b added): the tap needs the notice row, not a model reading.
 - **Not verified:** a real template send (the templates are still at Meta), and the real conversation of each button with the real model: the taps use no model, the questions they open were already measured in the payments and cancel flows.
+
+## Built 2026-10-02 (slice 6, part B, third piece: the upcoming-trip notice; `notify.py`, `notice_flow.py`)
+
+`generate_trip_notices` runs in every tick next to the payment generator: for each ACTIVE SALE whose departure date is exactly 3 days from the franchise's today (AVI-02; `TRIP_DAYS`, a number proposed in
+document 02), it makes one row for 9:00 local (AVI-07), for the sale's owner only (AVI-03: the franchise owner is not copied, document 17 decision 9). The template is `viaje_proximo_v1` (`{{1}}` client, `{{2}}`
+destination, `{{3}}` departure date, `{{4}}` the notice's id), its only button is "Entendido".
+
+- **Same discipline as the payment notices:** only today's day (AVI-09), a key with the departure date (a moved departure gets its own notice), a quote never gets one (a quote is not a trip), and the notice is
+  checked again when sent: a sale cancelled since, with no departure date, or whose departure is already past, is dismissed and nothing goes out. The date in the message is the sale's date AT SENDING.
+- **Each notice type has the buttons its template carries** (`notice_flow.BUTTONS`): a tap of any other button on it is "ya no está vigente". Before this, any button worked on any payment notice (a coming-payment
+  notice accepted `cancel_sale`, which its template does not have); declared change, found while adding the trip notice (whose only button is "Entendido").
+- **Declared, for Edgar to decide:** the design says "3 days before" but not what a missing departure date means; a sale with none gets no notice (a sale requires one, document 02, so it should not happen).
+  The check "documents complete" in the template's text is a reminder to the person, the bot does NOT check the documents (document 02 does not say it should); if you want it to say WHAT is missing, that is a
+  later piece (it needs the document list per sale).
+- **Not verified:** a real template send (the template is still at Meta).
 
