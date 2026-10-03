@@ -36,6 +36,7 @@ from staff_bot_v2.nodes.change_tools import (FIELDS, Change, ChangeConflict, Ope
                                              payments_of, reactivate_operation, record_cancel_intent, record_intent, refusal, text_of)
 from staff_bot_v2.nodes.interpret_change import ChangeItem, check_items, interpret_change
 from staff_bot_v2.nodes.interpret_reason import interpret_reason
+from staff_bot_v2.nodes.find_operation import folio_in
 from staff_bot_v2.nodes.payment_tools import find_operations, recent_operations
 from staff_bot_v2.summaries import cancel_summary, change_summary, format_date, format_money, reactivate_summary
 
@@ -112,10 +113,11 @@ def pick_operation(conn, user: User, reference: str | None, focus: tuple[int, st
     """(the operation, None) or (None, what to say). The one the router named (every word must match; the active ones first), else the one being talked about, else the person picks
     among the latest."""
     tenant_id = user["tenant_id"]
-    if reference:
-        matches = find_operations(conn, tenant_id, reference)
+    folio = folio_in(reference) or folio_in(text)             # "folio 3" names one operation, even when the router gave no reference (document 36)
+    if reference or folio:
+        matches = find_operations(conn, tenant_id, reference or "", text=text)
         if not matches:
-            return None, _say(ResultType.NOT_FOUND)
+            return None, _say(ResultType.NOT_FOUND, folio=folio)
         active = [m for m in matches if m.status == "active"]
         chosen = matches[0] if len(matches) == 1 else active[0] if len(active) == 1 else matches[0] if not active else None
         return (chosen.id, None) if chosen else (None, _ask_which(conn, user, matches, text, path))

@@ -22,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from staff_bot_v2.nodes.find_operation import MATCH_THRESHOLD, significant_words
+from staff_bot_v2.nodes.find_operation import MATCH_THRESHOLD, folio_in, significant_words
 from staff_bot_v2.nodes.write_operation import NotReadyError, find_or_create_supplier
 from staff_bot_v2.operation_data import Kind, OperationData, missing, problems
 
@@ -64,10 +64,19 @@ def can_convert(owner_id: int | None, *, salesperson_id: int, is_owner: bool) ->
     return is_owner or owner_id == salesperson_id
 
 
-def find_convertible_quotes(conn, tenant_id: int, reference: str, *, limit: int = MAX_QUOTES_OFFERED) -> list[QuoteMatch]:
+def find_convertible_quotes(conn, tenant_id: int, reference: str, *, limit: int = MAX_QUOTES_OFFERED, text: str = "") -> list[QuoteMatch]:
     """The ACTIVE quotes of the franchise whose client or destination has a word like EVERY word of `reference` (same similarity and threshold as `find_operation`), best first.
     Every word, not one: "Marisol Ortega" must not pick Marisol Ruiz's quote, because here the quote changes type. No filling up with "the most recent" either: a conversion must be
-    about a quote the person named. Words that name no one ("la cotización de") are not required to match, and a reference made only of them finds nothing."""
+    about a quote the person named. Words that name no one ("la cotización de") are not required to match, and a reference made only of them finds nothing. **A folio ("folio 3", in the
+    reference or in the message `text`) names ONE quote of the franchise, exactly**: that open quote or nothing (a folio that is already a sale or lost is not offered; document 36)."""
+    folio = folio_in(reference) or folio_in(text)
+    if folio is not None:
+        with conn.cursor() as cur:
+            cur.execute("SELECT o.id, c.name, o.destination, o.vendedor_id, v.nombre FROM operations o JOIN clients c ON c.id = o.client_id LEFT JOIN vendedores v ON v.id = o.vendedor_id "
+                        "WHERE o.tenant_id = %s AND o.folio_number = %s AND o.type = 'quote' AND o.status = 'active'", (tenant_id, folio))
+            rows = cur.fetchall()
+        conn.commit()
+        return [QuoteMatch(*row) for row in rows]
     reference = significant_words(reference)
     if not reference:
         return []

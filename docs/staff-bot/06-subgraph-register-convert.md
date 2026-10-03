@@ -493,3 +493,7 @@ the 24-hour capture window of document 15 was applied only to the questions of a
 ### Built: a link as the answer to a question, and a hello with a question open (2026-10-03)
 
 `register_flow._pages_of` opens the allowed links of an ANSWER read by the model and the page is read next to it to fill only what was empty (document 35, L8); `Corregir` and the answers taken as typed do not open links. `shortcuts` greets a hello with a question open without the model and shows the question again (document 13, PED-12). **Measured:** 29 tests, 11 mutations on a copy (two survivors were a test of mine that never reached the single-field path: fixed), the real scenario of the real chat 4 of 4 (real browser, real link, real model; $0.05 a run).
+
+### Built: an operation named by its folio (2026-10-03, document 36)
+
+`find_operation.folio_in` reads "folio N" (the word is required) and every flow that identifies an operation looks it up EXACTLY inside the franchise: change and cancel, payments, reminders, conversion (open quotes only) and the documents' candidate list. A folio that does not exist is said with its number. **Declared:** the query subgraph is not covered (its tools take typed parameters filled by the model: a contract change to measure with the real model), and a bare "el 3" asks which. A cause shared by every flow, found in a real chat, fixed once.

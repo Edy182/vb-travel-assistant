@@ -1,0 +1,31 @@
+# Naming an operation by its folio (design and build, 2026-10-03)
+
+**Status: BUILT on `feature/operations-by-folio`; not deployed.** Found in a real chat (2026-10-03): the person answered the bot's "Folio 3" with "Cancela el folio 3" and got "No encontré esa venta" for a folio that existed (a quote).
+
+## What the designs say
+Nothing. Documents 02, 06, 07, 08, 09, 10 and 20 say that an operation is identified by the router's `operation_reference`, "words the person actually wrote" (the client's name, the destination) compared with the client and destination words of the franchise's operations (`find_operation`,
+`payment_tools.find_operations`, `convert_operation.find_convertible_quotes`, `list_candidate_operations`). The folio is shown to the person (every confirmation says it, `compose_answer` lists it) and was never an input: in the code `folio` was a FILLER word, so "folio 3" left the word "3", which is
+too short to match any name. A fidelity gap of the whole product and not of one flow: the same cause in every flow that identifies an operation.
+
+## What the best practice says (pages opened, 2026-10-03)
+- **An id of fixed shape is read with a rule, not with the model.** Rasa and the guides built on it give order numbers and ids as the textbook case for regex extraction: deterministic, precise, and it does not generalise beyond the pattern ([Rasa, training data format](https://rasa.com/docs/reference/primitives/training-data-format/); [on the RegexEntityExtractor](https://dev.to/aniket_kuyate_15acc4e6587/understanding-the-regexentityextractor-in-rasa-4903)). Neither source is about LangGraph; LangGraph's documentation says nothing on this.
+- **An id that comes from the user opens no door by itself.** OWASP API1:2023 (broken object-level authorization): check authorization "in every function that uses an input from the client to access a record in the database"; sequential ids are the easy case to guess, and the prevention it names first is a proper authorization mechanism, with tests ([OWASP API1:2023](https://api-security.owasp.org/editions/2023/en/0xa1-broken-object-level-authorization)). A folio is sequential per franchise on purpose (people say it), so the walls have to carry it.
+
+## Decisions (each reversible)
+- **F1. Read it with a rule: the WORD `folio` and then the number** (`find_operation.folio_in`: "folio 3", "Folio #3", "el folio número 3", "folio no. 3", "folio: 3", "folio3"; up to 7 digits; the first one). A bare "el 3" is NOT a folio: it is a price, a date or a count as often (decision of Edgar, 2026-10-03: the bot asks which). The plural "folios 3 y 4" is not read either.
+- **F2. The lookup is exact and inside the franchise.** A folio names ONE operation of the franchise (`tenant_id` AND `folio_number`, unique per franchise, index `idx_operations_folio`): that one, or nothing; never "the similar ones". A folio of another franchise is "not found" here (tested).
+- **F3. The number only says WHICH operation.** What the person may do with it is checked where it is used, as before (CAN-04, CMB-05: whoever registered it, or the franchise's owner), and the writes re-check (version and permission). A test keeps "cancela el folio N" of a colleague's sale refused, and allowed to the owner.
+- **F4. One function, every flow that identifies an operation.** `folio_in` is read from the router's reference AND from the message (the router may give no reference, "folio 3" or only "3"): change and cancel (`pick_operation`), payments (`pay_step`), reminders (the operation a reminder is about), conversion (`find_convertible_quotes`: only an OPEN quote; a folio that is a sale or lost is not offered) and the documents' candidate list (`list_candidate_operations`: ONE candidate; the model still decides from it).
+- **F5. A folio that does not exist is said with its number**: "No encontré el folio 99 en tu franquicia. Revisa el número, o dime el nombre del cliente o el destino." Before, "No encontré esa venta" for a quote or a sale alike.
+- **Cancelling a quote** works as designed (document 08): it is closed as `lost` with a reason, never deleted; it was only unreachable by folio.
+
+## NOT done, declared
+- **The query subgraph** ("dime del folio 2"): its tools take typed parameters filled by the model (`plan_query`, document 07); a `folio` parameter is a change of the model's contract and prompt, which has to be measured with the real model and re-recorded ($0.38). Proposed as its own piece.
+- **"el 3" / "la 3" without the word folio** (F1).
+- The panel and its URLs already use ids; this is about WhatsApp.
+
+## Measured
+`test_folio_reference.py`: the rule (positives and negatives, including `nº`, 7 digits, the plural, a bare number), the lookups (exact, not similar, other franchise's folio not found, a sale or a lost quote is not converted, the documents' candidate), the not-found message, and every flow end to end with a scripted model whatever the router returned (no reference, the words, the bare number): cancelling a quote by folio closes THAT one as lost and leaves its twin, a folio that does not exist touches nothing, "el 7003" asks which, a colleague's folio is refused and allowed to the owner, a payment goes to the right one of two sales of the same client, a conversion starts on the right quote, a reminder links to the operation of its folio.
+
+**Mutations:** 19 on a throwaway copy (the word not required, one digit, no franchise wall in each of the four lookups, each caller not passing the message or gating on the router's reference, the not-found message); all caught.
+**Real model, real router** (`ref_*` scenarios, 2 runs each, $0.09): "Cancela el folio 7003, ya no quiso" with two quotes of the same client proposes "cancelar la cotización (se marca como perdida)" for THAT folio and, on the tap, marks it lost and leaves its twin; "abona 10 mil al folio 7001" goes to the 50,000 sale and not to the 20,000 twin; "El folio 7002 aceptó" starts that conversion; "recuérdame cobrar el folio 7001 mañana a las 10" links the sale; a folio that does not exist is said with its number. **Not run with the real model:** the documents' candidate list by folio (it needs a file; tested with the scripted model).
