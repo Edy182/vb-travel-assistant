@@ -228,7 +228,7 @@ GREETING_TEXT = ("Hola, soy Voyage, tu asistente en la agencia. Esto es lo que h
                  "• Guardar y mandarte documentos\n"
                  "• Poner recordatorios\n"
                  "• Llevar tu directorio de proveedores\n\n"
-                 "Mándame el texto, un PDF o una captura. Si tienes un chat exportado de WhatsApp, escribe *chat* o *export* y te mando el enlace para subirlo.\n\n"
+                 "Mándame el texto, un PDF, una captura o el enlace de la cotización. Si tienes un chat exportado de WhatsApp, escribe *chat* o *export* y te mando el enlace para subirlo.\n\n"
                  "¿Qué necesitas?")
 UPLOAD_HINT = "Si tienes un chat exportado de WhatsApp, escribe *chat* o *export* y te mando el enlace para subirlo."
 
