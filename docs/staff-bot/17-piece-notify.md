@@ -126,8 +126,21 @@ for 9:00 local, to its owner only (CNV-04, AVI-03). Template `seguimiento_cotiza
 - **Catch-up** (declared, AVI-09's spirit): a notice that fell due while the clock was off is made only if it is less than one interval late. Without it, the day the clock is turned on every old forgotten quote
   would get a notice at once. Consequence: a quote older than one interval at that moment is never followed up automatically (the person can still ask the bot about it).
 - **Still valid when sent**: converted, lost or cancelled since: the row is dismissed and nothing goes out. CAN-06 (cancelling turns the follow-ups off) was already built.
-- **Deviation, for Edgar to decide:** "at most 3 notices, THEN IT ASKS whether to close it" (CNV-04) is NOT built: it would be a seventh template (document 29 has six, like the fourth overdue message of AVI-08). After the
-  third notice the quote simply stays open and quiet. The text of the third answer to "Sigue interesado" says it was the last notice.
+- **"Then it asks whether to close it" (CNV-04)** was first left out (it needs a seventh template) and built right after (see below).
 - **Days in the text** are the days since the quote date, not since the last answer (a quote with a second notice says 6 days, not 3).
 - **Not verified:** a real template send (the template is still at Meta).
+
+## Built 2026-10-02 (slice 6, part B, fifth piece: the question "do I close it?" after the third follow-up; `notify.py`, `notice_flow.py`)
+
+CNV-04: "at most three notices; then it asks whether to close it". After the third follow-up of a quote, one interval later, a FOURTH message goes out: the same notice type (`quote_followup`) with stage 4 and its own template,
+`cierre_cotizacion_v1` ("la cotización de X a Y lleva N días sin respuesta y ya te avisé tres veces. ¿La cierro como perdida?", buttons "Sí, cerrarla" and "Dejarla abierta"). Nothing follows it: a quote has at most four
+messages. Same variables as the follow-up (client, destination, days since the quote, the notice's id), same schedule rule (an interval after the last notice or reply), same night window, same re-check when sent.
+
+- **Buttons, no model:** `close_quote` writes the answer to the dated history and starts the cancel path (the reason is asked, the quote is closed as lost on the confirmation, as "Se cayó"); `keep_open` writes the answer,
+  closes the notice and says nothing more will be asked about that quote. The buttons of each stage are only its own (`notice_flow.buttons_of`): the first three notices have "Sigue interesado / Aceptó / Se cayó", the fourth
+  has its two, and a tap of the other stage's button is "ya no está vigente".
+- **"Sigue interesado" on the third notice** now says "En N días te pregunto si la cierro" (before this piece it said it was the last notice).
+- **Template:** submitted to Meta through Twilio on 2026-10-02 as `cierre_cotizacion_v1` (Content sid `HXc5fa7cdb4dddec42bd03e191bb76d696`), category requested UTILITY; document 29 lists it. The three follow-up-like templates
+  were classified MARKETING by Meta in the first round: the same can happen to this one (about 3.6 times the price per message, document 17 "Cost"); it is checked when Meta answers.
+- **Not verified:** a real send (the template is pending).
 

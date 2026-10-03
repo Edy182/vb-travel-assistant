@@ -122,9 +122,9 @@ def test_still_interested_keeps_the_quote_writes_the_dated_answer_and_says_when_
     assert values(scene, operation, "type", "status") == ("quote", "active")
 
 
-def test_the_third_notice_says_it_is_the_last_one(scene):
+def test_the_third_notice_says_the_question_of_closing_comes_next(scene):
     notice = a_notice(scene, a_quote_op(scene), kind="quote_followup", stage=3)
-    assert text_of(scene.say(button=f"notice:{notice}:still_interested")) == "Anotado: sigue interesado. Era el último aviso de esta cotización."
+    assert text_of(scene.say(button=f"notice:{notice}:still_interested")) == "Anotado: sigue interesado. En 3 días te pregunto si la cierro."
 
 
 def test_accepted_writes_the_answer_and_starts_converting_the_quote_asking_only_what_a_sale_lacks(scene):
@@ -168,3 +168,36 @@ def test_the_follow_up_of_someone_else_cannot_be_answered(scene):
     other = make_salesperson(scene.conn, scene.tenant)
     theirs = a_notice(scene, operation, person=other, kind="quote_followup")
     assert "ya no está vigente" in text_of(scene.say(button=f"notice:{theirs}:fell_through")) and reply_rows(scene, operation) == [] and status_of(scene, theirs) == "sent"
+
+
+# ---- the fourth message of the follow-up: "¿La cierro?" (CNV-04) ----
+
+def test_close_quote_writes_the_answer_asks_the_reason_and_the_quote_is_lost_only_after_the_confirmation(scene):
+    operation = a_quote_op(scene)
+    notice = a_notice(scene, operation, kind="quote_followup", stage=4)
+    asked = text_of(scene.say(button=f"notice:{notice}:close_quote"))
+    assert "¿Por qué se cancela la cotización de Norma Beltrán Ríos a Los Cabos?" in asked and scene.model.calls == 0 and values(scene, operation, "status") == ("active",)
+    assert reply_rows(scene, operation) == [(scene.person, str(notice), "close_quote", "ok")] and status_of(scene, notice) == "done"
+    scene.model.will(answers(), reason(reason="Sin respuesta"))
+    sent = scene.say("2")
+    scene.say(button=proposal_button(sent, "ok"))
+    assert values(scene, operation, "type", "status", "closure_reason") == ("quote", "lost", "Sin respuesta")
+
+
+def test_keep_open_leaves_the_quote_open_writes_the_answer_and_says_nothing_more_will_be_asked(scene):
+    operation = a_quote_op(scene)
+    notice = a_notice(scene, operation, kind="quote_followup", stage=4)
+    assert text_of(scene.say(button=f"notice:{notice}:keep_open")) == "Va, la dejo abierta. Ya no te aviso más de esta cotización."
+    assert reply_rows(scene, operation) == [(scene.person, str(notice), "keep_open", "ok")] and status_of(scene, notice) == "done" and values(scene, operation, "type", "status") == ("quote", "active")
+
+
+def test_the_fourth_message_has_only_its_two_buttons_and_the_first_three_do_not_have_them(scene):
+    operation = a_quote_op(scene)
+    ask = a_notice(scene, operation, kind="quote_followup", stage=4)
+    for action in ("still_interested", "accepted", "fell_through", "understood"):
+        assert "ya no está vigente" in text_of(scene.say(button=f"notice:{ask}:{action}"))
+    early = a_notice(scene, operation, kind="quote_followup", stage=2)
+    for action in ("close_quote", "keep_open"):
+        assert "ya no está vigente" in text_of(scene.say(button=f"notice:{early}:{action}"))
+    assert reply_rows(scene, operation) == [] and scene.question_id() is None
+

@@ -43,6 +43,8 @@ def an_empty_clock(conn):
     conn.execute("UPDATE operations SET payment_due_date = %s WHERE type = 'sale' AND payment_due_date BETWEEN %s AND %s", (date(2030, 1, 1), date(2026, 9, 20), date(2026, 10, 20)))
     conn.execute("UPDATE operations SET departure_date = NULL WHERE type = 'sale' AND departure_date BETWEEN %s AND %s", (date(2026, 9, 20), date(2026, 10, 20)))   # and the trip notices
     conn.execute("UPDATE operations SET quote_date = %s WHERE type = 'quote' AND quote_date BETWEEN %s AND %s", (date(2026, 1, 1), date(2026, 9, 1), date(2026, 10, 20)))   # and the quote follow-ups
+    # A quote that an earlier run of these tests left with its follow-up chain would be asked about again on a later day of this one: close those.
+    conn.execute("UPDATE operations SET status = 'lost', closure_reason = 'Sin respuesta' WHERE type = 'quote' AND status = 'active' AND id IN (SELECT operation_id FROM notifications WHERE type = 'quote_followup')")
     conn.commit()
 
 
@@ -423,22 +425,22 @@ def test_an_outage_is_caught_up_for_one_interval_and_not_longer(world):
     assert [(person, stage) for person, stage, *_ in followups(world)] == [(world.person, 1)]
 
 
-def test_the_next_follow_up_comes_one_interval_after_the_last_and_there_are_three_at_most(world):
+def test_the_next_follow_up_comes_one_interval_after_the_last_three_notices_then_the_question_and_nothing_more(world):
     a_quote(world, date(2026, 9, 29))
-    for day, expected in [(2, 1), (4, 1), (5, 2), (7, 2), (8, 3), (11, 3), (14, 3)]:
+    for day, expected in [(2, 1), (4, 1), (5, 2), (7, 2), (8, 3), (10, 3), (11, 4), (14, 4), (20, 4)]:
         generate_on(world, day)
         assert len(followups(world)) == expected, day
-    assert [stage for _, stage, *_ in followups(world)] == [1, 2, 3]
+    assert [stage for _, stage, *_ in followups(world)] == [1, 2, 3, 4]
 
 
-def test_a_dismissed_follow_up_still_counts_toward_the_three(world):
+def test_a_dismissed_follow_up_still_counts_toward_the_four(world):
     a_quote(world, date(2026, 9, 29))
-    for day in (2, 5, 8):
+    for day in (2, 5, 8, 11):
         generate_on(world, day)
     world.conn.execute("UPDATE notifications SET status = 'dismissed' WHERE tenant_id = %s", (world.tenant,))
     world.conn.commit()
-    generate_on(world, 11)
-    assert len(followups(world)) == 3
+    generate_on(world, 14)
+    assert len(followups(world)) == 4
 
 
 def test_a_dismissed_follow_up_in_the_middle_is_counted_so_the_next_one_is_the_third_not_a_repeat_of_the_second(world):
@@ -495,6 +497,18 @@ def test_a_follow_up_is_sent_at_nine_with_the_days_since_the_quote_and_not_befor
     [(kind, template, variables, _, _)] = outbox(world.conn, world.tenant)
     notice_id = world.conn.execute("SELECT id FROM notifications WHERE tenant_id = %s", (world.tenant,)).fetchone()[0]
     assert (kind, template) == ("template", "seguimiento_cotizacion_v1") and variables == {"1": "Julián Rivas", "2": "Cancún", "3": "3", "4": str(notice_id)}
+
+
+def test_the_fourth_message_is_the_question_of_closing_with_its_own_template_and_the_same_variables(world):
+    a_quote(world, date(2026, 9, 29))
+    for day in (2, 5, 8):
+        generate_on(world, day)
+    world.conn.execute("UPDATE notifications SET status = 'done' WHERE tenant_id = %s", (world.tenant,))
+    world.conn.commit()
+    assert notify.tick(world.conn, now_utc=utc_of(local(11, 9, 1))) == 1
+    [(kind, template, variables, _, _)] = outbox(world.conn, world.tenant)
+    notice_id = world.conn.execute("SELECT id FROM notifications WHERE tenant_id = %s AND stage = 4", (world.tenant,)).fetchone()[0]
+    assert (kind, template) == ("template", "cierre_cotizacion_v1") and variables == {"1": "Julián Rivas", "2": "Cancún", "3": "12", "4": str(notice_id)}
 
 
 def test_a_follow_up_is_checked_again_when_sent_a_quote_converted_or_lost_since_is_not_asked_about(world):
