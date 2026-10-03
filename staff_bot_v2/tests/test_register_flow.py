@@ -9,7 +9,7 @@ from decimal import Decimal
 
 import pytest
 
-from staff_bot_v2 import spend
+from staff_bot_v2 import register_flow, spend
 from staff_bot_v2.contracts import AnswersPending as AP
 from staff_bot_v2.nodes.read_material import MaterialOutput, Read
 from staff_bot_v2.nodes.resolve_supplier import normalize_supplier_name
@@ -335,12 +335,74 @@ def test_a_quote_in_a_pdf_with_text_is_read_from_its_text_and_proposed(scene):
     assert any(body.get("buttons") for _, body in sent) and "Lorena Gutierrez Mena" in bodies(sent)[-1] and "74,350" in bodies(sent)[-1]
 
 
-def test_a_scanned_pdf_alone_is_said_to_be_scanned_and_nothing_is_guessed(scene):
+def seen(*texts, readable=True, sensitive=False):
+    """What `transcribe_document` returns for a message's pictures, in order."""
+    from staff_bot_v2.nodes.transcribe_document import FileTranscription, TranscriptionOutput
+    return TranscriptionOutput(files=[FileTranscription(number=i, text=t, readable=readable, sensitive=sensitive) for i, t in enumerate(texts, start=1)])
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 40
+
+
+def test_a_screenshot_is_transcribed_first_and_then_read_like_any_text_with_the_check_note(scene):
+    """The picture goes to `transcribe_document` ONCE (before the instruction, labelled), and what it returns is the material `read_material` checks every value against."""
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), seen(MESSAGE), reading(**FULL))
+    sent = scene.say("registra esta cotización", files=[("captura.png", "image/png", PNG)])
+    assert scene.model.calls == 3 and [len(a) for a in scene.model.attachments] == [0, 1, 0]
+    shown = scene.model.attachments[1][0]
+    assert (shown.kind, shown.media_type, shown.label, shown.data) == ("image", "image/png", "Archivo 1", PNG)
+    assert "[Archivo: captura.png (leído de una imagen)]" in scene.model.shown[2] and "Julián Rivas Carmona" in scene.model.shown[2]
+    assert bodies(sent)[0].startswith("Leí el archivo de una imagen: revisa las cifras contra el original.") and any(body.get("buttons") for _, body in sent)
+
+
+def test_a_scanned_pdf_goes_to_the_model_as_a_document(scene):
     from staff_bot_v2.tests.test_prepare_material import blank_pdf
     supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), seen(MESSAGE), reading(**FULL))
+    scene.say("registra esta cotización", files=[("escaneo.pdf", "application/pdf", blank_pdf(1))])
+    assert scene.model.attachments[1][0].kind == "pdf" and scene.model.attachments[1][0].media_type == "application/pdf"
+
+
+def test_a_picture_that_cannot_be_read_and_one_that_is_an_identity_document_are_said_and_nothing_is_guessed(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), seen("", readable=False), reading())   # the words alone say nothing about a trip
+    said = scene.say("registra esta cotización", files=[("borrosa.png", "image/png", PNG)])
+    assert bodies(said)[0] == "No lo hice: no leí «borrosa.png»: no se alcanza a leer; mándalo más claro o pásame el texto. Pásame el texto (puedes copiar y pegar los datos del viaje)." and draft_status(scene) == []
+    scene.model.will(route(1), seen("Nombre: Julián Rivas Carmona, Pasaporte G12345678", sensitive=True), reading())
+    said = scene.say("registra esta cotización", files=[("IMG_0042.png", "image/png", PNG)])             # nothing in its name gave it away: the model recognised it
+    assert "no leí «IMG_0042.png»: parece una identificación" in bodies(said)[0] and "G12345678" not in bodies(said)[0] and draft_status(scene) == []
+    assert all("G12345678" not in shown for shown in scene.model.shown[2:])                              # and its text never reached the extractor
+
+
+def test_a_transcription_that_does_not_cover_the_files_reads_none_and_says_so(scene):
+    """The model answered about the wrong files twice (the retry included): no text is attributed to any file, the person is told which ones were not read."""
+    from staff_bot_v2 import llm
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), llm.InvalidOutputError("wrong files"), llm.InvalidOutputError("wrong files"), reading())
+    said = scene.say("registra esta cotización", files=[("captura.png", "image/png", PNG)])
+    assert bodies(said)[0] == "No lo hice: no leí «captura.png»: no pude leerlo. Pásame el texto (puedes copiar y pegar los datos del viaje)." and draft_status(scene) == []
+
+
+def test_a_file_named_like_an_identity_document_is_not_even_sent_to_the_model(scene):
+    supplier(scene, "Mayoreo Sol")
     scene.model.will(route(1), reading())
-    said = scene.say("registra esta cotización", files=[("escaneo.pdf", "application/pdf", blank_pdf(1))])
-    assert "no leí «escaneo.pdf»: parece escaneado" in bodies(said)[0] and draft_status(scene) == []
+    said = scene.say("registra esta cotización", files=[("pasaporte_julian.png", "image/png", PNG)])
+    assert scene.model.calls == 2 and "parece una identificación" in bodies(said)[0] and all(not a for a in scene.model.attachments)
+
+
+def test_a_turn_that_ran_before_does_not_look_at_the_pictures_again(scene):
+    """The idempotency check comes BEFORE the model call that costs: the same turn run twice (the process died and the message was handed back) pays for the pictures once."""
+    from datetime import date
+    from staff_bot_v2.operation_data import Kind
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(seen(MESSAGE), reading(**FULL))
+    picture = scene._file("captura.png", "image/png", PNG)
+    args = (scene.conn, scene.model, scene.person_state(), "registra esta cotización", [picture], Kind.QUOTE)
+    register_flow.register_step(*args, today=date(2026, 9, 29), turn_key="turn-that-dies")
+    assert scene.model.calls == 2
+    register_flow.register_step(*args, today=date(2026, 9, 29), turn_key="turn-that-dies")
+    assert scene.model.calls == 2 and scene.rows("SELECT count(*) FROM drafts WHERE tenant_id = %s AND source_turn = 'turn-that-dies'")[0][0] == 1
 
 
 def test_a_message_with_no_trip_data_creates_no_draft(scene):
@@ -463,9 +525,9 @@ def test_the_worst_case_of_notices_and_a_waiting_request_still_fits_the_three_me
     late = dict(FULL, payment_due_date=got("2027-01-05", "pagar antes del 5 de enero de 2027"))
     scene.model.will(route(1, 8), reading(**late))
     sent = scene.say(MESSAGE + " Pagar antes del 5 de enero de 2027. Y mándame el itinerario de Julián.",
-                     files=[("foto.jpg", "image/jpeg", b"\xff\xd8\xff\xe0 jpeg")])
+                     files=[("chat.zip", "application/zip", b"PK\x03\x04")])
     assert [kind for kind, _ in sent] == ["text", "buttons", "buttons"]  # notices merged, the summary, the queue's "¿Sigo con eso?"
-    assert "No leí «foto.jpg»" in sent[0][1]["body"] and "Quité ese dato" in sent[0][1]["body"]
+    assert "No leí «chat.zip»" in sent[0][1]["body"] and "Quité ese dato" in sent[0][1]["body"]
 
 
 def test_correcting_the_supplier_relinks_it_to_the_new_entry_and_never_keeps_the_old_id(scene):

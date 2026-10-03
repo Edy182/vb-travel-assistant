@@ -32,13 +32,15 @@ class Script:
 
     def __init__(self):
         self.queue, self.calls, self.shown = [], 0, []  # `shown`: the user prompt of every call, to check what the model was given
+        self.attachments = []  # the files of every call (document 34): what the model was SHOWN besides the text
 
     def will(self, *items):
         self.queue.extend(items)
 
-    def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024):
+    def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024, attachments=()):
         self.calls += 1
         self.shown.append(user)
+        self.attachments.append(tuple(attachments))
         item = self.queue.pop(0)  # an empty queue means the code called the model more than the test expected
         if isinstance(item, Exception):
             raise item

@@ -382,8 +382,8 @@ def test_a_crash_while_working_leaves_the_burst_to_be_handled_again_by_the_next_
 
 
 def test_the_lease_is_derived_from_the_longest_a_turn_can_take_not_guessed():
-    """SQS: set the visibility timeout from the MAXIMUM processing time. A turn makes at most 4 model calls, each bounded by the client's timeout and retries."""
+    """SQS: set the visibility timeout from the MAXIMUM processing time. A turn makes at most 6 model calls (router, transcription of the images, reading; 4 before document 34), each bounded by the client's timeout and retries."""
     from staff_bot_v2 import llm
-    longest_turn_on_the_model = 4 * llm.CALL_TIMEOUT_SECONDS * (1 + llm.CALL_MAX_RETRIES)
-    assert longest_turn_on_the_model == 240
+    longest_turn_on_the_model = 6 * llm.CALL_TIMEOUT_SECONDS * (1 + llm.CALL_MAX_RETRIES)
+    assert longest_turn_on_the_model == 360
     assert inbound.LEASE_SECONDS > longest_turn_on_the_model   # with room for the database and a file

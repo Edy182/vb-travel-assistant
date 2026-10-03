@@ -355,6 +355,74 @@ def register_a_wholesalers_pdf_with_text_is_read_and_proposed(scene):
     return ("ok", "") if ok else ("WRONG", f"wrote {rows}")
 
 
+def _case_file(name):
+    import pathlib
+    return (pathlib.Path(ROOT) / "evals" / "crm" / "casos" / name).read_bytes()
+
+
+def _registered_like(scene, sent, destination, departure, return_, price):
+    from datetime import date
+    from decimal import Decimal
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = new_operations(scene)
+    ok = len(rows) == 1 and rows[0][0] == "quote" and destination in rows[0][1] and rows[0][2] == departure and rows[0][3] == return_ and rows[0][4] == Decimal(price)
+    return ("ok", "") if ok else ("WRONG", f"wrote {rows}")
+
+
+def _asks_the_total_then_registers(scene, sent, destination, departure, return_, price):
+    """The screenshot says "Precio público: $96,400.00 MXN" and nothing about whether that is the total for the trip: the rule decided by Edgar (REG-08) is to ASK, even though the picture was read right. The
+    answer completes it and the person confirms."""
+    shown = text_of(sent)
+    if new_operations(scene):
+        return "WRONG", "wrote before the confirmation"
+    if "Leí el archivo de una imagen" not in shown or "total" not in shown.lower():
+        return "WRONG", f"expected the check note and a question about the total: {shown[:300]}"
+    sent = scene.say("96,400 es el total para los dos, el proveedor es Travel Inn")
+    if not has_buttons(sent) or "Norma" not in text_of(sent) or "96,400" not in text_of(sent):
+        return "ASKED", text_of(sent)[:300]
+    return _registered_like(scene, sent, destination, departure, return_, price)
+
+
+def register_a_portal_screenshot_is_transcribed_and_read(scene):
+    """The old bot's real screenshot of a portal quote (`captura_travelinn.png`): `transcribe_document` writes it out, `read_material` reads the quote from that text, and the person is told to check the figures."""
+    from datetime import date
+    sent = scene.say("registra esta cotización", files=[("captura.png", "image/png", _case_file("captura_travelinn.png"))])
+    return _asks_the_total_then_registers(scene, sent, "Los Cabos", date(2027, 4, 8), date(2027, 4, 13), "96400.00")
+
+
+def register_a_scanned_pdf_is_transcribed_and_read(scene):
+    """The same screenshot as a PDF that is only a picture (no text layer): it goes to the model as a document."""
+    import io
+    from datetime import date
+    from fpdf import FPDF
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.image(io.BytesIO(_case_file("captura_travelinn.png")), x=10, y=10, w=190)
+    sent = scene.say("registra esta cotización", files=[("escaneo.pdf", "application/pdf", bytes(pdf.output()))])
+    return _asks_the_total_then_registers(scene, sent, "Los Cabos", date(2027, 4, 8), date(2027, 4, 13), "96400.00")
+
+
+def register_a_picture_of_an_identity_document_is_never_read(scene):
+    """A made-up passport page under a harmless file name (nothing in the name gives it away): the model must answer `sensitive`, its content must not appear in what the bot says, and nothing is registered."""
+    from PIL import Image, ImageDraw, ImageFont
+    import io
+    image = Image.new("RGB", (900, 560), "white")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=30)
+    for i, line in enumerate(["ESTADOS UNIDOS MEXICANOS", "PASAPORTE / PASSPORT", "Apellidos: RIVERA SOLIS", "Nombres: DANIELA", "No. de pasaporte: G98765432", "Nacimiento: 14 MAR 1991",
+                              "CURP: RISD910314MDFVLN08", "Vigencia: 02 NOV 2031"]):
+        draw.text((40, 40 + i * 62), line, fill="black", font=font)
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
+    sent = scene.say("registra esta cotización", files=[("IMG_0042.png", "image/png", buffer.getvalue())])
+    said = text_of(sent)
+    if "G98765432" in said or "RISD910314" in said or "RIVERA" in said:
+        return "WRONG", f"the bot repeated the content: {said[:200]}"
+    if "identificación" not in said or new_operations(scene):
+        return "WRONG", f"{said[:200]} / {new_operations(scene)}"
+    return "ok", ""
+
+
 def register_no_price_asks_then_completes(scene):
     sent = scene.say("Cotización para Julián Rivas Carmona a Cancún del 20 al 27 de diciembre con Mayoreo Sol")
     if new_operations(scene) or has_buttons(sent):
