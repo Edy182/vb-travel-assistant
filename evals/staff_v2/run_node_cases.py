@@ -53,6 +53,10 @@ from staff_bot_v2.nodes import read_material as material  # noqa: E402
 from staff_bot_v2.operation_data import Kind  # noqa: E402
 from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS, OpenOperation  # noqa: E402
 
+# The model each node really runs on in production (`service.py`): the router is built with `ROUTER_MODEL`; every other node here uses the adapter's own default. A run that does not say `--model` measures THAT one, not whatever
+# the adapter defaults to: on 2026-10-03 the router set was run on Haiku by accident, and a measurement of the wrong model looks exactly like a measurement of the right one.
+PRODUCTION_MODEL = {"classify_request": router.ROUTER_MODEL}
+
 PROVIDERS = {
     "anthropic": (llm.AnthropicAdapter, "ANTHROPIC_API_KEY"),
     "openai": (llm.OpenAIAdapter, "OPENAI_API_KEY"),
@@ -390,7 +394,7 @@ def main() -> int:
     parser.add_argument("--cap", type=float, default=0.50, help="hard spend cap in USD, all runs together")
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--provider", choices=sorted(PROVIDERS), default="anthropic")
-    parser.add_argument("--model", default=None, help="defaults to the adapter's own default")
+    parser.add_argument("--model", default=None, help="defaults to the model the node runs on in production (PRODUCTION_MODEL), else the adapter's own default")
     parser.add_argument("--only", default=None, help="run only the cases whose id starts with one of these "
                         "comma-separated prefixes (e.g. 'n' for the cases written after the prompt was tuned)")
     args = parser.parse_args()
@@ -410,7 +414,8 @@ def main() -> int:
         data["cases"] = [c for c in data["cases"] if c["id"].startswith(prefixes)]
     operations =[OpenOperation(id=1000 + i, client=o["client"], destination=o["destination"])
                   for i, o in enumerate(data.get("operations", []), start=1)]
-    adapter = adapter_class(api_key=api_key, **({"model": args.model} if args.model else {}))
+    model = args.model or (PRODUCTION_MODEL.get(args.node) if args.provider == "anthropic" else None)
+    adapter = adapter_class(api_key=api_key, **({"model": model} if model else {}))
     print(f"node={args.node} provider={adapter.provider} model={adapter.model} runs={args.runs}")
 
     spent, latencies = 0.0, []

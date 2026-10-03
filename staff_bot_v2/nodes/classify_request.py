@@ -126,6 +126,8 @@ Rules:
 - A message can carry TWO requests ("Julián accepted and already paid 5 thousand"): list both, in the order said.
   Never more than two.
 - Looking something up in the supplier directory is request 4, not 11. Viewing reminders is 10.
+- A folio is how the bot's own messages name an operation ("Folio 12"). A message that only names one ("folio 12", "el folio 12", "dime del folio 12") asks for that operation's data: 4, with
+  operation_reference "folio 12". With the verb of another request it is that request ("cancela el folio 12" is 6, "abona 10 mil al folio 12" is 9, "El folio 12 aceptó" is 3).
 - Asking for a file needs no verb: a kind of document (itinerario, voucher, cotización, comprobante, pasaporte) or the
   words documentos or archivos next to a client or destination, with nothing else, is 8 ("el comprobante de Ana",
   "los archivos de la de Oaxaca"). Asking WHICH files a sale has is 8; asking about a sale's data or numbers (its
@@ -158,13 +160,14 @@ Only a QUESTION or an invitation can be answered. A bot message that just confir
 ("Listo, cambié a Marisol...", "Hecho", "Cancelé la venta") asks nothing: whatever the person writes after it is a
 new request, so answers_pending is "no", even if it refers to what the bot just did.
 - "yes": the message answers the pending question or the question in the bot's last message (a short reply: a name,
-  a number, "cotizada").
+  a number, "cotizada"). A closing line that only tells the person what they can type next ("escribe por ejemplo «folio 12»") is a hint, not a question: what they type then starts a
+  new request, so it is "no".
 - "no": there is context, but the message starts something new (a new request) or does not answer it.
 - "unsure": it could answer the question or could be something else.
 - "not_applicable": there is no pending question and no last bot message.
 When the message answers the pending question, leave requests empty and special null.
 
-operation_reference: the words the person used to name the sale or quote ("Marisol", "la de Cancún"),
+operation_reference: the words the person used to name the sale or quote ("Marisol", "la de Cancún", "folio 12"),
 exactly as written; null if they named none."""
 
 

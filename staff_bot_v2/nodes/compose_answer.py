@@ -21,7 +21,7 @@ from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS
 from staff_bot_v2.nodes.query_tools import MAX_ROWS
 from staff_bot_v2.nodes.verify_figures import unverified_figures
 from staff_bot_v2.summaries import format_date, format_money
-from staff_bot_v2.wording import status_tag
+from staff_bot_v2.wording import CANCELLED_STATUSES
 
 MAX_ANSWER_CHARS = 700
 NOTHING_FOUND = "No encontré nada con esos datos. ¿Me dices el nombre del cliente o el destino y lo busco otra vez?"
@@ -70,30 +70,51 @@ def _more(results: dict) -> str:
 NOUN = {"quote": ("cotización", "cotizaciones"), "sale": ("venta", "ventas"), "mixed": ("operación", "operaciones")}
 
 
+FORMAT_MARKS = str.maketrans("", "", "*_~`")      # a client's name goes inside bold text: its own marks would break the formatting
+
+
 def _list_line(op: dict, mixed: bool) -> str:
-    """One operation of a list, always the same fields in the same order: the folio (with its type when the list mixes quotes and sales, and "(cancelada)" when it is: a lost quote reads as cancelled, CAN-09), client, destination,
-    the departure date, the price and, for an active sale, the balance. What is not recorded is said ("sin precio"), never left out and never the word None."""
+    """One operation of a list as a two-line card (document 07, update 2026-10-03): the folio and the client in bold, then the detail separated by commas, always the same fields in the same order: destination,
+    departure date, price and, for an active sale, the balance. The folio carries its type when the list mixes quotes and sales. What is not recorded is said ("sin precio"), never left out and never the word None.
+    No separator characters between the fields (Edgar: "no me gustan los puntos"): the line reads as a sentence. Whether it is cancelled is said by the group it is under, not by a tag on every card (CAN-09)."""
     folio = f"Folio {op['folio']}" if op.get("folio") is not None else "Sin folio"
     kind = ("Venta " if op["type"] == "sale" else "Cotización ") if mixed else ""
-    label = f"{kind}{folio}{status_tag(op['status'])}"
-    parts = [label, op["client"], op["destination"], f"sale {_when(op['departure_date'])}" if op.get("departure_date") else "sin fecha de salida",
-             _money(op["price"], op["currency"]) if op.get("price") else "sin precio"]
+    detail = [op["destination"], f"sale {_when(op['departure_date'])}" if op.get("departure_date") else "sin fecha", _money(op["price"], op["currency"]) if op.get("price") else "sin precio"]
     if op.get("balance"):
-        parts.append(f"saldo {_money(op['balance'], op['currency'])}")
-    return "• " + " · ".join(parts)
+        detail.append(f"saldo {_money(op['balance'], op['currency'])}")
+    return f"*{kind}{folio}: {op['client'].translate(FORMAT_MARKS)}*\n" + ", ".join(detail)
 
 
 def _list(results: dict) -> str:
     """The list of operations, built by code (Edgar, 2026-10-03: "una lista bien ordenada"): the same shape every time, in the order the tool returned them (active first, the newest folio on top), with no
-    comment of its own. Every figure in it IS a figure of the results, so it needs no check."""
+    comment of its own. A header that says how many, the cards separated by a blank line, the cancelled ones under their own title "Canceladas" (and the others under "Activas" when there is a cancelled one; a green and
+    a red circle, the only decoration), one footer. The query picks the NEWEST (a cap of 5 must never hide the last one registered) and the list SHOWS them from the smallest folio to the largest. Every figure in it IS
+    a figure of the results, so it needs no check."""
     operations = results["operations"][:MAX_ROWS]
     kinds = {op["type"] for op in operations}
-    noun = NOUN[kinds.pop() if len(kinds) == 1 else "mixed"]
+    mixed = len(kinds) > 1
+    noun = NOUN["mixed" if mixed else next(iter(kinds))]
     total, shown = results.get("total", len(operations)), len(operations)
     word = noun[0] if total == 1 else noun[1]
-    head = f"Tienes {total} {word}:" if total <= shown else f"Tienes {total} {word}; te muestro las {shown} primeras:"
-    foot = ("Para acotar, dime el cliente, el destino o las fechas. Para ver el detalle de una, escribe «folio» y su número." if total > shown else "Para ver el detalle de una, escribe «folio» y su número.")   # the phrase the real model reads right after a list (measured)
-    return head + "\n" + "\n".join(_list_line(op, len(set(o["type"] for o in operations)) > 1) for op in operations) + "\n\n" + foot
+    head = f"*Tienes {total} {word}*" if total <= shown else f"*Tienes {total} {word}; te muestro las {shown} más recientes*"
+    folios = [op["folio"] for op in operations if op.get("folio") is not None]
+    how = f"escribe por ejemplo «folio {max(folios)}»" if folios else "escribe «folio» y su número"      # an example that IS in the list: a phrase that was measured with the real router right after a list
+    foot = (f"Para acotar, dime el cliente, el destino o las fechas. Para ver todos los datos de una, {how}." if total > shown else f"Para ver todos los datos de una, {how}.")
+
+    def in_order(group):
+        """The operations of a group from the smallest folio to the largest (Edgar: "deberian salir en orden"); one with no folio goes last. WHICH operations are shown is decided by the query (the newest), not here."""
+        return sorted(group, key=lambda op: (op.get("folio") is None, op.get("folio") or 0))
+
+    cancelled = in_order([op for op in operations if op["status"] in CANCELLED_STATUSES])
+    active = in_order([op for op in operations if op["status"] not in CANCELLED_STATUSES])
+    groups = [("🟢", "Activas", active), ("🔴", "Canceladas", cancelled)] if cancelled else [(None, None, active)]
+    blocks = []
+    for icon, title, group in groups:
+        if not group:
+            continue
+        cards = "\n\n".join(_list_line(op, mixed) for op in group)
+        blocks.append(f"{icon} *{title}*\n{cards}" if title else cards)
+    return head + "\n\n" + "\n\n".join(blocks) + "\n\n" + foot
 
 
 def _money_lines(items: list[dict], label: str) -> str:
