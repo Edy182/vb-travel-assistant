@@ -308,6 +308,11 @@ def test_the_word_gives_the_link_while_a_question_waits_and_leaves_the_question_
     assert "/subir/" in link["body"] and scene.question_id() == question
 
 
+def test_the_greeting_says_that_the_link_of_a_quote_is_read_too():
+    from staff_bot_v2 import wording
+    assert "el enlace de la cotización" in wording.GREETING_TEXT           # document 35: said only once the reader was live and verified in production
+
+
 def test_not_understanding_teaches_the_word_at_the_moment_a_person_is_lost(scene):
     from staff_bot_v2 import wording
     from staff_bot_v2.contracts import Result, ResultType

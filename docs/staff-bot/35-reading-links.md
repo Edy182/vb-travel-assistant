@@ -1,6 +1,6 @@
 # Reading the link of a wholesaler's quote (design and build, 2026-10-03)
 
-**Status: BUILT on `feature/read-links`; not deployed.** The code is in `staff_bot_v2/links.py`, `staff_bot_v2/nodes/read_page_brand.py`, `renderer/` and `Dockerfile.renderer`. Nothing works in production until the renderer service exists on Railway and the bot has its two variables (see "To turn it on").
+**Status: BUILT and DEPLOYED (PR #321, 2026-10-03; the `renderer` service is on Railway and `staff-bot-worker` has `RENDERER_URL` and `RENDERER_SECRET`).** The code is in `staff_bot_v2/links.py`, `staff_bot_v2/nodes/read_page_brand.py`, `renderer/` and `Dockerfile.renderer`. "To turn it on" below is what was done.
 The old bot already did this (`crm/navegador.py`, `crm/whatsapp_flow.py::_extraer_de_liga`); what it learned is used here.
 
 ## What the designs already say
@@ -29,7 +29,7 @@ The designs say nothing about opening a URL, so every decision below is new and 
 ## What is NOT done, on purpose
 - **Links in an answer** (a reply to a question, a `Corregir`): not opened; the reply is read as text. The designs' sheet 3 reads the answer alone; opening a link there needs the same checks and has no real case yet.
 - **Meta/other portals** not on the list; **portals that need a login** (the old bot's note: they show the login screen).
-- **The greeting does not mention links yet.** It will say "o el enlace de la cotización" only once the service is live and verified, so the bot never promises what it cannot do.
+- **The greeting mentions the link** ("Mándame el texto, un PDF, una captura o el enlace de la cotización") since 2026-10-03, added only AFTER the service was live and verified in production: the worker opened the real HotelDO link over the private network (1,094 characters, an 843 KB PNG of the top) and refused an unlisted site.
 
 ## Measured
 - `test_links.py` (allowlist table incl. look-alike hosts, `@` tricks, odd ports, private names; the client against every answer of the renderer), `test_renderer.py` (the same rules in the service, private addresses, the endpoint, **a real Chromium** reading a page that exists only after its JavaScript runs, a redirect to a host that is not allowed, a page that never loads, a busy browser, the images loading and the picture coming back), `test_link_registration.py` (the page next to the message, a link that cannot be opened, no model call for a bare address, an unlisted site never opened, an uploaded chat never opened, the same turn run twice opens it once, the logo as a line of the material and the four ways it gives nothing).
