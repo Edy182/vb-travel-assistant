@@ -30,7 +30,9 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from staff_bot_v2 import confirm, drafts, llm, registration, spend, wording
-from staff_bot_v2.contracts import ResultType, State, User
+from staff_bot_v2.contracts import DocumentType, ResultType, State, User
+from staff_bot_v2.documents import MAX_FILE_BYTES, validate_file
+from staff_bot_v2.nodes.save_document import save_document
 from staff_bot_v2.focus import in_focus, with_focus
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import FIELD_PHRASE, AnswerOutcome, Option, QuestionKind
@@ -256,9 +258,9 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
 
 # --- request 1 and 2: the first message ---
 
-def _read_with_vision(conn, adapter, user: User, files: tuple[ModelFile, ...]) -> tuple[str, list[str]]:
+def _read_with_vision(conn, adapter, user: User, files: tuple[ModelFile, ...]) -> tuple[str, list[str], list[ModelFile]]:
     """The images and scanned PDFs of the message, transcribed by ONE model call (`transcribe_document`): (the text of those that could be read, a note for each one that could not). A sensitive file (an
-    identity document the name did not give away) is dropped without a word of its content (document 34 D4); an answer that does not cover the files reads none of them."""
+    identity document the name did not give away) is dropped without a word of its content (document 34 D4); an answer that does not cover the files reads none of them. The third value is the files that WERE read."""
     attachments = []
     for item in files:
         with open(item.path, "rb") as handle:
@@ -266,8 +268,8 @@ def _read_with_vision(conn, adapter, user: User, files: tuple[ModelFile, ...]) -
     try:
         transcripts = transcribe_documents(conn, user["tenant_id"], adapter, attachments, salesperson_id=user["salesperson_id"])
     except llm.InvalidOutputError:
-        return "", [f"No leí «{item.name}»: no pude leerlo." for item in files]
-    parts, notes = [], []
+        return "", [f"No leí «{item.name}»: no pude leerlo." for item in files], []
+    parts, notes, read = [], [], []
     for item, transcript in zip(files, transcripts):
         if transcript.sensitive:
             notes.append(f"No leí «{item.name}»: {ID_NOTE}.")
@@ -275,7 +277,27 @@ def _read_with_vision(conn, adapter, user: User, files: tuple[ModelFile, ...]) -
             notes.append(f"No leí «{item.name}»: no se alcanza a leer; mándalo más claro o pásame el texto.")
         else:
             parts.append(f"[Archivo: {item.name} (leído de una imagen)]\n{transcript.text}")
-    return "\n\n".join(parts), notes
+            read.append(item)
+    return "\n\n".join(parts), notes, read
+
+
+def _keep_source_files(conn, storage, user: User, draft_id: int, files: list[ModelFile]) -> int:
+    """Document 34 D10: the PDFs and pictures that were READ are kept as pending documents of the franchise (not yet anyone's operation); the draft records their ids, and the confirmation attaches them to the
+    operation. Nothing is kept without storage (tests, a worker without a bucket), for a file that cannot be validated, or for an exported chat (never)."""
+    if storage is None or not files:
+        return 0
+    ids = []
+    for item in files:
+        with open(item.path, "rb") as handle:
+            content = handle.read(MAX_FILE_BYTES + 1)
+        if not validate_file(item.media_type, content).ok:
+            continue
+        saved = save_document(conn, storage, user["tenant_id"], operation_id=None, doc_type=DocumentType.QUOTE, file_name=item.name, uploaded_by=user["salesperson_id"], content=content, mime=item.media_type)
+        if saved.status == "pending" and not saved.already_had_it:
+            ids.append(saved.id)
+    if ids:
+        drafts.keep_files(conn, user["tenant_id"], user["salesperson_id"], draft_id, ids)
+    return len(ids)
 
 
 def _unread_reason(note: str | None) -> str:
@@ -292,7 +314,7 @@ def _nothing_read(extraction: Extraction) -> bool:
 LOOKED_AT_A_PICTURE = "Leí el archivo de una imagen: revisa las cifras contra el original."
 
 
-def register_step(conn, adapter, user: User, text: str, files: list[dict], kind: Kind, *, today: date, turn_key: str | None = None) -> dict:
+def register_step(conn, adapter, user: User, text: str, files: list[dict], kind: Kind, *, today: date, turn_key: str | None = None, storage=None) -> dict:
     prepared = prepare_material(text, files)
     if not prepared.text.strip() and not prepared.for_model:
         return _not_done(_unread_reason(" ".join(prepared.notes) or None) if files else NOTHING_TO_READ)
@@ -302,7 +324,7 @@ def register_step(conn, adapter, user: User, text: str, files: list[dict], kind:
         if status != "open":
             return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
         return advance(conn, user, draft.id, draft.data, draft.doubts, today=today)
-    seen, vision_notes = _read_with_vision(conn, adapter, user, prepared.for_model) if prepared.for_model else ("", [])
+    seen, vision_notes, read_by_model = _read_with_vision(conn, adapter, user, prepared.for_model) if prepared.for_model else ("", [], [])
     material = "\n\n".join(part for part in (prepared.text, seen) if part.strip())
     file_note = " ".join([*prepared.notes, *vision_notes]) or None
     if not material.strip():
@@ -317,7 +339,9 @@ def register_step(conn, adapter, user: User, text: str, files: list[dict], kind:
     draft = drafts.create_draft(conn, user["tenant_id"], user["salesperson_id"], extraction.data, doubts=extraction.doubts,
                                 material=material, model=adapter.model, turn_key=turn_key)
     update = advance(conn, user, draft.id, extraction.data, extraction.doubts, today=today, price_unclear=extraction.price_unit_unclear)
-    notice = " ".join(part for part in (file_note, LOOKED_AT_A_PICTURE if seen.strip() else None) if part)
+    kept = _keep_source_files(conn, storage, user, draft.id, [*prepared.read_locally, *read_by_model])
+    notice = " ".join(part for part in (file_note, LOOKED_AT_A_PICTURE if seen.strip() else None,
+                                        None if not kept else "Guardaré el archivo en su expediente cuando confirmes." if kept == 1 else f"Guardaré los {kept} archivos en su expediente cuando confirmes.") if part)
     if notice:  # FIRST, so it merges with the texts before the question: `respond` allows 3 messages a turn and refuses more
         update["output"] = [*[m.model_dump() for m in wording.text_messages(notice)], *(update.get("output") or [])]
     return update
@@ -451,7 +475,7 @@ def describe_draft(data: OperationData) -> tuple[str, str]:
     return (f"{kind} de {who}" if who else f"{kind} que empezaste"), (absent or "confirmarla")
 
 
-def discard_draft(conn, user: User, draft_id: int) -> dict:
+def discard_draft(conn, user: User, draft_id: int, storage=None) -> dict:
     """"Descartar" on a draft's notice: the draft, its open question and its waiting summary are closed, nothing is registered (REG-03). The data is not kept."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     draft = drafts.load_draft(conn, tenant_id, person, draft_id)
@@ -462,6 +486,7 @@ def discard_draft(conn, user: User, draft_id: int) -> dict:
         cur.execute("UPDATE pending_questions SET status = 'discarded' WHERE tenant_id = %s AND vendedor_id = %s AND draft_id = %s AND status = 'open'", (tenant_id, person, draft_id))
         cur.execute("UPDATE proposals SET status = 'discarded' WHERE tenant_id = %s AND vendedor_id = %s AND draft_id = %s AND status = 'pending'", (tenant_id, person, draft_id))
     conn.commit()
+    drafts.release_files(conn, storage, tenant_id, draft_id)
     drafts.close_draft(conn, tenant_id, person, draft_id, "discarded")
     return _say(ResultType.GENERAL_ANSWER, text=f"Descarté {what}. No registré nada.")
 
@@ -662,7 +687,7 @@ def _done(result: dict, *, already: bool) -> dict:
 def _registered(data: dict, *, already: bool) -> dict:
     return _say(ResultType.REGISTERED, kind=data["kind"], folio_number=data["folio_number"], client=data.get("client"),
                 destination=data.get("destination"), departure_date=data.get("departure_date"), return_date=data.get("return_date"),
-                already=already)
+                already=already, files=data.get("files", 0))
 
 
 CONFLICT_REASON = ("algo cambió mientras confirmabas (por ejemplo, el proveedor ya no está activo). "
@@ -693,7 +718,7 @@ def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: d
         if done.outcome == confirm.Outcome.DISCARDED and open_one is not None and open_one.id == proposal_id and open_one.action in payment_flow.ACTIONS:
             payment_flow.drop_proof(conn, storage, tenant_id, open_one)   # a payment's proof that was kept while the summary waited
         if done.outcome == confirm.Outcome.DISCARDED:
-            _close_draft_of(conn, tenant_id, person, proposal_id, "discarded")
+            _close_draft_of(conn, tenant_id, person, proposal_id, "discarded", storage=storage)
             return _say(ResultType.GENERAL_ANSWER, text="Listo, la descarté. No registré nada.")
         if done.outcome == confirm.Outcome.ALREADY_EXECUTED:
             return _done(done.result, already=True)
@@ -724,12 +749,14 @@ def _executor(tenant_id: int, person: int, *, today: date, is_owner: bool, timez
     return execute
 
 
-def _close_draft_of(conn, tenant_id: int, person: int, proposal_id: int, status: str) -> None:
+def _close_draft_of(conn, tenant_id: int, person: int, proposal_id: int, status: str, *, storage=None) -> None:
     with conn.cursor() as cur:
         cur.execute("SELECT draft_id FROM proposals WHERE id = %s AND tenant_id = %s AND vendedor_id = %s", (proposal_id, tenant_id, person))
         row = cur.fetchone()
     conn.commit()
     if row and row[0] is not None:
+        if status == "discarded":
+            drafts.release_files(conn, storage, tenant_id, row[0])   # its source files go with it (document 34 D10)
         drafts.close_draft(conn, tenant_id, person, row[0], status)
 
 
@@ -759,7 +786,7 @@ def _correct(conn, user: User, proposal_id: int) -> dict:
 
 # --- the graph ---
 
-def make_register(get_conn, adapter: llm.ProviderAdapter):
+def make_register(get_conn, adapter: llm.ProviderAdapter, storage=None):
     from langgraph.graph import END, START, StateGraph
 
     def _text(state: State) -> str:
@@ -769,7 +796,7 @@ def make_register(get_conn, adapter: llm.ProviderAdapter):
         request = state["requests"][0]
         return _guarded(state, lambda: register_step(get_conn(), adapter, state["user"], _text(state),
                                                       state["input"].get("files") or [], KIND_OF_REQUEST[request],
-                                                      today=local_today(state), turn_key=state["input"].get("sid")))
+                                                      today=local_today(state), turn_key=state["input"].get("sid"), storage=storage))
 
     def convert(state: State) -> dict:
         return _guarded(state, lambda: convert_step(get_conn(), adapter, state["user"], _text(state), state.get("operation_reference"),

@@ -235,7 +235,9 @@ def result_messages(result: Result) -> list[OutputMessage]:
         dates = ""  # document 20, section 5: "({fechas})"; a result stored before the dates were carried has none
         if data.get("departure_date") and data.get("return_date"):
             dates = f" ({format_date(date.fromisoformat(data['departure_date']))} al {format_date(date.fromisoformat(data['return_date']))})"
-        return _text(f"Listo, registré {what} de {where}{dates}. Folio {data['folio_number']}.")
+        kept = int(data.get("files") or 0)
+        saved = "" if not kept else " Guardé el archivo en su expediente." if kept == 1 else f" Guardé los {kept} archivos en su expediente."
+        return _text(f"Listo, registré {what} de {where}{dates}. Folio {data['folio_number']}.{saved}")
     if kind == ResultType.CHANGED:
         where = describe_operation(data.get("client") or "", data.get("destination") or "")
         what = "la venta" if data.get("kind") == "sale" else "la cotización"

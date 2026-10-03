@@ -108,7 +108,7 @@ Chosen because the alternatives do not work today: the attachment never arrives 
 5. Office documents (docx, xlsx) arrive through Twilio but stay out of the allowlist (document 09); not covered here.
 
 ## Order of work and where it lands in the plan
-A new slice, **2b**, after slice 7: (0) clear `drafts.material` when a draft closes (D10) **(DONE 2026-10-02: `drafts.close_draft` and the daily `maintenance.expire_drafts`)**; (1) `prepare_material` with local PDF text and the caps, no model **(DONE 2026-10-02, `nodes/prepare_material.py`)**, then the pending-document attachment (D10), its own PR; (2) `transcribe_document` for images and scans **(DONE 2026-10-02, evaluated on the old bot's real screenshot, the same screenshot as a picture-only PDF and a made-up passport page)**; (3) the upload page and the
+A new slice, **2b**, after slice 7: (0) clear `drafts.material` when a draft closes (D10) **(DONE 2026-10-02: `drafts.close_draft` and the daily `maintenance.expire_drafts`)**; (1) `prepare_material` with local PDF text and the caps, no model **(DONE 2026-10-02, `nodes/prepare_material.py`)**, then the pending-document attachment (D10) **(DONE 2026-10-02)**; (2) `transcribe_document` for images and scans **(DONE 2026-10-02, evaluated on the old bot's real screenshot, the same screenshot as a picture-only PDF and a made-up passport page)**; (3) the upload page and the
 `MATERIAL_KIND` question. Each is its own PR. New rules: `REG-14` (files are turned into text before reading; a text PDF without a model; an ID document never transcribed) and `REG-15` (an exported chat arrives
 through the one-hour upload link; zip bounded; the bot asks quote or sale).
 

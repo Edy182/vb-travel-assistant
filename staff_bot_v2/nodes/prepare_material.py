@@ -62,6 +62,7 @@ class Prepared:
     notes: tuple[str, ...]          # one line per attachment that was NOT read, with the reason
     unread: bool                    # at least one attachment was not read
     for_model: tuple[ModelFile, ...] = ()   # images and scanned PDFs that `transcribe_document` has to read
+    read_locally: tuple[ModelFile, ...] = ()   # PDFs whose text layer was read here: with the ones a model read, the source files a registration keeps (document 34 D10)
 
 
 def _safe_name(name: str) -> str:
@@ -117,6 +118,7 @@ def prepare_material(text: str, files: list[dict]) -> Prepared:
             readable.append((name, file))
     labelled = len(readable) > 1
     for_model: list[ModelFile] = []
+    read_locally: list[ModelFile] = []
     for name, file in readable:
         mime, path = file.get("mime"), file.get("path")
         body = reason = None
@@ -136,6 +138,8 @@ def prepare_material(text: str, files: list[dict]) -> Prepared:
             with open(path, "rb") as handle:
                 raw = handle.read(MAX_PDF_BYTES + 1)
             body, reason = _pdf_text(raw)
+            if body is not None:
+                read_locally.append(ModelFile(name, "pdf", "application/pdf", path))
             if reason == SCANNED:
                 body, reason = None, _select_for_model(for_model, ModelFile(name, "pdf", "application/pdf", path), text)
         else:
@@ -146,7 +150,7 @@ def prepare_material(text: str, files: list[dict]) -> Prepared:
             notes.append(f"No leí «{name}»: {reason}.")
         else:
             parts.append(f"[Archivo: {name}]\n{body}" if labelled else body)
-    return Prepared("\n\n".join(parts), tuple(notes), bool(notes), tuple(for_model))
+    return Prepared("\n\n".join(parts), tuple(notes), bool(notes), tuple(for_model), tuple(read_locally))
 
 
 __all__ = ["ID_NOTE", "MAX_FILES", "MAX_MODEL_FILES", "MAX_PDF_BYTES", "MAX_PDF_PAGES", "MIN_CHARS_PER_PAGE", "ModelFile", "Prepared", "prepare_material"]

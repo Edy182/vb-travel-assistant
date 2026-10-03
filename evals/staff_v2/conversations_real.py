@@ -349,10 +349,17 @@ def register_a_wholesalers_pdf_with_text_is_read_and_proposed(scene):
     shown = text_of(sent)
     if "Lorena Gutierrez Mena" not in shown or "74,350" not in shown:
         return "WRONG", shown[:300]
-    scene.say(button=proposal_button(sent, "ok"))
+    if "Guardaré el archivo en su expediente cuando confirmes." not in shown:
+        return "WRONG", f"the file was not announced: {shown[:200]}"
+    kept = scene.rows("SELECT status, operation_id FROM documents WHERE tenant_id = %s")
+    if kept != [("pending", None)]:
+        return "WRONG", f"before the tap the file should be kept pending: {kept}"
+    done = text_of(scene.say(button=proposal_button(sent, "ok")))
     rows = new_operations(scene)
-    ok = len(rows) == 1 and rows[0][0] == "quote" and rows[0][2] == date(2027, 2, 12) and rows[0][3] == date(2027, 2, 18) and rows[0][4] == Decimal("74350.00")
-    return ("ok", "") if ok else ("WRONG", f"wrote {rows}")
+    attached = scene.rows("SELECT d.status, o.type FROM documents d JOIN operations o ON o.id = d.operation_id WHERE d.tenant_id = %s")
+    ok = (len(rows) == 1 and rows[0][0] == "quote" and rows[0][2] == date(2027, 2, 12) and rows[0][3] == date(2027, 2, 18) and rows[0][4] == Decimal("74350.00")
+          and attached == [("attached", "quote")] and "Guardé el archivo en su expediente." in done)
+    return ("ok", "") if ok else ("WRONG", f"wrote {rows}, documents {attached}, said {done[:160]}")
 
 
 def _case_file(name):

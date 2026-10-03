@@ -74,9 +74,12 @@ def registration_executor(tenant_id: int, salesperson_id: int, *, today: date, i
             written = write_operation(conn, tenant_id, salesperson_id, data, today=today, proposal_id=proposal.id, commit=False)
         except NotReadyError as error:
             raise confirm.ConflictError(str(error)) from error
-        if proposal.draft_id is not None:  # same transaction: the operation and the draft's closing stand or fall together
+        files = 0
+        if proposal.draft_id is not None:  # same transaction: the operation, its files and the draft's closing stand or fall together
+            with conn.cursor() as cur:
+                files = drafts.attach_files(cur, tenant_id, salesperson_id, proposal.draft_id, written.operation_id)   # BEFORE closing: closing empties the draft's material (document 34 D10)
             drafts.close_draft(conn, tenant_id, salesperson_id, proposal.draft_id, "confirmed", operation_id=written.operation_id, commit=False)
-        return {"operation_id": written.operation_id, "folio_number": written.folio_number, "client_id": written.client_id,
+        return {"files": files, "operation_id": written.operation_id, "folio_number": written.folio_number, "client_id": written.client_id,
                 "kind": data.kind.value, "client": data.primary_passenger, "destination": data.destination,
                 "departure_date": data.departure_date.isoformat(), "return_date": data.return_date.isoformat()}
     return execute
