@@ -1559,6 +1559,41 @@ def avi_the_fell_through_button_of_a_follow_up_closes_the_quote_as_lost_with_the
     return ("ok", "") if status == "lost" and reason else ("WRONG", f"{status} / {reason}")
 
 
+def _draft_notice(scene, supplier_name="Mayoreo Sol"):
+    from staff_bot_v2 import drafts
+    from staff_bot_v2.operation_data import Kind, OperationData
+    draft = drafts.create_draft(scene.conn, scene.tenant, scene.person, OperationData(kind=Kind.QUOTE, primary_passenger="Julián Rivas Carmona", destination="Cancún", supplier_name=supplier_name)).id
+    scene.conn.execute("INSERT INTO notifications (tenant_id, vendedor_id, type, draft_id, expires_at, expires_local, stage, status, sent_at) VALUES (%s, %s, 'draft_no_response', %s, now(), now()::timestamp, 1, 'sent', now())",
+                       (scene.tenant, scene.person, draft))
+    scene.conn.commit()
+    return draft, scene.rows("SELECT max(id) FROM notifications WHERE tenant_id = %s")[0][0]
+
+
+def avi_the_resume_button_of_a_draft_asks_again_and_the_answer_completes_it(scene):
+    from datetime import date
+    from decimal import Decimal
+    draft, notice = _draft_notice(scene)
+    asked = text_of(scene.say(button=f"notice:{notice}:resume"))
+    if "Me falta" not in asked or new_operations(scene):
+        return "OTHER", asked[:200]
+    sent = scene.say("salen el 20 de diciembre de 2026 y regresan el 27, 50 mil pesos en total")
+    if not has_buttons(sent):
+        return "ASKED", text_of(sent)[:200]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = new_operations(scene)
+    return ("ok", "") if len(rows) == 1 and rows[0][0] == "quote" and rows[0][2] == date(2026, 12, 20) and rows[0][4] == Decimal("50000.00") else ("WRONG", f"wrote {rows}")
+
+
+def avi_the_discard_button_of_a_draft_registers_nothing_and_a_new_message_starts_clean(scene):
+    draft, notice = _draft_notice(scene)
+    said = text_of(scene.say(button=f"notice:{notice}:discard"))
+    status = scene.rows("SELECT status FROM drafts WHERE tenant_id = %s AND id = " + str(int(draft)))[0][0]
+    if "Descarté la cotización de Julián Rivas Carmona" not in said or status != "discarded" or new_operations(scene):
+        return "WRONG", f"{said[:120]} / {status}"
+    sent = scene.say("Cotización para Ana Duarte Ruiz a Oaxaca del 3 al 10 de enero con Mayoreo Sol, 20 mil pesos en total")
+    return ("ok", "") if has_buttons(sent) else ("ASKED", text_of(sent)[:200])
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi")]
 

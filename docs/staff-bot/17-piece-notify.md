@@ -75,7 +75,7 @@ The clock is a thread of the worker (`clock_forever`, every `NOTIFY_EVERY_SECOND
 - **A late reminder says so** (decision 5): more than 30 minutes past its moment, its text carries "(era para el ...)"; it is never dropped.
 - **The send is switched on by configuration**: the worker only starts the clock, and the provider only knows a template, when `TWILIO_TEMPLATE_SIDS` has it (the Content sids of the templates Meta APPROVED, document 29).
   Until then the reminders stay `pending` and go, marked late, when it is set. **Not verified:** a real send of a template (the six were pending at Meta when this was built).
-- **Not built yet:** the drafts-with-no-reply notice, the limit of notices (`ask_to_close`) and merging several into one (AVI-06 is deferred, document 29).
+- **Not built yet:** merging several notices into one (AVI-06 is deferred, document 29). Every other notice of the design is built.
 
 ## Built 2026-10-02 (slice 6, part B, second piece: the payment notices; `notify.py`, `notice_flow.py`)
 
@@ -143,4 +143,22 @@ messages. Same variables as the follow-up (client, destination, days since the q
 - **Template:** submitted to Meta through Twilio on 2026-10-02 as `cierre_cotizacion_v1` (Content sid `HXc5fa7cdb4dddec42bd03e191bb76d696`), category requested UTILITY; document 29 lists it. The three follow-up-like templates
   were classified MARKETING by Meta in the first round: the same can happen to this one (about 3.6 times the price per message, document 17 "Cost"); it is checked when Meta answers.
 - **Not verified:** a real send (the template is pending).
+
+## Built 2026-10-02 (slice 6, part B, sixth piece: drafts with no reply; `notify.py`, `notice_flow.py`, `register_flow.py`)
+
+PED-07: "drafts with no reply: reminder at 1 and 3 days; at 7, a notice that it's being discarded". `generate_draft_notices` makes, for every OPEN, unexpired draft that nobody has changed for 1, 3 and 6 calendar days
+(franchise zone, counted from the draft's last change), a notice for 9:00 for the draft's owner. Days 1 and 3 use `borrador_pendiente_v2` ("tienes sin terminar la cotización de Julián Rivas y le falta salida, regreso, precio",
+Retomar / Descartar; "confirmarla" when only the confirmation is left; "la venta de ..." for a sale draft); day 6 uses `borrador_por_descartar_v1` ("... se descartará en un día si no la retomas"). A change to the draft
+(an answer, a correction) starts the count again (the key carries the last change); a draft that was confirmed, discarded or expired, or touched since the notice was made, is dismissed when sent.
+
+- **Buttons, no model** (`notice_flow._draft_button`): "Retomar" closes the notice and asks about the draft again from where it was (`register_flow.resume`, the same as "sigue lo de Julián"); "Descartar" closes the
+  notice and discards the draft, its open question and its waiting summary, registering nothing (`register_flow.discard_draft`).
+- **Declared, for Edgar to decide:**
+  1. **The warning goes on day 6, not day 7.** The draft lives 7 days from its last change (`DRAFT_LIFETIME_DAYS`); a notice at 9:00 of day 7 would arrive after the draft ended for any draft touched before 9:00 of
+     its last day, and the person could no longer "Retomar". The text says "en un día", not "mañana", because the exact hour of the end varies by up to a day.
+  2. **Two NEW templates instead of the drafted `borrador_sin_respuesta_v1`**, whose text says "la cotización" and would be wrong for a sale draft (and has no way to say what is lacking beyond one field). The old one
+     stays `pending` at Meta, unused; delete it when convenient. The two new ones were submitted 2026-10-02 (document 29).
+  3. **"Descartar" discards on the tap, with no second confirmation:** the button is the explicit request, nothing registered is lost (the draft is data the person had not confirmed). Reversible only by sending the data again.
+  4. Conversion drafts ("Aceptó" started one) are notified too, as "la venta de X".
+- **Not verified:** a real template send (both templates are pending at Meta).
 

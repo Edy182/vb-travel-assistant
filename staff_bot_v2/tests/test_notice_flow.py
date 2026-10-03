@@ -201,3 +201,79 @@ def test_the_fourth_message_has_only_its_two_buttons_and_the_first_three_do_not_
         assert "ya no está vigente" in text_of(scene.say(button=f"notice:{early}:{action}"))
     assert reply_rows(scene, operation) == [] and scene.question_id() is None
 
+
+# ---- the notice of a draft with no reply (PED-07): Retomar and Descartar ----
+
+def a_draft_op(scene, owner=None):
+    from staff_bot_v2 import drafts
+    from staff_bot_v2.operation_data import Kind, OperationData
+    return drafts.create_draft(scene.conn, scene.tenant, owner or scene.person, OperationData(kind=Kind.QUOTE, primary_passenger="Julián Rivas", destination="Cancún")).id
+
+
+def a_draft_notice(scene, draft, person=None, stage=1, status="sent"):
+    row = scene.conn.execute(
+        "INSERT INTO notifications (tenant_id, vendedor_id, type, draft_id, expires_at, expires_local, stage, status) VALUES (%s, %s, 'draft_no_response', %s, now(), now()::timestamp, %s, %s) RETURNING id",
+        (scene.tenant, person or scene.person, draft, stage, status)).fetchone()
+    scene.conn.commit()
+    return row[0]
+
+
+def draft_status(scene, draft):
+    return scene.conn.execute("SELECT status FROM drafts WHERE id = %s", (draft,)).fetchone()[0]
+
+
+@pytest.mark.parametrize("stage", [1, 3, 6])
+def test_retomar_asks_about_the_draft_again_from_where_it_was_without_the_model_and_closes_the_notice(scene, stage):
+    draft = a_draft_op(scene)
+    notice = a_draft_notice(scene, draft, stage=stage)
+    asked = text_of(scene.say(button=f"notice:{notice}:resume"))
+    assert asked == "Ya tengo la cotización de Julián Rivas a Cancún. Me falta la fecha de salida, la fecha de regreso y el precio total del viaje, para todos. Mándamelo en un solo mensaje." and scene.model.calls == 0
+    assert status_of(scene, notice) == "done" and draft_status(scene, draft) == "open" and scene.question_id() is not None
+
+
+def test_descartar_discards_the_draft_its_question_and_registers_nothing(scene):
+    draft = a_draft_op(scene)
+    notice = a_draft_notice(scene, draft)
+    scene.say(button=f"notice:{notice}:resume")                                                      # a question is open for it
+    again = a_draft_notice(scene, draft, stage=3)
+    before = scene.conn.execute("SELECT count(*) FROM operations WHERE tenant_id = %s", (scene.tenant,)).fetchone()[0]
+    assert text_of(scene.say(button=f"notice:{again}:discard")) == "Descarté la cotización de Julián Rivas. No registré nada."
+    assert draft_status(scene, draft) == "discarded" and status_of(scene, again) == "done" and scene.question_id() is None
+    assert scene.conn.execute("SELECT count(*) FROM operations WHERE tenant_id = %s", (scene.tenant,)).fetchone()[0] == before and scene.model.calls == 0
+
+
+def test_descartar_also_discards_the_summary_that_was_waiting_for_its_confirmation(scene):
+    draft = a_draft_op(scene)
+    proposal = scene.conn.execute("INSERT INTO proposals (tenant_id, vendedor_id, action, data, status, expires_at, draft_id) VALUES (%s, %s, 'register_quote', '{}', 'pending', now() + interval '1 day', %s) RETURNING id",
+                                  (scene.tenant, scene.person, draft)).fetchone()[0]
+    scene.conn.commit()
+    scene.say(button=f"notice:{a_draft_notice(scene, draft)}:discard")
+    assert scene.conn.execute("SELECT status FROM proposals WHERE id = %s", (proposal,)).fetchone()[0] == "discarded"
+
+
+def test_a_draft_notice_answers_once_and_only_for_a_draft_that_is_still_open_and_its_own(scene):
+    draft = a_draft_op(scene)
+    notice = a_draft_notice(scene, draft)
+    scene.say(button=f"notice:{notice}:resume")
+    assert "ya no está vigente" in text_of(scene.say(button=f"notice:{notice}:discard")) and draft_status(scene, draft) == "open"
+    other = make_salesperson(scene.conn, scene.tenant)
+    theirs = a_draft_notice(scene, draft, person=other)
+    assert "ya no está vigente" in text_of(scene.say(button=f"notice:{theirs}:discard")) and draft_status(scene, draft) == "open"
+    closed = a_draft_op(scene)
+    scene.conn.execute("UPDATE drafts SET status = 'confirmed' WHERE id = %s", (closed,))
+    scene.conn.commit()
+    for action in ("resume", "discard"):
+        assert "ya no está vigente" in text_of(scene.say(button=f"notice:{a_draft_notice(scene, closed)}:{action}"))
+    assert draft_status(scene, closed) == "confirmed"
+
+
+def test_a_draft_notice_has_only_its_two_buttons_and_the_other_notices_do_not_have_them(scene):
+    draft = a_draft_op(scene)
+    notice = a_draft_notice(scene, draft)
+    for action in ("understood", "log_payment", "cancel_sale", "still_interested", "accepted", "fell_through", "close_quote", "keep_open"):
+        assert "ya no está vigente" in text_of(scene.say(button=f"notice:{notice}:{action}"))
+    assert status_of(scene, notice) == "sent" and draft_status(scene, draft) == "open"
+    paying = a_notice(scene, a_sale(scene), kind="payment_overdue")
+    for action in ("resume", "discard"):
+        assert "ya no está vigente" in text_of(scene.say(button=f"notice:{paying}:{action}"))
+
