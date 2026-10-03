@@ -86,3 +86,18 @@ def test_a_sale_paid_or_cancelled_since_the_notice_was_sent_is_not_given_a_payme
     scene.conn.commit()
     assert "ya no acepta abonos" in text_of(scene.say(button=f"notice:{notice}:log_payment"))
     assert "ya está cancelada" in text_of(scene.say(button=f"notice:{notice}:cancel_sale")) and scene.question_id() is None
+
+
+def test_a_trip_notice_has_only_entendido_and_the_payment_buttons_do_nothing_on_it(scene):
+    operation = a_sale(scene)
+    notice = a_notice(scene, operation, kind="upcoming_trip")
+    for action in ("log_payment", "cancel_sale"):
+        assert "ya no está vigente" in text_of(scene.say(button=f"notice:{notice}:{action}"))
+    assert scene.question_id() is None and values(scene, operation, "status") == ("active",) and status_of(scene, notice) == "sent"
+    assert text_of(scene.say(button=f"notice:{notice}:understood")) == "Listo." and status_of(scene, notice) == "done"
+
+
+def test_a_coming_payment_notice_has_no_cancel_button(scene):
+    operation = a_sale(scene)
+    notice = a_notice(scene, operation, kind="payment_due_soon")
+    assert "ya no está vigente" in text_of(scene.say(button=f"notice:{notice}:cancel_sale")) and scene.question_id() is None

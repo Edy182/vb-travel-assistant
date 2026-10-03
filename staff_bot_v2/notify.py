@@ -2,8 +2,8 @@
 """`notify`: the clock (document 17, request 14). It is NOT a graph step (decision 1): a separate loop of the worker that finds what is due and writes it to the outbox, where the sender already
 takes it from. No model.
 
-Two pieces so far: the REQUESTED REMINDERS (document 11) and the PAYMENT notices (a payment coming due, a payment overdue). The rest of the automatic notices (trips, quote follow-up, drafts with no
-reply) will use the same claim, the same night window and the same template path.
+Three pieces so far: the REQUESTED REMINDERS (document 11), the PAYMENT notices (a payment coming due, a payment overdue) and the UPCOMING TRIP notice. The rest of the automatic notices (quote
+follow-up, drafts with no reply) will use the same claim, the same night window and the same template path.
 
 - **One transaction per tick** (the transactional outbox): the due rows are claimed with `FOR UPDATE SKIP LOCKED`, each one is written to the outbox and marked `sent`, and everything commits together. A
   crash before the commit leaves the rows `pending` and nothing in the outbox; after it the sender retries what it could not deliver. So no "claimed" row can be left hanging and no rescuer is needed
@@ -11,7 +11,10 @@ reply) will use the same claim, the same night window and the same template path
 - **The payment notices are rows too** (`generate_payment_notices`): each tick creates, for every active sale with a balance, the row of TODAY's stage (7, 3 or 1 days before the due date; 1, 2 or 3
   days after it), at 9:00 in the franchise's zone (AVI-02, AVI-07). Only today's stage (AVI-09): after an outage the missed days are not made up. The key carries the due date, so a due date that was
   changed gets its own notices. The same row then goes through the same sending as a reminder.
-- **Still valid when sent** (AVI-04): a payment notice is checked again at the moment of sending; a sale that was paid or cancelled meanwhile is not notified (the row is dismissed).
+- **The trip notice** (`generate_trip_notices`): three days before a sale's departure date, at 9:00, to the sale's owner only (AVI-02, AVI-03). Same shape as the payment ones: today's stage only, the key carries the
+  departure date (a moved departure gets its own notice), checked again when sent.
+- **Still valid when sent** (AVI-04): a payment notice is checked again at the moment of sending; a sale that was paid or cancelled meanwhile is not notified (the row is dismissed). A trip notice is dismissed when
+  the sale was cancelled, lost its departure date, or the departure already passed.
 - **Who** (AVI-03): the sale's owner; an OVERDUE payment also goes to the franchise's owner(s), who are not copied on the others (document 17, decision 9).
 - **Never at night** (REC-07): nothing goes out between 22:00 and 07:00 in the person's zone, and a notice left waiting by the night or by an outage goes at 8:00, not at 7:00 (`may_send`).
 - **A late reminder says so** (decision 5, AVI-09): more than half an hour past its moment, its text carries "(era para el ...)"; it is still sent, never dropped.
@@ -33,13 +36,14 @@ from staff_bot_v2.nodes.reminder_tools import to_utc
 from staff_bot_v2.summaries import format_date, format_money, format_moment
 
 log = logging.getLogger(__name__)
-TEMPLATE_OF = {"requested_reminder": "recordatorio_v1", "payment_due_soon": "pago_por_vencer_v1", "payment_overdue": "pago_vencido_v1"}
+TEMPLATE_OF = {"requested_reminder": "recordatorio_v1", "payment_due_soon": "pago_por_vencer_v1", "payment_overdue": "pago_vencido_v1", "upcoming_trip": "viaje_proximo_v1"}
 NIGHT_FROM, NIGHT_TO, MORNING = time(22, 0), time(7, 0), time(8, 0)
 NOTICE_AT = time(9, 0)                 # AVI-07: the automatic notices go at nine in the morning
 LATE_AFTER = timedelta(minutes=30)
 MAX_PER_TICK = 20
 DUE_SOON_DAYS = (7, 3, 1)              # AVI-02: days BEFORE the due date (numbers proposed in document 02)
 OVERDUE_DAYS = (1, 2, 3)               # AVI-08: every day for three days after it
+TRIP_DAYS = 3                          # AVI-02: the trip notice goes three days before the departure (a number proposed in document 02)
 ZONE = "America/Mexico_City"
 
 
@@ -75,6 +79,11 @@ def payment_message(row: dict, today: date) -> tuple[str, dict]:
     if row["type"] == "payment_overdue":
         return TEMPLATE_OF["payment_overdue"], {"1": client, "2": destination, "3": str((today - row["due"]).days), "4": str(row["id"])}
     return TEMPLATE_OF["payment_due_soon"], {"1": client, "2": destination, "3": format_money(row["balance"], row["currency"]), "4": format_date(row["due"]), "5": str(row["id"])}
+
+
+def trip_message(row: dict) -> tuple[str, dict]:
+    """(the template, its variables) for an upcoming trip, from the sale as it is NOW. `viaje_proximo_v1`: 1 client, 2 destination, 3 departure date, 4 the notice's id."""
+    return TEMPLATE_OF["upcoming_trip"], {"1": _clean(row["client"]), "2": _clean(row["destination"]), "3": format_date(row["departure"]), "4": str(row["id"])}
 
 
 def stage_of(due: date, today: date) -> tuple[str, int] | None:
@@ -126,22 +135,54 @@ def generate_payment_notices(conn, *, now_utc: datetime | None = None) -> int:
     return made
 
 
+def generate_trip_notices(conn, *, now_utc: datetime | None = None) -> int:
+    """Creates today's upcoming-trip notices (rows `pending` for 9:00 local): every active sale whose departure is `TRIP_DAYS` days from the franchise's today, for the sale's owner. Idempotent: the key is
+    the sale, its departure date and the person. Returns how many rows were new."""
+    now_utc = now_utc or datetime.now(timezone.utc)
+    window = (now_utc.date() + timedelta(days=TRIP_DAYS - 1), now_utc.date() + timedelta(days=TRIP_DAYS + 1))   # wide enough for any zone: the day is decided per franchise below
+    made = 0
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT o.id, o.tenant_id, o.vendedor_id, o.departure_date, t.zona_horaria FROM operations o JOIN tenants t ON t.id = o.tenant_id "
+                "WHERE o.type = 'sale' AND o.status = 'active' AND o.vendedor_id IS NOT NULL AND o.departure_date BETWEEN %s AND %s", window)
+            sales = cur.fetchall()
+        for op_id, tenant_id, owner_id, departure, tz_name in sales:
+            tz_name = tz_name or ZONE
+            today = now_utc.astimezone(ZoneInfo(tz_name)).date()
+            if (departure - today).days != TRIP_DAYS:
+                continue
+            at = datetime.combine(today, NOTICE_AT)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO notifications (tenant_id, vendedor_id, type, operation_id, expires_at, expires_local, timezone, stage, idempotency_key) VALUES (%s, %s, 'upcoming_trip', %s, %s, %s, %s, %s, %s) "
+                    "ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING",
+                    (tenant_id, owner_id, op_id, to_utc(at, tz_name), at, tz_name, TRIP_DAYS, f"upcoming_trip:{op_id}:{departure.isoformat()}:{owner_id}"))
+                made += cur.rowcount
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return made
+
+
 def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) -> int:
-    """Creates today's payment notices and sends what is due now. Returns how many notices were queued. The sending is one transaction: claim, write to the outbox, mark sent, commit."""
+    """Creates today's payment and trip notices and sends what is due now. Returns how many notices were queued. The sending is one transaction: claim, write to the outbox, mark sent, commit."""
     now_utc = now_utc or datetime.now(timezone.utc)
     generate_payment_notices(conn, now_utc=now_utc)
+    generate_trip_notices(conn, now_utc=now_utc)
     sent = 0
     try:
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT n.id, n.tenant_id, n.vendedor_id, n.type, n.text, n.expires_at, n.expires_local, n.timezone, v.whatsapp, c.name, o.destination, o.currency, o.type, o.status, "
-                "o.payment_due_date, COALESCE(o.sale_price, 0) - COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0) "
+                "o.payment_due_date, o.departure_date, COALESCE(o.sale_price, 0) - COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0) "
                 "FROM notifications n JOIN vendedores v ON v.id = n.vendedor_id AND v.tenant_id = n.tenant_id "
                 "LEFT JOIN operations o ON o.id = n.operation_id LEFT JOIN clients c ON c.id = o.client_id "
                 "WHERE n.type = ANY(%s) AND n.status = 'pending' AND n.expires_at <= %s ORDER BY n.expires_at, n.id LIMIT %s FOR UPDATE OF n SKIP LOCKED",
                 (list(TEMPLATE_OF), now_utc, limit))
             due = cur.fetchall()
-        for id_, tenant_id, person, kind, text, expires_at, expires_local, tz_name, number, client, destination, currency, op_type, op_status, due_date, balance in due:
+        for id_, tenant_id, person, kind, text, expires_at, expires_local, tz_name, number, client, destination, currency, op_type, op_status, due_date, departure, balance in due:
             if not number:
                 log.warning("notice %s cannot be sent: the person has no WhatsApp number", id_)
                 continue
@@ -151,6 +192,12 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
                 continue
             if kind == "requested_reminder":
                 template, variables = reminder_message({"id": id_, "text": text, "expires_at": expires_at, "expires_local": expires_local, "client": client, "destination": destination}, now_utc)
+            elif kind == "upcoming_trip":
+                if not (op_type == "sale" and op_status == "active" and departure is not None and departure >= now_local.date()):   # cancelled, lost, no date or already gone: not notified
+                    with conn.cursor() as cur:
+                        cur.execute("UPDATE notifications SET status = 'dismissed' WHERE id = %s AND tenant_id = %s", (id_, tenant_id))
+                    continue
+                template, variables = trip_message({"id": id_, "client": client, "destination": destination, "departure": departure})
             else:
                 if not (op_type == "sale" and op_status == "active" and balance > 0 and due_date is not None):   # AVI-04: paid or cancelled since it was made: not notified
                     with conn.cursor() as cur:
@@ -170,4 +217,4 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
     return sent
 
 
-__all__ = ["TEMPLATE_OF", "generate_payment_notices", "may_send", "payment_message", "reminder_message", "stage_of", "tick"]
+__all__ = ["TEMPLATE_OF", "generate_payment_notices", "generate_trip_notices", "may_send", "payment_message", "reminder_message", "stage_of", "tick", "trip_message"]

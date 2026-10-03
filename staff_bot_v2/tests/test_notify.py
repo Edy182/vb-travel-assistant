@@ -41,6 +41,7 @@ def an_empty_clock(conn):
     conn.execute("UPDATE notifications SET status = 'dismissed' WHERE status = 'pending'")
     # The same goes for the payment notices: the generator looks at every franchise's sales, and the other files leave sales behind whose due dates fall in these tests' days.
     conn.execute("UPDATE operations SET payment_due_date = %s WHERE type = 'sale' AND payment_due_date BETWEEN %s AND %s", (date(2030, 1, 1), date(2026, 9, 20), date(2026, 10, 20)))
+    conn.execute("UPDATE operations SET departure_date = NULL WHERE type = 'sale' AND departure_date BETWEEN %s AND %s", (date(2026, 9, 20), date(2026, 10, 20)))   # and the trip notices
     conn.commit()
 
 
@@ -281,6 +282,91 @@ def test_the_stage_is_decided_in_the_franchises_own_zone(world):
     world.conn.commit()
     a_sale(world, date(2026, 10, 9))
     assert notify.generate_payment_notices(world.conn, now_utc=datetime(2026, 10, 3, 5, 0, tzinfo=timezone.utc)) == 1   # 22:00 of the 2nd in Tijuana: still the seventh day before
+
+
+# ---- the upcoming-trip notice (AVI-01 to AVI-04, AVI-07, AVI-09) ----
+
+def a_trip(world, departure, client="Julián Rivas", owner=None, **kw):
+    operation = quote(world.conn, world.tenant, owner or world.person, client, "Cancún", kind="sale", price="48000", **kw)
+    world.conn.execute("UPDATE operations SET departure_date = %s, return_date = NULL WHERE id = %s", (departure, operation))
+    world.conn.commit()
+    return operation
+
+
+def trip_notices(world):
+    with world.conn.cursor() as cur:
+        cur.execute("SELECT vendedor_id, stage, status, expires_local FROM notifications WHERE tenant_id = %s AND type = 'upcoming_trip' ORDER BY id", (world.tenant,))
+        return cur.fetchall()
+
+
+@pytest.mark.parametrize("today, made", [(1, 0), (2, 1), (3, 0), (4, 0), (5, 0)])
+def test_the_trip_notice_is_made_only_on_the_day_three_days_before_the_departure(world, today, made):
+    a_trip(world, date(2026, 10, 5))
+    notify.generate_trip_notices(world.conn, now_utc=utc_of(local(today, 6, 0)))
+    assert len(trip_notices(world)) == made
+
+
+def test_the_trip_notice_is_for_nine_in_the_morning_and_never_made_twice(world):
+    a_trip(world, date(2026, 10, 5))
+    assert notify.generate_trip_notices(world.conn, now_utc=utc_of(local(2, 6, 0))) == 1
+    assert notify.generate_trip_notices(world.conn, now_utc=utc_of(local(2, 6, 1))) == 0
+    assert trip_notices(world) == [(world.person, 3, "pending", local(2, 9, 0))]
+
+
+def test_a_quote_a_cancelled_sale_and_one_with_no_departure_are_never_notified_about_a_trip(world):
+    a_trip(world, date(2026, 10, 5), client="Ana Duarte")
+    cancelled = a_trip(world, date(2026, 10, 5), client="Luis Duarte")
+    world.conn.execute("UPDATE operations SET status = 'cancelled', closure_reason = 'Desistió' WHERE id = %s", (cancelled,))
+    world.conn.execute("UPDATE operations SET departure_date = NULL WHERE client_id IN (SELECT id FROM clients WHERE tenant_id = %s AND name = 'Ana Duarte')", (world.tenant,))
+    quoted = quote(world.conn, world.tenant, world.person, "Pedro Ruiz", "Los Cabos", kind="quote")
+    world.conn.execute("UPDATE operations SET departure_date = %s, return_date = NULL WHERE id = %s", (date(2026, 10, 5), quoted))
+    world.conn.commit()
+    notify.generate_trip_notices(world.conn, now_utc=utc_of(local(2, 6, 0)))
+    assert trip_notices(world) == []
+
+
+def test_the_trip_notice_goes_only_to_the_owner_of_the_sale_not_to_the_franchise_owner(world):
+    boss = make_salesperson(world.conn, world.tenant, owner=True)
+    a_trip(world, date(2026, 10, 5))
+    notify.generate_trip_notices(world.conn, now_utc=utc_of(local(2, 6, 0)))
+    assert [person for person, *_ in trip_notices(world)] == [world.person]
+
+
+def test_a_trip_notice_is_sent_at_nine_with_the_client_the_destination_and_the_date_and_not_before(world):
+    a_trip(world, date(2026, 10, 5))
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 8, 30))) == 0 and outbox(world.conn, world.tenant) == []
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 9, 1))) == 1
+    [(kind, template, variables, _, _)] = outbox(world.conn, world.tenant)
+    notice_id = world.conn.execute("SELECT id FROM notifications WHERE tenant_id = %s", (world.tenant,)).fetchone()[0]
+    assert (kind, template) == ("template", "viaje_proximo_v1") and variables == {"1": "Julián Rivas", "2": "Cancún", "3": "5 oct 2026", "4": str(notice_id)}
+
+
+def test_a_trip_notice_is_checked_again_when_sent_cancelled_or_already_gone_is_not_notified(world):
+    cancelled = a_trip(world, date(2026, 10, 5), client="Ana Duarte")
+    gone = a_trip(world, date(2026, 10, 5), client="Luis Duarte")
+    notify.generate_trip_notices(world.conn, now_utc=utc_of(local(2, 6, 0)))
+    world.conn.execute("UPDATE operations SET status = 'cancelled', closure_reason = 'Desistió' WHERE id = %s", (cancelled,))
+    world.conn.execute("UPDATE operations SET departure_date = %s WHERE id = %s", (date(2026, 10, 1), gone))               # the departure was moved to the past
+    world.conn.commit()
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 9, 1))) == 0 and outbox(world.conn, world.tenant) == []
+    assert [status for _, _, status, _ in trip_notices(world)] == ["dismissed", "dismissed"]
+
+
+def test_a_departure_that_was_moved_gets_its_own_notice(world):
+    operation = a_trip(world, date(2026, 10, 5))
+    notify.generate_trip_notices(world.conn, now_utc=utc_of(local(2, 6, 0)))
+    world.conn.execute("UPDATE operations SET departure_date = %s WHERE id = %s", (date(2026, 10, 6), operation))          # a day later: the 3rd is now three days before
+    world.conn.commit()
+    assert notify.generate_trip_notices(world.conn, now_utc=utc_of(local(3, 6, 0))) == 1
+    assert len(trip_notices(world)) == 2
+
+
+def test_the_trip_day_is_decided_in_the_franchises_own_zone(world):
+    world.conn.execute("UPDATE tenants SET zona_horaria = 'America/Tijuana' WHERE id = %s", (world.tenant,))
+    world.conn.commit()
+    a_trip(world, date(2026, 10, 5))
+    notify.generate_trip_notices(world.conn, now_utc=datetime(2026, 10, 3, 5, 0, tzinfo=timezone.utc))                      # 22:00 of the 2nd in Tijuana: three days before the 5th
+    assert len(trip_notices(world)) == 1
 
 
 # ---- the provider and the configuration ----
