@@ -1,27 +1,33 @@
 # -*- coding: utf-8 -*-
-"""The buttons of the automatic notices (document 17, request 14): what a tap on a payment or trip notice does. No model: the button's id says what the person wants and the notice row says which sale.
+"""The buttons of the automatic notices (document 17, request 14): what a tap on a payment, trip or quote follow-up notice does. No model: the button's id says what the person wants and the notice row says
+which sale or quote.
 
-    `notice:<id>:log_payment`   "Apuntar abono": the payment flow starts for the notice's sale and asks the amount (`payment_flow.start_log`).
-    `notice:<id>:cancel_sale`   "Cancelar venta" (the overdue notices, AVI-08): the cancel path starts for the notice's sale and asks the reason (`change_flow.start_cancel`), then the usual
-                                confirmation. Nothing is cancelled by the tap.
-    `notice:<id>:understood`    "Entendido": the notice is closed (`done`). The only button of the trip notice.
+    `notice:<id>:log_payment`      "Apuntar abono": the payment flow starts for the notice's sale and asks the amount (`payment_flow.start_log`).
+    `notice:<id>:cancel_sale`      "Cancelar venta" (the overdue notices, AVI-08): the cancel path starts for the notice's sale and asks the reason (`change_flow.start_cancel`), then the usual
+                                   confirmation. Nothing is cancelled by the tap.
+    `notice:<id>:understood`       "Entendido": the notice is closed (`done`). The only button of the trip notice.
+    `notice:<id>:still_interested` quote follow-up: the quote stays open; the answer is written to the dated follow-up history (CNV-05) and the next notice is counted from today (CNV-04).
+    `notice:<id>:accepted`         quote follow-up: the quote starts converting into a sale (`register_flow.start_conversion`: it asks only what a sale still lacks, then the usual confirmation).
+    `notice:<id>:fell_through`     quote follow-up: the cancel path starts for the quote and asks the reason; confirmed, the quote is closed as lost with it (CNV-06, CAN-01).
 
-Each notice type has the buttons its template carries (`BUTTONS`); a tap of any other one (an id made up, an old template) is gone.
+Each notice type has the buttons its template carries (`BUTTONS`); a tap of any other one (an id made up, an old template) is gone. The notice must be the tapper's own and still alive (`pending` or
+`sent`): a tap on someone else's, a closed one or one that does not exist says so, like the reminders' buttons. A tap that starts a payment, a cancellation or a conversion does NOT change the quote or
+sale (the person may not finish); the follow-up buttons do close the NOTICE and record the answer, because the person answered it.
 
-The notice must be the tapper's own and still alive (`pending` or `sent`): a tap on someone else's, a closed one or one that does not exist says so, like the reminders' buttons. A tap does NOT
-mark the notice done when it starts a payment or a cancellation (the person may not finish), only "Entendido" does.
-
-Nothing in this file imports `langgraph` or `langchain`.
+Nothing in this file imports `langgraph` or `langchain` except `make_notices`, the graph.
 """
 from __future__ import annotations
 
 from datetime import date
 
-from staff_bot_v2 import change_flow, payment_flow
+from staff_bot_v2 import change_flow, notify, payment_flow, register_flow
 from staff_bot_v2.contracts import ResultType, State, User
+from staff_bot_v2.focus import with_focus
 
 GONE = "ese aviso ya no está vigente."
-BUTTONS = {"payment_due_soon": ("log_payment", "understood"), "payment_overdue": ("log_payment", "cancel_sale", "understood"), "upcoming_trip": ("understood",)}
+FOLLOWUP_REPLIES = ("still_interested", "accepted", "fell_through")
+BUTTONS = {"payment_due_soon": ("log_payment", "understood"), "payment_overdue": ("log_payment", "cancel_sale", "understood"), "upcoming_trip": ("understood",),
+           "quote_followup": FOLLOWUP_REPLIES}
 ALIVE = ("pending", "sent")
 
 
@@ -29,22 +35,45 @@ def _result(kind: ResultType, **data) -> dict:
     return {"result": {"type": kind.value, "data": data}}
 
 
-def get_notice(conn, tenant_id: int, salesperson_id: int, notice_id: int) -> tuple[str, int | None] | None:
-    """(its type, its sale) for the person's own live automatic notice; None for someone else's, a closed one or one that is not an automatic notice (a reminder)."""
+def get_notice(conn, tenant_id: int, salesperson_id: int, notice_id: int) -> tuple[str, int, int] | None:
+    """(its type, its sale or quote, its stage) for the person's own live automatic notice; None for someone else's, a closed one, one with no operation or one that is not an automatic notice
+    (a reminder)."""
     with conn.cursor() as cur:
-        cur.execute("SELECT type, operation_id FROM notifications WHERE id = %s AND tenant_id = %s AND vendedor_id = %s AND type = ANY(%s) AND status = ANY(%s)",
+        cur.execute("SELECT type, operation_id, stage FROM notifications WHERE id = %s AND tenant_id = %s AND vendedor_id = %s AND type = ANY(%s) AND status = ANY(%s) AND operation_id IS NOT NULL",
                     (notice_id, tenant_id, salesperson_id, list(BUTTONS), list(ALIVE)))
         row = cur.fetchone()
     conn.commit()
     return row
 
 
-def button_step(conn, user: User, notice_id: int, action: str, *, today: date) -> dict:
+def _answer_followup(conn, user: User, notice_id: int, operation_id: int, reply: str) -> None:
+    """The person's answer is a dated line of the follow-up history (CNV-05) and the notice is closed, in ONE transaction."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    try:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, before, after, status) VALUES (%s, %s, 'operation', %s, 'followup', 'reply', %s, %s, 'ok')",
+                        (tenant_id, person, operation_id, str(notice_id), reply))
+            cur.execute("UPDATE notifications SET status = 'done' WHERE id = %s AND tenant_id = %s AND vendedor_id = %s", (notice_id, tenant_id, person))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def _days_between_followups(conn, tenant_id: int) -> int:
+    with conn.cursor() as cur:
+        cur.execute("SELECT dias_seguimiento_cotizacion FROM tenants WHERE id = %s", (tenant_id,))
+        row = cur.fetchone()
+    conn.commit()
+    return max(int(row[0] or 3), 1) if row else 3
+
+
+def button_step(conn, adapter, user: User, notice_id: int, action: str, *, today: date) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     found = get_notice(conn, tenant_id, person, notice_id)
-    if found is None or found[1] is None:
+    if found is None:
         return _result(ResultType.NOT_DONE, reason=GONE)
-    kind, operation_id = found
+    kind, operation_id, stage = found
     if action not in BUTTONS[kind]:
         return _result(ResultType.NOT_DONE, reason=GONE)
     if action == "understood":
@@ -56,18 +85,24 @@ def button_step(conn, user: User, notice_id: int, action: str, *, today: date) -
         return payment_flow.start_log(conn, user, operation_id, today=today)
     if action == "cancel_sale":
         return change_flow.start_cancel(conn, user, operation_id)
-    raise ValueError(f"a notice has no button {action!r}")
+    _answer_followup(conn, user, notice_id, operation_id, action)
+    if action == "still_interested":
+        more = (f"Te vuelvo a avisar en {_days_between_followups(conn, tenant_id)} días." if stage < notify.FOLLOWUP_MAX else "Era el último aviso de esta cotización.")
+        return with_focus(_result(ResultType.GENERAL_ANSWER, text=f"Anotado: sigue interesado. {more}"), operation_id)
+    if action == "accepted":
+        return with_focus(register_flow.start_conversion(conn, adapter, user, operation_id, "", today=today), operation_id)
+    return change_flow.start_cancel(conn, user, operation_id)   # fell_through: the reason is asked and the quote is closed as lost on the confirmation
 
 
-def make_notices(get_conn):
-    """The (uncompiled) `StateGraph` of the piece. The connection is never in the state."""
+def make_notices(get_conn, adapter):
+    """The (uncompiled) `StateGraph` of the piece. The connection is never in the state. `adapter` only names the model of the draft a conversion opens: the taps read nothing."""
     from langgraph.graph import END, START, StateGraph
 
     from staff_bot_v2.register_flow import local_today
 
     def notices(state: State) -> dict:
         shortcut = (state.get("context") or {}).get("shortcut_data") or {}
-        return button_step(get_conn(), state["user"], int(shortcut["notice_id"]), shortcut["action"], today=local_today(state))
+        return button_step(get_conn(), adapter, state["user"], int(shortcut["notice_id"]), shortcut["action"], today=local_today(state))
 
     graph = StateGraph(State)
     graph.add_node("notices", notices)

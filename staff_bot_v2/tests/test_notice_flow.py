@@ -18,10 +18,10 @@ def a_sale(scene, **kw):
     return quote(scene.conn, scene.tenant, kw.pop("owner", scene.person), "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="50000", due=date(2026, 9, 30), **kw)
 
 
-def a_notice(scene, operation, person=None, kind="payment_overdue", status="sent"):
+def a_notice(scene, operation, person=None, kind="payment_overdue", status="sent", stage=1):
     row = scene.conn.execute(
-        "INSERT INTO notifications (tenant_id, vendedor_id, type, operation_id, expires_at, expires_local, stage, status) VALUES (%s, %s, %s, %s, now(), now()::timestamp, 1, %s) RETURNING id",
-        (scene.tenant, person or scene.person, kind, operation, status)).fetchone()
+        "INSERT INTO notifications (tenant_id, vendedor_id, type, operation_id, expires_at, expires_local, stage, status) VALUES (%s, %s, %s, %s, now(), now()::timestamp, %s, %s) RETURNING id",
+        (scene.tenant, person or scene.person, kind, operation, stage, status)).fetchone()
     scene.conn.commit()
     return row[0]
 
@@ -101,3 +101,70 @@ def test_a_coming_payment_notice_has_no_cancel_button(scene):
     operation = a_sale(scene)
     notice = a_notice(scene, operation, kind="payment_due_soon")
     assert "ya no está vigente" in text_of(scene.say(button=f"notice:{notice}:cancel_sale")) and scene.question_id() is None
+
+
+# ---- the quote follow-up's three buttons (CNV-04 to CNV-06) ----
+
+def a_quote_op(scene, **kw):
+    return quote(scene.conn, scene.tenant, kw.pop("owner", scene.person), "Norma Beltrán Ríos", "Los Cabos", kind="quote", price="50000", **kw)
+
+
+def reply_rows(scene, operation):
+    return scene.conn.execute("SELECT vendedor_id, before, after, status FROM history WHERE tenant_id = %s AND entity = 'operation' AND entity_id = %s AND action = 'followup' ORDER BY id",
+                              (scene.tenant, operation)).fetchall()
+
+
+def test_still_interested_keeps_the_quote_writes_the_dated_answer_and_says_when_it_will_ask_again(scene):
+    operation = a_quote_op(scene)
+    notice = a_notice(scene, operation, kind="quote_followup")
+    assert text_of(scene.say(button=f"notice:{notice}:still_interested")) == "Anotado: sigue interesado. Te vuelvo a avisar en 3 días."
+    assert reply_rows(scene, operation) == [(scene.person, str(notice), "still_interested", "ok")] and status_of(scene, notice) == "done" and scene.model.calls == 0
+    assert values(scene, operation, "type", "status") == ("quote", "active")
+
+
+def test_the_third_notice_says_it_is_the_last_one(scene):
+    notice = a_notice(scene, a_quote_op(scene), kind="quote_followup", stage=3)
+    assert text_of(scene.say(button=f"notice:{notice}:still_interested")) == "Anotado: sigue interesado. Era el último aviso de esta cotización."
+
+
+def test_accepted_writes_the_answer_and_starts_converting_the_quote_asking_only_what_a_sale_lacks(scene):
+    operation = a_quote_op(scene)
+    notice = a_notice(scene, operation, kind="quote_followup")
+    asked = text_of(scene.say(button=f"notice:{notice}:accepted"))
+    assert "Convierto la cotización de Norma Beltrán Ríos a Los Cabos en venta." in asked and scene.model.calls == 0
+    assert reply_rows(scene, operation) == [(scene.person, str(notice), "accepted", "ok")] and status_of(scene, notice) == "done"
+    assert values(scene, operation, "type", "status") == ("quote", "active")                                  # nothing is converted by the tap: the questions and the confirmation come first
+
+
+def test_fell_through_asks_the_reason_and_the_quote_is_lost_only_after_the_confirmation(scene):
+    operation = a_quote_op(scene)
+    notice = a_notice(scene, operation, kind="quote_followup")
+    asked = text_of(scene.say(button=f"notice:{notice}:fell_through"))
+    assert "¿Por qué se cancela la cotización de Norma Beltrán Ríos a Los Cabos?" in asked and scene.model.calls == 0 and values(scene, operation, "status") == ("active",)
+    assert reply_rows(scene, operation) == [(scene.person, str(notice), "fell_through", "ok")]
+    scene.model.will(answers(), reason(reason="Desistió"))
+    sent = scene.say("1")
+    assert values(scene, operation, "status") == ("active",)
+    scene.say(button=proposal_button(sent, "ok"))
+    assert values(scene, operation, "type", "status", "closure_reason") == ("quote", "lost", "Desistió")
+
+
+def test_a_follow_up_notice_answers_once_and_only_its_own_buttons_work(scene):
+    operation = a_quote_op(scene)
+    notice = a_notice(scene, operation, kind="quote_followup")
+    scene.say(button=f"notice:{notice}:still_interested")
+    assert "ya no está vigente" in text_of(scene.say(button=f"notice:{notice}:still_interested")) and len(reply_rows(scene, operation)) == 1
+    fresh = a_notice(scene, operation, kind="quote_followup")
+    for action in ("log_payment", "cancel_sale", "understood"):
+        assert "ya no está vigente" in text_of(scene.say(button=f"notice:{fresh}:{action}"))
+    paying = a_notice(scene, a_sale(scene), kind="payment_overdue")
+    for action in ("still_interested", "accepted", "fell_through"):
+        assert "ya no está vigente" in text_of(scene.say(button=f"notice:{paying}:{action}"))
+    assert len(reply_rows(scene, operation)) == 1 and scene.question_id() is None
+
+
+def test_the_follow_up_of_someone_else_cannot_be_answered(scene):
+    operation = a_quote_op(scene)
+    other = make_salesperson(scene.conn, scene.tenant)
+    theirs = a_notice(scene, operation, person=other, kind="quote_followup")
+    assert "ya no está vigente" in text_of(scene.say(button=f"notice:{theirs}:fell_through")) and reply_rows(scene, operation) == [] and status_of(scene, theirs) == "sent"
