@@ -234,6 +234,8 @@ def resolve_shortcut(*, text: str, button_id: str | None, pending: PendingQuesti
         resume = resume_shortcut(text, drafts or [])
         if resume:
             return resume
-    if pending is None and not has_files and is_greeting(text):
-        return Shortcut("greeting")
+    if not has_files and is_greeting(text):
+        # With a question open the greeting is not an answer to it (a hello never is): it says hello and shows the question again, with no model (document 13, declared addition PED-12). Before this
+        # it went to the router, which said "no estoy seguro de lo que necesitas" to a hello (found in a real chat, 2026-10-03).
+        return Shortcut("greeting" if pending is None else "greeting_pending")
     return None

@@ -8,7 +8,8 @@ import pytest
 from staff_bot_v2 import links, register_flow
 from staff_bot_v2.links import LinkError
 from staff_bot_v2.operation_data import Kind
-from staff_bot_v2.tests.test_register_flow import FULL, MESSAGE, conn, got, reading, route, supplier  # noqa: F401
+from staff_bot_v2.contracts import AnswersPending as AP
+from staff_bot_v2.tests.test_register_flow import FULL, MESSAGE, NONE, conn, got, proposal_button, reading, route, supplier  # noqa: F401
 from staff_bot_v2.tests.test_turn import scene  # noqa: F401
 
 LINK = "https://ag00098279-hoteldo.e-agencias.com/quotations/PR555b90a0abc"
@@ -123,3 +124,71 @@ def test_a_page_without_a_picture_costs_no_extra_call(scene, opened):
     scene.model.will(route(1), reading(**FULL))
     scene.say(f"registra esta cotización {LINK}")
     assert scene.model.calls == 2
+
+
+# --- a link as the ANSWER to a question (document 35, L8): the case of a real chat, 2026-10-02 ---
+
+WITHOUT_PRICE = dict(FULL, price=NONE, price_basis="unknown", supplier=NONE)
+ASKED = MESSAGE.replace("Precio total $48,000 MXN. Mayorista: Mayoreo Sol.", "")
+
+
+def test_a_link_pasted_as_the_answer_to_the_price_question_is_opened_and_fills_what_was_empty(scene, opened):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**WITHOUT_PRICE))
+    asked = scene.say(ASKED)
+    assert "precio total" in bodies(asked)
+    scene.model.will(route(answers=AP.YES), reading(price=got("48000", "$48,000 MXN"), price_basis="total", supplier=got("Mayoreo Sol")))
+    proposed = scene.say(LINK)
+    assert opened == [LINK] and "[Enlace: ag00098279-hoteldo.e-agencias.com]" in scene.model.shown[-1]
+    assert "Precio: $48,000 MXN" in bodies(proposed) and "Proveedor: Mayoreo Sol" in bodies(proposed)           # the supplier too: it was empty and the page says it
+
+
+def test_a_page_never_overwrites_what_the_draft_already_had(scene, opened):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**dict(WITHOUT_PRICE, destination=got("Cancún"))))
+    scene.say(ASKED)
+    scene.model.will(route(answers=AP.YES), reading(destination=got("Tulum", "Tulum"), price=got("48000", "$48,000 MXN"), price_basis="total", supplier=got("Mayoreo Sol")))
+    proposed = scene.say(LINK)
+    assert "Destino: Cancún" in bodies(proposed) and "Tulum" not in bodies(proposed)
+
+
+def test_a_link_in_an_answer_that_cannot_be_opened_is_said_and_the_question_is_asked_again(scene, monkeypatch):
+    def reader(url):
+        raise LinkError("la página cargó vacía")
+    monkeypatch.setattr(links, "read_link", reader)
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**WITHOUT_PRICE))
+    scene.say(ASKED)
+    scene.model.will(route(answers=AP.YES), reading())
+    again = scene.say(LINK)
+    assert "No pude abrir el enlace de ag00098279-hoteldo.e-agencias.com: la página cargó vacía." in bodies(again) and "precio total" in bodies(again)
+
+
+def test_a_link_as_the_answer_to_a_name_is_not_opened_because_a_name_is_taken_as_typed(scene, opened):
+    scene.model.will(route(1), reading(**dict(FULL, client_name=NONE)))
+    asked = scene.say(MESSAGE.replace("Cotización para Julián Rivas Carmona", "Cotización"))
+    assert "pasajero" in bodies(asked).lower() or "nombre" in bodies(asked).lower()
+    scene.model.will(route(answers=AP.YES))
+    scene.say(LINK)
+    assert opened == []
+
+
+def test_correcting_never_opens_a_link_a_page_would_overwrite_the_whole_draft(scene, opened):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**FULL))
+    sent = scene.say(MESSAGE)
+    scene.say(button=proposal_button(sent, "fix"))
+    scene.model.will(route(answers=AP.YES), reading(price=got("52000", "52,000"), price_basis="total"))
+    scene.say(f"el precio total es 52,000 {LINK}")
+    assert opened == []
+
+
+def test_a_link_as_the_answer_to_a_question_about_ONE_field_is_opened_too_and_the_page_is_part_of_what_the_model_reads(scene, opened):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**dict(FULL, price=NONE, price_basis="unknown")))                   # only the price is missing: a question about one field
+    asked = scene.say(MESSAGE.replace("Precio total $48,000 MXN. ", ""))                                    # the supplier IS in the message: the price is the only thing missing
+    assert "precio total" in bodies(asked) and "proveedor" not in bodies(asked).lower()
+    scene.model.will(route(answers=AP.YES), reading(price=got("48000", "$48,000 MXN"), price_basis="total"))
+    proposed = scene.say(LINK)
+    assert opened == [LINK] and "Precio total del viaje: " in scene.model.shown[-1] and "[Enlace: ag00098279-hoteldo.e-agencias.com]" in scene.model.shown[-1]
+    assert "Precio: $48,000 MXN" in bodies(proposed)

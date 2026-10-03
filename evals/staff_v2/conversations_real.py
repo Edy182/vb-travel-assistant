@@ -1752,6 +1752,45 @@ def register_a_hoteldo_link_is_opened_in_a_real_browser_and_read(scene):
     return ("ok", "") if ok else ("WRONG", f"wrote {rows}")
 
 
+def register_a_hoteldo_link_as_the_answer_to_the_price_and_supplier_question_fills_both(scene):
+    """The real chat of 2026-10-02: the bot asked for the total price and the supplier, and the person pasted the link of the quote as the answer (it was said "no vi datos de un viaje"). Document 35, L8: the link is opened and
+    fills only what was empty. The page says "5 mayores MXN$ 28,502" with no word about the total (REG-08: ask), and the supplier is only in the logo."""
+    from datetime import date
+    from decimal import Decimal
+    from renderer import app as page_reader
+    from staff_bot_v2 import links
+
+    def read(url):
+        try:
+            rendered = page_reader.render(url)
+            return links.Page(links.host_of(url), rendered.text, rendered.picture)
+        except page_reader.Refused as refused:
+            raise links.LinkError(links.REASONS.get(refused.code, "no pude leer la página")) from None
+
+    asked = scene.say("Cotización para Valerie Bala Cano a Cancún, sale el 19 de diciembre de 2026 y regresa el 26 de diciembre de 2026")
+    if new_operations(scene) or has_buttons(asked) or "precio" not in text_of(asked).lower():
+        return "WRONG", f"expected the question about the price: {text_of(asked)[:300]}"
+    real, links.read_link = links.read_link, read
+    try:
+        sent = scene.say(HOTELDO_LINK)
+        if "a cuál te refieres" in text_of(sent).lower():          # a bare link can be the answer or a new topic: the router may ask which (PED-03), and "1" is the answer; the link must be opened THEN
+            sent = scene.say("1")
+    finally:
+        links.read_link = real
+    if "no vi datos" in text_of(sent):
+        return "WRONG", f"the link was not read as the answer: {text_of(sent)[:300]}"
+    if not has_buttons(sent):                                                          # REG-08: the page does not say the price is the total
+        if "total" not in text_of(sent).lower():
+            return "ASKED", text_of(sent)[:300]
+        sent = scene.say("28,502 es el total para los cinco")
+    if not has_buttons(sent) or "Proveedor: HotelDO" not in text_of(sent):
+        return "WRONG", f"expected the summary with the supplier from the logo: {text_of(sent)[:300]}"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = new_operations(scene)
+    ok = len(rows) == 1 and rows[0][0] == "quote" and "Cancún" in rows[0][1] and rows[0][2] == date(2026, 12, 19) and rows[0][3] == date(2026, 12, 26) and rows[0][4] == Decimal("28502.00")
+    return ("ok", "") if ok else ("WRONG", f"wrote {rows}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi")]
 

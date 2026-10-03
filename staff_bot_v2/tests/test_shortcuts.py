@@ -113,9 +113,11 @@ def test_anything_more_than_a_greeting_goes_to_the_model(text):
     assert _resolve(text=text) is None and not is_greeting(text)
 
 
-def test_a_hello_while_a_question_is_open_goes_to_the_model_it_could_be_an_answer():
-    assert _resolve(text="hola", pending=FREE_TEXT) is None
-    assert _resolve(text="hola", pending=PENDING) is None
+def test_a_hello_while_a_question_is_open_is_greeted_with_the_question_shown_again_it_is_never_an_answer():
+    """CHANGED 2026-10-03 (PED-12, Edgar's decision after a real chat): this used to say a hello goes to the model "it could be an answer", and the router answered "No estoy seguro de lo que necesitas" to a hello 80 minutes
+    after the price question of a registration."""
+    assert _resolve(text="hola", pending=FREE_TEXT).route == "greeting_pending"
+    assert _resolve(text="hola", pending=PENDING).route == "greeting_pending"
 
 
 def test_a_hello_with_a_file_is_not_just_a_greeting():

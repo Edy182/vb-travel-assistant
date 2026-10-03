@@ -219,17 +219,20 @@ def _supplier_saved(data: dict) -> str:
     return text
 
 
+# What the bot does, as the list the person asked for (Edgar, 2026-10-03: "es nuestra carta de presentación"): ONE list, used by the greeting AND by "no entendí", so that every time the bot says what it can do it looks the same.
+CAPABILITIES = ("• Registrar cotizaciones y ventas\n"
+                "• Convertir una cotización en venta\n"
+                "• Cambiar o cancelar una operación\n"
+                "• Apuntar y corregir abonos\n"
+                "• Consultar tus ventas y tus números\n"
+                "• Guardar y mandarte documentos\n"
+                "• Poner recordatorios\n"
+                "• Llevar tu directorio de proveedores")
 GREETING_TEXT = ("Hola, soy Voyage, tu asistente en la agencia. Esto es lo que hago por ti:\n\n"
-                 "• Registrar cotizaciones y ventas\n"
-                 "• Convertir una cotización en venta\n"
-                 "• Cambiar o cancelar una operación\n"
-                 "• Apuntar y corregir abonos\n"
-                 "• Consultar tus ventas y tus números\n"
-                 "• Guardar y mandarte documentos\n"
-                 "• Poner recordatorios\n"
-                 "• Llevar tu directorio de proveedores\n\n"
+                 f"{CAPABILITIES}\n\n"
                  "Mándame el texto, un PDF, una captura o el enlace de la cotización. Si tienes un chat exportado de WhatsApp, escribe *chat* o *export* y te mando el enlace para subirlo.\n\n"
                  "¿Qué necesitas?")
+MAX_PENDING_SHOWN = 700
 UPLOAD_HINT = "Si tienes un chat exportado de WhatsApp, escribe *chat* o *export* y te mando el enlace para subirlo."
 
 
@@ -326,6 +329,9 @@ def result_messages(result: Result) -> list[OutputMessage]:
         return _text(f"No lo hice: {data['reason']}")
     if kind in (ResultType.QUERY, ResultType.GENERAL_ANSWER):
         return _text(data["text"])  # already checked by whoever produced it
+    if kind == ResultType.GREETING and data.get("pending_text"):
+        # A hello while a question is open (PED-12): hello, the question again, and the way out. NOT the list of what the bot does: one idea per message, and the person has something half done.
+        return _text(f"Hola. Dejamos algo pendiente:\n\n{data['pending_text'][:MAX_PENDING_SHOWN]}\n\nSi necesitas otra cosa, dime.")
     if kind == ResultType.GREETING:
         # Capability transparency (document 34 C): what it does, what it reads, and the ONE thing a person cannot discover by trying (a chat exported from WhatsApp cannot be sent: it takes a link), as a button and
         # as a word, so it works whether the buttons are real or the message went out as text.
@@ -333,9 +339,7 @@ def result_messages(result: Result) -> list[OutputMessage]:
     if kind == ResultType.OUT_OF_SCOPE:
         return _text("Con eso no te puedo ayudar; me encargo de tus ventas y cotizaciones.")
     if kind == ResultType.UNCLEAR:
-        return _text("No estoy seguro de lo que necesitas. Puedo registrar una venta o cotización, consultar una "
-                     "operación, apuntar un abono, guardar o mandarte un archivo, o poner un recordatorio. "
-                     f"{UPLOAD_HINT} ¿Cuál de esas?")
+        return _text(f"No estoy seguro de lo que necesitas. Esto es lo que puedo hacer:\n\n{CAPABILITIES}\n\n{UPLOAD_HINT} ¿Cuál de esas?")
     raise NotImplementedError(f"no message template yet for the result type '{kind}'")
 
 

@@ -489,3 +489,7 @@ the 24-hour capture window of document 15 was applied only to the questions of a
 ### Built: reading the link of a quote (2026-10-03, document 35)
 
 `register_step` opens the allowed links of the person's OWN message (never those inside an uploaded chat, `open_links=False`) through the separate renderer service, reads the page next to the message, and names the supplier from the logo with its own node (`read_page_brand`, `Mayorista (logo de la página): …`). **Declared deviations:** a model node that no sheet of document 20 lists; the logo-is-the-wholesaler heuristic (named in document 35); links inside an answer are not opened. **Measured:** the real HotelDO link, real browser and real model end to end ($0.046 a run). Document 35 has the decisions, the residual risk and how to turn it on.
+
+### Built: a link as the answer to a question, and a hello with a question open (2026-10-03)
+
+`register_flow._pages_of` opens the allowed links of an ANSWER read by the model and the page is read next to it to fill only what was empty (document 35, L8); `Corregir` and the answers taken as typed do not open links. `shortcuts` greets a hello with a question open without the model and shows the question again (document 13, PED-12). **Measured:** 29 tests, 11 mutations on a copy (two survivors were a test of mine that never reached the single-field path: fixed), the real scenario of the real chat 4 of 4 (real browser, real link, real model; $0.05 a run).
