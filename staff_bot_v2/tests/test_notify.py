@@ -11,7 +11,9 @@ import pytest
 from staff_bot_v2 import notify, outbound
 from staff_bot_v2.nodes.reminder_tools import create_reminder, get_reminder, reschedule, to_utc
 from staff_bot_v2.tests._factories import make_salesperson, make_tenant
+from datetime import date
 from staff_bot_v2.tests.test_convert_quote import quote
+from staff_bot_v2.tests.test_payment_tools import pay
 from staff_bot_v2.tests.test_register_flow import conn  # noqa: F401
 from staff_bot_v2 import twilio_content
 
@@ -37,6 +39,8 @@ def an_empty_clock(conn):
     """`tick` is global, as the real clock is: it takes every due reminder of every franchise. The database is shared with the other test files, which leave pending reminders behind, so each test
     starts with none (without this a test that makes the Nth enqueue fail was failing somebody else's reminder: a mutation survived until this was found)."""
     conn.execute("UPDATE notifications SET status = 'dismissed' WHERE status = 'pending'")
+    # The same goes for the payment notices: the generator looks at every franchise's sales, and the other files leave sales behind whose due dates fall in these tests' days.
+    conn.execute("UPDATE operations SET payment_due_date = %s WHERE type = 'sale' AND payment_due_date BETWEEN %s AND %s", (date(2030, 1, 1), date(2026, 9, 20), date(2026, 10, 20)))
     conn.commit()
 
 
@@ -172,6 +176,111 @@ def test_if_the_second_reminder_fails_the_first_is_not_committed_either_one_tran
         notify.tick(world.conn, now_utc=utc_of(local(2, 9, 5)))
     assert outbox(world.conn, world.tenant) == []
     assert [get_reminder(world.conn, world.tenant, world.person, r.id).status for r in (first, second)] == ["pending", "pending"]
+
+
+# ---- the payment notices (AVI-01 to AVI-04, AVI-07 to AVI-09) ----
+
+def a_sale(world, due, price="48000", client="Julián Rivas", destination="Cancún", owner=None):
+    return quote(world.conn, world.tenant, owner or world.person, client, destination, kind="sale", price=price, due=due)
+
+
+def notices(conn, tenant):
+    with conn.cursor() as cur:
+        cur.execute("SELECT type, stage, vendedor_id, status, expires_local FROM notifications WHERE tenant_id = %s AND type <> 'requested_reminder' ORDER BY id", (tenant,))
+        return cur.fetchall()
+
+
+@pytest.mark.parametrize("days, expected", [(7, ("payment_due_soon", 7)), (3, ("payment_due_soon", 3)), (1, ("payment_due_soon", 1)), (8, None), (5, None), (2, None), (0, None),
+                                              (-1, ("payment_overdue", 1)), (-2, ("payment_overdue", 2)), (-3, ("payment_overdue", 3)), (-4, None)])
+def test_the_days_that_have_a_notice_are_seven_three_and_one_before_and_one_two_three_after(days, expected):
+    from datetime import timedelta
+    assert notify.stage_of(date(2026, 10, 2) + timedelta(days=days), date(2026, 10, 2)) == expected
+
+
+def test_todays_stage_is_made_once_for_nine_in_the_morning_and_never_twice(world):
+    a_sale(world, date(2026, 10, 9))                                                                           # seven days after the 2nd
+    assert notify.generate_payment_notices(world.conn, now_utc=utc_of(local(2, 6, 0))) == 1
+    assert notify.generate_payment_notices(world.conn, now_utc=utc_of(local(2, 6, 1))) == 0
+    assert notices(world.conn, world.tenant) == [("payment_due_soon", 7, world.person, "pending", local(2, 9, 0))]
+
+
+def test_only_todays_stage_is_made_so_an_outage_does_not_make_up_the_missed_days(world):
+    a_sale(world, date(2026, 10, 9))
+    assert notify.generate_payment_notices(world.conn, now_utc=utc_of(local(4, 10, 0))) == 0                   # five days before: not a stage
+    assert notify.generate_payment_notices(world.conn, now_utc=utc_of(local(6, 10, 0))) == 1                   # three days before: the one that is today's
+
+
+def test_a_paid_a_cancelled_a_lost_a_quote_and_a_sale_with_no_due_date_are_never_notified(world):
+    due = date(2026, 10, 9)
+    paid = a_sale(world, due)
+    pay(world.conn, world.tenant, world.person, paid, "48000", "k-paid", pay_date=date(2026, 10, 1))
+    cancelled = a_sale(world, due, client="Ana Duarte")
+    world.conn.execute("UPDATE operations SET status = 'cancelled', closure_reason = 'Desistió' WHERE id = %s", (cancelled,))
+    quote(world.conn, world.tenant, world.person, "Luis Duarte", "Los Cabos", kind="quote")
+    world.conn.commit()
+    assert notify.generate_payment_notices(world.conn, now_utc=utc_of(local(2, 6, 0))) == 0
+
+
+def test_an_overdue_payment_also_goes_to_the_franchise_owner_and_a_coming_one_does_not(world):
+    boss = make_salesperson(world.conn, world.tenant, owner=True)
+    a_sale(world, date(2026, 10, 9))
+    a_sale(world, date(2026, 9, 30), client="Ana Duarte")                                                       # two days overdue on the 2nd
+    notify.generate_payment_notices(world.conn, now_utc=utc_of(local(2, 6, 0)))
+    assert sorted((kind, person) for kind, _, person, _, _ in notices(world.conn, world.tenant)) == sorted([("payment_due_soon", world.person), ("payment_overdue", world.person), ("payment_overdue", boss)])
+
+
+def test_when_the_owner_of_the_sale_is_the_franchise_owner_there_is_one_notice_not_two(world):
+    boss = make_salesperson(world.conn, world.tenant, owner=True)
+    a_sale(world, date(2026, 9, 30), owner=boss)
+    notify.generate_payment_notices(world.conn, now_utc=utc_of(local(2, 6, 0)))
+    assert [person for _, _, person, _, _ in notices(world.conn, world.tenant)] == [boss]
+
+
+def test_a_coming_payment_is_sent_at_nine_with_what_is_still_owed_and_its_due_date_and_not_before(world):
+    sale = a_sale(world, date(2026, 10, 9), price="48000")
+    pay(world.conn, world.tenant, world.person, sale, "20000", "k1", pay_date=date(2026, 10, 1))
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 8, 30))) == 0 and outbox(world.conn, world.tenant) == []
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 9, 1))) == 1
+    [(kind, template, variables, _, _)] = outbox(world.conn, world.tenant)
+    notice_id = world.conn.execute("SELECT id FROM notifications WHERE tenant_id = %s", (world.tenant,)).fetchone()[0]
+    assert (kind, template) == ("template", "pago_por_vencer_v1")
+    assert variables == {"1": "Julián Rivas", "2": "Cancún", "3": "$28,000 MXN", "4": "9 oct 2026", "5": str(notice_id)}
+
+
+def test_an_overdue_notice_says_how_many_days_and_goes_to_both(world):
+    boss = make_salesperson(world.conn, world.tenant, owner=True)
+    a_sale(world, date(2026, 9, 30))
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 9, 5))) == 2
+    rows = outbox(world.conn, world.tenant)
+    assert {r[1] for r in rows} == {"pago_vencido_v1"} and {r[2]["1"] for r in rows} == {"Julián Rivas"} and {r[2]["3"] for r in rows} == {"2"}
+    assert {r[3] for r in rows} == {world.conn.execute("SELECT whatsapp FROM vendedores WHERE id = %s", (p,)).fetchone()[0] for p in (world.person, boss)}
+
+
+def test_a_notice_is_checked_again_when_it_is_sent_paid_or_cancelled_since_it_was_made_is_not_notified(world):
+    paid = a_sale(world, date(2026, 10, 9), client="Ana Duarte")
+    gone = a_sale(world, date(2026, 10, 9), client="Luis Duarte")
+    notify.generate_payment_notices(world.conn, now_utc=utc_of(local(2, 6, 0)))
+    pay(world.conn, world.tenant, world.person, paid, "48000", "k-late", pay_date=date(2026, 10, 2))            # paid before nine
+    world.conn.execute("UPDATE operations SET status = 'cancelled', closure_reason = 'Desistió' WHERE id = %s", (gone,))
+    world.conn.commit()
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 9, 1))) == 0 and outbox(world.conn, world.tenant) == []
+    assert [status for _, _, _, status, _ in notices(world.conn, world.tenant)] == ["dismissed", "dismissed"]
+
+
+def test_a_due_date_that_was_moved_gets_its_own_notice_of_the_same_stage(world):
+    sale = a_sale(world, date(2026, 10, 9))
+    notify.generate_payment_notices(world.conn, now_utc=utc_of(local(2, 6, 0)))                                  # seven days before the 9th
+    world.conn.execute("UPDATE operations SET payment_due_date = %s WHERE id = %s", (date(2026, 10, 10), sale))   # moved a day: the 3rd is seven days before the new date
+    world.conn.commit()
+    assert notify.generate_payment_notices(world.conn, now_utc=utc_of(local(3, 6, 0))) == 1
+    assert [(kind, stage) for kind, stage, *_ in notices(world.conn, world.tenant)] == [("payment_due_soon", 7), ("payment_due_soon", 7)]
+
+
+def test_the_stage_is_decided_in_the_franchises_own_zone(world):
+    world.conn.execute("UPDATE tenants SET zona_horaria = 'America/Tijuana' WHERE id = %s", (world.tenant,))
+    world.conn.commit()
+    a_sale(world, date(2026, 10, 9))
+    assert notify.generate_payment_notices(world.conn, now_utc=datetime(2026, 10, 3, 5, 0, tzinfo=timezone.utc)) == 1   # 22:00 of the 2nd in Tijuana: still the seventh day before
 
 
 # ---- the provider and the configuration ----

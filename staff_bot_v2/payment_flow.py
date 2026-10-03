@@ -196,6 +196,16 @@ def log_step(conn, user: User, sale: SaleForPayment, intent: PaymentIntent, text
                     storage=storage, proof=proof)
 
 
+def start_log(conn, user: User, operation_id: int, *, today: date) -> dict:
+    """"Apuntar abono" on a payment notice (document 17): no model, the button already says what the person wants. The sale is validated like any other (PAG-05) and the amount is asked."""
+    sale = load_sale(conn, user["tenant_id"], operation_id)
+    if sale is None:
+        return _say(ResultType.NOT_FOUND)
+    if sale.type != "sale" or sale.status != "active":
+        return with_focus(_not_done("esa venta ya no acepta abonos."), sale.id)
+    return log_step(conn, user, sale, PaymentIntent(ACTION_LOG), "", today=today)
+
+
 # ---- correcting (PAG-08) ----
 
 def _payment_label(payment: PaymentRow) -> Option:
@@ -497,4 +507,4 @@ def make_payments(get_conn, adapter: llm.ProviderAdapter, storage=None):
     return graph
 
 
-__all__ = ["ACTIONS", "FLOW", "answer", "correct_proposal", "done", "drop_proof", "make_payments", "payment_executor", "pay_step"]
+__all__ = ["ACTIONS", "FLOW", "answer", "correct_proposal", "done", "drop_proof", "make_payments", "payment_executor", "pay_step", "start_log"]

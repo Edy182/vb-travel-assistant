@@ -156,7 +156,8 @@
     {"id": "a03", "button": "c:1:no", "expected": "discard_proposal"},
     {"id": "a04", "button": "notice:7:done", "expected": "reminders"},
     {"id": "a05", "button": "notice:7:postpone", "expected": "reminders"},
-    {"id": "a06", "button": "notice:9:log_payment", "expected": "payments"},
-    {"id": "a07", "button": "notice:9:understood", "expected": "close_notice"}
+    {"id": "a06", "button": "notice:9:log_payment", "expected": "notices"},
+    {"id": "a07", "button": "notice:9:understood", "expected": "notices"},
+    {"id": "a07b", "button": "notice:9:cancel_sale", "expected": "notices"}
   ]
 }

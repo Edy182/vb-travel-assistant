@@ -40,8 +40,9 @@ def test_a_confirmation_button_carries_its_proposal():
 
 
 def test_a_notice_button_carries_its_notice_and_action():
-    assert _resolve(button="notice:9:log_payment") == Shortcut("payments", {"notice_id": 9, "action": "log_payment"})
-    assert _resolve(button="notice:9:understood").route == "close_notice"
+    assert _resolve(button="notice:9:log_payment") == Shortcut("notices", {"notice_id": 9, "action": "log_payment"})
+    assert _resolve(button="notice:9:cancel_sale") == Shortcut("notices", {"notice_id": 9, "action": "cancel_sale"})
+    assert _resolve(button="notice:9:understood") == Shortcut("notices", {"notice_id": 9, "action": "understood"})
 
 
 def test_a_tap_on_this_questions_option_resumes_it_with_the_tap_as_the_reply():

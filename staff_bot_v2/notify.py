@@ -2,17 +2,21 @@
 """`notify`: the clock (document 17, request 14). It is NOT a graph step (decision 1): a separate loop of the worker that finds what is due and writes it to the outbox, where the sender already
 takes it from. No model.
 
-This first piece sends the REQUESTED REMINDERS (document 11). The automatic notices (payments, trips, quote follow-up, drafts with no reply) are the next pieces: they will use the same claim, the same
-night window and the same template path.
+Two pieces so far: the REQUESTED REMINDERS (document 11) and the PAYMENT notices (a payment coming due, a payment overdue). The rest of the automatic notices (trips, quote follow-up, drafts with no
+reply) will use the same claim, the same night window and the same template path.
 
 - **One transaction per tick** (the transactional outbox): the due rows are claimed with `FOR UPDATE SKIP LOCKED`, each one is written to the outbox and marked `sent`, and everything commits together. A
   crash before the commit leaves the rows `pending` and nothing in the outbox; after it the sender retries what it could not deliver. So no "claimed" row can be left hanging and no rescuer is needed
   (document 11, decision 3, asked for one because the claim and the sending were separate steps).
-- **Idempotent by the notice and its moment** (`notice:<id>:<when>`): two ticks, or two workers, never queue the same notice twice; a postponed reminder has a new moment, so it can be sent again.
-- **Never at night** (REC-07): nothing goes out between 22:00 and 07:00 in the person's zone, and a notice that was left waiting by the night or by an outage goes at 8:00, not at 7:00 (`may_send`).
-- **A late notice says so** (decision 4, AVI-09): a reminder more than half an hour past its moment carries "(era para el ...)" in its text; it is still sent, never dropped.
-- **Always a template** (decision 6): the message that reaches the person is the approved template `recordatorio_v1` with its variables and its buttons (`notice:<id>:done|postpone`, which `shortcuts` already routes).
-  The send is only turned on when the worker is given the template's sid (`TWILIO_TEMPLATE_SIDS`); until Meta approves the templates the rows simply stay `pending`.
+- **The payment notices are rows too** (`generate_payment_notices`): each tick creates, for every active sale with a balance, the row of TODAY's stage (7, 3 or 1 days before the due date; 1, 2 or 3
+  days after it), at 9:00 in the franchise's zone (AVI-02, AVI-07). Only today's stage (AVI-09): after an outage the missed days are not made up. The key carries the due date, so a due date that was
+  changed gets its own notices. The same row then goes through the same sending as a reminder.
+- **Still valid when sent** (AVI-04): a payment notice is checked again at the moment of sending; a sale that was paid or cancelled meanwhile is not notified (the row is dismissed).
+- **Who** (AVI-03): the sale's owner; an OVERDUE payment also goes to the franchise's owner(s), who are not copied on the others (document 17, decision 9).
+- **Never at night** (REC-07): nothing goes out between 22:00 and 07:00 in the person's zone, and a notice left waiting by the night or by an outage goes at 8:00, not at 7:00 (`may_send`).
+- **A late reminder says so** (decision 5, AVI-09): more than half an hour past its moment, its text carries "(era para el ...)"; it is still sent, never dropped.
+- **Always a template** (decision 6): `recordatorio_v1`, `pago_por_vencer_v1` or `pago_vencido_v1`, with the variables and the buttons' notice id (`notice:<id>:...`, which `shortcuts` routes). The send is only
+  turned on when the worker is given the template's sid (`TWILIO_TEMPLATE_SIDS`); until Meta approves the templates the rows simply stay `pending`.
 
 Nothing in this file imports `langgraph` or `langchain`.
 """
@@ -20,17 +24,23 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from staff_bot_v2 import outbound
-from staff_bot_v2.summaries import format_moment
+from staff_bot_v2.nodes.reminder_tools import to_utc
+from staff_bot_v2.summaries import format_date, format_money, format_moment
 
 log = logging.getLogger(__name__)
-TEMPLATE_OF = {"requested_reminder": "recordatorio_v1"}
+TEMPLATE_OF = {"requested_reminder": "recordatorio_v1", "payment_due_soon": "pago_por_vencer_v1", "payment_overdue": "pago_vencido_v1"}
 NIGHT_FROM, NIGHT_TO, MORNING = time(22, 0), time(7, 0), time(8, 0)
+NOTICE_AT = time(9, 0)                 # AVI-07: the automatic notices go at nine in the morning
 LATE_AFTER = timedelta(minutes=30)
 MAX_PER_TICK = 20
+DUE_SOON_DAYS = (7, 3, 1)              # AVI-02: days BEFORE the due date (numbers proposed in document 02)
+OVERDUE_DAYS = (1, 2, 3)               # AVI-08: every day for three days after it
+ZONE = "America/Mexico_City"
 
 
 def may_send(now_local: datetime, scheduled_local: datetime) -> bool:
@@ -58,26 +68,96 @@ def reminder_message(row: dict, now_utc: datetime) -> tuple[str, dict]:
     return TEMPLATE_OF["requested_reminder"], {"1": text, "2": sale, "3": str(row["id"])}
 
 
-def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) -> int:
-    """Sends what is due now. Returns how many reminders were queued. One transaction: claim, write to the outbox, mark sent, commit."""
+def payment_message(row: dict, today: date) -> tuple[str, dict]:
+    """(the template, its variables) for a payment notice, from the sale as it is NOW (so the amount is what is still owed today). `pago_por_vencer_v1`: 1 client, 2 destination, 3 amount due, 4 due
+    date, 5 the notice's id; `pago_vencido_v1`: 1 client, 2 destination, 3 days overdue, 4 the notice's id."""
+    client, destination = _clean(row["client"]), _clean(row["destination"])
+    if row["type"] == "payment_overdue":
+        return TEMPLATE_OF["payment_overdue"], {"1": client, "2": destination, "3": str((today - row["due"]).days), "4": str(row["id"])}
+    return TEMPLATE_OF["payment_due_soon"], {"1": client, "2": destination, "3": format_money(row["balance"], row["currency"]), "4": format_date(row["due"]), "5": str(row["id"])}
+
+
+def stage_of(due: date, today: date) -> tuple[str, int] | None:
+    """(the notice type, its stage) for TODAY, or None when today is not one of its days (AVI-02, AVI-08, AVI-09: only today's stage)."""
+    days = (due - today).days
+    if days in DUE_SOON_DAYS:
+        return "payment_due_soon", days
+    if -days in OVERDUE_DAYS:
+        return "payment_overdue", -days
+    return None
+
+
+def generate_payment_notices(conn, *, now_utc: datetime | None = None) -> int:
+    """Creates today's payment notices (rows `pending` for 9:00 local). Idempotent: the key is the sale, its due date and the stage, plus the recipient. Returns how many rows were new."""
     now_utc = now_utc or datetime.now(timezone.utc)
+    window = (now_utc.date() - timedelta(days=4), now_utc.date() + timedelta(days=8))   # wide enough for any zone: the stage is decided per franchise below
+    made = 0
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT o.id, o.tenant_id, o.vendedor_id, o.payment_due_date, t.zona_horaria, o.sale_price, "
+                "COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0), "
+                "COALESCE((SELECT array_agg(v.id) FROM vendedores v WHERE v.tenant_id = o.tenant_id AND v.es_dueno), '{}') "
+                "FROM operations o JOIN tenants t ON t.id = o.tenant_id "
+                "WHERE o.type = 'sale' AND o.status = 'active' AND o.payment_due_date BETWEEN %s AND %s", window)
+            sales = cur.fetchall()
+        for op_id, tenant_id, owner_id, due, tz_name, price, paid, owners in sales:
+            if Decimal(price or 0) - Decimal(paid) <= 0:   # AVI-04: already paid
+                continue
+            tz_name = tz_name or ZONE
+            today = now_utc.astimezone(ZoneInfo(tz_name)).date()
+            found = stage_of(due, today)
+            if found is None:
+                continue
+            kind, stage = found
+            recipients = [owner_id] + ([o for o in owners if o != owner_id] if kind == "payment_overdue" else [])   # AVI-03: an overdue payment also goes to the franchise's owner(s)
+            at = datetime.combine(today, NOTICE_AT)
+            with conn.cursor() as cur:
+                for person in recipients:
+                    cur.execute(
+                        "INSERT INTO notifications (tenant_id, vendedor_id, type, operation_id, expires_at, expires_local, timezone, stage, idempotency_key) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                        "ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING",
+                        (tenant_id, person, kind, op_id, to_utc(at, tz_name), at, tz_name, stage, f"{kind}:{op_id}:{due.isoformat()}:{stage}:{person}"))
+                    made += cur.rowcount
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return made
+
+
+def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) -> int:
+    """Creates today's payment notices and sends what is due now. Returns how many notices were queued. The sending is one transaction: claim, write to the outbox, mark sent, commit."""
+    now_utc = now_utc or datetime.now(timezone.utc)
+    generate_payment_notices(conn, now_utc=now_utc)
     sent = 0
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT n.id, n.tenant_id, n.vendedor_id, n.text, n.expires_at, n.expires_local, n.timezone, v.whatsapp, c.name, o.destination "
+                "SELECT n.id, n.tenant_id, n.vendedor_id, n.type, n.text, n.expires_at, n.expires_local, n.timezone, v.whatsapp, c.name, o.destination, o.currency, o.type, o.status, "
+                "o.payment_due_date, COALESCE(o.sale_price, 0) - COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0) "
                 "FROM notifications n JOIN vendedores v ON v.id = n.vendedor_id AND v.tenant_id = n.tenant_id "
                 "LEFT JOIN operations o ON o.id = n.operation_id LEFT JOIN clients c ON c.id = o.client_id "
-                "WHERE n.type = 'requested_reminder' AND n.status = 'pending' AND n.expires_at <= %s ORDER BY n.expires_at, n.id LIMIT %s FOR UPDATE OF n SKIP LOCKED",
-                (now_utc, limit))
+                "WHERE n.type = ANY(%s) AND n.status = 'pending' AND n.expires_at <= %s ORDER BY n.expires_at, n.id LIMIT %s FOR UPDATE OF n SKIP LOCKED",
+                (list(TEMPLATE_OF), now_utc, limit))
             due = cur.fetchall()
-        for id_, tenant_id, person, text, expires_at, expires_local, tz_name, number, client, destination in due:
+        for id_, tenant_id, person, kind, text, expires_at, expires_local, tz_name, number, client, destination, currency, op_type, op_status, due_date, balance in due:
             if not number:
-                log.warning("reminder %s cannot be sent: the person has no WhatsApp number", id_)
+                log.warning("notice %s cannot be sent: the person has no WhatsApp number", id_)
                 continue
-            if not may_send(now_utc.astimezone(ZoneInfo(tz_name or "America/Mexico_City")).replace(tzinfo=None), expires_local):
+            zone = ZoneInfo(tz_name or ZONE)
+            now_local = now_utc.astimezone(zone).replace(tzinfo=None)
+            if not may_send(now_local, expires_local):
                 continue
-            template, variables = reminder_message({"id": id_, "text": text, "expires_at": expires_at, "expires_local": expires_local, "client": client, "destination": destination}, now_utc)
+            if kind == "requested_reminder":
+                template, variables = reminder_message({"id": id_, "text": text, "expires_at": expires_at, "expires_local": expires_local, "client": client, "destination": destination}, now_utc)
+            else:
+                if not (op_type == "sale" and op_status == "active" and balance > 0 and due_date is not None):   # AVI-04: paid or cancelled since it was made: not notified
+                    with conn.cursor() as cur:
+                        cur.execute("UPDATE notifications SET status = 'dismissed' WHERE id = %s AND tenant_id = %s", (id_, tenant_id))
+                    continue
+                template, variables = payment_message({"id": id_, "type": kind, "client": client, "destination": destination, "currency": currency, "balance": Decimal(balance), "due": due_date},
+                                                      now_local.date())
             outbound.enqueue_message(conn, tenant_id, person, number, "template", {"template": template}, template=template, variables=variables,
                                      idempotency_key=f"notice:{id_}:{expires_local.isoformat(timespec='minutes')}", commit=False)
             with conn.cursor() as cur:
@@ -90,4 +170,4 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
     return sent
 
 
-__all__ = ["TEMPLATE_OF", "may_send", "reminder_message", "tick"]
+__all__ = ["TEMPLATE_OF", "generate_payment_notices", "may_send", "payment_message", "reminder_message", "stage_of", "tick"]
