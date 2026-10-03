@@ -2,14 +2,17 @@
 """`prepare_material`, the code step before `read_material` (document 06, "Retrieval"; document 34, section A): the attachments of a registration become TEXT, so what is read, checked and asked
 afterwards (REG-08, REG-10, the drafts, the doubts) does not change.
 
-Today it reads two kinds of attachment, both with no model:
+It reads two kinds of attachment with no model:
 
 - **`text/plain`**: an exported chat or any text file (as before). It cannot arrive through Twilio (document 34, "what turned out false"); it is kept for the day it can (the upload page).
 - **A PDF that has a text layer**: its text is extracted locally with `pypdf` (document 34, D1). The text of a PDF made by a wholesaler's system is exact, so `read_material`'s rule that every value must appear
   literally in the material keeps its meaning, which it would not over a picture of the page. A PDF with little or no text is a SCANNED one: it is not read here (a model has to look at it: document 34, D3,
   not built) and the person is told, so nothing is silently lost.
 
-Everything else (images, zips, a corrupted file, one over the caps) is said, never guessed: the registration goes on with the text of the message, or stops and says what was not read.
+**Images and scanned PDFs are only SELECTED here** (`Prepared.for_model`): the model call is `transcribe_document`'s, made by the caller after the idempotency check of the turn, so a re-run of a dead turn does not pay twice
+(document 34 D3). Selection is where the identity-document rule starts (D4): a file whose name suggests an ID, or an image or scan sent with a message that says so, is NOT selected, and a cap on how many are (`MAX_MODEL_FILES`).
+
+Everything else (a zip, a corrupted file, one over the caps) is said, never guessed: the registration goes on with the text of the message, or stops and says what was not read.
 
 **Bounds (document 34, D2), checked BEFORE the file is opened or read whole:** at most `MAX_FILES` files per message, a PDF of at most `MAX_PDF_BYTES` and `MAX_PDF_PAGES` pages. `pypdf` itself refuses a stream that
 decompresses past `ZLIB_MAX_OUTPUT_LENGTH` (75 MB by default; lowered here, our PDFs are small) and its documentation warns that a huge content stream can need gigabytes of memory, which is why the size and page caps
@@ -29,6 +32,7 @@ import re
 from dataclasses import dataclass
 
 from staff_bot_v2 import wording
+from staff_bot_v2.nodes.transcribe_document import suspected_identity
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +42,18 @@ MAX_PDF_BYTES = 5 * 1024 * 1024
 MIN_CHARS_PER_PAGE = 80             # below this on average a PDF is taken as scanned (a guess; see the docstring)
 MAX_STREAM_BYTES = 20_000_000       # what pypdf may decompress from one stream (its own default is 75 MB)
 MAX_TEXT_FILE_CHARS = wording.MAX_TEXT_CHARS * 40
+MAX_MODEL_FILES = 3                 # images and scans a model reads for one message (one call; cost and the lease of a turn)
+MAX_IMAGE_BYTES = 5 * 1024 * 1024   # Twilio's own limit for an image
+IMAGE_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
+ID_NOTE = "parece una identificación y no las leo; si quieres guardarla dime «guarda el pasaporte de Julián»"
+
+
+@dataclass(frozen=True)
+class ModelFile:
+    name: str
+    kind: str                       # "image" or "pdf"
+    media_type: str
+    path: str
 
 
 @dataclass(frozen=True)
@@ -45,6 +61,7 @@ class Prepared:
     text: str                       # everything that could be read, joined; "" when nothing
     notes: tuple[str, ...]          # one line per attachment that was NOT read, with the reason
     unread: bool                    # at least one attachment was not read
+    for_model: tuple[ModelFile, ...] = ()   # images and scanned PDFs that `transcribe_document` has to read
 
 
 def _safe_name(name: str) -> str:
@@ -52,8 +69,11 @@ def _safe_name(name: str) -> str:
     return (cleaned[:50] or "archivo")
 
 
+SCANNED = "scanned"
+
+
 def _pdf_text(raw: bytes) -> tuple[str | None, str | None]:
-    """(the text, None) or (None, why not). `why` is a phrase that finishes "No leí «x.pdf»: ..." """
+    """(the text, None), (None, why not) or (None, `SCANNED`): a PDF with almost no text goes to the model. `why` is a phrase that finishes "No leí «x.pdf»: ..." """
     if len(raw) > MAX_PDF_BYTES:
         return None, f"pesa más de {MAX_PDF_BYTES // (1024 * 1024)} MB; mándame las páginas que importan"
     from pypdf import PdfReader
@@ -71,8 +91,18 @@ def _pdf_text(raw: bytes) -> tuple[str | None, str | None]:
         log.warning("a PDF could not be opened", exc_info=True)
         return None, "no pude abrirlo"
     if len(text) < MIN_CHARS_PER_PAGE * max(pages, 1):
-        return None, "parece escaneado (no trae texto) y todavía no leo escaneos ni imágenes"
+        return None, SCANNED
     return text, None
+
+
+def _select_for_model(chosen: list[ModelFile], candidate: ModelFile, message: str) -> str | None:
+    """Adds the file to those a model reads; None when it was added, else why it was not: the message that came with a PICTURE or a scan says it is an identity document (document 34 D4), or the cap."""
+    if suspected_identity("", message or ""):
+        return ID_NOTE
+    if len(chosen) >= MAX_MODEL_FILES:
+        return f"leo hasta {MAX_MODEL_FILES} imágenes por mensaje"
+    chosen.append(candidate)
+    return None
 
 
 def prepare_material(text: str, files: list[dict]) -> Prepared:
@@ -86,11 +116,19 @@ def prepare_material(text: str, files: list[dict]) -> Prepared:
         else:
             readable.append((name, file))
     labelled = len(readable) > 1
+    for_model: list[ModelFile] = []
     for name, file in readable:
         mime, path = file.get("mime"), file.get("path")
         body = reason = None
         if not path:
             reason = "no me llegó el archivo"
+        elif suspected_identity(name, ""):
+            reason = ID_NOTE
+        elif mime in IMAGE_TYPES:
+            if (file.get("size_bytes") or 0) > MAX_IMAGE_BYTES:
+                reason = f"pesa más de {MAX_IMAGE_BYTES // (1024 * 1024)} MB; mándame una captura más ligera"
+            else:
+                reason = _select_for_model(for_model, ModelFile(name, "image", mime, path), text)
         elif mime == "text/plain":
             with open(path, "rb") as handle:
                 body = handle.read(MAX_TEXT_FILE_CHARS).decode("utf-8", errors="replace")
@@ -98,13 +136,17 @@ def prepare_material(text: str, files: list[dict]) -> Prepared:
             with open(path, "rb") as handle:
                 raw = handle.read(MAX_PDF_BYTES + 1)
             body, reason = _pdf_text(raw)
+            if reason == SCANNED:
+                body, reason = None, _select_for_model(for_model, ModelFile(name, "pdf", "application/pdf", path), text)
         else:
-            reason = "todavía no leo imágenes ni este tipo de archivo"
+            reason = "no leo este tipo de archivo; mándame una captura, un PDF o el texto"
+        if body is None and reason is None:
+            continue                  # selected for the model: its text comes later
         if body is None:
             notes.append(f"No leí «{name}»: {reason}.")
         else:
             parts.append(f"[Archivo: {name}]\n{body}" if labelled else body)
-    return Prepared("\n\n".join(parts), tuple(notes), bool(notes))
+    return Prepared("\n\n".join(parts), tuple(notes), bool(notes), tuple(for_model))
 
 
-__all__ = ["MAX_FILES", "MAX_PDF_BYTES", "MAX_PDF_PAGES", "MIN_CHARS_PER_PAGE", "Prepared", "prepare_material"]
+__all__ = ["ID_NOTE", "MAX_FILES", "MAX_MODEL_FILES", "MAX_PDF_BYTES", "MAX_PDF_PAGES", "MIN_CHARS_PER_PAGE", "ModelFile", "Prepared", "prepare_material"]

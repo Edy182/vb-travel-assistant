@@ -148,7 +148,7 @@ def call_model_with_spend(
     conn, tenant_id: int, node: str, adapter: llm.ProviderAdapter, *,
     system: str, user: str, schema: type[T],
     salesperson_id: int | None = None, temperature: float = 0.0, max_tokens: int = 1024,
-    retries: int = 1,
+    retries: int = 1, attachments: tuple = (),
 ) -> llm.CallResult:
     """What a node calls in practice: checks the budget, calls the model,
     logs the spend. If the provider rejects it because of ITS OWN cap
@@ -166,7 +166,7 @@ def call_model_with_spend(
     try:
         result = llm.call_model(
             adapter, system=system, user=user, schema=schema,
-            temperature=temperature, max_tokens=max_tokens, retries=retries,
+            temperature=temperature, max_tokens=max_tokens, retries=retries, attachments=tuple(attachments),
         )
     except Exception as e:
         if _is_provider_cap(adapter.provider, e):

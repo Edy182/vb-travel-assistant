@@ -57,6 +57,8 @@ import time
 from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
+import base64
+
 from pydantic import BaseModel, ValidationError
 
 T = TypeVar("T", bound=BaseModel)
@@ -71,6 +73,16 @@ USD_PRICE_PER_MILLION: dict[tuple[str, str], tuple[float, float]] = {
     ("openai", "gpt-5-nano"): (0.05, 0.40),
     ("google", "gemini-3.1-flash-lite"): (0.25, 1.50),
 }
+
+
+@dataclass(frozen=True)
+class Attachment:
+    """A file the model has to SEE (document 34): an image or a PDF. It goes before the text of the request, introduced by its `label` when it has one (Anthropic's vision and PDF guidance:
+    the file first, then the question; several files each introduced by a short label)."""
+    kind: str            # "image" or "pdf"
+    media_type: str
+    data: bytes
+    label: str = ""
 
 
 class InvalidOutputError(Exception):
@@ -119,7 +131,8 @@ class ProviderAdapter(Protocol):
 
     def call(self, *, system: str, user: str, schema: type[T],
               temperature: float = 0.0, max_tokens: int = 1024) -> CallResult:
-        """Makes the call and returns the output ALREADY validated against
+        """(An adapter that is given files also takes `attachments=`; `call_model` only passes it when there are some, so a text-only adapter never sees the argument.)
+        Makes the call and returns the output ALREADY validated against
         `schema`. Raises `InvalidOutputError` if it doesn't -- lets the
         provider's own exception (spend cap, network, etc.) propagate as-is,
         without wrapping it: document 05 says those errors are not retried
@@ -129,14 +142,15 @@ class ProviderAdapter(Protocol):
 
 def call_model(adapter: ProviderAdapter, *, system: str, user: str,
                 schema: type[T], temperature: float = 0.0, max_tokens: int = 1024,
-                retries: int = 1) -> CallResult:
+                retries: int = 1, attachments: tuple = ()) -> CallResult:
     """One retry if the output doesn't meet the schema (document 05), with
     the SAME adapter -- the node decides the provider, not this function."""
     last_error: Exception | None = None
     for attempt in range(retries + 1):
         try:
+            extra = {"attachments": attachments} if attachments else {}
             result = adapter.call(system=system, user=user, schema=schema,
-                                   temperature=temperature, max_tokens=max_tokens)
+                                   temperature=temperature, max_tokens=max_tokens, **extra)
             result.attempts = attempt + 1
             return result
         except (ValidationError, InvalidOutputError) as e:
@@ -173,12 +187,26 @@ class AnthropicAdapter:
         self._client = wrap_anthropic(client)
         self.model = model
 
-    def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024) -> CallResult:
+    @staticmethod
+    def _content(user: str, attachments) -> "str | list[dict]":
+        """The user turn: the text alone, or the files first (each one preceded by its label) and then the text. Base64, so nothing is stored on Anthropic's side beyond the request (its FAQ)."""
+        if not attachments:
+            return user
+        blocks: list[dict] = []
+        for item in attachments:
+            if item.label:
+                blocks.append({"type": "text", "text": f"{item.label}:"})
+            source = {"type": "base64", "media_type": item.media_type, "data": base64.b64encode(item.data).decode("ascii")}
+            blocks.append({"type": "document" if item.kind == "pdf" else "image", "source": source})
+        blocks.append({"type": "text", "text": user})
+        return blocks
+
+    def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024, attachments=()) -> CallResult:
         t0 = time.perf_counter()
         response = self._client.messages.create(
             model=self.model,
             system=system,
-            messages=[{"role": "user", "content": user}],
+            messages=[{"role": "user", "content": self._content(user, attachments)}],
             max_tokens=max_tokens,
             output_config={"format": {"type": "json_schema",
                                        "schema": _with_additional_properties_false(schema.model_json_schema())}},
@@ -212,7 +240,9 @@ class OpenAIAdapter:
         self._client = wrap_openai(openai.OpenAI(api_key=api_key))
         self.model = model
 
-    def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024) -> CallResult:
+    def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024, attachments=()) -> CallResult:
+        if attachments:
+            raise NotImplementedError(f"the {self.provider} adapter does not take files: production reads images and PDFs with Anthropic only (document 34)")
         # Does NOT send `temperature`: proven 2026-09-28 with a real call --
         # gpt-5-nano rejects it with 400 "Unsupported parameter: 'temperature'
         # is not supported with this model" (it's from the reasoning-model
@@ -258,7 +288,9 @@ class GoogleAdapter:
         self._client = wrap_gemini(genai.Client(api_key=api_key))
         self.model = model
 
-    def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024) -> CallResult:
+    def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024, attachments=()) -> CallResult:
+        if attachments:
+            raise NotImplementedError(f"the {self.provider} adapter does not take files: production reads images and PDFs with Anthropic only (document 34)")
         from google.genai import types
         t0 = time.perf_counter()
         response = self._client.models.generate_content(

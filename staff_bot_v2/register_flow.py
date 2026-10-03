@@ -35,7 +35,8 @@ from staff_bot_v2.focus import in_focus, with_focus
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import FIELD_PHRASE, AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.read_material import Extraction, read_material
-from staff_bot_v2.nodes.prepare_material import prepare_material
+from staff_bot_v2.nodes.prepare_material import ID_NOTE, ModelFile, prepare_material
+from staff_bot_v2.nodes.transcribe_document import transcribe_documents
 from staff_bot_v2.nodes.convert_operation import can_convert, find_convertible_quotes, load_quote
 from staff_bot_v2.nodes.resolve_supplier import Outcome as SupplierOutcome
 from staff_bot_v2.nodes.resolve_supplier import resolve_supplier
@@ -255,10 +256,26 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
 
 # --- request 1 and 2: the first message ---
 
-def _material_of(text: str, files: list[dict]) -> tuple[str, str | None]:
-    """The text to read, and a note for the person about each attachment that could not be read, with the reason (`prepare_material`: a `.txt` and a PDF with a text layer are read)."""
-    prepared = prepare_material(text, files)
-    return prepared.text, " ".join(prepared.notes) or None
+def _read_with_vision(conn, adapter, user: User, files: tuple[ModelFile, ...]) -> tuple[str, list[str]]:
+    """The images and scanned PDFs of the message, transcribed by ONE model call (`transcribe_document`): (the text of those that could be read, a note for each one that could not). A sensitive file (an
+    identity document the name did not give away) is dropped without a word of its content (document 34 D4); an answer that does not cover the files reads none of them."""
+    attachments = []
+    for item in files:
+        with open(item.path, "rb") as handle:
+            attachments.append(llm.Attachment(item.kind, item.media_type, handle.read()))
+    try:
+        transcripts = transcribe_documents(conn, user["tenant_id"], adapter, attachments, salesperson_id=user["salesperson_id"])
+    except llm.InvalidOutputError:
+        return "", [f"No leí «{item.name}»: no pude leerlo." for item in files]
+    parts, notes = [], []
+    for item, transcript in zip(files, transcripts):
+        if transcript.sensitive:
+            notes.append(f"No leí «{item.name}»: {ID_NOTE}.")
+        elif not transcript.readable or not transcript.text:
+            notes.append(f"No leí «{item.name}»: no se alcanza a leer; mándalo más claro o pásame el texto.")
+        else:
+            parts.append(f"[Archivo: {item.name} (leído de una imagen)]\n{transcript.text}")
+    return "\n\n".join(parts), notes
 
 
 def _unread_reason(note: str | None) -> str:
@@ -272,16 +289,24 @@ def _nothing_read(extraction: Extraction) -> bool:
                     data.supplier_name, data.client_phone))
 
 
+LOOKED_AT_A_PICTURE = "Leí el archivo de una imagen: revisa las cifras contra el original."
+
+
 def register_step(conn, adapter, user: User, text: str, files: list[dict], kind: Kind, *, today: date, turn_key: str | None = None) -> dict:
-    material, file_note = _material_of(text, files)
-    if not material.strip():
-        return _not_done(_unread_reason(file_note) if files else NOTHING_TO_READ)
+    prepared = prepare_material(text, files)
+    if not prepared.text.strip() and not prepared.for_model:
+        return _not_done(_unread_reason(" ".join(prepared.notes) or None) if files else NOTHING_TO_READ)
     made = drafts.find_by_turn(conn, user["tenant_id"], user["salesperson_id"], turn_key)
-    if made is not None:  # this turn ran before and died: same draft, no second reading (it costs, and a model may answer differently)
+    if made is not None:  # this turn ran before and died: same draft, no second reading (it costs, and a model may answer differently), and no second look at the pictures
         draft, status = made
         if status != "open":
             return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
         return advance(conn, user, draft.id, draft.data, draft.doubts, today=today)
+    seen, vision_notes = _read_with_vision(conn, adapter, user, prepared.for_model) if prepared.for_model else ("", [])
+    material = "\n\n".join(part for part in (prepared.text, seen) if part.strip())
+    file_note = " ".join([*prepared.notes, *vision_notes]) or None
+    if not material.strip():
+        return _not_done(_unread_reason(file_note))
     try:
         extraction = read_material(conn, user["tenant_id"], adapter, material=material, kind=kind, today=today,
                                    salesperson_id=user["salesperson_id"])
@@ -292,8 +317,9 @@ def register_step(conn, adapter, user: User, text: str, files: list[dict], kind:
     draft = drafts.create_draft(conn, user["tenant_id"], user["salesperson_id"], extraction.data, doubts=extraction.doubts,
                                 material=material, model=adapter.model, turn_key=turn_key)
     update = advance(conn, user, draft.id, extraction.data, extraction.doubts, today=today, price_unclear=extraction.price_unit_unclear)
-    if file_note:  # FIRST, so it merges with the texts before the question: `respond` allows 3 messages a turn and refuses more
-        update["output"] = [*[m.model_dump() for m in wording.text_messages(file_note)], *(update.get("output") or [])]
+    notice = " ".join(part for part in (file_note, LOOKED_AT_A_PICTURE if seen.strip() else None) if part)
+    if notice:  # FIRST, so it merges with the texts before the question: `respond` allows 3 messages a turn and refuses more
+        update["output"] = [*[m.model_dump() for m in wording.text_messages(notice)], *(update.get("output") or [])]
     return update
 
 
