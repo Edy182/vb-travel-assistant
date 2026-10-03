@@ -54,6 +54,16 @@ def folio_in(text: str | None) -> int | None:
     return int(found.group(1)) if found else None
 
 
+# The WHOLE message asks for one operation by its folio and for nothing else: "folio 7006", "el folio 7006", "dime del folio 7006", "detalle del folio #7006". It is what the footer of every list invites, so the person gets the whole record (the card of
+# `compose_answer.render_detail`, document 07). A message with any other word ("a qué hora sale el folio 3", "cancela el folio 3") is not this: it asks for ONE fact, or for another action, and goes the way it always went.
+_FOLIO_ASK = re.compile(r"(?:(?:dime|dame|muestrame|ensename|ver|quiero ver|detalle|detalles|datos|info|informacion|todo)\s+)*(?:(?:del|de|el|la|sobre)\s+)*folio\s*(?:numero|num|no|n)?\s*\d{1,7}")
+
+
+def asks_for_a_folio(text: str | None) -> bool:
+    plain = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode("ascii").lower()
+    return bool(_FOLIO_ASK.fullmatch(" ".join(re.sub(r"[^a-z0-9]+", " ", plain).split())))
+
+
 def significant_words(reference: str | None) -> str:
     """The words of a reference that can name a client or a destination (no accents, lower case), or "" if there are none."""
     plain = unicodedata.normalize("NFKD", reference or "").encode("ascii", "ignore").decode("ascii").lower()

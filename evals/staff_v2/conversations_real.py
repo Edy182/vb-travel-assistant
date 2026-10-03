@@ -1766,6 +1766,26 @@ def query_a_list_of_quotes_is_ordered_and_always_the_same_shape(scene):
     return ("ok", "") if "Dani Cuatro" in detail and "Ana Uno" not in detail else ("WRONG", f"folio detail: {detail[:300]}")
 
 
+def query_the_detail_of_a_folio_is_a_card_for_a_sale_and_for_a_quote_and_one_fact_stays_in_prose(scene):
+    """Edgar, 2026-10-03: "cuando da el detalle ... en un formato ordenado de lista", for quotes and sales. The real router and the real plan decide that "folio N" asks for the operation; the card is code. A question about ONE fact of the same operation
+    is still answered by the model, in prose. The destination is new on every run: the test database keeps what earlier runs registered."""
+    import time
+    from staff_bot_v2.tests.test_convert_quote import quote
+    place = f"Tromso{int(time.time()) % 1000000}"
+    sold = _with_folio(scene, seed_sale(scene, "Norma Beltrán Ríos", place, price="50000", commission="3000"), 7101)
+    quoted = _with_folio(scene, quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", place), 7102)
+    card = text_of(scene.say("folio 7101"))
+    if not card.startswith("*Folio 7101: Norma Beltrán Ríos*\nVenta activa\n\n*Viaje*\nDestino: " + place) or "*Dinero*\nPrecio: $50,000 MXN" not in card or "Sin registrar:" not in card:
+        return "WRONG", f"sale: {card[:400]}"
+    quoted_card = text_of(scene.say("dime del folio 7102"))
+    if not quoted_card.startswith("*Folio 7102: Valerie Bala Cano*\nCotización activa\n\n*Viaje*") or "Saldo" in quoted_card:
+        return "WRONG", f"quote: {quoted_card[:400]}"
+    prose = text_of(scene.say("cuánto debe Norma del folio 7101"))
+    if prose.startswith("*Folio") or "*Viaje*" in prose or "18" in prose and "$" not in prose:
+        return "WRONG", f"one fact should stay in prose: {prose[:300]}"
+    return ("ok", "") if "$" in prose else ("WRONG", f"no amount in the answer: {prose[:300]}")
+
+
 def _with_folio(scene, operation_id, number):
     with scene.conn.cursor() as cur:
         cur.execute("UPDATE operations SET folio_number = NULL WHERE tenant_id = %s AND folio_number = %s", (scene.tenant, number))
