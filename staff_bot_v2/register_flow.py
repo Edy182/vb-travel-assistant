@@ -29,7 +29,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from staff_bot_v2 import chat_upload, confirm, drafts, llm, registration, spend, wording
+from staff_bot_v2 import chat_upload, confirm, drafts, links, llm, registration, spend, wording
 from staff_bot_v2.contracts import DocumentType, ResultType, State, User
 from staff_bot_v2.documents import MAX_FILE_BYTES, validate_file
 from staff_bot_v2.nodes.save_document import save_document
@@ -37,6 +37,7 @@ from staff_bot_v2.focus import in_focus, with_focus
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import FIELD_PHRASE, AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.read_material import Extraction, read_material
+from staff_bot_v2.nodes.read_page_brand import read_page_brand
 from staff_bot_v2.nodes.prepare_material import ID_NOTE, ModelFile, prepare_material
 from staff_bot_v2.nodes.transcribe_document import transcribe_documents
 from staff_bot_v2.nodes.convert_operation import can_convert, find_convertible_quotes, load_quote
@@ -281,6 +282,16 @@ def _read_with_vision(conn, adapter, user: User, files: tuple[ModelFile, ...]) -
     return "\n\n".join(parts), notes, read
 
 
+def _brand_of(conn, adapter, user: User, page: links.Page) -> str | None:
+    """The brand the logo of an opened page shows (`read_page_brand`, document 35), or None: no picture, or the model's answer did not meet the schema. In that case nothing is added and the bot asks for the supplier like it does for any text without one."""
+    if page.picture is None:
+        return None
+    try:
+        return read_page_brand(conn, user["tenant_id"], adapter, page.picture, salesperson_id=user["salesperson_id"])
+    except llm.InvalidOutputError:
+        return None
+
+
 def _keep_source_files(conn, storage, user: User, draft_id: int, files: list[ModelFile]) -> int:
     """Document 34 D10: the PDFs and pictures that were READ are kept as pending documents of the franchise (not yet anyone's operation); the draft records their ids, and the confirmation attaches them to the
     operation. Nothing is kept without storage (tests, a worker without a bucket), for a file that cannot be validated, or for an exported chat (never)."""
@@ -314,7 +325,8 @@ def _nothing_read(extraction: Extraction) -> bool:
 LOOKED_AT_A_PICTURE = "Leí el archivo de una imagen: revisa las cifras contra el original."
 
 
-def register_step(conn, adapter, user: User, text: str, files: list[dict], kind: Kind, *, today: date, turn_key: str | None = None, storage=None) -> dict:
+def register_step(conn, adapter, user: User, text: str, files: list[dict], kind: Kind, *, today: date, turn_key: str | None = None, storage=None, open_links: bool = True) -> dict:
+    """`open_links` is False when `text` is not what the person wrote (an uploaded chat): a link inside someone else's conversation is plain text, never opened (document 35)."""
     prepared = prepare_material(text, files)
     if not prepared.text.strip() and not prepared.for_model:
         return _not_done(_unread_reason(" ".join(prepared.notes) or None) if files else NOTHING_TO_READ)
@@ -325,8 +337,12 @@ def register_step(conn, adapter, user: User, text: str, files: list[dict], kind:
             return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
         return advance(conn, user, draft.id, draft.data, draft.doubts, today=today)
     seen, vision_notes, read_by_model = _read_with_vision(conn, adapter, user, prepared.for_model) if prepared.for_model else ("", [], [])
-    material = "\n\n".join(part for part in (prepared.text, seen) if part.strip())
-    file_note = " ".join([*prepared.notes, *vision_notes]) or None
+    opened, link_notes = links.open_links(text) if open_links else ([], [])
+    if link_notes and not opened and not links.without_urls(text) and not seen.strip():  # only a link, and it could not be opened: no model call for a bare address
+        return _not_done(_unread_reason(" ".join(link_notes)))
+    pages = "\n\n".join(links.as_material(page, _brand_of(conn, adapter, user, page)) for page in opened)
+    material = "\n\n".join(part for part in (prepared.text, pages, seen) if part.strip())
+    file_note = " ".join([*prepared.notes, *vision_notes, *link_notes]) or None
     if not material.strip():
         return _not_done(_unread_reason(file_note))
     try:
@@ -555,7 +571,7 @@ def _read_uploaded_chat(conn, adapter, user: User, subject: dict, chosen: str, *
     text = chat_upload.staged_text(conn, storage, user["tenant_id"], user["salesperson_id"], document_id) if storage is not None else None
     if text is None:
         return _not_done(CHAT_GONE)
-    update = register_step(conn, adapter, user, text, [], Kind.SALE if chosen == "sale" else Kind.QUOTE, today=today, turn_key=f"chat-{document_id}", storage=storage)
+    update = register_step(conn, adapter, user, text, [], Kind.SALE if chosen == "sale" else Kind.QUOTE, today=today, turn_key=f"chat-{document_id}", storage=storage, open_links=False)
     drafts.drop_pending(conn, storage, user["tenant_id"], [document_id])
     return update
 

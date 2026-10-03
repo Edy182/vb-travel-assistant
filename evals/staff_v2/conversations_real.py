@@ -1714,6 +1714,44 @@ def avi_the_discard_button_of_a_draft_registers_nothing_and_a_new_message_starts
     return ("ok", "") if has_buttons(sent) else ("ASKED", text_of(sent)[:200])
 
 
+HOTELDO_LINK = "https://ag00098279-hoteldo.e-agencias.com/quotations/PR555b90a0da1b4cf2af901768aef4458529797889"   # the public link of `evals/crm/casos.json`, case enlace_cotizacion_hoteldo
+
+
+def register_a_hoteldo_link_is_opened_in_a_real_browser_and_read(scene):
+    """Document 35, with no fake in the chain except the call to the service: the REAL renderer code opens the REAL public link of HotelDO (it builds the quote with JavaScript), and the real model reads the page next to
+    the message. The old bot's expected values for this link: Cancún, out 19 Dec 2026, BACK 26 Dec (the flight leaves Cancún on the 26th and lands on the 27th), $28,502 MXN."""
+    from datetime import date
+    from decimal import Decimal
+    from renderer import app as page_reader
+    from staff_bot_v2 import links
+
+    def read(url):
+        try:
+            rendered = page_reader.render(url)
+            return links.Page(links.host_of(url), rendered.text, rendered.picture)
+        except page_reader.Refused as refused:
+            raise links.LinkError(links.REASONS.get(refused.code, "no pude leer la página")) from None
+
+    real, links.read_link = links.read_link, read
+    try:
+        sent = scene.say(f"Cotización para Julián Rivas Carmona {HOTELDO_LINK}")      # the message does NOT name the supplier: only the logo of the page does (the host says "hoteldo" inside a URL, not as evidence)
+    finally:
+        links.read_link = real
+    if new_operations(scene):
+        return "WRONG", "wrote before the confirmation"
+    if "total" not in text_of(sent).lower() or has_buttons(sent):  # the page says "5 mayores MXN$ 28,502" and not that it is the total of the trip: REG-08 (Edgar) is to ASK, even though the page was read right
+        return "WRONG", f"expected the question about the total: {text_of(sent)[:300]}"
+    sent = scene.say("28,502 es el total para los cinco")
+    if not has_buttons(sent):
+        return "ASKED", text_of(sent)[:300]
+    if "Proveedor: HotelDO" not in text_of(sent):
+        return "WRONG", f"the supplier should come from the logo: {text_of(sent)[:300]}"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = new_operations(scene)
+    ok = len(rows) == 1 and rows[0][0] == "quote" and "Cancún" in rows[0][1] and rows[0][2] == date(2026, 12, 19) and rows[0][3] == date(2026, 12, 26) and rows[0][4] == Decimal("28502.00")
+    return ("ok", "") if ok else ("WRONG", f"wrote {rows}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi")]
 
