@@ -91,6 +91,21 @@ def expire_drafts(conn, storage=None) -> int:
     return closed
 
 
+def prune_chat_uploads(conn, storage=None) -> int:
+    """Deletes the exported chats that were staged by the upload page and never read: the question that asked "¿cotización o venta?" lives 7 days, so a staged text older than `STAGED_DAYS` is nobody's
+    (document 34 D10: an exported chat is never kept). Returns how many."""
+    from staff_bot_v2 import chat_upload, drafts
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, tenant_id FROM documents WHERE status = 'pending' AND operation_id IS NULL AND starts_with(file_name, %s) AND created_at < now() - make_interval(days => %s)",
+                    (chat_upload.UPLOAD_PREFIX, chat_upload.STAGED_DAYS))
+        old = cur.fetchall()
+    conn.commit()
+    removed = sum(drafts.drop_pending(conn, storage, tenant_id, [document_id]) for document_id, tenant_id in old)
+    if removed:
+        log.info("chat uploads: %s staged chats deleted", removed)
+    return removed
+
+
 def prune_orphan_proofs(conn, storage, *, delete: bool = False, grace_hours: int = GRACE_HOURS) -> int:
     """How many orphan proofs were deleted (or, in a dry run, WOULD be)."""
     found = orphan_proofs(conn, grace_hours=grace_hours)

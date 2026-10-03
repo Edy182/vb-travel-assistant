@@ -29,6 +29,10 @@ worker process (`service.py`), which claims the burst this file stored.
   corrupted body), everything else as an attachment. A web link (a document that lives on another site) has no file.
   Expired is 410, anything else that doesn't work is 404, and neither says whether the document exists.
 
+- **The upload page (`/subir/<token>`, document 34 B):** Twilio does not deliver `.zip` or `.txt`, so an exported chat is uploaded here from the phone's browser. A capability URL (`chat_upload.py`): signed, one
+  hour, `GET` only shows the form, `410` when expired, no third-party resource, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`, a strict Content-Security-Policy. Only this route accepts a body larger than the webhook's
+  1 MB; the file is read in memory, bounded, and staged for the person; the rest happens in WhatsApp.
+
 Uses `flask` and Twilio's `RequestValidator`. Nothing here imports `langgraph` or `langchain`.
 """
 from __future__ import annotations
@@ -41,7 +45,7 @@ from urllib.parse import quote
 
 from flask import Flask, Response, abort, g, request
 
-from staff_bot_v2 import download_links, inbound, outbound
+from staff_bot_v2 import chat_upload, download_links, inbound, outbound
 from staff_bot_v2.respond import lookup_destination
 from staff_bot_v2.storage import ObjectNotFound, StorageError, safe_name
 
@@ -186,6 +190,63 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "private, no-store"
         return response
+
+    # ---- the upload page for exported chats (document 34 B) ----
+
+    @app.before_request
+    def a_bigger_body_only_for_the_upload_page():
+        if request.path.startswith("/subir/"):
+            request.max_content_length = chat_upload.MAX_UPLOAD_BYTES + 1024 * 1024   # the multipart envelope; the webhook keeps its 1 MB
+
+    def upload_page(html: str, status: int = 200) -> Response:
+        response = Response(html, status=status, mimetype="text/html")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+        return response
+
+    @app.errorhandler(413)
+    def too_large(_error):
+        if request.path.startswith("/subir/"):
+            return upload_page(chat_upload.page("Ese archivo es demasiado grande. Exporta el chat sin multimedia.", "error"), 413)
+        return Response("request too large", status=413)
+
+    def upload_target(token: str):
+        """(tenant, salesperson) or a ready-made refusal page (410 for a link that expired, 404 for one that never worked: neither says more)."""
+        try:
+            return chat_upload.read_token(token), None
+        except download_links.LinkError as error:
+            return None, upload_page(chat_upload.page(str(error), "error"), 410 if error.expired else 404)
+
+    @app.get("/subir/<token>")
+    def upload_form(token: str):
+        target, refusal = upload_target(token)
+        return refusal if refusal is not None else upload_page(chat_upload.page())
+
+    @app.post("/subir/<token>")
+    def upload_chat(token: str):
+        target, refusal = upload_target(token)
+        if refusal is not None:
+            return refusal
+        tenant_id, salesperson_id = target
+        conn = db()
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM vendedores WHERE id = %s AND tenant_id = %s", (salesperson_id, tenant_id))
+            known = cur.fetchone() is not None
+        conn.commit()
+        if not known:
+            return upload_page(chat_upload.page("Este enlace no es válido.", "error"), 404)
+        sent = request.files.get("archivo")
+        if sent is None or not sent.filename:
+            return upload_page(chat_upload.page("Elige un archivo.", "error"), 400)
+        try:
+            text = chat_upload.read_chat_file(sent.stream.read(chat_upload.MAX_UPLOAD_BYTES + 1))
+            chat_upload.stage_chat(conn, storage, tenant_id, salesperson_id, text)
+        except chat_upload.ChatUploadError as error:
+            return upload_page(chat_upload.page(str(error), "error"), 400)
+        return upload_page(chat_upload.done_page())
 
     @app.get("/debug/conversation")
     def debug_conversation():

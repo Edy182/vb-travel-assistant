@@ -165,6 +165,7 @@
     {"id": "a07f", "button": "notice:9:close_quote", "expected": "notices"},
     {"id": "a07g", "button": "notice:9:keep_open", "expected": "notices"},
     {"id": "a07h", "button": "notice:9:resume", "expected": "notices"},
-    {"id": "a07i", "button": "notice:9:discard", "expected": "notices"}
+    {"id": "a07i", "button": "notice:9:discard", "expected": "notices"},
+    {"id": "a08", "button": "upload:9", "expected": "chat_uploaded"}
   ]
 }

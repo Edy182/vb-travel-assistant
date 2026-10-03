@@ -88,6 +88,7 @@ class QuestionKind(StrEnum):
     SUPPLIER_DATA = "supplier_data"        # what a supplier request still lacks (a name, a phone, what to change); free text, read together with the first message (document 12)
     WHICH_SUPPLIER = "which_supplier"      # a name that is similar to, or could be, several suppliers: which one, or a new one (PRV-01)
     WHICH_CONTACT = "which_contact"        # which of a supplier's contact people
+    MATERIAL_KIND = "material_kind"        # an uploaded chat arrived: is it a quote or a sale? two buttons (document 34 D9)
     CLOSURE_REASON = "closure_reason"      # why it is cancelled: the numbered list of document 08, free text read by `interpret_reason` (CAN-01)
 
 
@@ -184,6 +185,8 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         return f"{_register_lead(subject)} {ask}".strip()
     if kind == QuestionKind.WHICH_CURRENCY:
         return f"{_register_lead(subject)} ¿En qué moneda es?".strip()
+    if kind == QuestionKind.MATERIAL_KIND:
+        return "Recibí la conversación. ¿Es una cotización o una venta?"
     if kind == QuestionKind.WHICH_DRAFT:
         return "Tienes varios borradores sin terminar. ¿Cuál retomo?"
     if kind == QuestionKind.WHICH_PENDING:

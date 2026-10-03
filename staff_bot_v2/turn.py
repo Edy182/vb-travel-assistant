@@ -28,7 +28,7 @@ from __future__ import annotations
 import psycopg
 from langgraph.types import RetryPolicy
 
-from staff_bot_v2 import change_flow, documents_flow, llm, notice_flow, payment_flow, query_flow, register_flow, reminder_flow, supplier_flow
+from staff_bot_v2 import change_flow, chat_upload, documents_flow, download_links, llm, notice_flow, payment_flow, query_flow, register_flow, reminder_flow, supplier_flow
 from staff_bot_v2.contracts import ResultType, State
 from staff_bot_v2.nodes import which_pending
 from staff_bot_v2.nodes.ask_for_data import AnswerStatus, Reply, answer_question
@@ -43,7 +43,7 @@ TRANSIENT_DB_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
 DB_RETRY = RetryPolicy(max_attempts=3, initial_interval=0.5, backoff_factor=2.0, retry_on=TRANSIENT_DB_ERRORS)
 
 # The pieces `understand` may hand the turn to, and the node each one runs in.
-BUILT_ROUTES = {"documents": "documents", "register_convert": "register", "query": "query", "payments": "payments", "notices": "notices", "change_cancel": "change", "suppliers": "suppliers", "reminders": "reminders", "resume_pending": "resume_pending", "respond": "respond",
+BUILT_ROUTES = {"documents": "documents", "register_convert": "register", "query": "query", "payments": "payments", "notices": "notices", "upload_link": "upload_link", "chat_uploaded": "chat_uploaded", "change_cancel": "change", "suppliers": "suppliers", "reminders": "reminders", "resume_pending": "resume_pending", "respond": "respond",
                 "ask_which_pending": "ask_which", "resume_draft": "resume_draft",
                 "confirm_proposal": "proposal", "correct_proposal": "proposal", "discard_proposal": "proposal"}
 
@@ -68,7 +68,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     query_model = query_adapter or router_adapter or adapter
     answerers = {
         documents_flow.FLOW: lambda conn, user, outcome, state: documents_flow.answer(conn, storage, user, outcome, base_url),
-        register_flow.FLOW: lambda conn, user, outcome, state: register_flow.answer_turn(state, conn, register_model, outcome),
+        register_flow.FLOW: lambda conn, user, outcome, state: register_flow.answer_turn(state, conn, register_model, outcome, storage),
         which_pending.FLOW: lambda conn, user, outcome, state: which_answered(conn, user, outcome, state),
         query_flow.FLOW: lambda conn, user, outcome, state: query_flow.answer(conn, query_model, user, outcome),
         change_flow.FLOW: lambda conn, user, outcome, state: change_flow.answer(conn, adapter, user, outcome, today=register_flow.local_today(state)),
@@ -114,6 +114,18 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
         proposal_id = state["context"]["shortcut_data"]["proposal_id"]
         return register_flow.handle_proposal(get_conn(), state["user"], state["route"], proposal_id, today=register_flow.local_today(state), storage=storage)
 
+    def upload_link(state: State) -> dict:
+        """The name of an exported chat arrived as the whole message (Twilio does not deliver the file): the answer is the one-hour upload link (document 34 B)."""
+        user = state["user"]
+        try:
+            token = chat_upload.create_token(user["tenant_id"], user["salesperson_id"])
+        except download_links.MissingSecretError:
+            return {"result": _result(ResultType.NOT_AVAILABLE)}
+        return {"result": _result(ResultType.GENERAL_ANSWER, text=chat_upload.link_reply(token, base_url))}
+
+    def chat_uploaded(state: State) -> dict:
+        return register_flow.ask_chat_kind(get_conn(), state["user"], int(state["context"]["shortcut_data"]["document_id"]), storage)
+
     def not_built(state: State) -> dict:
         return {"result": _result(ResultType.NOT_DONE, reason="eso todavía no lo sé hacer por aquí.")}
 
@@ -126,6 +138,8 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("query", query_flow.make_query(get_conn, query_model).compile())
     graph.add_node("payments", payment_flow.make_payments(get_conn, adapter, storage).compile())
     graph.add_node("change", change_flow.make_change(get_conn, adapter).compile())
+    graph.add_node("upload_link", upload_link)
+    graph.add_node("chat_uploaded", chat_uploaded, retry_policy=DB_RETRY)
     graph.add_node("notices", notice_flow.make_notices(get_conn, register_model, storage).compile())
     graph.add_node("suppliers", supplier_flow.make_suppliers(get_conn, adapter).compile())
     graph.add_node("reminders", reminder_flow.make_reminders(get_conn, adapter).compile())
@@ -137,8 +151,8 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("not_built", not_built)
     graph.add_node("respond", make_respond(get_conn), retry_policy=DB_RETRY)
     graph.add_edge(START, "understand")
-    graph.add_conditional_edges("understand", by_route, ["documents", "query", "payments", "change", "suppliers", "reminders", "notices", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "respond", "not_built"])
-    for node in ("documents", "query", "payments", "change", "suppliers", "reminders", "notices", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "not_built"):
+    graph.add_conditional_edges("understand", by_route, ["documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "respond", "not_built"])
+    for node in ("documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "not_built"):
         graph.add_edge(node, "respond")
     graph.add_edge("respond", END)
     return graph
