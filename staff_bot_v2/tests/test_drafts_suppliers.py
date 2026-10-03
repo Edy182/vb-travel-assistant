@@ -220,6 +220,31 @@ def test_closing_as_confirmed_records_the_operation_and_the_time(conn, who):
         assert cur.fetchone() == ("confirmed", True)
 
 
+def material_of(conn, draft_id):
+    with conn.cursor() as cur:
+        cur.execute("SELECT material FROM drafts WHERE id = %s", (draft_id,))
+        return cur.fetchone()[0]
+
+
+@pytest.mark.parametrize("status", ["confirmed", "discarded", "expired"])
+def test_closing_a_draft_empties_the_original_text_it_kept(conn, who, status):
+    tenant, person = who
+    draft = drafts.create_draft(conn, tenant, person, data(primary_passenger="Ana Duarte"), material="chat completo de otra persona")
+    assert material_of(conn, draft.id) == {"text": "chat completo de otra persona"}
+    assert drafts.close_draft(conn, tenant, person, draft.id, status)
+    assert material_of(conn, draft.id) == {}
+
+
+def test_an_open_draft_keeps_its_text_while_it_is_worked_on_and_a_refused_close_empties_nothing(conn, who):
+    tenant, person = who
+    draft = drafts.create_draft(conn, tenant, person, data(primary_passenger="Ana Duarte"), material="el mensaje original")
+    assert drafts.update_draft(conn, tenant, person, draft.id, data(primary_passenger="Ana Duarte", destination="Japón"), {})
+    assert material_of(conn, draft.id) == {"text": "el mensaje original"}
+    stranger = make_tenant(conn)
+    assert not drafts.close_draft(conn, stranger, person, draft.id, "discarded")          # not theirs: nothing changes
+    assert material_of(conn, draft.id) == {"text": "el mensaje original"}
+
+
 def test_a_draft_cannot_be_closed_with_a_made_up_status(conn, who):
     tenant, person = who
     draft = drafts.create_draft(conn, tenant, person, data())

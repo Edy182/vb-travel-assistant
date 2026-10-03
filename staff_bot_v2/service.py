@@ -102,8 +102,8 @@ def prune_checkpoints(conn) -> int:
 
 
 def make_maintenance(store, *, delete_proofs: bool, prune=prune_checkpoints):
-    """The daily job `Pruner` runs between turns: the checkpoints, and the orphan payment proofs (counted only, unless `PROOF_CLEANUP=delete`). A failure of the second never stops the
-    first or a turn."""
+    """The daily job `Pruner` runs between turns: the checkpoints, the orphan payment proofs (counted only, unless `PROOF_CLEANUP=delete`) and the expired drafts. A failure of one never stops
+    the others or a turn."""
     from staff_bot_v2 import maintenance
 
     def run(conn) -> int:
@@ -113,6 +113,11 @@ def make_maintenance(store, *, delete_proofs: bool, prune=prune_checkpoints):
         except Exception:  # noqa: BLE001
             conn.rollback()
             log.exception("the orphan proof cleanup failed; it is retried at the next interval")
+        try:
+            maintenance.expire_drafts(conn)
+        except Exception:  # noqa: BLE001
+            conn.rollback()
+            log.exception("the expired drafts cleanup failed; it is retried at the next interval")
         return deleted
     return run
 

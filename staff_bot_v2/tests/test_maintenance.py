@@ -221,6 +221,59 @@ def test_the_daily_job_prunes_the_checkpoints_and_counts_or_deletes_the_proofs_a
     assert service.make_maintenance(storage, delete_proofs=True, prune=lambda c: 5)(conn) == 5   # the checkpoint result survives a failure of the proofs
 
 
+# ---- the expired drafts ----
+
+def a_draft(conn, tenant, person, *, expires="now() - interval '1 hour'", status="open", material="chat de otra persona"):
+    with conn.cursor() as cur:
+        cur.execute(f"INSERT INTO drafts (tenant_id, vendedor_id, goal, payload, material, status, expires_at) VALUES (%s, %s, 'quote', '{{}}', %s, %s, {expires}) RETURNING id",
+                    (tenant, person, Jsonb({"text": material}), status))
+        (draft_id,) = cur.fetchone()
+    conn.commit()
+    return draft_id
+
+
+def draft_row(conn, draft_id):
+    with conn.cursor() as cur:
+        cur.execute("SELECT status, material FROM drafts WHERE id = %s", (draft_id,))
+        return cur.fetchone()
+
+
+def test_an_open_draft_whose_life_ran_out_is_expired_and_its_text_emptied(conn, world):
+    tenant, person, _ = world
+    draft = a_draft(conn, tenant, person)
+    assert maintenance.expire_drafts(conn) >= 1
+    assert draft_row(conn, draft) == ("expired", {})
+
+
+def test_a_live_draft_a_closed_one_and_one_with_no_expiry_are_left_alone(conn, world):
+    tenant, person, _ = world
+    live = a_draft(conn, tenant, person, expires="now() + interval '2 days'")
+    discarded = a_draft(conn, tenant, person, status="discarded", material="ya cerrado antes")
+    forever = a_draft(conn, tenant, person, expires="NULL")
+    maintenance.expire_drafts(conn)
+    assert draft_row(conn, live) == ("open", {"text": "chat de otra persona"})
+    assert draft_row(conn, discarded) == ("discarded", {"text": "ya cerrado antes"})               # the ones closed before this existed are not rewritten here
+    assert draft_row(conn, forever) == ("open", {"text": "chat de otra persona"})
+
+
+def test_it_expires_the_drafts_of_every_franchise_and_running_it_twice_changes_nothing_more(conn, world):
+    tenant, person, _ = world
+    other = make_tenant(conn)
+    other_person = make_salesperson(conn, other)
+    mine_, theirs = a_draft(conn, tenant, person), a_draft(conn, other, other_person)
+    maintenance.expire_drafts(conn)
+    assert draft_row(conn, mine_)[0] == "expired" and draft_row(conn, theirs)[0] == "expired"
+    assert maintenance.expire_drafts(conn) == 0
+
+
+def test_the_daily_job_also_expires_drafts_and_a_failure_of_that_does_not_stop_the_rest(conn, world, monkeypatch):
+    tenant, person, storage = world
+    draft = a_draft(conn, tenant, person)
+    assert service.make_maintenance(storage, delete_proofs=False, prune=lambda c: 1)(conn) == 1 and draft_row(conn, draft)[0] == "expired"
+    monkeypatch.setattr(maintenance, "expire_drafts", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert service.make_maintenance(storage, delete_proofs=False, prune=lambda c: 4)(conn) == 4
+
+
 def test_the_grace_period_and_the_batch_are_what_the_module_says():
     assert maintenance.GRACE_HOURS == 24 and json.dumps(maintenance.BATCH)
 

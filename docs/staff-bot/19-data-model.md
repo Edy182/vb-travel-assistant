@@ -61,7 +61,7 @@ and `CHECK (return_date IS NULL OR return_date >= departure_date)`. Reports by `
 
 **`drafts`** (what the bot builds before confirming)
 `vendedor_id`, `goal` (quote, sale or conversion), `operation_id` (if it's a conversion), `payload JSONB` (what's been understood so far), `doubts JSONB`
-(each doubtful field with its evidence snippet, doc 06), `material JSONB` (files, original text, source), `status` (open, confirmed, discarded,
+(each doubtful field with its evidence snippet, doc 06), `material JSONB` (files, original text, source; **emptied when the draft closes or expires, 2026-10-02, document 34 D10**), `status` (open, confirmed, discarded,
 expired), `resulting_operation_id`, `confirmed_payload JSONB` (what the person left after correcting), `model`, `prompt_hash`, `expires_at`, `confirmed_at`.
 
 **`payments`**
