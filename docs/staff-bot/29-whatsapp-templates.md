@@ -70,3 +70,14 @@ Edgar left it to my judgment. Merging notices only saves messages when one perso
 notice (a tap could not say which one it answers); and it is one more template that Meta may reclassify as marketing. So until the first franchises show how often it happens, **each notice goes out on its own**
 (AVI-06 is deferred, not dropped). The draft above stays as it is, ready to be created and submitted when the data says it is worth it.
 
+
+## Another template, submitted 2026-10-02 (the question that closes a quote's follow-up, CNV-04)
+
+Built with the fourth message of the quote follow-up (document 17): after three follow-ups and an interval, "¿La cierro como perdida?". It is a SEVENTH template submitted (the merge summary `resumen_avisos_v1` above stays drafted, not submitted).
+Submitted by the Content API, category UTILITY, language `es_MX`, the same way as the six.
+
+| Name | Body | Variables | Buttons |
+|---|---|---|---|
+| `cierre_cotizacion_v1` | Aviso de Voyage: la cotización de {{1}} a {{2}} lleva {{3}} días sin respuesta y ya te avisé tres veces. ¿La cierro como perdida? | 1 client, 2 destination, 3 days since the quote (4 the notice's id, in the buttons) | Sí, cerrarla (`notice:<id>:close_quote`), Dejarla abierta (`notice:<id>:keep_open`) |
+
+Content SID: `HXc5fa7cdb4dddec42bd03e191bb76d696`. Status when submitted: `received`. The follow-up templates may be reclassified as MARKETING by Meta (as three of the six were); it is checked when Meta answers.
