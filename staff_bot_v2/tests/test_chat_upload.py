@@ -146,7 +146,7 @@ def test_an_expired_link_is_gone_and_a_forged_one_is_not_found(site):
 
 def test_a_text_chat_is_staged_for_the_person_and_a_tap_is_put_in_their_inbox(site):
     response = upload(site, token_of(site), CHAT.encode())
-    assert response.status_code == 200 and b"Listo" in response.data
+    assert response.status_code == 200 and b"Conversaci\xc3\xb3n recibida" in response.data and b"Puedes cerrar esta p\xc3\xa1gina" in response.data and b"Regresa" not in response.data
     [(document_id, status, person, name, key)] = staged(site)
     assert (status, person) == ("pending", site.person) and name.startswith(chat_upload.UPLOAD_PREFIX) and site.storage.get(site.tenant, key).decode() == CHAT
     with site.conn.cursor() as cur:
@@ -292,8 +292,9 @@ def test_the_greeting_says_what_it_reads_and_offers_the_link_as_a_button_and_as_
     monkeypatch.setenv(download_links.SECRET_ENV, "s" * 32)
     [(kind, body)] = scene.say("Hola")
     assert kind == "buttons" and [(b["label"], b["id"]) for b in body["buttons"]] == [("Subir un chat", "help:upload")] and scene.model.calls == 0
-    for fact in ("PDF", "captura", "chat exportado de WhatsApp", "/chat", "enlace"):
+    for fact in ("PDF", "captura", "chat exportado de WhatsApp", "escribe *chat* o *export*", "te mando el enlace"):
         assert fact in body["body"]
+    assert body["body"].count("\n• ") == 8 and len(body["body"]) <= 1024 and "/chat" not in body["body"]          # a list of what it does, inside the 1024 characters of a button message
     [(kind, link)] = scene.say(button="help:upload")                                       # the tap gives the same link as the word, with no model
     assert kind == "text" and "/subir/" in link["body"] and scene.model.calls == 0
 
@@ -311,5 +312,5 @@ def test_not_understanding_teaches_the_word_at_the_moment_a_person_is_lost(scene
     from staff_bot_v2 import wording
     from staff_bot_v2.contracts import Result, ResultType
     [message] = wording.result_messages(Result(type=ResultType.UNCLEAR, data={}))
-    assert "escribe /chat" in message.body and wording.UPLOAD_HINT in message.body
+    assert "escribe *chat* o *export*" in message.body and wording.UPLOAD_HINT in message.body
 

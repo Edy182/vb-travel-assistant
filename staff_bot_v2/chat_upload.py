@@ -205,8 +205,8 @@ FORM = """
 DONE = """
 <body>
   <div class="card">
-    <h1>Listo</h1>
-    <p>Ya recibí tu chat. Regresa a WhatsApp: ahí te pregunto qué es y seguimos.</p>
+    <h1>Conversación recibida</h1>
+    <p>Puedes cerrar esta página y continuar en WhatsApp.</p>
   </div>
 </body>
 </html>"""
