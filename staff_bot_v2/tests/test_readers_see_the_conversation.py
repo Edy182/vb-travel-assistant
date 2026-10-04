@@ -131,3 +131,20 @@ def test_conversation_of_leaves_the_operation_out_when_the_node_never_chooses_on
     full = conversation_of(talking.conn, _user(talking), state)
     assert full.focus_id == valerie and full.recent_bot == ("Te mando el itinerario de Valerie", "antes") and full.previous_user == ("hola",)
     assert conversation_of(talking.conn, _user(talking), state, with_operation=False).focus is None
+
+
+# ---- the rules for reading the conversation travel WITH the conversation, never in the system prompt ----
+
+def test_the_system_prompts_say_nothing_about_a_conversation_so_with_none_they_are_what_was_measured():
+    """2026-10-03: a sentence about «the operation in focus» that was always in the documents reader's system prompt made it pick the first operation of the list when nothing was in focus
+    (`send_no_name_asks_then_delivers` 3 of 3 before, 0 of 3 after). The rules are in the user part, only when there are lines to read."""
+    from staff_bot_v2.nodes import interpret_document_request, interpret_reminder, interpret_supplier
+    for node in (interpret_document_request, interpret_reminder, interpret_supplier, general):
+        assert "Operation in focus" not in node.SYSTEM_PROMPT and "last messages" not in node.SYSTEM_PROMPT, node.__name__
+
+
+def test_the_rules_appear_with_the_lines_and_never_without_them():
+    from staff_bot_v2.nodes import interpret_document_request as docs
+    with_lines = conversation_text(CONVERSATION, docs.CONTEXT_RULES)
+    assert with_lines.endswith(docs.CONTEXT_RULES + "\n") and "Operation in focus" in with_lines
+    assert conversation_text(Conversation(), docs.CONTEXT_RULES) == "" and conversation_text(None, docs.CONTEXT_RULES) == ""
