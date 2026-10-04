@@ -321,6 +321,117 @@
     "one_operation": false,
     "whole_record": false
    }
+  },
+  {
+   "id": "l06",
+   "origin": "written",
+   "message": "mis ventas",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": false,
+    "whole_record": false
+   },
+   "decision": "2026-10-03: \"qué ventas tengo\" (l01) went to the TOTALS (aggregate_summary, sales_by_period) 6 of 10 times, with the old prompt and with the new one: the person asks to SEE their sales (a list), not for a figure. l06 to l10 are other ways of asking for the list, a01 to a05 the figures that DO belong to sales_by_period (how much, how many, a total)."
+  },
+  {
+   "id": "l07",
+   "origin": "written",
+   "message": "muéstrame mis cotizaciones",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": false,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "l08",
+   "origin": "written",
+   "message": "qué cotizaciones tengo abiertas",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": false,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "l09",
+   "origin": "written",
+   "message": "lista de mis ventas activas",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": false,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "l10",
+   "origin": "written",
+   "message": "qué ventas tengo con saldo",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": false,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "a01",
+   "origin": "written",
+   "message": "cuánto vendí este mes",
+   "context": {},
+   "expected": {
+    "tool": "aggregate_summary",
+    "one_operation": false,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "a02",
+   "origin": "written",
+   "message": "cuántas ventas hice en septiembre",
+   "context": {},
+   "expected": {
+    "tool": "aggregate_summary",
+    "one_operation": false,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "a03",
+   "origin": "written",
+   "message": "cuánto llevo vendido",
+   "context": {},
+   "expected": {
+    "tool": "aggregate_summary",
+    "one_operation": false,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "a04",
+   "origin": "written",
+   "message": "total de ventas del mes",
+   "context": {},
+   "expected": {
+    "tool": "aggregate_summary",
+    "one_operation": false,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "a05",
+   "origin": "written",
+   "message": "cuánto vendí la semana pasada",
+   "context": {},
+   "expected": {
+    "tool": "aggregate_summary",
+    "one_operation": false,
+    "whole_record": false
+   }
   }
  ]
 }

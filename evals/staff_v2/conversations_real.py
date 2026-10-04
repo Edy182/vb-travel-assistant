@@ -1817,6 +1817,20 @@ def query_the_detail_by_name_is_the_same_card_and_one_fact_by_name_stays_in_pros
     return ("ok", "") if chosen.startswith("*Folio ") and "Luna" in chosen and "Soto" not in chosen else ("WRONG", f"the choice: {chosen[:300]}")
 
 
+def query_what_sales_do_i_have_is_the_list_and_how_much_did_i_sell_is_the_total(scene):
+    """Edgar, 2026-10-03: "qué ventas tengo" came back as a summary of TOTALS about 6 times in 10 (the plan chose `sales_by_period`): the person asks to SEE their sales. The real plan must send it to the list, and "cuánto vendí este mes" to the figure.
+    The tenant keeps what earlier runs registered, so the counts are not asserted."""
+    seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000", commission="3000")
+    seed_sale(scene, "Julián Rivas Carmona", "Cancún", price="48000", commission="2000")
+    listed = text_of(scene.say("qué ventas tengo"))
+    if not listed.startswith("*Tienes ") or "ventas*" not in listed.split("\n")[0] or "*Folio " not in listed:
+        return "WRONG", f"the list: {listed[:300]}"
+    total = text_of(scene.say("cuánto vendí este mes"))
+    if "*Folio " in total or not total.strip() or "$" not in total:
+        return "WRONG", f"the total: {total[:300]}"
+    return "ok", ""
+
+
 def _with_folio(scene, operation_id, number):
     with scene.conn.cursor() as cur:
         cur.execute("UPDATE operations SET folio_number = NULL WHERE tenant_id = %s AND folio_number = %s", (scene.tenant, number))
