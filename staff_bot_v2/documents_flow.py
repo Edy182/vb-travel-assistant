@@ -269,11 +269,13 @@ def answer(conn, storage, user: User, outcome: AnswerOutcome, base_url: str) -> 
 
 # --- the graph ---
 
-def make_documents(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url: str):
+def make_documents(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url: str, agent_adapter: llm.ProviderAdapter | None = None):
     """The (uncompiled) `StateGraph` of the subgraph. Everything is given by the caller: the
     connection (never in the state), the model, the storage, and the public address the signed
     links are built on."""
     from langgraph.graph import END, START, StateGraph
+
+    from staff_bot_v2 import documents_agent   # EXPERIMENT, off unless DOCUMENTS_AGENT=1 (document 09, «Experiment: documents as an agent»)
 
     def _wording_text(state: State) -> str:
         return (state.get("context") or {}).get("queued_text") or state["input"].get("text", "")
@@ -287,6 +289,9 @@ def make_documents(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url:
             return {**_say(ResultType.NOT_AVAILABLE), "control": control}
 
     def send(state: State) -> dict:
+        if documents_agent.enabled():
+            return _guarded(state, lambda: documents_agent.agent_send_step(get_conn(), agent_adapter or adapter, state["user"], _wording_text(state), base_url,
+                                                                           conversation_of(get_conn(), state["user"], state)))
         return _guarded(state, lambda: send_step(get_conn(), adapter, state["user"], _wording_text(state), base_url, conversation_of(get_conn(), state["user"], state)))
 
     def save(state: State) -> dict:

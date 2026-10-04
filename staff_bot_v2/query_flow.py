@@ -130,6 +130,8 @@ def make_query(get_conn, adapter: llm.ProviderAdapter):
     """The (uncompiled) `StateGraph` of the subgraph. The connection is never in the state."""
     from langgraph.graph import END, START, StateGraph
 
+    from staff_bot_v2 import query_agent   # EXPERIMENT, off unless QUERY_AGENT=1 (document 07, «Experiment: queries as an agent»)
+
     def _wording_text(state: State) -> str:
         return (state.get("context") or {}).get("queued_text") or state["input"].get("text", "")
 
@@ -142,6 +144,9 @@ def make_query(get_conn, adapter: llm.ProviderAdapter):
             return {**_say(ResultType.NOT_AVAILABLE), "control": control}
 
     def ask(state: State) -> dict:
+        if query_agent.enabled():
+            return _guarded(state, lambda: query_agent.agent_ask_step(get_conn(), adapter, state["user"], _wording_text(state), today=register_flow.local_today(state),
+                                                                      conversation=conversation_of(get_conn(), state["user"], state)))
         context = state.get("context") or {}
         recent = tuple(line for line in [context.get("last_bot"), *(context.get("earlier_bot") or ())] if line)
         return _guarded(state, lambda: ask_step(get_conn(), adapter, state["user"], _wording_text(state), today=register_flow.local_today(state), recent_bot=recent,
