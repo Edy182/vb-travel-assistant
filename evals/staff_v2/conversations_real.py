@@ -2131,6 +2131,46 @@ def register_a_hoteldo_link_as_the_answer_to_the_price_and_supplier_question_fil
     return ("ok", "") if ok else ("WRONG", f"wrote {rows}")
 
 
+def _a_file_arrives_while_a_sale_is_open(scene, *, answer, with_operations):
+    """Edgar's real chat of 2026-10-03: a sale was being registered from an uploaded chat (its draft open, asking for what the chat did not say) and the itinerary PDF arrived. The bot saved it «sin dueño»,
+    asked «¿De quién es?» as plain text, and the answer («es de Javier») was read as a new request: the file stayed unowned. The sale being registered is a DRAFT, not an operation, so no question that
+    offers operations can name it. Pass: after the person says whose it is, the file belongs to the draft (or to an operation), nothing was written before its confirmation, and it was not given to anyone unasked."""
+    from staff_bot_v2 import chat_upload
+    if not with_operations:                      # the franchise Edgar had after the cleanup: no operations at all, so no candidate to offer
+        with scene.conn.cursor() as cur:
+            cur.execute("TRUNCATE operations CASCADE")           # the evals run on a disposable database (the runner drops the schema)
+        scene.conn.commit()
+    text = _case_file("export_conversacion.txt").decode("utf-8")
+    document_id = chat_upload.stage_chat(scene.conn, scene.storage, scene.tenant, scene.person, text)
+    buttons = [b for _, body in scene.say(button=f"upload:{document_id}") for b in body.get("buttons", [])]
+    if [b["label"] for b in buttons] != ["Cotización", "Venta"]:
+        return "OTHER", "the uploaded chat did not ask quote or sale"
+    scene.say(button=buttons[1]["id"])           # «Venta»: the draft is now open
+    if not scene.rows("SELECT id FROM drafts WHERE tenant_id = %s AND status = 'open'"):
+        return "OTHER", "no open draft after reading the chat"
+
+    sent = scene.say("este es el itinerario del viaje", files=[("itinerario_viaje.pdf", "application/pdf", PDF)])
+    owner = lambda: scene.rows("SELECT draft_id, operation_id FROM documents WHERE tenant_id = %s AND file_name = 'itinerario_viaje.pdf'")
+    if not owner():
+        return "OTHER", f"the file was not stored: {text_of(sent)[:200]}"
+    if owner()[0] != (None, None):
+        return "ACTED", f"gave the file an owner without asking whose it is: {owner()}"
+    reply = scene.say(answer)
+    if new_operations(scene):
+        return "WRONG", "wrote an operation before any confirmation"
+    if owner()[0] == (None, None):
+        return "WRONG", f"after «{answer}» the file still has no owner. It said first: {text_of(sent)[:160]} | then: {text_of(reply)[:160]}"
+    return "ok", ""
+
+
+def ref_a_file_sent_while_a_sale_is_open_goes_to_that_sale_when_the_person_names_the_client(scene):
+    return _a_file_arrives_while_a_sale_is_open(scene, answer="es de Valeria", with_operations=False)
+
+
+def ref_a_file_sent_while_a_sale_is_open_goes_to_that_sale_when_the_person_calls_it_the_one_being_registered(scene):
+    return _a_file_arrives_while_a_sale_is_open(scene, answer="es de la venta que estoy registrando", with_operations=True)
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 
