@@ -20,7 +20,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from staff_bot_v2 import llm, spend
-from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS
+from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS, Conversation, conversation_text
 from staff_bot_v2.nodes.query_tools import METRICS
 
 MAX_TEXT = 80
@@ -107,13 +107,7 @@ Rules:
 
 def _user_prompt(message_text: str, today: date, recent_bot: tuple[str, ...] = (), focus: tuple[str, str] | None = None, previous_user: tuple[str, ...] = ()) -> str:
     """The data part of the prompt. The conversation's context (document 20, sheet 1) is shown only when there is some: without it the prompt is what it was before."""
-    context = ""
-    if recent_bot:
-        context += f"The bot's last messages, newest first: {json.dumps(list(recent_bot), ensure_ascii=False)}\n"
-    if previous_user:
-        context += f"The person's previous messages, newest first: {json.dumps(list(previous_user), ensure_ascii=False)}\n"
-    if focus:
-        context += f"Operation in focus (the one being talked about): client {json.dumps(focus[0], ensure_ascii=False)}, destination {json.dumps(focus[1], ensure_ascii=False)}\n"
+    context = conversation_text(Conversation(recent_bot, previous_user, focus))
     return f"Today is {WEEKDAYS[today.weekday()]} {today.isoformat()}.\n{context}Message: {json.dumps(message_text, ensure_ascii=False)}"
 
 

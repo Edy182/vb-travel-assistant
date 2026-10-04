@@ -1833,7 +1833,7 @@ def query_what_sales_do_i_have_is_the_list_and_how_much_did_i_sell_is_the_total(
 
 def ref_su_follows_what_the_bot_last_said_and_a_file_request_with_no_files_shows_the_card(scene):
     """Edgar, 2026-10-03 (chat 19:27-19:28): after answers about one client, «su cotización» went to ANOTHER client, and asking for a file of a quote with none was a dead end. With the real model:
-    (1) a file of a quote with no documents says so AND shows its card; (2) right after, a total about no single operation, and «mándame su cotización» must ASK which one: no card and no file of anyone.
+    (1) a file of a quote with no documents says so AND shows its card; (2) right after, a total about no single operation, and «mándame su cotización» must ask which one or be about the operation just discussed, never another client's.
     The destination is new on every run: the test database keeps what earlier runs registered."""
     import time
     from staff_bot_v2.tests.test_convert_quote import quote
@@ -1849,8 +1849,74 @@ def ref_su_follows_what_the_bot_last_said_and_a_file_request_with_no_files_shows
     scene.say("cuánto llevo vendido este mes")
     asked = scene.say("mándame su cotización")
     said = text_of(asked)
-    if not has_buttons(asked) and "¿De cuál" not in said and "¿cuál" not in said.lower():
-        return "WRONG", f"«su» with no focus must ask which one: {said[:400]}"
+    # The code's focus is gone (the total was about no single operation), but the readers now SEE the conversation: asking which one is right, and so is the quote of Marisol, the operation
+    # the last messages were about. What is never right is another client's (2026-10-03: the chat where «su» went to the wrong one).
+    if "Norma" in said or "Pedro" in said:
+        return "WRONG", f"«su» went to another client: {said[:400]}"
+    if not has_buttons(asked) and "¿De cuál" not in said and f"Marisol Ortega{stamp}" not in said:
+        return "WRONG", f"neither asked which one nor was about the operation just discussed: {said[:400]}"
+    return "ok", ""
+
+
+def ref_yes_the_itinerary_after_an_offer_is_about_the_operation_offered(scene):
+    """Edgar, 2026-10-03 (chat 21:07): the bot said «Sí tengo: 1 itinerario. ¿Te mando alguno?» and «Si el itinerario» got the list of what the bot can do. The documents reader saw only the message.
+    The operation that was offered has the file; a newer one (Valerie) would be first in the list by default, so a wrong answer shows."""
+    scene.document(scene.ops["julian"], "itinerary", file_name="itinerario_japon.pdf")
+    scene.operation("Valerie Bala Cano", "Cancún")
+    offer = text_of(scene.say("mándame la cotización de Julián Rivas"))
+    if "itinerario" not in offer.lower():
+        return "ASKED", f"the bot did not offer the itinerary: {offer[:300]}"
+    sent = scene.say("sí, el itinerario")
+    said = text_of(sent)
+    if not delivered_ids(scene) or "Valerie" in said or "puedo hacer" in said:
+        return "WRONG", f"delivered {delivered_ids(scene)}: {said[:300]}"
+    return "ok", ""
+
+
+def ref_its_quote_after_a_card_is_about_that_operation_and_says_there_is_none(scene):
+    """Edgar, 2026-10-03 (chat 21:07): after the card of folio 3, «Mándame su cotización» asked «¿De cuál operación quieres la cotización?» although the bot had just been talking about one."""
+    scene.say("dime de Marisol Ruiz")
+    said = text_of(scene.say("mándame su cotización"))
+    if "¿De cuál" in said or "Marisol Ruiz" not in said or "no tiene documentos" not in said:
+        return "WRONG", said[:400]
+    return "ok", ""
+
+
+def ref_a_reminder_with_no_name_is_about_the_operation_in_focus(scene):
+    scene.say("dime de Marisol Ruiz")
+    sent = scene.say("recuérdame llamarle mañana a las 10")
+    said = text_of(sent)
+    if not has_buttons(sent) or "Marisol" not in said:
+        return "WRONG", said[:400]
+    return "ok", ""
+
+
+def ref_a_name_wins_over_the_operation_in_focus(scene):
+    """With Marisol in focus, «el itinerario de Julián Rivas» is Julián's: a name beats the focus."""
+    scene.document(scene.ops["julian"], "itinerary", file_name="itinerario_japon.pdf")
+    scene.say("dime de Marisol Ruiz")
+    said = text_of(scene.say("mándame el itinerario de Julián Rivas"))
+    if not delivered_ids(scene) or "Marisol" in said:
+        return "WRONG", f"delivered {delivered_ids(scene)}: {said[:300]}"
+    return "ok", ""
+
+
+def ref_a_supplier_follow_up_with_no_name_is_about_the_supplier_just_named(scene):
+    """The supplier reader saw only the message: after «Agrega a Zeta Viajes, contacto Luis Soto…», «agrégale a Marta…» got «¿Cómo se llama el proveedor?» (measured 2026-10-03)."""
+    scene.say("Agrega a Zeta Viajes, contacto Luis Soto 998 123 4567")
+    said = text_of(scene.say("agrégale a Marta, 998 765 4321"))
+    saved = scene.rows("SELECT s.name, k.name FROM supplier_contacts k JOIN suppliers s ON s.id = k.supplier_id WHERE k.tenant_id = %s AND k.deleted_at IS NULL ORDER BY k.id")
+    if ("Zeta Viajes", "Marta") in saved:
+        return "ok", ""
+    return "WRONG", f"contacts {saved}; said: {said[:300]}"
+
+
+def ref_a_general_follow_up_continues_the_topic(scene):
+    """Measured 2026-10-03: the general-advice reader saw only the question; it answered a follow-up sensibly by luck. With the last messages in view it must continue the topic."""
+    text_of(scene.say("qué le digo a un cliente que dice que el precio está muy alto"))
+    second = text_of(scene.say("¿y si además viaja con niños?"))
+    if not re.search(r"ni[ñn]os|menores|edad|familia", second, re.IGNORECASE) or "no te puedo ayudar" in second:
+        return "WRONG", second[:400]
     return "ok", ""
 
 

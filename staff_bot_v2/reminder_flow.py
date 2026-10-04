@@ -31,6 +31,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from staff_bot_v2 import confirm, llm, spend, wording
 from staff_bot_v2.contracts import ResultType, State, User
+from staff_bot_v2.focus import conversation_of
+from staff_bot_v2.nodes.common import Conversation
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind, normalize
 from staff_bot_v2.nodes.duckling import parse_times
@@ -125,12 +127,13 @@ def _ask_postpone(conn, user: User, reminder: ReminderRow, now: datetime) -> dic
 # ---- reading ----
 
 def reminder_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, now: datetime, router_ref: str | None = None, prior: ReminderIntent | None = None, answer: str | None = None,
-                  asked: str | None = None, reminder_id: int | None = None) -> dict:
+                  asked: str | None = None, reminder_id: int | None = None, conversation: Conversation | None = None) -> dict:
     """From a message to: a proposal, a question, a change applied and reported, or the reason nothing was done. With a `prior` (the reading a question was opened with) the `answer` is read ALONE,
     shown the question (`asked`), and merged over it: the path stays the question's."""
     try:
         intent = interpret_reminder(conn, user["tenant_id"], adapter, message_text=text if answer is None else answer, now=now, tz_name=zone_of(user),
-                                    salesperson_id=user["salesperson_id"], asked=asked, action=prior.action if prior else None, current=prior.proposed if prior else None)
+                                    salesperson_id=user["salesperson_id"], asked=asked, action=prior.action if prior else None, current=prior.proposed if prior else None,
+                                    conversation=conversation if answer is None else None)   # the FIRST message is read with what was just said; an answer is read alone, next to its question
     except llm.InvalidOutputError:
         return _say(ResultType.UNCLEAR)   # never guess a reminder
     if prior is not None:
@@ -362,7 +365,7 @@ def make_reminders(get_conn, adapter: llm.ProviderAdapter):
             now = local_now(state)
             if shortcut.get("notice_id") and shortcut.get("action") in ("done", "postpone"):
                 return button_step(get_conn(), user, int(shortcut["notice_id"]), shortcut["action"], now=now)
-            return reminder_step(get_conn(), adapter, user, text, now=now, router_ref=state.get("operation_reference"))
+            return reminder_step(get_conn(), adapter, user, text, now=now, router_ref=state.get("operation_reference"), conversation=conversation_of(get_conn(), user, state))
         except (spend.BudgetExceeded, spend.ProviderCapError) as error:
             control = dict(state.get("control") or {})
             control["errors"] = [*control.get("errors", []), f"reminders: {type(error).__name__}"]

@@ -20,6 +20,47 @@ class OpenOperation:
 
 MAX_OPERATIONS = 10  # document 20, sheets 5 and 6: "up to 10"
 
+
+@dataclass(frozen=True)
+class Conversation:
+    """What was JUST said, for a node that reads the person's words (Edgar, 2026-10-03: «sí, el itinerario» after the bot offered one was not understood because this node saw only the message).
+    `recent_bot` and `previous_user` are newest first and come from `read_context` (the same window as the router's); `focus` is (client, destination) of the operation the bot's last message
+    was about and `focus_id` its id (`focus.in_focus`). Everything in it is shown to the model as DATA, inside quotes."""
+    recent_bot: tuple[str, ...] = ()
+    previous_user: tuple[str, ...] = ()
+    focus: tuple[str, str] | None = None
+    focus_id: int | None = None
+
+
+def conversation_text(conversation: "Conversation | None") -> str:
+    """The lines a prompt gets, or "" when there is nothing recent: without a conversation the prompt is exactly what it was before. The wording is the planner's own (`plan_query`), so every node says it the same way."""
+    if conversation is None:
+        return ""
+    text = ""
+    if conversation.recent_bot:
+        text += f"The bot's last messages, newest first: {json.dumps(list(conversation.recent_bot), ensure_ascii=False)}\n"
+    if conversation.previous_user:
+        text += f"The person's previous messages, newest first: {json.dumps(list(conversation.previous_user), ensure_ascii=False)}\n"
+    if conversation.focus:
+        text += f"Operation in focus (the one being talked about): client {json.dumps(conversation.focus[0], ensure_ascii=False)}, destination {json.dumps(conversation.focus[1], ensure_ascii=False)}\n"
+    return text
+
+
+def known_text(conversation: "Conversation | None") -> str:
+    """The words of the conversation a REFERENT (a supplier, an operation) may be copied from when the message names none: what the bot said and the operation in focus. Never used for a phone, an email
+    or a value: those must be in the message itself."""
+    if conversation is None:
+        return ""
+    return " ".join([*conversation.recent_bot, *(conversation.focus or ())])
+
+
+def focus_first(operations: "list[OpenOperation]", conversation: "Conversation | None") -> "list[OpenOperation]":
+    """The operation in focus first in the list a node shows (added if the name search left it out), the rest as they were, never more than `MAX_OPERATIONS`."""
+    if conversation is None or conversation.focus_id is None or conversation.focus is None:
+        return operations
+    first = OpenOperation(conversation.focus_id, conversation.focus[0], conversation.focus[1])
+    return [first, *[op for op in operations if op.id != conversation.focus_id]][:MAX_OPERATIONS]
+
 # A ceiling, not a spend: the model is only billed for what it generates. It is
 # generous on purpose because reasoning models spend output tokens THINKING
 # before they answer: at 200, gpt-5-nano used 192 of them thinking and returned
