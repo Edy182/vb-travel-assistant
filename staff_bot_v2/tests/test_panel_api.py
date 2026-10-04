@@ -1,0 +1,219 @@
+# -*- coding: utf-8 -*-
+"""What the panel's CRM screens ask for, answered from the staff bot's tables (`panel_api.py`). Through Flask's test client against a real Postgres. The SHAPE of each answer is the panel's own
+(`frontend/src/components/tabla/*.tsx`, `reportes/page.tsx`): the keys are checked against what the screens read, because a missing key is a blank column in front of Gisela."""
+from datetime import date, timedelta
+
+import pytest
+from flask import Flask, session
+
+from staff_bot_v2.storage import LocalDiskStorage
+from staff_bot_v2.tests._factories import make_document, make_salesperson, make_tenant
+from staff_bot_v2.tests.test_convert_quote import quote
+from staff_bot_v2.tests.test_query_tools import pay, set_dates
+from staff_bot_v2.tests.test_turn import PDF
+from staff_bot_v2.tests.test_webhook import BASE, TOKEN, conn, link_secret  # noqa: F401
+from staff_bot_v2.webhook import create_app
+
+SECRET = "the-old-apps-session-secret"
+SALE_KEYS = {"id", "folio", "cliente_nombre", "cliente_telefono", "vendedor_nombre", "destino", "hotel", "fecha_ida", "fecha_vuelta", "precio_venta", "costo", "comision", "moneda", "proveedor",
+             "numero_reserva", "estatus", "notas", "created_at", "fecha_cierre", "abonado", "fecha_limite_pago", "motivo_cancelacion"}   # `Viaje` in columnas-viajes.tsx
+ROUTES = ["/api/crm/ventas", "/api/crm/clientes", "/api/crm/comisiones", "/api/crm/reportes", "/api/crm/proximos", "/api/crm/ventas/1/documentos", "/api/crm/documentos/1"]
+
+
+class Panel:
+    def __init__(self, conn, tmp_path, *, secret=SECRET):
+        self.conn, self.storage = conn, LocalDiskStorage(tmp_path / "bucket")
+        self.app = create_app(get_conn=lambda: conn, storage=self.storage, auth_token=TOKEN, public_base_url=BASE, panel_secret=secret)
+        self.client = self.app.test_client()
+        self.tenant = make_tenant(conn)
+        self.person = make_salesperson(conn, self.tenant)
+
+    def login(self, tenant=None):
+        with self.client.session_transaction() as s:
+            s["authenticated"], s["tenant_id"] = True, tenant or self.tenant
+        return self
+
+    def get(self, path):
+        return self.client.get(path)
+
+
+@pytest.fixture()
+def panel(conn, tmp_path):
+    return Panel(conn, tmp_path)
+
+
+def sale(p, name, destination, **kw):
+    return quote(p.conn, p.tenant, p.person, name, destination, kind="sale", **kw)
+
+
+# ---- who may ask ----
+
+def test_without_the_session_secret_the_routes_do_not_exist(conn, tmp_path):
+    off = Panel(conn, tmp_path, secret="")
+    assert off.get("/api/crm/ventas").status_code == 404
+
+
+@pytest.mark.parametrize("path", ROUTES)
+def test_without_a_session_every_route_answers_401(panel, path):
+    assert panel.get(path).status_code == 401 and panel.client.delete("/api/crm/documentos/1").status_code == 401
+
+
+def test_a_session_made_by_ANOTHER_app_with_the_same_secret_is_read(panel):
+    """The login stays in the old app: it creates the cookie, this one only reads it."""
+    old = Flask("old-panel")
+    old.secret_key = SECRET
+
+    @old.post("/login")
+    def login():
+        session["authenticated"], session["tenant_id"], session["vendedor_id"] = True, panel.tenant, panel.person
+        return {"success": True}
+
+    cookie = old.test_client()
+    cookie.post("/login")
+    jar = cookie.get_cookie("session")
+    panel.client.set_cookie("session", jar.value)
+    sale(panel, "Norma Beltrán Ríos", "Los Cabos")
+    assert panel.get("/api/crm/ventas").status_code == 200 and len(panel.get("/api/crm/ventas").json["ventas"]) == 1
+
+
+def test_a_session_signed_with_another_secret_is_not_believed(panel):
+    forged = Flask("forger")
+    forged.secret_key = "someone-elses-secret"
+
+    @forged.post("/x")
+    def make():
+        session["authenticated"], session["tenant_id"] = True, panel.tenant
+        return {}
+
+    c = forged.test_client()
+    c.post("/x")
+    panel.client.set_cookie("session", c.get_cookie("session").value)
+    assert panel.get("/api/crm/ventas").status_code == 401
+
+
+def test_a_franchise_never_sees_another_franchises_data(panel, conn, tmp_path):
+    sale(panel, "Norma Beltrán Ríos", "Los Cabos")
+    other = Panel(conn, tmp_path).login()
+    assert other.get("/api/crm/ventas").json["ventas"] == [] and other.get("/api/crm/clientes").json["clientes"] == []
+    document = make_document(conn, panel.tenant, sale(panel, "Ana Luna", "Roma"), "voucher")
+    assert other.get(f"/api/crm/documentos/{document}").status_code == 404 and other.client.delete(f"/api/crm/documentos/{document}").status_code == 404
+
+
+# ---- ventas (the «Viajes» table) ----
+
+def test_the_sales_have_exactly_the_keys_the_trips_table_reads(panel):
+    operation = sale(panel, "Norma Beltrán Ríos", "Los Cabos", price="52500", commission="3000", phone="+525512345678")
+    pay(panel.conn, panel.tenant, operation, "20000")
+    [row] = panel.login().get("/api/crm/ventas").json["ventas"]
+    assert set(row) == SALE_KEYS
+    assert row["estatus"] == "vendida" and row["precio_venta"] == 52500.0 and row["comision"] == 3000.0 and row["abonado"] == 20000.0
+    assert row["cliente_telefono"] == "+525512345678" and row["moneda"] == "MXN" and row["fecha_ida"] == "2026-12-20" and row["vendedor_nombre"] == "Test person"
+
+
+def test_the_status_words_are_the_panels_vendida_cotizada_cancelada(panel):
+    sale(panel, "Venta Activa", "A")
+    quote(panel.conn, panel.tenant, panel.person, "Cotizacion Activa", "B")
+    sale(panel, "Venta Cancelada", "C", status="cancelled")
+    quote(panel.conn, panel.tenant, panel.person, "Cotizacion Perdida", "D", status="lost")
+    by_client = {r["cliente_nombre"]: r["estatus"] for r in panel.login().get("/api/crm/ventas").json["ventas"]}
+    assert by_client == {"Venta Activa": "vendida", "Cotizacion Activa": "cotizada", "Venta Cancelada": "cancelada", "Cotizacion Perdida": "cancelada"}
+
+
+def test_what_is_paid_counts_only_active_payments_a_corrected_one_is_not_added_twice(panel):
+    operation = sale(panel, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    pay(panel.conn, panel.tenant, operation, "10000")
+    pay(panel.conn, panel.tenant, operation, "99999", status="corrected")
+    assert panel.login().get("/api/crm/ventas").json["ventas"][0]["abonado"] == 10000.0
+
+
+# ---- clientes ----
+
+def test_a_client_counts_every_trip_but_sells_only_what_is_an_active_sale(panel):
+    sale(panel, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    sale(panel, "Norma Beltrán Ríos", "Oaxaca", price="30000", status="cancelled")
+    rows = [c for c in panel.login().get("/api/crm/clientes").json["clientes"] if c["nombre"] == "Norma Beltrán Ríos"]
+    assert len(rows) == 2 and all(set(r) == {"id", "nombre", "telefono", "email", "viajes", "vendidos", "vendido", "ultimo"} for r in rows)   # each `quote()` makes its own client row: one trip each
+    assert sorted((r["viajes"], r["vendidos"], r["vendido"]) for r in rows) == [(1, 0, 0.0), (1, 1, 50000.0)]
+
+
+# ---- comisiones ----
+
+def test_commissions_count_only_active_sales_by_month_and_person(panel):
+    sale(panel, "Norma Beltrán Ríos", "Los Cabos", price="50000", commission="3000")
+    sale(panel, "Pedro Luna Soto", "Oaxaca", price="40000", commission="2000")
+    sale(panel, "Cancelada Total", "Roma", price="90000", commission="9000", status="cancelled")
+    quote(panel.conn, panel.tenant, panel.person, "Solo Cotizacion", "Paris", price="70000")
+    [row] = panel.login().get("/api/crm/comisiones").json["comisiones"]
+    assert set(row) == {"mes", "staff", "viajes", "vendido", "comision"} and row["viajes"] == 2 and row["vendido"] == 90000.0 and row["comision"] == 5000.0 and row["staff"] == "Test person"
+
+
+# ---- reportes ----
+
+def test_the_report_leaves_out_a_data_entry_error_and_returns_it_apart(panel):
+    sale(panel, "Venta Real", "A")
+    quote(panel.conn, panel.tenant, panel.person, "Abierta", "B")
+    duplicated = quote(panel.conn, panel.tenant, panel.person, "Duplicada", "C", status="lost")
+    lost = quote(panel.conn, panel.tenant, panel.person, "Perdida", "D", status="lost")
+    with panel.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET closure_reason = 'Error de captura' WHERE id = %s", (duplicated,))
+        cur.execute("UPDATE operations SET closure_reason = 'Mejor precio afuera' WHERE id = %s", (lost,))
+    panel.conn.commit()
+    data = panel.login().get("/api/crm/reportes").json
+    assert set(data) == {"por_estatus", "motivos", "por_mes", "errores_captura"}
+    assert {r["estatus"]: r["n"] for r in data["por_estatus"]} == {"vendida": 1, "cotizada": 1, "cancelada": 1}
+    assert data["motivos"] == [{"motivo": "Mejor precio afuera", "n": 1}] and data["errores_captura"] == 1
+    assert sum(m["vendidas"] + m["cotizadas"] + m["canceladas"] for m in data["por_mes"]) == 3
+
+
+# ---- proximos ----
+
+def test_upcoming_lists_payments_that_fall_due_and_still_owe_and_trips_that_have_not_left(panel):
+    soon = (date.today() + timedelta(days=5)).isoformat()
+    far = (date.today() + timedelta(days=90)).isoformat()
+    owes = sale(panel, "Debe", "A", price="50000")
+    paid = sale(panel, "Pagado", "B", price="50000")
+    later = sale(panel, "Despues", "C", price="50000")
+    for op, due in ((owes, soon), (paid, soon), (later, far)):
+        set_dates(panel.conn, op, payment_due_date=due, departure_date=far, return_date=far)
+    pay(panel.conn, panel.tenant, paid, "50000")
+    data = panel.login().get("/api/crm/proximos").json
+    assert [r["cliente_nombre"] for r in data["por_liquidar"]] == ["Debe"] and data["por_liquidar"][0]["abonado"] == 0.0
+    assert {r["cliente_nombre"] for r in data["por_salir"]} == {"Debe", "Pagado", "Despues"}
+
+
+# ---- documentos ----
+
+def test_the_documents_of_a_sale_are_listed_with_the_panels_names_and_served_inline(panel):
+    operation = sale(panel, "Norma Beltrán Ríos", "Los Cabos")
+    document = make_document(panel.conn, panel.tenant, operation, "voucher", file_name="voucher.pdf")
+    with panel.conn.cursor() as cur:
+        cur.execute("SELECT storage_key FROM documents WHERE id = %s", (document,))
+        key = cur.fetchone()[0]
+    panel.storage.put(panel.tenant, key, PDF, content_type="application/pdf")
+    make_document(panel.conn, panel.tenant, operation, "itinerary", status="pending")      # waiting for an owner: not listed
+    panel.login()
+    [listed] = panel.get(f"/api/crm/ventas/{operation}/documentos").json["documentos"]
+    assert set(listed) == {"id", "tipo", "nombre_archivo", "created_at", "descarga"} and listed["tipo"] == "voucher" and listed["descarga"] == f"/api/crm/documentos/{document}"
+    served = panel.get(listed["descarga"])
+    assert served.status_code == 200 and served.data == PDF and served.headers["Content-Disposition"].startswith("inline") and served.mimetype == "application/pdf"   # bytes, not text
+
+
+def test_a_web_link_document_redirects_there_and_a_missing_file_says_gone(panel):
+    operation = sale(panel, "Norma Beltrán Ríos", "Los Cabos")
+    link = make_document(panel.conn, panel.tenant, operation, "itinerary", web_link="https://mayorista.example/itinerario/7")
+    missing = make_document(panel.conn, panel.tenant, operation, "voucher")          # the bytes were never stored
+    panel.login()
+    assert panel.get(f"/api/crm/documentos/{link}").headers["Location"] == "https://mayorista.example/itinerario/7"
+    assert panel.get(f"/api/crm/documentos/{missing}").status_code == 410
+
+
+def test_deleting_a_document_removes_the_row_and_the_file(panel):
+    operation = sale(panel, "Norma Beltrán Ríos", "Los Cabos")
+    document = make_document(panel.conn, panel.tenant, operation, "voucher")
+    with panel.conn.cursor() as cur:
+        cur.execute("SELECT storage_key FROM documents WHERE id = %s", (document,))
+        key = cur.fetchone()[0]
+    panel.storage.put(panel.tenant, key, PDF, content_type="application/pdf")
+    panel.login()
+    assert panel.client.delete(f"/api/crm/documentos/{document}").json == {"ok": True}
+    assert panel.get(f"/api/crm/ventas/{operation}/documentos").json["documentos"] == [] and not panel.storage.exists(panel.tenant, key)

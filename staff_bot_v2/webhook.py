@@ -88,7 +88,7 @@ def attachment_name(body: str, mime: str) -> str:
 
 
 def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, close_connections: bool = False,
-               debug_token: str = "") -> Flask:
+               debug_token: str = "", panel_secret: str = "") -> Flask:
     """`get_conn` opens a database connection; a request opens one and, with `close_connections`, closes it when the
     request ends (production: a connection per request, never shared between threads). `public_base_url` is the
     address Twilio calls, exactly as configured in its console (the signature covers the URL)."""
@@ -288,6 +288,10 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
             cur.execute("SELECT 1")
             cur.fetchone()
         return {"status": "ok"}
+
+    if panel_secret:   # the panel's CRM screens read from here; off unless the old app's session secret is given (panel_api.py)
+        from staff_bot_v2 import panel_api
+        panel_api.register(app, db=db, storage=storage, secret=panel_secret)
 
     return app
 
