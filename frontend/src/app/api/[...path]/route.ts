@@ -3,9 +3,23 @@ import { cookies } from "next/headers";
 
 const FLASK_URL = process.env.FLASK_URL || "http://localhost:5007";
 
+// The CRM screens (trips, clients, commissions, reports, what is due, documents) read from the STAFF BOT's server, where Gisela and Edgar's
+// real clients are registered; everything else (login included) keeps going to the old server. Only when STAFF_BOT_URL is set: without it
+// nothing changes. The session cookie is the same for both (the staff bot reads the one the old server makes).
+const STAFF_BOT_URL = process.env.STAFF_BOT_URL || "";
+const STAFF_BOT_PATHS = [
+  /^\/api\/crm\/(ventas|clientes|comisiones|reportes|proximos)$/,
+  /^\/api\/crm\/ventas\/\d+\/documentos$/,
+  /^\/api\/crm\/documentos\/\d+$/,
+];
+
+function backendFor(path: string): string {
+  return STAFF_BOT_URL && STAFF_BOT_PATHS.some((pattern) => pattern.test(path)) ? STAFF_BOT_URL : FLASK_URL;
+}
+
 async function proxyToFlask(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  const url = `${FLASK_URL}${path}${request.nextUrl.search}`;
+  const url = `${backendFor(path)}${path}${request.nextUrl.search}`;
 
   // Forward the session cookie to Flask
   const cookieStore = await cookies();
