@@ -32,8 +32,10 @@ class Conversation:
     focus_id: int | None = None
 
 
-def conversation_text(conversation: "Conversation | None") -> str:
-    """The lines a prompt gets, or "" when there is nothing recent: without a conversation the prompt is exactly what it was before. The wording is the planner's own (`plan_query`), so every node says it the same way."""
+def conversation_text(conversation: "Conversation | None", rules: str = "") -> str:
+    """The lines a prompt gets, or "" when there is nothing recent: without a conversation the prompt is exactly what it was before, SYSTEM prompt included. That is why `rules` (how this node reads the
+    lines) travel here, in the user part and only when there is something to read, and not in the node's system prompt: a sentence about «the operation in focus» that is always there made the documents reader
+    pick the first operation of the list when nothing was in focus (measured 2026-10-03: `send_no_name_asks_then_delivers` went from 3 of 3 to 0 of 3). The wording is the planner's own (`plan_query`), so every node says it the same way."""
     if conversation is None:
         return ""
     text = ""
@@ -43,7 +45,7 @@ def conversation_text(conversation: "Conversation | None") -> str:
         text += f"The person's previous messages, newest first: {json.dumps(list(conversation.previous_user), ensure_ascii=False)}\n"
     if conversation.focus:
         text += f"Operation in focus (the one being talked about): client {json.dumps(conversation.focus[0], ensure_ascii=False)}, destination {json.dumps(conversation.focus[1], ensure_ascii=False)}\n"
-    return text
+    return f"{text}{rules}\n" if text and rules else text
 
 
 def known_text(conversation: "Conversation | None") -> str:
