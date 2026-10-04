@@ -279,6 +279,7 @@ class ResultType(StrEnum):
     PAYMENT_CORRECTED = "payment_corrected"
     DOCUMENT_SAVED = "document_saved"
     DOCUMENT_PENDING = "document_pending"
+    DOCUMENT_KEPT = "document_kept"  # a file given to the sale or quote that is still being registered: it is attached when that is confirmed (document 34 D10)
     DOCUMENT_DELIVERED = "document_delivered"
     DOCUMENTS_LISTED = "documents_listed"  # none of that type, or no type named: says what there is (DOC-11)
     QUERY = "query"  # text already checked by verify_figures (document 07)

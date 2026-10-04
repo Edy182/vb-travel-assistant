@@ -328,6 +328,10 @@ def result_messages(result: Result) -> list[OutputMessage]:
         return _text(f"Guardé {the(data['document_type'])} en {operation_word(data.get('type'))} de {where}.")
     if kind == ResultType.DOCUMENT_PENDING:
         return _text(f"Guardé {data['file_name']} sin dueño. ¿De quién es?")
+    if kind == ResultType.DOCUMENT_KEPT:
+        what = "la cotización" if data.get("goal") == "quote" else "la venta"
+        whose = f" de {data['client']}" if data.get("client") else ""
+        return _text(f"Guardé {the(data['document_type'])} con {what}{whose} que estás registrando. Se adjunta cuando la confirmes.")
     if kind == ResultType.DOCUMENT_DELIVERED:
         return _delivered(data)
     if kind == ResultType.DOCUMENTS_LISTED:

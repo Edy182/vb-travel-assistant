@@ -21,6 +21,11 @@ def on(monkeypatch):
     monkeypatch.setenv(agent.ENV_FLAG, "1")
 
 
+@pytest.fixture()
+def save_on(monkeypatch):
+    monkeypatch.setenv(agent.SAVE_ENV_FLAG, "1")
+
+
 def test_off_by_default_the_agent_is_never_called(talking):
     operation = talking.operation("Julián Rivas", "Japón")
     talking.document(operation, "itinerary", file_name="a.pdf")
@@ -82,3 +87,137 @@ def test_permission_still_lives_in_code_a_passport_is_refused_to_a_non_owner(on,
     talking.model.will(route(8), step("send_document", operation_number=1, document_type=DT.PASSPORT))
     [(kind, body)] = talking.say("el pasaporte de Julián")
     assert "/d/" not in body["body"] and "solo lo puede hacer" in body["body"].lower()
+
+
+# --- request 7: whose is the file, when the owner can be a sale that is still being registered (real chat, 2026-10-03) ---
+
+def owner(tool, **kw):
+    return agent.OwnerStep(**{**dict(tool=tool, target_number=None, document_type=None, text=None), **kw})
+
+
+def _open_sale(talking, client="Valeria Mendoza", destination="Cancún"):
+    from staff_bot_v2 import drafts
+    from staff_bot_v2.operation_data import Kind, OperationData
+    return drafts.create_draft(talking.conn, talking.tenant, talking.person, OperationData(kind=Kind.SALE, primary_passenger=client, destination=destination))
+
+
+def _file_rows(talking):
+    with talking.conn.cursor() as cur:
+        cur.execute("SELECT id, type, status, operation_id FROM documents WHERE tenant_id = %s ORDER BY id", (talking.tenant,))
+        return cur.fetchall()
+
+
+def _question(talking):
+    with talking.conn.cursor() as cur:
+        cur.execute("SELECT data, options FROM pending_questions WHERE tenant_id = %s AND status = 'open' ORDER BY id DESC LIMIT 1", (talking.tenant,))
+        return cur.fetchone()
+
+
+def _save(talking, text="este es el itinerario"):
+    from staff_bot_v2.tests.test_turn import PDF
+    return talking.say(text, files=[("itinerario.pdf", "application/pdf", PDF)])
+
+
+def test_a_file_while_a_sale_is_open_asks_whose_it_is_and_the_question_offers_that_sale_and_is_stored(save_on, talking):
+    draft = _open_sale(talking)
+    talking.operation("Julián Rivas", "Japón")
+    talking.model.will(route(7), owner("ask", document_type=DT.ITINERARY))
+    sent = _save(talking)
+    data, options = _question(talking)
+    assert data["subject"]["agent"] is True and data["subject"]["file_name"] == "itinerario.pdf"
+    assert options[0]["value"] == f"d:{draft.id}" and options[0]["label"] == "Valeria Mendoza" and "en registro" in options[0]["description"]
+    assert len(options) == 2                                                          # the sale being registered first, then the saved operation
+    assert _file_rows(talking)[0][1:3] == ("itinerary", "pending")                 # the kind it read stays with the waiting file
+    assert any(kind in ("buttons", "list") for kind, _ in sent)
+
+
+def test_assign_to_the_sale_being_registered_keeps_the_file_with_the_draft_not_with_an_operation(save_on, talking):
+    from staff_bot_v2 import drafts
+    draft = _open_sale(talking)
+    talking.model.will(route(7), owner("assign", target_number=1, document_type=DT.ITINERARY))
+    [(kind, body)] = _save(talking, "el itinerario de la venta de Valeria que estoy registrando")
+    assert "Guardé el itinerario con la venta de Valeria Mendoza que estás registrando" in body["body"]
+    (document_id, doc_type, status, operation_id), = _file_rows(talking)
+    assert (doc_type, status, operation_id) == ("itinerary", "pending", None) and drafts.file_ids(talking.conn, talking.tenant, draft.id) == [document_id]
+
+
+def test_a_tap_on_the_draft_option_keeps_the_file_with_the_draft(save_on, talking):
+    from staff_bot_v2 import drafts
+    draft = _open_sale(talking)
+    talking.operation("Julián Rivas", "Japón")
+    talking.model.will(route(7), owner("ask", document_type=DT.ITINERARY))
+    sent = _save(talking)
+    button = next(b for _, body in sent for b in (body.get("buttons") or []) if "Valeria" in b["label"])
+    [(kind, body)] = talking.say(button=button["id"])
+    assert "con la venta de Valeria Mendoza que estás registrando" in body["body"]
+    assert len(drafts.file_ids(talking.conn, talking.tenant, draft.id)) == 1
+
+
+def test_a_typed_answer_that_no_option_matches_is_read_by_the_agent_and_goes_back_as_the_option_number(save_on, talking):
+    from staff_bot_v2 import drafts
+    from staff_bot_v2.nodes.classify_request import AnswersPending, ClassifyRequestOutput
+    draft = _open_sale(talking)
+    talking.operation("Julián Rivas", "Japón")
+    talking.model.will(route(7), owner("ask", document_type=DT.ITINERARY))
+    _save(talking)
+    talking.model.will(ClassifyRequestOutput(answers_pending=AnswersPending.YES, requests=[], special=None, operation_reference=None), agent.OwnerChoice(option_number=1))
+    [(kind, body)] = talking.say("es de la venta que estoy registrando")
+    assert "con la venta de Valeria Mendoza que estás registrando" in body["body"] and "Question: whose is the file" in talking.model.shown[-1]
+    assert len(drafts.file_ids(talking.conn, talking.tenant, draft.id)) == 1
+
+
+def test_a_typed_answer_the_plain_matching_understands_never_reaches_a_model(save_on, talking):
+    _open_sale(talking)
+    julian = talking.operation("Julián Rivas", "Japón")
+    talking.model.will(route(7), owner("ask", document_type=DT.ITINERARY))
+    _save(talking)
+    calls = talking.model.calls
+    talking.say("es de Julián")
+    assert talking.model.calls == calls                                                # not the router, not the agent: the shortcut matched the label in code
+    assert _file_rows(talking)[0][2:] == ("attached", julian)
+
+
+def test_a_model_that_cannot_say_leaves_the_plain_re_ask_with_the_options(save_on, talking):
+    from staff_bot_v2.nodes.classify_request import AnswersPending, ClassifyRequestOutput
+    _open_sale(talking)
+    talking.operation("Julián Rivas", "Japón")
+    talking.model.will(route(7), owner("ask", document_type=DT.ITINERARY))
+    _save(talking)
+    talking.model.will(ClassifyRequestOutput(answers_pending=AnswersPending.YES, requests=[], special=None, operation_reference=None), agent.OwnerChoice(option_number=None))
+    [(kind, body)] = talking.say("pues de la otra")
+    assert "No te entendí" in body["body"] and _file_rows(talking)[0][2] == "pending"
+
+
+def test_an_invalid_target_number_is_refused_and_two_bad_rounds_end_asking_the_person(save_on, talking):
+    _open_sale(talking)
+    talking.model.will(route(7), *[owner("assign", target_number=9, document_type=DT.ITINERARY) for _ in range(agent.MAX_OWNER_ROUNDS)])
+    sent = _save(talking)
+    assert "invalid target number" in talking.model.shown[-1]
+    assert any(kind in ("buttons", "list") for kind, _ in sent) and _file_rows(talking)[0][2] == "pending"          # asked with the options: nothing guessed
+
+
+def test_an_owner_without_a_kind_asks_the_kind_first(save_on, talking):
+    _open_sale(talking)
+    talking.model.will(route(7), owner("assign", target_number=1, document_type=None))
+    sent = _save(talking)
+    assert "tipo de documento" in " ".join(body.get("body", "") for _, body in sent).lower()
+
+
+def test_a_model_that_fails_twice_keeps_the_file_and_asks_its_kind(save_on, talking):
+    from staff_bot_v2.tests.test_turn import TWICE
+    _open_sale(talking)
+    talking.model.will(route(7), *TWICE)
+    sent = _save(talking)
+    assert _file_rows(talking)[0][2] == "pending" and "tipo de documento" in " ".join(body.get("body", "") for _, body in sent).lower()
+
+
+def test_a_draft_that_closed_before_the_answer_says_so_and_loses_nothing(save_on, talking):
+    from staff_bot_v2 import drafts
+    draft = _open_sale(talking)
+    talking.operation("Julián Rivas", "Japón")
+    talking.model.will(route(7), owner("ask", document_type=DT.ITINERARY))
+    sent = _save(talking)
+    drafts.close_draft(talking.conn, talking.tenant, talking.person, draft.id, "discarded")
+    button = next(b for _, body in sent for b in (body.get("buttons") or []) if "Valeria" in b["label"])
+    [(kind, body)] = talking.say(button=button["id"])
+    assert "ya no está en registro" in body["body"] and _file_rows(talking)[0][2] == "pending"

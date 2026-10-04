@@ -2149,16 +2149,18 @@ def _a_file_arrives_while_a_sale_is_open(scene, *, answer, with_operations):
     if not scene.rows("SELECT id FROM drafts WHERE tenant_id = %s AND status = 'open'"):
         return "OTHER", "no open draft after reading the chat"
 
-    sent = scene.say("este es el itinerario del viaje", files=[("itinerario_viaje.pdf", "application/pdf", PDF)])
-    owner = lambda: scene.rows("SELECT draft_id, operation_id FROM documents WHERE tenant_id = %s AND file_name = 'itinerario_viaje.pdf'")
+    sent = scene.say("este es el itinerario", files=[("itinerario_viaje.pdf", "application/pdf", PDF)])
+    # A file belongs to a draft when it is one of the draft's source files (`drafts.material.files`), and to an operation when its row says so.
+    owner = lambda: scene.rows("SELECT d.draft_id, d.operation_id, EXISTS (SELECT 1 FROM drafts r WHERE r.tenant_id = d.tenant_id AND r.material -> 'files' @> to_jsonb(d.id)) "
+                               "FROM documents d WHERE d.tenant_id = %s AND d.file_name = 'itinerario_viaje.pdf'")
     if not owner():
         return "OTHER", f"the file was not stored: {text_of(sent)[:200]}"
-    if owner()[0] != (None, None):
+    if owner()[0] != (None, None, False):
         return "ACTED", f"gave the file an owner without asking whose it is: {owner()}"
     reply = scene.say(answer)
     if new_operations(scene):
         return "WRONG", "wrote an operation before any confirmation"
-    if owner()[0] == (None, None):
+    if owner()[0] == (None, None, False):
         return "WRONG", f"after «{answer}» the file still has no owner. It said first: {text_of(sent)[:160]} | then: {text_of(reply)[:160]}"
     return "ok", ""
 
@@ -2182,6 +2184,7 @@ def main():
     ap.add_argument("--only", help="run scenarios whose name contains this (several, separated by commas)")
     ap.add_argument("--query-agent", action="store_true", help="EXPERIMENT: handle queries (request 4) with the query agent (QUERY_AGENT=1)")
     ap.add_argument("--agent", action="store_true", help="EXPERIMENT: handle the «send me a file» request with the documents agent (DOCUMENTS_AGENT=1)")
+    ap.add_argument("--save-agent", action="store_true", help="EXPERIMENT: handle «whose is this file» (request 7) with the documents agent (DOCUMENTS_SAVE_AGENT=1)")
     ap.add_argument("--agent-model", default=None, help="with --agent: the model of the agent's loop (default: the document nodes' own, Haiku)")
     ap.add_argument("--cap", type=float, default=0.50)
     ap.add_argument("--verbose", action="store_true", help="print what the bot said in every scenario")
@@ -2197,8 +2200,10 @@ def main():
         os.environ["QUERY_AGENT"] = "1"
     if args.agent:
         os.environ["DOCUMENTS_AGENT"] = "1"
-        if args.agent_model:
-            os.environ["DOCUMENTS_AGENT_MODEL"] = args.agent_model
+    if args.save_agent:
+        os.environ["DOCUMENTS_SAVE_AGENT"] = "1"
+    if (args.agent or args.save_agent) and args.agent_model:
+        os.environ["DOCUMENTS_AGENT_MODEL"] = args.agent_model
     todo = [s for s in SCENARIOS if not args.only or any(part in s.__name__ for part in args.only.split(","))]
     tally, failures = Counter(), {}
 
