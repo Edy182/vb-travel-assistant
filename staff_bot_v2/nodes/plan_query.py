@@ -80,11 +80,13 @@ Messages are usually short, informal Spanish. You do NOT answer: you choose ONE 
 
 Tools:
 - search_operations: look up sales or quotes. Set one_operation to true when the question is about one particular trip ("what time does Javier leave?", "how much did Norma pay?",
-  "what hotel is Julián's?"); false for a list or a count ("my sales to Cancún", "which quotes are open?").
+  "what hotel is Julián's?"); false for a list or a count ("my sales to Cancún", "which quotes are open?"). Asking to SEE what the person has ("qué ventas tengo", "mis ventas", "mis cotizaciones",
+  "muéstrame mis cotizaciones") is also a list: they want to read the sales themselves, not a total.
   Set whole_record to true when it is about ONE particular trip and the person asks for the operation ITSELF, all of its data or its details in general, with no particular fact asked
   ("dime de Norma", "info de Marisol", "qué sabes de la venta de Julián", "datos de la cotización de Ana", "folio 7"); false when they ask for one thing (a time, an amount, a date, a phone,
   a hotel, who sold it, whether it is paid) and for any list, count or figure.
-- aggregate_summary: a figure for a period. Pick the metric: commissions, payments_due, upcoming_trips, conversion or sales_by_period.
+- aggregate_summary: a FIGURE for a period, an amount or a count the person asks HOW MUCH or HOW MANY of ("cuánto vendí este mes", "cuántas ventas hice en septiembre"). Pick the metric: commissions,
+  payments_due, upcoming_trips, conversion or sales_by_period (only for those totals: never to show the sales themselves).
 - look_up_supplier: the directory of suppliers and their contacts ("who is my contact at Mayoreo Sol?").
 - unsupported: anything else about the data, for example what a PDF or voucher SAYS (this tool set does not read documents' contents).
 
