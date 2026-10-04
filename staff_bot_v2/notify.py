@@ -24,8 +24,11 @@ the same claim, the same night window and the same template path.
 - **Who** (AVI-03): the sale's owner; an OVERDUE payment also goes to the franchise's owner(s), who are not copied on the others (document 17, decision 9).
 - **Never at night** (REC-07): nothing goes out between 22:00 and 07:00 in the person's zone, and a notice left waiting by the night or by an outage goes at 8:00, not at 7:00 (`may_send`).
 - **A late reminder says so** (decision 5, AVI-09): more than half an hour past its moment, its text carries "(era para el ...)"; it is still sent, never dropped.
-- **Always a template** (decision 6): `recordatorio_v1`, `pago_por_vencer_v1` or `pago_vencido_v1`, with the variables and the buttons' notice id (`notice:<id>:...`, which `shortcuts` routes). The send is only
-  turned on when the worker is given the template's sid (`TWILIO_TEMPLATE_SIDS`); until Meta approves the templates the rows simply stay `pending`.
+- **A template, except inside the person's 24-hour window** (decision 6, REVISED 2026-10-04): `recordatorio_v1`, `pago_por_vencer_v1` or `pago_vencido_v1`..., with the variables and the buttons' notice id
+  (`notice:<id>:...`, which `shortcuts` routes). The send is only turned on when the worker is given the template's sid (`TWILIO_TEMPLATE_SIDS`); until Meta approves the templates the rows simply stay
+  `pending`. Decision 6 was «always a template» because a template costs nothing inside the window; that holds for UTILITY and is false for MARKETING, which Meta charges always, and three of the six
+  came back as MARKETING. So the templates of `FREE_TEXT_IN_WINDOW` go out as the same text with the same buttons as a normal message while the person wrote to the bot in the last 23 hours (free for Meta;
+  Twilio's fee stays), and as the template otherwise. The utility ones are unchanged: free in the window either way, so there is nothing to save and nothing to risk.
 
 Nothing in this file imports `langgraph` or `langchain`.
 """
@@ -49,6 +52,20 @@ DRAFT_DAYS = (1, 3, 6)                 # PED-07: days of silence that get a noti
 DRAFT_WARN_DAYS = 6
 DRAFT_WARN_TEMPLATE = "borrador_por_descartar_v1"
 ASK_TEMPLATE = "cierre_cotizacion_v1"   # the fourth message of a quote's follow-up: same type, stage `ASK_STAGE`
+# The text of the templates that Meta charges even inside the window (category MARKETING, or the same family), as a normal message: the body of document 29 and its buttons (title, action of
+# `notice:<id>:<action>`). WhatsApp's window is 24 hours from the person's last message; the margin is one hour, because Twilio accepts a message and only tells later (a status callback we do not
+# read) that WhatsApp refused it for being outside the window: a message that waited more than an hour in the outbox would be lost silently, so the margin is what protects it.
+WINDOW_MARGIN = timedelta(hours=23)
+FREE_TEXT_IN_WINDOW: dict[str, tuple[str, tuple[tuple[str, str], ...]]] = {
+    "recordatorio_v1": ("Recordatorio de Voyage: {{1}}. Venta relacionada: {{2}}. ¿Ya lo hiciste o lo pospones?", (("Hecho", "done"), ("Posponer", "postpone"))),
+    "seguimiento_cotizacion_v1": ("Aviso de Voyage: la cotización de {{1}} a {{2}} lleva {{3}} días sin respuesta. Dime cómo va para actualizar su estado.",
+                                  (("Sigue interesado", "still_interested"), ("Aceptó", "accepted"), ("Se cayó", "fell_through"))),
+    "cierre_cotizacion_v1": ("Aviso de Voyage: la cotización de {{1}} a {{2}} lleva {{3}} días sin respuesta y ya te avisé tres veces. ¿La cierro como perdida?",
+                             (("Sí, cerrarla", "close_quote"), ("Dejarla abierta", "keep_open"))),
+    "borrador_pendiente_v2": ("Aviso de Voyage: tienes sin terminar {{1}} y le falta {{2}}. ¿Quieres retomarla o descartarla?", (("Retomar", "resume"), ("Descartar", "discard"))),
+    "borrador_por_descartar_v1": ("Aviso de Voyage: {{1}} lleva varios días sin terminar y se descartará en un día si no la retomas. ¿Quieres retomarla o descartarla ya?",
+                                  (("Retomar", "resume"), ("Descartar", "discard"))),
+}
 NIGHT_FROM, NIGHT_TO, MORNING = time(22, 0), time(7, 0), time(8, 0)
 NOTICE_AT = time(9, 0)                 # AVI-07: the automatic notices go at nine in the morning
 LATE_AFTER = timedelta(minutes=30)
@@ -114,6 +131,24 @@ def draft_message(row: dict) -> tuple[str, dict]:
     if row["stage"] >= DRAFT_WARN_DAYS:
         return DRAFT_WARN_TEMPLATE, {"1": _clean(what), "2": str(row["id"])}
     return TEMPLATE_OF["draft_no_response"], {"1": _clean(what), "2": _clean(lacks), "3": str(row["id"])}
+
+
+def window_is_open(conn, tenant_id: int, salesperson_id: int, now_utc: datetime) -> bool:
+    """The person wrote to the bot less than `WINDOW_MARGIN` ago, so WhatsApp lets us send them a normal message (and Meta does not charge for it)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT max(created_at) FROM inbox WHERE tenant_id = %s AND vendedor_id = %s", (tenant_id, salesperson_id))
+        (last,) = cur.fetchone()
+    return last is not None and timedelta(0) <= now_utc - last < WINDOW_MARGIN
+
+
+def free_text_message(template: str, variables: dict, notice_id: int) -> dict | None:
+    """The notice as a normal message with buttons (the same body and the same buttons as the template, filled with its variables), or None if this template is not one of `FREE_TEXT_IN_WINDOW`."""
+    found = FREE_TEXT_IN_WINDOW.get(template)
+    if found is None:
+        return None
+    body, buttons = found
+    return {"type": "buttons", "body": re.sub(r"\{\{(\d+)\}\}", lambda m: str(variables[m.group(1)]), body),
+            "buttons": [{"id": f"notice:{notice_id}:{action}", "label": title} for title, action in buttons]}
 
 
 def stage_of(due: date, today: date) -> tuple[str, int] | None:
@@ -325,7 +360,8 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
                     continue
                 template, variables = payment_message({"id": id_, "type": kind, "client": client, "destination": destination, "currency": currency, "balance": Decimal(balance), "due": due_date},
                                                       now_local.date())
-            outbound.enqueue_message(conn, tenant_id, person, number, "template", {"template": template}, template=template, variables=variables,
+            plain = free_text_message(template, variables, id_) if window_is_open(conn, tenant_id, person, now_utc) else None   # inside the window: the same text as a normal message (free for Meta)
+            outbound.enqueue_message(conn, tenant_id, person, number, "buttons" if plain else "template", plain or {"template": template}, template=template, variables=variables,
                                      idempotency_key=f"notice:{id_}:{expires_local.isoformat(timespec='minutes')}", commit=False)
             with conn.cursor() as cur:
                 cur.execute("UPDATE notifications SET status = 'sent', sent_at = %s, attempts = attempts + 1 WHERE id = %s AND tenant_id = %s", (now_utc, id_, tenant_id))
@@ -337,4 +373,4 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
     return sent
 
 
-__all__ = ["ASK_STAGE", "ASK_TEMPLATE", "TEMPLATE_OF", "draft_message", "followup_message", "generate_draft_notices", "generate_followups", "generate_payment_notices", "generate_trip_notices", "may_send", "payment_message", "reminder_message", "stage_of", "tick", "trip_message"]
+__all__ = ["FREE_TEXT_IN_WINDOW", "WINDOW_MARGIN", "free_text_message", "window_is_open", "ASK_STAGE", "ASK_TEMPLATE", "TEMPLATE_OF", "draft_message", "followup_message", "generate_draft_notices", "generate_followups", "generate_payment_notices", "generate_trip_notices", "may_send", "payment_message", "reminder_message", "stage_of", "tick", "trip_message"]

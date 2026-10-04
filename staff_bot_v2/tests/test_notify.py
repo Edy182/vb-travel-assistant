@@ -664,3 +664,80 @@ def test_the_template_sids_are_parsed_strictly_and_empty_means_nothing_bot_initi
     for bad in ("not json", json.dumps({"otro": "HX" + "b" * 32}), json.dumps({"recordatorio_v1": "nope"}), json.dumps(["recordatorio_v1"])):
         with pytest.raises(RuntimeError):
             twilio_content.parse_template_sids(bad)
+
+
+# ---- inside the person's 24-hour window (decision 6 of document 17, revised 2026-10-04; AVI-10) ----
+
+_window_sids = __import__("itertools").count(1)
+ALLOWED_ACTIONS = {"done", "postpone", "log_payment", "cancel_sale", "understood", "still_interested", "accepted", "fell_through", "close_quote", "keep_open", "resume", "discard"}   # `shortcuts.py`
+
+
+def wrote(world, hours_before):
+    """The person wrote to the bot `hours_before` hours before the moment of the ticks of these tests (2 October, 9:02 in Mexico City)."""
+    from staff_bot_v2 import inbound
+    sid = f"window-{next(_window_sids)}-{world.person}"
+    inbound.receive_message(world.conn, world.tenant, world.person, sid, "hola")
+    world.conn.execute("UPDATE inbox SET created_at = %s WHERE tenant_id = %s AND vendedor_id = %s", (utc_of(local(2, 9, 2)) - timedelta(hours=hours_before), world.tenant, world.person))
+    world.conn.commit()
+
+
+def sent_body(world):
+    with world.conn.cursor() as cur:
+        cur.execute("SELECT type, body, template, variables FROM outbox WHERE tenant_id = %s ORDER BY id", (world.tenant,))
+        return cur.fetchall()
+
+
+def test_a_marketing_notice_inside_the_window_goes_as_a_normal_message_with_the_same_buttons_and_keeps_its_template_for_the_record(world):
+    row = remind(world, "cobrarle a Javier", local(2, 9, 0))
+    wrote(world, hours_before=2)
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 9, 2))) == 1
+    [(kind, body, template, variables)] = sent_body(world)
+    assert kind == "buttons" and template == "recordatorio_v1" and variables == {"1": "cobrarle a Javier", "2": "ninguna", "3": str(row.id)}
+    assert body["body"] == "Recordatorio de Voyage: cobrarle a Javier. Venta relacionada: ninguna. ¿Ya lo hiciste o lo pospones?"
+    assert body["buttons"] == [{"id": f"notice:{row.id}:done", "label": "Hecho"}, {"id": f"notice:{row.id}:postpone", "label": "Posponer"}]
+    assert get_reminder(world.conn, world.tenant, world.person, row.id).status == "sent"          # the same transaction as always: marked sent with the message written
+
+
+@pytest.mark.parametrize("hours_before, goes_as", [(2, "buttons"), (22.5, "buttons"), (23.5, "template"), (25, "template"), (None, "template")])
+def test_the_window_is_the_last_message_of_the_person_less_one_hour_of_margin_and_with_none_it_is_a_template(world, hours_before, goes_as):
+    remind(world, "cobrarle a Javier", local(2, 9, 0))
+    if hours_before is not None:
+        wrote(world, hours_before)
+    notify.tick(world.conn, now_utc=utc_of(local(2, 9, 2)))
+    assert [row[0] for row in sent_body(world)] == [goes_as]
+
+
+def test_the_window_of_ANOTHER_person_does_not_open_this_ones(world):
+    other = make_salesperson(world.conn, world.tenant)
+    remind(world, "cobrarle a Javier", local(2, 9, 0))
+    world.person, mine = other, world.person
+    wrote(world, hours_before=1)
+    world.person = mine
+    notify.tick(world.conn, now_utc=utc_of(local(2, 9, 2)))
+    assert [row[0] for row in sent_body(world)] == ["template"]
+
+
+def test_a_utility_notice_stays_a_template_inside_the_window_it_is_free_there_either_way(world):
+    a_sale(world, date(2026, 10, 5), price="48000")                      # a payment due soon: `pago_por_vencer_v1`
+    wrote(world, hours_before=2)
+    notify.tick(world.conn, now_utc=utc_of(local(2, 9, 2)))
+    assert {(kind, template) for kind, _, template, _ in sent_body(world)} == {("template", "pago_por_vencer_v1")}
+
+
+@pytest.mark.parametrize("template, variables, text", [
+    ("recordatorio_v1", {"1": "cobrarle a Javier", "2": "Julián a Cancún", "3": "9"}, "Recordatorio de Voyage: cobrarle a Javier. Venta relacionada: Julián a Cancún. ¿Ya lo hiciste o lo pospones?"),
+    ("seguimiento_cotizacion_v1", {"1": "Julián Rivas", "2": "Cancún", "3": "3", "4": "9"}, "Aviso de Voyage: la cotización de Julián Rivas a Cancún lleva 3 días sin respuesta. Dime cómo va para actualizar su estado."),
+    ("cierre_cotizacion_v1", {"1": "Julián Rivas", "2": "Cancún", "3": "12", "4": "9"}, "Aviso de Voyage: la cotización de Julián Rivas a Cancún lleva 12 días sin respuesta y ya te avisé tres veces. ¿La cierro como perdida?"),
+    ("borrador_pendiente_v2", {"1": "la cotización de Julián Rivas", "2": "salida, regreso", "3": "9"}, "Aviso de Voyage: tienes sin terminar la cotización de Julián Rivas y le falta salida, regreso. ¿Quieres retomarla o descartarla?"),
+    ("borrador_por_descartar_v1", {"1": "la venta de Ana Duarte", "2": "9"}, "Aviso de Voyage: la venta de Ana Duarte lleva varios días sin terminar y se descartará en un día si no la retomas. ¿Quieres retomarla o descartarla ya?"),
+])
+def test_each_text_is_the_body_of_its_template_filled_and_its_buttons_are_routable_and_fit_whatsapp(template, variables, text):
+    message = notify.free_text_message(template, variables, 9)
+    assert message["body"] == text and message["type"] == "buttons" and 1 <= len(message["buttons"]) <= 3
+    for button in message["buttons"]:
+        _, number, action = button["id"].split(":")
+        assert number == "9" and action in ALLOWED_ACTIONS and len(button["label"]) <= 20          # a title of 20 characters is WhatsApp's limit (document 28)
+
+
+def test_a_template_that_is_not_in_the_list_has_no_free_text_version():
+    assert notify.free_text_message("pago_por_vencer_v1", {"1": "a", "2": "b", "3": "c", "4": "d", "5": "9"}, 9) is None and set(notify.FREE_TEXT_IN_WINDOW) <= set(notify.TEMPLATE_OF.values()) | {notify.ASK_TEMPLATE, notify.DRAFT_WARN_TEMPLATE}
