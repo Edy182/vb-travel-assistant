@@ -1831,6 +1831,29 @@ def query_what_sales_do_i_have_is_the_list_and_how_much_did_i_sell_is_the_total(
     return "ok", ""
 
 
+def ref_su_follows_what_the_bot_last_said_and_a_file_request_with_no_files_shows_the_card(scene):
+    """Edgar, 2026-10-03 (chat 19:27-19:28): after answers about one client, «su cotización» went to ANOTHER client, and asking for a file of a quote with none was a dead end. With the real model:
+    (1) a file of a quote with no documents says so AND shows its card; (2) right after, a total about no single operation, and «mándame su cotización» must ASK which one: no card and no file of anyone.
+    The destination is new on every run: the test database keeps what earlier runs registered."""
+    import time
+    from staff_bot_v2.tests.test_convert_quote import quote
+    stamp = int(time.time()) % 1000000
+    place = f"Narvik{stamp}"
+    seed_sale(scene, f"Norma Beltrán{stamp} Ríos", place, price="50000", commission="3000")
+    seed_sale(scene, f"Pedro Luna{stamp} Soto", place, price="40000", commission="2000")      # two sales in the month: the total comes from no single operation, so it leaves no focus
+    quote(scene.conn, scene.tenant, scene.person, f"Marisol Ortega{stamp}", place)
+    scene.say(f"dime de Norma Beltrán{stamp}")
+    dead_end = text_of(scene.say(f"mándame el itinerario de la cotización de Marisol Ortega{stamp}"))
+    if "no tiene documentos guardados" not in dead_end or "*Folio " not in dead_end or f"Marisol Ortega{stamp}" not in dead_end:
+        return "WRONG", f"no documents should say so and show the card: {dead_end[:400]}"
+    scene.say("cuánto llevo vendido este mes")
+    asked = scene.say("mándame su cotización")
+    said = text_of(asked)
+    if not has_buttons(asked) and "¿De cuál" not in said and "¿cuál" not in said.lower():
+        return "WRONG", f"«su» with no focus must ask which one: {said[:400]}"
+    return "ok", ""
+
+
 def _with_folio(scene, operation_id, number):
     with scene.conn.cursor() as cur:
         cur.execute("UPDATE operations SET folio_number = NULL WHERE tenant_id = %s AND folio_number = %s", (scene.tenant, number))

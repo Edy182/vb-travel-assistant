@@ -34,15 +34,18 @@ from __future__ import annotations
 
 from staff_bot_v2 import download_links, llm, spend, wording
 from staff_bot_v2.contracts import DocumentType, ResultType, State, User
+from staff_bot_v2.focus import with_focus
 from staff_bot_v2.documents import MAX_FILE_BYTES, validate_file
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.check_permission import can_see_sensitive, check_permission
 from staff_bot_v2.nodes.choose_document import ChoiceOutcome, choose_document
 from staff_bot_v2.nodes.classify_file import classify_file
+from staff_bot_v2.nodes.compose_answer import render_detail
 from staff_bot_v2.nodes.find_operation import find_operation, list_candidate_operations, statuses_of
 from staff_bot_v2.nodes.interpret_document_request import interpret_document_request
 from staff_bot_v2.nodes.prepare_delivery import DeliverableDocument, DeliveryMode, prepare_delivery
+from staff_bot_v2.nodes.query_tools import operation_detail
 from staff_bot_v2.nodes.record_delivery import record_delivery
 from staff_bot_v2.nodes.save_document import attach_pending_document, save_document, set_pending_document_type
 
@@ -104,9 +107,8 @@ def send_document(conn, user: User, operation_id: int, document_id: int, *, has_
         delivery = {"mode": plan.mode.value, "url": download_links.download_url(token, base_url, file_name),
                     "valid_seconds": plan.link_valid_seconds}
     record_delivery(conn, tenant_id, user["salesperson_id"], document_id)
-    return {**_say(ResultType.DOCUMENT_DELIVERED, document_type=doc_type.value, client=op.client,
-                   destination=op.destination, status=op.status, type=op.type, file_name=file_name, has_more=has_more, delivery=delivery),
-            "active_operation": op.id}  # the operation being talked about (document 20, section 1)
+    return with_focus(_say(ResultType.DOCUMENT_DELIVERED, document_type=doc_type.value, client=op.client,
+                           destination=op.destination, status=op.status, type=op.type, file_name=file_name, has_more=has_more, delivery=delivery), op.id)
 
 
 def deliver_step(conn, user: User, operation_id: int, doc_type: DocumentType | None, base_url: str) -> dict:
@@ -127,10 +129,14 @@ def deliver_step(conn, user: User, operation_id: int, doc_type: DocumentType | N
                    "type_label": wording.TYPE_LABEL_PLURAL[doc_type]}
         _, messages = afd.open_question(conn, tenant_id, user["salesperson_id"], QuestionKind.WHICH_DOCUMENT,
                                         subject, options, operation_id=op.id)
-        return _ask(messages)
-    return _say(ResultType.DOCUMENTS_LISTED, client=op.client, destination=op.destination, status=op.status, type=op.type,
+        return with_focus(_ask(messages), op.id)
+    card = None
+    if not choice.available:   # nothing stored for this operation at all: say so, and give what IS in the record instead of a dead end (Edgar, 2026-10-03; Google: no dead ends). Built by code from the record, as the query does.
+        detail = operation_detail(conn, user, op.id)
+        card = render_detail(detail["operations"][0]) if detail else None
+    return with_focus(_say(ResultType.DOCUMENTS_LISTED, card=card, client=op.client, destination=op.destination, status=op.status, type=op.type,
                 requested_type=doc_type.value if choice.outcome == ChoiceOutcome.NONE_OF_TYPE else None,
-                available=[{"type": t.value, "count": n} for t, n in choice.available])
+                available=[{"type": t.value, "count": n} for t, n in choice.available]), op.id)
 
 
 def _ask_which_operation_to_send(conn, user: User, operations, doc_type: DocumentType | None) -> dict:
@@ -164,8 +170,7 @@ def _read_file(path: str) -> bytes:
 
 
 def _saved(conn, tenant_id: int, doc_type: DocumentType, operation_id: int, already_had_it: bool) -> dict:
-    return {**_say(ResultType.DOCUMENT_SAVED, document_type=doc_type.value, already_had_it=already_had_it, **_describe(conn, tenant_id, operation_id)),
-            "active_operation": operation_id}
+    return with_focus(_say(ResultType.DOCUMENT_SAVED, document_type=doc_type.value, already_had_it=already_had_it, **_describe(conn, tenant_id, operation_id)), operation_id)
 
 
 def _ask_after_saving_pending(conn, user: User, document_id: int, file_name: str, doc_type: DocumentType | None,

@@ -522,6 +522,11 @@ def _create_conversation_and_control(cur) -> None:
             created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
         )
     """)
+    # The operation the message was ABOUT (NULL = about none). The operation "in focus" for a follow-up
+    # ("su teléfono", "mándame su cotización") is derived from the bot's last message, not kept in a
+    # field nobody can check against what the person actually read (document 20, section 1).
+    # Nullable and without a foreign key: old rows stay valid, and an operation deleted later does not block the queue.
+    cur.execute("ALTER TABLE outbox ADD COLUMN IF NOT EXISTS operation_id INTEGER")
     cur.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS idx_outbox_idempotency_key
         ON outbox (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL

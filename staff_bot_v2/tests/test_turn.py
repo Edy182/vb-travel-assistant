@@ -214,7 +214,7 @@ def test_no_operation_named_asks_whose_and_the_typed_answer_delivers(scene):
     scene.document(a, "itinerary")
     scene.model.will(route(8), InterpretRequestOutput(operation_ref=None, document_type=DT.ITINERARY))
     [(kind, body)] = scene.say("mándame el itinerario")
-    assert kind == "buttons" and "¿De cuál venta quieres el itinerario?" in body["body"]
+    assert kind == "buttons" and "¿De cuál operación quieres el itinerario?" in body["body"]
     calls = scene.model.calls
     sent = scene.say("rivas")
     assert scene.model.calls == calls and sent[-1][0] == "attachment"

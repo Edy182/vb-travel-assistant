@@ -56,6 +56,7 @@ def enqueue_message(
     idempotency_key: Optional[str] = None,
     template: Optional[str] = None,
     variables: Optional[dict] = None,
+    operation_id: Optional[int] = None,
     commit: bool = True,
 ) -> dict:
     """Stores a message in the outbox. Idempotent by `idempotency_key`
@@ -68,14 +69,14 @@ def enqueue_message(
         cur.execute(
             """
             INSERT INTO outbox
-                (tenant_id, vendedor_id, destination, type, body, template, variables, sort_order, idempotency_key)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                (tenant_id, vendedor_id, destination, type, body, template, variables, sort_order, idempotency_key, operation_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
             RETURNING id
             """,
             (
                 tenant_id, salesperson_id, destination, message_type, Jsonb(body), template,
-                Jsonb(variables) if variables else None, sort_order, idempotency_key,
+                Jsonb(variables) if variables else None, sort_order, idempotency_key, operation_id,
             ),
         )
         row = cur.fetchone()

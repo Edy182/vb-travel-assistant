@@ -243,7 +243,7 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "sale":   # the sale a reminder is about (REC-04): the question carries its own words
         return subject["ask"]
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "send":
-        return f"¿De cuál venta quieres {subject.get('type_label') or 'el documento'}?"
+        return f"¿De cuál operación quieres {subject.get('type_label') or 'el documento'}?"
     if kind == QuestionKind.WHICH_OPERATION:
         return f"¿De quién es este archivo? Lo tengo guardado sin dueño: {subject.get('file_name', 'el archivo')}."
     if kind == QuestionKind.DOCUMENT_TYPE:

@@ -173,7 +173,8 @@ def _listed(data: dict) -> list[OutputMessage]:
     where = describe_operation(data["client"], data.get("destination", ""), data.get("status"))
     available = data.get("available") or []
     if not available:
-        return _text(f"{operation_word(data.get('type')).capitalize()} de {where} no tiene documentos guardados.")
+        said = f"{operation_word(data.get('type')).capitalize()} de {where} no tiene documentos guardados."
+        return _text(f"{said} Esto es lo que tengo registrado:\n\n{data['card']}" if data.get("card") else said)
     inventory = ", ".join(count_phrase(item["type"], item["count"]) for item in available)
     requested = data.get("requested_type")
     if requested:

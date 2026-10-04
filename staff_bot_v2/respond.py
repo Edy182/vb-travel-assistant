@@ -83,14 +83,14 @@ def lookup_destination(conn, tenant_id: int, salesperson_id: int) -> str:
 
 
 def write_outbox(conn, tenant_id: int, salesperson_id: int, destination: str,
-                 messages: list[OutputMessage], turn_key: str) -> list[int | None]:
-    """One outbox row per message, in order. `None` in the result means that message
-    was already queued by an earlier run of this same turn."""
+                 messages: list[OutputMessage], turn_key: str, operation_id: int | None = None) -> list[int | None]:
+    """One outbox row per message, in order, all stamped with the operation the turn was about (None = about none).
+    `None` in the result means that message was already queued by an earlier run of this same turn."""
     ids = []
     for order, message in enumerate(messages):
         queued = outbound.enqueue_message(
             conn, tenant_id, salesperson_id, destination, message.type, message.model_dump(),
-            sort_order=order, idempotency_key=f"{turn_key}:{order}")
+            sort_order=order, idempotency_key=f"{turn_key}:{order}", operation_id=operation_id)
         ids.append(queued["id"])
     return ids
 
@@ -117,10 +117,10 @@ def make_respond(get_conn):
         messages = apply_limits(messages)
         conn = get_conn()
         destination = lookup_destination(conn, user["tenant_id"], user["salesperson_id"])
-        write_outbox(conn, user["tenant_id"], user["salesperson_id"], destination, messages, sid)
+        write_outbox(conn, user["tenant_id"], user["salesperson_id"], destination, messages, sid, state.get("turn_operation"))
 
         return {
-            "output": [], "result": None, "requests": [], "operation_reference": None,
+            "output": [], "result": None, "requests": [], "operation_reference": None, "turn_operation": None,
             "answers_pending": AnswersPending.NOT_APPLICABLE.value, "work": {},
             "route": "", "context": {}, "classification": {},  # what `understand` left for this turn only
             "control": {**control, "errors": errors},

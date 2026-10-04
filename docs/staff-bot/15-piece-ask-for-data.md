@@ -90,7 +90,7 @@ It answers `ANSWERED`, `NOT_UNDERSTOOD` (with the question rebuilt in new words)
 expired, not the person's, another franchise's: never answered). Why: a live `interrupt` is abandoned when a new
 message arrives on its thread (document 05, section 15), and the row is not. The documents subgraph uses this
 one; the LangGraph piece above stays for a flow that needs a real pause. `open_question` saves the row and returns
-the messages, and a question whose `subject` says `purpose: "send"` asks "¿De cuál venta quieres el itinerario?"
+the messages, and a question whose `subject` says `purpose: "send"` asks "¿De cuál operación quieres el itinerario?"
 instead of "¿De quién es este archivo?".
 
 ## Status update (2026-09-29, audit against this document)

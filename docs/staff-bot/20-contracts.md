@@ -34,7 +34,8 @@ docs: the state stores raw data, not already-formatted text.
 | `input` | `sid`, `text`, `button` (`id`, `label`) or null, `files` (list of `name`, `mime`, `size_bytes`, `document_id`), `channel_source`, `stt_confidence`, `received_at` | Intake, outside the graph | No |
 | `user` | `tenant_id`, `salesperson_id`, `name`, `role`, `timezone` | `read_context`, from the session | Yes |
 | `pending_question` | `id`, `type`, `draft_id`, `operation_id`, `missing_fields`, `options` | `ask_for_data` | Yes |
-| `active_operation` | the `operation_id` or `draft_id` being discussed | Subgraphs | Yes |
+| `active_operation` | the `operation_id` or `draft_id` being discussed. A CANDIDATE only: it counts as the focus only while the bot's newest message (within 30 minutes) carries the same `operation_id` (`focus.in_focus`) | Subgraphs, through `focus.with_focus` | Yes |
+| `turn_operation` | the operation THIS turn's messages are about; `respond` stamps it on every message of the turn (`outbox.operation_id`) and clears it | Subgraphs, through `focus.with_focus` | No |
 | `requests` | List of up to two `Request`; `unclear` or `out_of_scope` go alone | `classify_request` | No |
 | `request_queue` | Requests waiting their turn, with their text | `queue_request` | Yes |
 | `operation_reference` | Text the person used to name the operation, exactly as they said it | `classify_request` | No |
