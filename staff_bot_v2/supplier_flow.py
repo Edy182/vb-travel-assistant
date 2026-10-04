@@ -30,6 +30,8 @@ import dataclasses
 
 from staff_bot_v2 import confirm, llm, spend
 from staff_bot_v2.contracts import ResultType, State, User
+from staff_bot_v2.focus import conversation_of
+from staff_bot_v2.nodes.common import Conversation
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.interpret_supplier import ContactIntent, SupplierIntent, complete_contact, interpret_supplier, parse_contact_answer
@@ -99,11 +101,11 @@ def _ask_which_contact(conn, user: User, path: str, intent: SupplierIntent, text
 
 # ---- reading ----
 
-def supplier_step(conn, adapter: llm.ProviderAdapter, user: User, text: str) -> dict:
+def supplier_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, conversation: Conversation | None = None) -> dict:
     """From the FIRST message of a request to: a write reported, a question, the proposal of a delete, or the reason nothing was done. A continuation never comes back here: its answer fills a slot of
     the reading the question carries (`answer`)."""
     try:
-        intent = interpret_supplier(conn, user["tenant_id"], adapter, message_text=text, salesperson_id=user["salesperson_id"])
+        intent = interpret_supplier(conn, user["tenant_id"], adapter, message_text=text, salesperson_id=user["salesperson_id"], conversation=conversation)
     except llm.InvalidOutputError:
         return _say(ResultType.UNCLEAR)   # never guess a change to the directory
     return route(conn, user, intent, text)
@@ -340,7 +342,7 @@ def make_suppliers(get_conn, adapter: llm.ProviderAdapter):
             raise ValueError(f"the suppliers subgraph got request {first!r}; it handles {REQUEST}")
         text = (state.get("context") or {}).get("queued_text") or state["input"].get("text", "")
         try:
-            return supplier_step(get_conn(), adapter, state["user"], text)
+            return supplier_step(get_conn(), adapter, state["user"], text, conversation_of(get_conn(), state["user"], state, with_operation=False))
         except (spend.BudgetExceeded, spend.ProviderCapError) as error:
             control = dict(state.get("control") or {})
             control["errors"] = [*control.get("errors", []), f"suppliers: {type(error).__name__}"]

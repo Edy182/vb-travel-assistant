@@ -166,6 +166,8 @@ new request, so answers_pending is "no", even if it refers to what the bot just 
 - "unsure": it could answer the question or could be something else.
 - "not_applicable": there is no pending question and no last bot message.
 When the message answers the pending question, leave requests empty and special null.
+A question or an offer that is ONLY in the bot's last message, with "Pending question: (none)", has nothing waiting for its answer: a reply to it ("sí", "sí, el itinerario", "el de Cancún") is a new
+request. Classify it as one ("sí, el itinerario" after «Sí tengo: 1 itinerario. ¿Te mando alguno?» asks to be sent a file, 8) and answers_pending is "no".
 
 operation_reference: the words the person used to name the sale or quote ("Marisol", "la de Cancún", "folio 12"),
 exactly as written; null if they named none."""
@@ -215,6 +217,12 @@ def check_classification(output: ClassifyRequestOutput, text: str, context: Rout
     if len(set(output.requests)) > MAX_REQUESTS:
         notes.append("more than two requests: only the first two kept")
     special = output.special
+
+    if answers == AnswersPending.YES and not context.pending_question:
+        # Nothing is stored that an answer could resume (a question or offer that lives only in the bot's text): "yes" cannot hold, and the requests the model gave are kept. Second time this
+        # failure showed in a real chat (the footer hint of a list, then the offer «¿Te mando alguno?»): the bot asks things nobody stores, so the code must not depend on the model saying "no".
+        notes.append("answers_pending 'yes' with no pending question became 'no': a question only in the bot's last message has nothing waiting for the answer")
+        answers = AnswersPending.NO
 
     if answers == AnswersPending.YES:
         if requests or special:

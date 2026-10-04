@@ -34,7 +34,8 @@ from __future__ import annotations
 
 from staff_bot_v2 import download_links, llm, spend, wording
 from staff_bot_v2.contracts import DocumentType, ResultType, State, User
-from staff_bot_v2.focus import with_focus
+from staff_bot_v2.focus import conversation_of, with_focus
+from staff_bot_v2.nodes.common import Conversation, focus_first
 from staff_bot_v2.documents import MAX_FILE_BYTES, validate_file
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
@@ -149,12 +150,14 @@ def _ask_which_operation_to_send(conn, user: User, operations, doc_type: Documen
     return _ask(messages)
 
 
-def send_step(conn, adapter, user: User, text: str, base_url: str) -> dict:
+def send_step(conn, adapter, user: User, text: str, base_url: str, conversation: Conversation | None = None) -> dict:
+    """`conversation`: what was just said (document 20, sheet 6). «sí, el itinerario» names no one: the operation in focus goes first in the list and the model is told it is the one being talked about.
+    If the person names someone, the name wins (the prompt says so); the code still checks the number against the list shown."""
     tenant_id = user["tenant_id"]
-    candidates = list_candidate_operations(conn, tenant_id, text)
+    candidates = focus_first(list_candidate_operations(conn, tenant_id, text), conversation)
     try:
         request = interpret_document_request(conn, tenant_id, adapter, message_text=text, operations=candidates,
-                                             salesperson_id=user["salesperson_id"])
+                                             salesperson_id=user["salesperson_id"], conversation=conversation)
     except llm.InvalidOutputError:
         return _say(ResultType.UNCLEAR)  # ask the person, never guess a file to hand over
     if request.operation_id is None:
@@ -189,7 +192,9 @@ def _ask_after_saving_pending(conn, user: User, document_id: int, file_name: str
     return _ask(messages)
 
 
-def save_step(conn, storage, adapter, user: User, text: str, files: list[dict]) -> dict:
+def save_step(conn, storage, adapter, user: User, text: str, files: list[dict], conversation: Conversation | None = None) -> dict:
+    """`conversation` only orders the question "¿de quién es?": the operation in focus is offered FIRST, never assumed. Who owns a file is never inferred from the focus (a document saved under the
+    wrong client is worse than one more question; document 09, DOC-04), so `classify_file` does not get it."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     file = files[0]
     if not file.get("path"):
@@ -214,7 +219,7 @@ def save_step(conn, storage, adapter, user: User, text: str, files: list[dict]) 
 
     saved = save_document(conn, storage, tenant_id, operation_id=None, doc_type=doc_type or DocumentType.OTHER,
                           file_name=file["name"], uploaded_by=person, content=content, mime=check.mime)
-    return _ask_after_saving_pending(conn, user, saved.id, file["name"], doc_type, operation_id, candidates)
+    return _ask_after_saving_pending(conn, user, saved.id, file["name"], doc_type, operation_id, focus_first(candidates, conversation))
 
 
 # --- the way back in: an answered question ---
@@ -282,12 +287,12 @@ def make_documents(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url:
             return {**_say(ResultType.NOT_AVAILABLE), "control": control}
 
     def send(state: State) -> dict:
-        return _guarded(state, lambda: send_step(get_conn(), adapter, state["user"], _wording_text(state), base_url))
+        return _guarded(state, lambda: send_step(get_conn(), adapter, state["user"], _wording_text(state), base_url, conversation_of(get_conn(), state["user"], state)))
 
     def save(state: State) -> dict:
         files = state["input"].get("files") or []
         update = _guarded(state, lambda: save_step(get_conn(), storage, adapter, state["user"],
-                                                   _wording_text(state), files))
+                                                   _wording_text(state), files, conversation_of(get_conn(), state["user"], state)))
         if len(files) > 1:  # said, never silently dropped
             note = wording.text_messages(
                 f"Recibí {len(files)} archivos y solo guardé el primero. Mándame los demás uno por uno.")

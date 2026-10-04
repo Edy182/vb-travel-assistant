@@ -53,6 +53,19 @@ def test_with_a_context_present_the_models_judgement_stands(said):
     assert _check(_out([5] if said == AP.NO else [], answers=said), context=PENDING).answers_pending == said
 
 
+@pytest.mark.parametrize("requests", [[8], [4, 8]])
+def test_yes_with_only_a_question_in_the_bots_text_and_nothing_stored_becomes_no_and_keeps_the_requests(requests):
+    """Edgar, 2026-10-03: «Si el itinerario» after the offer «¿Te mando alguno?» (no stored question): the model said yes and gave no request, and the turn ended in «No estoy seguro». A reply to a
+    question nobody stored is a new request: `yes` cannot hold, and what the model classified is kept."""
+    result = _check(_out(requests, answers=AP.YES), context=LAST_BOT)
+    assert result.answers_pending == AP.NO and result.requests == tuple(requests)
+    assert any("no pending question" in n for n in result.notes)
+
+
+def test_yes_with_a_stored_pending_question_is_still_an_answer():
+    assert _check(_out([], answers=AP.YES), context=PENDING).answers_pending == AP.YES
+
+
 # --- requests ---
 
 def test_a_message_that_answers_the_pending_question_ignores_any_request():

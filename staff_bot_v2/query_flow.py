@@ -29,7 +29,7 @@ from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.answer_general import answer_general
 from staff_bot_v2.nodes.compose_answer import compose_answer, render, render_detail
 from staff_bot_v2.nodes.find_operation import asks_for_a_folio, folio_in
-from staff_bot_v2.focus import in_focus as _in_focus, with_focus as _with_focus
+from staff_bot_v2.focus import conversation_of, in_focus as _in_focus, with_focus as _with_focus
 from staff_bot_v2.nodes.plan_query import CheckedPlan, plan_query
 from staff_bot_v2.nodes.query_tools import aggregate_summary, look_up_supplier, operation_detail, search_operations
 from staff_bot_v2.summaries import format_date
@@ -111,8 +111,8 @@ def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today
     return _with_focus(_answer(conn, adapter, user, text, results, listing=plan.tool == "search_operations" and not plan.one_operation, card=plan.whole_record), operation_id)   # `check_plan` keeps whole_record only for ONE operation of search_operations
 
 
-def general_step(conn, adapter: llm.ProviderAdapter, user: User, text: str) -> dict:
-    return _say(ResultType.GENERAL_ANSWER, text=answer_general(conn, user["tenant_id"], adapter, message_text=text, salesperson_id=user["salesperson_id"]))
+def general_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, conversation=None) -> dict:
+    return _say(ResultType.GENERAL_ANSWER, text=answer_general(conn, user["tenant_id"], adapter, message_text=text, salesperson_id=user["salesperson_id"], conversation=conversation))
 
 
 def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcome) -> dict:
@@ -148,7 +148,7 @@ def make_query(get_conn, adapter: llm.ProviderAdapter):
                                                 focus=_in_focus(get_conn(), state["user"], state), previous_user=tuple(context.get("previous_user") or ())))
 
     def general(state: State) -> dict:
-        return _guarded(state, lambda: general_step(get_conn(), adapter, state["user"], _wording_text(state)))
+        return _guarded(state, lambda: general_step(get_conn(), adapter, state["user"], _wording_text(state), conversation_of(get_conn(), state["user"], state, with_operation=False)))
 
     def by_request(state: State) -> str:
         first = (state.get("requests") or [None])[0]

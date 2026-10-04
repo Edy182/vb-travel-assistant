@@ -9,6 +9,7 @@ waiting for someone to clear it; here the expiry is derived from the last messag
 from __future__ import annotations
 
 from staff_bot_v2.contracts import State, User
+from staff_bot_v2.nodes.common import Conversation
 from staff_bot_v2.nodes.find_operation import find_operation
 from staff_bot_v2.nodes.read_context import LAST_BOT_MAX_AGE_MINUTES
 
@@ -36,6 +37,16 @@ def _operation_of_last_message(conn, user: User) -> int | None:
         row = cur.fetchone()
     conn.commit()
     return row[0] if row else None
+
+
+def conversation_of(conn, user: User, state: State, *, with_operation: bool = True) -> Conversation:
+    """What was just said, for the node of a subgraph that reads the person's words: the bot's last messages and the person's previous ones (both from `read_context`, the same window the
+    router reads) and, if `with_operation`, the operation in focus. A node that never chooses an operation (suppliers, general advice) takes `with_operation=False`: an operation in focus
+    would only be noise there."""
+    context = state.get("context") or {}
+    recent = tuple(line for line in [context.get("last_bot"), *(context.get("earlier_bot") or ())] if line)
+    found = in_focus(conn, user, state) if with_operation else None
+    return Conversation(recent, tuple(context.get("previous_user") or ()), (found[1], found[2]) if found else None, found[0] if found else None)
 
 
 def with_focus(update: dict, operation_id: int | None) -> dict:
