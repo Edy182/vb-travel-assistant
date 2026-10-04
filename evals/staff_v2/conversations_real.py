@@ -1950,6 +1950,57 @@ def send_its_voucher_after_a_card_is_about_that_operation(scene):
     return "ok", ""
 
 
+def _digits(text):
+    return re.sub(r"\D", "", text)
+
+
+def query_a_clients_phone_is_answered(scene):
+    """Measured 2026-10-03 (`f05`): «cuál es el teléfono de Luis» was planned as the supplier directory's phone 3 of 3 times."""
+    seed_sale(scene, "Luis Pardo Zuñiga", "Mérida", phone="+525511223344")
+    said = text_of(scene.say("cuál es el teléfono de Luis Pardo"))
+    return ("ok", "") if "5511223344" in _digits(said) else ("WRONG", said[:300])
+
+
+def query_the_most_expensive_of_the_sales_to_a_destination(scene):
+    """A question that needs the search AND a comparison of what it returns: the plan has no way to say «the most expensive»; a loop reads the list and answers."""
+    import time
+    place = f"Narvik{int(time.time()) % 1000000}"
+    seed_sale(scene, "Ana Baja Uno", place, price="30000")
+    seed_sale(scene, "Beto Alto Dos", place, price="80000")
+    seed_sale(scene, "Caro Medio Tres", place, price="50000")
+    said = text_of(scene.say(f"de las ventas a {place}, cuál es la más cara"))
+    if "Beto" not in said or "Ana Baja" in said or "Caro Medio" in said:
+        return "WRONG", said[:300]
+    return "ok", ""
+
+
+def query_how_many_sales_there_are_to_a_destination(scene):
+    import time
+    place = f"Narvik{int(time.time()) % 1000000}"
+    for name in ("Ana Uno", "Beto Dos", "Caro Tres"):
+        seed_sale(scene, name, place)
+    said = text_of(scene.say(f"cuántas ventas tengo a {place}"))
+    return ("ok", "") if re.search(r"\b3\b|\btres\b", said, re.IGNORECASE) else ("WRONG", said[:300])
+
+
+def query_what_a_sale_owes_and_when_it_is_due_in_one_answer(scene):
+    from datetime import date
+    from decimal import Decimal
+    from staff_bot_v2.nodes.payment_tools import record_payment
+    operation_id = seed_sale(scene, "Ernesto Valdés Ochoa", "Cancún", price="48000", due=date(2026, 11, 1))
+    record_payment(scene.conn, scene.tenant, scene.person, operation_id=operation_id, amount=Decimal("20000"), pay_date=date(2026, 9, 29), idempotency_key="owes1")
+    said = text_of(scene.say("cuánto debe ernesto y cuándo vence"))
+    return ("ok", "") if ("28,000" in said or "28000" in said) and re.search(r"\b1\b.*nov|nov.*\b1\b", said, re.IGNORECASE) else ("WRONG", said[:300])
+
+
+def query_a_follow_up_after_a_card_is_about_that_operation(scene):
+    seed_sale(scene, "Luis Pardo Zuñiga", "Mérida", phone="+525511223344")
+    seed_sale(scene, "Luis Soto Vega", "Oaxaca", phone="+525599887766")      # another Luis: the follow-up must be about the one just shown
+    scene.say("dime de Luis Pardo")
+    said = text_of(scene.say("y su teléfono"))
+    return ("ok", "") if "5511223344" in _digits(said) and "5599887766" not in _digits(said) else ("WRONG", said[:300])
+
+
 def _with_folio(scene, operation_id, number):
     with scene.conn.cursor() as cur:
         cur.execute("UPDATE operations SET folio_number = NULL WHERE tenant_id = %s AND folio_number = %s", (scene.tenant, number))
@@ -2089,6 +2140,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--only", help="run scenarios whose name contains this (several, separated by commas)")
+    ap.add_argument("--query-agent", action="store_true", help="EXPERIMENT: handle queries (request 4) with the query agent (QUERY_AGENT=1)")
     ap.add_argument("--agent", action="store_true", help="EXPERIMENT: handle the «send me a file» request with the documents agent (DOCUMENTS_AGENT=1)")
     ap.add_argument("--agent-model", default=None, help="with --agent: the model of the agent's loop (default: the document nodes' own, Haiku)")
     ap.add_argument("--cap", type=float, default=0.50)
@@ -2101,6 +2153,8 @@ def main():
     os.environ.setdefault(download_links.SECRET_ENV, "s" * 32)
     conn = prepare_test_database(dsn)
     meter = {"spent": 0.0, "cap": args.cap, "calls": 0}
+    if args.query_agent:
+        os.environ["QUERY_AGENT"] = "1"
     if args.agent:
         os.environ["DOCUMENTS_AGENT"] = "1"
         if args.agent_model:
