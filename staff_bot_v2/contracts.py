@@ -178,6 +178,7 @@ class State(TypedDict, total=False):
     user: User
     pending_question: Optional[PendingQuestion]
     active_operation: Optional[int]
+    turn_operation: Optional[int]  # the operation THIS turn's messages are about; `respond` stamps it on the outbox and clears it (focus.py)
     requests: list[Request]  # up to 2; unclear/out_of_scope go alone
     request_queue: list[dict]  # requests waiting their turn, with their text
     operation_reference: Optional[str]

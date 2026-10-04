@@ -74,7 +74,8 @@ def test_the_inventory_of_a_cancelled_quote_says_cotizacion_and_cancelada_even_w
     scene.operation("Valerie Bala Cano", "Cancún", status="lost")
     scene.model.will(route(8), InterpretRequestOutput(operation_ref=1, document_type=DT.ITINERARY))
     [(_, body)] = scene.say("Mándame el itinerario de Valerie")
-    assert body["body"] == "La cotización de Valerie Bala Cano a Cancún (cancelada) no tiene documentos guardados."
+    assert body["body"].startswith("La cotización de Valerie Bala Cano a Cancún (cancelada) no tiene documentos guardados.")
+    assert "Cotización cancelada" in body["body"]      # and the card of the record follows, not a dead end
 
 
 def test_the_question_whose_is_this_file_labels_the_cancelled_twin_and_not_the_active_one(scene):

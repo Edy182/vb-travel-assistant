@@ -113,7 +113,12 @@ def test_no_kind_named_lists_what_there_is():
 def test_an_operation_with_no_documents_says_so():
     [m] = _say(ResultType.DOCUMENTS_LISTED, client="Julián Rivas", destination="Japón", requested_type="voucher",
                available=[])
-    assert "no tiene documentos guardados" in m.body
+    assert "no tiene documentos guardados" in m.body and "registrado" not in m.body      # with no card there is nothing more to say
+
+
+def test_an_operation_with_no_documents_shows_its_card_when_it_has_one():
+    [m] = _say(ResultType.DOCUMENTS_LISTED, client="Julián Rivas", destination="Japón", requested_type=None, available=[], card="*Folio 3: Julián Rivas*\nVenta activa")
+    assert m.body.endswith("no tiene documentos guardados. Esto es lo que tengo registrado:\n\n*Folio 3: Julián Rivas*\nVenta activa")
 
 
 @pytest.mark.parametrize("doc_type", list(DocumentType))

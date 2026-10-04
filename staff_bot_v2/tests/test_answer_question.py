@@ -145,6 +145,6 @@ def test_a_question_to_pick_the_sale_of_a_file_to_send_does_not_talk_about_a_fil
     tenant, person = who
     _, [message] = afd.open_question(conn, tenant, person, QuestionKind.WHICH_OPERATION,
                                      {"purpose": "send", "type_label": "el itinerario"}, OPS)
-    assert "¿De cuál venta quieres el itinerario?" in message["body"] and "sin dueño" not in message["body"]
+    assert "¿De cuál operación quieres el itinerario?" in message["body"] and "sin dueño" not in message["body"]
     _, [message] = afd.open_question(conn, tenant, person, QuestionKind.WHICH_OPERATION, {"purpose": "send"}, OPS)
     assert "el documento" in message["body"]

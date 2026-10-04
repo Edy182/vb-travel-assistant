@@ -93,7 +93,7 @@ pattern and sources come from).
 **`proposals`** (the confirm piece): `vendedor_id`, `action`, `data`, `before`, `version_read`, `fingerprint`, `status` (pending, executed, discarded, expired), `expires_at`, `result`, `executed_at`.
 **`pending_questions`**: `vendedor_id`, `draft_id` or `operation_id`, `data`, `options`, `attempts`, `expires_at`, `status` (open, waiting, resolved, discarded).
 **`inbox`**: `vendedor_id`, `sid` (unique per tenant), `source` (text or audio), `text`, `stt_confidence`, `attachment`, `status`, `attempts`, `error`, `processed_at`, `failed_at`.
-**`outbox`**: `vendedor_id`, `destination`, `type` (text, buttons, list, attachment, template), `body`, `template`, `variables`, `sort_order`, `idempotency_key` (unique: source entry plus sort order), `status`
+**`outbox`**: `vendedor_id`, `destination`, `type` (text, buttons, list, attachment, template), `body`, `template`, `variables`, `sort_order`, `idempotency_key` (unique: source entry plus sort order), `operation_id` (nullable, no foreign key: the operation the message was about, stamped by `respond`; the focus of a follow-up is read from the newest message's stamp, document 20 section 1), `status`
 (pending, sending, sent, failed), `attempts`, `claimed_at`, `sent_at`, `provider_sid`, `error`.
 **`history`**: `vendedor_id`, `entity` (operation, payment, supplier, contact, notification, ...), `entity_id`, `action` (includes `followup` for replies to quote-followup notifications),
 `field`, `before`, `after`, `proposal_id`, `status` (intent, ok, failure).
