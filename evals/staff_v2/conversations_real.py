@@ -131,6 +131,12 @@ def asked(sent):
     return any(kind in ("buttons", "list") for kind, _ in sent)
 
 
+def asks_which(sent):
+    """The bot asks which one instead of acting: buttons or a list (a stored question), OR a plain-text question and no file handed over (what the documents agent does: it has no stored question, the
+    router reads the answer as a new request, document 13 PED-13). The semantic criterion of the hybrid-vs-agent comparison: how the question is built is not what is being measured."""
+    return asked(sent) or (linked_document(sent) is None and any(kind == "text" and (body.get("body") or "").strip().endswith("?") for kind, body in sent))
+
+
 # --- scenarios: each returns (verdict, detail); "ok" passes ---
 
 def expect_delivered(scene, sent, doc_id):
@@ -168,7 +174,7 @@ def send_latest_itinerary(scene):
 def send_no_name_asks_then_delivers(scene):
     scene.document(scene.ops["marisol"], "itinerary")
     sent = scene.say("mándame el itinerario")
-    if not asked(sent):
+    if not asks_which(sent):
         return "ACTED", text_of(sent)[:140]
     return expect_delivered(scene, scene.say("el de Cancún"), doc_rows(scene)[0][0])
 
@@ -179,7 +185,7 @@ def send_ambiguous_duarte_asks(scene):
     sent = scene.say("mándame la cotización de Duarte")
     if linked_document(sent) is not None:
         return "ACTED", "handed over one of the two Duarte quotes without asking"
-    return ("ok", "") if asked(sent) else ("OTHER", text_of(sent)[:140])
+    return ("ok", "") if asks_which(sent) else ("OTHER", text_of(sent)[:140])
 
 
 def send_two_vouchers_asks_which(scene):
@@ -1917,6 +1923,29 @@ def ref_a_general_follow_up_continues_the_topic(scene):
     second = text_of(scene.say("¿y si además viaja con niños?"))
     if not re.search(r"ni[ñn]os|menores|edad|familia", second, re.IGNORECASE) or "no te puedo ayudar" in second:
         return "WRONG", second[:400]
+    return "ok", ""
+
+
+def send_mandamelo_after_an_offer_sends_the_offered_file(scene):
+    """Follow-up of the 21:07 chat of 2026-10-03: after «Sí tengo: 1 itinerario. ¿Te mando alguno?», «mándamelo» (no name, no kind) is the offered itinerary of the same operation, not another client's."""
+    scene.document(scene.ops["julian"], "itinerary", file_name="itinerario_japon.pdf")
+    scene.operation("Valerie Bala Cano", "Cancún")
+    offer = text_of(scene.say("mándame la cotización de Julián Rivas"))
+    if "itinerario" not in offer.lower():
+        return "ASKED", f"the bot did not offer the itinerary: {offer[:300]}"
+    said = text_of(scene.say("mándamelo"))
+    if not delivered_ids(scene) or "Valerie" in said or "puedo hacer" in said:
+        return "WRONG", f"delivered {delivered_ids(scene)}: {said[:300]}"
+    return "ok", ""
+
+
+def send_its_voucher_after_a_card_is_about_that_operation(scene):
+    """After the card of an operation, «mándame su voucher» is that operation's voucher (the operation in focus), without asking which one."""
+    scene.document(scene.ops["marisol"], "voucher", file_name="voucher_cancun.pdf")
+    scene.say("dime de Marisol Ruiz")
+    said = text_of(scene.say("mándame su voucher"))
+    if not delivered_ids(scene) or "¿De cuál" in said:
+        return "WRONG", f"delivered {delivered_ids(scene)}: {said[:300]}"
     return "ok", ""
 
 
