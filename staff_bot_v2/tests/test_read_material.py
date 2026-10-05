@@ -337,3 +337,18 @@ def test_the_question_is_context_only_a_quote_taken_from_it_is_not_in_the_person
     out = output(return_date=got("2027-01-01", "la fecha de regreso"))  # the model "quotes" the question instead of the reply
     result = check_extraction(out, "1 de enero, 55 mil, hoteldo", kind=Kind.QUOTE, today=TODAY)
     assert result.data.return_date is None and "return_date" in result.dropped
+
+
+# --- «ya está liquidado» (real chat, 2026-10-04): the sale is paid, so after confirming it the payment is proposed ---
+
+def test_a_sale_said_to_be_fully_paid_carries_it_and_a_quote_never_does():
+    said = output(paid_in_full=got("true", "ya está liquidado"))
+    assert check(said, "Venta a Javier, ya está liquidado", kind=Kind.SALE).data.paid_in_full is True
+    extraction = check(said, "Cotización para Javier, ya está liquidado", kind=Kind.QUOTE)
+    assert extraction.data.paid_in_full is None and "paid_in_full" in extraction.dropped
+
+
+def test_a_paid_in_full_whose_words_are_not_in_the_material_is_dropped_and_a_no_is_not_a_yes():
+    assert check(output(paid_in_full=got("true", "ya pagó todo")), "Venta a Javier, restan 788 USD", kind=Kind.SALE).data.paid_in_full is None
+    assert check(output(paid_in_full=got("false", "restan 788")), "Venta a Javier, restan 788 USD", kind=Kind.SALE).data.paid_in_full is None
+

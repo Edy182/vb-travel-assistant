@@ -32,7 +32,7 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from staff_bot_v2 import chat_upload, confirm, drafts, links, llm, registration, spend, wording
-from staff_bot_v2.contracts import DocumentType, ResultType, State, User
+from staff_bot_v2.contracts import DocumentType, Result, ResultType, State, User
 from staff_bot_v2.documents import MAX_FILE_BYTES, validate_file
 from staff_bot_v2.nodes.save_document import save_document
 from staff_bot_v2.focus import in_focus, with_focus
@@ -809,12 +809,25 @@ EXPIRED_REASON = "esa propuesta ya venció (dura 24 horas). Mándame los datos o
 GONE_REASON = "esa propuesta ya no está vigente. Dime qué necesitas."
 
 
+def _then_the_payment(conn, user: User, result: dict, *, today: date) -> dict:
+    """The person said the sale is already paid: after «Listo, registré la venta…» comes the proposal of the payment of the whole price, in the same turn."""
+    from staff_bot_v2 import payment_flow
+    said = _done(result, already=False)
+    proposal = payment_flow.start_settling(conn, user, result["operation_id"], today=today)
+    if not proposal.get("output"):
+        return said
+    registered = [m.model_dump() for m in wording.result_messages(Result.model_validate(said["result"]))]
+    return {**proposal, "output": [*registered, *proposal["output"]]}
+
+
 def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: date, storage=None) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
 
     if action == "confirm_proposal":  # TRA-04, TRA-05: expired, discarded or already executed is never executed; a second tap gets the first result
         done = confirm.confirm(conn, tenant_id, person, proposal_id, _executor(tenant_id, person, today=today, is_owner=user["role"] == "owner", timezone_name=user.get("timezone")))
         if done.outcome == confirm.Outcome.EXECUTED:
+            if done.result.get("paid_in_full") and done.result.get("kind") == "sale" and not done.result.get("converted"):
+                return _then_the_payment(conn, user, done.result, today=today)
             return _done(done.result, already=False)
         if done.outcome == confirm.Outcome.ALREADY_EXECUTED:
             return _done(done.result, already=True)

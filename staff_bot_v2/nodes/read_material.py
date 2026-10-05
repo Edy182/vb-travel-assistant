@@ -77,6 +77,7 @@ class MaterialOutput(BaseModel):
     departure_city: Read = Field(description="The city the travellers leave from.")
     booking_number: Read
     notes: Read = Field(description="Anything else worth keeping, briefly. Leave null if there is nothing.")
+    paid_in_full: Read = Field(description="'true' ONLY if the text says this sale is ALREADY FULLY PAID (liquidado, pagado por completo, ya pagó todo). A deposit, a partial payment or what is still owed is NOT this: leave null. The quote is the words that say it.")
 
 
 SYSTEM_PROMPT = """You extract the data of a travel quote or sale from text that a salesperson at a Mexican travel agency sent.
@@ -243,6 +244,11 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
             dropped["currency"] = f"{code!r} is not one of {CURRENCIES}"
     if "supplier" in values:
         fields["supplier_name"] = " ".join(values["supplier"].split())
+    if "paid_in_full" in values:
+        if kind == Kind.SALE and values["paid_in_full"].strip().lower() in ("true", "sí", "si", "yes", "1"):
+            fields["paid_in_full"] = True
+        else:
+            dropped["paid_in_full"] = "only a sale can be paid, and only a plain yes counts"
     for name in ("adults", "children"):
         if name in values:
             count = _int(values[name])
