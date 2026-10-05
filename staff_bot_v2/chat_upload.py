@@ -178,13 +178,14 @@ HEAD = """<!doctype html>
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
          font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #faf8f7; color: #1c1917; }
-  @media (prefers-color-scheme: dark) { body { background: #12100f; color: #f5f5f4; } .card { background: #1c1917; border-color: #292524; } input[type=file] { background: #12100f; border-color: #292524; color: #f5f5f4; } }
+  @media (prefers-color-scheme: dark) { body { background: #12100f; color: #f5f5f4; } .card { background: #1c1917; border-color: #292524; } }
   .card { width: 100%; max-width: 420px; background: #fff; border: 1px solid #e7e5e4; border-radius: 18px; padding: 28px; }
   h1 { font-size: 20px; margin: 0 0 6px; }
   p { margin: 0 0 20px; color: #78716c; font-size: 14px; }
-  input[type=file] { width: 100%; padding: 14px; border: 1px dashed #d6d3d1; border-radius: 12px; background: #faf8f7; margin-bottom: 16px; }
+  /* ONE tap target: the label is the button and the file input lies transparent over all of it, so a finger lands on the real input (the way that works on every phone). */
+  .pick { display: block; position: relative; overflow: hidden; text-align: center; padding: 22px 14px; border-radius: 12px; background: #6d5efc; color: #fff; font-size: 17px; font-weight: 600; }
+  .pick input { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 100px; }
   button { width: 100%; padding: 14px; border: 0; border-radius: 12px; cursor: pointer; background: #6d5efc; color: #fff; font-size: 16px; font-weight: 600; }
-  button:disabled { opacity: .6; cursor: default; }
   .note { margin-top: 18px; font-size: 13px; }
   .error { color: #dc2626; } .ok { color: #16a34a; }
 </style>
@@ -192,13 +193,19 @@ HEAD = """<!doctype html>
 
 FORM = """
 <body>
-  <form class="card" method="post" enctype="multipart/form-data" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Subiendo…'">
+  <form id="f" class="card" method="post" enctype="multipart/form-data">
     <h1>Subir conversación</h1>
-    <p>Elige el archivo del chat que exportaste desde WhatsApp. Puede ser el .zip tal cual o el .txt. Mejor exportarlo <b>sin multimedia</b>.</p>
-    <input type="file" name="archivo" accept=".zip,.txt,text/plain,application/zip" required>
-    <button type="submit">Subir archivo</button>
+    <p>Toca el botón y elige el archivo del chat que exportaste desde WhatsApp (el .zip tal cual o el .txt). Se sube solo al elegirlo. Mejor exportarlo <b>sin multimedia</b>.</p>
+    <label class="pick"><span id="t">Elegir el archivo del chat</span><input type="file" name="archivo" id="a"></label>
+    <noscript><button type="submit">Subir archivo</button></noscript>
     <div class="note">{note}</div>
   </form>
+  <script>
+    var a = document.getElementById('a'), t = document.getElementById('t');
+    a.addEventListener('change', function () {
+      if (a.files && a.files.length) { t.textContent = 'Subiendo…'; a.disabled = false; document.getElementById('f').submit(); }
+    });
+  </script>
 </body>
 </html>"""
 
