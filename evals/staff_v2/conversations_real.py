@@ -2230,6 +2230,46 @@ def register_a_sale_in_dollars_with_a_commission_in_pesos_asks_its_currency_and_
     return ("ok", "") if ok else ("WRONG", f"wrote {rows}")
 
 
+def register_a_sale_said_to_be_paid_proposes_the_payment_of_the_whole_price(scene):
+    """Edgar's real chat of 2026-10-04: «y ya está liquidado» was kept as a note and the panel showed the whole price as owed. A payment is not a field of the sale: after the confirmation the bot PROPOSES the payment of the
+    whole price (its own Confirmar), and records nothing until that tap."""
+    from decimal import Decimal
+    sent = scene.say("Venta a Javier Duarte Carmona a Japón del 15 al 26 de marzo de 2027, total 15,988 dólares, con el mayorista Mayoreo Sol, mi comisión es de 20,500 pesos, "
+                     "tenía que pagar antes del 15 de febrero de 2027 y ya está liquidado")
+    if "moneda es tu comisión" in text_of(sent):
+        pesos = next((b for _, body in sent for b in body.get("buttons", []) if b["label"].startswith("Pesos")), None)
+        sent = scene.say(button=pesos["id"]) if pesos else sent
+    body = text_of(sent)
+    if "Pago: Liquidado" not in body:
+        return "WRONG", f"the summary does not say it is paid: {body[:400]}"
+    done = scene.say(button=proposal_button(sent, "ok"))
+    said = text_of(done)
+    if "Esto entendí del abono" not in said or "15,988" not in said:
+        return "WRONG", f"the payment of the whole price was not proposed: {said[:400]}"
+    if scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s")[0][0] != 0:
+        return "WRONG", "recorded the payment before its own tap"
+    scene.say(button=proposal_button(done, "ok"))
+    rows = scene.rows("SELECT amount, currency FROM payments WHERE tenant_id = %s")
+    return ("ok", "") if rows == [(Decimal("15988.00"), "USD")] else ("WRONG", f"payments: {rows}")
+
+
+def pay_a_sale_said_to_be_paid_in_full_later_proposes_the_whole_balance_as_one_payment(scene):
+    """Edgar, 2026-10-04: «la venta de Javier Duarte ya está liquidada», said at any time after the registration. The flag «liquidó» takes the amount from the stored balance (never from the message)."""
+    from decimal import Decimal
+    operation_id = seed_sale(scene, "Javier Duarte Carmona", "Japón", price="15988")
+    scene.conn.execute("UPDATE operations SET currency = 'USD' WHERE id = %s", (operation_id,))        # the factory writes pesos
+    scene.conn.commit()
+    sent = scene.say("la venta de Javier Duarte ya está liquidada")
+    body = text_of(sent)
+    if "Esto entendí del abono" not in body or "15,988" not in body:
+        return "WRONG", f"the whole balance was not proposed as a payment: {body[:400]}"
+    if scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s")[0][0] != 0:
+        return "WRONG", "recorded the payment before the tap"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT amount, currency FROM payments WHERE tenant_id = %s")
+    return ("ok", "") if rows == [(Decimal("15988.00"), "USD")] else ("WRONG", f"payments: {rows}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 

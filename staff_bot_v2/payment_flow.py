@@ -198,6 +198,15 @@ def log_step(conn, user: User, sale: SaleForPayment, intent: PaymentIntent, text
                     storage=storage, proof=proof)
 
 
+def start_settling(conn, user: User, operation_id: int, *, today: date) -> dict:
+    """The sale was registered saying it is already fully paid: the payment of the whole balance is PROPOSED, dated today, with Confirmar / Corregir / Descartar like any other (the person fixes the date with Corregir).
+    Nothing is recorded without the tap: a payment is never deduced from a phrase."""
+    sale = load_sale(conn, user["tenant_id"], operation_id)
+    if sale is None or sale.type != "sale" or sale.status != "active":
+        return _say(ResultType.NOT_FOUND)
+    return log_step(conn, user, sale, PaymentIntent(ACTION_LOG, settles_balance=True), "", today=today)
+
+
 def start_log(conn, user: User, operation_id: int, *, today: date) -> dict:
     """"Apuntar abono" on a payment notice (document 17): no model, the button already says what the person wants. The sale is validated like any other (PAG-05) and the amount is asked."""
     sale = load_sale(conn, user["tenant_id"], operation_id)

@@ -21,7 +21,7 @@ NEW_SUPPLIER_MARK = " (nuevo: se agrega a tu directorio)"
 # which fields of `read_material` (its `doubts` keys) each row of the summary depends on
 DOUBT_KEYS = {"Cliente": ("client_name",), "Destino": ("destination",), "Salida": ("departure_date",), "Regreso": ("return_date",),
               "Viajan": ("adults", "children", "children_ages"), "Precio": ("price", "currency"), "Comisión": ("commission",),
-              "Proveedor": ("supplier",), "Pago límite": ("payment_due_date",), "Hotel": ("hotel", "hotel_category")}
+              "Proveedor": ("supplier",), "Pago límite": ("payment_due_date",), "Pago": ("paid_in_full",), "Hotel": ("hotel", "hotel_category")}
 CAPS = {"name": 70, "place": 50, "notes": 100}
 
 
@@ -74,6 +74,7 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
         ("Comisión", format_money(data.commission, data.commission_currency or data.currency) if data.commission is not None else None),
         ("Proveedor", supplier),
         ("Pago límite", format_date(data.payment_due_date) if data.payment_due_date else None),
+        ("Pago", "Liquidado: al confirmar te propongo apuntar el abono" if data.paid_in_full and is_sale else None),
         ("Hotel", _cut(" ".join(x for x in (data.hotel, data.hotel_category) if x), CAPS["place"]) or None),
         ("Notas", _cut(data.notes, CAPS["notes"]) or None),
         ("Fecha", format_date(data.operation_date or today)),  # REG-06: the date is proposed and shown

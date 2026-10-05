@@ -68,6 +68,7 @@ class OperationData:
     currency: str | None = None               # None = not said; the bot doesn't assume for a sale (REG-02)
     commission: Decimal | None = None
     commission_currency: str | None = None    # None = the sale's own currency; a sale in USD can have its commission in MXN
+    paid_in_full: bool | None = None          # the person said the sale is ALREADY fully paid («ya está liquidado»): once it is confirmed, the payment of the whole price is proposed (a payment is not a field of the sale)
     supplier_id: int | None = None            # an entry of the directory, when the name matched one (or a sale created it)
     supplier_name: str | None = None          # what was said or typed; a copy at registration time (survives a deleted supplier)
     payment_due_date: date | None = None

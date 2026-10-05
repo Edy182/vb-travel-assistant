@@ -709,3 +709,38 @@ def test_a_correction_is_read_with_the_kind_of_summary_it_corrects(scene):
     shown = scene.model.shown[-1]
     assert "CORRECTION of the summary of a quote" in shown and shown.endswith('Text: "52 mil"')
     assert "Precio: $52,000 MXN" in proposed[0][1]["body"]
+
+
+def test_a_sale_said_to_be_paid_proposes_the_payment_of_the_whole_price_after_it_is_registered(scene):
+    """Real chat, 2026-10-04: «y ya está liquidado» was kept as a note and the panel showed the whole price as owed. A payment is not a field of the sale, so it is PROPOSED after the confirmation, with its own tap."""
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**dict(FULL, paid_in_full=got("true", "ya está liquidado"))))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta") + " y ya está liquidado")
+    asked = scene.say(button=asked[0][1]["buttons"][0]["id"])                      # Pesos (MXN)
+    scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
+    scene.say("3,000")
+    scene.model.will(route(answers=AP.YES), reading(payment_due_date=got("2026-11-30", "30 de noviembre")))
+    proposed = scene.say("30 de noviembre")
+    assert "Pago: Liquidado" in proposed[0][1]["body"]
+
+    done = scene.say(button=proposal_button(proposed, "ok"))
+    texts = bodies(done)
+    assert texts[0].startswith("Listo, registré la venta") and "Esto entendí del abono" in texts[1] and "$48,000" in texts[1]
+    assert scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s") == [(0,)]                # nothing recorded until the tap on the payment
+    scene.say(button=proposal_button(done, "ok"))
+    assert scene.rows("SELECT amount, currency FROM payments WHERE tenant_id = %s") == [(Decimal("48000.00"), "MXN")]
+
+
+def test_a_sale_not_said_to_be_paid_proposes_no_payment(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**FULL))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
+    asked = scene.say(button=asked[0][1]["buttons"][0]["id"])
+    scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
+    scene.say("3,000")
+    scene.model.will(route(answers=AP.YES), reading(payment_due_date=got("2026-11-30", "30 de noviembre")))
+    proposed = scene.say("30 de noviembre")
+    assert "Pago: Liquidado" not in proposed[0][1]["body"]
+    done = scene.say(button=proposal_button(proposed, "ok"))
+    assert len(done) == 1 and scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s") == [(0,)]
+
