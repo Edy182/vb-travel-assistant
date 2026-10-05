@@ -83,11 +83,6 @@ export function Tarjeta({
                 {linea}
               </span>
             ))}
-            {verPesos ? (
-              <span className="mt-0.5 text-xs text-gray-400">
-                estimado con el tipo de cambio de cada venta
-              </span>
-            ) : null}
           </div>
           {pie ? <span className="text-sm text-gray-500">{pie}</span> : null}
         </dd>
