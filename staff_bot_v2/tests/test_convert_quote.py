@@ -338,7 +338,9 @@ def test_julian_accepted_asks_only_the_currency_then_what_a_sale_lacks_and_conve
     assert scene.model.calls == calls and "Me falta tu comisión (el monto) y la fecha límite de pago." in bodies(asked)[0]
 
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3 mil"), payment_due_date=got("2026-11-30", "30 de noviembre")))
-    proposed = scene.say("3 mil, 30 de noviembre")
+    asked = scene.say("3 mil, 30 de noviembre")
+    assert "moneda es tu comisión" in bodies(asked)[0]                                   # a sale in dollars: the commission may be in pesos, so it is asked
+    proposed = scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Dólares")))
     body = proposed[0][1]["body"]
     assert body.startswith("Esto entendí: convertir la cotización (folio ") and "Precio: $48,000 USD" in body and "Comisión: $3,000 USD" in body
     assert "¿La convierto así?" in body and "Cotizado" not in body

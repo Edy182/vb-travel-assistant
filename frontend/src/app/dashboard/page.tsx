@@ -58,6 +58,7 @@ interface PorSalir {
   destino: string;
   fecha_ida: string;
   comision: number | null;
+  moneda_comision?: string;
   moneda: string;
 }
 
@@ -219,7 +220,7 @@ export default function ResumenPage() {
                         </TableCell>
                         <TableCell className="hidden md:table-cell">{v.destino}</TableCell>
                         <TableCell className="hidden text-right tabular-nums md:table-cell">
-                          {dinero(v.comision, v.moneda)}
+                          {dinero(v.comision, v.moneda_comision ?? v.moneda)}
                         </TableCell>
                         <TableCell className="text-right text-gray-500">
                           {fecha(v.fecha_ida)}{" "}

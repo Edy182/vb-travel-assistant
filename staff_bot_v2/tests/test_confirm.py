@@ -272,7 +272,7 @@ def test_no_repeat_notice_when_nothing_repeats(scene):
 # --- a sale goes through the same piece ---
 
 def test_a_sale_is_confirmed_like_a_quote_and_keeps_its_own_fields(scene):
-    proposal, messages = scene.propose(kind=Kind.SALE, currency="USD", commission=Decimal("4800"), payment_due_date=date(2026, 11, 30))
+    proposal, messages = scene.propose(kind=Kind.SALE, currency="USD", commission=Decimal("4800"), commission_currency="USD", payment_due_date=date(2026, 11, 30))
     assert messages[0].body.startswith("Esto entendí de la venta:")
     assert scene.confirm(proposal.id).result["kind"] == "sale"
     with scene.conn.cursor() as cur:

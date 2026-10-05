@@ -314,7 +314,7 @@ export default function ViajesPage() {
                               {dinero(v.precio_venta, v.moneda)}
                             </TableCell>
                             <TableCell className="text-right tabular-nums">
-                              {dinero(v.comision, v.moneda)}
+                              {dinero(v.comision, v.moneda_comision ?? v.moneda)}
                             </TableCell>
                             <TableCell className="text-right">
                               {!seSigueElPago(v) ? (

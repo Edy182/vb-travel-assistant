@@ -166,7 +166,7 @@ def render_detail(op: dict) -> str:
     visible_commission = op.get("commission") is not None and not str(op["commission"]).startswith("(")
     money = [("Precio", op.get("price") and _amount(op["price"], currency)), ("Cotizado originalmente", op.get("quoted_price") and _amount(op["quoted_price"], currency)),
              ("Pagado", op.get("paid") and _amount(op["paid"], currency)), ("Saldo", op.get("balance") and _amount(op["balance"], currency)),
-             ("Fecha límite de pago", op.get("payment_due_date") and _when(op["payment_due_date"])), ("Comisión", _amount(op["commission"], currency) if visible_commission else None)]
+             ("Fecha límite de pago", op.get("payment_due_date") and _when(op["payment_due_date"])), ("Comisión", _amount(op["commission"], op.get("commission_currency") or currency) if visible_commission else None)]
     payments = [(_when(p["date"]), _amount(p["amount"], p["currency"]) + (f" (pagó {_amount(p['paid_in'], p['paid_currency'])})" if p.get("paid_in") and p.get("paid_currency") and p["paid_currency"] != p["currency"] else ""))
                 for p in op.get("payments") or []]
     booking = [("Proveedor", op.get("supplier")), ("Número de reserva", op.get("booking_number")), ("Vendedor", op.get("salesperson")), ("Teléfono del cliente", op.get("client_phone")),

@@ -175,6 +175,16 @@ def _ask_currency(conn, user: User, draft_id: int, data: OperationData, *, note:
     return {"output": messages}
 
 
+def _ask_commission_currency(conn, user: User, draft_id: int, data: OperationData, *, note: str | None = None) -> dict:
+    """The commission is in pesos or in the sale's currency: two buttons, never guessed (a sale in USD with a commission of 20,500 is almost surely pesos, but only the person knows)."""
+    names = {"MXN": "Pesos (MXN)", "USD": "Dólares (USD)", "EUR": "Euros (EUR)"}
+    options = [Option("MXN", names["MXN"]), Option(data.currency, names[data.currency])]
+    subject = {"flow": FLOW, "purpose": "commission_currency", "draft_id": draft_id, "operation_kind": data.kind.value, "have": _describe(data), "note": note,
+               "conversion": drafts.draft_operation_id(conn, user["tenant_id"], user["salesperson_id"], draft_id) is not None}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_CURRENCY, subject, options, draft_id=draft_id)
+    return {"output": messages}
+
+
 def _adopt_supplier(conn, tenant_id: int, data: OperationData, doubts: dict) -> tuple[OperationData, dict]:
     """A supplier NAME becomes a directory entry when it is one (exact) or clearly one (a single similar, marked as a doubt). Several similar, or none,
     leave it as the text it was: the directory is not required (Edgar, 2026-09-29), and a sale adds it when it is written."""
@@ -217,7 +227,7 @@ def _group(absent: list[Field]) -> list[Field]:
     with options, so it ends the group; and never two amounts together (document 20, validation 3: "2 mil" would not say if it is the price or the commission)."""
     group: list[Field] = []
     for field in absent:
-        if field == Field.CURRENCY or (field in MONEY_FIELDS and any(f in MONEY_FIELDS for f in group)):
+        if field in (Field.CURRENCY, Field.COMMISSION_CURRENCY) or (field in MONEY_FIELDS and any(f in MONEY_FIELDS for f in group)):
             break
         group.append(field)
         if len(group) == MAX_COMBINED:
@@ -252,6 +262,8 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
         update = {"output": [m.model_dump() for m in messages]}
     elif asked == Field.CURRENCY:
         update = _ask_currency(conn, user, draft_id, data, note=note)
+    elif asked == Field.COMMISSION_CURRENCY:
+        update = _ask_commission_currency(conn, user, draft_id, data, note=note)
     else:
         update = _ask_field(conn, user, draft_id, data, asked, note=note, fields=group)
     if notices and update.get("output"):
@@ -535,7 +547,7 @@ def _fix_again(conn, user: User, draft_id: int, data: OperationData, note: str) 
 
 
 SHORT_FIELD = {Field.PRIMARY_PASSENGER: "nombre completo", Field.DESTINATION: "destino", Field.DEPARTURE_DATE: "salida", Field.RETURN_DATE: "regreso",
-               Field.PRICE: "precio", Field.CURRENCY: "moneda", Field.COMMISSION: "comisión", Field.SUPPLIER: "proveedor", Field.PAYMENT_DUE_DATE: "pago límite"}
+               Field.PRICE: "precio", Field.CURRENCY: "moneda", Field.COMMISSION: "comisión", Field.COMMISSION_CURRENCY: "moneda de la comisión", Field.SUPPLIER: "proveedor", Field.PAYMENT_DUE_DATE: "pago límite"}
 
 
 def describe_draft(data: OperationData) -> tuple[str, str]:
@@ -647,6 +659,8 @@ def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date, st
     data, doubts = draft.data, dict(draft.doubts)
 
     try:
+        if kind == QuestionKind.WHICH_CURRENCY and subject.get("purpose") == "commission_currency":
+            return advance(conn, user, draft.id, data.with_(commission_currency=chosen["value"]), doubts, today=today)
         if kind == QuestionKind.WHICH_CURRENCY:
             return advance(conn, user, draft.id, data.with_(currency=chosen["value"]), _without(doubts, "currency"), today=today)
         if kind == QuestionKind.COMPLETE_DRAFT:

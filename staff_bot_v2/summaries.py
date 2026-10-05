@@ -71,7 +71,7 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
         ("Viajan", _travellers(data)),
         ("Precio", format_money(data.price, data.currency) if data.price is not None else None),
         ("Cotizado", format_money(conversion["quoted_price"], data.currency) if conversion and conversion.get("quoted_price") not in (None, data.price) else None),
-        ("Comisión", format_money(data.commission, data.currency) if data.commission is not None else None),
+        ("Comisión", format_money(data.commission, data.commission_currency or data.currency) if data.commission is not None else None),
         ("Proveedor", supplier),
         ("Pago límite", format_date(data.payment_due_date) if data.payment_due_date else None),
         ("Hotel", _cut(" ".join(x for x in (data.hotel, data.hotel_category) if x), CAPS["place"]) or None),
