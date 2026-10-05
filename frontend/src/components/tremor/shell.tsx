@@ -10,6 +10,7 @@
  * con otro — que es exactamente lo que había antes de Tremor.
  */
 
+import { useState } from "react";
 import { Card } from "@/components/tremor/Card";
 
 export function Encabezado({
@@ -47,32 +48,57 @@ export function Tarjeta({
 }: {
   etiqueta: string;
   // Una lista cuando el total tiene más de una moneda: un renglón por moneda,
-  // nunca sumadas (`$15,988 USD` y `$20,500 MXN`).
+  // nunca sumadas (`$15,988 USD` y `$20,500 MXN`). Un renglón que empieza con
+  // «≈» es el total estimado en pesos: no se muestra de entrada, se ve al
+  // elegir «MXN» (aparece al pasar el cursor; en celular queda visible).
   valor: string | string[];
   pie?: string;
 }) {
+  const [enPesos, setEnPesos] = useState(false);
   const lineas = Array.isArray(valor) ? valor : [valor];
+  const estimado = lineas.find((l) => l.startsWith("≈"));
+  const montos = lineas.filter((l) => l !== estimado);
+  const verPesos = enPesos && Boolean(estimado);
+  const mostrados = verPesos && estimado ? [estimado] : montos;
   return (
-    <Card>
-      <dt className="text-sm font-bold text-gray-900 dark:text-gray-50">
-        {etiqueta}
-      </dt>
-      <dd className="mt-2 flex items-baseline gap-2">
-        <div className="flex flex-col">
-          {lineas.map((linea) => (
-            <span
-              key={linea}
-              className={`${
-                lineas.length > 1 ? "text-lg" : "text-xl"
-              } text-gray-900 dark:text-gray-50`}
-            >
-              {linea}
-            </span>
-          ))}
-        </div>
-        {pie ? <span className="text-sm text-gray-500">{pie}</span> : null}
-      </dd>
-    </Card>
+    <div className="group relative">
+      <Card>
+        <dt className="text-sm font-bold text-gray-900 dark:text-gray-50">
+          {etiqueta}
+        </dt>
+        <dd className="mt-2 flex items-baseline gap-2">
+          <div className="flex flex-col">
+            {mostrados.map((linea) => (
+              <span
+                key={linea}
+                className={`${
+                  mostrados.length > 1 ? "text-lg" : "text-xl"
+                } text-gray-900 dark:text-gray-50`}
+              >
+                {linea}
+              </span>
+            ))}
+            {verPesos ? (
+              <span className="mt-0.5 text-xs text-gray-400">
+                estimado con el tipo de cambio de cada venta
+              </span>
+            ) : null}
+          </div>
+          {pie ? <span className="text-sm text-gray-500">{pie}</span> : null}
+        </dd>
+      </Card>
+      {estimado ? (
+        <button
+          type="button"
+          onClick={() => setEnPesos((v) => !v)}
+          aria-pressed={verPesos}
+          title="Ver el total estimado en pesos"
+          className="absolute right-3 top-3 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-500 opacity-0 transition-opacity hover:text-gray-900 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-400"
+        >
+          {verPesos ? "Original" : "MXN"}
+        </button>
+      ) : null}
+    </div>
   );
 }
 
