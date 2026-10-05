@@ -119,6 +119,12 @@ export default function ResumenPage() {
   const comisionMes = sumarPorMoneda(delMes, (c) => c.comision, (c) => c.moneda_comision);
   const vendidoMes = sumarPorMoneda(delMes, (c) => c.vendido, (c) => c.moneda);
   const viajesMes = delMes.reduce((s, c) => s + (c.viajes || 0), 0);
+  // «Este mes» solo si el mes que se muestra (el último que tiene ventas) es el
+  // de calendario; si no, se dice cuál es ("sep 2026").
+  const hoy = new Date();
+  const delCalendario = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
+  const esteMes = mesActual === delCalendario;
+  const nombreMes = esteMes ? "este mes" : mes(mesActual);
 
   const ultimos = viajes.slice(0, 8);
   const abiertas = viajes.filter((v) => v.estatus === "cotizada").length;
@@ -138,9 +144,9 @@ export default function ResumenPage() {
 
         <div className="mt-6 space-y-8 lg:mt-10">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Tarjeta etiqueta="Vendido" valor={lineasConEstimado(vendidoMes, sumarEstimado(delMes, (c) => c.vendido_mxn_estimado))} pie="este mes" />
-            <Tarjeta etiqueta="Comisión" valor={lineasConEstimado(comisionMes, sumarEstimado(delMes, (c) => c.comision_mxn_estimado))} pie="este mes" />
-            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie="vendidos este mes" />
+            <Tarjeta etiqueta="Vendido" valor={lineasConEstimado(vendidoMes, sumarEstimado(delMes, (c) => c.vendido_mxn_estimado))} pie={nombreMes} />
+            <Tarjeta etiqueta="Comisión" valor={lineasConEstimado(comisionMes, sumarEstimado(delMes, (c) => c.comision_mxn_estimado))} pie={nombreMes} />
+            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={esteMes ? "vendidos este mes" : `vendidos en ${nombreMes}`} />
             <Tarjeta etiqueta="Conversión" valor={conversion} pie={`${abiertas} sin cerrar`} />
           </div>
 
