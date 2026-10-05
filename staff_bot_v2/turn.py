@@ -76,7 +76,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
         query_flow.FLOW: lambda conn, user, outcome, state: query_flow.answer(conn, query_model, user, outcome),
         change_flow.FLOW: lambda conn, user, outcome, state: change_flow.answer(conn, adapter, user, outcome, today=register_flow.local_today(state), agent_adapter=change_agent_adapter),
         supplier_flow.FLOW: lambda conn, user, outcome, state: supplier_flow.answer(conn, adapter, user, outcome),
-        reminder_flow.FLOW: lambda conn, user, outcome, state: reminder_flow.answer(conn, adapter, user, outcome, now=register_flow.local_now(state)),
+        reminder_flow.FLOW: lambda conn, user, outcome, state: reminder_flow.answer(conn, adapter, user, outcome, now=register_flow.local_now(state), agent_adapter=register_model),
         payment_flow.FLOW: lambda conn, user, outcome, state: payment_flow.answer(conn, adapter, user, outcome, today=register_flow.local_today(state), storage=storage, agent_adapter=register_model),
     }
 
@@ -155,7 +155,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("chat_uploaded", chat_uploaded, retry_policy=DB_RETRY)
     graph.add_node("notices", notice_flow.make_notices(get_conn, register_model, storage).compile())
     graph.add_node("suppliers", supplier_flow.make_suppliers(get_conn, adapter).compile())
-    graph.add_node("reminders", reminder_flow.make_reminders(get_conn, adapter).compile())
+    graph.add_node("reminders", reminder_flow.make_reminders(get_conn, adapter, register_model).compile())
     graph.add_node("register", register_flow.make_register(get_conn, register_model, storage, base_url).compile())
     graph.add_node("proposal", proposal, retry_policy=DB_RETRY)
     graph.add_node("resume_pending", resume_pending)

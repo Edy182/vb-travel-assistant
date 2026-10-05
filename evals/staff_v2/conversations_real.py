@@ -1602,6 +1602,18 @@ def _reminders_of(scene):
     return scene.rows("SELECT text, expires_local, status FROM notifications WHERE tenant_id = %s AND type = 'requested_reminder' ORDER BY id")
 
 
+def rem_agent_a_vague_day_is_asked_never_proposed(scene):
+    """`--reminder-agent` (document 11): «a mediados de mes» is not a day. The bot asks, the answer «el 15» is read alone with the question in front, and the reminder is proposed with that day."""
+    asked = scene.say("recuérdame cobrarle a Javier a mediados de mes")
+    if has_buttons(asked) or "?" not in text_of(asked):
+        return "WRONG", f"not asked: {text_of(asked)[:240]}"
+    sent = scene.say("el 15")
+    shown = text_of(sent)
+    if not has_buttons(sent) or "Javier" not in shown or "15" not in shown:
+        return "WRONG", shown[:240]
+    return "ok", ""
+
+
 def rem_a_day_alone_gets_nine_and_the_reminder_is_written_only_on_the_tap(scene):
     """REC-01 and REC-02 with the real models and the real Duckling ("now" is Tuesday 2026-09-29 06:00 in Mexico City)."""
     sent = scene.say("recuérdame mañana cobrarle a Javier")
@@ -2470,6 +2482,7 @@ def main():
     ap.add_argument("--agent", action="store_true", help="EXPERIMENT: handle the «send me a file» request with the documents agent (DOCUMENTS_AGENT=1)")
     ap.add_argument("--save-agent", action="store_true", help="EXPERIMENT: handle «whose is this file» (request 7) with the documents agent (DOCUMENTS_SAVE_AGENT=1)")
     ap.add_argument("--payment-agent", action="store_true", help="EXPERIMENT: read the payments path with the payment agent (PAYMENT_AGENT=1)")
+    ap.add_argument("--reminder-agent", action="store_true", help="EXPERIMENT: read the reminders path with the reminder agent (REMINDER_AGENT=1)")
     ap.add_argument("--register-agent", action="store_true", help="EXPERIMENT: the register agent answers what the fixed reading cannot use (REGISTER_AGENT=1)")
     ap.add_argument("--change-agent", action="store_true", help="EXPERIMENT: read the change path (request 5) with the change agent (CHANGE_AGENT=1)")
     ap.add_argument("--change-agent-model", default=None, help="with --change-agent: its model (default: the document nodes' own, Haiku)")
@@ -2495,6 +2508,8 @@ def main():
         os.environ["DOCUMENTS_SAVE_AGENT"] = "1"
     if args.payment_agent:
         os.environ["PAYMENT_AGENT"] = "1"
+    if args.reminder_agent:
+        os.environ["REMINDER_AGENT"] = "1"
     if args.register_agent:
         os.environ["REGISTER_AGENT"] = "1"
     if args.change_agent:
