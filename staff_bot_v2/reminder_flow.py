@@ -29,7 +29,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from staff_bot_v2 import confirm, llm, spend, wording
+from staff_bot_v2 import confirm, llm, reminder_agent, spend, wording
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import conversation_of
 from staff_bot_v2.nodes.common import Conversation
@@ -127,17 +127,32 @@ def _ask_postpone(conn, user: User, reminder: ReminderRow, now: datetime) -> dic
 # ---- reading ----
 
 def reminder_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, now: datetime, router_ref: str | None = None, prior: ReminderIntent | None = None, answer: str | None = None,
-                  asked: str | None = None, reminder_id: int | None = None, conversation: Conversation | None = None) -> dict:
+                  asked: str | None = None, reminder_id: int | None = None, conversation: Conversation | None = None, agent_adapter: llm.ProviderAdapter | None = None) -> dict:
     """From a message to: a proposal, a question, a change applied and reported, or the reason nothing was done. With a `prior` (the reading a question was opened with) the `answer` is read ALONE,
     shown the question (`asked`), and merged over it: the path stays the question's."""
+    agent_read = None
     try:
-        intent = interpret_reminder(conn, user["tenant_id"], adapter, message_text=text if answer is None else answer, now=now, tz_name=zone_of(user),
-                                    salesperson_id=user["salesperson_id"], asked=asked, action=prior.action if prior else None, current=prior.proposed if prior else None,
-                                    conversation=conversation if answer is None else None)   # the FIRST message is read with what was just said; an answer is read alone, next to its question
+        if reminder_agent.enabled():   # EXPERIMENT (REMINDER_AGENT, document 11): the agent reads, and may ask or reply in its own words
+            agent_read = reminder_agent.agent_read(conn, user["tenant_id"], agent_adapter or adapter, message_text=text if answer is None else answer, now=now, tz_name=zone_of(user),
+                                                   salesperson_id=user["salesperson_id"], asked=asked, action=prior.action if prior else None, current=prior.proposed if prior else None,
+                                                   conversation=conversation if answer is None else None)
+            if agent_read.intent is None and not agent_read.ask and not agent_read.say:
+                return _say(ResultType.UNCLEAR)   # it read nothing and said nothing: never guess a reminder
+            intent = agent_read.intent or ReminderIntent(prior.action if prior else "unclear")
+        else:
+            intent = interpret_reminder(conn, user["tenant_id"], adapter, message_text=text if answer is None else answer, now=now, tz_name=zone_of(user),
+                                        salesperson_id=user["salesperson_id"], asked=asked, action=prior.action if prior else None, current=prior.proposed if prior else None,
+                                        conversation=conversation if answer is None else None)   # the FIRST message is read with what was just said; an answer is read alone, next to its question
     except llm.InvalidOutputError:
         return _say(ResultType.UNCLEAR)   # never guess a reminder
+    if agent_read is not None and agent_read.say:   # its own words: nothing is set; in the middle of a question the same question stays open after them
+        if prior is None:
+            return _say(ResultType.GENERAL_ANSWER, text=agent_read.say)
+        return _ask_data(conn, user, prior.action, text, prior, "Para el recordatorio.", f"{agent_read.say} {asked}", reminder_id=reminder_id)
     if prior is not None:
         intent = merge(prior, intent)
+    if agent_read is not None and agent_read.ask:   # its question, stored like every reminder question: the answer is read alone with it in front, over what was already read
+        return _ask_data(conn, user, intent.action, text, intent, "Para el recordatorio.", agent_read.ask, reminder_id=reminder_id)
     elif intent.operation_ref is None and router_ref and intent.action == "create":
         intent = ReminderIntent(intent.action, intent.text, intent.literal_when, intent.proposed, router_ref, intent.which, intent.time_only)
     return route(conn, user, intent, text, now=now, reminder_id=reminder_id)
@@ -316,14 +331,14 @@ def correct_proposal(conn, user: User, proposal: confirm.Proposal) -> dict:
 
 # ---- the way back in: an answered question ----
 
-def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcome, *, now: datetime) -> dict:
+def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcome, *, now: datetime, agent_adapter: llm.ProviderAdapter | None = None) -> dict:
     """What an answered question leads to. A chosen id or moment comes from the options WE stored, never from the person's words; a typed answer is read ALONE, shown the question, and merged over
     the reading the question was opened with: the path is the question's."""
     subject, chosen = outcome.subject, outcome.answer
     purpose = subject.get("purpose")
     if purpose in ("data", "fix"):
         return reminder_step(conn, adapter, user, subject["text"], now=now, prior=ReminderIntent.from_row(subject["intent"]), answer=chosen["text"], asked=subject["ask"],
-                             reminder_id=subject.get("reminder_id"))
+                             reminder_id=subject.get("reminder_id"), agent_adapter=agent_adapter)
     if purpose == "when":
         return route(conn, user, ReminderIntent.from_row(subject["intent"]), subject["text"], now=now, reminder_id=subject.get("reminder_id"), chosen_when=parse_iso(chosen["value"]))
     if purpose == "sale":   # the person chose the sale (or none): the moment was settled before and is not worked out again
@@ -352,7 +367,7 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
 
 # ---- the graph ----
 
-def make_reminders(get_conn, adapter: llm.ProviderAdapter):
+def make_reminders(get_conn, adapter: llm.ProviderAdapter, agent_adapter: llm.ProviderAdapter | None = None):
     """The (uncompiled) `StateGraph` of the subgraph. The connection is never in the state."""
     from langgraph.graph import END, START, StateGraph
 
@@ -365,7 +380,7 @@ def make_reminders(get_conn, adapter: llm.ProviderAdapter):
             now = local_now(state)
             if shortcut.get("notice_id") and shortcut.get("action") in ("done", "postpone"):
                 return button_step(get_conn(), user, int(shortcut["notice_id"]), shortcut["action"], now=now)
-            return reminder_step(get_conn(), adapter, user, text, now=now, router_ref=state.get("operation_reference"), conversation=conversation_of(get_conn(), user, state))
+            return reminder_step(get_conn(), adapter, user, text, now=now, router_ref=state.get("operation_reference"), conversation=conversation_of(get_conn(), user, state), agent_adapter=agent_adapter)
         except (spend.BudgetExceeded, spend.ProviderCapError) as error:
             control = dict(state.get("control") or {})
             control["errors"] = [*control.get("errors", []), f"reminders: {type(error).__name__}"]
