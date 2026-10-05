@@ -18,7 +18,7 @@ import {
 import { RiArrowRightLine } from "@remixicon/react";
 import { getReportes, getComisiones, getVentas, getProximos } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
-import { cuando, dinero, fecha, mes } from "@/components/panel";
+import { cuando, dinero, fecha, lineasDeDinero, mes, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Badge } from "@/components/tremor/Badge";
 import { Encabezado, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
@@ -64,6 +64,8 @@ interface PorSalir {
 
 interface Comision {
   mes: string;
+  moneda: string;
+  moneda_comision: string;
   viajes: number;
   vendido: number;
   comision: number;
@@ -111,8 +113,8 @@ export default function ResumenPage() {
 
   const mesActual = comisiones.length ? comisiones[0].mes : "";
   const delMes = comisiones.filter((c) => c.mes === mesActual);
-  const comisionMes = delMes.reduce((s, c) => s + (c.comision || 0), 0);
-  const vendidoMes = delMes.reduce((s, c) => s + (c.vendido || 0), 0);
+  const comisionMes = sumarPorMoneda(delMes, (c) => c.comision, (c) => c.moneda_comision);
+  const vendidoMes = sumarPorMoneda(delMes, (c) => c.vendido, (c) => c.moneda);
   const viajesMes = delMes.reduce((s, c) => s + (c.viajes || 0), 0);
 
   const ultimos = viajes.slice(0, 8);
@@ -121,7 +123,7 @@ export default function ResumenPage() {
   // depende de a quién le pagó el cliente. Si depositó a la agencia, el
   // dinero ya está en la cuenta; si le pagó directo al mayorista, no. El
   // sistema no sabe cuál de las dos fue, así que da el número y ya.
-  const comisionPorSalir = porSalir.reduce((s, v) => s + (v.comision || 0), 0);
+  const comisionPorSalir = sumarPorMoneda(porSalir, (v) => v.comision, (v) => v.moneda_comision ?? v.moneda);
 
   return (
     <PageTransition>
@@ -133,8 +135,8 @@ export default function ResumenPage() {
 
         <div className="mt-6 space-y-8 lg:mt-10">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Tarjeta etiqueta="Vendido" valor={dinero(vendidoMes)} pie="este mes" />
-            <Tarjeta etiqueta="Comisión" valor={dinero(comisionMes)} pie="este mes" />
+            <Tarjeta etiqueta="Vendido" valor={lineasDeDinero(vendidoMes)} pie="este mes" />
+            <Tarjeta etiqueta="Comisión" valor={lineasDeDinero(comisionMes)} pie="este mes" />
             <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie="vendidos este mes" />
             <Tarjeta etiqueta="Conversión" valor={conversion} pie={`${abiertas} sin cerrar`} />
           </div>
@@ -194,7 +196,7 @@ export default function ResumenPage() {
           )}
 
           {porSalir.length > 0 && (
-            <Seccion titulo="Por salir" nota={`${dinero(comisionPorSalir)} de comisión`}>
+            <Seccion titulo="Por salir" nota={`${lineasDeDinero(comisionPorSalir).join(" + ")} de comisión`}>
               <TableRoot>
                 <Table>
                   <caption className="sr-only">

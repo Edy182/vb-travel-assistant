@@ -31,10 +31,56 @@ export function mes(ym: string) {
  * Sin decimales: los precios de un paquete son miles de pesos y los
  * centavos solo hacen la columna más difícil de leer de un vistazo.
  */
-export function dinero(n: number | null | undefined, moneda = "MXN") {
+export function dinero(
+  n: number | null | undefined,
+  moneda = "MXN",
+  conMoneda = false
+) {
   if (n === null || n === undefined) return "—";
   const v = Math.round(n).toLocaleString("es-MX");
-  return moneda === "USD" ? `$${v} USD` : `$${v}`;
+  // Los pesos van sin sufijo salvo que se pida (un total junto a dólares);
+  // cualquier otra moneda dice siempre cuál es.
+  return moneda === "MXN" && !conMoneda ? `$${v}` : `$${v} ${moneda}`;
+}
+
+export interface Monto {
+  moneda: string;
+  total: number;
+}
+
+/**
+ * Nunca se suma entre monedas: un total es una lista con un monto por moneda
+ * (pesos primero). Sin filas, un solo cero en pesos.
+ */
+export function sumarPorMoneda<T>(
+  filas: T[],
+  monto: (f: T) => number | null | undefined,
+  moneda: (f: T) => string
+): Monto[] {
+  const por = new Map<string, number>();
+  for (const f of filas) {
+    const n = monto(f);
+    if (!n) continue;
+    por.set(moneda(f), (por.get(moneda(f)) ?? 0) + n);
+  }
+  return ordenar(por);
+}
+
+/** El objeto `{ USD: 15988 }` que manda la API, como lista de montos. */
+export function montosDe(porMoneda: Record<string, number> | null | undefined): Monto[] {
+  return ordenar(new Map(Object.entries(porMoneda ?? {}).filter(([, n]) => n)));
+}
+
+function ordenar(por: Map<string, number>): Monto[] {
+  const lista = [...por.entries()].map(([moneda, total]) => ({ moneda, total }));
+  return lista.length
+    ? lista.sort((a, b) => (a.moneda === "MXN" ? -1 : b.moneda === "MXN" ? 1 : a.moneda.localeCompare(b.moneda)))
+    : [{ moneda: "MXN", total: 0 }];
+}
+
+/** Un renglón por moneda: `$15,988 USD`, `$20,500 MXN`. */
+export function lineasDeDinero(montos: Monto[]): string[] {
+  return montos.map((m) => dinero(m.total, m.moneda, true));
 }
 
 export function Encabezado({ titulo, detalle }: { titulo: string; detalle: string }) {
@@ -66,9 +112,10 @@ export function Tarjeta({
   pie,
 }: {
   etiqueta: string;
-  valor: string;
+  valor: string | string[];
   pie?: string;
 }) {
+  const lineas = Array.isArray(valor) ? valor : [valor];
   return (
     <div
       className="rounded-lg border border-[#e5e7eb] bg-white px-4 py-3"
@@ -77,9 +124,16 @@ export function Tarjeta({
       <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#aaa]">
         {etiqueta}
       </p>
-      <p className="mt-1 text-[20px] font-bold tabular-nums tracking-[-0.02em] text-[#0a0a0a]">
-        {valor}
-      </p>
+      {lineas.map((l) => (
+        <p
+          key={l}
+          className={`mt-1 font-bold tabular-nums tracking-[-0.02em] text-[#0a0a0a] ${
+            lineas.length > 1 ? "text-[16px]" : "text-[20px]"
+          }`}
+        >
+          {l}
+        </p>
+      ))}
       {pie ? <p className="mt-0.5 text-[12px] text-[#aaa]">{pie}</p> : null}
     </div>
   );

@@ -132,8 +132,8 @@ def test_a_client_counts_every_trip_but_sells_only_what_is_an_active_sale(panel)
     sale(panel, "Norma Beltrán Ríos", "Los Cabos", price="50000")
     sale(panel, "Norma Beltrán Ríos", "Oaxaca", price="30000", status="cancelled")
     rows = [c for c in panel.login().get("/api/crm/clientes").json["clientes"] if c["nombre"] == "Norma Beltrán Ríos"]
-    assert len(rows) == 2 and all(set(r) == {"id", "nombre", "telefono", "email", "viajes", "vendidos", "vendido", "ultimo"} for r in rows)   # each `quote()` makes its own client row: one trip each
-    assert sorted((r["viajes"], r["vendidos"], r["vendido"]) for r in rows) == [(1, 0, 0.0), (1, 1, 50000.0)]
+    assert len(rows) == 2 and all(set(r) == {"id", "nombre", "telefono", "email", "viajes", "vendidos", "vendido_por_moneda", "ultimo"} for r in rows)   # each `quote()` makes its own client row: one trip each
+    assert sorted(((r["viajes"], r["vendidos"], r["vendido_por_moneda"]) for r in rows), key=lambda t: t[1]) == [(1, 0, {}), (1, 1, {"MXN": 50000.0})]
 
 
 # ---- comisiones ----
@@ -217,3 +217,39 @@ def test_deleting_a_document_removes_the_row_and_the_file(panel):
     panel.login()
     assert panel.client.delete(f"/api/crm/documentos/{document}").json == {"ok": True}
     assert panel.get(f"/api/crm/ventas/{operation}/documentos").json["documentos"] == [] and not panel.storage.exists(panel.tenant, key)
+
+
+# ---- no total adds two currencies (real chat, 2026-10-04: «Vendido $15,988» had no currency and would have added dollars to pesos) ----
+
+def _in_usd(panel, operation_id):
+    panel.conn.execute("UPDATE operations SET currency = 'USD' WHERE id = %s", (operation_id,))
+    panel.conn.commit()
+
+
+def test_what_a_client_bought_comes_one_total_per_currency_never_added(panel):
+    usd = sale(panel, "Javier Duarte Carmona", "Japón", price="15988")
+    _in_usd(panel, usd)
+    pesos = sale(panel, "Otro Nombre", "Cancún", price="20000")
+    panel.conn.execute("UPDATE operations SET client_id = (SELECT client_id FROM operations WHERE id = %s) WHERE id = %s", (usd, pesos))   # the same client bought in both
+    panel.conn.commit()
+    [row] = [r for r in panel.login().get("/api/crm/clientes").json["clientes"] if r["vendidos"] == 2]
+    assert row["vendido_por_moneda"] == {"USD": 15988.0, "MXN": 20000.0}
+
+
+def test_the_report_gives_each_status_one_amount_per_currency(panel):
+    usd = sale(panel, "Venta en dolares", "Japón", price="15988")
+    _in_usd(panel, usd)
+    sale(panel, "Venta en pesos", "Cancún", price="20000")
+    data = panel.login().get("/api/crm/reportes").json
+    [sold] = [r for r in data["por_estatus"] if r["estatus"] == "vendida"]
+    assert sold["n"] == 2 and sold["monto_por_moneda"] == {"USD": 15988.0, "MXN": 20000.0} and "monto" not in sold
+
+
+def test_the_commissions_of_a_month_keep_the_currency_of_the_sale_and_of_the_commission(panel):
+    usd = sale(panel, "Javier Duarte Carmona", "Japón", price="15988", commission="20500")
+    _in_usd(panel, usd)
+    panel.conn.execute("UPDATE operations SET commission_currency = 'MXN' WHERE id = %s", (usd,))
+    panel.conn.commit()
+    [row] = panel.login().get("/api/crm/comisiones").json["comisiones"]
+    assert (row["moneda"], row["moneda_comision"], row["vendido"], row["comision"]) == ("USD", "MXN", 15988.0, 20500.0)
+

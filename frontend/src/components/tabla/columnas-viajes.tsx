@@ -106,7 +106,7 @@ export function columnasViajes({ hayEquipo }: { hayEquipo: boolean }) {
       meta: { className: "text-right", displayName: "Comisión" },
       cell: ({ row }) => (
         <span className="tabular-nums">
-          {dinero(row.original.comision, row.original.moneda)}
+          {dinero(row.original.comision, row.original.moneda_comision ?? row.original.moneda)}
         </span>
       ),
     }),

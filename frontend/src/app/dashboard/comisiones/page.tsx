@@ -14,7 +14,7 @@ import { useMemo, useState } from "react";
 import { getComisiones } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
-import { dinero, mes } from "@/components/panel";
+import { lineasDeDinero, mes, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Encabezado, Fondo, Tarjeta } from "@/components/tremor/shell";
 import { DataTable } from "@/components/tabla/DataTable";
@@ -52,8 +52,8 @@ export default function ComisionesPage() {
   // El mes en curso es el número que importa; el resto es historia.
   const mesActual = visibles.length ? visibles[0].mes : "";
   const delMes = visibles.filter((f) => f.mes === mesActual);
-  const comisionMes = delMes.reduce((s, f) => s + (f.comision || 0), 0);
-  const vendidoMes = delMes.reduce((s, f) => s + (f.vendido || 0), 0);
+  const comisionMes = sumarPorMoneda(delMes, (f) => f.comision, (f) => f.moneda_comision);
+  const vendidoMes = sumarPorMoneda(delMes, (f) => f.vendido, (f) => f.moneda);
   const viajesMes = delMes.reduce((s, f) => s + (f.viajes || 0), 0);
 
   return (
@@ -84,8 +84,8 @@ export default function ComisionesPage() {
 
           {!cargando && visibles.length > 0 && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <Tarjeta etiqueta="Comisión" valor={dinero(comisionMes)} pie={mes(mesActual)} />
-              <Tarjeta etiqueta="Vendido" valor={dinero(vendidoMes)} pie={mes(mesActual)} />
+              <Tarjeta etiqueta="Comisión" valor={lineasDeDinero(comisionMes)} pie={mes(mesActual)} />
+              <Tarjeta etiqueta="Vendido" valor={lineasDeDinero(vendidoMes)} pie={mes(mesActual)} />
               <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={mes(mesActual)} />
             </div>
           )}
