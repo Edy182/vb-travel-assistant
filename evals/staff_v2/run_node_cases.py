@@ -109,7 +109,7 @@ def _router_call(case, operations):
     router_context = router.RouterContext(
         pending_question=context.get("pending_question"), last_bot=context.get("last_bot"), earlier_bot=tuple(context.get("earlier_bot", ())),
         previous_user=tuple(context.get("previous_user", ()))[:int(os.environ.get("PREV_USER_MAX", "99"))],
-        open_drafts=tuple(context.get("open_drafts", ())), channel_source=message.get("channel_source", "text"),
+        open_drafts=tuple(context.get("open_drafts", ())), recent_operations=tuple(context.get("recent_operations", ())), channel_source=message.get("channel_source", "text"),
         file_names=tuple(message.get("files", ())))
     user = router.build_user_prompt(message["text"], router_context)
     expected = case["expected"]
@@ -435,6 +435,16 @@ def main() -> int:
     if args.only:
         prefixes = tuple(args.only.split(","))
         data["cases"] = [c for c in data["cases"] if c["id"].startswith(prefixes)]
+    if args.node == "classify_request":
+        # Regression check of a context that production almost always has: the franchise HAS operations. `ROUTER_INJECT_OPS=1` gives every case that has none the same two lines, and
+        # `ROUTER_ONLY_GROUPS=payments,query` keeps only the cases expected to go to those groups (a subset costs less than the whole suite).
+        if os.environ.get("ROUTER_ONLY_GROUPS"):
+            wanted = set(os.environ["ROUTER_ONLY_GROUPS"].split(","))
+            data["cases"] = [c for c in data["cases"] if wanted & set(c["expected"].get("groups") or [])]
+        if os.environ.get("ROUTER_INJECT_OPS"):
+            standard = ["Javier Duarte Carmona, Japón: venta 15,988 USD, pagado 15,988 USD", "Marisol Ruiz, Cancún: venta 30,000 MXN, pagado 10,000 MXN"]
+            for c in data["cases"]:
+                c["context"].setdefault("recent_operations", standard)
     operations =[OpenOperation(id=1000 + i, client=o["client"], destination=o["destination"])
                   for i, o in enumerate(data.get("operations", []), start=1)]
     model = args.model or (PRODUCTION_MODEL.get(args.node) if args.provider == "anthropic" else None)

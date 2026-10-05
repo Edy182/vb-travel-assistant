@@ -2297,10 +2297,13 @@ def _dollar_sale_paid_in_dollars(scene):
     return operation_id
 
 
-def _pesos_really_paid(scene, message):
-    """Edgar, 2026-10-04: the payment already says it covered 15,988 USD; telling the bot the pesos that were really paid must keep the dollars and must not ask «a cuántos USD equivale»."""
+def _pesos_really_paid(scene, message, *, newer=0):
+    """Edgar, 2026-10-04: the payment already says it covered 15,988 USD; telling the bot the pesos that were really paid must keep the dollars and must not ask «a cuántos USD equivale».
+    `newer` sales registered AFTER it push it out of the latest five the router is shown: the message names the client, so it must still be found."""
     from decimal import Decimal
     operation_id = _dollar_sale_paid_in_dollars(scene)
+    for n in range(newer):
+        seed_sale(scene, f"Cliente Nuevo{n} Apellido", f"Destino{n}", price="1000")
     sent = scene.say(message)
     said = text_of(sent)
     if "a cuántos" in said.lower() or "280,000" not in said or "15,988" not in said:
@@ -2312,6 +2315,22 @@ def _pesos_really_paid(scene, message):
 
 def pay_the_pesos_really_paid_are_kept_with_the_dollars_it_covered(scene):
     return _pesos_really_paid(scene, "corrige el abono de Javier Duarte: pagué 280,000 pesos")
+
+
+def pay_the_pesos_said_naturally_1_are_kept_with_the_dollars_it_covered(scene):
+    return _pesos_really_paid(scene, "lo de Javier Duarte fue en pesos, 280,000")
+
+
+def pay_the_pesos_said_naturally_2_are_kept_with_the_dollars_it_covered(scene):
+    return _pesos_really_paid(scene, "los 15,988 de Javier Duarte fueron 280,000 pesos")
+
+
+def pay_the_pesos_said_naturally_3_are_kept_with_the_dollars_it_covered(scene):
+    return _pesos_really_paid(scene, "el abono de Javier Duarte fue de 280,000 pesos")
+
+
+def pay_the_pesos_said_long_after_other_sales_came_in_are_still_found(scene):
+    return _pesos_really_paid(scene, "lo de Javier Duarte fue en pesos, 280,000", newer=7)
 
 
 SCENARIOS = [v for k, v in sorted(globals().items())

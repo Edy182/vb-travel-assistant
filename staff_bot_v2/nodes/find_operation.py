@@ -119,6 +119,32 @@ def list_candidate_operations(
         return [OpenOperation(id=row[0], client=row[1], destination=row[2]) for row in cur.fetchall()]
 
 
+def named_operations(conn, tenant_id: int, message_text: str, *, limit: int = 3) -> list[int]:
+    """The ids of the operations whose client or destination the message NAMES (the same word similarity and `MATCH_THRESHOLD` as `list_candidate_operations`, but ONLY the ones that reach it), best match
+    first. The router is shown them next to the latest operations, so «lo de Javier» finds Javier's sale however old it is."""
+    if not (message_text or "").strip():
+        return []
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT o.id
+            FROM operations o
+            JOIN clients c ON c.id = o.client_id
+            CROSS JOIN LATERAL (
+                SELECT COALESCE(max(word_similarity(w, unaccent(lower(%(message)s)))), 0) AS score
+                FROM unnest(regexp_split_to_array(unaccent(lower(c.name || ' ' || o.destination)), '\\s+')) AS w
+                WHERE length(w) >= 3
+            ) m
+            WHERE o.tenant_id = %(tenant_id)s AND o.status = 'active' AND m.score >= %(threshold)s
+            ORDER BY m.score DESC, o.updated_at DESC, o.id DESC
+            LIMIT %(limit)s
+            """,
+            {"message": message_text, "tenant_id": tenant_id, "threshold": MATCH_THRESHOLD, "limit": limit})
+        ids = [row[0] for row in cur.fetchall()]
+    conn.commit()
+    return ids
+
+
 def find_operation(conn, tenant_id: int, operation_id: int) -> OperationRecord | None:
     """The operation, or None if it doesn't exist or belongs to another tenant."""
     with conn.cursor() as cur:
