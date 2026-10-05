@@ -355,10 +355,10 @@ def test_a_paid_in_full_whose_words_are_not_in_the_material_is_dropped_and_a_no_
 
 # --- the day a sale was closed (real chat, 2026-10-04: a sale of September registered in October counted as October's) ---
 
-def test_the_day_a_sale_was_closed_is_read_only_when_the_text_says_it_and_never_in_the_future():
+def test_the_day_a_sale_was_closed_or_a_quote_made_is_read_only_when_the_text_says_it_and_never_in_the_future():
     said = output(operation_date=got("2026-09-10", "vendí el 10 de septiembre"))
     assert check(said, "Venta a Javier, vendí el 10 de septiembre", kind=Kind.SALE).data.operation_date == date(2026, 9, 10)
-    assert check(said, "Cotización a Javier, vendí el 10 de septiembre", kind=Kind.QUOTE).data.operation_date is None
+    assert check(said, "Cotización a Javier, vendí el 10 de septiembre", kind=Kind.QUOTE).data.operation_date == date(2026, 9, 10)     # the day a quote was made can be said too
     future = output(operation_date=got("2099-01-01", "vendí el 1 de enero"))
     extraction = check(future, "Venta, vendí el 1 de enero", kind=Kind.SALE)
     assert extraction.data.operation_date is None and "operation_date" in extraction.dropped
