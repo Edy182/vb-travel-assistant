@@ -167,9 +167,17 @@ def make_graph(get_conn, adapter: llm.ProviderAdapter, router_adapter: llm.Provi
                            change_agent_adapter=change_agent_adapter).compile(checkpointer=checkpointer)
 
 
+def configure_web_logging() -> None:
+    """The web process runs under gunicorn, which does not call `main()`: until 2026-10-05 only warnings and errors reached the service log, and every `log.info` of the web code was dropped (found when the upload
+    page's trace, a `log.info`, never showed: the line was generated and tested, not printed). Our own code logs at `LOG_LEVEL` (INFO by default); the libraries stay at their default so their INFO lines do not flood it."""
+    logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("staff_bot_v2").setLevel(os.environ.get("LOG_LEVEL", "INFO"))
+
+
 def make_web_app():
     """The gunicorn factory: `gunicorn "staff_bot_v2.service:make_web_app()"`."""
     from staff_bot_v2.webhook import create_app
+    configure_web_logging()
     env = require_env("TWILIO_AUTH_TOKEN", "PUBLIC_BASE_URL")
     dsn = database_url()
     return create_app(get_conn=lambda: psycopg.connect(dsn), storage=storage_module.from_env(),
