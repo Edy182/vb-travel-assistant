@@ -559,6 +559,40 @@ def register_sale_with_a_new_supplier(scene):
     return ("ok", "") if ok else ("WRONG", f"{rows} / suppliers {added}")
 
 
+def register_agent_a_month_alone_in_a_correction_is_asked_the_day_then_proposed(scene):
+    """Edgar's real chat of 2026-10-04: on the summary of a registration, a date with a month and no day got «No pude entender qué cambiar». With `--register-agent` the bot asks the day, reads the answer alone with the
+    question in front, proposes, and only the tap writes."""
+    sent = scene.say(QUOTE_TEXT)
+    if not has_buttons(sent):
+        return "ASKED", text_of(sent)[:140]
+    scene.say(button=proposal_button(sent, "fix"))
+    asked = scene.say("el regreso es en enero")
+    if has_buttons(asked) or "día" not in text_of(asked).lower() or "No pude entender" in text_of(asked):
+        return "OTHER", text_of(asked)[:240]
+    sent = scene.say("el 8")
+    if not has_buttons(sent) or "8 ene" not in text_of(sent):
+        return "WRONG", text_of(sent)[:240]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT return_date FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
+    return ("ok", "") if len(rows) == 1 and (rows[0][0].month, rows[0][0].day) == (1, 8) else ("WRONG", f"return dates: {rows}")
+
+
+def register_agent_a_month_alone_for_a_missing_field_is_asked_the_day_then_proposed(scene):
+    """The same gap in the other place: the bot asked for the return date and the answer was «en enero»."""
+    sent = scene.say("Cotización para Julián Rivas Carmona: viaje a Cancún saliendo el 20 de diciembre, precio total $48,000 pesos con el mayorista Mayoreo Sol.")
+    if has_buttons(sent) or "regres" not in text_of(sent).lower():
+        return "ASKED", text_of(sent)[:240]
+    asked = scene.say("en enero")
+    if has_buttons(asked) or "día" not in text_of(asked).lower() or "No pude" in text_of(asked):
+        return "OTHER", text_of(asked)[:240]
+    sent = scene.say("el 8")
+    if not has_buttons(sent) or "8 ene" not in text_of(sent):
+        return "WRONG", text_of(sent)[:240]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT return_date FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
+    return ("ok", "") if len(rows) == 1 and (rows[0][0].month, rows[0][0].day) == (1, 8) else ("WRONG", f"return dates: {rows}")
+
+
 def register_fix_the_price(scene):
     sent = scene.say(QUOTE_TEXT)
     if not has_buttons(sent):
@@ -2396,6 +2430,7 @@ def main():
     ap.add_argument("--query-agent", action="store_true", help="EXPERIMENT: handle queries (request 4) with the query agent (QUERY_AGENT=1)")
     ap.add_argument("--agent", action="store_true", help="EXPERIMENT: handle the «send me a file» request with the documents agent (DOCUMENTS_AGENT=1)")
     ap.add_argument("--save-agent", action="store_true", help="EXPERIMENT: handle «whose is this file» (request 7) with the documents agent (DOCUMENTS_SAVE_AGENT=1)")
+    ap.add_argument("--register-agent", action="store_true", help="EXPERIMENT: the register agent answers what the fixed reading cannot use (REGISTER_AGENT=1)")
     ap.add_argument("--change-agent", action="store_true", help="EXPERIMENT: read the change path (request 5) with the change agent (CHANGE_AGENT=1)")
     ap.add_argument("--change-agent-model", default=None, help="with --change-agent: its model (default: the document nodes' own, Haiku)")
     ap.add_argument("--agent-model", default=None, help="with --agent: the model of the agent's loop (default: the document nodes' own, Haiku)")
@@ -2418,6 +2453,8 @@ def main():
         os.environ["DOCUMENTS_AGENT"] = "1"
     if args.save_agent:
         os.environ["DOCUMENTS_SAVE_AGENT"] = "1"
+    if args.register_agent:
+        os.environ["REGISTER_AGENT"] = "1"
     if args.change_agent:
         os.environ["CHANGE_AGENT"] = "1"
         if args.change_agent_model:

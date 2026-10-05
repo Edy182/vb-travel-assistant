@@ -1,0 +1,93 @@
+# -*- coding: utf-8 -*-
+"""The register agent (EXPERIMENT, off unless REGISTER_AGENT=1; document 06): the fallback that writes its own question when the fixed reading took nothing from a message. The model's decisions are scripted:
+these tests prove the WIRING (when it is called, that its question is stored and its answer is read alone with it in front, that nothing is written by it, that the flag off changes nothing), not what a model decides;
+that is measured with the real model in `evals/staff_v2/conversations_real.py --register-agent`."""
+from datetime import date
+
+import pytest
+
+from staff_bot_v2 import register_agent
+from staff_bot_v2.contracts import AnswersPending as AP
+from staff_bot_v2.register_agent import AssistStep
+from staff_bot_v2.tests.test_register_flow import FULL, MESSAGE, NONE, conn, draft_status, got, link_secret, operations, proposal_status, reading, scene, supplier  # noqa: F401
+from staff_bot_v2.tests.test_turn import bodies, route
+
+
+@pytest.fixture()
+def on(monkeypatch):
+    monkeypatch.setenv(register_agent.ENV_FLAG, "1")
+
+
+def say_something_unreadable(scene, text="no sé, algo está mal"):
+    scene.model.will(route(answers=AP.YES), reading())
+    return scene.say(text)
+
+
+def test_off_by_default_the_fixed_note_is_what_it_always_was_and_the_agent_is_never_called(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**FULL))
+    scene.say(MESSAGE)
+    scene.say("corregir")
+    again = say_something_unreadable(scene)
+    assert not register_agent.enabled() and "No pude entender qué cambiar" in bodies(again)[0]
+    assert all("The registration has:" not in shown for shown in scene.model.shown)
+
+
+def test_a_correction_that_changes_nothing_gets_the_agents_question_stored_and_its_answer_is_read_alone_with_it_in_front(on, scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**FULL))
+    scene.say(MESSAGE)
+    scene.say("corregir")
+    scene.model.will(route(answers=AP.YES), reading(), AssistStep(tool="ask", text="¿Qué día de enero regresan?"))
+    asked = scene.say("el regreso es en enero")
+    assert bodies(asked)[0] == "¿Qué día de enero regresan?" and operations(scene) == []                  # its own words, nothing is written
+    assert "pressed Corregir" in scene.model.shown[-1] and "el regreso es en enero" in scene.model.shown[-1]
+    scene.model.will(route(answers=AP.YES), reading(return_date=got("2027-01-08", "el 8")))
+    proposed = scene.say("el 8")
+    shown = scene.model.shown[-1]
+    assert "had just asked the salesperson" in shown and "¿Qué día de enero regresan?" in shown and "ANSWER" in shown     # read ALONE, the question in front (sheet 3)
+    assert "8 ene 2027" in bodies(proposed)[0] and proposal_status(scene) == ["discarded", "pending"] and operations(scene) == []
+
+
+def test_a_reply_of_the_agent_is_said_with_the_standard_question_and_stores_no_agent_question(on, scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**FULL))
+    scene.say(MESSAGE)
+    scene.say("corregir")
+    scene.model.will(route(answers=AP.YES), reading(), AssistStep(tool="reply", text="Eso no es un dato del registro."))
+    said = scene.say("cuánto cuesta un vuelo a Cancún")
+    assert bodies(said)[0].startswith("Eso no es un dato del registro.") and "¿Qué quieres corregir?" in bodies(said)[0]
+    scene.model.will(route(answers=AP.YES), reading(price=got("52000", "52,000"), price_basis="total"))
+    scene.say("el precio total es 52,000")
+    assert "had just asked the salesperson" not in scene.model.shown[-1]                                          # a reply is not a question the next answer must be read against
+
+
+def test_an_answer_to_a_missing_field_that_cannot_be_read_gets_the_agents_question_then_fills_the_field(on, scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**{**FULL, "return_date": NONE}))
+    asked = scene.say(MESSAGE)
+    assert "regresan" in bodies(asked)[0].lower()
+    scene.model.will(route(answers=AP.YES), reading(), AssistStep(tool="ask", text="¿Qué día de enero es el regreso?"))
+    again = scene.say("en enero")
+    assert "¿Qué día de enero es el regreso?" in bodies(again)[0] and draft_status(scene) == ["open"]
+    scene.model.will(route(answers=AP.YES), reading(return_date=got("2027-01-08", "el 8")))
+    proposed = scene.say("el 8")
+    assert "¿Qué día de enero es el regreso?" in scene.model.shown[-1] and "8 ene 2027" in bodies(proposed)[0]
+
+
+def test_a_specific_fixed_note_is_kept_and_the_agent_is_not_asked_when_the_code_already_knows_why(on, scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**{**FULL, "price": NONE, "price_basis": "unknown"}))
+    asked = scene.say(MESSAGE)
+    assert "precio" in bodies(asked)[0].lower()
+    scene.model.will(route(answers=AP.YES), reading(price=got("30000", "30 mil"), price_basis="unknown"))
+    again = scene.say("30 mil")
+    assert "no me dice si es el total" in bodies(again)[0] and all("The registration has:" not in shown for shown in scene.model.shown)
+
+
+def test_the_agents_prompt_carries_what_the_registration_has_and_what_the_reader_threw_away():
+    from staff_bot_v2.operation_data import Kind, OperationData
+    data = OperationData(kind=Kind.QUOTE).with_(primary_passenger="Valerie Bala", destination="Cancún", departure_date=date(2026, 12, 20))
+    prompt = register_agent._prompt(data, "la salida es en enero", date(2026, 10, 5), asked=None, fixing=True, dropped={"departure_date": "not a valid date"}, question=None)
+    assert "Valerie Bala" in prompt and "2026-12-20" in prompt and "pressed Corregir" in prompt and "not a valid date" in prompt and "la salida es en enero" in prompt
+    assert "price" not in register_agent._facts(data) and "hotel" not in register_agent._facts(data)               # what is empty is left out

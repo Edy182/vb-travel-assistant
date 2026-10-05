@@ -31,7 +31,7 @@ import tempfile
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from staff_bot_v2 import chat_upload, confirm, drafts, links, llm, registration, spend, wording
+from staff_bot_v2 import chat_upload, confirm, drafts, links, llm, register_agent, registration, spend, wording
 from staff_bot_v2.contracts import DocumentType, Result, ResultType, State, User
 from staff_bot_v2.documents import MAX_FILE_BYTES, validate_file
 from staff_bot_v2.nodes.save_document import save_document
@@ -153,11 +153,11 @@ def _describe(data: OperationData) -> str | None:
 
 
 def _ask_field(conn, user: User, draft_id: int, data: OperationData, field: Field, *, note: str | None = None,
-               fields: list[Field] | None = None) -> dict:
+               fields: list[Field] | None = None, agent_question: str | None = None) -> dict:
     """One question (`COMPLETE_DRAFT`, free text) about `fields` (PED-04: up to three, combined; `field` is the first)."""
     group = fields or [field]
     subject = {"flow": FLOW, "purpose": "field", "field": group[0].value, "fields": [f.value for f in group], "draft_id": draft_id,
-               "operation_kind": data.kind.value, "have": _describe(data), "note": note,
+               "operation_kind": data.kind.value, "have": _describe(data), "note": note, "agent_question": agent_question,
                "conversion": drafts.draft_operation_id(conn, user["tenant_id"], user["salesperson_id"], draft_id) is not None}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.COMPLETE_DRAFT, subject, [],
                                     draft_id=draft_id)
@@ -398,9 +398,9 @@ def register_step(conn, adapter, user: User, text: str, files: list[dict], kind:
 
 # --- the way back in: an answered question ---
 
-def _read_labelled(conn, adapter, user: User, field: Field, reply: str, kind: Kind, today: date, pages: str = "") -> Extraction:
+def _read_labelled(conn, adapter, user: User, field: Field, reply: str, kind: Kind, today: date, pages: str = "", question: str | None = None) -> Extraction:
     return read_material(conn, user["tenant_id"], adapter, material=f"{FIELD_LABEL[field]}: {reply}{pages}", kind=kind, today=today,
-                         salesperson_id=user["salesperson_id"])
+                         salesperson_id=user["salesperson_id"], question=question)
 
 
 def _misread_note(field: Field, extraction: Extraction) -> str:
@@ -418,7 +418,18 @@ def _filled(field: Field, data: OperationData) -> bool:
     return value is not None
 
 
-def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, today: date, pages: str = "") -> dict:
+def _assist(conn, adapter, user: User, draft, message: str, today: date, **context):
+    """The register agent's words for a message the fixed reading could not use (`register_agent`, EXPERIMENT, off unless REGISTER_AGENT=1), or None: the flag is off, it said nothing usable or the model failed,
+    and the caller keeps the fixed note it always had. A spend limit is NOT caught here: the caller's handler says it."""
+    if not register_agent.enabled():
+        return None
+    try:
+        return register_agent.assist(conn, user["tenant_id"], adapter, data=draft.data, message=message, today=today, salesperson_id=user["salesperson_id"], **context)
+    except llm.InvalidOutputError:
+        return None
+
+
+def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, today: date, pages: str = "", question: str | None = None) -> dict:
     """The reply to "¿<field>?" applied to the draft; asks the same thing again, with a note, when it could not be read."""
     data, doubts, draft_id = draft.data, dict(draft.doubts), draft.id
     text = " ".join(reply.split())
@@ -436,10 +447,15 @@ def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, toda
             return _ask_field(conn, user, draft_id, data, field, note="No pude leer el proveedor.")
         return advance(conn, user, draft_id, data.with_(supplier_id=None, supplier_name=clean_name(text)), _without(doubts, "supplier"), today=today)
 
-    extraction = _read_labelled(conn, adapter, user, field, reply, data.kind, today, pages)
+    extraction = _read_labelled(conn, adapter, user, field, reply, data.kind, today, pages, question)
     merged = drafts.merge_reading(data, extraction.data)
     if not _filled(field, merged):
-        return _ask_field(conn, user, draft_id, data, field, note=_misread_note(field, extraction))
+        note = _misread_note(field, extraction)
+        if note == GENERIC_MISREAD and (step := _assist(conn, adapter, user, draft, reply, today, asked=[FIELD_LABEL[field]], dropped=extraction.dropped, question=question)):
+            if step.tool == "ask":   # its own question, stored with the draft: the answer is read alone with it in front
+                return _ask_field(conn, user, draft_id, data, field, agent_question=step.text)
+            note = step.text
+        return _ask_field(conn, user, draft_id, data, field, note=note)
     return advance(conn, user, draft_id, merged, {**_without(doubts, MATERIAL_KEYS[field]), **extraction.doubts}, today=today)
 
 
@@ -447,30 +463,30 @@ def _empty(value) -> bool:
     return value in (None, ())
 
 
-def _fill_fields(conn, adapter, user: User, draft, fields: list[Field], reply: str, today: date) -> dict:
+def _fill_fields(conn, adapter, user: User, draft, fields: list[Field], reply: str, today: date, question: str | None = None) -> dict:
     """The reply to a question about several fields (PED-04). Read as material by `read_material`: it keeps every check of the reading (the words
     must be in the reply, a price only as a total, no percentage as an amount). Only what was EMPTY is filled, and what is still missing is asked
     again by `advance`: a half answer is progress, not a failure."""
     if len(fields) == 1:
         if fields[0] not in MATERIAL_KEYS:  # a name, a destination, a supplier: taken as typed, a link is not one
-            return _fill_field(conn, adapter, user, draft, fields[0], reply, today)
+            return _fill_field(conn, adapter, user, draft, fields[0], reply, today, question=question)
         pages, notes = _pages_of(conn, adapter, user, reply)
-        return _with_notes(_fill_field(conn, adapter, user, draft, fields[0], reply, today, pages), notes)
-    return _read_into(conn, adapter, user, draft, fields, reply, today)
+        return _with_notes(_fill_field(conn, adapter, user, draft, fields[0], reply, today, pages, question), notes)
+    return _read_into(conn, adapter, user, draft, fields, reply, today, question=question)
 
 
-def _read_into(conn, adapter, user: User, draft, fields: list[Field], reply: str, today: date, *, say_unread: bool = True) -> dict:
+def _read_into(conn, adapter, user: User, draft, fields: list[Field], reply: str, today: date, *, say_unread: bool = True, question: str | None = None) -> dict:
     """`reply` (and the pages of its allowed links, document 35 L8) read next to what was missing: see `_read_material_into`."""
     pages, notes = _pages_of(conn, adapter, user, reply)
-    return _with_notes(_read_material_into(conn, adapter, user, draft, fields, reply + pages, today, say_unread=say_unread), notes)
+    return _with_notes(_read_material_into(conn, adapter, user, draft, fields, reply + pages, today, say_unread=say_unread, question=question), notes)
 
 
-def _read_material_into(conn, adapter, user: User, draft, fields: list[Field], reply: str, today: date, *, say_unread: bool = True) -> dict:
+def _read_material_into(conn, adapter, user: User, draft, fields: list[Field], reply: str, today: date, *, say_unread: bool = True, question: str | None = None) -> dict:
     """`reply` read next to what was missing (`fields`) and merged into `draft`: it fills only what was empty, and `advance` asks again for what is still missing. When nothing
     could be read: a note and the same group again (`say_unread`), or just the plain question (a resume whose "data" turned out to be nothing)."""
     data, doubts = draft.data, dict(draft.doubts)
     extraction = read_material(conn, user["tenant_id"], adapter, material=reply, kind=data.kind, today=today, salesperson_id=user["salesperson_id"],
-                               asked=[FIELD_PHRASE[f.value] for f in fields])
+                               asked=[FIELD_PHRASE[f.value] for f in fields], question=question)
     merged = drafts.merge_reading(data, extraction.data)
     newly = [name for name in DOUBT_KEY if _empty(getattr(data, name)) and not _empty(getattr(merged, name))]
     if not newly and not say_unread:
@@ -478,6 +494,10 @@ def _read_material_into(conn, adapter, user: User, draft, fields: list[Field], r
     if not newly:
         specific = [n for f in fields if f in MATERIAL_KEYS and (n := _misread_note(f, extraction)) != GENERIC_MISREAD]  # a price without a unit, a percentage
         note = specific[0] if specific else "No pude leer esos datos."
+        if not specific and (step := _assist(conn, adapter, user, draft, reply, today, asked=[FIELD_PHRASE[f.value] for f in fields], dropped=extraction.dropped, question=question)):
+            if step.tool == "ask":
+                return _ask_field(conn, user, draft.id, data, fields[0], fields=fields, agent_question=step.text)
+            note = step.text
         return _ask_field(conn, user, draft.id, data, fields[0], note=note, fields=fields)
     taken = {DOUBT_KEY[name] for name in newly}
     kept = {key: why for key, why in doubts.items() if key not in taken}
@@ -518,11 +538,11 @@ def _without(doubts: dict, key: str) -> dict:
     return {k: v for k, v in doubts.items() if k != key}
 
 
-def _apply_fix(conn, adapter, user: User, draft, reply: str, today: date) -> dict:
+def _apply_fix(conn, adapter, user: User, draft, reply: str, today: date, question: str | None = None) -> dict:
     """`Corregir`: the person says the right value; it OVERWRITES what the draft had (unlike an answer, which only fills)."""
     data, doubts, draft_id = draft.data, dict(draft.doubts), draft.id
     extraction = read_material(conn, user["tenant_id"], adapter, material=reply, kind=data.kind, today=today,
-                               salesperson_id=user["salesperson_id"], correcting=data.kind.value)
+                               salesperson_id=user["salesperson_id"], correcting=data.kind.value, question=question)
     merged = drafts.merge_reading(data, extraction.data, overwrite=True)
     if extraction.data.supplier_name:  # a corrected supplier is a NAME again: it is settled against the directory
         merged = merged.with_(supplier_id=None, supplier_name=extraction.data.supplier_name)
@@ -535,6 +555,8 @@ def _apply_fix(conn, adapter, user: User, draft, reply: str, today: date) -> dic
     if extraction.price_unit_unclear:  # the old price is kept until a clear one arrives; nothing else in the message is applied yet
         return _ask_field(conn, user, draft_id, data, Field.PRICE, note="Ese precio no me dice si es el total del viaje. Dime el total para todos.")
     if not changed:
+        if not ignored and (step := _assist(conn, adapter, user, draft, reply, today, fixing=True, dropped=extraction.dropped, question=question)):
+            return _fix_again(conn, user, draft_id, data, step.text, agent_question=step.text if step.tool == "ask" else None)   # an `ask` is stored: its answer is read alone with it in front
         return _fix_again(conn, user, draft_id, data, TRIP_NOT_CHANGED if ignored else "No pude entender qué cambiar.")
     for name in changed:
         doubts.pop(DOUBT_KEY[name], None)
@@ -544,8 +566,8 @@ def _apply_fix(conn, adapter, user: User, draft, reply: str, today: date) -> dic
     return update
 
 
-def _fix_again(conn, user: User, draft_id: int, data: OperationData, note: str) -> dict:
-    subject = {"flow": FLOW, "purpose": "fix", "draft_id": draft_id, "operation_kind": data.kind.value, "have": _describe(data), "note": note}
+def _fix_again(conn, user: User, draft_id: int, data: OperationData, note: str, agent_question: str | None = None) -> dict:
+    subject = {"flow": FLOW, "purpose": "fix", "draft_id": draft_id, "operation_kind": data.kind.value, "have": _describe(data), "note": note, "agent_question": agent_question}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.FIX_WHAT, subject, [], draft_id=draft_id)
     return {"output": messages}
 
@@ -668,9 +690,9 @@ def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date, st
         if kind == QuestionKind.WHICH_CURRENCY:
             return advance(conn, user, draft.id, data.with_(currency=chosen["value"]), _without(doubts, "currency"), today=today)
         if kind == QuestionKind.COMPLETE_DRAFT:
-            return _fill_fields(conn, adapter, user, draft, _fields_of(subject), chosen["text"], today)
+            return _fill_fields(conn, adapter, user, draft, _fields_of(subject), chosen["text"], today, subject.get("agent_question"))
         if kind == QuestionKind.FIX_WHAT:
-            return _apply_fix(conn, adapter, user, draft, chosen["text"], today)
+            return _apply_fix(conn, adapter, user, draft, chosen["text"], today, subject.get("agent_question"))
     except llm.InvalidOutputError:  # the reading failed twice: the same question again, the answer is not lost silently
         return _reopen(conn, user, draft.id, data, kind, subject, "No pude leer eso. Dímelo de otra forma.")
     raise ValueError(f"unexpected question kind for a register draft: {kind}")
