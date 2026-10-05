@@ -78,6 +78,58 @@ function ordenar(por: Map<string, number>): Monto[] {
     : [{ moneda: "MXN", total: 0 }];
 }
 
+/**
+ * Lo que valdría en pesos, ESTIMADO con el tipo de cambio oficial del día de la
+ * venta (no el del mayorista, que no se registra). Solo con una tasa y solo si
+ * la moneda no es pesos; siempre dice que es estimado.
+ */
+export function equivalente(
+  n: number | null | undefined,
+  moneda: string | undefined,
+  tc: number | null | undefined
+): string | null {
+  if (n === null || n === undefined || !tc || !moneda || moneda === "MXN") return null;
+  return `≈ ${dinero(n * tc, "MXN", true)} est.`;
+}
+
+/** El equivalente como renglón chico bajo el monto (nada si no hay tasa). */
+export function Equivalente({
+  monto,
+  moneda,
+  tc,
+}: {
+  monto: number | null | undefined;
+  moneda: string | undefined;
+  tc: number | null | undefined;
+}) {
+  const texto = equivalente(monto, moneda, tc);
+  return texto ? <span className="block text-xs text-gray-400">{texto}</span> : null;
+}
+
+/**
+ * Las líneas de una tarjeta de total: un renglón por moneda y, si hay otra
+ * moneda además de pesos y el servidor pudo estimar TODO el total, el total
+ * estimado en pesos. Un total que no se puede estimar entero no se estima.
+ */
+export function lineasConEstimado(montos: Monto[], estimado: number | null | undefined): string[] {
+  const lineas = lineasDeDinero(montos);
+  const hayOtra = montos.some((m) => m.moneda !== "MXN" && m.total);
+  return hayOtra && estimado !== null && estimado !== undefined
+    ? [...lineas, `≈ ${dinero(estimado, "MXN", true)} est.`]
+    : lineas;
+}
+
+/** La suma de un estimado por fila; sin estimado si falta en alguna. */
+export function sumarEstimado<T>(filas: T[], valor: (f: T) => number | null | undefined): number | null {
+  let total = 0;
+  for (const f of filas) {
+    const n = valor(f);
+    if (n === null || n === undefined) return null;
+    total += n;
+  }
+  return total;
+}
+
 /** Un renglón por moneda: `$15,988 USD`, `$20,500 MXN`. */
 export function lineasDeDinero(montos: Monto[]): string[] {
   return montos.map((m) => dinero(m.total, m.moneda, true));

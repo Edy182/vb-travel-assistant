@@ -18,7 +18,7 @@ import {
 import { RiArrowRightLine } from "@remixicon/react";
 import { getReportes, getComisiones, getVentas, getProximos } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
-import { cuando, dinero, fecha, lineasDeDinero, mes, sumarPorMoneda } from "@/components/panel";
+import { cuando, dinero, Equivalente, fecha, lineasConEstimado, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Badge } from "@/components/tremor/Badge";
 import { Encabezado, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
@@ -48,6 +48,7 @@ interface PorLiquidar {
   destino: string;
   precio_venta: number | null;
   moneda: string;
+  tipo_cambio?: number | null;
   fecha_limite_pago: string;
   abonado: number;
 }
@@ -69,6 +70,8 @@ interface Comision {
   viajes: number;
   vendido: number;
   comision: number;
+  vendido_mxn_estimado: number | null;
+  comision_mxn_estimado: number | null;
 }
 
 interface Resumen {
@@ -135,8 +138,8 @@ export default function ResumenPage() {
 
         <div className="mt-6 space-y-8 lg:mt-10">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Tarjeta etiqueta="Vendido" valor={lineasDeDinero(vendidoMes)} pie="este mes" />
-            <Tarjeta etiqueta="Comisión" valor={lineasDeDinero(comisionMes)} pie="este mes" />
+            <Tarjeta etiqueta="Vendido" valor={lineasConEstimado(vendidoMes, sumarEstimado(delMes, (c) => c.vendido_mxn_estimado))} pie="este mes" />
+            <Tarjeta etiqueta="Comisión" valor={lineasConEstimado(comisionMes, sumarEstimado(delMes, (c) => c.comision_mxn_estimado))} pie="este mes" />
             <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie="vendidos este mes" />
             <Tarjeta etiqueta="Conversión" valor={conversion} pie={`${abiertas} sin cerrar`} />
           </div>
@@ -176,6 +179,7 @@ export default function ResumenPage() {
                           </TableCell>
                           <TableCell className="text-right tabular-nums text-gray-900 dark:text-gray-50">
                             {dinero(falta, v.moneda)}
+                            <Equivalente monto={falta} moneda={v.moneda} tc={v.tipo_cambio} />
                           </TableCell>
                           <TableCell className="text-right">
                             <Badge

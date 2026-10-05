@@ -15,15 +15,15 @@ from staff_bot_v2.tests.test_webhook import BASE, TOKEN, conn, link_secret  # no
 from staff_bot_v2.webhook import create_app
 
 SECRET = "the-old-apps-session-secret"
-SALE_KEYS = {"id", "folio", "cliente_nombre", "cliente_telefono", "vendedor_nombre", "destino", "hotel", "fecha_ida", "fecha_vuelta", "precio_venta", "costo", "comision", "moneda_comision", "moneda", "proveedor",
+SALE_KEYS = {"id", "folio", "cliente_nombre", "cliente_telefono", "vendedor_nombre", "destino", "hotel", "fecha_ida", "fecha_vuelta", "precio_venta", "costo", "comision", "moneda_comision", "tipo_cambio", "tipo_cambio_comision", "moneda", "proveedor",
              "numero_reserva", "estatus", "notas", "created_at", "fecha_cierre", "abonado", "fecha_limite_pago", "motivo_cancelacion"}   # `Viaje` in columnas-viajes.tsx
 ROUTES = ["/api/crm/ventas", "/api/crm/clientes", "/api/crm/comisiones", "/api/crm/reportes", "/api/crm/proximos", "/api/crm/ventas/1/documentos", "/api/crm/documentos/1"]
 
 
 class Panel:
-    def __init__(self, conn, tmp_path, *, secret=SECRET):
+    def __init__(self, conn, tmp_path, *, secret=SECRET, rates_fetch=None):
         self.conn, self.storage = conn, LocalDiskStorage(tmp_path / "bucket")
-        self.app = create_app(get_conn=lambda: conn, storage=self.storage, auth_token=TOKEN, public_base_url=BASE, panel_secret=secret)
+        self.app = create_app(get_conn=lambda: conn, storage=self.storage, auth_token=TOKEN, public_base_url=BASE, panel_secret=secret, rates_fetch=rates_fetch)
         self.client = self.app.test_client()
         self.tenant = make_tenant(conn)
         self.person = make_salesperson(conn, self.tenant)
@@ -132,7 +132,7 @@ def test_a_client_counts_every_trip_but_sells_only_what_is_an_active_sale(panel)
     sale(panel, "Norma Beltrán Ríos", "Los Cabos", price="50000")
     sale(panel, "Norma Beltrán Ríos", "Oaxaca", price="30000", status="cancelled")
     rows = [c for c in panel.login().get("/api/crm/clientes").json["clientes"] if c["nombre"] == "Norma Beltrán Ríos"]
-    assert len(rows) == 2 and all(set(r) == {"id", "nombre", "telefono", "email", "viajes", "vendidos", "vendido_por_moneda", "ultimo"} for r in rows)   # each `quote()` makes its own client row: one trip each
+    assert len(rows) == 2 and all(set(r) == {"id", "nombre", "telefono", "email", "viajes", "vendidos", "vendido_por_moneda", "vendido_mxn_estimado", "ultimo"} for r in rows)   # each `quote()` makes its own client row: one trip each
     assert sorted(((r["viajes"], r["vendidos"], r["vendido_por_moneda"]) for r in rows), key=lambda t: t[1]) == [(1, 0, {}), (1, 1, {"MXN": 50000.0})]
 
 
@@ -144,7 +144,7 @@ def test_commissions_count_only_active_sales_by_month_and_person(panel):
     sale(panel, "Cancelada Total", "Roma", price="90000", commission="9000", status="cancelled")
     quote(panel.conn, panel.tenant, panel.person, "Solo Cotizacion", "Paris", price="70000")
     [row] = panel.login().get("/api/crm/comisiones").json["comisiones"]
-    assert set(row) == {"mes", "staff", "moneda", "moneda_comision", "viajes", "vendido", "comision"} and row["viajes"] == 2 and row["vendido"] == 90000.0 and row["comision"] == 5000.0 and row["staff"] == "Test person"
+    assert set(row) == {"mes", "staff", "moneda", "moneda_comision", "viajes", "vendido", "comision", "vendido_mxn_estimado", "comision_mxn_estimado"} and row["viajes"] == 2 and row["vendido"] == 90000.0 and row["comision"] == 5000.0 and row["staff"] == "Test person"
 
 
 # ---- reportes ----
@@ -252,4 +252,54 @@ def test_the_commissions_of_a_month_keep_the_currency_of_the_sale_and_of_the_com
     panel.conn.commit()
     [row] = panel.login().get("/api/crm/comisiones").json["comisiones"]
     assert (row["moneda"], row["moneda_comision"], row["vendido"], row["comision"]) == ("USD", "MXN", 15988.0, 20500.0)
+
+
+# ---- the estimated equivalent in pesos (Edgar, 2026-10-04) ----
+
+def _with_rates(conn, tmp_path, value="17.5"):
+    conn.execute("DELETE FROM exchange_rates")
+    conn.commit()
+    from staff_bot_v2.tests.test_rates import Fake
+    fake = Fake(value)
+    return Panel(conn, tmp_path, rates_fetch=fake), fake
+
+
+def test_a_sale_in_dollars_carries_the_estimated_rate_of_its_booking_day_and_pesos_carry_none(conn, tmp_path):
+    p, fake = _with_rates(conn, tmp_path)
+    usd = sale(p, "Javier Duarte Carmona", "Japón", price="15988")
+    _in_usd(p, usd)
+    sale(p, "Cliente en Pesos", "Cancún", price="20000")
+    rows = {r["cliente_nombre"]: r for r in p.login().get("/api/crm/ventas").json["ventas"]}
+    assert rows["Javier Duarte Carmona"]["tipo_cambio"] == 17.5 and rows["Javier Duarte Carmona"]["tipo_cambio_comision"] == 17.5
+    assert rows["Cliente en Pesos"]["tipo_cambio"] is None and len(fake.calls) == 1               # one rate for both rows: asked once
+
+
+def test_the_totals_in_pesos_add_the_estimate_of_the_dollars_and_the_pesos_as_they_are(conn, tmp_path):
+    p, _ = _with_rates(conn, tmp_path, "17")
+    usd = sale(p, "Javier Duarte Carmona", "Japón", price="1000", commission="100")
+    _in_usd(p, usd)
+    sale(p, "Cliente en Pesos", "Cancún", price="20000", commission="500")
+    rows = p.login().get("/api/crm/comisiones").json["comisiones"]
+    assert sorted(r["vendido_mxn_estimado"] for r in rows) == [17000.0, 20000.0] and sorted(r["comision_mxn_estimado"] for r in rows) == [500.0, 1700.0]
+    [client] = [r for r in p.login().get("/api/crm/clientes").json["clientes"] if r["nombre"] == "Javier Duarte Carmona"]
+    assert client["vendido_mxn_estimado"] == 17000.0
+    [sold] = [r for r in p.login().get("/api/crm/reportes").json["por_estatus"] if r["estatus"] == "vendida"]
+    assert sold["monto_mxn_estimado"] == 37000.0
+
+
+def test_a_total_in_pesos_is_not_shown_when_any_amount_in_it_has_no_rate(conn, tmp_path):
+    p, _ = _with_rates(conn, tmp_path, None)                                                      # the API fails
+    usd = sale(p, "Javier Duarte Carmona", "Japón", price="1000")
+    _in_usd(p, usd)
+    [row] = p.login().get("/api/crm/comisiones").json["comisiones"]
+    assert row["vendido_mxn_estimado"] is None
+    [sold] = [r for r in p.login().get("/api/crm/reportes").json["por_estatus"] if r["estatus"] == "vendida"]
+    assert sold["monto_mxn_estimado"] is None
+
+
+def test_without_a_fetch_nothing_is_estimated_and_the_shape_is_the_same(panel):
+    usd = sale(panel, "Javier Duarte Carmona", "Japón", price="1000")
+    _in_usd(panel, usd)
+    [row] = panel.login().get("/api/crm/ventas").json["ventas"]
+    assert row["tipo_cambio"] is None and row["tipo_cambio_comision"] is None
 
