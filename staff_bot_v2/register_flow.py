@@ -31,7 +31,7 @@ import tempfile
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from staff_bot_v2 import chat_upload, confirm, drafts, links, llm, register_agent, registration, spend, wording
+from staff_bot_v2 import chat_upload, confirm, download_links, drafts, links, llm, register_agent, registration, spend, wording
 from staff_bot_v2.contracts import DocumentType, Result, ResultType, State, User
 from staff_bot_v2.documents import MAX_FILE_BYTES, validate_file
 from staff_bot_v2.nodes.save_document import save_document
@@ -358,7 +358,21 @@ def _nothing_read(extraction: Extraction) -> bool:
 LOOKED_AT_A_PICTURE = "Leí el archivo de una imagen: revisa las cifras contra el original."
 
 
-def register_step(conn, adapter, user: User, text: str, files: list[dict], kind: Kind, *, today: date, turn_key: str | None = None, storage=None, open_links: bool = True) -> dict:
+def _first_message_reply(user: User, step, base_url: str | None) -> dict:
+    """What the register agent said about a first message with no trip data: its own words, or the upload link of an exported chat (the code builds it: the agent only decides that this is what the person wants)."""
+    if step.tool == "upload_link":
+        if not base_url:
+            return _say(ResultType.GENERAL_ANSWER, text=UPLOAD_HINT)
+        try:
+            token = chat_upload.create_token(user["tenant_id"], user["salesperson_id"])
+        except download_links.MissingSecretError:
+            return _say(ResultType.NOT_AVAILABLE)
+        return _say(ResultType.GENERAL_ANSWER, text=chat_upload.link_reply(token, base_url))
+    return _say(ResultType.GENERAL_ANSWER, text=step.text)
+
+
+def register_step(conn, adapter, user: User, text: str, files: list[dict], kind: Kind, *, today: date, turn_key: str | None = None, storage=None, open_links: bool = True,
+                  base_url: str | None = None) -> dict:
     """`open_links` is False when `text` is not what the person wrote (an uploaded chat): a link inside someone else's conversation is plain text, never opened (document 35)."""
     prepared = prepare_material(text, files)
     if not prepared.text.strip() and not prepared.for_model:
@@ -384,6 +398,8 @@ def register_step(conn, adapter, user: User, text: str, files: list[dict], kind:
     except llm.InvalidOutputError:
         return _not_done("no pude leer ese texto. Mándalo otra vez, o dame los datos uno por uno.")
     if _nothing_read(extraction):
+        if not file_note and (step := _assist(conn, adapter, user, OperationData(kind=kind), text, today, first_message=True, dropped=extraction.dropped)):   # EXPERIMENT (REGISTER_AGENT)
+            return _first_message_reply(user, step, base_url)
         return _not_done(_unread_reason(file_note) if file_note else NOTHING_TO_READ)  # the data was probably in the file that was not read
     draft = drafts.create_draft(conn, user["tenant_id"], user["salesperson_id"], extraction.data, doubts=extraction.doubts,
                                 material=material, model=adapter.model, turn_key=turn_key)
@@ -418,15 +434,21 @@ def _filled(field: Field, data: OperationData) -> bool:
     return value is not None
 
 
-def _assist(conn, adapter, user: User, draft, message: str, today: date, **context):
+UPLOAD_HINT = "Si tienes el chat exportado, escríbeme «chat» y te mando el enlace para subirlo."
+
+
+def _assist(conn, adapter, user: User, data: OperationData, message: str, today: date, **context):
     """The register agent's words for a message the fixed reading could not use (`register_agent`, EXPERIMENT, off unless REGISTER_AGENT=1), or None: the flag is off, it said nothing usable or the model failed,
     and the caller keeps the fixed note it always had. A spend limit is NOT caught here: the caller's handler says it."""
     if not register_agent.enabled():
         return None
     try:
-        return register_agent.assist(conn, user["tenant_id"], adapter, data=draft.data, message=message, today=today, salesperson_id=user["salesperson_id"], **context)
+        step = register_agent.assist(conn, user["tenant_id"], adapter, data=data, message=message, today=today, salesperson_id=user["salesperson_id"], **context)
     except llm.InvalidOutputError:
         return None
+    if step is not None and step.tool == "upload_link" and not context.get("first_message"):   # in the middle of a registration the link is not built here (no public address): it teaches the word that gives it
+        return register_agent.AssistStep(tool="reply", text=UPLOAD_HINT)
+    return step
 
 
 def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, today: date, pages: str = "", question: str | None = None) -> dict:
@@ -451,7 +473,7 @@ def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, toda
     merged = drafts.merge_reading(data, extraction.data)
     if not _filled(field, merged):
         note = _misread_note(field, extraction)
-        if note == GENERIC_MISREAD and (step := _assist(conn, adapter, user, draft, reply, today, asked=[FIELD_LABEL[field]], dropped=extraction.dropped, question=question)):
+        if note == GENERIC_MISREAD and (step := _assist(conn, adapter, user, draft.data, reply, today, asked=[FIELD_LABEL[field]], dropped=extraction.dropped, question=question)):
             if step.tool == "ask":   # its own question, stored with the draft: the answer is read alone with it in front
                 return _ask_field(conn, user, draft_id, data, field, agent_question=step.text)
             note = step.text
@@ -494,7 +516,7 @@ def _read_material_into(conn, adapter, user: User, draft, fields: list[Field], r
     if not newly:
         specific = [n for f in fields if f in MATERIAL_KEYS and (n := _misread_note(f, extraction)) != GENERIC_MISREAD]  # a price without a unit, a percentage
         note = specific[0] if specific else "No pude leer esos datos."
-        if not specific and (step := _assist(conn, adapter, user, draft, reply, today, asked=[FIELD_PHRASE[f.value] for f in fields], dropped=extraction.dropped, question=question)):
+        if not specific and (step := _assist(conn, adapter, user, draft.data, reply, today, asked=[FIELD_PHRASE[f.value] for f in fields], dropped=extraction.dropped, question=question)):
             if step.tool == "ask":
                 return _ask_field(conn, user, draft.id, data, fields[0], fields=fields, agent_question=step.text)
             note = step.text
@@ -555,7 +577,7 @@ def _apply_fix(conn, adapter, user: User, draft, reply: str, today: date, questi
     if extraction.price_unit_unclear:  # the old price is kept until a clear one arrives; nothing else in the message is applied yet
         return _ask_field(conn, user, draft_id, data, Field.PRICE, note="Ese precio no me dice si es el total del viaje. Dime el total para todos.")
     if not changed:
-        if not ignored and (step := _assist(conn, adapter, user, draft, reply, today, fixing=True, dropped=extraction.dropped, question=question)):
+        if not ignored and (step := _assist(conn, adapter, user, draft.data, reply, today, fixing=True, dropped=extraction.dropped, question=question)):
             return _fix_again(conn, user, draft_id, data, step.text, agent_question=step.text if step.tool == "ask" else None)   # an `ask` is stored: its answer is read alone with it in front
         return _fix_again(conn, user, draft_id, data, TRIP_NOT_CHANGED if ignored else "No pude entender qué cambiar.")
     for name in changed:
@@ -938,7 +960,7 @@ def _correct(conn, user: User, proposal_id: int) -> dict:
 
 # --- the graph ---
 
-def make_register(get_conn, adapter: llm.ProviderAdapter, storage=None):
+def make_register(get_conn, adapter: llm.ProviderAdapter, storage=None, base_url: str | None = None):
     from langgraph.graph import END, START, StateGraph
 
     def _text(state: State) -> str:
@@ -948,7 +970,7 @@ def make_register(get_conn, adapter: llm.ProviderAdapter, storage=None):
         request = state["requests"][0]
         return _guarded(state, lambda: register_step(get_conn(), adapter, state["user"], _text(state),
                                                       state["input"].get("files") or [], KIND_OF_REQUEST[request],
-                                                      today=local_today(state), turn_key=state["input"].get("sid"), storage=storage))
+                                                      today=local_today(state), turn_key=state["input"].get("sid"), storage=storage, base_url=base_url))
 
     def convert(state: State) -> dict:
         return _guarded(state, lambda: convert_step(get_conn(), adapter, state["user"], _text(state), state.get("operation_reference"),

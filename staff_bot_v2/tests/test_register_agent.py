@@ -91,3 +91,36 @@ def test_the_agents_prompt_carries_what_the_registration_has_and_what_the_reader
     prompt = register_agent._prompt(data, "la salida es en enero", date(2026, 10, 5), asked=None, fixing=True, dropped={"departure_date": "not a valid date"}, question=None)
     assert "Valerie Bala" in prompt and "2026-12-20" in prompt and "pressed Corregir" in prompt and "not a valid date" in prompt and "la salida es en enero" in prompt
     assert "price" not in register_agent._facts(data) and "hotel" not in register_agent._facts(data)               # what is empty is left out
+
+
+# ---- the first message with no trip data: the agent decides, the code builds the upload link ----
+
+def test_a_first_message_that_says_a_chat_will_be_uploaded_gets_the_upload_link_built_by_code_and_no_draft(on, scene):
+    scene.model.will(route(1), reading(), AssistStep(tool="upload_link", text=None))
+    said = bodies(scene.say("Voy a subir un chat"))[0]
+    assert "Súbelo desde aquí" in said and "/subir/" in said and draft_status(scene) == []
+    assert "There is no registration yet" in scene.model.shown[-1] and "Voy a subir un chat" in scene.model.shown[-1]
+    assert "/subir/" not in scene.model.shown[-1]                                                                     # the agent decides; it never sees a token
+
+
+def test_a_first_message_with_no_data_gets_the_agents_own_words_and_a_question_is_said_not_stored(on, scene):
+    scene.model.will(route(1), reading(), AssistStep(tool="reply", text="Eso es una pregunta, no una cotización. Mándame los datos del viaje."))
+    assert bodies(scene.say("¿a qué hora sale el vuelo?"))[0].startswith("Eso es una pregunta, no una cotización.")
+    scene.model.will(route(1), reading(), AssistStep(tool="ask", text="¿De qué cliente es?"))
+    assert bodies(scene.say("quiero cotizar"))[0] == "¿De qué cliente es?" and draft_status(scene) == []
+
+
+def test_off_by_default_a_first_message_with_no_data_is_the_fixed_note_and_no_agent_is_called(scene):
+    scene.model.will(route(1), reading())
+    assert "no vi datos de un viaje" in bodies(scene.say("Voy a subir un chat"))[0]
+    assert all("The registration has:" not in shown for shown in scene.model.shown)
+
+
+def test_in_the_middle_of_a_registration_the_link_is_not_built_but_the_word_that_gives_it_is_taught(on, scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**FULL))
+    scene.say(MESSAGE)
+    scene.say("corregir")
+    scene.model.will(route(answers=AP.YES), reading(), AssistStep(tool="upload_link", text=None))
+    said = bodies(scene.say("voy a subir un chat"))[0]
+    assert "escríbeme «chat»" in said and "/subir/" not in said

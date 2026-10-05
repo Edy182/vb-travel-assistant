@@ -156,7 +156,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("notices", notice_flow.make_notices(get_conn, register_model, storage).compile())
     graph.add_node("suppliers", supplier_flow.make_suppliers(get_conn, adapter).compile())
     graph.add_node("reminders", reminder_flow.make_reminders(get_conn, adapter).compile())
-    graph.add_node("register", register_flow.make_register(get_conn, register_model, storage).compile())
+    graph.add_node("register", register_flow.make_register(get_conn, register_model, storage, base_url).compile())
     graph.add_node("proposal", proposal, retry_policy=DB_RETRY)
     graph.add_node("resume_pending", resume_pending)
     graph.add_node("ask_which", ask_which, retry_policy=DB_RETRY)

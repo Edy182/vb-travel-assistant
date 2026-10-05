@@ -593,6 +593,24 @@ def register_agent_a_month_alone_for_a_missing_field_is_asked_the_day_then_propo
     return ("ok", "") if len(rows) == 1 and (rows[0][0].month, rows[0][0].day) == (1, 8) else ("WRONG", f"return dates: {rows}")
 
 
+def register_agent_a_chat_to_be_uploaded_gets_the_upload_link(scene):
+    """Edgar's real chat of 2026-10-05: «Voy a subir un chat» got «No lo hice»: the link was offered only when the WHOLE message was one of a list of phrases (`shortcuts.UPLOAD_WORDS`). With `--register-agent` the
+    agent decides this is what the person wants and the code builds the link."""
+    for phrase in ("Voy a subir un chat", "te mando el export de whatsapp con mi clienta", "tengo la conversación con una clienta en un zip"):
+        text = text_of(scene.say(phrase))
+        if "/subir/" not in text:
+            return "WRONG", f"{phrase!r}: {text[:200]}"
+    return "ok", ""
+
+
+def register_agent_wanting_to_quote_with_no_data_gets_no_upload_link(scene):
+    """The other side: a first message with no trip data that has nothing to do with a chat must not get the link."""
+    text = text_of(scene.say("quiero cotizar un viaje"))
+    if "/subir/" in text:
+        return "WRONG", f"offered the upload link: {text[:200]}"
+    return ("ok", "") if text.strip() else ("OTHER", "no answer")
+
+
 def register_fix_the_price(scene):
     sent = scene.say(QUOTE_TEXT)
     if not has_buttons(sent):
