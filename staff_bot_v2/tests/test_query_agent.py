@@ -9,7 +9,7 @@ from staff_bot_v2.tests.test_query_flow import sale, talking  # noqa: F401
 from staff_bot_v2.tests.test_register_flow import conn  # noqa: F401
 from staff_bot_v2.tests.test_turn import link_secret, route, scene  # noqa: F401
 
-FIELDS = ("operation_number", "client", "destination", "operation_type", "status", "folio_number", "booking_number", "date_field", "date_from", "date_to", "metric", "whose", "supplier", "person", "text")
+FIELDS = ("operation_number", "client", "destination", "operation_type", "status", "folio_number", "booking_number", "date_field", "date_from", "date_to", "metric", "whose", "supplier", "person", "whole_record", "text")
 
 
 def step(tool, **kw):
@@ -101,3 +101,29 @@ def test_the_operation_in_focus_is_the_first_known_operation_of_the_next_questio
     talking.say("y a dónde va")
     shown = talking.model.shown[-1]
     assert 'Operation in focus' in shown and '"client": "Norma Beltrán Ríos"' in shown and "Known operations (numbered): [" in shown
+
+
+def test_ask_which_opens_the_stored_question_from_the_latest_search_and_the_tap_gets_the_card(on, talking):
+    sale(talking, "Norma Beltrán Ríos", "Los Cabos")
+    sale(talking, "Norma Cruz Soto", "Oaxaca")
+    talking.model.will(route(4), step("search_operations", client="Norma"), step("ask_which", whole_record=True))
+    sent = talking.say("dime de Norma")
+    button = next(b for _, body in sent for b in (body.get("buttons") or []) if "Cruz" in b["label"])      # a stored question: its buttons carry the question's id
+    calls = talking.model.calls
+    [(kind, body)] = talking.say(button=button["id"])
+    assert talking.model.calls == calls and body["body"].startswith("*Folio") and "Norma Cruz Soto" in body["body"]        # resolved in code from the stored options, no model
+
+
+def test_ask_which_without_several_results_is_refused_and_the_model_gets_another_try(on, talking):
+    sale(talking, "Pedro Luna Soto", "Oaxaca")
+    talking.model.will(route(4), step("search_operations", client="Pedro"), step("ask_which", whole_record=True), step("show_card", operation_number=1))
+    [(kind, body)] = talking.say("dime de Pedro")
+    assert "did not find several operations" in talking.model.shown[-1] and body["body"].startswith("*Folio")
+
+
+
+def test_the_agent_is_told_to_word_an_answer_with_the_same_rules_as_the_fixed_path():
+    from staff_bot_v2.nodes import compose_answer
+    assert compose_answer.ANSWER_RULES in agent.SYSTEM_PROMPT and compose_answer.ANSWER_RULES in compose_answer.SYSTEM_PROMPT
+    for rule in ("$40,000 MXN", "never as 2026-12-20", "hidden from this person", "ALWAYS written as cancelled"):   # money, dates, the permission rule, the cancelled rule
+        assert rule in agent.SYSTEM_PROMPT
