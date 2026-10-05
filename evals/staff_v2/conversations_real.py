@@ -2287,6 +2287,33 @@ def register_a_sale_of_a_trip_that_already_happened_asks_the_day_it_was_sold(sce
     return ("ok", "") if rows == [(date(2026, 9, 10),)] else ("WRONG", f"sale dates: {rows}")
 
 
+def _dollar_sale_paid_in_dollars(scene):
+    from datetime import date
+    from staff_bot_v2.tests.test_payment_tools import pay
+    operation_id = seed_sale(scene, "Javier Duarte Carmona", "Japón", price="15988")
+    scene.conn.execute("UPDATE operations SET currency = 'USD' WHERE id = %s", (operation_id,))        # the factory writes pesos
+    scene.conn.commit()
+    pay(scene.conn, scene.tenant, scene.person, operation_id, "15988", pay_date=date(2026, 9, 10))
+    return operation_id
+
+
+def _pesos_really_paid(scene, message):
+    """Edgar, 2026-10-04: the payment already says it covered 15,988 USD; telling the bot the pesos that were really paid must keep the dollars and must not ask «a cuántos USD equivale»."""
+    from decimal import Decimal
+    operation_id = _dollar_sale_paid_in_dollars(scene)
+    sent = scene.say(message)
+    said = text_of(sent)
+    if "a cuántos" in said.lower() or "280,000" not in said or "15,988" not in said:
+        return "WRONG", f"it did not keep the dollars and show the pesos paid: {said[:400]}"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT amount, currency, original_amount, original_currency FROM active_payments WHERE tenant_id = %s AND operation_id = %s", (operation_id,))
+    return ("ok", "") if rows == [(Decimal("15988.00"), "USD", Decimal("280000.00"), "MXN")] else ("WRONG", f"payments: {rows}")
+
+
+def pay_the_pesos_really_paid_are_kept_with_the_dollars_it_covered(scene):
+    return _pesos_really_paid(scene, "corrige el abono de Javier Duarte: pagué 280,000 pesos")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 

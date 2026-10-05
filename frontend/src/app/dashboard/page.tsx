@@ -72,6 +72,7 @@ interface Comision {
   vendido: number;
   comision: number;
   vendido_mxn_estimado: number | null;
+  vendido_mxn_exacto: number | null;
   comision_mxn_estimado: number | null;
 }
 
@@ -186,7 +187,7 @@ export default function ResumenPage() {
             ))}
           </div>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado))} pie={pie} />
+            <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado), sumarEstimado(delPeriodo, (c) => c.vendido_mxn_exacto))} pie={pie} />
             <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} />
             <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} />
             <Tarjeta etiqueta="Conversión" valor={conversion} pie={`${abiertas} sin cerrar`} />

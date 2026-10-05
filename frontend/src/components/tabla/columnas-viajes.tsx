@@ -30,6 +30,10 @@ export interface Viaje {
   moneda_comision?: string;
   tipo_cambio?: number | null;
   tipo_cambio_comision?: number | null;
+  // Los pesos que de verdad se pagaron de esta venta y lo que esos pagos
+  // cubrieron en la moneda de la venta (0 si ningún abono llegó en pesos).
+  pesos_pagados?: number;
+  cubierto_en_pesos?: number;
   moneda: string;
   proveedor: string;
   numero_reserva: string;
@@ -105,6 +109,8 @@ export function columnasViajes({ hayEquipo }: { hayEquipo: boolean }) {
             monto={row.original.precio_venta}
             moneda={row.original.moneda}
             tc={row.original.tipo_cambio}
+            pesosPagados={row.original.pesos_pagados ?? 0}
+            cubierto={row.original.cubierto_en_pesos ?? 0}
           />
         </>
       ),

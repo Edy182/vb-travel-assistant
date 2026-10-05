@@ -176,6 +176,17 @@ export default function ViajesPage() {
     return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [filtrados]);
 
+  // Una venta en pesos vale lo que dice; en otra moneda, los pesos que de verdad
+  // se pagaron más el resto (lo que falta por pagar) estimado con la tasa del día
+  // de la venta. Sin tasa para ese resto no hay cifra (null).
+  const pesosExactosDeLaVenta = (v: Viaje) =>
+    v.moneda === "MXN" ? v.precio_venta ?? 0 : v.pesos_pagados ?? 0;
+  const pesosDeLaVenta = (v: Viaje) => {
+    if (v.moneda === "MXN") return v.precio_venta ?? 0;
+    const resto = Math.max((v.precio_venta ?? 0) - (v.cubierto_en_pesos ?? 0), 0);
+    if (resto > 0 && !v.tipo_cambio) return null;
+    return (v.pesos_pagados ?? 0) + resto * (v.tipo_cambio ?? 0);
+  };
   const vendidas = filtrados.filter((v) => v.estatus === "vendida");
   const totalVendido = sumarPorMoneda(vendidas, (v) => v.precio_venta, (v) => v.moneda);
   const totalComision = sumarPorMoneda(vendidas, (v) => v.comision, (v) => v.moneda_comision ?? v.moneda);
@@ -196,7 +207,7 @@ export default function ViajesPage() {
         <div className="mt-6 space-y-6 lg:mt-10">
           {!cargando && vendidas.length > 0 && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-2xl">
-              <Tarjeta etiqueta="Vendido" {...conEstimado(totalVendido, sumarEstimado(vendidas, (v) => (v.moneda === "MXN" ? v.precio_venta ?? 0 : v.tipo_cambio ? (v.precio_venta ?? 0) * v.tipo_cambio : null)))} />
+              <Tarjeta etiqueta="Vendido" {...conEstimado(totalVendido, sumarEstimado(vendidas, pesosDeLaVenta), sumarEstimado(vendidas, pesosExactosDeLaVenta))} />
               <Tarjeta etiqueta="Comisión" {...conEstimado(totalComision, sumarEstimado(vendidas, (v) => ((v.moneda_comision ?? v.moneda) === "MXN" ? v.comision ?? 0 : v.tipo_cambio_comision ? (v.comision ?? 0) * v.tipo_cambio_comision : null)))} />
             </div>
           )}

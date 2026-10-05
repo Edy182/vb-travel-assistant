@@ -93,17 +93,47 @@ export function equivalente(
   return `${dinero(n * tc, "MXN", true)} est.`;
 }
 
+/**
+ * El precio de una venta en pesos, contando los pesos que de verdad se pagaron:
+ * esa parte es exacta ("pagados") y solo lo que falta por pagar se estima
+ * ("est."). Sin pesos pagados es el estimado de siempre.
+ */
+export function equivalentePrecio(
+  precio: number | null | undefined,
+  moneda: string | undefined,
+  tc: number | null | undefined,
+  pesosPagados = 0,
+  cubierto = 0
+): string | null {
+  if (precio === null || precio === undefined || !moneda || moneda === "MXN") return null;
+  const resto = Math.max(precio - cubierto, 0);
+  if (resto > 0 && !tc) {
+    return pesosPagados > 0 ? `${dinero(pesosPagados, "MXN", true)} pagados` : null;
+  }
+  const total = pesosPagados + resto * (tc ?? 0);
+  return `${dinero(total, "MXN", true)}${resto > 0 ? " est." : " pagados"}`;
+}
+
 /** El equivalente como renglón chico bajo el monto (nada si no hay tasa). */
 export function Equivalente({
   monto,
   moneda,
   tc,
+  pesosPagados,
+  cubierto,
 }: {
   monto: number | null | undefined;
   moneda: string | undefined;
   tc: number | null | undefined;
+  // Solo para el precio de una venta: los pesos que de verdad se pagaron y lo
+  // que esos pagos cubrieron en la moneda de la venta.
+  pesosPagados?: number;
+  cubierto?: number;
 }) {
-  const texto = equivalente(monto, moneda, tc);
+  const texto =
+    pesosPagados !== undefined
+      ? equivalentePrecio(monto, moneda, tc, pesosPagados, cubierto)
+      : equivalente(monto, moneda, tc);
   return texto ? <span className="block text-xs text-gray-400">{texto}</span> : null;
 }
 
@@ -112,12 +142,17 @@ export function Equivalente({
  * moneda además de pesos y el servidor pudo estimar TODO el total, el total
  * estimado en pesos. Un total que no se puede estimar entero no se estima.
  */
-export function lineasConEstimado(montos: Monto[], estimado: number | null | undefined): string[] {
+export function lineasConEstimado(
+  montos: Monto[],
+  estimado: number | null | undefined,
+  exacto?: number | null
+): string[] {
   const lineas = lineasDeDinero(montos);
   const hayOtra = montos.some((m) => m.moneda !== "MXN" && m.total);
-  return hayOtra && estimado !== null && estimado !== undefined
-    ? [...lineas, `${dinero(estimado, "MXN", true)} est.`]
-    : lineas;
+  if (!hayOtra || estimado === null || estimado === undefined) return lineas;
+  // Todo pagado en pesos: la cifra es exacta, no estimada.
+  const todoExacto = exacto !== null && exacto !== undefined && estimado - exacto < 1;
+  return [...lineas, `${dinero(estimado, "MXN", true)}${todoExacto ? " pagados" : " est."}`];
 }
 
 /**
@@ -127,26 +162,36 @@ export function lineasConEstimado(montos: Monto[], estimado: number | null | und
  */
 export function desgloseDe(
   montos: Monto[],
-  estimado: number | null | undefined
+  estimado: number | null | undefined,
+  exacto?: number | null
 ): string | undefined {
   const otras = montos.filter((m) => m.moneda !== "MXN" && m.total);
   if (estimado === null || estimado === undefined || !otras.length) return undefined;
-  const exactos = montos.find((m) => m.moneda === "MXN")?.total ?? 0;
+  // Lo exacto: lo que ya estaba en pesos y, si el servidor lo dice, los pesos
+  // que de verdad se pagaron de ventas en otra moneda.
+  const exactos = exacto ?? montos.find((m) => m.moneda === "MXN")?.total ?? 0;
+  const resto = estimado - exactos;
   const partes = [];
   if (exactos) partes.push(`${dinero(exactos, "MXN", true)} exactos`);
-  partes.push(
-    `${dinero(estimado - exactos, "MXN", true)} estimados de ${otras
-      .map((m) => dinero(m.total, m.moneda, true))
-      .join(" + ")}`
-  );
+  if (resto >= 1) {
+    partes.push(
+      `${dinero(resto, "MXN", true)} estimados${
+        exacto ? "" : ` de ${otras.map((m) => dinero(m.total, m.moneda, true)).join(" + ")}`
+      }`
+    );
+  }
   return partes.join(" + ");
 }
 
 /** Las props de una tarjeta de total: los renglones, y el desglose si hay estimado. */
-export function conEstimado(montos: Monto[], estimado: number | null | undefined) {
+export function conEstimado(
+  montos: Monto[],
+  estimado: number | null | undefined,
+  exacto?: number | null
+) {
   return {
-    valor: lineasConEstimado(montos, estimado),
-    desglose: desgloseDe(montos, estimado),
+    valor: lineasConEstimado(montos, estimado, exacto),
+    desglose: desgloseDe(montos, estimado, exacto),
   };
 }
 

@@ -15,7 +15,7 @@ from staff_bot_v2.tests.test_webhook import BASE, TOKEN, conn, link_secret  # no
 from staff_bot_v2.webhook import create_app
 
 SECRET = "the-old-apps-session-secret"
-SALE_KEYS = {"id", "folio", "cliente_nombre", "cliente_telefono", "vendedor_nombre", "destino", "hotel", "fecha_ida", "fecha_vuelta", "precio_venta", "costo", "comision", "moneda_comision", "tipo_cambio", "tipo_cambio_comision", "moneda", "proveedor",
+SALE_KEYS = {"id", "folio", "cliente_nombre", "cliente_telefono", "vendedor_nombre", "destino", "hotel", "fecha_ida", "fecha_vuelta", "precio_venta", "costo", "comision", "moneda_comision", "tipo_cambio", "tipo_cambio_comision", "pesos_pagados", "cubierto_en_pesos", "moneda", "proveedor",
              "numero_reserva", "estatus", "notas", "created_at", "fecha_cierre", "abonado", "fecha_limite_pago", "motivo_cancelacion"}   # `Viaje` in columnas-viajes.tsx
 ROUTES = ["/api/crm/ventas", "/api/crm/clientes", "/api/crm/comisiones", "/api/crm/reportes", "/api/crm/proximos", "/api/crm/ventas/1/documentos", "/api/crm/documentos/1"]
 
@@ -144,7 +144,7 @@ def test_commissions_count_only_active_sales_by_month_and_person(panel):
     sale(panel, "Cancelada Total", "Roma", price="90000", commission="9000", status="cancelled")
     quote(panel.conn, panel.tenant, panel.person, "Solo Cotizacion", "Paris", price="70000")
     [row] = panel.login().get("/api/crm/comisiones").json["comisiones"]
-    assert set(row) == {"mes", "staff", "moneda", "moneda_comision", "viajes", "vendido", "comision", "vendido_mxn_estimado", "comision_mxn_estimado"} and row["viajes"] == 2 and row["vendido"] == 90000.0 and row["comision"] == 5000.0 and row["staff"] == "Test person"
+    assert set(row) == {"mes", "staff", "moneda", "moneda_comision", "viajes", "vendido", "comision", "vendido_mxn_estimado", "vendido_mxn_exacto", "comision_mxn_estimado"} and row["viajes"] == 2 and row["vendido"] == 90000.0 and row["comision"] == 5000.0 and row["staff"] == "Test person"
 
 
 # ---- reportes ----
@@ -302,4 +302,45 @@ def test_without_a_fetch_nothing_is_estimated_and_the_shape_is_the_same(panel):
     _in_usd(panel, usd)
     [row] = panel.login().get("/api/crm/ventas").json["ventas"]
     assert row["tipo_cambio"] is None and row["tipo_cambio_comision"] is None
+
+
+# ---- the pesos really paid turn «est.» into a real figure (Edgar, 2026-10-04) ----
+
+def _paid_in_pesos(p, operation_id, pesos, covered):
+    from decimal import Decimal
+    from staff_bot_v2.nodes.payment_tools import record_payment
+    record_payment(p.conn, p.tenant, p.person, operation_id=operation_id, amount=Decimal(covered), original_amount=Decimal(pesos), original_currency="MXN", pay_date=date(2026, 9, 10), idempotency_key=f"k{operation_id}-{pesos}")
+
+
+def test_the_pesos_really_paid_make_that_part_exact_and_a_fully_paid_sale_needs_no_rate(conn, tmp_path):
+    p, fake = _with_rates(conn, tmp_path, None)                                                    # the rates API is down: only what is exact can be said
+    usd = sale(p, "Javier Duarte Carmona", "Japon", price="15988")
+    _in_usd(p, usd)
+    _paid_in_pesos(p, usd, "280000", "15988")
+    [row] = p.login().get("/api/crm/ventas").json["ventas"]
+    assert (row["pesos_pagados"], row["cubierto_en_pesos"]) == (280000.0, 15988.0)
+    [month] = p.login().get("/api/crm/comisiones").json["comisiones"]
+    assert month["vendido_mxn_estimado"] == 280000.0 and month["vendido_mxn_exacto"] == 280000.0     # all of it was paid in pesos: exact, no rate needed
+
+
+def test_only_what_is_left_to_pay_is_estimated_and_the_exact_part_is_reported_apart(conn, tmp_path):
+    p, _ = _with_rates(conn, tmp_path, "17")
+    usd = sale(p, "Javier Duarte Carmona", "Japon", price="20000")
+    _in_usd(p, usd)
+    _paid_in_pesos(p, usd, "280000", "15988")                                                      # 15,988 of the 20,000 USD were paid in pesos: 4,012 USD are left
+    [month] = p.login().get("/api/crm/comisiones").json["comisiones"]
+    assert month["vendido_mxn_exacto"] == 280000.0 and month["vendido_mxn_estimado"] == 280000.0 + 4012 * 17
+    [sold] = [r for r in p.login().get("/api/crm/reportes").json["por_estatus"] if r["estatus"] == "vendida"]
+    assert sold["monto_mxn_estimado"] == 280000.0 + 4012 * 17
+
+
+def test_a_payment_in_dollars_is_not_real_pesos(conn, tmp_path):
+    from decimal import Decimal
+    from staff_bot_v2.nodes.payment_tools import record_payment
+    p, _ = _with_rates(conn, tmp_path, "17")
+    usd = sale(p, "Javier Duarte Carmona", "Japon", price="1000")
+    _in_usd(p, usd)
+    record_payment(p.conn, p.tenant, p.person, operation_id=usd, amount=Decimal("1000"), pay_date=date(2026, 9, 10), idempotency_key="k-usd")
+    [month] = p.login().get("/api/crm/comisiones").json["comisiones"]
+    assert month["vendido_mxn_exacto"] == 0.0 and month["vendido_mxn_estimado"] == 17000.0         # paid in dollars: still an estimate in pesos
 
