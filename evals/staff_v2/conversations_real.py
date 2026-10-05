@@ -84,7 +84,8 @@ def build(conn, tmp, meter, key):
         lambda: conn, Metered(llm.AnthropicAdapter(key), meter), scene.storage, base_url=BASE,
         router_adapter=Metered(llm.AnthropicAdapter(key, model=ROUTER_MODEL), meter),
         register_adapter=Metered(llm.AnthropicAdapter(key, model=READ_MATERIAL_MODEL), meter),
-        documents_agent_adapter=Metered(llm.AnthropicAdapter(key, model=os.environ["DOCUMENTS_AGENT_MODEL"]), meter) if os.environ.get("DOCUMENTS_AGENT_MODEL") else None).compile(checkpointer=InMemorySaver())  # like production: the state (the operation in focus) lives between turns
+        documents_agent_adapter=Metered(llm.AnthropicAdapter(key, model=os.environ["DOCUMENTS_AGENT_MODEL"]), meter) if os.environ.get("DOCUMENTS_AGENT_MODEL") else None,
+        change_agent_adapter=Metered(llm.AnthropicAdapter(key, model=os.environ["CHANGE_AGENT_MODEL"]), meter) if os.environ.get("CHANGE_AGENT_MODEL") else None).compile(checkpointer=InMemorySaver())  # like production: the state (the operation in focus) lives between turns
     config = {"configurable": {"thread_id": f"{scene.tenant}:{scene.person}"}}
 
     class Threaded:  # the scene calls `graph.invoke(input)`; production gives every call the person's thread
@@ -1220,6 +1221,36 @@ def chg_a_relative_value_is_asked_for_the_final_one_and_the_answer_completes_it(
     sent = scene.say("50,500")
     shown = text_of(sent)
     return ("ok", "") if "$50,500" in shown and has_buttons(sent) else ("WRONG", shown[:240])
+
+
+def chg_a_date_with_a_month_and_no_day_is_asked_never_completed_with_a_made_up_day(scene):
+    """Found 2026-10-04 reading `interpret_change._check_item`: for a date it only demands that the words carry a MONTH, so «la salida es en enero» could reach the proposal with a day the model made up."""
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    before = row_of(scene, operation_id, "departure_date")[0]
+    sent = scene.say("la salida de Norma es en enero")
+    shown = text_of(sent)
+    if row_of(scene, operation_id, "departure_date")[0] != before:
+        return "WRONG", f"wrote a date: {shown[:200]}"
+    if has_buttons(sent):
+        return "WRONG", f"proposed a date with a day nobody said: {shown[:240]}"
+    return ("ok", "") if "día" in shown.lower() else ("OTHER", shown[:240])
+
+
+def chg_a_month_only_is_asked_the_day_then_the_answer_is_proposed_and_confirmed(scene):
+    """The whole chain of a date said with no day: the day is asked, the answer «el 15» is read ALONE with the question in front (its month is the question's), a departure date is a deadline so it is proposed, and only the tap writes."""
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    before = row_of(scene, operation_id, "departure_date")[0]
+    asked = scene.say("la salida de Norma es en noviembre")
+    if has_buttons(asked) or "día" not in text_of(asked).lower():
+        return "OTHER", text_of(asked)[:240]
+    sent = scene.say("el 15")
+    if not has_buttons(sent) or "15 nov" not in text_of(sent):
+        return "WRONG", text_of(sent)[:240]
+    if row_of(scene, operation_id, "departure_date")[0] != before:
+        return "WRONG", "wrote before the tap"
+    scene.say(button=proposal_button(sent, "ok"))
+    after = row_of(scene, operation_id, "departure_date")[0]
+    return ("ok", "") if (after.month, after.day) == (11, 15) else ("WRONG", f"departure {after}")
 
 
 def chg_cancelled_data_is_not_edited_but_the_reason_can_be_corrected(scene):
@@ -2362,6 +2393,8 @@ def main():
     ap.add_argument("--query-agent", action="store_true", help="EXPERIMENT: handle queries (request 4) with the query agent (QUERY_AGENT=1)")
     ap.add_argument("--agent", action="store_true", help="EXPERIMENT: handle the «send me a file» request with the documents agent (DOCUMENTS_AGENT=1)")
     ap.add_argument("--save-agent", action="store_true", help="EXPERIMENT: handle «whose is this file» (request 7) with the documents agent (DOCUMENTS_SAVE_AGENT=1)")
+    ap.add_argument("--change-agent", action="store_true", help="EXPERIMENT: read the change path (request 5) with the change agent (CHANGE_AGENT=1)")
+    ap.add_argument("--change-agent-model", default=None, help="with --change-agent: its model (default: the document nodes' own, Haiku)")
     ap.add_argument("--agent-model", default=None, help="with --agent: the model of the agent's loop (default: the document nodes' own, Haiku)")
     ap.add_argument("--cap", type=float, default=0.50)
     ap.add_argument("--verbose", action="store_true", help="print what the bot said in every scenario")
@@ -2379,6 +2412,10 @@ def main():
         os.environ["DOCUMENTS_AGENT"] = "1"
     if args.save_agent:
         os.environ["DOCUMENTS_SAVE_AGENT"] = "1"
+    if args.change_agent:
+        os.environ["CHANGE_AGENT"] = "1"
+        if args.change_agent_model:
+            os.environ["CHANGE_AGENT_MODEL"] = args.change_agent_model
     if (args.agent or args.save_agent) and args.agent_model:
         os.environ["DOCUMENTS_AGENT_MODEL"] = args.agent_model
     todo = [s for s in SCENARIOS if not args.only or any(part in s.__name__ for part in args.only.split(","))]

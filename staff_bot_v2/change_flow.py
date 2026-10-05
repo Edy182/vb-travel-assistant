@@ -27,7 +27,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from staff_bot_v2 import confirm, llm, spend
+from staff_bot_v2 import change_agent, confirm, llm, spend
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import in_focus, with_focus
 from staff_bot_v2.nodes import ask_for_data as afd
@@ -139,8 +139,15 @@ def _ask_data(conn, user: User, operation: OperationForChange, text: str, ask: s
     return _ask(messages, operation.id)
 
 
+def _read(conn, adapter: llm.ProviderAdapter, agent_adapter: llm.ProviderAdapter | None, tenant_id: int, **reading):
+    """The reading of a message about a change: `interpret_change`, or the change agent while `CHANGE_AGENT=1` (EXPERIMENT, off by default: document 06). Both return `CheckedChanges`."""
+    if change_agent.enabled():
+        return change_agent.agent_read(conn, tenant_id, agent_adapter or adapter, **reading)
+    return interpret_change(conn, tenant_id, adapter, **reading)
+
+
 def change_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int, text: str, *, today: date, scope: str | None = None, known: list[dict] | None = None,
-                asked: dict | None = None, answer: str | None = None) -> dict:
+                asked: dict | None = None, answer: str | None = None, agent_adapter: llm.ProviderAdapter | None = None) -> dict:
     """From an operation and a message to: a proposal, the change applied and reported, a question, or the reason nothing was done.
 
     A flow that CONTINUES fills slots, it does not read again. `known` are the changes already read (the valid entries of the first reading, or the proposal being corrected): with no `answer`
@@ -153,12 +160,14 @@ def change_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: in
         return _say(ResultType.NOT_FOUND)
     if known is None or answer is not None:
         try:
-            checked = interpret_change(conn, tenant_id, adapter, message_text=text if answer is None else answer, operation=operation, today=today, salesperson_id=person,
-                                       asked=None if answer is None else {k: v for k, v in (asked or {}).items() if k in ("field", "ask", "fix")})
+            checked = _read(conn, adapter, agent_adapter, tenant_id, message_text=text if answer is None else answer, operation=operation, today=today, salesperson_id=person,
+                            asked=None if answer is None else {k: v for k, v in (asked or {}).items() if k in ("field", "ask", "fix")})
         except llm.InvalidOutputError:
             return _say(ResultType.UNCLEAR)   # never guess a change
         if answer is None:
             if checked.unclear:
+                if checked.say:   # the change agent's own words: it is not a change, or it cannot tell which one (nothing is written)
+                    return with_focus(_say(ResultType.GENERAL_ANSWER, text=checked.say), operation.id)
                 return _not_done(WHAT_CAN_BE_CHANGED, operation.id)
             changes, scope, ask, pending, rest = list(checked.changes), scope or checked.scope, checked.ask, checked.pending, checked.rest
         else:
@@ -355,13 +364,13 @@ def correct_proposal(conn, user: User, proposal: confirm.Proposal) -> dict:
 
 # ---- the way back in: an answered question ----
 
-def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcome, *, today: date) -> dict:
+def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcome, *, today: date, agent_adapter: llm.ProviderAdapter | None = None) -> dict:
     """What an answered question leads to. A chosen id or scope comes from the options WE stored, never from the person's words; a typed answer is read together with the original message,
     in the path the question belongs to."""
     subject, chosen = outcome.subject, outcome.answer
     purpose = subject.get("purpose")
     if purpose == "change_op":
-        return change_step(conn, adapter, user, int(chosen["value"]), subject["text"], today=today)
+        return change_step(conn, adapter, user, int(chosen["value"]), subject["text"], today=today, agent_adapter=agent_adapter)
     if purpose == "cancel_op":
         return cancel_step(conn, adapter, user, int(chosen["value"]), subject["text"])
     if purpose in ("data", "fix"):   # the answer is read alone and fills the slots of what was already read: nothing is joined and read again
@@ -369,9 +378,9 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
             return _not_done("esa pregunta ya no está vigente. Dime otra vez qué quieres cambiar.", int(subject["operation_id"]))
         asked = {"fix": True} if purpose == "fix" else {"field": subject.get("pending"), "ask": subject.get("ask"), "rest": subject.get("rest")}
         return change_step(conn, adapter, user, int(subject["operation_id"]), subject["text"], today=today, scope=subject.get("scope"), known=subject["changes"], asked=asked,
-                           answer=chosen["text"])
+                           answer=chosen["text"], agent_adapter=agent_adapter)
     if purpose == "scope":
-        return change_step(conn, adapter, user, int(subject["operation_id"]), subject["text"], today=today, scope=chosen["value"], known=subject["changes"])
+        return change_step(conn, adapter, user, int(subject["operation_id"]), subject["text"], today=today, scope=chosen["value"], known=subject["changes"], agent_adapter=agent_adapter)
     if purpose == "reason":
         return cancel_step(conn, adapter, user, int(subject["operation_id"]), chosen["text"], asked=True, note=None)
     raise ValueError(f"a {FLOW} question with no known purpose: {subject}")
@@ -379,7 +388,7 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
 
 # ---- the graph ----
 
-def make_change(get_conn, adapter: llm.ProviderAdapter):
+def make_change(get_conn, adapter: llm.ProviderAdapter, agent_adapter: llm.ProviderAdapter | None = None):
     """The (uncompiled) `StateGraph` of the subgraph. The connection is never in the state."""
     from langgraph.graph import END, START, StateGraph
 
@@ -405,7 +414,7 @@ def make_change(get_conn, adapter: llm.ProviderAdapter):
             if operation_id is None:
                 return said
             if path == "change":
-                return change_step(conn, adapter, user, operation_id, text, today=local_today(state))
+                return change_step(conn, adapter, user, operation_id, text, today=local_today(state), agent_adapter=agent_adapter)
             return cancel_step(conn, adapter, user, operation_id, text)
         return _guarded(state, go)
 
