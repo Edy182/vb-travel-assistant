@@ -157,6 +157,20 @@ del gasto.
 cada vez. Un 27/27 reproducido significa que la cañería funciona con las
 respuestas de la última grabación, no que el bot esté bien.
 
+**El tope ya no depende de acordarse (2026-10-05).** El saldo de la API se agotó
+dos veces en una semana con esta regla escrita, y una sesión gastó ~$3.2 en
+experimentos de agente con un `--cap` que yo mismo había subido. Ahora lo
+aplica la herramienta: `evals/staff_v2/conversations_real.py` y
+`run_node_cases.py` no arrancan con `--cap` mayor de $0.20 ni cuando el día ya
+pasó de $1.00 (registro en `evals/staff_v2/.spend_ledger.json`); más que eso
+exige `--approved <usd>`, y el hook `.claude/hooks/eval_spend_guard.py` (solo
+en la máquina de Edgar) no deja que el asistente escriba esa bandera ni un cap
+mayor sin el archivo de aprobación de hoy, que solo crea Edgar con
+`! python .claude/hooks/approve_spend.py <usd>`. Cuando algo necesite más de
+$0.20: decirle el costo estimado y esperar; nunca subir el cap por cuenta
+propia. Un experimento de agente no se mide dos veces si el camino actual no
+tiene fallas reales en chats.
+
 ## Workflow rules
 
 - Every new topic branches from master: `git checkout -b feature/<name>`. Merge via
