@@ -85,7 +85,7 @@ export default function ComisionesPage() {
           {!cargando && visibles.length > 0 && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delMes, (f) => f.comision_mxn_estimado))} pie={mes(mesActual)} />
-              <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delMes, (f) => f.vendido_mxn_estimado))} pie={mes(mesActual)} />
+              <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delMes, (f) => f.vendido_mxn_estimado), sumarEstimado(delMes, (f) => f.vendido_mxn_exacto))} pie={mes(mesActual)} />
               <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={mes(mesActual)} />
             </div>
           )}

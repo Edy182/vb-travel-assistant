@@ -185,6 +185,41 @@ def _total_mxn(rates: Rates | None, parts) -> float | None:
     return float(total)
 
 
+def _real_pesos(conn, tenant_id: int) -> dict[int, tuple[Decimal, Decimal]]:
+    """operation id -> (the pesos REALLY paid, what those payments covered in the sale's currency). A payment that came in pesos says it itself (`original_amount`, `original_currency`), so that part of a
+    sale is exact; only what is left to pay is estimated (Edgar, 2026-10-04: telling the bot the pesos of a payment turns «est.» into a real figure)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT operation_id, sum(original_amount), sum(amount) FROM active_payments WHERE tenant_id = %s AND original_currency = 'MXN' GROUP BY operation_id", (tenant_id,))
+        return {op: (pesos, covered) for op, pesos, covered in cur.fetchall()}
+
+
+def _price_mxn(rates: Rates | None, price, currency: str | None, day, real: tuple[Decimal, Decimal]) -> tuple[Decimal | None, Decimal]:
+    """(the price in pesos, the exact part of it). The pesos really paid count as they are; the rest of the price is estimated at the rate of the booking day. None when that rest has no rate."""
+    if price is None:
+        return Decimal(0), Decimal(0)
+    price = Decimal(str(price))
+    if currency in (None, "MXN"):
+        return price, price
+    pesos, covered = real
+    rest = max(price - covered, Decimal(0))
+    if rest == 0:
+        return pesos, pesos
+    estimate = rates.estimate(rest, currency, _day(day)) if rates is not None else None
+    return (None if estimate is None else pesos + estimate), pesos
+
+
+def _prices_mxn(rates: Rates | None, parts) -> tuple[float | None, float]:
+    """The sum of `_price_mxn` over (price, currency, day, real) parts: (total in pesos or None if any rest has no rate, the exact part)."""
+    total, exact = Decimal(0), Decimal(0)
+    for price, currency, day, real in parts:
+        part, sure = _price_mxn(rates, price, currency, day, real)
+        exact += sure
+        if part is None:
+            return None, float(exact)
+        total += part
+    return float(total), float(exact)
+
+
 def _booking_days(conn, tenant_id: int, ids: list[int]) -> dict[int, date]:
     with conn.cursor() as cur:
         cur.execute("SELECT id, COALESCE(sale_date, quote_date, created_at::date) FROM operations WHERE tenant_id = %s AND id = ANY(%s)", (tenant_id, ids))
@@ -193,7 +228,9 @@ def _booking_days(conn, tenant_id: int, ids: list[int]) -> dict[int, date]:
 
 def sales(conn, tenant_id: int, limit: int = MAX_SALES, rates: Rates | None = None) -> list[dict]:
     rows = _sales_rows(conn, tenant_id, limit)
+    real = _real_pesos(conn, tenant_id)
     for row in rows:
+        row["pesos_pagados"], row["cubierto_en_pesos"] = (float(n) for n in real.get(row["id"], (0, 0)))
         day = row["fecha_cierre"] or row["created_at"]
         row["tipo_cambio"] = _factor(rates, row["moneda"], day)
         row["tipo_cambio_comision"] = _factor(rates, row["moneda_comision"], day)
@@ -215,14 +252,15 @@ def commissions(conn, tenant_id: int, months: int = 12, rates: Rates | None = No
     with conn.cursor() as cur:
         cur.execute("""
             SELECT to_char(date_trunc('month', COALESCE(o.sale_date, o.created_at::date)), 'YYYY-MM'), COALESCE(s.nombre, 'Sin asignar'), o.currency,
-                   COALESCE(o.commission_currency, o.currency), o.sale_price, o.commission, COALESCE(o.sale_date, o.created_at::date)
+                   COALESCE(o.commission_currency, o.currency), o.sale_price, o.commission, COALESCE(o.sale_date, o.created_at::date), o.id
             FROM operations o LEFT JOIN vendedores s ON s.id = o.vendedor_id AND s.tenant_id = o.tenant_id
             WHERE o.tenant_id = %s AND o.type = 'sale' AND o.status = 'active'
               AND COALESCE(o.sale_date, o.created_at::date) >= (date_trunc('month', now()) - (%s || ' months')::interval)::date""", (tenant_id, months))
         ops = cur.fetchall()
+    real = _real_pesos(conn, tenant_id)
     for row in rows:
         mine = [o for o in ops if (o[0], o[1], o[2], o[3]) == (row["mes"], row["staff"], row["moneda"], row["moneda_comision"])]
-        row["vendido_mxn_estimado"] = _total_mxn(rates, [(o[4], o[2], o[6]) for o in mine])
+        row["vendido_mxn_estimado"], row["vendido_mxn_exacto"] = _prices_mxn(rates, [(o[4], o[2], o[6], real.get(o[7], (Decimal(0), Decimal(0)))) for o in mine])
         row["comision_mxn_estimado"] = _total_mxn(rates, [(o[5], o[3], o[6]) for o in mine])
     return rows
 
@@ -230,10 +268,11 @@ def commissions(conn, tenant_id: int, months: int = 12, rates: Rates | None = No
 def clients(conn, tenant_id: int, limit: int = MAX_CLIENTS, rates: Rates | None = None) -> list[dict]:
     rows = _clients_rows(conn, tenant_id, limit)
     with conn.cursor() as cur:
-        cur.execute("SELECT client_id, currency, sale_price, COALESCE(sale_date, created_at::date) FROM operations WHERE tenant_id = %s AND type = 'sale' AND status = 'active'", (tenant_id,))
+        cur.execute("SELECT client_id, currency, sale_price, COALESCE(sale_date, created_at::date), id FROM operations WHERE tenant_id = %s AND type = 'sale' AND status = 'active'", (tenant_id,))
         ops = cur.fetchall()
+    real = _real_pesos(conn, tenant_id)
     for row in rows:
-        row["vendido_mxn_estimado"] = _total_mxn(rates, [(o[2], o[1], o[3]) for o in ops if o[0] == row["id"]])
+        row["vendido_mxn_estimado"], _ = _prices_mxn(rates, [(o[2], o[1], o[3], real.get(o[4], (Decimal(0), Decimal(0)))) for o in ops if o[0] == row["id"]])
     return rows
 
 
@@ -241,11 +280,12 @@ def report(conn, tenant_id: int, rates: Rates | None = None) -> dict:
     data = _report_rows(conn, tenant_id)
     with conn.cursor() as cur:
         cur.execute(f"""
-            SELECT {ESTATUS}, o.currency, COALESCE(o.sale_price, o.quoted_price), COALESCE(o.sale_date, o.quote_date, o.created_at::date)
+            SELECT {ESTATUS}, o.currency, COALESCE(o.sale_price, o.quoted_price), COALESCE(o.sale_date, o.quote_date, o.created_at::date), o.id
             FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s""", (tenant_id, MOTIVO_ERROR_CAPTURA))
         ops = cur.fetchall()
+    real = _real_pesos(conn, tenant_id)
     for row in data["por_estatus"]:
-        row["monto_mxn_estimado"] = _total_mxn(rates, [(o[2], o[1], o[3]) for o in ops if o[0] == row["estatus"]])
+        row["monto_mxn_estimado"], _ = _prices_mxn(rates, [(o[2], o[1], o[3], real.get(o[4], (Decimal(0), Decimal(0)))) for o in ops if o[0] == row["estatus"]])
     return data
 
 

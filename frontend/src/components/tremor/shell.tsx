@@ -92,7 +92,7 @@ export function Tarjeta({
 }) {
   const enPesos = useSyncExternalStore(suscribirPesos, leerPesos, () => false);
   const lineas = Array.isArray(valor) ? valor : [valor];
-  const estimado = lineas.find((l) => l.endsWith(" est."));
+  const estimado = lineas.find((l) => l.endsWith(" est.") || l.endsWith(" pagados"));
   const montos = lineas.filter((l) => l !== estimado);
   const verPesos = enPesos && Boolean(estimado);
   const mostrados = verPesos && estimado ? [estimado] : montos;

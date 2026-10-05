@@ -297,6 +297,10 @@ def total_step(conn, user: User, sale: SaleForPayment, payments: list[PaymentRow
 def propose_correction(conn, user: User, sale: SaleForPayment, payment: PaymentRow, intent: PaymentIntent, text: str, *, today: date, storage=None,
                        proof: dict | None = None) -> dict:
     if intent.amount is not None:
+        if intent.equivalent is None and intent.currency not in (None, sale.currency):
+            # The payment being corrected already says how much of the sale it covered, so the pesos the person gives are what was REALLY paid and the dollars stay: asking «¿a cuántos USD equivale?» would
+            # ask for what is already stored (Edgar, 2026-10-04). The summary shows the result and Corregir changes it if the dollars were not the same.
+            intent = dataclasses.replace(intent, equivalent=payment.amount)
         amount, original_amount, original_currency, needs = _amounts(PaymentIntent("correct", intent.amount, intent.currency, None, intent.equivalent), sale)
     else:
         amount, original_amount, original_currency, needs = payment.amount, payment.original_amount, payment.original_currency, []
@@ -304,7 +308,7 @@ def propose_correction(conn, user: User, sale: SaleForPayment, payment: PaymentR
     needs = [*needs, *date_needs]
     if needs:
         return _ask_data(conn, user, sale, text, intent, needs, original_currency or intent.currency, extra={"payment_id": payment.id}, storage=storage, proof=proof)
-    if money(amount) == payment.amount and pay_date == payment.date:
+    if money(amount) == payment.amount and pay_date == payment.date and (None if original_amount is None else money(original_amount), original_currency) == (payment.original_amount, payment.original_currency):
         return with_focus(_not_done("ese abono ya está así: no hay nada que corregir."), sale.id)
     return _propose(conn, user, sale, ACTION_CORRECT, amount=amount, original_amount=original_amount, original_currency=original_currency, pay_date=pay_date, text=text,
                     payment=payment, storage=storage, proof=proof)

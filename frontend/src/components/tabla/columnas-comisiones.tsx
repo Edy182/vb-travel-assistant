@@ -14,6 +14,7 @@ export interface Comision {
   vendido: number;
   comision: number;
   vendido_mxn_estimado: number | null;
+  vendido_mxn_exacto: number | null;
   comision_mxn_estimado: number | null;
 }
 
@@ -43,7 +44,11 @@ export function columnasComisiones({ hayEquipo }: { hayEquipo: boolean }) {
           </span>
           {row.original.moneda !== "MXN" && row.original.vendido_mxn_estimado !== null ? (
             <span className="block text-xs text-gray-400">
-              {dinero(row.original.vendido_mxn_estimado, "MXN", true)} est.
+              {dinero(row.original.vendido_mxn_estimado, "MXN", true)}
+              {row.original.vendido_mxn_exacto !== null &&
+              row.original.vendido_mxn_estimado - row.original.vendido_mxn_exacto < 1
+                ? " pagados"
+                : " est."}
             </span>
           ) : null}
         </>

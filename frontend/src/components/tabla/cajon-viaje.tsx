@@ -28,7 +28,7 @@ import {
 import { Button } from "@/components/tremor/Button";
 import { Badge } from "@/components/tremor/Badge";
 import { Divider } from "@/components/tremor/Divider";
-import { cuando, dinero, equivalente, fecha } from "@/components/panel";
+import { cuando, dinero, equivalente, equivalentePrecio, fecha } from "@/components/panel";
 import { SISTEMA } from "@/components/tremor/shell";
 import type { Viaje } from "@/components/tabla/columnas-viajes";
 
@@ -192,7 +192,7 @@ export function CajonViaje({
           <dl className="divide-y divide-gray-200 dark:divide-gray-800">
             <Dato
               etiqueta="Precio"
-              valor={[dinero(viaje.precio_venta, viaje.moneda), equivalente(viaje.precio_venta, viaje.moneda, viaje.tipo_cambio)].filter(Boolean).join("  ")}
+              valor={[dinero(viaje.precio_venta, viaje.moneda), equivalentePrecio(viaje.precio_venta, viaje.moneda, viaje.tipo_cambio, viaje.pesos_pagados ?? 0, viaje.cubierto_en_pesos ?? 0)].filter(Boolean).join("  ")}
             />
             <Dato etiqueta="Costo" valor={dinero(viaje.costo, viaje.moneda)} />
             <Dato
