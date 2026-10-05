@@ -9,7 +9,7 @@ from staff_bot_v2.tests._factories import make_salesperson, make_tenant
 from staff_bot_v2.tests.test_panel_api import Panel, SECRET  # noqa: F401
 from staff_bot_v2.tests.test_webhook import conn, link_secret  # noqa: F401
 
-CHAT_KEYS = {"tenant_id", "franquicia", "vendedor_id", "nombre", "whatsapp_fin", "mensajes", "mensajes_persona", "fallos", "ultimo", "vista_previa"}
+CHAT_KEYS = {"tenant_id", "franquicia", "vendedor_id", "nombre", "whatsapp_fin", "mensajes", "mensajes_persona", "fallos", "fallos_antes", "ultimo", "vista_previa"}
 
 
 @pytest.fixture()
@@ -98,3 +98,21 @@ def test_a_person_of_another_franchise_is_not_found_with_the_wrong_franchise_and
     assert admin.get("/api/crm/monitor/999999/999999").status_code == 404
     assert admin.client.delete(f"/api/crm/monitor/{panel.tenant}/{panel.person}").status_code == 405  # read only: no archive, no delete
     assert admin.client.post("/api/crm/monitor").status_code == 405
+
+
+def test_counting_since_a_moment_keeps_the_history_and_counts_only_the_fallbacks_from_then_on(panel, conn):
+    said(conn, panel.tenant, panel.person, "Voy a subir un chat", at="2026-10-05 12:00:00+00")
+    answered(conn, panel.tenant, panel.person, "No estoy seguro de lo que necesitas.", at="2026-10-05 12:00:10+00")
+    answered(conn, panel.tenant, panel.person, "No lo hice: no vi datos de un viaje.", at="2026-10-05 12:00:20+00")
+    said(conn, panel.tenant, panel.person, "Resgista una cotización", at="2026-10-05 20:00:00+00")
+    answered(conn, panel.tenant, panel.person, "No pude entender qué cambiar.", at="2026-10-05 20:00:10+00")
+    admin = login(panel, admin=True)
+
+    def mine(path):
+        return next(c for c in admin.get(path).get_json()["conversaciones"] if c["tenant_id"] == panel.tenant)
+    everything = mine("/api/crm/monitor")
+    assert (everything["fallos"], everything["fallos_antes"], everything["mensajes"]) == (3, 0, 5)                                   # no cut: all of them count
+    cut = mine("/api/crm/monitor?desde=2026-10-05T18:00:00Z")
+    assert (cut["fallos"], cut["fallos_antes"], cut["mensajes"]) == (1, 2, 5)                                                       # the two before the cut are kept, apart; the history is whole
+    assert mine("/api/crm/monitor?desde=esto-no-es-una-fecha")["fallos"] == 3                                                       # a date that is not one counts everything
+    assert [m["fallo"] for m in admin.get(f"/api/crm/monitor/{panel.tenant}/{panel.person}").get_json()["mensajes"]] == [False, True, True, False, True]   # the chat still marks all of them

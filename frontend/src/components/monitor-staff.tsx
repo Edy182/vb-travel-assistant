@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import Link from "next/link";
 import { Bot, ShieldAlert } from "lucide-react";
 import { getMonitorStaff } from "@/lib/api";
+import { guardarDesde, useDesde } from "@/lib/staff-monitor";
 import { cn } from "@/lib/utils";
 import { MonitorRowSkeleton } from "@/components/shimmer-skeleton";
 
@@ -25,7 +26,8 @@ export interface ChatStaff {
   whatsapp_fin: string;
   mensajes: number;
   mensajes_persona: number;
-  fallos: number;
+  fallos: number;          // desde el corte «Contar desde ahora» (o todos, si no hay corte)
+  fallos_antes: number;    // los anteriores al corte: siguen en el chat, no en el número
   ultimo: string;
   vista_previa: Array<{ role: string; content: string; ts?: string }>;
 }
@@ -45,12 +47,14 @@ export function MonitorStaff() {
   const [chats, setChats] = useState<ChatStaff[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const desde = useDesde();   // el corte «Contar desde ahora» (null: se cuenta todo)
+  const contarDesde = guardarDesde;
 
   useEffect(() => {
     let cancelado = false;
     async function cargar() {
       try {
-        const datos = await getMonitorStaff();
+        const datos = await getMonitorStaff(desde);
         if (!cancelado) {
           setChats(datos);
           setError(null);
@@ -67,16 +71,40 @@ export function MonitorStaff() {
       cancelado = true;
       clearInterval(intervalo);
     };
-  }, []);
+  }, [desde]);
 
   const total = chats.reduce((suma, c) => suma + c.fallos, 0);
+  const antes = chats.reduce((suma, c) => suma + c.fallos_antes, 0);
 
   return (
     <div className="space-y-3 p-4 md:p-8" aria-busy={cargando}>
       {!cargando && !error && (
-        <p className="text-[13px] text-[#888]">
-          {chats.length} persona{chats.length !== 1 ? "s" : ""} · {total} fallo{total !== 1 ? "s" : ""} del bot en total
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[13px] text-[#888]">
+            {chats.length} persona{chats.length !== 1 ? "s" : ""} · {total} fallo{total !== 1 ? "s" : ""} del bot
+            {desde ? ` desde ${hace(desde)}` : " en total"}
+            {desde && antes > 0 ? ` (${antes} antes del conteo)` : ""}
+          </p>
+          {desde ? (
+            <button
+              type="button"
+              onClick={() => contarDesde(null)}
+              className="flex h-7 items-center rounded-full border border-black/[0.08] bg-white px-3 text-[12px] font-semibold text-[#666] transition-colors hover:bg-[#f7f7f7]"
+              title="Volver a contar todos los fallos"
+            >
+              Contar todo
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => contarDesde(new Date().toISOString())}
+              className="flex h-7 items-center rounded-full border border-black/[0.08] bg-white px-3 text-[12px] font-semibold text-[#666] transition-colors hover:bg-[#f7f7f7]"
+              title="Pone el número de fallos en cero desde este momento. No borra nada: el chat sigue mostrando todo."
+            >
+              Contar desde ahora
+            </button>
+          )}
+        </div>
       )}
 
       {cargando && (
@@ -126,6 +154,9 @@ export function MonitorStaff() {
                     <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-600">
                       {c.fallos} fallo{c.fallos !== 1 ? "s" : ""}
                     </span>
+                  )}
+                  {c.fallos_antes > 0 && (
+                    <span className="text-[10px] text-[#aaa]">{c.fallos_antes} antes del conteo</span>
                   )}
                 </div>
                 <p className="text-[13px] text-[#999]">

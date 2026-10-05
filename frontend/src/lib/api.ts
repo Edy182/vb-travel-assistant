@@ -224,9 +224,10 @@ export async function eliminarDocumento(documentoId: number) {
   return res.json();
 }
 
-/** Monitor del Staff Bot (solo el administrador): una entrada por persona que habló con el bot. */
-export async function getMonitorStaff() {
-  const res = await fetchAPI("/api/crm/monitor");
+/** Monitor del Staff Bot (solo el administrador): una entrada por persona que habló con el bot.
+ *  `desde`: «Contar desde ahora»; los fallos se cuentan desde ese momento y los anteriores salen aparte. */
+export async function getMonitorStaff(desde?: string | null) {
+  const res = await fetchAPI(`/api/crm/monitor${desde ? `?desde=${encodeURIComponent(desde)}` : ""}`);
   if (!res.ok) throw new Error(`monitor ${res.status}`);
   return (await res.json()).conversaciones ?? [];
 }

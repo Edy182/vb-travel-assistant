@@ -26,7 +26,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from functools import wraps
 
-from flask import Response, jsonify, redirect, session
+from flask import Response, jsonify, redirect, request, session
 
 from staff_bot_v2.rates import Rates
 
@@ -318,15 +318,19 @@ _MESSAGES = """
     FROM outbox"""
 
 
-def team_conversations(conn) -> list[dict]:
-    """One entry per person who has talked to the bot, across franchises (the administrator's view): how many messages, how many of the bot's answers were a fallback, when was the last one and the last two lines."""
+def team_conversations(conn, since: datetime | None = None) -> list[dict]:
+    """One entry per person who has talked to the bot, across franchises (the administrator's view): how many messages, how many of the bot's answers were a fallback, when was the last one and the last two lines.
+    `since` (the administrator's «contar desde ahora»): `fallos` counts only the fallbacks from that moment on and `fallos_antes` the ones before it, which are still in the chat. Nothing is deleted: a count that
+    starts again, with the history behind it, is what lets a fix be measured against what there was."""
     with conn.cursor() as cur:
         cur.execute(f"""
             WITH m AS ({_MESSAGES})
-            SELECT t.id, t.name, v.id, v.nombre, COALESCE(v.whatsapp, ''), count(*), count(*) FILTER (WHERE m.role = 'user'), count(*) FILTER (WHERE m.fallback), max(m.created_at)
+            SELECT t.id, t.name, v.id, v.nombre, COALESCE(v.whatsapp, ''), count(*), count(*) FILTER (WHERE m.role = 'user'),
+                   count(*) FILTER (WHERE m.fallback AND (%(since)s::timestamptz IS NULL OR m.created_at >= %(since)s::timestamptz)),
+                   count(*) FILTER (WHERE m.fallback AND %(since)s::timestamptz IS NOT NULL AND m.created_at < %(since)s::timestamptz), max(m.created_at)
             FROM m JOIN vendedores v ON v.id = m.vendedor_id AND v.tenant_id = m.tenant_id JOIN tenants t ON t.id = m.tenant_id
             GROUP BY t.id, t.name, v.id, v.nombre, v.whatsapp
-            ORDER BY max(m.created_at) DESC LIMIT %(limit)s""", {"fallback": FALLBACK, "limit": MAX_TEAM_CHATS})
+            ORDER BY max(m.created_at) DESC LIMIT %(limit)s""", {"fallback": FALLBACK, "since": since, "limit": MAX_TEAM_CHATS})
         chats = cur.fetchall()
         cur.execute(f"""
             WITH m AS ({_MESSAGES}), ranked AS (SELECT m.*, row_number() OVER (PARTITION BY tenant_id, vendedor_id ORDER BY created_at DESC) AS n FROM m)
@@ -335,8 +339,8 @@ def team_conversations(conn) -> list[dict]:
         for tenant, person, at, role, content in cur.fetchall():
             previews[(tenant, person)].append({"role": role, "content": (content or "")[:PREVIEW_LENGTH], "ts": at.isoformat()})
     return [{"tenant_id": tenant, "franquicia": franchise, "vendedor_id": person, "nombre": name, "whatsapp_fin": re.sub(r"\D", "", phone)[-4:], "mensajes": total, "mensajes_persona": from_person,
-             "fallos": fallbacks, "ultimo": last.isoformat(), "vista_previa": previews.get((tenant, person), [])}
-            for tenant, franchise, person, name, phone, total, from_person, fallbacks, last in chats]
+             "fallos": fallbacks, "fallos_antes": before, "ultimo": last.isoformat(), "vista_previa": previews.get((tenant, person), [])}
+            for tenant, franchise, person, name, phone, total, from_person, fallbacks, before, last in chats]
 
 
 def team_transcript(conn, tenant_id: int, salesperson_id: int) -> dict | None:
@@ -459,7 +463,13 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     @app.get("/api/crm/monitor")
     @needs_admin
     def crm_monitor():
-        return jsonify({"conversaciones": team_conversations(db())})
+        since = None
+        if request.args.get("desde"):
+            try:
+                since = datetime.fromisoformat(request.args["desde"].replace("Z", "+00:00"))
+            except ValueError:
+                since = None   # a date that is not one counts everything, as without it
+        return jsonify({"conversaciones": team_conversations(db(), since)})
 
     @app.get("/api/crm/monitor/<int:tenant_id>/<int:salesperson_id>")
     @needs_admin
