@@ -221,3 +221,16 @@ def test_a_draft_that_closed_before_the_answer_says_so_and_loses_nothing(save_on
     button = next(b for _, body in sent for b in (body.get("buttons") or []) if "Valeria" in b["label"])
     [(kind, body)] = talking.say(button=button["id"])
     assert "ya no está en registro" in body["body"] and _file_rows(talking)[0][2] == "pending"
+
+
+def test_ask_which_opens_the_stored_question_with_buttons_and_its_answer_is_resolved_in_code(on, talking):
+    julian = talking.operation("Julián Duarte", "Japón")
+    luis = talking.operation("Luis Duarte", "Los Cabos")
+    talking.document(julian, "itinerary", file_name="a.pdf")
+    talking.document(luis, "itinerary", file_name="b.pdf")
+    talking.model.will(route(8), step("ask_which", document_type=DT.ITINERARY))
+    sent = talking.say("el itinerario de Duarte")
+    button = next(b for _, body in sent for b in (body.get("buttons") or []) if "Luis" in b["label"])      # a stored question: its buttons carry the question's id
+    calls = talking.model.calls
+    sent = talking.say(button=button["id"])
+    assert talking.model.calls == calls and any("/d/" in (body.get("url") or body.get("body") or "") for _, body in sent)   # the tap delivered Luis's file with no model in between

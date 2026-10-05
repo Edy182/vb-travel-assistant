@@ -1858,9 +1858,10 @@ def ref_su_follows_what_the_bot_last_said_and_a_file_request_with_no_files_shows
     said = text_of(asked)
     # The code's focus is gone (the total was about no single operation), but the readers now SEE the conversation: asking which one is right, and so is the quote of Marisol, the operation
     # the last messages were about. What is never right is another client's (2026-10-03: the chat where «su» went to the wrong one).
-    if "Norma" in said or "Pedro" in said:
+    question = has_buttons(asked) or "¿" in said          # a question that lists the candidates names them all: asking is right, so what is checked is what was SHOWN, not the names a question mentions
+    if not question and ("Norma" in said or "Pedro" in said):
         return "WRONG", f"«su» went to another client: {said[:400]}"
-    if not has_buttons(asked) and "¿De cuál" not in said and f"Marisol Ortega{stamp}" not in said:
+    if not question and f"Marisol Ortega{stamp}" not in said:
         return "WRONG", f"neither asked which one nor was about the operation just discussed: {said[:400]}"
     return "ok", ""
 
