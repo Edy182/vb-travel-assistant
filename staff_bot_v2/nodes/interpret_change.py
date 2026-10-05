@@ -62,6 +62,7 @@ class CheckedChanges:
     pending: str | None = None    # the field `ask` is about: the slot the person's answer fills
     rest: tuple[dict, ...] = ()   # entries read after the first problem that have a problem of their own: asked one at a time, never dropped
     unclear: bool = False         # nothing usable: say what can be changed
+    say: str | None = None        # the change agent's own words for "nothing usable" (it is not a change, or it cannot tell which): said as they are, instead of the fixed list
 
 
 SYSTEM_PROMPT = """A salesperson at a Mexican travel agency asks over WhatsApp to CHANGE data of a sale or quote that is already registered. Messages are short, informal Spanish.
@@ -101,8 +102,9 @@ def _says_amount_per_person(words: str, message: str) -> bool:
     return bool(_PER_PERSON.search(words) or _PER_PERSON.search(message))
 
 
-def _check_item(item: ChangeItem, message: str, plain: str) -> Change | str:
-    """One entry of the reading: the valid `Change`, or what must be asked about it."""
+def _check_item(item: ChangeItem, message: str, plain: str, context: str = "") -> Change | str:
+    """One entry of the reading: the valid `Change`, or what must be asked about it. `context`: the question the message answers when the change AGENT wrote it («¿Qué día de diciembre sale?»):
+    its month counts for the answer «el 15». The fixed path passes none, because its own questions carry a month only as an example."""
     spec = FIELDS[item.field]
     if item.relative or (not item.clear and _RELATIVE.search(item.value_words or "") and spec.kind in ("money", "date")):
         return f"¿En cuánto queda {spec.label.removeprefix('el ').removeprefix('la ').removeprefix('los ')}? Dime el valor final, no cuánto sube o baja."
@@ -110,7 +112,7 @@ def _check_item(item: ChangeItem, message: str, plain: str) -> Change | str:
         return Change(item.field, None)
     if not item.value_words or not item.value or normalize(item.value_words) not in plain:
         return f"No me quedó claro cuál es el nuevo valor de {spec.label}. ¿Cuál es?"
-    if spec.kind == "date" and not _HAS_MONTH.search(item.value_words):
+    if spec.kind == "date" and not _HAS_MONTH.search(item.value_words) and not _HAS_MONTH.search(context):
         return f"¿De qué mes es {spec.label}? Dime la fecha completa, por ejemplo «el 24 de diciembre»."
     if spec.kind == "money" and item.field == "price" and _says_amount_per_person(item.value_words, message):
         return "Ese precio parece por persona. ¿Cuál es el precio TOTAL del viaje, para todos?"
@@ -120,13 +122,13 @@ def _check_item(item: ChangeItem, message: str, plain: str) -> Change | str:
         return _INVALID.get(str(error), f"No pude leer el nuevo valor de {spec.label}. ¿Me lo dices otra vez?").format(label=spec.label)
 
 
-def check_items(items: list[ChangeItem], message: str, scope: str | None = None) -> CheckedChanges:
+def check_items(items: list[ChangeItem], message: str, scope: str | None = None, context: str = "") -> CheckedChanges:
     """Every entry is checked: the valid ones are kept, the first with a problem is the one asked (`pending`), and the others with a problem wait in `rest` to be asked after it."""
     plain = normalize(message)
     valid: list[Change] = []
     ask, pending, rest = None, None, []
     for item in items:
-        result = _check_item(item, message, plain)
+        result = _check_item(item, message, plain, context)
         if isinstance(result, Change):
             valid.append(result)
         elif ask is None:

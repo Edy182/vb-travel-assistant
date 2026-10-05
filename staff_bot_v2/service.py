@@ -159,10 +159,12 @@ class Connection:
 
 
 def make_graph(get_conn, adapter: llm.ProviderAdapter, router_adapter: llm.ProviderAdapter, store, checkpointer,
-               base_url: str, register_adapter: llm.ProviderAdapter | None = None, documents_agent_adapter: llm.ProviderAdapter | None = None):
+               base_url: str, register_adapter: llm.ProviderAdapter | None = None, documents_agent_adapter: llm.ProviderAdapter | None = None,
+               change_agent_adapter: llm.ProviderAdapter | None = None):
     from staff_bot_v2.turn import make_turn_graph
     return make_turn_graph(get_conn, adapter, store, base_url=base_url, router_adapter=router_adapter,
-                           register_adapter=register_adapter, documents_agent_adapter=documents_agent_adapter).compile(checkpointer=checkpointer)
+                           register_adapter=register_adapter, documents_agent_adapter=documents_agent_adapter,
+                           change_agent_adapter=change_agent_adapter).compile(checkpointer=checkpointer)
 
 
 def make_web_app():
@@ -188,6 +190,7 @@ def run_worker(stop: threading.Event | None = None) -> None:
     router_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=ROUTER_MODEL)
     register_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=READ_MATERIAL_MODEL)
     documents_agent_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=ROUTER_MODEL)   # the documents agent (DOCUMENTS_SAVE_AGENT=1) reads whose a file is: Sonnet, measured 4 of 4 where Haiku missed one (document 09)
+    change_agent_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=ROUTER_MODEL)   # the change agent (CHANGE_AGENT=1): Sonnet, because Haiku read the wrong field in 4 of 9 plain changes (document 06)
     fetch = TwilioMediaFetcher(env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"])
     content_sids = twilio_content.parse_sids(os.environ.get("TWILIO_CONTENT_SIDS"))  # a malformed one stops the start, not the first message
     template_sids = twilio_content.parse_template_sids(os.environ.get("TWILIO_TEMPLATE_SIDS"))   # only the templates Meta approved: until then nothing bot-initiated is sent
@@ -217,7 +220,7 @@ def run_worker(stop: threading.Event | None = None) -> None:
 
     with PostgresSaver.from_conn_string(dsn) as checkpointer:
         checkpointer.setup()
-        graph = make_graph(get_conn, adapter, router_adapter, store, checkpointer, env["PUBLIC_BASE_URL"], register_adapter, documents_agent_adapter)
+        graph = make_graph(get_conn, adapter, router_adapter, store, checkpointer, env["PUBLIC_BASE_URL"], register_adapter, documents_agent_adapter, change_agent_adapter)
         threading.Thread(target=send_forever, name="sender", daemon=True).start()
         if "recordatorio_v1" in template_sids:   # the clock runs only when its template is approved and configured: until then the reminders wait, pending, and go (marked late) when it is
             threading.Thread(target=clock_forever, name="clock", daemon=True).start()
