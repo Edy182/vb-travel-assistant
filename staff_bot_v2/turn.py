@@ -28,8 +28,9 @@ from __future__ import annotations
 import psycopg
 from langgraph.types import RetryPolicy
 
-from staff_bot_v2 import change_flow, chat_upload, documents_flow, download_links, llm, notice_flow, payment_flow, query_flow, register_flow, reminder_flow, supplier_flow
+from staff_bot_v2 import change_flow, chat_upload, documents_agent, documents_flow, download_links, llm, notice_flow, payment_flow, query_flow, register_flow, reminder_flow, spend, supplier_flow
 from staff_bot_v2.contracts import ResultType, State
+from staff_bot_v2.focus import conversation_of
 from staff_bot_v2.nodes import which_pending
 from staff_bot_v2.nodes.ask_for_data import AnswerStatus, Reply, answer_question
 from staff_bot_v2.respond import make_respond
@@ -54,7 +55,7 @@ def _result(kind: ResultType, **data) -> dict:
 
 def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url: str,
                     router_adapter: llm.ProviderAdapter | None = None, register_adapter: llm.ProviderAdapter | None = None,
-                    query_adapter: llm.ProviderAdapter | None = None):
+                    query_adapter: llm.ProviderAdapter | None = None, documents_agent_adapter: llm.ProviderAdapter | None = None):
     """The (uncompiled) `StateGraph` of a turn. `get_conn` gives a database connection (never in the
     state); `adapter` is the model of the document nodes; `router_adapter` the one of `understand`'s
     classifier (it defaults to `adapter`; production gives it the stronger model, document 13); `register_adapter` the one that
@@ -94,7 +95,17 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
         return answerers[flow](conn, user, outcome, state)  # already a state update: {"result": ...} or {"output": ...}
 
     def resume_pending(state: State) -> dict:
-        return apply_answer(state, state["pending_question"]["id"], Reply(**state["context"]["reply"]))
+        reply = Reply(**state["context"]["reply"])
+        if documents_agent.save_enabled() and not reply.button_id and reply.text:   # EXPERIMENT (DOCUMENTS_SAVE_AGENT=1): a typed answer to «¿De quién es este archivo?» that no option matches is read by the agent
+            try:
+                better = documents_agent.interpret_owner_reply(get_conn(), documents_agent_adapter or adapter, state["user"], state["pending_question"]["id"], reply.text,
+                                                               conversation_of(get_conn(), state["user"], state))
+            except (spend.BudgetExceeded, spend.ProviderCapError) as error:
+                control = dict(state.get("control") or {})
+                control["errors"] = [*control.get("errors", []), f"resume_pending: {type(error).__name__}"]
+                return {"result": _result(ResultType.NOT_AVAILABLE), "control": control}
+            reply = better or reply
+        return apply_answer(state, state["pending_question"]["id"], reply)
 
     def which_answered(conn, user, outcome, state) -> dict:
         """The person chose which question the doubtful message answered: it is applied to THAT one, or dropped if it was something else."""
@@ -134,7 +145,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
 
     graph = StateGraph(State)
     graph.add_node("understand", make_understand(get_conn, router_adapter or adapter).compile())
-    graph.add_node("documents", documents_flow.make_documents(get_conn, adapter, storage, base_url=base_url).compile())
+    graph.add_node("documents", documents_flow.make_documents(get_conn, adapter, storage, base_url=base_url, agent_adapter=documents_agent_adapter).compile())
     graph.add_node("query", query_flow.make_query(get_conn, query_model).compile())
     graph.add_node("payments", payment_flow.make_payments(get_conn, adapter, storage).compile())
     graph.add_node("change", change_flow.make_change(get_conn, adapter).compile())

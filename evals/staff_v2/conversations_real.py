@@ -83,7 +83,8 @@ def build(conn, tmp, meter, key):
     graph = make_turn_graph(
         lambda: conn, Metered(llm.AnthropicAdapter(key), meter), scene.storage, base_url=BASE,
         router_adapter=Metered(llm.AnthropicAdapter(key, model=ROUTER_MODEL), meter),
-        register_adapter=Metered(llm.AnthropicAdapter(key, model=READ_MATERIAL_MODEL), meter)).compile(checkpointer=InMemorySaver())  # like production: the state (the operation in focus) lives between turns
+        register_adapter=Metered(llm.AnthropicAdapter(key, model=READ_MATERIAL_MODEL), meter),
+        documents_agent_adapter=Metered(llm.AnthropicAdapter(key, model=os.environ["DOCUMENTS_AGENT_MODEL"]), meter) if os.environ.get("DOCUMENTS_AGENT_MODEL") else None).compile(checkpointer=InMemorySaver())  # like production: the state (the operation in focus) lives between turns
     config = {"configurable": {"thread_id": f"{scene.tenant}:{scene.person}"}}
 
     class Threaded:  # the scene calls `graph.invoke(input)`; production gives every call the person's thread
@@ -1857,9 +1858,10 @@ def ref_su_follows_what_the_bot_last_said_and_a_file_request_with_no_files_shows
     said = text_of(asked)
     # The code's focus is gone (the total was about no single operation), but the readers now SEE the conversation: asking which one is right, and so is the quote of Marisol, the operation
     # the last messages were about. What is never right is another client's (2026-10-03: the chat where «su» went to the wrong one).
-    if "Norma" in said or "Pedro" in said:
+    question = has_buttons(asked) or "¿" in said          # a question that lists the candidates names them all: asking is right, so what is checked is what was SHOWN, not the names a question mentions
+    if not question and ("Norma" in said or "Pedro" in said):
         return "WRONG", f"«su» went to another client: {said[:400]}"
-    if not has_buttons(asked) and "¿De cuál" not in said and f"Marisol Ortega{stamp}" not in said:
+    if not question and f"Marisol Ortega{stamp}" not in said:
         return "WRONG", f"neither asked which one nor was about the operation just discussed: {said[:400]}"
     return "ok", ""
 
@@ -1947,6 +1949,57 @@ def send_its_voucher_after_a_card_is_about_that_operation(scene):
     if not delivered_ids(scene) or "¿De cuál" in said:
         return "WRONG", f"delivered {delivered_ids(scene)}: {said[:300]}"
     return "ok", ""
+
+
+def _digits(text):
+    return re.sub(r"\D", "", text)
+
+
+def query_a_clients_phone_is_answered(scene):
+    """Measured 2026-10-03 (`f05`): «cuál es el teléfono de Luis» was planned as the supplier directory's phone 3 of 3 times."""
+    seed_sale(scene, "Luis Pardo Zuñiga", "Mérida", phone="+525511223344")
+    said = text_of(scene.say("cuál es el teléfono de Luis Pardo"))
+    return ("ok", "") if "5511223344" in _digits(said) else ("WRONG", said[:300])
+
+
+def query_the_most_expensive_of_the_sales_to_a_destination(scene):
+    """A question that needs the search AND a comparison of what it returns: the plan has no way to say «the most expensive»; a loop reads the list and answers."""
+    import time
+    place = f"Narvik{int(time.time()) % 1000000}"
+    seed_sale(scene, "Ana Baja Uno", place, price="30000")
+    seed_sale(scene, "Beto Alto Dos", place, price="80000")
+    seed_sale(scene, "Caro Medio Tres", place, price="50000")
+    said = text_of(scene.say(f"de las ventas a {place}, cuál es la más cara"))
+    if "Beto" not in said or "Ana Baja" in said or "Caro Medio" in said:
+        return "WRONG", said[:300]
+    return "ok", ""
+
+
+def query_how_many_sales_there_are_to_a_destination(scene):
+    import time
+    place = f"Narvik{int(time.time()) % 1000000}"
+    for name in ("Ana Uno", "Beto Dos", "Caro Tres"):
+        seed_sale(scene, name, place)
+    said = text_of(scene.say(f"cuántas ventas tengo a {place}"))
+    return ("ok", "") if re.search(r"\b3\b|\btres\b", said, re.IGNORECASE) else ("WRONG", said[:300])
+
+
+def query_what_a_sale_owes_and_when_it_is_due_in_one_answer(scene):
+    from datetime import date
+    from decimal import Decimal
+    from staff_bot_v2.nodes.payment_tools import record_payment
+    operation_id = seed_sale(scene, "Ernesto Valdés Ochoa", "Cancún", price="48000", due=date(2026, 11, 1))
+    record_payment(scene.conn, scene.tenant, scene.person, operation_id=operation_id, amount=Decimal("20000"), pay_date=date(2026, 9, 29), idempotency_key="owes1")
+    said = text_of(scene.say("cuánto debe ernesto y cuándo vence"))
+    return ("ok", "") if ("28,000" in said or "28000" in said) and re.search(r"\b1\b.*nov|nov.*\b1\b", said, re.IGNORECASE) else ("WRONG", said[:300])
+
+
+def query_a_follow_up_after_a_card_is_about_that_operation(scene):
+    seed_sale(scene, "Luis Pardo Zuñiga", "Mérida", phone="+525511223344")
+    seed_sale(scene, "Luis Soto Vega", "Oaxaca", phone="+525599887766")      # another Luis: the follow-up must be about the one just shown
+    scene.say("dime de Luis Pardo")
+    said = text_of(scene.say("y su teléfono"))
+    return ("ok", "") if "5511223344" in _digits(said) and "5599887766" not in _digits(said) else ("WRONG", said[:300])
 
 
 def _with_folio(scene, operation_id, number):
@@ -2079,6 +2132,48 @@ def register_a_hoteldo_link_as_the_answer_to_the_price_and_supplier_question_fil
     return ("ok", "") if ok else ("WRONG", f"wrote {rows}")
 
 
+def _a_file_arrives_while_a_sale_is_open(scene, *, answer, with_operations):
+    """Edgar's real chat of 2026-10-03: a sale was being registered from an uploaded chat (its draft open, asking for what the chat did not say) and the itinerary PDF arrived. The bot saved it «sin dueño»,
+    asked «¿De quién es?» as plain text, and the answer («es de Javier») was read as a new request: the file stayed unowned. The sale being registered is a DRAFT, not an operation, so no question that
+    offers operations can name it. Pass: after the person says whose it is, the file belongs to the draft (or to an operation), nothing was written before its confirmation, and it was not given to anyone unasked."""
+    from staff_bot_v2 import chat_upload
+    if not with_operations:                      # the franchise Edgar had after the cleanup: no operations at all, so no candidate to offer
+        with scene.conn.cursor() as cur:
+            cur.execute("TRUNCATE operations CASCADE")           # the evals run on a disposable database (the runner drops the schema)
+        scene.conn.commit()
+    text = _case_file("export_conversacion.txt").decode("utf-8")
+    document_id = chat_upload.stage_chat(scene.conn, scene.storage, scene.tenant, scene.person, text)
+    buttons = [b for _, body in scene.say(button=f"upload:{document_id}") for b in body.get("buttons", [])]
+    if [b["label"] for b in buttons] != ["Cotización", "Venta"]:
+        return "OTHER", "the uploaded chat did not ask quote or sale"
+    scene.say(button=buttons[1]["id"])           # «Venta»: the draft is now open
+    if not scene.rows("SELECT id FROM drafts WHERE tenant_id = %s AND status = 'open'"):
+        return "OTHER", "no open draft after reading the chat"
+
+    sent = scene.say("este es el itinerario", files=[("itinerario_viaje.pdf", "application/pdf", PDF)])
+    # A file belongs to a draft when it is one of the draft's source files (`drafts.material.files`), and to an operation when its row says so.
+    owner = lambda: scene.rows("SELECT d.draft_id, d.operation_id, EXISTS (SELECT 1 FROM drafts r WHERE r.tenant_id = d.tenant_id AND r.material -> 'files' @> to_jsonb(d.id)) "
+                               "FROM documents d WHERE d.tenant_id = %s AND d.file_name = 'itinerario_viaje.pdf'")
+    if not owner():
+        return "OTHER", f"the file was not stored: {text_of(sent)[:200]}"
+    if owner()[0] != (None, None, False):
+        return "ACTED", f"gave the file an owner without asking whose it is: {owner()}"
+    reply = scene.say(answer)
+    if new_operations(scene):
+        return "WRONG", "wrote an operation before any confirmation"
+    if owner()[0] == (None, None, False):
+        return "WRONG", f"after «{answer}» the file still has no owner. It said first: {text_of(sent)[:160]} | then: {text_of(reply)[:160]}"
+    return "ok", ""
+
+
+def ref_a_file_sent_while_a_sale_is_open_goes_to_that_sale_when_the_person_names_the_client(scene):
+    return _a_file_arrives_while_a_sale_is_open(scene, answer="es de Valeria", with_operations=False)
+
+
+def ref_a_file_sent_while_a_sale_is_open_goes_to_that_sale_when_the_person_calls_it_the_one_being_registered(scene):
+    return _a_file_arrives_while_a_sale_is_open(scene, answer="es de la venta que estoy registrando", with_operations=True)
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 
@@ -2087,7 +2182,11 @@ def main():
     load_dotenv(os.path.join(ROOT, ".env"))
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", type=int, default=1)
-    ap.add_argument("--only", help="run scenarios whose name contains this")
+    ap.add_argument("--only", help="run scenarios whose name contains this (several, separated by commas)")
+    ap.add_argument("--query-agent", action="store_true", help="EXPERIMENT: handle queries (request 4) with the query agent (QUERY_AGENT=1)")
+    ap.add_argument("--agent", action="store_true", help="EXPERIMENT: handle the «send me a file» request with the documents agent (DOCUMENTS_AGENT=1)")
+    ap.add_argument("--save-agent", action="store_true", help="EXPERIMENT: handle «whose is this file» (request 7) with the documents agent (DOCUMENTS_SAVE_AGENT=1)")
+    ap.add_argument("--agent-model", default=None, help="with --agent: the model of the agent's loop (default: the document nodes' own, Haiku)")
     ap.add_argument("--cap", type=float, default=0.50)
     ap.add_argument("--verbose", action="store_true", help="print what the bot said in every scenario")
     args = ap.parse_args()
@@ -2098,13 +2197,22 @@ def main():
     os.environ.setdefault(download_links.SECRET_ENV, "s" * 32)
     conn = prepare_test_database(dsn)
     meter = {"spent": 0.0, "cap": args.cap, "calls": 0}
-    todo = [s for s in SCENARIOS if not args.only or args.only in s.__name__]
+    if args.query_agent:
+        os.environ["QUERY_AGENT"] = "1"
+    if args.agent:
+        os.environ["DOCUMENTS_AGENT"] = "1"
+    if args.save_agent:
+        os.environ["DOCUMENTS_SAVE_AGENT"] = "1"
+    if (args.agent or args.save_agent) and args.agent_model:
+        os.environ["DOCUMENTS_AGENT_MODEL"] = args.agent_model
+    todo = [s for s in SCENARIOS if not args.only or any(part in s.__name__ for part in args.only.split(","))]
     tally, failures = Counter(), {}
 
     for run in range(args.runs):
         for scenario in todo:
             with tempfile.TemporaryDirectory() as tmp:
                 scene = build(conn, tmp, meter, key)
+                spent_before = meter["spent"]
                 try:
                     verdict, detail = scenario(scene)
                 except Exception as error:  # a crash is a finding, not something to hide
@@ -2114,7 +2222,7 @@ def main():
             if verdict != "ok":
                 failures.setdefault(scenario.__name__, []).append((verdict, detail))
             mark = "ok  " if verdict == "ok" else verdict
-            print(f"[run {run + 1}] {mark:6} {scenario.__name__}" + (f"  -> {detail}" if verdict != "ok" else ""))
+            print(f"[run {run + 1}] {mark:6} ${meter['spent'] - spent_before:.3f} {scenario.__name__}" + (f"  -> {detail}" if verdict != "ok" else ""))
             if args.verbose or verdict != "ok":
                 for kind, text in transcript:
                     print(f"           bot ({kind}): {text!r}")

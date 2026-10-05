@@ -32,7 +32,7 @@ Uses `langgraph` (the graph) and our own adapter for the model (no LangChain).
 """
 from __future__ import annotations
 
-from staff_bot_v2 import download_links, llm, spend, wording
+from staff_bot_v2 import download_links, drafts, llm, spend, wording
 from staff_bot_v2.contracts import DocumentType, ResultType, State, User
 from staff_bot_v2.focus import conversation_of, with_focus
 from staff_bot_v2.nodes.common import Conversation, focus_first
@@ -48,11 +48,13 @@ from staff_bot_v2.nodes.interpret_document_request import interpret_document_req
 from staff_bot_v2.nodes.prepare_delivery import DeliverableDocument, DeliveryMode, prepare_delivery
 from staff_bot_v2.nodes.query_tools import operation_detail
 from staff_bot_v2.nodes.record_delivery import record_delivery
+from staff_bot_v2.nodes.read_context import open_draft_refs
 from staff_bot_v2.nodes.save_document import attach_pending_document, save_document, set_pending_document_type
 
 FLOW = "documents"
 SAVE_REQUEST, SEND_REQUEST = 7, 8
 NO_PERMISSION_WHO = "el dueño de esa venta o de la franquicia"
+DRAFT_PREFIX = "d:"   # the value of an option that is a sale or quote still being registered (a draft is not an operation: no operation id names it)
 
 # What the person picks from when the type is unclear: every type, in a fixed order, no model.
 TYPE_OPTIONS = [Option(t.value, wording.TYPE_LABEL[t].capitalize()) for t in DocumentType]
@@ -73,6 +75,28 @@ def _ask(messages: list[dict]) -> dict:
 def _operation_options(conn, tenant_id: int, operations) -> list[Option]:
     status = statuses_of(conn, tenant_id, [op.id for op in operations])
     return [Option(str(op.id), op.client, f"{op.destination}{wording.status_tag(status.get(op.id))}".strip()) for op in operations]
+
+
+def draft_options(conn, tenant_id: int, person: int) -> list[Option]:
+    """The sales and quotes the person is registering right now, as owners a file can be given to. Declared deviation from document 09 (a file's owner is an operation): the
+    itinerary of a sale that is still being registered has no operation yet, and a «¿De quién es?» that cannot name it left the file without an owner (real chat, 2026-10-03)."""
+    return [Option(f"{DRAFT_PREFIX}{d.id}", d.client or "Sin nombre", f"{d.destination or 'sin destino'} · {'cotización' if d.goal == 'quote' else 'venta'} en registro")
+            for d in open_draft_refs(conn, tenant_id, person) if d.goal in ("sale", "quote")]
+
+
+def keep_for_draft(conn, user: User, document_id: int, draft_id: int, doc_type: DocumentType) -> dict:
+    """A pending file goes to the draft's source files (`drafts.keep_files`, document 34 D10): it becomes a document of the operation when the draft is confirmed, and is dropped with it if it is discarded."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    draft = drafts.load_draft(conn, tenant_id, person, draft_id)
+    if draft is None:
+        return _say(ResultType.NOT_DONE, reason="esa venta ya no está en registro.")
+    set_pending_document_type(conn, tenant_id, document_id, doc_type, changed_by=person)
+    kept = drafts.file_ids(conn, tenant_id, draft_id)
+    if document_id not in kept:
+        kept.append(document_id)
+    if not drafts.keep_files(conn, tenant_id, person, draft_id, kept):
+        return _say(ResultType.NOT_DONE, reason="esa venta ya no está en registro.")
+    return _say(ResultType.DOCUMENT_KEPT, document_type=doc_type.value, client=draft.data.primary_passenger, destination=draft.data.destination, goal=draft.goal)
 
 
 def _describe(conn, tenant_id: int, operation_id: int) -> dict:
@@ -182,17 +206,21 @@ def _ask_after_saving_pending(conn, user: User, document_id: int, file_name: str
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     subject = {"flow": FLOW, "purpose": "save", "document_id": document_id, "file_name": file_name,
                "operation_id": operation_id}
+    from staff_bot_v2 import documents_agent   # EXPERIMENT, off unless DOCUMENTS_SAVE_AGENT=1
     if doc_type is None:
         _, messages = afd.open_question(conn, tenant_id, person, QuestionKind.DOCUMENT_TYPE, subject, TYPE_OPTIONS)
         return _ask(messages)
-    if not candidates:
+    owners = _operation_options(conn, tenant_id, candidates) if candidates else []
+    if documents_agent.save_enabled():
+        owners = [*draft_options(conn, tenant_id, person), *owners]
+        subject = {**subject, "agent": True}   # a typed answer that no option matches is read by the agent (`documents_agent.interpret_owner_reply`)
+    if not owners:
         return _say(ResultType.DOCUMENT_PENDING, file_name=file_name)
-    _, messages = afd.open_question(conn, tenant_id, person, QuestionKind.WHICH_OPERATION, subject,
-                                    _operation_options(conn, tenant_id, candidates))
+    _, messages = afd.open_question(conn, tenant_id, person, QuestionKind.WHICH_OPERATION, subject, owners)
     return _ask(messages)
 
 
-def save_step(conn, storage, adapter, user: User, text: str, files: list[dict], conversation: Conversation | None = None) -> dict:
+def save_step(conn, storage, adapter, user: User, text: str, files: list[dict], conversation: Conversation | None = None, agent_adapter: llm.ProviderAdapter | None = None) -> dict:
     """`conversation` only orders the question "¿de quién es?": the operation in focus is offered FIRST, never assumed. Who owns a file is never inferred from the focus (a document saved under the
     wrong client is worse than one more question; document 09, DOC-04), so `classify_file` does not get it."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
@@ -203,6 +231,10 @@ def save_step(conn, storage, adapter, user: User, text: str, files: list[dict], 
     check = validate_file(file["mime"], content)
     if not check.ok:
         return _say(ResultType.NOT_DONE, reason=wording.rejection_reason(check.rejection))
+
+    from staff_bot_v2 import documents_agent   # EXPERIMENT, off unless DOCUMENTS_SAVE_AGENT=1
+    if documents_agent.save_enabled():
+        return documents_agent.agent_save_step(conn, storage, agent_adapter or adapter, user, text, file, content, check.mime, conversation)
 
     candidates = list_candidate_operations(conn, tenant_id, f"{text} {file['name']}")
     try:
@@ -258,6 +290,8 @@ def answer(conn, storage, user: User, outcome: AnswerOutcome, base_url: str) -> 
                 return _ask_after_saving_pending(conn, user, document_id, subject["file_name"], current, None, candidates)
             operation_id = int(subject["operation_id"])
         elif kind == QuestionKind.WHICH_OPERATION:
+            if str(chosen).startswith(DRAFT_PREFIX):
+                return keep_for_draft(conn, user, document_id, int(str(chosen)[len(DRAFT_PREFIX):]), current)
             operation_id = int(chosen)
         else:
             raise ValueError(f"unexpected question kind for a saved file: {kind}")
@@ -269,11 +303,13 @@ def answer(conn, storage, user: User, outcome: AnswerOutcome, base_url: str) -> 
 
 # --- the graph ---
 
-def make_documents(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url: str):
+def make_documents(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url: str, agent_adapter: llm.ProviderAdapter | None = None):
     """The (uncompiled) `StateGraph` of the subgraph. Everything is given by the caller: the
     connection (never in the state), the model, the storage, and the public address the signed
     links are built on."""
     from langgraph.graph import END, START, StateGraph
+
+    from staff_bot_v2 import documents_agent   # EXPERIMENT, off unless DOCUMENTS_AGENT=1 (document 09, «Experiment: documents as an agent»)
 
     def _wording_text(state: State) -> str:
         return (state.get("context") or {}).get("queued_text") or state["input"].get("text", "")
@@ -287,12 +323,15 @@ def make_documents(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url:
             return {**_say(ResultType.NOT_AVAILABLE), "control": control}
 
     def send(state: State) -> dict:
+        if documents_agent.enabled():
+            return _guarded(state, lambda: documents_agent.agent_send_step(get_conn(), agent_adapter or adapter, state["user"], _wording_text(state), base_url,
+                                                                           conversation_of(get_conn(), state["user"], state)))
         return _guarded(state, lambda: send_step(get_conn(), adapter, state["user"], _wording_text(state), base_url, conversation_of(get_conn(), state["user"], state)))
 
     def save(state: State) -> dict:
         files = state["input"].get("files") or []
         update = _guarded(state, lambda: save_step(get_conn(), storage, adapter, state["user"],
-                                                   _wording_text(state), files, conversation_of(get_conn(), state["user"], state)))
+                                                   _wording_text(state), files, conversation_of(get_conn(), state["user"], state), agent_adapter))
         if len(files) > 1:  # said, never silently dropped
             note = wording.text_messages(
                 f"Recibí {len(files)} archivos y solo guardé el primero. Mándame los demás uno por uno.")
