@@ -61,7 +61,7 @@ export const columnasClientes = [
         {row.original.vendido_mxn_estimado !== null &&
         Object.keys(row.original.vendido_por_moneda).some((m) => m !== "MXN") ? (
           <span className="block text-xs text-gray-400">
-            ≈ {dinero(row.original.vendido_mxn_estimado, "MXN", true)} est.
+            {dinero(row.original.vendido_mxn_estimado, "MXN", true)} est.
           </span>
         ) : null}
       </span>

@@ -79,9 +79,10 @@ function ordenar(por: Map<string, number>): Monto[] {
 }
 
 /**
- * Lo que valdría en pesos, ESTIMADO con el tipo de cambio oficial del día de la
- * venta (no el del mayorista, que no se registra). Solo con una tasa y solo si
- * la moneda no es pesos; siempre dice que es estimado.
+ * Lo que valdría en pesos, ESTIMADO con el tipo de cambio de referencia del
+ * Banco Central Europeo del día de la venta (no el del mayorista, que no se
+ * registra, ni el de hoy). Solo con una tasa y solo si la moneda no es pesos;
+ * siempre termina en «est.».
  */
 export function equivalente(
   n: number | null | undefined,
@@ -89,7 +90,7 @@ export function equivalente(
   tc: number | null | undefined
 ): string | null {
   if (n === null || n === undefined || !tc || !moneda || moneda === "MXN") return null;
-  return `≈ ${dinero(n * tc, "MXN", true)} est.`;
+  return `${dinero(n * tc, "MXN", true)} est.`;
 }
 
 /** El equivalente como renglón chico bajo el monto (nada si no hay tasa). */
@@ -115,7 +116,7 @@ export function lineasConEstimado(montos: Monto[], estimado: number | null | und
   const lineas = lineasDeDinero(montos);
   const hayOtra = montos.some((m) => m.moneda !== "MXN" && m.total);
   return hayOtra && estimado !== null && estimado !== undefined
-    ? [...lineas, `≈ ${dinero(estimado, "MXN", true)} est.`]
+    ? [...lineas, `${dinero(estimado, "MXN", true)} est.`]
     : lineas;
 }
 

@@ -48,15 +48,15 @@ export function Tarjeta({
 }: {
   etiqueta: string;
   // Una lista cuando el total tiene más de una moneda: un renglón por moneda,
-  // nunca sumadas (`$15,988 USD` y `$20,500 MXN`). Un renglón que empieza con
-  // «≈» es el total estimado en pesos: no se muestra de entrada, se ve al
+  // nunca sumadas (`$15,988 USD` y `$20,500 MXN`). Un renglón que termina en
+  // « est.» es el total estimado en pesos: no se muestra de entrada, se ve al
   // elegir «MXN» (aparece al pasar el cursor; en celular queda visible).
   valor: string | string[];
   pie?: string;
 }) {
   const [enPesos, setEnPesos] = useState(false);
   const lineas = Array.isArray(valor) ? valor : [valor];
-  const estimado = lineas.find((l) => l.startsWith("≈"));
+  const estimado = lineas.find((l) => l.endsWith(" est."));
   const montos = lineas.filter((l) => l !== estimado);
   const verPesos = enPesos && Boolean(estimado);
   const mostrados = verPesos && estimado ? [estimado] : montos;
@@ -71,6 +71,11 @@ export function Tarjeta({
             {mostrados.map((linea) => (
               <span
                 key={linea}
+                title={
+                  verPesos
+                    ? "Tipo de cambio de referencia del BCE del día de cada venta"
+                    : undefined
+                }
                 className={`${
                   mostrados.length > 1 ? "text-lg" : "text-xl"
                 } text-gray-900 dark:text-gray-50`}
