@@ -88,7 +88,7 @@ def attachment_name(body: str, mime: str) -> str:
 
 
 def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, close_connections: bool = False,
-               debug_token: str = "", panel_secret: str = "", rates_fetch=None) -> Flask:
+               debug_token: str = "", panel_secret: str = "", rates_fetch=None, meta_probe: dict | None = None) -> Flask:
     """`get_conn` opens a database connection; a request opens one and, with `close_connections`, closes it when the
     request ends (production: a connection per request, never shared between threads). `public_base_url` is the
     address Twilio calls, exactly as configured in its console (the signature covers the URL)."""
@@ -281,6 +281,10 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
         messages = [{"at": at.isoformat(), "direction": direction, "kind": kind, "content": content, "status": status}
                     for at, direction, kind, content, status in reversed(rows)]
         return {"messages": messages}
+
+    if meta_probe and meta_probe.get("verify_token") and meta_probe.get("app_secret"):   # TEMPORARY (document 34): off unless both are set; see meta_probe.py
+        from staff_bot_v2 import meta_probe as probe
+        probe.register(app, verify_token=meta_probe["verify_token"], app_secret=meta_probe["app_secret"], access_token=meta_probe.get("access_token", ""))
 
     @app.get("/health")
     def health():
