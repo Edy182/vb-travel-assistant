@@ -43,7 +43,7 @@ export function columnasComisiones({ hayEquipo }: { hayEquipo: boolean }) {
           </span>
           {row.original.moneda !== "MXN" && row.original.vendido_mxn_estimado !== null ? (
             <span className="block text-xs text-gray-400">
-              ≈ {dinero(row.original.vendido_mxn_estimado, "MXN", true)} est.
+              {dinero(row.original.vendido_mxn_estimado, "MXN", true)} est.
             </span>
           ) : null}
         </>
@@ -60,7 +60,7 @@ export function columnasComisiones({ hayEquipo }: { hayEquipo: boolean }) {
           </span>
           {row.original.moneda_comision !== "MXN" && row.original.comision_mxn_estimado !== null ? (
             <span className="block text-xs text-gray-400">
-              ≈ {dinero(row.original.comision_mxn_estimado, "MXN", true)} est.
+              {dinero(row.original.comision_mxn_estimado, "MXN", true)} est.
             </span>
           ) : null}
         </>
