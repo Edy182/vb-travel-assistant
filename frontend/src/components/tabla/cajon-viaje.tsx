@@ -38,6 +38,30 @@ const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
   cancelada: "error",
 };
 
+/**
+ * El costo (lo que la agencia le paga al mayorista). El bot no lo pide al
+ * registrar, así que casi siempre está vacío; entonces se calcula como precio
+ * menos comisión, que es lo que le queda a la agencia: la etiqueta lo dice. Con
+ * la comisión en pesos y el precio en dólares se convierte con la tasa del día
+ * de la venta y queda como estimado. Sin datos para calcularlo, no se muestra.
+ */
+function costoDe(v: Viaje): { etiqueta: string; valor: string | null } {
+  if (v.costo !== null && v.costo !== undefined) {
+    return { etiqueta: "Costo", valor: dinero(v.costo, v.moneda) };
+  }
+  const etiqueta = "Costo (precio − comisión)";
+  if (v.precio_venta === null || v.precio_venta === undefined) return { etiqueta, valor: null };
+  if (v.comision === null || v.comision === undefined) return { etiqueta, valor: null };
+  const monedaComision = v.moneda_comision ?? v.moneda;
+  if (monedaComision === v.moneda) {
+    return { etiqueta, valor: dinero(v.precio_venta - v.comision, v.moneda) };
+  }
+  if (monedaComision === "MXN" && v.tipo_cambio) {
+    return { etiqueta, valor: `${dinero(v.precio_venta - v.comision / v.tipo_cambio, v.moneda)} est.` };
+  }
+  return { etiqueta, valor: null };
+}
+
 function Dato({ etiqueta, valor }: { etiqueta: string; valor?: string | null }) {
   if (!valor) return null;
   return (
@@ -194,7 +218,7 @@ export function CajonViaje({
               etiqueta="Precio"
               valor={[dinero(viaje.precio_venta, viaje.moneda), equivalentePrecio(viaje.precio_venta, viaje.moneda, viaje.tipo_cambio, viaje.pesos_pagados ?? 0, viaje.cubierto_en_pesos ?? 0)].filter(Boolean).join("  ")}
             />
-            <Dato etiqueta="Costo" valor={dinero(viaje.costo, viaje.moneda)} />
+            <Dato {...costoDe(viaje)} />
             <Dato
               etiqueta="Comisión"
               valor={[dinero(viaje.comision, viaje.moneda_comision ?? viaje.moneda), equivalente(viaje.comision, viaje.moneda_comision ?? viaje.moneda, viaje.tipo_cambio_comision)].filter(Boolean).join("  ")}
