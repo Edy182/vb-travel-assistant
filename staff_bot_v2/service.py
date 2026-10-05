@@ -174,7 +174,9 @@ def make_web_app():
     dsn = database_url()
     return create_app(get_conn=lambda: psycopg.connect(dsn), storage=storage_module.from_env(),
                       auth_token=env["TWILIO_AUTH_TOKEN"], public_base_url=env["PUBLIC_BASE_URL"],
-                      close_connections=True, debug_token=os.environ.get("DEBUG_TOKEN", ""), panel_secret=os.environ.get("PANEL_SESSION_SECRET", ""), rates_fetch=rates.fetch_from_api)
+                      close_connections=True, debug_token=os.environ.get("DEBUG_TOKEN", ""), panel_secret=os.environ.get("PANEL_SESSION_SECRET", ""), rates_fetch=rates.fetch_from_api,
+                      meta_probe={"verify_token": os.environ.get("META_PROBE_VERIFY_TOKEN", ""), "app_secret": os.environ.get("META_PROBE_APP_SECRET", ""),
+                                  "access_token": os.environ.get("META_PROBE_ACCESS_TOKEN", "")})
 
 
 def run_worker(stop: threading.Event | None = None) -> None:
