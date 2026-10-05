@@ -187,6 +187,8 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         fields = subject.get("fields") or [subject["field"]]
         ask = FIELD_QUESTION[fields[0]] if len(fields) == 1 else _combined(fields)
         return f"{_register_lead(subject)} {ask}".strip()
+    if kind == QuestionKind.WHICH_CURRENCY and subject.get("purpose") == "commission_currency":
+        return f"{_register_lead(subject)} ¿En qué moneda es tu comisión?".strip()
     if kind == QuestionKind.WHICH_CURRENCY:
         return f"{_register_lead(subject)} ¿En qué moneda es?".strip()
     if kind == QuestionKind.MATERIAL_KIND:

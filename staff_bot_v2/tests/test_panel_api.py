@@ -15,7 +15,7 @@ from staff_bot_v2.tests.test_webhook import BASE, TOKEN, conn, link_secret  # no
 from staff_bot_v2.webhook import create_app
 
 SECRET = "the-old-apps-session-secret"
-SALE_KEYS = {"id", "folio", "cliente_nombre", "cliente_telefono", "vendedor_nombre", "destino", "hotel", "fecha_ida", "fecha_vuelta", "precio_venta", "costo", "comision", "moneda", "proveedor",
+SALE_KEYS = {"id", "folio", "cliente_nombre", "cliente_telefono", "vendedor_nombre", "destino", "hotel", "fecha_ida", "fecha_vuelta", "precio_venta", "costo", "comision", "moneda_comision", "moneda", "proveedor",
              "numero_reserva", "estatus", "notas", "created_at", "fecha_cierre", "abonado", "fecha_limite_pago", "motivo_cancelacion"}   # `Viaje` in columnas-viajes.tsx
 ROUTES = ["/api/crm/ventas", "/api/crm/clientes", "/api/crm/comisiones", "/api/crm/reportes", "/api/crm/proximos", "/api/crm/ventas/1/documentos", "/api/crm/documentos/1"]
 
@@ -144,7 +144,7 @@ def test_commissions_count_only_active_sales_by_month_and_person(panel):
     sale(panel, "Cancelada Total", "Roma", price="90000", commission="9000", status="cancelled")
     quote(panel.conn, panel.tenant, panel.person, "Solo Cotizacion", "Paris", price="70000")
     [row] = panel.login().get("/api/crm/comisiones").json["comisiones"]
-    assert set(row) == {"mes", "staff", "viajes", "vendido", "comision"} and row["viajes"] == 2 and row["vendido"] == 90000.0 and row["comision"] == 5000.0 and row["staff"] == "Test person"
+    assert set(row) == {"mes", "staff", "moneda", "moneda_comision", "viajes", "vendido", "comision"} and row["viajes"] == 2 and row["vendido"] == 90000.0 and row["comision"] == 5000.0 and row["staff"] == "Test person"
 
 
 # ---- reportes ----

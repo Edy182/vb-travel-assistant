@@ -27,6 +27,7 @@ export interface Viaje {
   precio_venta: number | null;
   costo: number | null;
   comision: number | null;
+  moneda_comision?: string;
   moneda: string;
   proveedor: string;
   numero_reserva: string;

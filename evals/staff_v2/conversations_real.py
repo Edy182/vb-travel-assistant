@@ -2205,6 +2205,31 @@ def ref_an_itinerary_kept_for_the_sale_being_registered_is_read_and_fills_its_da
     return "ok", ""
 
 
+def register_a_sale_in_dollars_with_a_commission_in_pesos_asks_its_currency_and_keeps_both(scene):
+    """Edgar's real chat of 2026-10-04: a sale of 13,188 USD and a commission of $20,500 (pesos) was refused («no puede ser igual o mayor que el precio»): the two numbers were compared as the same currency.
+    Now the commission's currency is asked with two buttons, and the summary and the record keep each amount in its own currency."""
+    from decimal import Decimal
+    sent = scene.say("Venta a Javier Duarte Carmona a Japón del 15 al 26 de marzo de 2027, total 13,188 dólares, con el mayorista Mayoreo Sol y tiene que pagar antes del 15 de febrero de 2027")
+    if "comisión" not in text_of(sent).lower():
+        return "ASKED", f"it did not ask for the commission: {text_of(sent)[:200]}"
+    sent = scene.say("$20,500")
+    if not has_buttons(sent) or "moneda es tu comisión" not in text_of(sent):
+        return "WRONG", f"it did not ask the commission's currency: {text_of(sent)[:300]}"
+    pesos = next((b for _, body in sent for b in body.get("buttons", []) if b["label"].startswith("Pesos")), None)
+    if pesos is None:
+        return "WRONG", f"no button for pesos: {text_of(sent)[:300]}"
+    sent = scene.say(button=pesos["id"])
+    body = text_of(sent)
+    if "Precio: $13,188 USD" not in body or "Comisión: $20,500 MXN" not in body:
+        return "WRONG", f"the summary does not keep each amount in its currency: {body[:400]}"
+    if new_operations(scene):
+        return "WRONG", "wrote before the confirmation"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT currency, sale_price, commission, commission_currency FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
+    ok = rows == [("USD", Decimal("13188.00"), Decimal("20500.00"), "MXN")]
+    return ("ok", "") if ok else ("WRONG", f"wrote {rows}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 

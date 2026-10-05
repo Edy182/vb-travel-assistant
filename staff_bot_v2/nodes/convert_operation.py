@@ -113,7 +113,7 @@ def load_quote(conn, tenant_id: int, operation_id: int) -> QuoteToConvert | None
             """
             SELECT o.id, o.folio_number, o.vendedor_id, o.version, c.name, c.phone_e164, o.destination, o.departure_city, o.hotel, o.hotel_category,
                    o.departure_date, o.return_date, o.payment_due_date, o.adults, o.children, o.children_ages, o.quoted_price, o.commission,
-                   o.supplier_id, o.supplier_name, o.booking_number, o.notes, o.currency
+                   o.supplier_id, o.supplier_name, o.booking_number, o.notes, o.currency, o.commission_currency
             FROM operations o JOIN clients c ON c.id = o.client_id
             WHERE o.id = %s AND o.tenant_id = %s AND o.type = 'quote' AND o.status = 'active'
             """, (operation_id, tenant_id))
@@ -122,11 +122,11 @@ def load_quote(conn, tenant_id: int, operation_id: int) -> QuoteToConvert | None
     if row is None:
         return None
     (op_id, folio, owner, version, client, phone, destination, city, hotel, category, departure, return_date, due, adults, children, ages, quoted, commission,
-     supplier_id, supplier_name, booking, notes, currency) = row
+     supplier_id, supplier_name, booking, notes, currency, commission_currency) = row
     data = OperationData(
         kind=Kind.SALE, primary_passenger=client, client_phone=phone, destination=destination, departure_date=departure, return_date=return_date,
         price=quoted, currency=None,  # asked: the stored currency cannot be told from the column's default
-        commission=commission, supplier_id=supplier_id, supplier_name=supplier_name or None, payment_due_date=due, adults=adults or None, children=children or None,
+        commission=commission, commission_currency=commission_currency, supplier_id=supplier_id, supplier_name=supplier_name or None, payment_due_date=due, adults=adults or None, children=children or None,
         children_ages=tuple(ages or ()), hotel=hotel or None, hotel_category=category or None, departure_city=city or None, booking_number=booking or None, notes=notes or None)
     snapshot = {"operation_id": op_id, "type": "quote", "quoted_price": None if quoted is None else str(quoted), "currency": currency,
                 "commission": None if commission is None else str(commission), "supplier_id": supplier_id,
@@ -163,10 +163,10 @@ def convert_quote(conn, tenant_id: int, salesperson_id: int, is_owner: bool, dat
             else:  # a quote may keep just the supplier's name; a sale needs the entry (the table's CHECK), so it is added in this same transaction
                 supplier_id = find_or_create_supplier(cur, tenant_id, salesperson_id, data.supplier_name, proposal_id)
             cur.execute(
-                "UPDATE operations SET type = 'sale', sale_price = %s, sale_date = %s, commission = %s, currency = %s, supplier_id = %s, supplier_name = %s, "
+                "UPDATE operations SET type = 'sale', sale_price = %s, sale_date = %s, commission = %s, commission_currency = %s, currency = %s, supplier_id = %s, supplier_name = %s, "
                 "payment_due_date = %s, booking_number = COALESCE(NULLIF(%s, ''), booking_number), version = version + 1, updated_at = now() "
                 "WHERE id = %s AND tenant_id = %s AND version = %s",
-                (data.price, data.operation_date or today, data.commission, data.currency, supplier_id, data.supplier_name or "", data.payment_due_date,
+                (data.price, data.operation_date or today, data.commission, data.commission_currency, data.currency, supplier_id, data.supplier_name or "", data.payment_due_date,
                  data.booking_number or "", operation_id, tenant_id, version_read))
             if cur.rowcount != 1:  # cannot happen under the lock; if it ever does it is a refusal, not a silent no-op
                 raise ConversionConflict("esa cotización cambió mientras confirmabas")

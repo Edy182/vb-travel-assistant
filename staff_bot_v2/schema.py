@@ -181,6 +181,8 @@ def _create_core(cur) -> None:
             )
         )
     """)
+    # The currency of the COMMISSION when it is not the sale's (a sale in USD whose commission is paid in pesos). NULL = the sale's own currency, which is what every earlier row means.
+    cur.execute("ALTER TABLE operations ADD COLUMN IF NOT EXISTS commission_currency TEXT CHECK (commission_currency IN ('MXN', 'USD', 'EUR'))")
     cur.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS idx_operations_folio
         ON operations (tenant_id, folio_number) WHERE folio_number IS NOT NULL

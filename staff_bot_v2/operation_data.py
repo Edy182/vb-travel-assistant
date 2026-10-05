@@ -40,6 +40,7 @@ class Field(StrEnum):
     PRICE = "price"
     CURRENCY = "currency"
     COMMISSION = "commission"
+    COMMISSION_CURRENCY = "commission_currency"   # asked only when the sale is not in pesos and a commission is given: it may be in the sale's currency or in pesos
     SUPPLIER = "supplier"
     PAYMENT_DUE_DATE = "payment_due_date"
     ADULTS = "adults"
@@ -52,7 +53,7 @@ CURRENCIES = ("MXN", "USD", "EUR")
 # Decided by Edgar (2026-09-29): a quote ALSO needs its supplier (a directory entry or, for now, just a name).
 QUOTE_REQUIRED = (Field.PRIMARY_PASSENGER, Field.DESTINATION, Field.DEPARTURE_DATE, Field.RETURN_DATE, Field.PRICE,
                   Field.SUPPLIER)
-SALE_EXTRA = (Field.CURRENCY, Field.COMMISSION, Field.PAYMENT_DUE_DATE)
+SALE_EXTRA = (Field.CURRENCY, Field.COMMISSION, Field.COMMISSION_CURRENCY, Field.PAYMENT_DUE_DATE)
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,7 @@ class OperationData:
     price: Decimal | None = None              # the quoted price of a quote, the sale price of a sale
     currency: str | None = None               # None = not said; the bot doesn't assume for a sale (REG-02)
     commission: Decimal | None = None
+    commission_currency: str | None = None    # None = the sale's own currency; a sale in USD can have its commission in MXN
     supplier_id: int | None = None            # an entry of the directory, when the name matched one (or a sale created it)
     supplier_name: str | None = None          # what was said or typed; a copy at registration time (survives a deleted supplier)
     payment_due_date: date | None = None
@@ -138,6 +140,18 @@ def has_last_name(name: str | None) -> bool:
     return len(words) >= 2
 
 
+def commission_in_the_price_currency(data: OperationData) -> bool:
+    """Whether the commission and the price can be compared as numbers: they are in the same currency (said, or pesos by default). For a draft, a commission whose currency is not settled yet (a sale in dollars, nobody said) is NOT
+    compared: the person is asked first, and it is compared on what they answer."""
+    return data.commission_currency == data.currency or (data.commission_currency is None and data.currency in (None, "MXN"))
+
+
+def commission_currency_settled(data: OperationData) -> bool:
+    """False only when the commission's currency has to be ASKED: a commission was given, the sale is in a currency that is not pesos, and nobody said which one the commission is in. Before the commission or the sale's currency are
+    known there is nothing to ask yet; for a sale in pesos the commission is in pesos. (Real chat, 2026-10-04: a sale in USD and a commission of 20,500 pesos were compared as the same currency and refused.)"""
+    return (data.commission is None or data.currency not in CURRENCIES or data.currency == "MXN" or data.commission_currency in CURRENCIES)
+
+
 def missing(data: OperationData) -> list[Field]:
     """What the person still has to give, in asking order. Empty means it can be confirmed."""
     absent: list[Field] = []
@@ -149,6 +163,7 @@ def missing(data: OperationData) -> list[Field]:
         Field.PRICE: data.price is not None,
         Field.CURRENCY: data.currency in CURRENCIES,
         Field.COMMISSION: data.commission is not None,
+        Field.COMMISSION_CURRENCY: commission_currency_settled(data),
         Field.SUPPLIER: data.supplier_id is not None or bool(clean_name(data.supplier_name)),
         Field.PAYMENT_DUE_DATE: data.payment_due_date is not None,
     }
@@ -169,7 +184,7 @@ def problems(data: OperationData) -> list[Problem]:
     if data.commission is not None:
         if data.commission < 0:
             found.append(Problem(Field.COMMISSION, "commission_negative"))
-        elif data.price is not None and data.price > 0 and data.commission >= data.price:
+        elif data.price is not None and data.price > 0 and data.commission >= data.price and commission_in_the_price_currency(data):   # amounts in two currencies are not compared
             found.append(Problem(Field.COMMISSION, "commission_not_below_price"))
     if data.currency is not None and data.currency not in CURRENCIES:
         found.append(Problem(Field.CURRENCY, "currency_unknown", data.currency))

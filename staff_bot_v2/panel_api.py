@@ -52,7 +52,7 @@ def sales(conn, tenant_id: int, limit: int = MAX_SALES) -> list[dict]:
         cur.execute(f"""
             SELECT o.id, o.folio_number AS folio, c.name AS cliente_nombre, COALESCE(c.phone_e164, '') AS cliente_telefono, COALESCE(v.nombre, '') AS vendedor_nombre,
                    o.destination AS destino, COALESCE(o.hotel, '') AS hotel, o.departure_date AS fecha_ida, o.return_date AS fecha_vuelta,
-                   COALESCE(o.sale_price, o.quoted_price) AS precio_venta, o.cost AS costo, o.commission AS comision, o.currency AS moneda,
+                   COALESCE(o.sale_price, o.quoted_price) AS precio_venta, o.cost AS costo, o.commission AS comision, COALESCE(o.commission_currency, o.currency) AS moneda_comision, o.currency AS moneda,
                    COALESCE(o.supplier_name, '') AS proveedor, COALESCE(o.booking_number, '') AS numero_reserva, {ESTATUS} AS estatus, COALESCE(o.notes, '') AS notas,
                    o.created_at, o.sale_date AS fecha_cierre, {PAID} AS abonado, o.payment_due_date AS fecha_limite_pago, COALESCE(o.closure_reason, '') AS motivo_cancelacion
             FROM operations o
@@ -86,12 +86,12 @@ def commissions(conn, tenant_id: int, months: int = 12) -> list[dict]:
     with conn.cursor() as cur:
         cur.execute("""
             SELECT to_char(date_trunc('month', COALESCE(o.sale_date, o.created_at::date)), 'YYYY-MM') AS mes, COALESCE(s.nombre, 'Sin asignar') AS staff,
-                   count(*) AS viajes, COALESCE(sum(o.sale_price), 0) AS vendido, COALESCE(sum(o.commission), 0) AS comision
+                   o.currency AS moneda, COALESCE(o.commission_currency, o.currency) AS moneda_comision, count(*) AS viajes, COALESCE(sum(o.sale_price), 0) AS vendido, COALESCE(sum(o.commission), 0) AS comision
             FROM operations o
             LEFT JOIN vendedores s ON s.id = o.vendedor_id AND s.tenant_id = o.tenant_id
             WHERE o.tenant_id = %s AND o.type = 'sale' AND o.status = 'active'
               AND COALESCE(o.sale_date, o.created_at::date) >= (date_trunc('month', now()) - (%s || ' months')::interval)::date
-            GROUP BY 1, 2
+            GROUP BY 1, 2, 3, 4
             ORDER BY 1 DESC, comision DESC""", (tenant_id, months))
         return _rows(cur)
 
@@ -135,7 +135,7 @@ def upcoming(conn, tenant_id: int, days: int = 30) -> dict:
         to_settle = _rows(cur)
         cur.execute("""
             SELECT o.id, o.folio_number AS folio, c.name AS cliente_nombre, o.destination AS destino, o.departure_date AS fecha_ida, o.sale_price AS precio_venta,
-                   o.commission AS comision, o.currency AS moneda
+                   o.commission AS comision, COALESCE(o.commission_currency, o.currency) AS moneda_comision, o.currency AS moneda
             FROM operations o JOIN clients c ON c.id = o.client_id AND c.tenant_id = o.tenant_id
             WHERE o.tenant_id = %s AND o.type = 'sale' AND o.status = 'active' AND o.departure_date IS NOT NULL AND o.departure_date >= CURRENT_DATE
             ORDER BY o.departure_date""", (tenant_id,))

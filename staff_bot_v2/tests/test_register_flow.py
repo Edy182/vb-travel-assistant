@@ -175,6 +175,8 @@ def test_a_whole_sale_is_completed_field_by_field_and_registered(scene):
 
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
     asked = scene.say("3,000")
+    assert asked[0][0] == "buttons" and "moneda es tu comisión" in bodies(asked)[0]          # a sale in dollars: is the commission in dollars or in pesos?
+    asked = scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Dólares")))
     assert "fecha límite de pago" in bodies(asked)[0]
     scene.model.will(route(answers=AP.YES), reading(payment_due_date=got("2026-11-30", "30 de noviembre")))
     proposed = scene.say("30 de noviembre")
@@ -183,6 +185,45 @@ def test_a_whole_sale_is_completed_field_by_field_and_registered(scene):
     scene.say(button=proposal_button(proposed, "ok"))
     [(kind, status, destination, price, currency, supplier_id, folio, client_id)] = operations(scene)
     assert (kind, currency) == ("sale", "USD") and price == Decimal("48000.00")
+
+
+def _sale_in_dollars_with_a_commission_of(scene, amount):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**FULL))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
+    asked = scene.say(button=asked[0][1]["buttons"][1]["id"])          # Dólares (USD)
+    scene.model.will(route(answers=AP.YES), reading(commission=got(amount, amount)))
+    return scene.say(amount)
+
+
+def test_a_commission_in_pesos_on_a_sale_in_dollars_is_asked_not_compared_and_is_written_with_its_own_currency(scene):
+    """Real chat, 2026-10-04: a sale in USD and a commission of 20,500 pesos were taken as the same currency and refused («no puede ser igual o mayor que el precio»)."""
+    asked = _sale_in_dollars_with_a_commission_of(scene, "60000")        # more than the price (48,000 USD) as a number: only a different currency makes it possible
+    assert asked[0][0] == "buttons" and "moneda es tu comisión" in bodies(asked)[0]
+    assert [b["label"] for b in asked[0][1]["buttons"]] == ["Pesos (MXN)", "Dólares (USD)"]
+    asked = scene.say(button=asked[0][1]["buttons"][0]["id"])           # pesos
+    assert "fecha límite de pago" in bodies(asked)[0]
+    scene.model.will(route(answers=AP.YES), reading(payment_due_date=got("2026-11-30", "30 de noviembre")))
+    proposed = scene.say("30 de noviembre")
+    assert "Precio: $48,000 USD" in proposed[0][1]["body"] and "Comisión: $60,000 MXN" in proposed[0][1]["body"]
+    scene.say(button=proposal_button(proposed, "ok"))
+    assert scene.rows("SELECT currency, commission, commission_currency FROM operations WHERE tenant_id = %s") == [("USD", Decimal("60000.00"), "MXN")]
+
+
+def test_a_commission_in_the_same_currency_that_is_not_below_the_price_is_still_refused(scene):
+    asked = _sale_in_dollars_with_a_commission_of(scene, "60000")
+    asked = scene.say(button=asked[0][1]["buttons"][1]["id"])           # dollars: now both are USD and 60,000 is not below 48,000
+    assert "La comisión no puede ser igual o mayor que el precio." in bodies(asked)[0] and operations(scene) == []
+
+
+def test_a_sale_in_pesos_never_asks_the_currency_of_its_commission(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**FULL))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
+    asked = scene.say(button=asked[0][1]["buttons"][0]["id"])           # Pesos (MXN)
+    scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3000")))
+    asked = scene.say("3000")
+    assert "moneda es tu comisión" not in bodies(asked)[0] and "fecha límite de pago" in bodies(asked)[0]
 
 
 def test_a_return_before_the_departure_is_emptied_and_asked_again_with_the_reason(scene):
