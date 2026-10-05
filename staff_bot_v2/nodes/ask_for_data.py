@@ -145,6 +145,7 @@ FIELD_QUESTION = {
     DataField.PAYMENT_DUE_DATE.value: "¿Cuál es la fecha límite de pago?",
     DataField.CHILDREN.value: "¿Cuántos menores viajan y qué edades tienen?",
     DataField.SUPPLIER.value: "¿Con qué proveedor es? Dime su nombre.",
+    DataField.OPERATION_DATE.value: "¿Qué día se vendió? (por ejemplo: 10 de septiembre de 2026)",
 }
 
 
@@ -159,6 +160,7 @@ FIELD_PHRASE = {
     DataField.PAYMENT_DUE_DATE.value: "la fecha límite de pago",
     DataField.SUPPLIER.value: "el proveedor",
     DataField.CHILDREN.value: "cuántos menores viajan y sus edades",
+    DataField.OPERATION_DATE.value: "el día que se vendió",
 }
 
 

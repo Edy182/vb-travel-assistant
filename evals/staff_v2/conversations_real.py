@@ -2270,6 +2270,23 @@ def pay_a_sale_said_to_be_paid_in_full_later_proposes_the_whole_balance_as_one_p
     return ("ok", "") if rows == [(Decimal("15988.00"), "USD")] else ("WRONG", f"payments: {rows}")
 
 
+def register_a_sale_of_a_trip_that_already_happened_asks_the_day_it_was_sold(scene):
+    """Edgar's real chat of 2026-10-04: a sale of September was registered in October and counted as October's (the bot assumed today). When the trip already happened the booking date is ASKED, and what the person
+    answers is the date that drives the reports."""
+    from datetime import date
+    sent = scene.say("Venta a Javier Duarte Carmona a Japón del 15 al 26 de septiembre de 2026, total 15,988 pesos, con el mayorista Mayoreo Sol, mi comisión es de $3,000 y tenía que pagar antes del 15 de agosto de 2026")
+    if "qué día se vendió" not in text_of(sent).lower():
+        return "WRONG", f"it did not ask the day the sale was made: {text_of(sent)[:300]}"
+    if new_operations(scene):
+        return "WRONG", "wrote before the confirmation"
+    sent = scene.say("el 10 de septiembre de 2026")
+    if "Fecha: 10 sep 2026" not in text_of(sent):
+        return "WRONG", f"the summary does not carry the day it was sold: {text_of(sent)[:400]}"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT sale_date FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
+    return ("ok", "") if rows == [(date(2026, 9, 10),)] else ("WRONG", f"sale dates: {rows}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 

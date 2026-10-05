@@ -62,14 +62,14 @@ MAX_PROBLEMS = 12           # a draft has fewer kinds of problem than this: more
 # How a labelled reply is written for `read_material`, per field: "Precio total: 48 mil" reads as the price of a trip.
 FIELD_LABEL = {Field.DEPARTURE_DATE: "Fecha de salida", Field.RETURN_DATE: "Fecha de regreso", Field.PRICE: "Precio total del viaje",
                Field.COMMISSION: "Comisión (monto)", Field.PAYMENT_DUE_DATE: "Fecha límite de pago",
-               Field.CHILDREN: "Menores que viajan y sus edades"}
+               Field.CHILDREN: "Menores que viajan y sus edades", Field.OPERATION_DATE: "Fecha en que se vendió"}
 # `read_material` speaks in its own field names (`MaterialOutput`); these are the ones a labelled answer may fill.
 MATERIAL_KEYS = {Field.DEPARTURE_DATE: "departure_date", Field.RETURN_DATE: "return_date", Field.PRICE: "price",
-                 Field.COMMISSION: "commission", Field.PAYMENT_DUE_DATE: "payment_due_date", Field.CHILDREN: "children"}
+                 Field.COMMISSION: "commission", Field.PAYMENT_DUE_DATE: "payment_due_date", Field.CHILDREN: "children", Field.OPERATION_DATE: "operation_date"}
 # The key `summaries` looks for in `doubts` for each attribute of the data (a corrected value is no longer doubted).
 DOUBT_KEY = {"primary_passenger": "client_name", "destination": "destination", "departure_date": "departure_date",
              "return_date": "return_date", "price": "price", "currency": "currency", "commission": "commission",
-             "supplier_name": "supplier", "payment_due_date": "payment_due_date", "adults": "adults", "children": "children",
+             "supplier_name": "supplier", "payment_due_date": "payment_due_date", "operation_date": "operation_date", "adults": "adults", "children": "children",
              "children_ages": "children_ages", "hotel": "hotel", "hotel_category": "hotel_category"}
 
 # What a wrong value is told to the person as, by the `problems` code, and which attributes are emptied so it can be asked again.
@@ -250,6 +250,10 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
         group = _group(absent)
         if Field.PRICE in group and price_unclear:  # REG-08: a price that is not stated as a total is asked, never guessed; say why
             note = "El precio que leí no dice si es el total del viaje o por persona."
+    if asked is None and data.kind == Kind.SALE and data.operation_date is None and data.departure_date and data.departure_date < today \
+            and drafts.draft_operation_id(conn, tenant_id, person, draft_id) is None:
+        # The trip already happened: a sale of it was not made today, and the booking date drives the reports. Asked instead of assumed (a conversion is today's by nature, so it is not asked).
+        asked, group, note = Field.OPERATION_DATE, [Field.OPERATION_DATE], "El viaje ya ocurrió, así que la venta no fue de hoy."
     if asked is None:
         operation_id = drafts.draft_operation_id(conn, tenant_id, person, draft_id)
         if operation_id is None:
@@ -410,7 +414,7 @@ def _misread_note(field: Field, extraction: Extraction) -> str:
 
 def _filled(field: Field, data: OperationData) -> bool:
     value = {Field.DEPARTURE_DATE: data.departure_date, Field.RETURN_DATE: data.return_date, Field.PRICE: data.price,
-             Field.COMMISSION: data.commission, Field.PAYMENT_DUE_DATE: data.payment_due_date, Field.CHILDREN: data.children}[field]
+             Field.COMMISSION: data.commission, Field.PAYMENT_DUE_DATE: data.payment_due_date, Field.CHILDREN: data.children, Field.OPERATION_DATE: data.operation_date}[field]
     return value is not None
 
 
@@ -547,7 +551,7 @@ def _fix_again(conn, user: User, draft_id: int, data: OperationData, note: str) 
 
 
 SHORT_FIELD = {Field.PRIMARY_PASSENGER: "nombre completo", Field.DESTINATION: "destino", Field.DEPARTURE_DATE: "salida", Field.RETURN_DATE: "regreso",
-               Field.PRICE: "precio", Field.CURRENCY: "moneda", Field.COMMISSION: "comisión", Field.COMMISSION_CURRENCY: "moneda de la comisión", Field.SUPPLIER: "proveedor", Field.PAYMENT_DUE_DATE: "pago límite"}
+               Field.PRICE: "precio", Field.CURRENCY: "moneda", Field.COMMISSION: "comisión", Field.COMMISSION_CURRENCY: "moneda de la comisión", Field.SUPPLIER: "proveedor", Field.PAYMENT_DUE_DATE: "pago límite", Field.OPERATION_DATE: "fecha de venta"}
 
 
 def describe_draft(data: OperationData) -> tuple[str, str]:

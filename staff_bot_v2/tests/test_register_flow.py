@@ -744,3 +744,42 @@ def test_a_sale_not_said_to_be_paid_proposes_no_payment(scene):
     done = scene.say(button=proposal_button(proposed, "ok"))
     assert len(done) == 1 and scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s") == [(0,)]
 
+
+PAST = MESSAGE.replace("20 de diciembre de 2026", "15 de septiembre de 2026").replace("27 de diciembre de 2026", "26 de septiembre de 2026").replace("Cotización", "Venta")
+PAST_FULL = dict(FULL, departure_date=got("2026-09-15", "sale el 15 de septiembre de 2026"), return_date=got("2026-09-26", "regresa el 26 de septiembre de 2026"))
+
+
+def _past_sale_until_the_due_date(scene, **extra):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**{**PAST_FULL, **extra}))
+    asked = scene.say(PAST + (" Vendí el 10 de septiembre." if "operation_date" in extra else ""))
+    asked = scene.say(button=asked[0][1]["buttons"][0]["id"])                      # Pesos (MXN)
+    scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
+    scene.say("3,000")
+    scene.model.will(route(answers=AP.YES), reading(payment_due_date=got("2026-08-15", "15 de agosto")))
+    return scene.say("15 de agosto")
+
+
+def test_a_sale_of_a_trip_that_already_happened_asks_the_day_it_was_sold_and_keeps_it(scene):
+    """Real chat, 2026-10-04: a sale of September registered in October counted as October's (the bot assumed today). The trip already passed, so the booking date is asked, not assumed."""
+    asked = _past_sale_until_the_due_date(scene)
+    assert "El viaje ya ocurrió" in bodies(asked)[0] and "¿Qué día se vendió?" in bodies(asked)[0] and operations(scene) == []
+    scene.model.will(route(answers=AP.YES), reading(operation_date=got("2026-09-10", "10 de septiembre de 2026")))
+    proposed = scene.say("10 de septiembre de 2026")
+    assert "Fecha: 10 sep 2026" in proposed[0][1]["body"]
+    scene.say(button=proposal_button(proposed, "ok"))
+    from datetime import date
+    assert scene.rows("SELECT sale_date FROM operations WHERE tenant_id = %s") == [(date(2026, 9, 10),)]
+
+
+def test_a_sale_that_already_says_the_day_it_was_closed_does_not_ask_it(scene):
+    proposed = _past_sale_until_the_due_date(scene, operation_date=got("2026-09-10", "Vendí el 10 de septiembre"))
+    assert "¿Qué día se vendió?" not in bodies(proposed)[0]
+
+
+def test_a_quote_or_a_trip_still_to_come_never_asks_the_day_it_was_sold(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**PAST_FULL))
+    asked = scene.say(PAST.replace("Venta", "Cotización"))
+    assert "¿Qué día se vendió?" not in bodies(asked)[0]                           # a quote: nothing was sold
+

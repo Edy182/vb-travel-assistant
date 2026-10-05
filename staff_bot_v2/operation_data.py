@@ -40,6 +40,7 @@ class Field(StrEnum):
     PRICE = "price"
     CURRENCY = "currency"
     COMMISSION = "commission"
+    OPERATION_DATE = "operation_date"            # the day a SALE was closed: asked only when the trip already happened (a sale of a past trip was not made today)
     COMMISSION_CURRENCY = "commission_currency"   # asked only when the sale is not in pesos and a commission is given: it may be in the sale's currency or in pesos
     SUPPLIER = "supplier"
     PAYMENT_DUE_DATE = "payment_due_date"
