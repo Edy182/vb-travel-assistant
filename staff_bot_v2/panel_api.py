@@ -70,7 +70,9 @@ def clients(conn, tenant_id: int, limit: int = MAX_CLIENTS) -> list[dict]:
             SELECT c.id, c.name AS nombre, COALESCE(c.phone_e164, '') AS telefono, COALESCE(c.email, '') AS email,
                    count(o.id) AS viajes,
                    count(o.id) FILTER (WHERE o.type = 'sale' AND o.status = 'active') AS vendidos,
-                   COALESCE(sum(o.sale_price) FILTER (WHERE o.type = 'sale' AND o.status = 'active'), 0) AS vendido,
+                   (SELECT COALESCE(jsonb_object_agg(t.moneda, t.total), '{}'::jsonb)
+                      FROM (SELECT x.currency AS moneda, sum(x.sale_price) AS total FROM operations x
+                            WHERE x.client_id = c.id AND x.tenant_id = c.tenant_id AND x.type = 'sale' AND x.status = 'active' GROUP BY 1) t) AS vendido_por_moneda,
                    max(o.created_at) AS ultimo
             FROM clients c
             LEFT JOIN operations o ON o.client_id = c.id AND o.tenant_id = c.tenant_id
@@ -100,10 +102,19 @@ def report(conn, tenant_id: int) -> dict:
     """How many were quoted, how many closed and why they fell. What was closed as a data-entry error is in none of the three counts and is returned apart."""
     with conn.cursor() as cur:
         cur.execute(f"""
-            SELECT {ESTATUS} AS estatus, count(*) AS n, COALESCE(sum(COALESCE(o.sale_price, o.quoted_price)), 0) AS monto
+            SELECT {ESTATUS} AS estatus, count(*) AS n
             FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s
             GROUP BY 1""", (tenant_id, MOTIVO_ERROR_CAPTURA))
         by_status = _rows(cur)
+        cur.execute(f"""
+            SELECT {ESTATUS} AS estatus, o.currency AS moneda, COALESCE(sum(COALESCE(o.sale_price, o.quoted_price)), 0) AS monto
+            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s
+            GROUP BY 1, 2""", (tenant_id, MOTIVO_ERROR_CAPTURA))
+        amounts: dict[str, dict[str, float]] = {}
+        for row in _rows(cur):   # an amount is never added across currencies: each status carries one total per currency
+            amounts.setdefault(row["estatus"], {})[row["moneda"]] = row["monto"]
+        for row in by_status:
+            row["monto_por_moneda"] = amounts.get(row["estatus"], {})
         cur.execute("""
             SELECT COALESCE(NULLIF(o.closure_reason, ''), 'Sin motivo') AS motivo, count(*) AS n
             FROM operations o WHERE o.tenant_id = %s AND o.status IN ('cancelled', 'lost') AND o.closure_reason IS DISTINCT FROM %s

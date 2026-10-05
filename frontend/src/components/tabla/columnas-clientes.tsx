@@ -3,7 +3,7 @@
 /** Las columnas de la tabla de clientes, para la `DataTable` del template. */
 
 import { ColumnDef, createColumnHelper } from "@tanstack/react-table";
-import { dinero, fecha } from "@/components/panel";
+import { dinero, fecha, montosDe } from "@/components/panel";
 
 export interface Cliente {
   id: number;
@@ -12,7 +12,7 @@ export interface Cliente {
   email: string;
   viajes: number;
   vendidos: number;
-  vendido: number;
+  vendido_por_moneda: Record<string, number>;
   ultimo: string | null;
 }
 
@@ -47,13 +47,16 @@ export const columnasClientes = [
       </span>
     ),
   }),
-  col.accessor("vendido", {
+  col.accessor((c) => montosDe(c.vendido_por_moneda).reduce((s, m) => s + m.total, 0), {
+    id: "vendido",
     header: "Comprado",
     enableSorting: true,
     meta: { className: "text-right", displayName: "Comprado" },
-    cell: ({ getValue }) => (
+    cell: ({ row }) => (
       <span className="tabular-nums text-gray-900 dark:text-gray-50">
-        {dinero(getValue() as number)}
+        {montosDe(row.original.vendido_por_moneda)
+          .map((m) => dinero(m.total, m.moneda, true))
+          .join(" · ")}
       </span>
     ),
   }),

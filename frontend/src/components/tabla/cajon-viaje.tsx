@@ -197,7 +197,7 @@ export function CajonViaje({
             <Dato etiqueta="Costo" valor={dinero(viaje.costo, viaje.moneda)} />
             <Dato
               etiqueta="Comisión"
-              valor={dinero(viaje.comision, viaje.moneda)}
+              valor={dinero(viaje.comision, viaje.moneda_comision ?? viaje.moneda)}
             />
             {viaje.abonado > 0 || viaje.fecha_limite_pago ? (
               <>

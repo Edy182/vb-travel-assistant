@@ -8,6 +8,8 @@ import { dinero, mes } from "@/components/panel";
 export interface Comision {
   mes: string;
   staff: string;
+  moneda: string;
+  moneda_comision: string;
   viajes: number;
   vendido: number;
   comision: number;
@@ -32,17 +34,19 @@ export function columnasComisiones({ hayEquipo }: { hayEquipo: boolean }) {
       header: "Vendido",
       enableSorting: true,
       meta: { className: "text-right", displayName: "Vendido" },
-      cell: ({ getValue }) => (
-        <span className="tabular-nums">{dinero(getValue() as number)}</span>
+      cell: ({ row, getValue }) => (
+        <span className="tabular-nums">
+          {dinero(getValue() as number, row.original.moneda)}
+        </span>
       ),
     }),
     col.accessor("comision", {
       header: "Comisión",
       enableSorting: true,
       meta: { className: "text-right", displayName: "Comisión" },
-      cell: ({ getValue }) => (
+      cell: ({ row, getValue }) => (
         <span className="font-medium tabular-nums text-gray-900 dark:text-gray-50">
-          {dinero(getValue() as number)}
+          {dinero(getValue() as number, row.original.moneda_comision)}
         </span>
       ),
     }),

@@ -46,16 +46,30 @@ export function Tarjeta({
   pie,
 }: {
   etiqueta: string;
-  valor: string;
+  // Una lista cuando el total tiene más de una moneda: un renglón por moneda,
+  // nunca sumadas (`$15,988 USD` y `$20,500 MXN`).
+  valor: string | string[];
   pie?: string;
 }) {
+  const lineas = Array.isArray(valor) ? valor : [valor];
   return (
     <Card>
       <dt className="text-sm font-bold text-gray-900 dark:text-gray-50">
         {etiqueta}
       </dt>
       <dd className="mt-2 flex items-baseline gap-2">
-        <span className="text-xl text-gray-900 dark:text-gray-50">{valor}</span>
+        <div className="flex flex-col">
+          {lineas.map((linea) => (
+            <span
+              key={linea}
+              className={`${
+                lineas.length > 1 ? "text-lg" : "text-xl"
+              } text-gray-900 dark:text-gray-50`}
+            >
+              {linea}
+            </span>
+          ))}
+        </div>
         {pie ? <span className="text-sm text-gray-500">{pie}</span> : null}
       </dd>
     </Card>

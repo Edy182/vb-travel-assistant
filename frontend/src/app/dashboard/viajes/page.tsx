@@ -19,7 +19,7 @@ import { RiDownloadLine } from "@remixicon/react";
 import { getVentas } from "@/lib/api";
 import { useSesion } from "@/hooks/useSesion";
 import { useDatos } from "@/hooks/useDatos";
-import { cuando, dinero, fecha, mes } from "@/components/panel";
+import { cuando, dinero, fecha, lineasDeDinero, mes, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Encabezado, Fondo, Tarjeta } from "@/components/tremor/shell";
 import { Badge } from "@/components/tremor/Badge";
@@ -177,8 +177,8 @@ export default function ViajesPage() {
   }, [filtrados]);
 
   const vendidas = filtrados.filter((v) => v.estatus === "vendida");
-  const totalVendido = vendidas.reduce((s, v) => s + (v.precio_venta || 0), 0);
-  const totalComision = vendidas.reduce((s, v) => s + (v.comision || 0), 0);
+  const totalVendido = sumarPorMoneda(vendidas, (v) => v.precio_venta, (v) => v.moneda);
+  const totalComision = sumarPorMoneda(vendidas, (v) => v.comision, (v) => v.moneda_comision ?? v.moneda);
   const columnas = hayEquipo ? 8 : 7;
 
   return (
@@ -196,8 +196,8 @@ export default function ViajesPage() {
         <div className="mt-6 space-y-6 lg:mt-10">
           {!cargando && vendidas.length > 0 && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-2xl">
-              <Tarjeta etiqueta="Vendido" valor={dinero(totalVendido)} />
-              <Tarjeta etiqueta="Comisión" valor={dinero(totalComision)} />
+              <Tarjeta etiqueta="Vendido" valor={lineasDeDinero(totalVendido)} />
+              <Tarjeta etiqueta="Comisión" valor={lineasDeDinero(totalComision)} />
             </div>
           )}
 
