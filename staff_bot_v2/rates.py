@@ -23,6 +23,8 @@ from decimal import Decimal
 log = logging.getLogger(__name__)
 
 API = "https://api.frankfurter.dev/v1/{day}?base={currency}&symbols=MXN"
+# The API answers 403 to the default `Python-urllib` identifier from Railway (found on the first deploy, 2026-10-04: from a laptop it answered, from the server it did not): a named client is allowed.
+USER_AGENT = "voyage-staff-bot/1.0 (panel exchange-rate estimates)"
 TIMEOUT_SECONDS = 4
 MAX_FETCHES_PER_CALL = 8   # a page asks for a few distinct (currency, day) pairs; more than this in one request is a bug, not a use
 
@@ -30,7 +32,8 @@ MAX_FETCHES_PER_CALL = 8   # a page asks for a few distinct (currency, day) pair
 def fetch_from_api(currency: str, day: date) -> Decimal | None:
     """MXN per 1 `currency` on `day` (or the previous business day), or None if the API cannot say."""
     try:
-        with urllib.request.urlopen(API.format(day=day.isoformat(), currency=currency), timeout=TIMEOUT_SECONDS) as response:   # noqa: S310 - a fixed https address
+        request = urllib.request.Request(API.format(day=day.isoformat(), currency=currency), headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:   # noqa: S310 - a fixed https address
             body = json.load(response)
         return Decimal(str(body["rates"]["MXN"]))
     except Exception:  # noqa: BLE001 - no estimate is better than a broken page
