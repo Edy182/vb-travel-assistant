@@ -94,6 +94,7 @@ class QuestionKind(StrEnum):
     WHICH_CONTACT = "which_contact"        # which of a supplier's contact people
     MATERIAL_KIND = "material_kind"        # an uploaded chat arrived: is it a quote or a sale? two buttons (document 34 D9)
     CLOSURE_REASON = "closure_reason"      # why it is cancelled: the numbered list of document 08, free text read by `interpret_reason` (CAN-01)
+    DISCARD_DRAFT = "discard_draft"        # the person said, in their own words, to throw away the registration in progress: two buttons, nothing is discarded before the tap
 
 
 @dataclass(frozen=True)
@@ -195,6 +196,8 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         return f"{_register_lead(subject)} ¿En qué moneda es?".strip()
     if kind == QuestionKind.MATERIAL_KIND:
         return "Recibí la conversación. ¿Es una cotización o una venta?"
+    if kind == QuestionKind.DISCARD_DRAFT:
+        return f"¿Descarto {subject.get('what') or 'el registro que llevas'}? No registraré nada y se pierde lo que llevo."
     if kind == QuestionKind.WHICH_DRAFT:
         return "Tienes varios borradores sin terminar. ¿Cuál retomo?"
     if kind == QuestionKind.WHICH_PENDING:

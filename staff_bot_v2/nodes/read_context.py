@@ -81,7 +81,8 @@ class UnderstandContext:
 # The kinds of question that belong to a registration: the ones with a way back (resuming the draft), so the ones whose capture of typed replies is bounded.
 CAPTURE_BOUNDED_KINDS = (QuestionKind.COMPLETE_DRAFT.value, QuestionKind.WHICH_CURRENCY.value, QuestionKind.FIX_WHAT.value, QuestionKind.WHICH_DRAFT.value,
                          QuestionKind.PAYMENT_DATA.value, QuestionKind.CHANGE_DATA.value, QuestionKind.CLOSURE_REASON.value,
-                         QuestionKind.AMOUNT_SCOPE.value, QuestionKind.WHICH_PAYMENT.value, QuestionKind.WHICH_FOR_TOTAL.value, QuestionKind.WHICH_SCOPE.value)
+                         QuestionKind.AMOUNT_SCOPE.value, QuestionKind.WHICH_PAYMENT.value, QuestionKind.WHICH_FOR_TOTAL.value, QuestionKind.WHICH_SCOPE.value,
+                         QuestionKind.DISCARD_DRAFT.value)
 # The questions of reminders and suppliers: bounded to `SHORT_CAPTURE_HOURS` (see there).
 SHORT_CAPTURE_KINDS = (QuestionKind.REMINDER_DATA.value, QuestionKind.WHICH_WHEN.value, QuestionKind.WHICH_REMINDER.value, QuestionKind.POSTPONE_WHEN.value, QuestionKind.REMINDER_FIELD.value,
                        QuestionKind.SUPPLIER_DATA.value, QuestionKind.SUPPLIER_CHOICE.value, QuestionKind.WHICH_SUPPLIER.value, QuestionKind.WHICH_CONTACT.value)

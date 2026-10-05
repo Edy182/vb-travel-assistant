@@ -124,3 +124,77 @@ def test_in_the_middle_of_a_registration_the_link_is_not_built_but_the_word_that
     scene.model.will(route(answers=AP.YES), reading(), AssistStep(tool="upload_link", text=None))
     said = bodies(scene.say("voy a subir un chat"))[0]
     assert "escríbeme «chat»" in said and "/subir/" not in said
+
+
+# ---- «Descartar» in their own words, in the middle of a registration (real chat, 2026-10-05) ----
+
+def unclear():
+    from staff_bot_v2.nodes.classify_request import ClassifyRequestOutput
+    return ClassifyRequestOutput(answers_pending=AP.NO, requests=[], special="unclear", operation_reference=None)
+
+
+def keep():
+    return register_agent.DiscardStep(tool="keep", draft_number=None)
+
+
+def discard(number=1):
+    return register_agent.DiscardStep(tool="discard", draft_number=number)
+
+
+def button_of(sent, label):
+    return next(b["id"] for _, body in sent for b in (body.get("buttons") or []) if label in b["label"])
+
+
+def a_registration_in_progress(scene):
+    scene.model.will(route(1), reading(**{**FULL, "price": NONE, "price_basis": "unknown"}))
+    asked = scene.say(MESSAGE)
+    assert "precio" in bodies(asked)[0].lower() and draft_status(scene) == ["open"]
+
+
+def test_a_message_the_router_cannot_place_asks_whether_to_discard_the_registration_and_discards_only_on_the_tap(on, scene):
+    a_registration_in_progress(scene)
+    scene.model.will(unclear(), discard(1))
+    asked = scene.say("mejor ya no la registres")
+    assert "¿Descarto la cotización de Julián Rivas Carmona" in bodies(asked)[0] and "No estoy seguro" not in " ".join(bodies(asked))      # the question REPLACES the router's «no estoy seguro»
+    assert draft_status(scene) == ["open"] and operations(scene) == []                                                                       # nothing is lost before the tap
+    sent = scene.say(button=button_of(asked, "Sí"))
+    assert "Descarté la cotización de Julián Rivas Carmona. No registré nada." in bodies(sent)[0] and draft_status(scene) == ["discarded"] and operations(scene) == []
+
+
+def test_saying_no_keeps_the_registration_open(on, scene):
+    a_registration_in_progress(scene)
+    scene.model.will(unclear(), discard(1))
+    asked = scene.say("descártala")
+    sent = scene.say(button=button_of(asked, "No"))
+    assert "lo dejo abierto" in bodies(sent)[0] and draft_status(scene) == ["open"]
+
+
+def test_anything_else_the_router_cannot_place_keeps_the_fixed_message_and_nothing_is_asked(on, scene):
+    a_registration_in_progress(scene)
+    scene.model.will(unclear(), keep())
+    said = bodies(scene.say("cancela la venta de Norma"))
+    assert "No estoy seguro" in said[0] and draft_status(scene) == ["open"]
+
+
+def test_with_no_registration_in_progress_the_agent_is_never_called_and_with_the_flag_off_neither(scene, monkeypatch):
+    scene.model.will(unclear())
+    said = bodies(scene.say("descártala"))
+    assert "No estoy seguro" in said[0] and scene.model.calls == 1                                                                           # only the router (the agent is off by default)
+    monkeypatch.setenv(register_agent.ENV_FLAG, "1")
+    scene.model.will(unclear())
+    assert "No estoy seguro" in bodies(scene.say("descártala"))[0] and scene.model.calls == 2                                                # on, but nothing in progress: no call
+
+
+def test_a_number_the_agent_invents_is_ignored_and_the_draft_comes_from_the_code(on, scene):
+    a_registration_in_progress(scene)
+    scene.model.will(unclear(), discard(7))
+    assert "No estoy seguro" in bodies(scene.say("descártala"))[0] and draft_status(scene) == ["open"]
+
+
+def test_inside_a_question_the_agents_discard_also_asks_to_confirm_first(on, scene):
+    a_registration_in_progress(scene)
+    scene.model.will(route(answers=AP.YES), reading(), AssistStep(tool="discard", text=None))
+    asked = scene.say("ya no, olvídalo")
+    assert "¿Descarto la cotización de Julián Rivas Carmona" in bodies(asked)[0] and draft_status(scene) == ["open"]
+    scene.say(button=button_of(asked, "Sí"))
+    assert draft_status(scene) == ["discarded"]

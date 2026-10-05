@@ -28,7 +28,7 @@ from __future__ import annotations
 import psycopg
 from langgraph.types import RetryPolicy
 
-from staff_bot_v2 import change_flow, chat_upload, documents_agent, documents_flow, download_links, llm, notice_flow, payment_flow, query_flow, register_flow, reminder_flow, spend, supplier_flow
+from staff_bot_v2 import change_flow, chat_upload, documents_agent, documents_flow, download_links, llm, notice_flow, payment_flow, query_flow, register_agent, register_flow, reminder_flow, spend, supplier_flow
 from staff_bot_v2.contracts import ResultType, State
 from staff_bot_v2.focus import conversation_of
 from staff_bot_v2.nodes import which_pending
@@ -142,8 +142,22 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     def not_built(state: State) -> dict:
         return {"result": _result(ResultType.NOT_DONE, reason="eso todavía no lo sé hacer por aquí.")}
 
+    def unclear_assist(state: State) -> dict:
+        """EXPERIMENT (`REGISTER_AGENT=1`, document 06): a message the router could not place, while a registration is in progress: the agent decides whether they ask to throw it away (the confirmation is asked)."""
+        if state["input"].get("files"):
+            return {}
+        text = (state.get("context") or {}).get("queued_text") or state["input"].get("text", "")
+        try:
+            update = register_flow.unclear_step(get_conn(), register_model, state["user"], text)
+            return {**update, "result": None} if update else {}   # the question REPLACES the router's «no estoy seguro»: `respond` would send both
+        except (spend.BudgetExceeded, spend.ProviderCapError):
+            return {}   # a spend limit never loses the fixed answer
+
     def by_route(state: State) -> str:
-        return BUILT_ROUTES.get(state["route"], "not_built")
+        node = BUILT_ROUTES.get(state["route"], "not_built")
+        if node == "respond" and register_agent.enabled() and (state.get("result") or {}).get("type") == ResultType.UNCLEAR.value:
+            return "unclear_assist"
+        return node
 
     graph = StateGraph(State)
     graph.add_node("understand", make_understand(get_conn, router_adapter or adapter).compile())
@@ -162,10 +176,12 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("ask_which", ask_which, retry_policy=DB_RETRY)
     graph.add_node("resume_draft", resume_draft)
     graph.add_node("not_built", not_built)
+    graph.add_node("unclear_assist", unclear_assist)
     graph.add_node("respond", make_respond(get_conn), retry_policy=DB_RETRY)
     graph.add_edge(START, "understand")
-    graph.add_conditional_edges("understand", by_route, ["documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "respond", "not_built"])
+    graph.add_conditional_edges("understand", by_route, ["documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "respond", "unclear_assist", "not_built"])
     for node in ("documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "not_built"):
         graph.add_edge(node, "respond")
+    graph.add_edge("unclear_assist", "respond")
     graph.add_edge("respond", END)
     return graph
