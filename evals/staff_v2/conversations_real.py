@@ -1123,13 +1123,13 @@ def rows_of_payments(scene, operation_id):
 
 
 def pay_agent_an_answer_with_nothing_to_use_gets_a_better_question_then_the_amount_fills_it(scene):
-    """`--payment-agent` (document 10): the bot asked for the amount and the answer («lo depositó por transferencia») gave it nothing to read: instead of the same fixed question again, the agent asks the follow-up in its own
+    """`--payment-agent` (document 10): the bot asked for the amount and the answer («no me acuerdo cuánto fue») gave it nothing to read: instead of the same fixed question again, the agent asks the follow-up in its own
     words, its question is stored, the next answer is read alone with it in front and the payment is proposed; only the tap writes."""
     operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
     asked = scene.say("Norma abonó")
     if "monto" not in text_of(asked).lower():
         return "OTHER", text_of(asked)[:200]
-    again = scene.say("lo depositó por transferencia")
+    again = scene.say("no me acuerdo cuánto fue")
     shown = text_of(again)
     if has_buttons(again) or "Me falta el monto del abono" in shown or "?" not in shown:
         return "WRONG", f"the follow-up: {shown[:240]}"
