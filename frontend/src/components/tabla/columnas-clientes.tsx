@@ -13,6 +13,7 @@ export interface Cliente {
   viajes: number;
   vendidos: number;
   vendido_por_moneda: Record<string, number>;
+  vendido_mxn_estimado: number | null;
   ultimo: string | null;
 }
 
@@ -57,6 +58,12 @@ export const columnasClientes = [
         {montosDe(row.original.vendido_por_moneda)
           .map((m) => dinero(m.total, m.moneda, true))
           .join(" · ")}
+        {row.original.vendido_mxn_estimado !== null &&
+        Object.keys(row.original.vendido_por_moneda).some((m) => m !== "MXN") ? (
+          <span className="block text-xs text-gray-400">
+            ≈ {dinero(row.original.vendido_mxn_estimado, "MXN", true)} est.
+          </span>
+        ) : null}
       </span>
     ),
   }),

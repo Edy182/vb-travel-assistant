@@ -28,7 +28,7 @@ import {
 import { Button } from "@/components/tremor/Button";
 import { Badge } from "@/components/tremor/Badge";
 import { Divider } from "@/components/tremor/Divider";
-import { cuando, dinero, fecha } from "@/components/panel";
+import { cuando, dinero, equivalente, fecha } from "@/components/panel";
 import { SISTEMA } from "@/components/tremor/shell";
 import type { Viaje } from "@/components/tabla/columnas-viajes";
 
@@ -192,19 +192,22 @@ export function CajonViaje({
           <dl className="divide-y divide-gray-200 dark:divide-gray-800">
             <Dato
               etiqueta="Precio"
-              valor={dinero(viaje.precio_venta, viaje.moneda)}
+              valor={[dinero(viaje.precio_venta, viaje.moneda), equivalente(viaje.precio_venta, viaje.moneda, viaje.tipo_cambio)].filter(Boolean).join("  ")}
             />
             <Dato etiqueta="Costo" valor={dinero(viaje.costo, viaje.moneda)} />
             <Dato
               etiqueta="Comisión"
-              valor={dinero(viaje.comision, viaje.moneda_comision ?? viaje.moneda)}
+              valor={[dinero(viaje.comision, viaje.moneda_comision ?? viaje.moneda), equivalente(viaje.comision, viaje.moneda_comision ?? viaje.moneda, viaje.tipo_cambio_comision)].filter(Boolean).join("  ")}
             />
             {viaje.abonado > 0 || viaje.fecha_limite_pago ? (
               <>
-                <Dato etiqueta="Abonado" valor={dinero(viaje.abonado, viaje.moneda)} />
+                <Dato
+                  etiqueta="Abonado"
+                  valor={[dinero(viaje.abonado, viaje.moneda), equivalente(viaje.abonado, viaje.moneda, viaje.tipo_cambio)].filter(Boolean).join("  ")}
+                />
                 <Dato
                   etiqueta="Saldo"
-                  valor={falta > 0 ? dinero(falta, viaje.moneda) : "pagado"}
+                  valor={falta > 0 ? [dinero(falta, viaje.moneda), equivalente(falta, viaje.moneda, viaje.tipo_cambio)].filter(Boolean).join("  ") : "pagado"}
                 />
                 <Dato
                   etiqueta="Liquidar antes del"

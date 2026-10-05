@@ -18,7 +18,7 @@
 import { useMemo, useState } from "react";
 import { getReportes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
-import { lineasDeDinero, mes, montosDe } from "@/components/panel";
+import { lineasConEstimado, mes, montosDe } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Encabezado, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
 import {
@@ -38,7 +38,7 @@ import {
   TableRow,
 } from "@/components/tremor/Table";
 
-interface PorEstatus { estatus: string; n: number; monto_por_moneda: Record<string, number> }
+interface PorEstatus { estatus: string; n: number; monto_por_moneda: Record<string, number>; monto_mxn_estimado: number | null }
 interface Motivo { motivo: string; n: number }
 interface PorMes { mes: string; vendidas: number; cotizadas: number; canceladas: number }
 
@@ -96,7 +96,8 @@ export default function ReportesPage() {
   // Se convierte sobre todo lo que entró, no solo sobre lo que sigue
   // abierto: una cotización que se canceló también fue una oportunidad.
   const conversion = porcentaje(vendidas, total);
-  const vendido = lineasDeDinero(montosDe(datos.por_estatus.find((x) => x.estatus === "vendida")?.monto_por_moneda));
+  const filaVendida = datos.por_estatus.find((x) => x.estatus === "vendida");
+  const vendido = lineasConEstimado(montosDe(filaVendida?.monto_por_moneda), filaVendida?.monto_mxn_estimado);
 
   return (
     <PageTransition>

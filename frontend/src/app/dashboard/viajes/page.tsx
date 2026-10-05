@@ -19,7 +19,7 @@ import { RiDownloadLine } from "@remixicon/react";
 import { getVentas } from "@/lib/api";
 import { useSesion } from "@/hooks/useSesion";
 import { useDatos } from "@/hooks/useDatos";
-import { cuando, dinero, fecha, lineasDeDinero, mes, sumarPorMoneda } from "@/components/panel";
+import { cuando, dinero, Equivalente, fecha, lineasConEstimado, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Encabezado, Fondo, Tarjeta } from "@/components/tremor/shell";
 import { Badge } from "@/components/tremor/Badge";
@@ -196,8 +196,8 @@ export default function ViajesPage() {
         <div className="mt-6 space-y-6 lg:mt-10">
           {!cargando && vendidas.length > 0 && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-2xl">
-              <Tarjeta etiqueta="Vendido" valor={lineasDeDinero(totalVendido)} />
-              <Tarjeta etiqueta="Comisión" valor={lineasDeDinero(totalComision)} />
+              <Tarjeta etiqueta="Vendido" valor={lineasConEstimado(totalVendido, sumarEstimado(vendidas, (v) => (v.moneda === "MXN" ? v.precio_venta ?? 0 : v.tipo_cambio ? (v.precio_venta ?? 0) * v.tipo_cambio : null)))} />
+              <Tarjeta etiqueta="Comisión" valor={lineasConEstimado(totalComision, sumarEstimado(vendidas, (v) => ((v.moneda_comision ?? v.moneda) === "MXN" ? v.comision ?? 0 : v.tipo_cambio_comision ? (v.comision ?? 0) * v.tipo_cambio_comision : null)))} />
             </div>
           )}
 
@@ -328,6 +328,7 @@ export default function ViajesPage() {
                                   <p className="tabular-nums text-gray-900 dark:text-gray-50">
                                     {dinero(falta, v.moneda)}
                                   </p>
+                                  <Equivalente monto={falta} moneda={v.moneda} tc={v.tipo_cambio} />
                                   {c.texto ? (
                                     <p
                                       className={cx(

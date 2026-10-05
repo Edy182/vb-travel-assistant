@@ -3,7 +3,7 @@
 /** Las columnas de comisiones, para la `DataTable` del template. */
 
 import { ColumnDef, createColumnHelper } from "@tanstack/react-table";
-import { dinero, mes } from "@/components/panel";
+import { dinero, Equivalente, mes } from "@/components/panel";
 
 export interface Comision {
   mes: string;
@@ -13,6 +13,8 @@ export interface Comision {
   viajes: number;
   vendido: number;
   comision: number;
+  vendido_mxn_estimado: number | null;
+  comision_mxn_estimado: number | null;
 }
 
 const col = createColumnHelper<Comision>();
@@ -35,9 +37,16 @@ export function columnasComisiones({ hayEquipo }: { hayEquipo: boolean }) {
       enableSorting: true,
       meta: { className: "text-right", displayName: "Vendido" },
       cell: ({ row, getValue }) => (
-        <span className="tabular-nums">
-          {dinero(getValue() as number, row.original.moneda)}
-        </span>
+        <>
+          <span className="tabular-nums">
+            {dinero(getValue() as number, row.original.moneda)}
+          </span>
+          {row.original.moneda !== "MXN" && row.original.vendido_mxn_estimado !== null ? (
+            <span className="block text-xs text-gray-400">
+              ≈ {dinero(row.original.vendido_mxn_estimado, "MXN", true)} est.
+            </span>
+          ) : null}
+        </>
       ),
     }),
     col.accessor("comision", {
@@ -45,9 +54,16 @@ export function columnasComisiones({ hayEquipo }: { hayEquipo: boolean }) {
       enableSorting: true,
       meta: { className: "text-right", displayName: "Comisión" },
       cell: ({ row, getValue }) => (
-        <span className="font-medium tabular-nums text-gray-900 dark:text-gray-50">
-          {dinero(getValue() as number, row.original.moneda_comision)}
-        </span>
+        <>
+          <span className="font-medium tabular-nums text-gray-900 dark:text-gray-50">
+            {dinero(getValue() as number, row.original.moneda_comision)}
+          </span>
+          {row.original.moneda_comision !== "MXN" && row.original.comision_mxn_estimado !== null ? (
+            <span className="block text-xs text-gray-400">
+              ≈ {dinero(row.original.comision_mxn_estimado, "MXN", true)} est.
+            </span>
+          ) : null}
+        </>
       ),
     }),
   ] as ColumnDef<Comision>[];

@@ -11,7 +11,7 @@
 import { ColumnDef, createColumnHelper } from "@tanstack/react-table";
 import { Badge } from "@/components/tremor/Badge";
 import { DataTableColumnHeader } from "@/components/tabla/DataTableColumnHeader";
-import { cuando, dinero, fecha } from "@/components/panel";
+import { cuando, dinero, Equivalente, fecha } from "@/components/panel";
 import { cx } from "@/lib/tremor";
 
 export interface Viaje {
@@ -28,6 +28,8 @@ export interface Viaje {
   costo: number | null;
   comision: number | null;
   moneda_comision?: string;
+  tipo_cambio?: number | null;
+  tipo_cambio_comision?: number | null;
   moneda: string;
   proveedor: string;
   numero_reserva: string;
@@ -95,9 +97,16 @@ export function columnasViajes({ hayEquipo }: { hayEquipo: boolean }) {
       enableSorting: true,
       meta: { className: "text-right", displayName: "Precio" },
       cell: ({ row }) => (
-        <span className="tabular-nums text-gray-900 dark:text-gray-50">
-          {dinero(row.original.precio_venta, row.original.moneda)}
-        </span>
+        <>
+          <span className="tabular-nums text-gray-900 dark:text-gray-50">
+            {dinero(row.original.precio_venta, row.original.moneda)}
+          </span>
+          <Equivalente
+            monto={row.original.precio_venta}
+            moneda={row.original.moneda}
+            tc={row.original.tipo_cambio}
+          />
+        </>
       ),
     }),
     col.accessor("comision", {
@@ -105,9 +114,16 @@ export function columnasViajes({ hayEquipo }: { hayEquipo: boolean }) {
       enableSorting: true,
       meta: { className: "text-right", displayName: "Comisión" },
       cell: ({ row }) => (
-        <span className="tabular-nums">
-          {dinero(row.original.comision, row.original.moneda_comision ?? row.original.moneda)}
-        </span>
+        <>
+          <span className="tabular-nums">
+            {dinero(row.original.comision, row.original.moneda_comision ?? row.original.moneda)}
+          </span>
+          <Equivalente
+            monto={row.original.comision}
+            moneda={row.original.moneda_comision ?? row.original.moneda}
+            tc={row.original.tipo_cambio_comision}
+          />
+        </>
       ),
     }),
     col.display({
@@ -127,6 +143,7 @@ export function columnasViajes({ hayEquipo }: { hayEquipo: boolean }) {
             <p className="tabular-nums text-gray-900 dark:text-gray-50">
               {dinero(falta, v.moneda)}
             </p>
+            <Equivalente monto={falta} moneda={v.moneda} tc={v.tipo_cambio} />
             {c.texto ? (
               <p
                 className={cx(
