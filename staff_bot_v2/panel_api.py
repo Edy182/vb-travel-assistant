@@ -20,6 +20,8 @@ Nothing in this file imports `langgraph` or `langchain`.
 from __future__ import annotations
 
 import mimetypes
+import re
+from collections import defaultdict
 from datetime import date, datetime
 from decimal import Decimal
 from functools import wraps
@@ -299,6 +301,61 @@ def documents_of(conn, tenant_id: int, operation_id: int) -> list[dict]:
         return [{"id": i, "tipo": TIPO.get(kind, "otro"), "nombre_archivo": name, "created_at": _jsonable(created), "descarga": f"/api/crm/documentos/{i}"} for i, kind, name, created in cur.fetchall()]
 
 
+# ---- the Staff Bot monitor (Edgar, 2026-10-05): the conversations of the franchises' people with this bot, for the administrator ----
+
+# What the bot says when it did not do what was asked: the count of these is the number that tells whether the understanding is failing in real use (the baseline of 2026-10-05 was counted by hand).
+FALLBACK = r"^(No estoy seguro|No lo hice|No pude|No encontr)"
+MAX_TEAM_CHATS = 100
+MAX_TRANSCRIPT = 300
+PREVIEW_LENGTH = 200
+# One row per message of either direction. A button tap is shown as «[botón] Confirmar», a file or a voice note as «[audio]»; a bot message that is a button question carries the labels of its buttons.
+_MESSAGES = """
+    SELECT tenant_id, vendedor_id, created_at, 'user' AS role,
+           COALESCE('[botón] ' || (attachment->'button'->>'label'), NULLIF(text, ''), '[' || source || ']') AS content, NULL::jsonb AS buttons, false AS fallback
+    FROM inbox WHERE vendedor_id IS NOT NULL
+  UNION ALL
+    SELECT tenant_id, vendedor_id, created_at, 'bot', COALESCE(body->>'body', body->>'url', type), body->'buttons', COALESCE(body->>'body', '') ~* %(fallback)s
+    FROM outbox"""
+
+
+def team_conversations(conn) -> list[dict]:
+    """One entry per person who has talked to the bot, across franchises (the administrator's view): how many messages, how many of the bot's answers were a fallback, when was the last one and the last two lines."""
+    with conn.cursor() as cur:
+        cur.execute(f"""
+            WITH m AS ({_MESSAGES})
+            SELECT t.id, t.name, v.id, v.nombre, COALESCE(v.whatsapp, ''), count(*), count(*) FILTER (WHERE m.role = 'user'), count(*) FILTER (WHERE m.fallback), max(m.created_at)
+            FROM m JOIN vendedores v ON v.id = m.vendedor_id AND v.tenant_id = m.tenant_id JOIN tenants t ON t.id = m.tenant_id
+            GROUP BY t.id, t.name, v.id, v.nombre, v.whatsapp
+            ORDER BY max(m.created_at) DESC LIMIT %(limit)s""", {"fallback": FALLBACK, "limit": MAX_TEAM_CHATS})
+        chats = cur.fetchall()
+        cur.execute(f"""
+            WITH m AS ({_MESSAGES}), ranked AS (SELECT m.*, row_number() OVER (PARTITION BY tenant_id, vendedor_id ORDER BY created_at DESC) AS n FROM m)
+            SELECT tenant_id, vendedor_id, created_at, role, content FROM ranked WHERE n <= 2 ORDER BY created_at""", {"fallback": FALLBACK})
+        previews: dict[tuple[int, int], list[dict]] = defaultdict(list)
+        for tenant, person, at, role, content in cur.fetchall():
+            previews[(tenant, person)].append({"role": role, "content": (content or "")[:PREVIEW_LENGTH], "ts": at.isoformat()})
+    return [{"tenant_id": tenant, "franquicia": franchise, "vendedor_id": person, "nombre": name, "whatsapp_fin": re.sub(r"\D", "", phone)[-4:], "mensajes": total, "mensajes_persona": from_person,
+             "fallos": fallbacks, "ultimo": last.isoformat(), "vista_previa": previews.get((tenant, person), [])}
+            for tenant, franchise, person, name, phone, total, from_person, fallbacks, last in chats]
+
+
+def team_transcript(conn, tenant_id: int, salesperson_id: int) -> dict | None:
+    """The last `MAX_TRANSCRIPT` messages of one person with the bot, oldest first, or None when that person does not exist in that franchise."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT v.nombre, t.name FROM vendedores v JOIN tenants t ON t.id = v.tenant_id WHERE v.id = %s AND v.tenant_id = %s", (salesperson_id, tenant_id))
+        who = cur.fetchone()
+        if who is None:
+            return None
+        cur.execute(f"""
+            WITH m AS ({_MESSAGES})
+            SELECT created_at, role, content, buttons, fallback FROM m WHERE tenant_id = %(t)s AND vendedor_id = %(p)s ORDER BY created_at DESC LIMIT %(n)s""",
+                    {"fallback": FALLBACK, "t": tenant_id, "p": salesperson_id, "n": MAX_TRANSCRIPT})
+        rows = cur.fetchall()
+    messages = [{"at": at.isoformat(), "role": role, "content": content or "", "botones": [b.get("label", "") for b in (buttons or []) if isinstance(b, dict)], "fallo": fallback}
+                for at, role, content, buttons, fallback in reversed(rows)]
+    return {"nombre": who[0], "franquicia": who[1], "mensajes": messages}
+
+
 def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     """Adds the routes to the web app. `db()` gives the request's connection. `secret` is the old app's session secret: with it, this app reads the sessions that app creates."""
     app.secret_key = secret
@@ -386,3 +443,26 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
             except Exception:
                 pass
         return jsonify({"ok": True})
+
+    def needs_admin(view):
+        """The Staff Bot monitor shows what the franchises' people write to the bot (a client's name, a phone, sometimes a passport number): only the platform's administrator, the same flag the old app puts in
+        the session (`is_admin`) and that guards the old monitor. Read only: nothing here archives, edits or deletes."""
+        @wraps(view)
+        def guarded(*args, **kwargs):
+            if not session.get("authenticated") or not session.get("tenant_id"):
+                return jsonify({"error": "Unauthorized"}), 401
+            if not session.get("is_admin"):
+                return jsonify({"error": "Forbidden"}), 403
+            return view(*args, **kwargs)
+        return guarded
+
+    @app.get("/api/crm/monitor")
+    @needs_admin
+    def crm_monitor():
+        return jsonify({"conversaciones": team_conversations(db())})
+
+    @app.get("/api/crm/monitor/<int:tenant_id>/<int:salesperson_id>")
+    @needs_admin
+    def crm_monitor_chat(tenant_id, salesperson_id):
+        chat = team_transcript(db(), tenant_id, salesperson_id)
+        return (jsonify(chat), 200) if chat is not None else (jsonify({"error": "no encontrado"}), 404)

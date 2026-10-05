@@ -223,3 +223,17 @@ export async function eliminarDocumento(documentoId: number) {
   });
   return res.json();
 }
+
+/** Monitor del Staff Bot (solo el administrador): una entrada por persona que habló con el bot. */
+export async function getMonitorStaff() {
+  const res = await fetchAPI("/api/crm/monitor");
+  if (!res.ok) throw new Error(`monitor ${res.status}`);
+  return (await res.json()).conversaciones ?? [];
+}
+
+/** La conversación completa de una persona con el Staff Bot, de la más vieja a la más nueva. */
+export async function getChatStaff(franquicia: number, persona: number) {
+  const res = await fetchAPI(`/api/crm/monitor/${franquicia}/${persona}`);
+  if (!res.ok) throw new Error(`chat ${res.status}`);
+  return res.json();
+}
