@@ -20,6 +20,7 @@ cost and aborts past it. It needs STAFF_BOT_DEV_DATABASE_URL (a disposable Postg
 DROPPED and rebuilt) and ANTHROPIC_API_KEY (environment or `.env`; never printed).
 """
 import argparse
+import atexit
 import os
 import re
 import sys
@@ -33,6 +34,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, ROOT)
 
 from staff_bot_v2 import download_links, llm, spend  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # the guard sits next to this file, also when another module imports the runner
+import spend_guard  # noqa: E402  (next to this file: the limit on what a run may spend)
 from staff_bot_v2.dev import prepare_test_database  # noqa: E402
 from staff_bot_v2.nodes.classify_request import ROUTER_MODEL  # noqa: E402
 from staff_bot_v2.nodes.read_material import READ_MATERIAL_MODEL  # noqa: E402
@@ -2396,7 +2399,8 @@ def main():
     ap.add_argument("--change-agent", action="store_true", help="EXPERIMENT: read the change path (request 5) with the change agent (CHANGE_AGENT=1)")
     ap.add_argument("--change-agent-model", default=None, help="with --change-agent: its model (default: the document nodes' own, Haiku)")
     ap.add_argument("--agent-model", default=None, help="with --agent: the model of the agent's loop (default: the document nodes' own, Haiku)")
-    ap.add_argument("--cap", type=float, default=0.50)
+    ap.add_argument("--cap", type=float, default=0.20, help="hard spend cap in USD for the whole command; above $0.20 it needs --approved (document 30, spend_guard)")
+    ap.add_argument("--approved", type=float, default=None, help="the amount Edgar approved for this command (the claude code hook also asks for his approval file)")
     ap.add_argument("--verbose", action="store_true", help="print what the bot said in every scenario")
     args = ap.parse_args()
 
@@ -2405,7 +2409,9 @@ def main():
         sys.exit("needs STAFF_BOT_DEV_DATABASE_URL and ANTHROPIC_API_KEY")
     os.environ.setdefault(download_links.SECRET_ENV, "s" * 32)
     conn = prepare_test_database(dsn)
+    spend_guard.check(args.cap, args.approved, "conversations_real")
     meter = {"spent": 0.0, "cap": args.cap, "calls": 0}
+    atexit.register(lambda: spend_guard.record(meter["spent"]))   # also when the cap or the provider stops the run half way (SystemExit)
     if args.query_agent:
         os.environ["QUERY_AGENT"] = "1"
     if args.agent:
