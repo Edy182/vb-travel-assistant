@@ -62,3 +62,21 @@ def test_one_request_cannot_call_the_api_without_a_limit(conn):
     rates = Rates(conn, fake, today=TODAY)
     answers = [rates.mxn_per("USD", date(2026, 1, 1 + n)) for n in range(MAX_FETCHES_PER_CALL + 3)]
     assert len(fake.calls) == MAX_FETCHES_PER_CALL and answers[-1] is None
+
+
+def test_the_api_is_asked_with_a_named_user_agent_because_the_default_one_gets_a_403_from_the_server(monkeypatch):
+    import io
+    import json
+    import urllib.request
+
+    from staff_bot_v2 import rates
+    seen = {}
+
+    def fake_urlopen(request, timeout):
+        seen["url"], seen["agent"], seen["timeout"] = request.full_url, request.get_header("User-agent"), timeout
+        return io.BytesIO(json.dumps({"rates": {"MXN": 16.9435}}).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    assert rates.fetch_from_api("USD", date(2026, 9, 10)) == Decimal("16.9435")
+    assert seen["agent"] == rates.USER_AGENT and "Python-urllib" not in seen["agent"] and "base=USD" in seen["url"] and seen["timeout"] == rates.TIMEOUT_SECONDS
+
