@@ -38,6 +38,7 @@ from staff_bot_v2.nodes.save_document import save_document
 from staff_bot_v2.focus import in_focus, with_focus
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import FIELD_PHRASE, AnswerOutcome, Option, QuestionKind
+from staff_bot_v2.nodes.read_context import open_draft_refs
 from staff_bot_v2.nodes.read_material import Extraction, read_material
 from staff_bot_v2.nodes.read_page_brand import read_page_brand
 from staff_bot_v2.nodes.prepare_material import ID_NOTE, ModelFile, prepare_material
@@ -474,6 +475,8 @@ def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, toda
     if not _filled(field, merged):
         note = _misread_note(field, extraction)
         if note == GENERIC_MISREAD and (step := _assist(conn, adapter, user, draft.data, reply, today, asked=[FIELD_LABEL[field]], dropped=extraction.dropped, question=question)):
+            if step.tool == "discard":   # in their own words they asked to throw it away: asked to confirm, never discarded here
+                return ask_to_discard(conn, user, draft_id)
             if step.tool == "ask":   # its own question, stored with the draft: the answer is read alone with it in front
                 return _ask_field(conn, user, draft_id, data, field, agent_question=step.text)
             note = step.text
@@ -517,6 +520,8 @@ def _read_material_into(conn, adapter, user: User, draft, fields: list[Field], r
         specific = [n for f in fields if f in MATERIAL_KEYS and (n := _misread_note(f, extraction)) != GENERIC_MISREAD]  # a price without a unit, a percentage
         note = specific[0] if specific else "No pude leer esos datos."
         if not specific and (step := _assist(conn, adapter, user, draft.data, reply, today, asked=[FIELD_PHRASE[f.value] for f in fields], dropped=extraction.dropped, question=question)):
+            if step.tool == "discard":
+                return ask_to_discard(conn, user, draft.id)
             if step.tool == "ask":
                 return _ask_field(conn, user, draft.id, data, fields[0], fields=fields, agent_question=step.text)
             note = step.text
@@ -578,6 +583,8 @@ def _apply_fix(conn, adapter, user: User, draft, reply: str, today: date, questi
         return _ask_field(conn, user, draft_id, data, Field.PRICE, note="Ese precio no me dice si es el total del viaje. Dime el total para todos.")
     if not changed:
         if not ignored and (step := _assist(conn, adapter, user, draft.data, reply, today, fixing=True, dropped=extraction.dropped, question=question)):
+            if step.tool == "discard":
+                return ask_to_discard(conn, user, draft_id)
             return _fix_again(conn, user, draft_id, data, step.text, agent_question=step.text if step.tool == "ask" else None)   # an `ask` is stored: its answer is read alone with it in front
         return _fix_again(conn, user, draft_id, data, TRIP_NOT_CHANGED if ignored else "No pude entender qué cambiar.")
     for name in changed:
@@ -620,6 +627,35 @@ def discard_draft(conn, user: User, draft_id: int, storage=None) -> dict:
     drafts.release_files(conn, storage, tenant_id, draft_id)
     drafts.close_draft(conn, tenant_id, person, draft_id, "discarded")
     return _say(ResultType.GENERAL_ANSWER, text=f"Descarté {what}. No registré nada.")
+
+
+def ask_to_discard(conn, user: User, draft_id: int) -> dict:
+    """They said, in their own words, to throw away the registration in progress: ask first (two buttons). The words are read by the register agent and may be a misreading («cancela la de Norma» is a sale
+    that is already saved), and discarding loses what was gathered, so nothing is discarded before the tap. The draft comes from the code, never from the model's words."""
+    draft = drafts.load_draft(conn, user["tenant_id"], user["salesperson_id"], draft_id)
+    if draft is None:
+        return _not_done("ese registro ya no está vigente.")
+    what, _ = describe_draft(draft.data)
+    subject = {"flow": FLOW, "purpose": "discard_draft", "draft_id": draft_id, "what": what}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.DISCARD_DRAFT, subject, [Option("yes", "Sí, descartar"), Option("no", "No, déjalo")])
+    return {"output": messages}
+
+
+def unclear_step(conn, adapter, user: User, text: str) -> dict | None:
+    """A message the router could not place (EXPERIMENT, `REGISTER_AGENT=1`), while the person has registrations in progress: the agent decides ONE thing, whether they ask in their own words to throw one
+    away. Found in a real chat (2026-10-05): «Descartar» typed in the middle of a registration got «No estoy seguro»: the buttons of the summary were the only way. Returns the confirmation to say, or None
+    (no registration in progress, nothing of the kind, a model failure): the fixed message stays."""
+    if not register_agent.enabled():
+        return None
+    refs = open_draft_refs(conn, user["tenant_id"], user["salesperson_id"])
+    if not refs:
+        return None
+    names = [describe_draft(OperationData(kind=Kind.QUOTE if ref.goal == "quote" else Kind.SALE).with_(primary_passenger=ref.client, destination=ref.destination))[0] for ref in refs]
+    try:
+        chosen = register_agent.decide_discard(conn, user["tenant_id"], adapter, message=text, drafts=names, salesperson_id=user["salesperson_id"])
+    except llm.InvalidOutputError:
+        return None
+    return ask_to_discard(conn, user, refs[chosen - 1].id) if chosen else None
 
 
 def resume(conn, user: User, draft_id: int, *, today: date, adapter=None, text: str = "") -> dict:
@@ -695,6 +731,10 @@ def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date, st
     """What an answered question of a draft leads to. The value of an option comes from the row WE stored, never from the person's words."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     subject, kind, chosen = outcome.subject, outcome.kind, outcome.answer
+    if kind == QuestionKind.DISCARD_DRAFT:   # the value comes from the buttons WE stored
+        if chosen["value"] == "yes":
+            return discard_draft(conn, user, int(subject["draft_id"]), storage)
+        return _say(ResultType.GENERAL_ANSWER, text="Va, lo dejo abierto. Sigo cuando me mandes lo que falta.")
     if kind == QuestionKind.MATERIAL_KIND:
         return _read_uploaded_chat(conn, adapter, user, subject, chosen["value"], today=today, storage=storage)
     if kind == QuestionKind.WHICH_DRAFT:

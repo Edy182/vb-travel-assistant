@@ -611,6 +611,50 @@ def register_agent_wanting_to_quote_with_no_data_gets_no_upload_link(scene):
     return ("ok", "") if text.strip() else ("OTHER", "no answer")
 
 
+A_QUOTE_IN_PROGRESS = "Cotización para Julián Rivas Carmona: viaje a Cancún saliendo el 20 de diciembre, precio total $48,000 pesos con el mayorista Mayoreo Sol."
+
+
+def _button_with(sent, label):
+    return next((b["id"] for _, body in sent for b in (body.get("buttons") or []) if label in b["label"]), None)
+
+
+def _drafts(scene):
+    return [row[0] for row in scene.rows("SELECT status FROM drafts WHERE tenant_id = %s ORDER BY id")]
+
+
+def register_agent_discard_said_in_natural_words_asks_to_confirm_and_only_the_tap_discards(scene):
+    """Edgar's real chat of 2026-10-05: «Descartar» typed in the middle of a registration got «No estoy seguro». With `--register-agent` four ways of saying it each ask «¿Descarto…?» with two buttons and
+    discard nothing; «No» keeps the registration; only the last «Sí» discards."""
+    asked = scene.say(A_QUOTE_IN_PROGRESS)
+    if has_buttons(asked) or "regres" not in text_of(asked).lower():
+        return "ASKED", text_of(asked)[:200]
+    phrases = ("Descartar", "mejor ya no la registres, el cliente se arrepintió", "olvídalo, no quiero seguir con esto", "bórrala, ya no va")
+    for i, phrase in enumerate(phrases):
+        sent = scene.say(phrase)
+        if "¿Descarto" not in text_of(sent) or _button_with(sent, "Sí") is None:
+            return "WRONG", f"{phrase!r}: {text_of(sent)[:200]}"
+        if _drafts(scene) != ["open"]:
+            return "WRONG", f"{phrase!r} discarded before the tap: {_drafts(scene)}"
+        if i < len(phrases) - 1:
+            kept = scene.say(button=_button_with(sent, "No"))
+            if "lo dejo abierto" not in text_of(kept) or _drafts(scene) != ["open"]:
+                return "WRONG", f"«No» did not keep it: {text_of(kept)[:160]} {_drafts(scene)}"
+    done = scene.say(button=_button_with(sent, "Sí"))
+    return ("ok", "") if _drafts(scene) == ["discarded"] and "Descarté" in text_of(done) else ("WRONG", f"{_drafts(scene)} {text_of(done)[:160]}")
+
+
+def register_agent_discard_is_not_asked_for_what_is_not_about_throwing_the_registration_away(scene):
+    """The other side: with a registration in progress, a greeting, a thanks, a question out of scope and a message about another operation must not ask to discard anything."""
+    asked = scene.say(A_QUOTE_IN_PROGRESS)
+    if has_buttons(asked):
+        return "ASKED", text_of(asked)[:200]
+    for phrase in ("gracias", "qué onda con el clima", "mmm no sé, déjame ver el precio con el cliente", "cuéntame un chiste"):
+        sent = scene.say(phrase)
+        if "¿Descarto" in text_of(sent):
+            return "WRONG", f"{phrase!r} asked to discard: {text_of(sent)[:200]}"
+    return ("ok", "") if _drafts(scene) == ["open"] else ("WRONG", f"drafts {_drafts(scene)}")
+
+
 def register_fix_the_price(scene):
     sent = scene.say(QUOTE_TEXT)
     if not has_buttons(sent):
