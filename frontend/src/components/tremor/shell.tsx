@@ -15,7 +15,7 @@ import { Card } from "@/components/tremor/Card";
 
 // Ver los totales en pesos es una preferencia de quien mira, no de una
 // tarjeta: se guarda en el navegador y vale para todas las tarjetas y todas las
-// pantallas, hasta que se vuelva a elegir «Original».
+// pantallas, hasta que se vuelva a elegir la moneda original (el botón dice cuál).
 const CLAVE_PESOS = "voyage.verTotalesEnPesos";
 const oyentes = new Set<() => void>();
 
@@ -95,6 +95,11 @@ export function Tarjeta({
   const estimado = lineas.find((l) => l.endsWith(" est.") || l.endsWith(" pagados"));
   const montos = lineas.filter((l) => l !== estimado);
   const verPesos = enPesos && Boolean(estimado);
+  // Para volver, el botón dice la moneda original de la tarjeta ("USD"), no
+  // "Original": se toma del final de cada renglón ("$15,988 USD").
+  const originales = [
+    ...new Set(montos.map((l) => l.match(/\b([A-Z]{3})$/)?.[1]).filter(Boolean)),
+  ].join("/");
   const mostrados = verPesos && estimado ? [estimado] : montos;
   return (
     <div className="group relative">
@@ -142,7 +147,7 @@ export function Tarjeta({
             verPesos ? "opacity-100" : "opacity-0"
           }`}
         >
-          {verPesos ? "Original" : "MXN"}
+          {verPesos ? originales || "Original" : "MXN"}
         </button>
       ) : null}
     </div>
