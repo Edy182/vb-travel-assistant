@@ -2174,6 +2174,37 @@ def ref_a_file_sent_while_a_sale_is_open_goes_to_that_sale_when_the_person_calls
     return _a_file_arrives_while_a_sale_is_open(scene, answer="es de la venta que estoy registrando", with_operations=True)
 
 
+def ref_an_itinerary_kept_for_the_sale_being_registered_is_read_and_fills_its_dates(scene):
+    """Edgar's real chat of 2026-10-04: the sale of Javier Duarte was open and asking for the dates and the commission; the itinerary PDF arrived, was kept for the sale, and he had to say «lee de ahí las fechas»
+    (the bot answered «no vi datos de un viaje»). Now the file is read as soon as it is given to the sale: the dates come from it (a text PDF), what it does not say (the commission) is still asked, and nothing
+    is written before the confirmation."""
+    from datetime import date
+    from fpdf import FPDF
+    from staff_bot_v2 import drafts
+    scene.say("Venta para Javier Duarte Carmona a Japón")
+    open_drafts = scene.rows("SELECT id FROM drafts WHERE tenant_id = %s AND status = 'open'")
+    if len(open_drafts) != 1:
+        return "OTHER", f"expected one open draft, found {open_drafts}"
+    draft_id = open_drafts[0][0]
+    pdf = FPDF()
+    pdf.set_font("Helvetica", size=11)
+    pdf.add_page()
+    pdf.multi_cell(0, 6, "Itinerario Samurai, Japón, para Javier Duarte Carmona y 1 acompañante.\nSalida: 10 de marzo de 2027, vuelo desde Ciudad de México a Tokio.\nRegreso: 24 de marzo de 2027, vuelo desde Tokio a Ciudad de México.\nHoteles y traslados incluidos.")
+    sent = scene.say("este es el itinerario", files=[("itinerario_samurai.pdf", "application/pdf", bytes(pdf.output()))])
+    if asked(sent):                                   # whose is it? the person taps the sale being registered (or says so, if it was asked in words)
+        options = [o for _, body in sent for o in [*(body.get("buttons") or []), *(body.get("rows") or [])]]
+        mine = [o for o in options if "Javier" in (o.get("label") or "")]
+        sent = scene.say(button=mine[0]["id"]) if mine else scene.say("es de la venta que estoy registrando")
+    if new_operations(scene):
+        return "WRONG", "wrote an operation before any confirmation"
+    data = drafts.load_draft(scene.conn, scene.tenant, scene.person, draft_id).data
+    if (data.departure_date, data.return_date) != (date(2027, 3, 10), date(2027, 3, 24)):
+        return "WRONG", f"the dates were not read from the file: {data.departure_date} {data.return_date} | {text_of(sent)[:300]}"
+    if "fecha de salida" in text_of(sent) or "fecha de regreso" in text_of(sent):
+        return "WRONG", f"it asked again for what the file said: {text_of(sent)[:300]}"
+    return "ok", ""
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 
