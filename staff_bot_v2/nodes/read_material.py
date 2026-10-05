@@ -210,8 +210,8 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
         if sold is None:
             dropped["operation_date"] = "not a valid date"
         elif sold > today or sold.year < today.year - 3:
-            dropped["operation_date"] = "a sale date in the future, or years back, is a misread"
-        elif kind == Kind.SALE:
+            dropped["operation_date"] = "a date in the future, or years back, is a misread"
+        else:   # the day a SALE was closed or the day a QUOTE was made: the person may say it for either (found 2026-10-04: «la fecha de la cotización fue el 27 de agosto» was dropped for a quote)
             fields["operation_date"] = sold
     for name, key in (("departure_date", "departure_date"), ("return_date", "return_date"), ("payment_due_date", "payment_due_date")):
         if name in values:

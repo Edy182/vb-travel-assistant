@@ -2333,6 +2333,23 @@ def pay_the_pesos_said_long_after_other_sales_came_in_are_still_found(scene):
     return _pesos_really_paid(scene, "lo de Javier Duarte fue en pesos, 280,000", newer=7)
 
 
+def register_the_day_a_quote_was_made_can_be_corrected(scene):
+    """Edgar's real chat of 2026-10-04: on the summary of a QUOTE, «La fecha de la cotización fue el 27 de agosto» got «No pude entender qué cambiar» (the day was kept only for sales). The day a quote was made is part of it too."""
+    from datetime import date
+    sent = scene.say(QUOTE_TEXT)
+    if not has_buttons(sent):
+        return "ASKED", text_of(sent)[:140]
+    asked_what = scene.say(button=proposal_button(sent, "fix"))
+    if "corregir" not in text_of(asked_what).lower():
+        return "OTHER", text_of(asked_what)[:140]
+    sent = scene.say("La fecha de la cotización fue el 27 de agosto de 2026")
+    if "Fecha: 27 ago 2026" not in text_of(sent):
+        return "WRONG", f"the day did not reach the summary: {text_of(sent)[:300]}"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT quote_date FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
+    return ("ok", "") if rows == [(date(2026, 8, 27),)] else ("WRONG", f"quote dates: {rows}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 
