@@ -77,7 +77,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
         change_flow.FLOW: lambda conn, user, outcome, state: change_flow.answer(conn, adapter, user, outcome, today=register_flow.local_today(state), agent_adapter=change_agent_adapter),
         supplier_flow.FLOW: lambda conn, user, outcome, state: supplier_flow.answer(conn, adapter, user, outcome),
         reminder_flow.FLOW: lambda conn, user, outcome, state: reminder_flow.answer(conn, adapter, user, outcome, now=register_flow.local_now(state)),
-        payment_flow.FLOW: lambda conn, user, outcome, state: payment_flow.answer(conn, adapter, user, outcome, today=register_flow.local_today(state), storage=storage),
+        payment_flow.FLOW: lambda conn, user, outcome, state: payment_flow.answer(conn, adapter, user, outcome, today=register_flow.local_today(state), storage=storage, agent_adapter=register_model),
     }
 
     def apply_answer(state: State, question_id: int, reply: Reply) -> dict:
@@ -149,7 +149,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("understand", make_understand(get_conn, router_adapter or adapter).compile())
     graph.add_node("documents", documents_flow.make_documents(get_conn, adapter, storage, base_url=base_url, agent_adapter=documents_agent_adapter, reader_adapter=register_model).compile())
     graph.add_node("query", query_flow.make_query(get_conn, query_model).compile())
-    graph.add_node("payments", payment_flow.make_payments(get_conn, adapter, storage).compile())
+    graph.add_node("payments", payment_flow.make_payments(get_conn, adapter, storage, register_model).compile())
     graph.add_node("change", change_flow.make_change(get_conn, adapter, change_agent_adapter).compile())
     graph.add_node("upload_link", upload_link)
     graph.add_node("chat_uploaded", chat_uploaded, retry_policy=DB_RETRY)

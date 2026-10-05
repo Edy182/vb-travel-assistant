@@ -26,7 +26,7 @@ import dataclasses
 from datetime import date
 from decimal import Decimal
 
-from staff_bot_v2 import confirm, llm, spend, wording
+from staff_bot_v2 import confirm, llm, payment_agent, spend, wording
 from staff_bot_v2.contracts import DocumentType, ResultType, State, User
 from staff_bot_v2.documents import MAX_FILE_BYTES, compute_fingerprint, validate_file
 from staff_bot_v2.focus import in_focus, with_focus
@@ -80,7 +80,7 @@ def _ask_which_sale(conn, user: User, matches, text: str, proof: dict | None = N
 
 
 def pay_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, reference: str | None, focus: tuple[int, str, str] | None, today: date, storage=None,
-             proof: dict | None = None) -> dict:
+             proof: dict | None = None, agent_adapter: llm.ProviderAdapter | None = None) -> dict:
     """From the message to: a proposal, or a question, or the reason nothing was done. The sale is the one the router named (every word must match), else the one in focus
     (the operation being talked about, document 20 section 1), else the person is asked among the latest sales."""
     tenant_id = user["tenant_id"]
@@ -93,9 +93,9 @@ def pay_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, refer
         chosen = matches[0] if len(matches) == 1 else active[0] if len(active) == 1 else None
         if chosen is None:
             return _ask_which_sale(conn, user, matches, text, proof, storage)
-        return sale_step(conn, adapter, user, chosen.id, text, today=today, storage=storage, proof=proof)
+        return sale_step(conn, adapter, user, chosen.id, text, today=today, storage=storage, proof=proof, agent_adapter=agent_adapter)
     if focus:
-        return sale_step(conn, adapter, user, focus[0], text, today=today, storage=storage, proof=proof)
+        return sale_step(conn, adapter, user, focus[0], text, today=today, storage=storage, proof=proof, agent_adapter=agent_adapter)
     latest = recent_sales(conn, tenant_id)
     return _ask_which_sale(conn, user, latest, text, proof, storage) if latest else _say(ResultType.NOT_FOUND)
 
@@ -112,7 +112,8 @@ def _merge(prior: PaymentIntent, got: PaymentIntent) -> PaymentIntent:
 
 
 def sale_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int, text: str, *, today: date, storage=None, proof: dict | None = None,
-              payment_id: int | None = None, prior: PaymentIntent | None = None, answer: str | None = None, asked: str | None = None) -> dict:
+              payment_id: int | None = None, prior: PaymentIntent | None = None, answer: str | None = None, asked: str | None = None,
+              agent_adapter: llm.ProviderAdapter | None = None) -> dict:
     """The sale is known: validate it (PAG-05), read what the person said about the payment, and go on.
 
     A flow that CONTINUES fills slots, it does not read again: `prior` is what the question was opened with (the first reading, or the proposal being corrected), `answer` is what the person
@@ -127,13 +128,27 @@ def sale_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int,
         return with_focus(_not_done("esa es una cotización, no una venta. Conviértela en venta primero y ahí apunto los abonos."), sale.id)
     if sale.status != "active":
         return with_focus(_not_done("esa venta está cancelada y no acepta abonos."), sale.id)
+    agent_read = None
     try:
-        intent = interpret_payment(conn, user["tenant_id"], adapter, message_text=text if answer is None else answer, sale_currency=sale.currency, balance=sale.balance, today=today,
-                                   salesperson_id=user["salesperson_id"], asked=asked)
+        if payment_agent.enabled():   # EXPERIMENT (PAYMENT_AGENT, document 10): the agent reads, and may ask or reply in its own words
+            agent_read = payment_agent.agent_read(conn, user["tenant_id"], agent_adapter or adapter, message_text=text if answer is None else answer, sale_currency=sale.currency,
+                                                  balance=sale.balance, today=today, salesperson_id=user["salesperson_id"], asked=asked)
+            if agent_read.intent is None and not agent_read.ask and not agent_read.say:
+                return _say(ResultType.UNCLEAR)   # it read nothing and said nothing: never guess a payment
+            intent = agent_read.intent or PaymentIntent(prior.action if prior else "log")
+        else:
+            intent = interpret_payment(conn, user["tenant_id"], adapter, message_text=text if answer is None else answer, sale_currency=sale.currency, balance=sale.balance, today=today,
+                                       salesperson_id=user["salesperson_id"], asked=asked)
     except llm.InvalidOutputError:
         return _say(ResultType.UNCLEAR)  # never guess a payment
+    if agent_read is not None and agent_read.say:   # its own words: nothing is recorded; in the middle of a question the same question stays open after them
+        if prior is None:
+            return with_focus(_say(ResultType.GENERAL_ANSWER, text=agent_read.say), sale.id)
+        return _ask_data(conn, user, sale, text, prior, ["amount"], None, extra={"ask": f"{agent_read.say} {asked}", "payment_id": payment_id}, storage=storage, proof=proof)
     if prior is not None:
         intent = _merge(prior, intent)
+    if agent_read is not None and agent_read.ask:   # its question, stored like every payment question: the answer is read alone with it in front, over what was already read
+        return _ask_data(conn, user, sale, text, intent, ["amount"], None, extra={"ask": agent_read.ask, "payment_id": payment_id}, storage=storage, proof=proof)
     if intent.action == "correct" and intent.relative:   # "quítale 2 mil": the new amount is not 2 mil; the final value is asked, never computed
         return _ask_data(conn, user, sale, text, intent, ["amount"], None,
                          extra={"lead": f"Corrijo un abono de la venta de {sale.client}.", "ask": "¿Cuál es el monto correcto del abono? Dime el valor final, no cuánto quitar o poner.", "payment_id": payment_id},
@@ -457,18 +472,18 @@ def _apply_total(conn, user: User, subject: dict, chosen: dict, *, today: date, 
     return propose_correction(conn, user, sale, payment, PaymentIntent("correct", payment.amount + change), subject["text"], today=today, storage=storage, proof=proof)
 
 
-def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcome, *, today: date, storage=None) -> dict:
+def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcome, *, today: date, storage=None, agent_adapter: llm.ProviderAdapter | None = None) -> dict:
     """What an answered question leads to. A chosen id comes from the options WE stored, never from the person's words; a typed answer is read together with the original message."""
     subject, chosen = outcome.subject, outcome.answer
     purpose, proof = subject.get("purpose"), subject.get("proof")
     if purpose == "payment_sale":
-        return sale_step(conn, adapter, user, int(chosen["value"]), subject["text"], today=today, storage=storage, proof=proof)
+        return sale_step(conn, adapter, user, int(chosen["value"]), subject["text"], today=today, storage=storage, proof=proof, agent_adapter=agent_adapter)
     if purpose in ("data", "fix"):   # the answer is read alone and fills the slots of what was already read: nothing is joined and read again
         if "intent" not in subject:   # a question stored before this existed (it lives 7 days): it cannot be continued, it is asked again
             return with_focus(_not_done("esa pregunta ya no está vigente. Dime otra vez el abono."), int(subject["operation_id"]))
         asked = subject["ask"] if purpose == "data" else FIX_ASK
         return sale_step(conn, adapter, user, int(subject["operation_id"]), subject["text"], today=today, storage=storage, proof=proof, payment_id=subject.get("payment_id"),
-                         prior=_intent_from_row(subject["intent"]), answer=chosen["text"], asked=asked)
+                         prior=_intent_from_row(subject["intent"]), answer=chosen["text"], asked=asked, agent_adapter=agent_adapter)
     if purpose == "amount_scope":
         sale = load_sale(conn, user["tenant_id"], int(subject["operation_id"]))
         if sale is None:
@@ -491,7 +506,7 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
 
 # ---- the graph ----
 
-def make_payments(get_conn, adapter: llm.ProviderAdapter, storage=None):
+def make_payments(get_conn, adapter: llm.ProviderAdapter, storage=None, agent_adapter: llm.ProviderAdapter | None = None):
     """The (uncompiled) `StateGraph` of the subgraph. The connection is never in the state."""
     from langgraph.graph import END, START, StateGraph
 
@@ -508,7 +523,7 @@ def make_payments(get_conn, adapter: llm.ProviderAdapter, storage=None):
                 proof, refused = None, f"No guardé el comprobante: {wording.rejection_reason(check.rejection)}"
         try:
             update = pay_step(get_conn(), adapter, state["user"], text, reference=state.get("operation_reference"), focus=in_focus(get_conn(), state["user"], state),
-                              today=local_today(state), storage=storage, proof=proof)
+                              today=local_today(state), storage=storage, proof=proof, agent_adapter=agent_adapter)
         except (spend.BudgetExceeded, spend.ProviderCapError) as error:
             control = dict(state.get("control") or {})
             control["errors"] = [*control.get("errors", []), f"payments: {type(error).__name__}"]
