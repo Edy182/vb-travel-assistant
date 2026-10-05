@@ -339,7 +339,7 @@ export default function ViajesPage() {
                                   <p className="tabular-nums text-gray-900 dark:text-gray-50">
                                     {dinero(falta, v.moneda)}
                                   </p>
-                                  <Equivalente monto={falta} moneda={v.moneda} tc={v.tipo_cambio} />
+                                  <Equivalente monto={falta} moneda={v.moneda} tc={v.tipo_cambio_hoy} hoy />
                                   {c.texto ? (
                                     <p
                                       className={cx(

@@ -50,6 +50,7 @@ interface PorLiquidar {
   precio_venta: number | null;
   moneda: string;
   tipo_cambio?: number | null;
+  tipo_cambio_hoy?: number | null;
   fecha_limite_pago: string;
   abonado: number;
 }
@@ -228,7 +229,7 @@ export default function ResumenPage() {
                           </TableCell>
                           <TableCell className="text-right tabular-nums text-gray-900 dark:text-gray-50">
                             {dinero(falta, v.moneda)}
-                            <Equivalente monto={falta} moneda={v.moneda} tc={v.tipo_cambio} />
+                            <Equivalente monto={falta} moneda={v.moneda} tc={v.tipo_cambio_hoy} hoy />
                           </TableCell>
                           <TableCell className="text-right">
                             <Badge
