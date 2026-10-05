@@ -207,6 +207,21 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
         response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
         return response
 
+    def device_of(user_agent: str) -> str:
+        """A coarse class of the device, enough to tell «only iPhones fail» from «everyone fails», never the full header."""
+        agent = user_agent.lower()
+        system = "ios" if ("iphone" in agent or "ipad" in agent) else "android" if "android" in agent else "desktop" if agent else "unknown"
+        return f"{system}{'+whatsapp-browser' if 'whatsapp' in agent else ''}"
+
+    @app.after_request
+    def trace_the_upload_page(response):
+        """One line per visit to the upload page and per upload (Edgar, 2026-10-05: Gisela could not upload from her iPhone and nothing was left to show why). The method, the status, the device class and, for
+        a POST, the size of the request and the extension of the file: NEVER the token (it is a credential), the file's name (it may carry a client's name) or any of its content."""
+        if request.path.startswith("/subir/"):
+            log.info("upload page: %s -> %s device=%s%s", request.method, response.status_code, device_of(request.headers.get("User-Agent", "")),
+                     f" bytes={request.content_length} ext={g.get('upload_extension', '-')}" if request.method == "POST" else "")   # the route notes the extension; the body is NOT parsed here (a too-large one would raise again)
+        return response
+
     @app.errorhandler(413)
     def too_large(_error):
         if request.path.startswith("/subir/"):
@@ -241,10 +256,12 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
         sent = request.files.get("archivo")
         if sent is None or not sent.filename:
             return upload_page(chat_upload.page("Elige un archivo.", "error"), 400)
+        g.upload_extension = sent.filename.rsplit(".", 1)[-1].lower()[:5] if "." in sent.filename else "-"   # for the trace: the extension only, never the name
         try:
             text = chat_upload.read_chat_file(sent.stream.read(chat_upload.MAX_UPLOAD_BYTES + 1))
             chat_upload.stage_chat(conn, storage, tenant_id, salesperson_id, text)
         except chat_upload.ChatUploadError as error:
+            log.info("upload page: the file was refused: %s", error)   # the message is the one the person reads, written by us: it has no content of the file
             return upload_page(chat_upload.page(str(error), "error"), 400)
         return upload_page(chat_upload.done_page())
 
