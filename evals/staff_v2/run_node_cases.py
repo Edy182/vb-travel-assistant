@@ -26,6 +26,7 @@ Errors are counted in two kinds because they don't cost the same:
   extra question to the salesperson.
 """
 import argparse
+import atexit
 import json
 import os
 import re
@@ -41,6 +42,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, ROOT)
 
 from staff_bot_v2 import llm  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # the guard sits next to this file, also when another module imports the runner
+import spend_guard  # noqa: E402  (next to this file: the limit on what a run may spend)
 from staff_bot_v2.nodes import classify_file as classify  # noqa: E402
 from staff_bot_v2.nodes import classify_request as router  # noqa: E402
 from staff_bot_v2.nodes import plan_query as plan_node  # noqa: E402
@@ -414,13 +417,15 @@ NODES = {
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--node", choices=sorted(NODES), required=True)
-    parser.add_argument("--cap", type=float, default=0.50, help="hard spend cap in USD, all runs together")
+    parser.add_argument("--cap", type=float, default=0.20, help="hard spend cap in USD, all runs together; above $0.20 it needs --approved (spend_guard)")
+    parser.add_argument("--approved", type=float, default=None, help="the amount Edgar approved for this command (the claude code hook also asks for his approval file)")
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--provider", choices=sorted(PROVIDERS), default="anthropic")
     parser.add_argument("--model", default=None, help="defaults to the model the node runs on in production (PRODUCTION_MODEL), else the adapter's own default")
     parser.add_argument("--only", default=None, help="run only the cases whose id starts with one of these "
                         "comma-separated prefixes (e.g. 'n' for the cases written after the prompt was tuned)")
     args = parser.parse_args()
+    spend_guard.check(args.cap, args.approved, "run_node_cases")
 
     load_dotenv(os.path.join(ROOT, ".env"))
     adapter_class, key_name = PROVIDERS[args.provider]
@@ -452,6 +457,7 @@ def main() -> int:
     print(f"node={args.node} provider={adapter.provider} model={adapter.model} runs={args.runs}")
 
     spent, latencies = 0.0, []
+    atexit.register(lambda: spend_guard.record(spent))   # what this run spent counts for the day, also when it stops early
     misses = Counter()  # case id -> how many runs it failed
     kinds = Counter()   # "type WRONG", "type ASKED", "operation WRONG", "operation ASKED"
     fully_right_per_run = []
