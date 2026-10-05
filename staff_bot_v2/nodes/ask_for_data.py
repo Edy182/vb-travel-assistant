@@ -187,7 +187,7 @@ def _combined(fields: list[str]) -> str:
 def _first_line(kind: QuestionKind, subject: dict) -> str:
     if kind == QuestionKind.COMPLETE_DRAFT:
         fields = subject.get("fields") or [subject["field"]]
-        ask = FIELD_QUESTION[fields[0]] if len(fields) == 1 else _combined(fields)
+        ask = subject.get("agent_question") or (FIELD_QUESTION[fields[0]] if len(fields) == 1 else _combined(fields))   # the register agent wrote its own question (document 06)
         return f"{_register_lead(subject)} {ask}".strip()
     if kind == QuestionKind.WHICH_CURRENCY and subject.get("purpose") == "commission_currency":
         return f"{_register_lead(subject)} ¿En qué moneda es tu comisión?".strip()
@@ -232,6 +232,8 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
     if kind == QuestionKind.FIX_WHAT and subject.get("flow") == "payments":
         return ((f"{subject['note']} " if subject.get("note") else "") +
                 "¿Qué quieres corregir? Dime el dato correcto, por ejemplo: «fueron 4,500» o «fue el 3 de octubre».")
+    if kind == QuestionKind.FIX_WHAT and subject.get("agent_question"):   # the register agent wrote the whole question (document 06)
+        return subject["agent_question"]
     if kind == QuestionKind.FIX_WHAT:
         return ((f"{subject['note']} " if subject.get("note") else "") +
                 "¿Qué quieres corregir? Dime el dato correcto completo, por ejemplo: «el precio total es 52,000» "
