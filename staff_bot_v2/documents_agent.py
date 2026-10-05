@@ -165,7 +165,7 @@ def _numbered(options: list[Option]) -> str:
     return "\n".join(f"{i}. {o.label} — {o.description}" if o.description else f"{i}. {o.label}" for i, o in enumerate(options, start=1))
 
 
-def agent_save_step(conn, storage, adapter: llm.ProviderAdapter, user: User, text: str, file: dict, content: bytes, mime: str, conversation: Conversation | None = None) -> dict:
+def agent_save_step(conn, storage, adapter: llm.ProviderAdapter, user: User, text: str, file: dict, content: bytes, mime: str, conversation: Conversation | None = None, reader=None) -> dict:
     """The file is stored first, as pending and with no owner (so a model failure never loses it), then the agent says whose it is. `assign` goes through the same code as an answered question
     (`attach_pending_document`, or `keep_for_draft` when the owner is a sale being registered); `ask` opens the stored question with buttons, and its options include the drafts."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
@@ -193,7 +193,7 @@ def agent_save_step(conn, storage, adapter: llm.ProviderAdapter, user: User, tex
                 break   # an owner without a kind: the person is asked the kind (stored question, fixed list)
             chosen = options[number - 1].value
             if chosen.startswith(DRAFT_PREFIX):
-                return keep_for_draft(conn, user, saved.id, int(chosen[len(DRAFT_PREFIX):]), step.document_type)
+                return keep_for_draft(conn, user, saved.id, int(chosen[len(DRAFT_PREFIX):]), step.document_type, reader)
             set_pending_document_type(conn, tenant_id, saved.id, step.document_type, changed_by=person)
             attached = attach_pending_document(conn, storage, tenant_id, saved.id, int(chosen), attached_by=person)
             return _saved(conn, tenant_id, step.document_type, int(chosen), attached.already_had_it)

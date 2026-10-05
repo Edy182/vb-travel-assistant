@@ -234,3 +234,62 @@ def test_ask_which_opens_the_stored_question_with_buttons_and_its_answer_is_reso
     calls = talking.model.calls
     sent = talking.say(button=button["id"])
     assert talking.model.calls == calls and any("/d/" in (body.get("url") or body.get("body") or "") for _, body in sent)   # the tap delivered Luis's file with no model in between
+
+
+# --- the file kept for a sale that is being registered is READ into it (real chat, 2026-10-04: «lee de ahí las fechas») ---
+
+ITINERARY_TEXT = "Itinerario Cancún para dos adultos\nSalida: 5 de enero de 2027, vuelo desde Ciudad de México\nRegreso: 12 de enero de 2027, vuelo desde Cancún\nHotel todo incluido, traslados redondos"
+
+
+def _kept_with(talking, doc_type=DT.ITINERARY, pdf=None):
+    from staff_bot_v2.tests.test_prepare_material import text_pdf
+    return talking.say("el itinerario de la venta de Valeria que estoy registrando", files=[("itinerario.pdf", "application/pdf", pdf or text_pdf(ITINERARY_TEXT))])
+
+
+def test_a_file_kept_for_the_sale_is_read_and_fills_the_dates_it_says(save_on, talking):
+    from datetime import date
+    from staff_bot_v2 import drafts
+    from staff_bot_v2.tests.test_register_flow import got, reading
+    draft = _open_sale(talking)
+    talking.model.will(route(7), owner("assign", target_number=1, document_type=DT.ITINERARY),
+                       reading(departure_date=got("2027-01-05", "Salida: 5 de enero de 2027"), return_date=got("2027-01-12", "Regreso: 12 de enero de 2027")))
+    sent = _kept_with(talking)
+    said = " ".join(body.get("body", "") for _, body in sent)
+    assert "Guardé el itinerario con la venta de Valeria Mendoza que estás registrando" in said
+    now = drafts.load_draft(talking.conn, talking.tenant, talking.person, draft.id).data
+    assert (now.departure_date, now.return_date) == (date(2027, 1, 5), date(2027, 1, 12))
+    assert "fecha de salida" not in said.split("estás registrando", 1)[1]                  # it no longer asks for what the file said
+
+
+def test_a_sensitive_kind_is_kept_but_never_read(save_on, talking):
+    draft = _open_sale(talking)
+    talking.model.will(route(7), owner("assign", target_number=1, document_type=DT.PASSPORT))      # no reading is scripted: a model call would raise
+    sent = _kept_with(talking)
+    assert "Guardé el pasaporte con la venta de Valeria Mendoza" in " ".join(body.get("body", "") for _, body in sent) and talking.model.calls == 2
+
+
+def test_a_reading_that_fails_says_so_and_the_file_stays_kept(save_on, talking):
+    from staff_bot_v2 import drafts
+    from staff_bot_v2.tests.test_turn import TWICE
+    draft = _open_sale(talking)
+    talking.model.will(route(7), owner("assign", target_number=1, document_type=DT.ITINERARY), *TWICE)
+    sent = _kept_with(talking)
+    said = " ".join(body.get("body", "") for _, body in sent)
+    assert "Guardé el itinerario" in said and "No alcancé a leer el archivo" in said
+    assert len(drafts.file_ids(talking.conn, talking.tenant, draft.id)) == 1
+
+
+def test_a_tap_on_the_sale_also_reads_the_file(save_on, talking):
+    from datetime import date
+    from staff_bot_v2 import drafts
+    from staff_bot_v2.tests.test_prepare_material import text_pdf
+    from staff_bot_v2.tests.test_register_flow import got, reading
+    draft = _open_sale(talking)
+    talking.operation("Julián Rivas", "Japón")
+    talking.model.will(route(7), owner("ask", document_type=DT.ITINERARY))
+    sent = talking.say("este es el itinerario", files=[("itinerario.pdf", "application/pdf", text_pdf(ITINERARY_TEXT))])
+    button = next(b for _, body in sent for b in (body.get("buttons") or []) if "Valeria" in b["label"])
+    talking.model.will(reading(departure_date=got("2027-01-05", "Salida: 5 de enero de 2027"), return_date=got("2027-01-12", "Regreso: 12 de enero de 2027")))
+    sent = talking.say(button=button["id"])
+    assert "Guardé el itinerario con la venta de Valeria Mendoza" in " ".join(body.get("body", "") for _, body in sent)
+    assert drafts.load_draft(talking.conn, talking.tenant, talking.person, draft.id).data.departure_date == date(2027, 1, 5)

@@ -26,6 +26,8 @@ Uses `langgraph` for the graph and our own adapter for the model (no LangChain).
 """
 from __future__ import annotations
 
+import os
+import tempfile
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -465,6 +467,35 @@ def _read_material_into(conn, adapter, user: User, draft, fields: list[Field], r
     kept = {key: why for key, why in doubts.items() if key not in taken}
     kept.update({key: why for key, why in extraction.doubts.items() if key in taken})  # a doubt is kept only for what was just filled in
     return advance(conn, user, draft.id, merged, kept, today=today, price_unclear=extraction.price_unit_unclear)
+
+
+def read_kept_file_into_draft(conn, adapter, storage, user: User, draft_id: int, document_id: int, *, today: date) -> dict | None:
+    """The file kept with an open draft, read like any other material (`prepare_material`, the model for a scan) and merged over what the draft already has: it fills only what was empty, and `advance` goes on
+    (asks what is still missing, or proposes the registration for confirming). Real chat, 2026-10-04: the itinerary arrived AFTER «Venta» was chosen and the person asked «lee de ahí las fechas»: the file was
+    kept for the draft but nothing read it again. A file whose type is sensitive is never read (document 34 D4). None when there is nothing to read or to fill: the caller keeps its own message."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    draft = drafts.load_draft(conn, tenant_id, person, draft_id)
+    absent = [f for f in missing(draft.data) if f.value in FIELD_PHRASE] if draft else []
+    if draft is None or storage is None or not absent:
+        return None
+    with conn.cursor() as cur:
+        cur.execute("SELECT file_name, mime, storage_key, type FROM documents WHERE id = %s AND tenant_id = %s AND status = 'pending' AND operation_id IS NULL", (document_id, tenant_id))
+        row = cur.fetchone()
+    conn.commit()
+    if row is None or not row[2] or DocumentType(row[3]).sensitive:
+        return None
+    name, mime, key, _ = row
+    content = storage.get(tenant_id, key)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "kept")
+        with open(path, "wb") as handle:
+            handle.write(content)
+        prepared = prepare_material("", [{"name": name, "mime": mime, "path": path, "size_bytes": len(content)}])
+        seen = _read_with_vision(conn, adapter, user, prepared.for_model)[0] if prepared.for_model else ""
+    material = "\n\n".join(part for part in (prepared.text, seen) if part.strip())
+    if not material.strip():
+        return None
+    return _read_material_into(conn, adapter, user, draft, absent, material, today, say_unread=False)
 
 
 def _without(doubts: dict, key: str) -> dict:
