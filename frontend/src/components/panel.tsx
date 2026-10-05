@@ -120,6 +120,36 @@ export function lineasConEstimado(montos: Monto[], estimado: number | null | und
     : lineas;
 }
 
+/**
+ * De qué se compone un total estimado en pesos: lo que ya estaba en pesos
+ * (exacto) y lo que se convirtió de otras monedas (estimado). Se ve al pasar el
+ * cursor sobre el total, para saber cuánto de la cifra es seguro.
+ */
+export function desgloseDe(
+  montos: Monto[],
+  estimado: number | null | undefined
+): string | undefined {
+  const otras = montos.filter((m) => m.moneda !== "MXN" && m.total);
+  if (estimado === null || estimado === undefined || !otras.length) return undefined;
+  const exactos = montos.find((m) => m.moneda === "MXN")?.total ?? 0;
+  const partes = [];
+  if (exactos) partes.push(`${dinero(exactos, "MXN", true)} exactos`);
+  partes.push(
+    `${dinero(estimado - exactos, "MXN", true)} estimados de ${otras
+      .map((m) => dinero(m.total, m.moneda, true))
+      .join(" + ")}`
+  );
+  return partes.join(" + ");
+}
+
+/** Las props de una tarjeta de total: los renglones, y el desglose si hay estimado. */
+export function conEstimado(montos: Monto[], estimado: number | null | undefined) {
+  return {
+    valor: lineasConEstimado(montos, estimado),
+    desglose: desgloseDe(montos, estimado),
+  };
+}
+
 /** La suma de un estimado por fila; sin estimado si falta en alguna. */
 export function sumarEstimado<T>(filas: T[], valor: (f: T) => number | null | undefined): number | null {
   let total = 0;

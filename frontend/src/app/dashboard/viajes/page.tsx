@@ -19,7 +19,7 @@ import { RiDownloadLine } from "@remixicon/react";
 import { getVentas } from "@/lib/api";
 import { useSesion } from "@/hooks/useSesion";
 import { useDatos } from "@/hooks/useDatos";
-import { cuando, dinero, Equivalente, fecha, lineasConEstimado, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
+import { conEstimado, cuando, dinero, Equivalente, fecha, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Encabezado, Fondo, Tarjeta } from "@/components/tremor/shell";
 import { Badge } from "@/components/tremor/Badge";
@@ -196,8 +196,8 @@ export default function ViajesPage() {
         <div className="mt-6 space-y-6 lg:mt-10">
           {!cargando && vendidas.length > 0 && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-2xl">
-              <Tarjeta etiqueta="Vendido" valor={lineasConEstimado(totalVendido, sumarEstimado(vendidas, (v) => (v.moneda === "MXN" ? v.precio_venta ?? 0 : v.tipo_cambio ? (v.precio_venta ?? 0) * v.tipo_cambio : null)))} />
-              <Tarjeta etiqueta="Comisión" valor={lineasConEstimado(totalComision, sumarEstimado(vendidas, (v) => ((v.moneda_comision ?? v.moneda) === "MXN" ? v.comision ?? 0 : v.tipo_cambio_comision ? (v.comision ?? 0) * v.tipo_cambio_comision : null)))} />
+              <Tarjeta etiqueta="Vendido" {...conEstimado(totalVendido, sumarEstimado(vendidas, (v) => (v.moneda === "MXN" ? v.precio_venta ?? 0 : v.tipo_cambio ? (v.precio_venta ?? 0) * v.tipo_cambio : null)))} />
+              <Tarjeta etiqueta="Comisión" {...conEstimado(totalComision, sumarEstimado(vendidas, (v) => ((v.moneda_comision ?? v.moneda) === "MXN" ? v.comision ?? 0 : v.tipo_cambio_comision ? (v.comision ?? 0) * v.tipo_cambio_comision : null)))} />
             </div>
           )}
 

@@ -19,7 +19,7 @@ import {
 import { RiArrowRightLine } from "@remixicon/react";
 import { getReportes, getComisiones, getVentas, getProximos } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
-import { cuando, dinero, Equivalente, fecha, lineasConEstimado, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
+import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Badge } from "@/components/tremor/Badge";
 import { Encabezado, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
@@ -186,8 +186,8 @@ export default function ResumenPage() {
             ))}
           </div>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Tarjeta etiqueta="Vendido" valor={lineasConEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado))} pie={pie} />
-            <Tarjeta etiqueta="Comisión" valor={lineasConEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} />
+            <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado))} pie={pie} />
+            <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} />
             <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} />
             <Tarjeta etiqueta="Conversión" valor={conversion} pie={`${abiertas} sin cerrar`} />
           </div>

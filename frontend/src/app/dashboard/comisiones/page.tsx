@@ -14,7 +14,7 @@ import { useMemo, useState } from "react";
 import { getComisiones } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
-import { lineasConEstimado, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
+import { conEstimado, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Encabezado, Fondo, Tarjeta } from "@/components/tremor/shell";
 import { DataTable } from "@/components/tabla/DataTable";
@@ -84,8 +84,8 @@ export default function ComisionesPage() {
 
           {!cargando && visibles.length > 0 && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <Tarjeta etiqueta="Comisión" valor={lineasConEstimado(comisionMes, sumarEstimado(delMes, (f) => f.comision_mxn_estimado))} pie={mes(mesActual)} />
-              <Tarjeta etiqueta="Vendido" valor={lineasConEstimado(vendidoMes, sumarEstimado(delMes, (f) => f.vendido_mxn_estimado))} pie={mes(mesActual)} />
+              <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delMes, (f) => f.comision_mxn_estimado))} pie={mes(mesActual)} />
+              <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delMes, (f) => f.vendido_mxn_estimado))} pie={mes(mesActual)} />
               <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={mes(mesActual)} />
             </div>
           )}
