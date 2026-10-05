@@ -198,3 +198,41 @@ def test_inside_a_question_the_agents_discard_also_asks_to_confirm_first(on, sce
     assert "¿Descarto la cotización de Julián Rivas Carmona" in bodies(asked)[0] and draft_status(scene) == ["open"]
     scene.say(button=button_of(asked, "Sí"))
     assert draft_status(scene) == ["discarded"]
+
+
+def cancel_with_no_name():
+    from staff_bot_v2.nodes.classify_request import ClassifyRequestOutput
+    return ClassifyRequestOutput(answers_pending=AP.NO, requests=[6], special=None, operation_reference=None)
+
+
+def test_a_cancel_with_no_operation_named_while_a_registration_is_open_asks_whether_it_is_the_registration_to_discard(on, scene):
+    """With the real model «Descartar» was read as CANCELLING an operation and the bot asked «¿Cuál cancelo?» with a list of operations (2026-10-05)."""
+    from staff_bot_v2.tests.test_change_flow import sale
+    sale(scene)                                                                                      # a saved sale: the list of «¿Cuál cancelo?» would have something to show
+    a_registration_in_progress(scene)
+    scene.model.will(cancel_with_no_name(), discard(1))
+    asked = scene.say("Descartar")
+    assert "¿Descarto la cotización de Julián Rivas Carmona" in bodies(asked)[0] and "¿Cuál cancelo?" not in " ".join(bodies(asked)) and draft_status(scene) == ["open"]
+    scene.say(button=button_of(asked, "Sí"))
+    assert draft_status(scene) == ["discarded"]
+
+
+def test_when_the_agent_says_it_is_not_about_the_registration_the_cancel_goes_on_as_it_always_did(on, scene):
+    from staff_bot_v2.tests.test_change_flow import sale
+    saved = sale(scene)
+    a_registration_in_progress(scene)
+    scene.model.will(cancel_with_no_name(), keep())
+    asked = " ".join(bodies(scene.say("cancela eso")))
+    assert "Descarto" not in asked and draft_status(scene) == ["open"] and scene.rows("SELECT status FROM operations WHERE tenant_id = %s AND id = " + str(int(saved))) == [("active",)]
+
+
+def test_a_cancel_that_names_the_operation_never_goes_through_the_discard_decision(on, scene):
+    from staff_bot_v2.nodes.classify_request import ClassifyRequestOutput
+    from staff_bot_v2.tests.test_change_flow import reason, sale
+    saved = sale(scene)
+    a_registration_in_progress(scene)
+    named = ClassifyRequestOutput(answers_pending=AP.NO, requests=[6], special=None, operation_reference="Norma")
+    scene.model.will(named, reason(reason="Desistió", detail="desistió"))
+    sent = bodies(scene.say("cancela la venta de Norma, desistió"))
+    assert "cancelar la venta" in sent[0].lower() and "¿Descarto" not in " ".join(sent) and scene.model.calls == 4          # the registration (router, reading), the router and the reading of the reason: no discard decision
+    assert draft_status(scene) == ["open"] and saved

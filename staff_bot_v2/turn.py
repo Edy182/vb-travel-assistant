@@ -153,11 +153,22 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
         except (spend.BudgetExceeded, spend.ProviderCapError):
             return {}   # a spend limit never loses the fixed answer
 
+    def node_of(state: State) -> str:
+        return BUILT_ROUTES.get(state["route"], "not_built")
+
     def by_route(state: State) -> str:
-        node = BUILT_ROUTES.get(state["route"], "not_built")
-        if node == "respond" and register_agent.enabled() and (state.get("result") or {}).get("type") == ResultType.UNCLEAR.value:
-            return "unclear_assist"
+        node = node_of(state)
+        if register_agent.enabled():
+            unclear = node == "respond" and (state.get("result") or {}).get("type") == ResultType.UNCLEAR.value
+            # «Descartar» with a registration open and no operation named is understood by the router as cancelling a saved operation («¿Cuál cancelo?», seen with the real model, 2026-10-05)
+            cancel_with_no_name = node == "change" and (state.get("requests") or [None])[0] == change_flow.CANCEL_REQUEST and not state.get("operation_reference")
+            if unclear or cancel_with_no_name:
+                return "unclear_assist"
         return node
+
+    def after_assist(state: State) -> str:
+        """The agent asked to confirm a discard (an output is waiting): say it. Otherwise the turn goes where the router sent it."""
+        return "respond" if state.get("output") else node_of(state)
 
     graph = StateGraph(State)
     graph.add_node("understand", make_understand(get_conn, router_adapter or adapter).compile())
@@ -182,6 +193,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_conditional_edges("understand", by_route, ["documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "respond", "unclear_assist", "not_built"])
     for node in ("documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "not_built"):
         graph.add_edge(node, "respond")
-    graph.add_edge("unclear_assist", "respond")
+    graph.add_conditional_edges("unclear_assist", after_assist, ["documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending",
+                                                                  "ask_which", "resume_draft", "respond", "not_built"])
     graph.add_edge("respond", END)
     return graph
