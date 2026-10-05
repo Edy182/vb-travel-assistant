@@ -319,3 +319,20 @@ def test_not_understanding_teaches_the_word_at_the_moment_a_person_is_lost(scene
     [message] = wording.result_messages(Result(type=ResultType.UNCLEAR, data={}))
     assert "escribe *chat* o *export*" in message.body and wording.UPLOAD_HINT in message.body
 
+
+
+IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+
+
+def test_every_visit_and_upload_leaves_a_trace_with_the_device_and_never_the_token_the_name_or_the_content(site, caplog):
+    import logging
+    caplog.set_level(logging.INFO, logger="staff_bot_v2.webhook")
+    token = token_of(site)
+    site.client.get(f"/subir/{token}", headers={"User-Agent": IPHONE})
+    upload(site, token, b"PK Valerie Bala quiere ir a Cancun but this is not a zip", name="WhatsApp Chat - Valerie Bala.zip")   # looks like a zip, is not one: refused, and the refusal is traced too
+    site.client.post(f"/subir/{token}", data={}, content_type="multipart/form-data", headers={"User-Agent": "Mozilla/5.0 (Linux; Android 14) Chrome/120"})
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("upload page")]
+    assert lines[0] == "upload page: GET -> 200 device=ios" and "POST -> 400" in lines[2] and "ext=zip" in lines[2] and "bytes=" in lines[2]
+    assert "the file was refused: No pude abrir ese .zip" in lines[1] and "device=android" in lines[-1] and "ext=-" in lines[-1]
+    everything = " ".join(r.getMessage() for r in caplog.records)
+    assert token not in everything and "Valerie" not in everything and "Cancun" not in everything                                  # no credential, no client's name, no content
