@@ -1122,6 +1122,28 @@ def rows_of_payments(scene, operation_id):
     return scene.rows("SELECT amount, status, date FROM payments WHERE tenant_id = %s AND operation_id = " + str(int(operation_id)) + " ORDER BY id")
 
 
+def pay_agent_an_answer_with_nothing_to_use_gets_a_better_question_then_the_amount_fills_it(scene):
+    """`--payment-agent` (document 10): the bot asked for the amount and the answer («lo depositó por transferencia») gave it nothing to read: instead of the same fixed question again, the agent asks the follow-up in its own
+    words, its question is stored, the next answer is read alone with it in front and the payment is proposed; only the tap writes."""
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    asked = scene.say("Norma abonó")
+    if "monto" not in text_of(asked).lower():
+        return "OTHER", text_of(asked)[:200]
+    again = scene.say("lo depositó por transferencia")
+    shown = text_of(again)
+    if has_buttons(again) or "Me falta el monto del abono" in shown or "?" not in shown:
+        return "WRONG", f"the follow-up: {shown[:240]}"
+    if rows_of_payments(scene, operation_id):
+        return "WRONG", "wrote before the confirmation"
+    sent = scene.say("10 mil")
+    if not has_buttons(sent) or "$10,000" not in text_of(sent):
+        return "WRONG", text_of(sent)[:240]
+    scene.say(button=proposal_button(sent, "ok"))
+    from decimal import Decimal
+    rows = rows_of_payments(scene, operation_id)
+    return ("ok", "") if [(r[0], r[1]) for r in rows] == [(Decimal("10000.00"), "active")] else ("WRONG", f"rows {rows}")
+
+
 def pay_a_payment_is_proposed_then_confirmed_with_the_right_balance(scene):
     from decimal import Decimal
     operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
@@ -2448,6 +2470,7 @@ def main():
     ap.add_argument("--query-agent", action="store_true", help="EXPERIMENT: handle queries (request 4) with the query agent (QUERY_AGENT=1)")
     ap.add_argument("--agent", action="store_true", help="EXPERIMENT: handle the «send me a file» request with the documents agent (DOCUMENTS_AGENT=1)")
     ap.add_argument("--save-agent", action="store_true", help="EXPERIMENT: handle «whose is this file» (request 7) with the documents agent (DOCUMENTS_SAVE_AGENT=1)")
+    ap.add_argument("--payment-agent", action="store_true", help="EXPERIMENT: the payment agent answers what the fixed reading cannot use in a payment question (PAYMENT_AGENT=1)")
     ap.add_argument("--register-agent", action="store_true", help="EXPERIMENT: the register agent answers what the fixed reading cannot use (REGISTER_AGENT=1)")
     ap.add_argument("--change-agent", action="store_true", help="EXPERIMENT: read the change path (request 5) with the change agent (CHANGE_AGENT=1)")
     ap.add_argument("--change-agent-model", default=None, help="with --change-agent: its model (default: the document nodes' own, Haiku)")
@@ -2471,6 +2494,8 @@ def main():
         os.environ["DOCUMENTS_AGENT"] = "1"
     if args.save_agent:
         os.environ["DOCUMENTS_SAVE_AGENT"] = "1"
+    if args.payment_agent:
+        os.environ["PAYMENT_AGENT"] = "1"
     if args.register_agent:
         os.environ["REGISTER_AGENT"] = "1"
     if args.change_agent:

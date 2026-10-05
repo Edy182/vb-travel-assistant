@@ -77,7 +77,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
         change_flow.FLOW: lambda conn, user, outcome, state: change_flow.answer(conn, adapter, user, outcome, today=register_flow.local_today(state), agent_adapter=change_agent_adapter),
         supplier_flow.FLOW: lambda conn, user, outcome, state: supplier_flow.answer(conn, adapter, user, outcome),
         reminder_flow.FLOW: lambda conn, user, outcome, state: reminder_flow.answer(conn, adapter, user, outcome, now=register_flow.local_now(state)),
-        payment_flow.FLOW: lambda conn, user, outcome, state: payment_flow.answer(conn, adapter, user, outcome, today=register_flow.local_today(state), storage=storage),
+        payment_flow.FLOW: lambda conn, user, outcome, state: payment_flow.answer(conn, adapter, user, outcome, today=register_flow.local_today(state), storage=storage, agent_adapter=register_model),
     }
 
     def apply_answer(state: State, question_id: int, reply: Reply) -> dict:
