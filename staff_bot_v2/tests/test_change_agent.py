@@ -52,6 +52,11 @@ def test_an_ask_keeps_the_complete_entries_and_stores_the_question_for_the_field
     assert [c.field for c in checked.changes] == ["hotel"] and checked.ask == "¿Qué día de diciembre sale?" and checked.pending == "departure_date"
 
 
+def test_the_entry_of_the_field_being_asked_is_never_complete_so_the_agents_question_is_not_replaced_by_the_codes_generic_one():
+    checked = check_step(step("ask", item("price", "50 mil", None), ask_field="price", question="¿Cuánto es el precio total?"), "el precio de Lorena es 50 mil")
+    assert checked.ask == "¿Cuánto es el precio total?" and checked.pending == "price" and not checked.changes
+
+
 def test_a_guard_of_the_code_beats_the_agents_own_question():
     checked = check_step(step("ask", item("price", None, None, relative=True), ask_field="hotel", question="¿Cuál hotel?"), "súbele 500 y cambia el hotel")
     assert "valor final" in checked.ask and checked.pending == "price"

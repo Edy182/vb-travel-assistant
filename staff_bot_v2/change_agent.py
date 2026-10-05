@@ -74,6 +74,7 @@ Rules:
 - A DATE is complete only with its day and its month (the year is the next such date after today). "mañana", "el viernes" and "el 24 de diciembre" are complete: resolve them from today's date. A month alone
   ("en diciembre"), "a mediados de", "a fin de mes", "la próxima semana" or a day with no month ("el 20") are NOT complete: use ask and name what you need ("¿Qué día de diciembre sale?"). Never choose the day yourself.
 - Never put a value in an entry that the person did not say. A value you cannot read is not an entry: ask for it.
+- A price in a change is the TOTAL of the operation. Do not ask whether it is total or per person unless the person SAID "por persona", "cada uno" or similar: then copy it as stated and the code asks about the total.
 - "Quítale el hotel", "sin notas" means clear: true.
 - Ask ONE thing, only what is missing, never what the message already said. If the person said several changes and only one is incomplete, put the complete ones in changes and ask about the other.
 - Scope (only for the client's name): if the person SAYS it applies to all of that client's sales ("a todas", "en todas sus ventas") scope is client; if they SAY only this one ("solo en esta") scope is operation; copy
@@ -95,7 +96,10 @@ def check_step(step: AgentStep, message: str, asked: dict | None = None) -> Chec
     context = _plain((asked or {}).get("ask"), MAX_QUESTION_CHARS)   # the question the message answers: its month counts for an answer like «el 15»
     if step.tool == "reply":
         return CheckedChanges(unclear=True, say=_plain(step.text, MAX_REPLY_CHARS) or None)
-    checked = check_items(list(step.changes)[:MAX_CHANGES], message, scope, context)
+    entries = list(step.changes)
+    if step.tool == "ask":   # the entry of the field being asked about is, by definition, not complete (measured: the agent left «price» there with no value and the code's «No me quedó claro» replaced its own question)
+        entries = [entry for entry in entries if entry.field != step.ask_field]
+    checked = check_items(entries[:MAX_CHANGES], message, scope, context)
     if step.tool == "propose":
         return checked if (checked.changes or checked.ask) else CheckedChanges(unclear=True)
     if checked.ask:
