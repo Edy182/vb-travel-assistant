@@ -189,6 +189,11 @@ def _payment_date(intent: PaymentIntent, today: date) -> tuple[date, list[str]]:
 def log_step(conn, user: User, sale: SaleForPayment, intent: PaymentIntent, text: str, *, today: date, storage=None, proof: dict | None = None) -> dict:
     if intent.settles_balance and sale.balance <= 0:
         return with_focus(_not_done("esa venta ya está liquidada: no tiene saldo pendiente."), sale.id)
+    if sale.balance <= 0 and not intent.settles_balance and intent.amount is not None and intent.currency not in (None, sale.currency) and intent.equivalent is None \
+            and active_payments(conn, user["tenant_id"], sale.id):
+        # A sale with nothing left to pay does not take a NEW payment: an amount in another currency is the pesos (or whatever) that a payment already recorded was REALLY paid in («lo de Javier
+        # fue en pesos, 280,000»; Edgar, 2026-10-04). It is the correction of that payment, which keeps the dollars it covered; with several payments the person is asked which one.
+        return correction_step(conn, user, sale, dataclasses.replace(intent, action=ACTION_CORRECT), text, today=today, storage=storage, proof=proof)
     amount, original_amount, original_currency, needs = _amounts(intent, sale)
     pay_date, date_needs = _payment_date(intent, today)
     needs = [*needs, *date_needs]

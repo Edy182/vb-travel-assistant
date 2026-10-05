@@ -252,3 +252,50 @@ def test_another_salespersons_proposal_is_invisible(conn, who):
     tenant, _ = who
     confirm.create_proposal(conn, tenant, make_salesperson(conn, tenant), "register_operation", {"a": 2})
     assert _read(conn, who).open_proposal is None
+
+
+# --- the franchise's latest operations, with what was paid (document 20, sheet 1) ---
+
+def test_the_latest_operations_say_what_was_paid_and_stay_inside_the_franchise(conn):
+    from datetime import date
+    from decimal import Decimal
+    from staff_bot_v2.nodes.payment_tools import record_payment
+    from staff_bot_v2.tests.test_convert_quote import quote
+    tenant, person = make_tenant(conn), None
+    person = make_salesperson(conn, tenant)
+    other = make_tenant(conn)
+    other_person = make_salesperson(conn, other)
+    usd = quote(conn, tenant, person, "Javier Duarte Carmona", "Japón", kind="sale", price="15988")
+    conn.execute("UPDATE operations SET currency = 'USD' WHERE id = %s", (usd,))
+    conn.commit()
+    record_payment(conn, tenant, person, operation_id=usd, amount=Decimal("15988"), pay_date=date(2026, 9, 10), idempotency_key="rc-1")
+    quote(conn, tenant, person, "Marisol Ruiz", "Cancún", price="30000")
+    quote(conn, other, other_person, "Alguien de Otra", "Roma", price="1")                          # another franchise: never shown
+    lines = read_context(conn, tenant, person).router.recent_operations
+    assert "Javier Duarte Carmona, Japón: venta 15,988 USD, pagado 15,988 USD" in lines
+    assert "Marisol Ruiz, Cancún: cotización 30,000 MXN" in lines and not any("Otra" in line for line in lines)
+    assert read_context(conn, make_tenant(conn), make_salesperson(conn, make_tenant(conn))).router.recent_operations == ()
+
+
+def test_an_old_operation_the_message_names_is_shown_however_old_it_is(conn):
+    """«lo de Javier» must find Javier's sale even when more than the latest five operations came after it (Edgar, 2026-10-04): the router is shown what the message NAMES, not only what is recent."""
+    from staff_bot_v2.tests.test_convert_quote import quote
+    tenant = make_tenant(conn)
+    person = make_salesperson(conn, tenant)
+    quote(conn, tenant, person, "Javier Duarte Carmona", "Japón", kind="sale", price="15988")
+    for n in range(7):                                                                              # seven newer operations push it out of the latest five
+        quote(conn, tenant, person, f"Cliente Nuevo{n} Apellido", f"Destino{n}", price="1000")
+    without = read_context(conn, tenant, person).router.recent_operations
+    assert not any("Javier" in line for line in without) and len(without) == 5
+    named = read_context(conn, tenant, person, message_text="lo de Javier fue en pesos, 280,000").router.recent_operations
+    assert named[0].startswith("Javier Duarte Carmona, Japón: venta") and len(named) == 6          # the one named first, then the five latest
+    assert len(set(named)) == len(named)
+
+
+def test_a_message_that_names_nobody_adds_nothing(conn):
+    from staff_bot_v2.tests.test_convert_quote import quote
+    tenant = make_tenant(conn)
+    person = make_salesperson(conn, tenant)
+    quote(conn, tenant, person, "Javier Duarte Carmona", "Japón", kind="sale", price="15988")
+    assert read_context(conn, tenant, person, message_text="hola, qué tal").router.recent_operations == read_context(conn, tenant, person).router.recent_operations
+

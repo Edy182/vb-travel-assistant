@@ -890,3 +890,21 @@ def test_giving_the_same_pesos_again_says_there_is_nothing_to_correct(scene):
     again = scene.say("el abono de Norma fueron 280,000 pesos")
     assert "ya está así" in text_of(again)
 
+
+def test_an_amount_in_another_currency_on_a_settled_sale_corrects_its_payment_instead_of_adding_one(scene):
+    """Edgar, 2026-10-04: «lo de Javier fue en pesos, 280,000» on a sale with nothing left to pay: the pesos of the payment already recorded, not a second payment."""
+    a = _sale_in_dollars_with_one_payment(scene)
+    scene.model.will(route9(), reading(action="log", amount_words="280,000", amount="280000", currency="MXN"))
+    sent = scene.say("lo de Norma fue en pesos, 280,000")
+    assert "a cuántos" not in text_of(sent).lower() and "Esto entendí de la corrección de un abono:" in text_of(sent)
+    scene.say(button=proposal_button(sent, "ok"))
+    active = [r for r in rows(scene.conn, a) if r[3] == "active"]
+    assert len(active) == 1 and (active[0][1], active[0][5], active[0][6]) == (Decimal("15988.00"), Decimal("280000.00"), "MXN")
+
+
+def test_a_sale_with_a_balance_still_takes_a_new_payment_in_another_currency(scene):
+    a = sale(scene)                                                                                 # 50,000 MXN, nothing paid
+    scene.model.will(route9(), reading(action="log", amount_words="300 dólares", amount="300", currency="USD"))
+    asked = scene.say("Norma abonó 300 dólares")
+    assert "a cuántos MXN equivale (USD)" in text_of(asked)                                         # unchanged: the sale owes money, so it is a new payment
+
