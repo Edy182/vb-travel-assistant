@@ -356,3 +356,13 @@ def test_the_web_process_prints_the_info_lines_of_our_own_code_and_not_those_of_
     finally:
         root.handlers[:], root.level = saved[0], saved[1]
         ours.setLevel(saved[2])
+
+
+def test_the_page_is_one_tap_target_that_uploads_by_itself_with_nothing_that_can_stay_silent(site):
+    """Gisela's iPhone (iOS 18.7, plain Safari) loaded the page and never sent the form while an Android did (2026-10-05). The page had two buttons and a `required` field whose bubble a phone shows poorly, and
+    an `accept` list that iOS pickers read their own way: now ONE label is the button with the file input lying over it, no `accept`, no `required`, the choice submits by itself, and a no-script fallback."""
+    page = site.client.get(f"/subir/{token_of(site)}").get_data(as_text=True)
+    assert page.count('type="file"') == 1 and 'name="archivo"' in page and "accept=" not in page and "required" not in page          # nothing that can silently refuse
+    assert '<label class="pick">' in page and "addEventListener('change'" in page and ".submit()" in page                              # the choice is the upload
+    assert "<noscript><button type=\"submit\">" in page and page.count("<button") == 1                                                # the only button is the no-script fallback
+    assert "onsubmit" not in page                                                                                                     # the inline handler that disabled the button is gone
