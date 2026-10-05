@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { PageTransition } from "@/components/page-transition";
 import { AnimatedGradient } from "@/components/animated-gradient";
 import { MonitorRowSkeleton } from "@/components/shimmer-skeleton";
+import { MonitorStaff } from "@/components/monitor-staff";
 
 interface ConvoItem {
   session_id: string;
@@ -39,6 +40,8 @@ export default function MonitorPage() {
   const [showArchived, setShowArchived] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  // Dos bots, un solo monitor: el de los clientes (el original) y el Staff Bot (lo que el equipo de cada franquicia le escribe al bot).
+  const [tab, setTab] = useState<"clientes" | "staff">("clientes");
 
   useEffect(() => {
     let cancelled = false;
@@ -49,6 +52,7 @@ export default function MonitorPage() {
   }, []);
 
   useEffect(() => {
+    if (tab !== "clientes") return;   // en la pestaña del Staff Bot no se consulta el monitor de clientes
     let cancelled = false;
     async function load() {
       try {
@@ -60,7 +64,7 @@ export default function MonitorPage() {
     load();
     const interval = setInterval(load, 10000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [showArchived]);
+  }, [showArchived, tab]);
 
   async function handleDelete(sid: string) {
     const confirmed = window.confirm(
@@ -109,10 +113,32 @@ export default function MonitorPage() {
           <div>
             <h1 className="text-[20px] font-bold tracking-[-0.03em] text-[#0a0a0a]">Monitor</h1>
             <p className="mt-0.5 text-[14px] text-[#888]">
-              {loading ? "Cargando..." : `${convos.length} conversación${convos.length !== 1 ? "es" : ""} activa${convos.length !== 1 ? "s" : ""}`}
+              {tab === "staff"
+                ? "Lo que el equipo de cada franquicia le escribe al Staff Bot"
+                : loading ? "Cargando..." : `${convos.length} conversación${convos.length !== 1 ? "es" : ""} activa${convos.length !== 1 ? "s" : ""}`}
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {isAdmin && (
+              <div className="flex rounded-full border border-black/[0.08] bg-white p-0.5" role="tablist" aria-label="Elegir bot">
+                {([["clientes", "Clientes"], ["staff", "Staff Bot"]] as const).map(([clave, nombre]) => (
+                  <button
+                    key={clave}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === clave}
+                    onClick={() => setTab(clave)}
+                    className={cn(
+                      "h-7 rounded-full px-3 text-[12px] font-semibold transition-colors",
+                      tab === clave ? "bg-[#0a0a0a] text-white" : "text-[#666] hover:bg-[#f7f7f7]"
+                    )}
+                  >
+                    {nombre}
+                  </button>
+                ))}
+              </div>
+            )}
+            {tab === "clientes" && (
             <button
               type="button"
               onClick={() => setShowArchived((v) => !v)}
@@ -127,6 +153,7 @@ export default function MonitorPage() {
               {showArchived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
               {showArchived ? "Viendo archivadas" : "Ver archivadas"}
             </button>
+            )}
             <div className="flex items-center gap-2.5 rounded-full border border-emerald-200/60 bg-emerald-50/50 px-3 py-1.5">
               <Eye className="h-3.5 w-3.5 text-emerald-600" />
               <span className="text-[12px] font-semibold text-emerald-600">Monitoreo activo</span>
@@ -135,6 +162,7 @@ export default function MonitorPage() {
         </div>
       </div>
 
+      {tab === "staff" ? <MonitorStaff /> : (
       <div className="p-4 space-y-3 md:p-8" aria-busy={loading}>
         {loading && (
           <div role="status" aria-label="Cargando conversaciones">
@@ -241,6 +269,7 @@ export default function MonitorPage() {
           </motion.div>
         ))}
       </div>
+      )}
     </div>
     </PageTransition>
   );

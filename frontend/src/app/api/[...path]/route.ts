@@ -11,6 +11,7 @@ const STAFF_BOT_PATHS = [
   /^\/api\/crm\/(ventas|clientes|comisiones|reportes|proximos)$/,
   /^\/api\/crm\/ventas\/\d+\/documentos$/,
   /^\/api\/crm\/documentos\/\d+$/,
+  /^\/api\/crm\/monitor(\/\d+\/\d+)?$/,   // the Staff Bot monitor (administrator only)
 ];
 
 function backendFor(path: string): string {
