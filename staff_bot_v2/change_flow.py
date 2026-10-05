@@ -27,7 +27,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from staff_bot_v2 import change_agent, confirm, llm, spend
+from staff_bot_v2 import cancel_agent, change_agent, confirm, llm, spend
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import in_focus, with_focus
 from staff_bot_v2.nodes import ask_for_data as afd
@@ -35,7 +35,7 @@ from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.change_tools import (FIELDS, Change, ChangeConflict, OperationForChange, apply_changes, cancel_operation, can_change, is_risky, load_operation, parse_value,
                                              payments_of, reactivate_operation, record_cancel_intent, record_intent, refusal, text_of)
 from staff_bot_v2.nodes.interpret_change import ChangeItem, check_items, interpret_change
-from staff_bot_v2.nodes.interpret_reason import interpret_reason
+from staff_bot_v2.nodes.interpret_reason import CheckedReason, interpret_reason
 from staff_bot_v2.nodes.find_operation import folio_in
 from staff_bot_v2.nodes.payment_tools import find_operations, recent_operations
 from staff_bot_v2.summaries import cancel_summary, change_summary, format_date, format_money, reactivate_summary
@@ -244,7 +244,8 @@ def _ask_reason(conn, user: User, operation: OperationForChange, text: str, note
     return _ask(messages, operation.id)
 
 
-def cancel_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int, text: str, *, asked: bool = False, note: str | None = None) -> dict:
+def cancel_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int, text: str, *, asked: bool = False, note: str | None = None,
+                agent_adapter: llm.ProviderAdapter | None = None) -> dict:
     """From an operation and a message to: the confirmation of the cancellation, the question of why, or the reason nothing was done. `asked`: the text is the answer to "why?"."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     operation = load_operation(conn, tenant_id, operation_id)
@@ -260,10 +261,21 @@ def cancel_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: in
         except llm.InvalidOutputError:
             wants = False
         return _propose_reactivate(conn, user, operation, text) if wants else _not_done(ALREADY_CLOSED_FOR_THE_OWNER, operation.id)
+    agent_read = None
     try:
-        reading = interpret_reason(conn, tenant_id, adapter, message_text=text, asked=asked, salesperson_id=person)
+        if cancel_agent.enabled():   # EXPERIMENT (CANCEL_AGENT, document 08): the agent reads, and may ask or reply in its own words
+            agent_read = cancel_agent.agent_read(conn, tenant_id, agent_adapter or adapter, message_text=text, asked=asked, salesperson_id=person)
+            if agent_read.reason is None and not agent_read.ask and not agent_read.say:
+                return _ask_reason(conn, user, operation, text, "No me quedó claro.")
+            reading = agent_read.reason or CheckedReason("other")
+        else:
+            reading = interpret_reason(conn, tenant_id, adapter, message_text=text, asked=asked, salesperson_id=person)
     except llm.InvalidOutputError:
         return _ask_reason(conn, user, operation, text, "No me quedó claro.")   # a model failure never loses the cancellation: the list is shown again
+    if agent_read is not None and agent_read.say:   # its own words: nothing is cancelled; in the middle of the question of why they go in front of the list
+        return _ask_reason(conn, user, operation, text, agent_read.say) if asked else with_focus(_say(ResultType.GENERAL_ANSWER, text=agent_read.say), operation.id)
+    if agent_read is not None and agent_read.ask:   # its question in front of the same numbered list
+        return _ask_reason(conn, user, operation, text, agent_read.ask)
     if reading.intent == "reactivate":
         return _not_done(NOT_CANCELLED, operation.id)
     if reading.intent == "delete":
@@ -372,7 +384,7 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
     if purpose == "change_op":
         return change_step(conn, adapter, user, int(chosen["value"]), subject["text"], today=today, agent_adapter=agent_adapter)
     if purpose == "cancel_op":
-        return cancel_step(conn, adapter, user, int(chosen["value"]), subject["text"])
+        return cancel_step(conn, adapter, user, int(chosen["value"]), subject["text"], agent_adapter=agent_adapter)
     if purpose in ("data", "fix"):   # the answer is read alone and fills the slots of what was already read: nothing is joined and read again
         if "changes" not in subject:   # a question stored before this existed (it lives 7 days): it cannot be continued, it is asked again
             return _not_done("esa pregunta ya no está vigente. Dime otra vez qué quieres cambiar.", int(subject["operation_id"]))
@@ -382,7 +394,7 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
     if purpose == "scope":
         return change_step(conn, adapter, user, int(subject["operation_id"]), subject["text"], today=today, scope=chosen["value"], known=subject["changes"], agent_adapter=agent_adapter)
     if purpose == "reason":
-        return cancel_step(conn, adapter, user, int(subject["operation_id"]), chosen["text"], asked=True, note=None)
+        return cancel_step(conn, adapter, user, int(subject["operation_id"]), chosen["text"], asked=True, note=None, agent_adapter=agent_adapter)
     raise ValueError(f"a {FLOW} question with no known purpose: {subject}")
 
 
@@ -415,7 +427,7 @@ def make_change(get_conn, adapter: llm.ProviderAdapter, agent_adapter: llm.Provi
                 return said
             if path == "change":
                 return change_step(conn, adapter, user, operation_id, text, today=local_today(state), agent_adapter=agent_adapter)
-            return cancel_step(conn, adapter, user, operation_id, text)
+            return cancel_step(conn, adapter, user, operation_id, text, agent_adapter=agent_adapter)
         return _guarded(state, go)
 
     def by_request(state: State) -> str:

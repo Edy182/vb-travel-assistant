@@ -2483,6 +2483,8 @@ def main():
     ap.add_argument("--save-agent", action="store_true", help="EXPERIMENT: handle «whose is this file» (request 7) with the documents agent (DOCUMENTS_SAVE_AGENT=1)")
     ap.add_argument("--payment-agent", action="store_true", help="EXPERIMENT: read the payments path with the payment agent (PAYMENT_AGENT=1)")
     ap.add_argument("--reminder-agent", action="store_true", help="EXPERIMENT: read the reminders path with the reminder agent (REMINDER_AGENT=1)")
+    ap.add_argument("--cancel-agent", action="store_true", help="EXPERIMENT: read the cancel path with the cancel agent (CANCEL_AGENT=1)")
+    ap.add_argument("--supplier-agent", action="store_true", help="EXPERIMENT: read the suppliers path with the supplier agent (SUPPLIER_AGENT=1)")
     ap.add_argument("--register-agent", action="store_true", help="EXPERIMENT: the register agent answers what the fixed reading cannot use (REGISTER_AGENT=1)")
     ap.add_argument("--change-agent", action="store_true", help="EXPERIMENT: read the change path (request 5) with the change agent (CHANGE_AGENT=1)")
     ap.add_argument("--change-agent-model", default=None, help="with --change-agent: its model (default: the document nodes' own, Haiku)")
@@ -2510,6 +2512,10 @@ def main():
         os.environ["PAYMENT_AGENT"] = "1"
     if args.reminder_agent:
         os.environ["REMINDER_AGENT"] = "1"
+    if args.cancel_agent:
+        os.environ["CANCEL_AGENT"] = "1"
+    if args.supplier_agent:
+        os.environ["SUPPLIER_AGENT"] = "1"
     if args.register_agent:
         os.environ["REGISTER_AGENT"] = "1"
     if args.change_agent:

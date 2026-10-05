@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import dataclasses
 
-from staff_bot_v2 import confirm, llm, spend
+from staff_bot_v2 import confirm, llm, spend, supplier_agent
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import conversation_of
 from staff_bot_v2.nodes.common import Conversation
@@ -101,11 +101,19 @@ def _ask_which_contact(conn, user: User, path: str, intent: SupplierIntent, text
 
 # ---- reading ----
 
-def supplier_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, conversation: Conversation | None = None) -> dict:
+def supplier_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, conversation: Conversation | None = None, agent_adapter: llm.ProviderAdapter | None = None) -> dict:
     """From the FIRST message of a request to: a write reported, a question, the proposal of a delete, or the reason nothing was done. A continuation never comes back here: its answer fills a slot of
     the reading the question carries (`answer`)."""
     try:
-        intent = interpret_supplier(conn, user["tenant_id"], adapter, message_text=text, salesperson_id=user["salesperson_id"], conversation=conversation)
+        if supplier_agent.enabled():   # EXPERIMENT (SUPPLIER_AGENT, document 12): the agent reads, and may reply in its own words (it has no `ask`: see its docstring)
+            agent_read = supplier_agent.agent_read(conn, user["tenant_id"], agent_adapter or adapter, message_text=text, salesperson_id=user["salesperson_id"], conversation=conversation)
+            if agent_read.say:
+                return _say(ResultType.GENERAL_ANSWER, text=agent_read.say)
+            if agent_read.intent is None:
+                return _say(ResultType.UNCLEAR)   # it read nothing and said nothing: never guess a change to the directory
+            intent = agent_read.intent
+        else:
+            intent = interpret_supplier(conn, user["tenant_id"], adapter, message_text=text, salesperson_id=user["salesperson_id"], conversation=conversation)
     except llm.InvalidOutputError:
         return _say(ResultType.UNCLEAR)   # never guess a change to the directory
     return route(conn, user, intent, text)
@@ -332,7 +340,7 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
 
 # ---- the graph ----
 
-def make_suppliers(get_conn, adapter: llm.ProviderAdapter):
+def make_suppliers(get_conn, adapter: llm.ProviderAdapter, agent_adapter: llm.ProviderAdapter | None = None):
     """The (uncompiled) `StateGraph` of the subgraph. The connection is never in the state."""
     from langgraph.graph import END, START, StateGraph
 
@@ -342,7 +350,7 @@ def make_suppliers(get_conn, adapter: llm.ProviderAdapter):
             raise ValueError(f"the suppliers subgraph got request {first!r}; it handles {REQUEST}")
         text = (state.get("context") or {}).get("queued_text") or state["input"].get("text", "")
         try:
-            return supplier_step(get_conn(), adapter, state["user"], text, conversation_of(get_conn(), state["user"], state, with_operation=False))
+            return supplier_step(get_conn(), adapter, state["user"], text, conversation_of(get_conn(), state["user"], state, with_operation=False), agent_adapter)
         except (spend.BudgetExceeded, spend.ProviderCapError) as error:
             control = dict(state.get("control") or {})
             control["errors"] = [*control.get("errors", []), f"suppliers: {type(error).__name__}"]
