@@ -49,6 +49,16 @@ ROUTER_MODEL = "claude-sonnet-5-5"
 
 MAX_REQUESTS = 2
 MAX_DRAFTS_SHOWN = 5
+MAX_RECENT_OPERATIONS = 5
+
+# How the router reads the operations it is shown. It travels in the USER prompt WITH the data and only when there are operations, so a context without them gives the prompt it always gave (the
+# measured router cases do not change) and a sentence about operations is never in front of a model that has none (document 06, «Correction»: a rule that depends on optional data travels with the data).
+RECENT_OPERATIONS_BLOCK = (
+    "Recent operations of the franchise (client, destination, what was paid), newest first:\n{lines}\n"
+    "About them: when the message names one of these clients and talks about money that was PAID (an amount with «fue», «fueron», «pagó», «abonó», pesos or dollars), it is about a PAYMENT of that "
+    "operation (request 9: a new one or the correction of one that is listed as paid), NOT a change of the sale; the sale itself (price, currency, destination, dates) is changed only when the message "
+    "says to change it.\n"
+)
 
 # Request (1 to 12) -> the subgraph that attends it (document 05, section 10, and document 13).
 GROUP_OF = {
@@ -89,6 +99,7 @@ class RouterContext:
     earlier_bot: tuple[str, ...] = ()  # the bot's lines before the last one, newest first (document 20, sheet 1: "the last four lines"); empty = the prompt is what it always was
     previous_user: tuple[str, ...] = ()  # what the PERSON said before this message, newest first (document 06, "Conversation memory"); empty = the prompt is what it always was
     open_drafts: tuple[str, ...] = ()
+    recent_operations: tuple[str, ...] = ()  # the franchise's latest sales and quotes with what was PAID (document 20, sheet 1); empty = the prompt is exactly what it always was
     channel_source: str = "text"  # "audio" = transcribed by speech to text: may contain errors
     file_names: tuple[str, ...] = ()
 
@@ -187,7 +198,9 @@ def build_user_prompt(text: str, context: RouterContext) -> str:
         + (f"Bot's earlier messages, newest first: {json.dumps(list(context.earlier_bot), ensure_ascii=False)}\n" if context.earlier_bot else "")
         + (f"The person's previous messages, newest first: {json.dumps(list(context.previous_user), ensure_ascii=False)}\n" if context.previous_user else "")
         + f"Open drafts:\n{drafts}\n"
-        f"Channel: {context.channel_source}\n"
+        + (RECENT_OPERATIONS_BLOCK.format(lines="\n".join(f"- {json.dumps(line, ensure_ascii=False)}" for line in context.recent_operations[:MAX_RECENT_OPERATIONS]))
+           if context.recent_operations else "")
+        + f"Channel: {context.channel_source}\n"
         f"Files: {files}\n"
         f"Message: {json.dumps(text, ensure_ascii=False)}"
     )

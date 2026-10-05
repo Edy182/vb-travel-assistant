@@ -189,6 +189,11 @@ def _payment_date(intent: PaymentIntent, today: date) -> tuple[date, list[str]]:
 def log_step(conn, user: User, sale: SaleForPayment, intent: PaymentIntent, text: str, *, today: date, storage=None, proof: dict | None = None) -> dict:
     if intent.settles_balance and sale.balance <= 0:
         return with_focus(_not_done("esa venta ya está liquidada: no tiene saldo pendiente."), sale.id)
+    if sale.balance <= 0 and not intent.settles_balance and intent.amount is not None and intent.currency not in (None, sale.currency) and intent.equivalent is None \
+            and active_payments(conn, user["tenant_id"], sale.id):
+        # A sale with nothing left to pay does not take a NEW payment: an amount in another currency is the pesos (or whatever) that a payment already recorded was REALLY paid in («lo de Javier
+        # fue en pesos, 280,000»; Edgar, 2026-10-04). It is the correction of that payment, which keeps the dollars it covered; with several payments the person is asked which one.
+        return correction_step(conn, user, sale, dataclasses.replace(intent, action=ACTION_CORRECT), text, today=today, storage=storage, proof=proof)
     amount, original_amount, original_currency, needs = _amounts(intent, sale)
     pay_date, date_needs = _payment_date(intent, today)
     needs = [*needs, *date_needs]
@@ -196,6 +201,15 @@ def log_step(conn, user: User, sale: SaleForPayment, intent: PaymentIntent, text
         return _ask_data(conn, user, sale, text, intent, needs, original_currency or intent.currency, storage=storage, proof=proof)
     return _propose(conn, user, sale, ACTION_LOG, amount=amount, original_amount=original_amount, original_currency=original_currency, pay_date=pay_date, text=text,
                     storage=storage, proof=proof)
+
+
+def start_settling(conn, user: User, operation_id: int, *, today: date) -> dict:
+    """The sale was registered saying it is already fully paid: the payment of the whole balance is PROPOSED, dated today, with Confirmar / Corregir / Descartar like any other (the person fixes the date with Corregir).
+    Nothing is recorded without the tap: a payment is never deduced from a phrase."""
+    sale = load_sale(conn, user["tenant_id"], operation_id)
+    if sale is None or sale.type != "sale" or sale.status != "active":
+        return _say(ResultType.NOT_FOUND)
+    return log_step(conn, user, sale, PaymentIntent(ACTION_LOG, settles_balance=True), "", today=today)
 
 
 def start_log(conn, user: User, operation_id: int, *, today: date) -> dict:
@@ -288,6 +302,10 @@ def total_step(conn, user: User, sale: SaleForPayment, payments: list[PaymentRow
 def propose_correction(conn, user: User, sale: SaleForPayment, payment: PaymentRow, intent: PaymentIntent, text: str, *, today: date, storage=None,
                        proof: dict | None = None) -> dict:
     if intent.amount is not None:
+        if intent.equivalent is None and intent.currency not in (None, sale.currency):
+            # The payment being corrected already says how much of the sale it covered, so the pesos the person gives are what was REALLY paid and the dollars stay: asking «¿a cuántos USD equivale?» would
+            # ask for what is already stored (Edgar, 2026-10-04). The summary shows the result and Corregir changes it if the dollars were not the same.
+            intent = dataclasses.replace(intent, equivalent=payment.amount)
         amount, original_amount, original_currency, needs = _amounts(PaymentIntent("correct", intent.amount, intent.currency, None, intent.equivalent), sale)
     else:
         amount, original_amount, original_currency, needs = payment.amount, payment.original_amount, payment.original_currency, []
@@ -295,7 +313,7 @@ def propose_correction(conn, user: User, sale: SaleForPayment, payment: PaymentR
     needs = [*needs, *date_needs]
     if needs:
         return _ask_data(conn, user, sale, text, intent, needs, original_currency or intent.currency, extra={"payment_id": payment.id}, storage=storage, proof=proof)
-    if money(amount) == payment.amount and pay_date == payment.date:
+    if money(amount) == payment.amount and pay_date == payment.date and (None if original_amount is None else money(original_amount), original_currency) == (payment.original_amount, payment.original_currency):
         return with_focus(_not_done("ese abono ya está así: no hay nada que corregir."), sale.id)
     return _propose(conn, user, sale, ACTION_CORRECT, amount=amount, original_amount=original_amount, original_currency=original_currency, pay_date=pay_date, text=text,
                     payment=payment, storage=storage, proof=proof)

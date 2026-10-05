@@ -188,7 +188,7 @@ def db_value(key: str, value: object) -> object:
 
 _LOAD = """
     SELECT o.id, o.folio_number, o.type, o.status, o.vendedor_id, o.version, o.client_id, c.name, c.phone_e164, o.destination, o.departure_city, o.hotel, o.hotel_category,
-           o.booking_number, o.notes, o.departure_date, o.return_date, o.payment_due_date, o.quoted_price, o.sale_price, o.currency, o.commission, o.supplier_name,
+           o.booking_number, o.notes, o.departure_date, o.return_date, o.payment_due_date, o.quoted_price, o.sale_price, o.currency, o.commission, o.commission_currency, o.supplier_name,
            o.adults, o.children, o.quote_date, o.sale_date, o.closure_reason,
            (SELECT count(*) FROM operations x WHERE x.client_id = o.client_id AND x.id <> o.id AND x.tenant_id = o.tenant_id)
     FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.id = %s AND o.tenant_id = %s"""
@@ -196,11 +196,11 @@ _LOAD = """
 
 def _row_to_operation(row) -> OperationForChange:
     (op_id, folio, kind, status, owner, version, client_id, client, phone, destination, city, hotel, category, booking, notes, departure, back, due, quoted, sold_price, currency,
-     commission, supplier, adults, children, quote_date, sale_date, reason, others) = row
+     commission, commission_currency, supplier, adults, children, quote_date, sale_date, reason, others) = row
     sale = kind == "sale"
     values = {"client_name": client, "client_phone": phone, "destination": destination or None, "departure_city": city or None, "hotel": hotel or None,
               "hotel_category": category or None, "booking_number": booking or None, "notes": notes or None, "departure_date": departure, "return_date": back,
-              "payment_due_date": due, "price": sold_price if sale else quoted, "currency": currency, "commission": commission, "supplier": supplier or None,
+              "payment_due_date": due, "price": sold_price if sale else quoted, "currency": currency, "commission": commission, "commission_currency": commission_currency, "supplier": supplier or None,
               "adults": adults or None, "children": children or None, "operation_date": sale_date if sale else quote_date, "closure_reason": reason}
     return OperationForChange(op_id, folio, kind, status, owner, version, client_id, client, destination, values, others)
 
@@ -216,7 +216,7 @@ def load_operation(conn, tenant_id: int, operation_id: int) -> OperationForChang
 def _as_data(operation: OperationForChange, values: dict) -> OperationData:
     return OperationData(kind=Kind.SALE if operation.type == "sale" else Kind.QUOTE, primary_passenger=values["client_name"], destination=values["destination"],
                          departure_date=values["departure_date"], return_date=values["return_date"], price=values["price"], currency=values["currency"],
-                         commission=values["commission"], payment_due_date=values["payment_due_date"], adults=values["adults"], children=values["children"])
+                         commission=values["commission"], commission_currency=values.get("commission_currency") or values["currency"], payment_due_date=values["payment_due_date"], adults=values["adults"], children=values["children"])
 
 
 PROBLEM_TEXT = {"return_before_departure": "la fecha de regreso quedaría antes de la de salida", "price_not_positive": "el precio tiene que ser mayor a cero",

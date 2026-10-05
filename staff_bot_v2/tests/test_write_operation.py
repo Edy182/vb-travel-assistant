@@ -52,7 +52,7 @@ def _supplier(conn, tenant, name="Mayoreo Sol"):
 
 def sale(conn, tenant, **kw):
     base = dict(kind=Kind.SALE, primary_passenger="Marisol Ruiz", destination="Cancún", departure_date=DEP, return_date=RET,
-                price=Decimal("30000"), currency="USD", commission=Decimal("3000"), supplier_id=SUPPLIER_OF["id"],
+                price=Decimal("30000"), currency="USD", commission=Decimal("3000"), commission_currency="USD", supplier_id=SUPPLIER_OF["id"],
                 supplier_name="Mayoreo Sol", payment_due_date=date(2026, 11, 30))
     return OperationData(**{**base, **kw})
 

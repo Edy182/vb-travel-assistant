@@ -81,5 +81,5 @@ def registration_executor(tenant_id: int, salesperson_id: int, *, today: date, i
             drafts.close_draft(conn, tenant_id, salesperson_id, proposal.draft_id, "confirmed", operation_id=written.operation_id, commit=False)
         return {"files": files, "operation_id": written.operation_id, "folio_number": written.folio_number, "client_id": written.client_id,
                 "kind": data.kind.value, "client": data.primary_passenger, "destination": data.destination,
-                "departure_date": data.departure_date.isoformat(), "return_date": data.return_date.isoformat()}
+                "departure_date": data.departure_date.isoformat(), "return_date": data.return_date.isoformat(), "paid_in_full": bool(data.paid_in_full)}
     return execute

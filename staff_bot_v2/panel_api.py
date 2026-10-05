@@ -26,6 +26,8 @@ from functools import wraps
 
 from flask import Response, jsonify, redirect, session
 
+from staff_bot_v2.rates import Rates
+
 ESTATUS = ("CASE WHEN o.type = 'sale' AND o.status = 'active' THEN 'vendida' WHEN o.type = 'quote' AND o.status = 'active' THEN 'cotizada' ELSE 'cancelada' END")
 MOTIVO_ERROR_CAPTURA = "Error de captura"
 PAID = "COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0)"
@@ -47,12 +49,12 @@ def _rows(cur) -> list[dict]:
     return [{name: _jsonable(value) for name, value in zip(names, row)} for row in cur.fetchall()]
 
 
-def sales(conn, tenant_id: int, limit: int = MAX_SALES) -> list[dict]:
+def _sales_rows(conn, tenant_id: int, limit: int = MAX_SALES) -> list[dict]:
     with conn.cursor() as cur:
         cur.execute(f"""
             SELECT o.id, o.folio_number AS folio, c.name AS cliente_nombre, COALESCE(c.phone_e164, '') AS cliente_telefono, COALESCE(v.nombre, '') AS vendedor_nombre,
                    o.destination AS destino, COALESCE(o.hotel, '') AS hotel, o.departure_date AS fecha_ida, o.return_date AS fecha_vuelta,
-                   COALESCE(o.sale_price, o.quoted_price) AS precio_venta, o.cost AS costo, o.commission AS comision, o.currency AS moneda,
+                   COALESCE(o.sale_price, o.quoted_price) AS precio_venta, o.cost AS costo, o.commission AS comision, COALESCE(o.commission_currency, o.currency) AS moneda_comision, o.currency AS moneda,
                    COALESCE(o.supplier_name, '') AS proveedor, COALESCE(o.booking_number, '') AS numero_reserva, {ESTATUS} AS estatus, COALESCE(o.notes, '') AS notas,
                    o.created_at, o.sale_date AS fecha_cierre, {PAID} AS abonado, o.payment_due_date AS fecha_limite_pago, COALESCE(o.closure_reason, '') AS motivo_cancelacion
             FROM operations o
@@ -64,13 +66,15 @@ def sales(conn, tenant_id: int, limit: int = MAX_SALES) -> list[dict]:
         return _rows(cur)
 
 
-def clients(conn, tenant_id: int, limit: int = MAX_CLIENTS) -> list[dict]:
+def _clients_rows(conn, tenant_id: int, limit: int = MAX_CLIENTS) -> list[dict]:
     with conn.cursor() as cur:
         cur.execute("""
             SELECT c.id, c.name AS nombre, COALESCE(c.phone_e164, '') AS telefono, COALESCE(c.email, '') AS email,
                    count(o.id) AS viajes,
                    count(o.id) FILTER (WHERE o.type = 'sale' AND o.status = 'active') AS vendidos,
-                   COALESCE(sum(o.sale_price) FILTER (WHERE o.type = 'sale' AND o.status = 'active'), 0) AS vendido,
+                   (SELECT COALESCE(jsonb_object_agg(t.moneda, t.total), '{}'::jsonb)
+                      FROM (SELECT x.currency AS moneda, sum(x.sale_price) AS total FROM operations x
+                            WHERE x.client_id = c.id AND x.tenant_id = c.tenant_id AND x.type = 'sale' AND x.status = 'active' GROUP BY 1) t) AS vendido_por_moneda,
                    max(o.created_at) AS ultimo
             FROM clients c
             LEFT JOIN operations o ON o.client_id = c.id AND o.tenant_id = c.tenant_id
@@ -81,29 +85,38 @@ def clients(conn, tenant_id: int, limit: int = MAX_CLIENTS) -> list[dict]:
         return _rows(cur)
 
 
-def commissions(conn, tenant_id: int, months: int = 12) -> list[dict]:
+def _commission_rows(conn, tenant_id: int, months: int = 12) -> list[dict]:
     """What was earned by month and by person: only sales that are active (a quote is not a commission yet and a cancelled sale stopped being one)."""
     with conn.cursor() as cur:
         cur.execute("""
             SELECT to_char(date_trunc('month', COALESCE(o.sale_date, o.created_at::date)), 'YYYY-MM') AS mes, COALESCE(s.nombre, 'Sin asignar') AS staff,
-                   count(*) AS viajes, COALESCE(sum(o.sale_price), 0) AS vendido, COALESCE(sum(o.commission), 0) AS comision
+                   o.currency AS moneda, COALESCE(o.commission_currency, o.currency) AS moneda_comision, count(*) AS viajes, COALESCE(sum(o.sale_price), 0) AS vendido, COALESCE(sum(o.commission), 0) AS comision
             FROM operations o
             LEFT JOIN vendedores s ON s.id = o.vendedor_id AND s.tenant_id = o.tenant_id
             WHERE o.tenant_id = %s AND o.type = 'sale' AND o.status = 'active'
               AND COALESCE(o.sale_date, o.created_at::date) >= (date_trunc('month', now()) - (%s || ' months')::interval)::date
-            GROUP BY 1, 2
+            GROUP BY 1, 2, 3, 4
             ORDER BY 1 DESC, comision DESC""", (tenant_id, months))
         return _rows(cur)
 
 
-def report(conn, tenant_id: int) -> dict:
+def _report_rows(conn, tenant_id: int) -> dict:
     """How many were quoted, how many closed and why they fell. What was closed as a data-entry error is in none of the three counts and is returned apart."""
     with conn.cursor() as cur:
         cur.execute(f"""
-            SELECT {ESTATUS} AS estatus, count(*) AS n, COALESCE(sum(COALESCE(o.sale_price, o.quoted_price)), 0) AS monto
+            SELECT {ESTATUS} AS estatus, count(*) AS n
             FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s
             GROUP BY 1""", (tenant_id, MOTIVO_ERROR_CAPTURA))
         by_status = _rows(cur)
+        cur.execute(f"""
+            SELECT {ESTATUS} AS estatus, o.currency AS moneda, COALESCE(sum(COALESCE(o.sale_price, o.quoted_price)), 0) AS monto
+            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s
+            GROUP BY 1, 2""", (tenant_id, MOTIVO_ERROR_CAPTURA))
+        amounts: dict[str, dict[str, float]] = {}
+        for row in _rows(cur):   # an amount is never added across currencies: each status carries one total per currency
+            amounts.setdefault(row["estatus"], {})[row["moneda"]] = row["monto"]
+        for row in by_status:
+            row["monto_por_moneda"] = amounts.get(row["estatus"], {})
         cur.execute("""
             SELECT COALESCE(NULLIF(o.closure_reason, ''), 'Sin motivo') AS motivo, count(*) AS n
             FROM operations o WHERE o.tenant_id = %s AND o.status IN ('cancelled', 'lost') AND o.closure_reason IS DISTINCT FROM %s
@@ -122,7 +135,7 @@ def report(conn, tenant_id: int) -> dict:
     return {"por_estatus": by_status, "motivos": reasons, "por_mes": by_month, "errores_captura": entry_errors}
 
 
-def upcoming(conn, tenant_id: int, days: int = 30) -> dict:
+def _upcoming_rows(conn, tenant_id: int, days: int = 30) -> dict:
     """What needs attention: payments that fall due and trips that leave. Only sales that are active."""
     with conn.cursor() as cur:
         cur.execute(f"""
@@ -135,12 +148,147 @@ def upcoming(conn, tenant_id: int, days: int = 30) -> dict:
         to_settle = _rows(cur)
         cur.execute("""
             SELECT o.id, o.folio_number AS folio, c.name AS cliente_nombre, o.destination AS destino, o.departure_date AS fecha_ida, o.sale_price AS precio_venta,
-                   o.commission AS comision, o.currency AS moneda
+                   o.commission AS comision, COALESCE(o.commission_currency, o.currency) AS moneda_comision, o.currency AS moneda
             FROM operations o JOIN clients c ON c.id = o.client_id AND c.tenant_id = o.tenant_id
             WHERE o.tenant_id = %s AND o.type = 'sale' AND o.status = 'active' AND o.departure_date IS NOT NULL AND o.departure_date >= CURRENT_DATE
             ORDER BY o.departure_date""", (tenant_id,))
         leaving = _rows(cur)
     return {"por_liquidar": to_settle, "por_salir": leaving}
+
+
+# ---- the estimated equivalent in pesos (Edgar, 2026-10-04): next to every amount in another currency, marked as an estimate by the panel ----
+
+def _day(value) -> date | None:
+    return date.fromisoformat(str(value)[:10]) if value else None
+
+
+def _factor(rates: Rates | None, currency: str | None, day) -> float | None:
+    """MXN per unit of `currency` on the booking day, for the panel to show «≈ … MXN est.»; None for pesos (nothing to convert) and when there is no rate."""
+    if rates is None or currency in (None, "MXN"):
+        return None
+    found = rates.mxn_per(currency, _day(day))
+    return None if found is None else float(found)
+
+
+def _total_mxn(rates: Rates | None, parts) -> float | None:
+    """The sum in pesos of (amount, currency, day) parts, or None when ANY of them has no rate: a total in pesos is shown only when every amount in it has one."""
+    if rates is None:
+        return None
+    total = Decimal(0)
+    for amount, currency, day in parts:
+        if amount is None:
+            continue
+        estimate = rates.estimate(amount, currency, _day(day))
+        if estimate is None:
+            return None
+        total += estimate
+    return float(total)
+
+
+def _real_pesos(conn, tenant_id: int) -> dict[int, tuple[Decimal, Decimal]]:
+    """operation id -> (the pesos REALLY paid, what those payments covered in the sale's currency). A payment that came in pesos says it itself (`original_amount`, `original_currency`), so that part of a
+    sale is exact; only what is left to pay is estimated (Edgar, 2026-10-04: telling the bot the pesos of a payment turns «est.» into a real figure)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT operation_id, sum(original_amount), sum(amount) FROM active_payments WHERE tenant_id = %s AND original_currency = 'MXN' GROUP BY operation_id", (tenant_id,))
+        return {op: (pesos, covered) for op, pesos, covered in cur.fetchall()}
+
+
+def _price_mxn(rates: Rates | None, price, currency: str | None, day, real: tuple[Decimal, Decimal]) -> tuple[Decimal | None, Decimal]:
+    """(the price in pesos, the exact part of it). The pesos really paid count as they are; the rest of the price is estimated at the rate of the booking day. None when that rest has no rate."""
+    if price is None:
+        return Decimal(0), Decimal(0)
+    price = Decimal(str(price))
+    if currency in (None, "MXN"):
+        return price, price
+    pesos, covered = real
+    rest = max(price - covered, Decimal(0))
+    if rest == 0:
+        return pesos, pesos
+    estimate = rates.estimate(rest, currency, _day(day)) if rates is not None else None
+    return (None if estimate is None else pesos + estimate), pesos
+
+
+def _prices_mxn(rates: Rates | None, parts) -> tuple[float | None, float]:
+    """The sum of `_price_mxn` over (price, currency, day, real) parts: (total in pesos or None if any rest has no rate, the exact part)."""
+    total, exact = Decimal(0), Decimal(0)
+    for price, currency, day, real in parts:
+        part, sure = _price_mxn(rates, price, currency, day, real)
+        exact += sure
+        if part is None:
+            return None, float(exact)
+        total += part
+    return float(total), float(exact)
+
+
+def _booking_days(conn, tenant_id: int, ids: list[int]) -> dict[int, date]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, COALESCE(sale_date, quote_date, created_at::date) FROM operations WHERE tenant_id = %s AND id = ANY(%s)", (tenant_id, ids))
+        return dict(cur.fetchall())
+
+
+def sales(conn, tenant_id: int, limit: int = MAX_SALES, rates: Rates | None = None) -> list[dict]:
+    rows = _sales_rows(conn, tenant_id, limit)
+    real = _real_pesos(conn, tenant_id)
+    for row in rows:
+        row["pesos_pagados"], row["cubierto_en_pesos"] = (float(n) for n in real.get(row["id"], (0, 0)))
+        day = row["fecha_cierre"] or row["created_at"]
+        row["tipo_cambio"] = _factor(rates, row["moneda"], day)
+        row["tipo_cambio_comision"] = _factor(rates, row["moneda_comision"], day)
+        row["tipo_cambio_hoy"] = _factor(rates, row["moneda"], date.today())   # what is still to be paid is worth today's rate, not the rate of the day it was sold
+    return rows
+
+
+def upcoming(conn, tenant_id: int, days: int = 30, rates: Rates | None = None) -> dict:
+    data = _upcoming_rows(conn, tenant_id, days)
+    every = [*data["por_liquidar"], *data["por_salir"]]
+    booked = _booking_days(conn, tenant_id, [row["id"] for row in every]) if every else {}
+    for row in every:
+        row["tipo_cambio"] = _factor(rates, row["moneda"], booked.get(row["id"]))
+        row["tipo_cambio_comision"] = _factor(rates, row.get("moneda_comision"), booked.get(row["id"]))
+        row["tipo_cambio_hoy"] = _factor(rates, row["moneda"], date.today())
+    return data
+
+
+def commissions(conn, tenant_id: int, months: int = 12, rates: Rates | None = None) -> list[dict]:
+    rows = _commission_rows(conn, tenant_id, months)
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT to_char(date_trunc('month', COALESCE(o.sale_date, o.created_at::date)), 'YYYY-MM'), COALESCE(s.nombre, 'Sin asignar'), o.currency,
+                   COALESCE(o.commission_currency, o.currency), o.sale_price, o.commission, COALESCE(o.sale_date, o.created_at::date), o.id
+            FROM operations o LEFT JOIN vendedores s ON s.id = o.vendedor_id AND s.tenant_id = o.tenant_id
+            WHERE o.tenant_id = %s AND o.type = 'sale' AND o.status = 'active'
+              AND COALESCE(o.sale_date, o.created_at::date) >= (date_trunc('month', now()) - (%s || ' months')::interval)::date""", (tenant_id, months))
+        ops = cur.fetchall()
+    real = _real_pesos(conn, tenant_id)
+    for row in rows:
+        mine = [o for o in ops if (o[0], o[1], o[2], o[3]) == (row["mes"], row["staff"], row["moneda"], row["moneda_comision"])]
+        row["vendido_mxn_estimado"], row["vendido_mxn_exacto"] = _prices_mxn(rates, [(o[4], o[2], o[6], real.get(o[7], (Decimal(0), Decimal(0)))) for o in mine])
+        row["comision_mxn_estimado"] = _total_mxn(rates, [(o[5], o[3], o[6]) for o in mine])
+    return rows
+
+
+def clients(conn, tenant_id: int, limit: int = MAX_CLIENTS, rates: Rates | None = None) -> list[dict]:
+    rows = _clients_rows(conn, tenant_id, limit)
+    with conn.cursor() as cur:
+        cur.execute("SELECT client_id, currency, sale_price, COALESCE(sale_date, created_at::date), id FROM operations WHERE tenant_id = %s AND type = 'sale' AND status = 'active'", (tenant_id,))
+        ops = cur.fetchall()
+    real = _real_pesos(conn, tenant_id)
+    for row in rows:
+        row["vendido_mxn_estimado"], _ = _prices_mxn(rates, [(o[2], o[1], o[3], real.get(o[4], (Decimal(0), Decimal(0)))) for o in ops if o[0] == row["id"]])
+    return rows
+
+
+def report(conn, tenant_id: int, rates: Rates | None = None) -> dict:
+    data = _report_rows(conn, tenant_id)
+    with conn.cursor() as cur:
+        cur.execute(f"""
+            SELECT {ESTATUS}, o.currency, COALESCE(o.sale_price, o.quoted_price), COALESCE(o.sale_date, o.quote_date, o.created_at::date), o.id
+            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s""", (tenant_id, MOTIVO_ERROR_CAPTURA))
+        ops = cur.fetchall()
+    real = _real_pesos(conn, tenant_id)
+    for row in data["por_estatus"]:
+        row["monto_mxn_estimado"], _ = _prices_mxn(rates, [(o[2], o[1], o[3], real.get(o[4], (Decimal(0), Decimal(0)))) for o in ops if o[0] == row["estatus"]])
+    return data
 
 
 def documents_of(conn, tenant_id: int, operation_id: int) -> list[dict]:
@@ -151,7 +299,7 @@ def documents_of(conn, tenant_id: int, operation_id: int) -> list[dict]:
         return [{"id": i, "tipo": TIPO.get(kind, "otro"), "nombre_archivo": name, "created_at": _jsonable(created), "descarga": f"/api/crm/documentos/{i}"} for i, kind, name, created in cur.fetchall()]
 
 
-def register(app, *, db, storage, secret: str) -> None:
+def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     """Adds the routes to the web app. `db()` gives the request's connection. `secret` is the old app's session secret: with it, this app reads the sessions that app creates."""
     app.secret_key = secret
     app.config.setdefault("SESSION_COOKIE_SAMESITE", "Lax")
@@ -167,27 +315,27 @@ def register(app, *, db, storage, secret: str) -> None:
     @app.get("/api/crm/ventas")
     @needs_session
     def crm_sales(tenant_id):
-        return jsonify({"ventas": sales(db(), tenant_id)})
+        return jsonify({"ventas": sales(db(), tenant_id, rates=Rates(db(), rates_fetch))})
 
     @app.get("/api/crm/clientes")
     @needs_session
     def crm_clients(tenant_id):
-        return jsonify({"clientes": clients(db(), tenant_id)})
+        return jsonify({"clientes": clients(db(), tenant_id, rates=Rates(db(), rates_fetch))})
 
     @app.get("/api/crm/comisiones")
     @needs_session
     def crm_commissions(tenant_id):
-        return jsonify({"comisiones": commissions(db(), tenant_id)})
+        return jsonify({"comisiones": commissions(db(), tenant_id, rates=Rates(db(), rates_fetch))})
 
     @app.get("/api/crm/reportes")
     @needs_session
     def crm_report(tenant_id):
-        return jsonify(report(db(), tenant_id))
+        return jsonify(report(db(), tenant_id, rates=Rates(db(), rates_fetch)))
 
     @app.get("/api/crm/proximos")
     @needs_session
     def crm_upcoming(tenant_id):
-        return jsonify(upcoming(db(), tenant_id))
+        return jsonify(upcoming(db(), tenant_id, rates=Rates(db(), rates_fetch)))
 
     @app.get("/api/crm/ventas/<int:operation_id>/documentos")
     @needs_session

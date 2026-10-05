@@ -89,14 +89,14 @@ DATE_COLUMN = {"booked": "COALESCE(o.sale_date, o.quote_date)", "departure": "o.
 
 _OPERATION_COLUMNS = """
     o.id, o.folio_number, o.type, o.status, c.name, c.phone_e164, o.destination, o.departure_city, o.hotel, o.hotel_category, o.departure_date, o.return_date,
-    o.payment_due_date, o.sale_date, o.quote_date, o.adults, o.children, o.quoted_price, o.sale_price, o.currency, o.commission, o.vendedor_id, v.nombre, o.supplier_name,
+    o.payment_due_date, o.sale_date, o.quote_date, o.adults, o.children, o.quoted_price, o.sale_price, o.currency, o.commission, o.commission_currency, o.vendedor_id, v.nombre, o.supplier_name,
     o.booking_number, o.closure_reason, o.notes,
     COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id), 0)"""
 
 
 def _operation_row(user: User, row) -> tuple[int, dict]:
     (op_id, folio, kind, status, client, phone, destination, city, hotel, category, departure, back, due, sold, quoted_on, adults, children, quoted, sale_price, currency,
-     commission, owner_id, owner_name, supplier, booking, reason, notes, paid) = row
+     commission, commission_currency, owner_id, owner_name, supplier, booking, reason, notes, paid) = row
     sale = kind == "sale"
     shown = {
         "folio": folio, "type": kind, "status": status, "client": client, "client_phone": phone, "destination": destination, "departure_city": city or None,
@@ -110,6 +110,8 @@ def _operation_row(user: User, row) -> tuple[int, dict]:
     if sale and status == "active":
         shown["paid"], shown["balance"] = _money(paid), _money(Decimal(sale_price or 0) - Decimal(paid))
     shown["commission"] = _money(commission) if _can_see_commission(user, owner_id) else f"({OWN_ONLY})"
+    if commission is not None and _can_see_commission(user, owner_id):
+        shown["commission_currency"] = commission_currency or currency    # a commission in pesos on a sale in dollars is said in pesos
     return op_id, shown
 
 
@@ -243,11 +245,11 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
             # "how much do I have" is the asker's OWN commission, for everyone including the owner; the owner also gets the franchise's (CST-05), kept apart so a question about
             # "mine" is never answered with the franchise's total (found in the first real use: it told the owner it had no separate total for them).
             base = ("FROM operations o WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' AND o.sale_date BETWEEN %(from)s AND %(to)s")
-            cur.execute(f"SELECT o.currency, sum(o.commission), count(*) {base} AND o.vendedor_id = %(person)s GROUP BY o.currency ORDER BY o.currency", params)
+            cur.execute(f"SELECT COALESCE(o.commission_currency, o.currency) AS cur, sum(o.commission), count(*) {base} AND o.vendedor_id = %(person)s GROUP BY 1 ORDER BY 1", params)
             out["yours"] = _by_currency(cur.fetchall())
             out["focus_id"] = _only_operation(cur, base + ("" if user["role"] == Role.OWNER and whose == "franchise" else " AND o.vendedor_id = %(person)s"), params)
             if user["role"] == Role.OWNER:
-                cur.execute(f"SELECT o.currency, sum(o.commission), count(*) {base} GROUP BY o.currency ORDER BY o.currency", params)
+                cur.execute(f"SELECT COALESCE(o.commission_currency, o.currency) AS cur, sum(o.commission), count(*) {base} GROUP BY 1 ORDER BY 1", params)
                 franchise = _by_currency(cur.fetchall())
                 # The owner's franchise total is said only when it adds something: they ASKED about the franchise (`whose`), or it differs from their own.
                 # A salesperson never gets it.

@@ -181,6 +181,18 @@ def _create_core(cur) -> None:
             )
         )
     """)
+    # The currency of the COMMISSION when it is not the sale's (a sale in USD whose commission is paid in pesos). NULL = the sale's own currency, which is what every earlier row means.
+    cur.execute("ALTER TABLE operations ADD COLUMN IF NOT EXISTS commission_currency TEXT CHECK (commission_currency IN ('MXN', 'USD', 'EUR'))")
+    # The estimated exchange rates the panel shows next to amounts in dollars (`rates.py`): one per currency and day, kept forever (the rate of a past day never changes). Global: no franchise owns a rate.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS exchange_rates (
+            currency      TEXT NOT NULL CHECK (currency IN ('USD', 'EUR')),
+            rate_date     DATE NOT NULL,
+            mxn_per_unit  NUMERIC(14, 6) NOT NULL CHECK (mxn_per_unit > 0),
+            fetched_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (currency, rate_date)
+        )
+    """)
     cur.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS idx_operations_folio
         ON operations (tenant_id, folio_number) WHERE folio_number IS NOT NULL

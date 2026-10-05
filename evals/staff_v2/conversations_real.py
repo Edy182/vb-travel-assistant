@@ -2174,6 +2174,182 @@ def ref_a_file_sent_while_a_sale_is_open_goes_to_that_sale_when_the_person_calls
     return _a_file_arrives_while_a_sale_is_open(scene, answer="es de la venta que estoy registrando", with_operations=True)
 
 
+def ref_an_itinerary_kept_for_the_sale_being_registered_is_read_and_fills_its_dates(scene):
+    """Edgar's real chat of 2026-10-04: the sale of Javier Duarte was open and asking for the dates and the commission; the itinerary PDF arrived, was kept for the sale, and he had to say «lee de ahí las fechas»
+    (the bot answered «no vi datos de un viaje»). Now the file is read as soon as it is given to the sale: the dates come from it (a text PDF), what it does not say (the commission) is still asked, and nothing
+    is written before the confirmation."""
+    from datetime import date
+    from fpdf import FPDF
+    from staff_bot_v2 import drafts
+    scene.say("Venta para Javier Duarte Carmona a Japón")
+    open_drafts = scene.rows("SELECT id FROM drafts WHERE tenant_id = %s AND status = 'open'")
+    if len(open_drafts) != 1:
+        return "OTHER", f"expected one open draft, found {open_drafts}"
+    draft_id = open_drafts[0][0]
+    pdf = FPDF()
+    pdf.set_font("Helvetica", size=11)
+    pdf.add_page()
+    pdf.multi_cell(0, 6, "Itinerario Samurai, Japón, para Javier Duarte Carmona y 1 acompañante.\nSalida: 10 de marzo de 2027, vuelo desde Ciudad de México a Tokio.\nRegreso: 24 de marzo de 2027, vuelo desde Tokio a Ciudad de México.\nHoteles y traslados incluidos.")
+    sent = scene.say("este es el itinerario", files=[("itinerario_samurai.pdf", "application/pdf", bytes(pdf.output()))])
+    if asked(sent):                                   # whose is it? the person taps the sale being registered (or says so, if it was asked in words)
+        options = [o for _, body in sent for o in [*(body.get("buttons") or []), *(body.get("rows") or [])]]
+        mine = [o for o in options if "Javier" in (o.get("label") or "")]
+        sent = scene.say(button=mine[0]["id"]) if mine else scene.say("es de la venta que estoy registrando")
+    if new_operations(scene):
+        return "WRONG", "wrote an operation before any confirmation"
+    data = drafts.load_draft(scene.conn, scene.tenant, scene.person, draft_id).data
+    if (data.departure_date, data.return_date) != (date(2027, 3, 10), date(2027, 3, 24)):
+        return "WRONG", f"the dates were not read from the file: {data.departure_date} {data.return_date} | {text_of(sent)[:300]}"
+    if "fecha de salida" in text_of(sent) or "fecha de regreso" in text_of(sent):
+        return "WRONG", f"it asked again for what the file said: {text_of(sent)[:300]}"
+    return "ok", ""
+
+
+def register_a_sale_in_dollars_with_a_commission_in_pesos_asks_its_currency_and_keeps_both(scene):
+    """Edgar's real chat of 2026-10-04: a sale of 13,188 USD and a commission of $20,500 (pesos) was refused («no puede ser igual o mayor que el precio»): the two numbers were compared as the same currency.
+    Now the commission's currency is asked with two buttons, and the summary and the record keep each amount in its own currency."""
+    from decimal import Decimal
+    sent = scene.say("Venta a Javier Duarte Carmona a Japón del 15 al 26 de marzo de 2027, total 13,188 dólares, con el mayorista Mayoreo Sol y tiene que pagar antes del 15 de febrero de 2027")
+    if "comisión" not in text_of(sent).lower():
+        return "ASKED", f"it did not ask for the commission: {text_of(sent)[:200]}"
+    sent = scene.say("$20,500")
+    if not has_buttons(sent) or "moneda es tu comisión" not in text_of(sent):
+        return "WRONG", f"it did not ask the commission's currency: {text_of(sent)[:300]}"
+    pesos = next((b for _, body in sent for b in body.get("buttons", []) if b["label"].startswith("Pesos")), None)
+    if pesos is None:
+        return "WRONG", f"no button for pesos: {text_of(sent)[:300]}"
+    sent = scene.say(button=pesos["id"])
+    body = text_of(sent)
+    if "Precio: $13,188 USD" not in body or "Comisión: $20,500 MXN" not in body:
+        return "WRONG", f"the summary does not keep each amount in its currency: {body[:400]}"
+    if new_operations(scene):
+        return "WRONG", "wrote before the confirmation"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT currency, sale_price, commission, commission_currency FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
+    ok = rows == [("USD", Decimal("13188.00"), Decimal("20500.00"), "MXN")]
+    return ("ok", "") if ok else ("WRONG", f"wrote {rows}")
+
+
+def register_a_sale_said_to_be_paid_proposes_the_payment_of_the_whole_price(scene):
+    """Edgar's real chat of 2026-10-04: «y ya está liquidado» was kept as a note and the panel showed the whole price as owed. A payment is not a field of the sale: after the confirmation the bot PROPOSES the payment of the
+    whole price (its own Confirmar), and records nothing until that tap."""
+    from decimal import Decimal
+    sent = scene.say("Venta a Javier Duarte Carmona a Japón del 15 al 26 de marzo de 2027, total 15,988 dólares, con el mayorista Mayoreo Sol, mi comisión es de 20,500 pesos, "
+                     "tenía que pagar antes del 15 de febrero de 2027 y ya está liquidado")
+    if "moneda es tu comisión" in text_of(sent):
+        pesos = next((b for _, body in sent for b in body.get("buttons", []) if b["label"].startswith("Pesos")), None)
+        sent = scene.say(button=pesos["id"]) if pesos else sent
+    body = text_of(sent)
+    if "Pago: Liquidado" not in body:
+        return "WRONG", f"the summary does not say it is paid: {body[:400]}"
+    done = scene.say(button=proposal_button(sent, "ok"))
+    said = text_of(done)
+    if "Esto entendí del abono" not in said or "15,988" not in said:
+        return "WRONG", f"the payment of the whole price was not proposed: {said[:400]}"
+    if scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s")[0][0] != 0:
+        return "WRONG", "recorded the payment before its own tap"
+    scene.say(button=proposal_button(done, "ok"))
+    rows = scene.rows("SELECT amount, currency FROM payments WHERE tenant_id = %s")
+    return ("ok", "") if rows == [(Decimal("15988.00"), "USD")] else ("WRONG", f"payments: {rows}")
+
+
+def pay_a_sale_said_to_be_paid_in_full_later_proposes_the_whole_balance_as_one_payment(scene):
+    """Edgar, 2026-10-04: «la venta de Javier Duarte ya está liquidada», said at any time after the registration. The flag «liquidó» takes the amount from the stored balance (never from the message)."""
+    from decimal import Decimal
+    operation_id = seed_sale(scene, "Javier Duarte Carmona", "Japón", price="15988")
+    scene.conn.execute("UPDATE operations SET currency = 'USD' WHERE id = %s", (operation_id,))        # the factory writes pesos
+    scene.conn.commit()
+    sent = scene.say("la venta de Javier Duarte ya está liquidada")
+    body = text_of(sent)
+    if "Esto entendí del abono" not in body or "15,988" not in body:
+        return "WRONG", f"the whole balance was not proposed as a payment: {body[:400]}"
+    if scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s")[0][0] != 0:
+        return "WRONG", "recorded the payment before the tap"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT amount, currency FROM payments WHERE tenant_id = %s")
+    return ("ok", "") if rows == [(Decimal("15988.00"), "USD")] else ("WRONG", f"payments: {rows}")
+
+
+def register_a_sale_of_a_trip_that_already_happened_asks_the_day_it_was_sold(scene):
+    """Edgar's real chat of 2026-10-04: a sale of September was registered in October and counted as October's (the bot assumed today). When the trip already happened the booking date is ASKED, and what the person
+    answers is the date that drives the reports."""
+    from datetime import date
+    sent = scene.say("Venta a Javier Duarte Carmona a Japón del 15 al 26 de septiembre de 2026, total 15,988 pesos, con el mayorista Mayoreo Sol, mi comisión es de $3,000 y tenía que pagar antes del 15 de agosto de 2026")
+    if "qué día se vendió" not in text_of(sent).lower():
+        return "WRONG", f"it did not ask the day the sale was made: {text_of(sent)[:300]}"
+    if new_operations(scene):
+        return "WRONG", "wrote before the confirmation"
+    sent = scene.say("el 10 de septiembre de 2026")
+    if "Fecha: 10 sep 2026" not in text_of(sent):
+        return "WRONG", f"the summary does not carry the day it was sold: {text_of(sent)[:400]}"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT sale_date FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
+    return ("ok", "") if rows == [(date(2026, 9, 10),)] else ("WRONG", f"sale dates: {rows}")
+
+
+def _dollar_sale_paid_in_dollars(scene):
+    from datetime import date
+    from staff_bot_v2.tests.test_payment_tools import pay
+    operation_id = seed_sale(scene, "Javier Duarte Carmona", "Japón", price="15988")
+    scene.conn.execute("UPDATE operations SET currency = 'USD' WHERE id = %s", (operation_id,))        # the factory writes pesos
+    scene.conn.commit()
+    pay(scene.conn, scene.tenant, scene.person, operation_id, "15988", pay_date=date(2026, 9, 10))
+    return operation_id
+
+
+def _pesos_really_paid(scene, message, *, newer=0):
+    """Edgar, 2026-10-04: the payment already says it covered 15,988 USD; telling the bot the pesos that were really paid must keep the dollars and must not ask «a cuántos USD equivale».
+    `newer` sales registered AFTER it push it out of the latest five the router is shown: the message names the client, so it must still be found."""
+    from decimal import Decimal
+    operation_id = _dollar_sale_paid_in_dollars(scene)
+    for n in range(newer):
+        seed_sale(scene, f"Cliente Nuevo{n} Apellido", f"Destino{n}", price="1000")
+    sent = scene.say(message)
+    said = text_of(sent)
+    if "a cuántos" in said.lower() or "280,000" not in said or "15,988" not in said:
+        return "WRONG", f"it did not keep the dollars and show the pesos paid: {said[:400]}"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT amount, currency, original_amount, original_currency FROM active_payments WHERE tenant_id = %s AND operation_id = %s", (operation_id,))
+    return ("ok", "") if rows == [(Decimal("15988.00"), "USD", Decimal("280000.00"), "MXN")] else ("WRONG", f"payments: {rows}")
+
+
+def pay_the_pesos_really_paid_are_kept_with_the_dollars_it_covered(scene):
+    return _pesos_really_paid(scene, "corrige el abono de Javier Duarte: pagué 280,000 pesos")
+
+
+def pay_the_pesos_said_naturally_1_are_kept_with_the_dollars_it_covered(scene):
+    return _pesos_really_paid(scene, "lo de Javier Duarte fue en pesos, 280,000")
+
+
+def pay_the_pesos_said_naturally_2_are_kept_with_the_dollars_it_covered(scene):
+    return _pesos_really_paid(scene, "los 15,988 de Javier Duarte fueron 280,000 pesos")
+
+
+def pay_the_pesos_said_naturally_3_are_kept_with_the_dollars_it_covered(scene):
+    return _pesos_really_paid(scene, "el abono de Javier Duarte fue de 280,000 pesos")
+
+
+def pay_the_pesos_said_long_after_other_sales_came_in_are_still_found(scene):
+    return _pesos_really_paid(scene, "lo de Javier Duarte fue en pesos, 280,000", newer=7)
+
+
+def register_the_day_a_quote_was_made_can_be_corrected(scene):
+    """Edgar's real chat of 2026-10-04: on the summary of a QUOTE, «La fecha de la cotización fue el 27 de agosto» got «No pude entender qué cambiar» (the day was kept only for sales). The day a quote was made is part of it too."""
+    from datetime import date
+    sent = scene.say(QUOTE_TEXT)
+    if not has_buttons(sent):
+        return "ASKED", text_of(sent)[:140]
+    asked_what = scene.say(button=proposal_button(sent, "fix"))
+    if "corregir" not in text_of(asked_what).lower():
+        return "OTHER", text_of(asked_what)[:140]
+    sent = scene.say("La fecha de la cotización fue el 27 de agosto de 2026")
+    if "Fecha: 27 ago 2026" not in text_of(sent):
+        return "WRONG", f"the day did not reach the summary: {text_of(sent)[:300]}"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT quote_date FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
+    return ("ok", "") if rows == [(date(2026, 8, 27),)] else ("WRONG", f"quote dates: {rows}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 

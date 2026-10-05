@@ -32,8 +32,8 @@ Uses `langgraph` (the graph) and our own adapter for the model (no LangChain).
 """
 from __future__ import annotations
 
-from staff_bot_v2 import download_links, drafts, llm, spend, wording
-from staff_bot_v2.contracts import DocumentType, ResultType, State, User
+from staff_bot_v2 import download_links, drafts, llm, register_flow, spend, wording
+from staff_bot_v2.contracts import DocumentType, Result, ResultType, State, User
 from staff_bot_v2.focus import conversation_of, with_focus
 from staff_bot_v2.nodes.common import Conversation, focus_first
 from staff_bot_v2.documents import MAX_FILE_BYTES, validate_file
@@ -84,7 +84,12 @@ def draft_options(conn, tenant_id: int, person: int) -> list[Option]:
             for d in open_draft_refs(conn, tenant_id, person) if d.goal in ("sale", "quote")]
 
 
-def keep_for_draft(conn, user: User, document_id: int, draft_id: int, doc_type: DocumentType) -> dict:
+def kept_reader(conn, adapter, storage, user: User, today):
+    """What `keep_for_draft` calls after keeping a file: the file read into the draft (`register_flow.read_kept_file_into_draft`)."""
+    return lambda draft_id, document_id: register_flow.read_kept_file_into_draft(conn, adapter, storage, user, draft_id, document_id, today=today)
+
+
+def keep_for_draft(conn, user: User, document_id: int, draft_id: int, doc_type: DocumentType, reader=None) -> dict:
     """A pending file goes to the draft's source files (`drafts.keep_files`, document 34 D10): it becomes a document of the operation when the draft is confirmed, and is dropped with it if it is discarded."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     draft = drafts.load_draft(conn, tenant_id, person, draft_id)
@@ -96,7 +101,17 @@ def keep_for_draft(conn, user: User, document_id: int, draft_id: int, doc_type: 
         kept.append(document_id)
     if not drafts.keep_files(conn, tenant_id, person, draft_id, kept):
         return _say(ResultType.NOT_DONE, reason="esa venta ya no está en registro.")
-    return _say(ResultType.DOCUMENT_KEPT, document_type=doc_type.value, client=draft.data.primary_passenger, destination=draft.data.destination, goal=draft.goal)
+    kept_say = _say(ResultType.DOCUMENT_KEPT, document_type=doc_type.value, client=draft.data.primary_passenger, destination=draft.data.destination, goal=draft.goal)
+    if reader is None or doc_type.sensitive:
+        return kept_say
+    notice = [m.model_dump() for m in wording.result_messages(Result(**kept_say["result"]))]
+    try:
+        update = reader(draft_id, document_id)   # the person sent it to complete this sale: what the file says fills what is empty, and the draft goes on (document 34 D10, extended)
+    except (llm.InvalidOutputError, spend.BudgetExceeded, spend.ProviderCapError):   # the file IS kept; the reading is said not to have happened, never silently skipped
+        return {"output": [*notice, *[m.model_dump() for m in wording.text_messages("No alcancé a leer el archivo ahora. Dime las fechas que falten, o mándalo otra vez.")]]}
+    if not update or not update.get("output"):
+        return kept_say
+    return {**update, "output": [*notice, *update["output"]]}
 
 
 def _describe(conn, tenant_id: int, operation_id: int) -> dict:
@@ -220,7 +235,7 @@ def _ask_after_saving_pending(conn, user: User, document_id: int, file_name: str
     return _ask(messages)
 
 
-def save_step(conn, storage, adapter, user: User, text: str, files: list[dict], conversation: Conversation | None = None, agent_adapter: llm.ProviderAdapter | None = None) -> dict:
+def save_step(conn, storage, adapter, user: User, text: str, files: list[dict], conversation: Conversation | None = None, agent_adapter: llm.ProviderAdapter | None = None, reader=None) -> dict:
     """`conversation` only orders the question "¿de quién es?": the operation in focus is offered FIRST, never assumed. Who owns a file is never inferred from the focus (a document saved under the
     wrong client is worse than one more question; document 09, DOC-04), so `classify_file` does not get it."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
@@ -234,7 +249,7 @@ def save_step(conn, storage, adapter, user: User, text: str, files: list[dict], 
 
     from staff_bot_v2 import documents_agent   # EXPERIMENT, off unless DOCUMENTS_SAVE_AGENT=1
     if documents_agent.save_enabled():
-        return documents_agent.agent_save_step(conn, storage, agent_adapter or adapter, user, text, file, content, check.mime, conversation)
+        return documents_agent.agent_save_step(conn, storage, agent_adapter or adapter, user, text, file, content, check.mime, conversation, reader)
 
     candidates = list_candidate_operations(conn, tenant_id, f"{text} {file['name']}")
     try:
@@ -264,7 +279,7 @@ def _pending_type(conn, tenant_id: int, document_id: int) -> DocumentType | None
     return None if row is None else DocumentType(row[0])
 
 
-def answer(conn, storage, user: User, outcome: AnswerOutcome, base_url: str) -> dict:
+def answer(conn, storage, user: User, outcome: AnswerOutcome, base_url: str, reader=None) -> dict:
     """What an answered question leads to. The value comes from the options WE stored in the row
     (an operation id, a document id, a type), never from the person's words directly."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
@@ -291,7 +306,7 @@ def answer(conn, storage, user: User, outcome: AnswerOutcome, base_url: str) -> 
             operation_id = int(subject["operation_id"])
         elif kind == QuestionKind.WHICH_OPERATION:
             if str(chosen).startswith(DRAFT_PREFIX):
-                return keep_for_draft(conn, user, document_id, int(str(chosen)[len(DRAFT_PREFIX):]), current)
+                return keep_for_draft(conn, user, document_id, int(str(chosen)[len(DRAFT_PREFIX):]), current, reader)
             operation_id = int(chosen)
         else:
             raise ValueError(f"unexpected question kind for a saved file: {kind}")
@@ -303,7 +318,7 @@ def answer(conn, storage, user: User, outcome: AnswerOutcome, base_url: str) -> 
 
 # --- the graph ---
 
-def make_documents(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url: str, agent_adapter: llm.ProviderAdapter | None = None):
+def make_documents(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url: str, agent_adapter: llm.ProviderAdapter | None = None, reader_adapter: llm.ProviderAdapter | None = None):
     """The (uncompiled) `StateGraph` of the subgraph. Everything is given by the caller: the
     connection (never in the state), the model, the storage, and the public address the signed
     links are built on."""
@@ -331,7 +346,8 @@ def make_documents(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url:
     def save(state: State) -> dict:
         files = state["input"].get("files") or []
         update = _guarded(state, lambda: save_step(get_conn(), storage, adapter, state["user"],
-                                                   _wording_text(state), files, conversation_of(get_conn(), state["user"], state), agent_adapter))
+                                                   _wording_text(state), files, conversation_of(get_conn(), state["user"], state), agent_adapter,
+                                                   kept_reader(get_conn(), reader_adapter, storage, state["user"], register_flow.local_today(state)) if reader_adapter else None))
         if len(files) > 1:  # said, never silently dropped
             note = wording.text_messages(
                 f"Recibí {len(files)} archivos y solo guardé el primero. Mándame los demás uno por uno.")

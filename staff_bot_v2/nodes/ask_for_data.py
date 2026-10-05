@@ -145,6 +145,7 @@ FIELD_QUESTION = {
     DataField.PAYMENT_DUE_DATE.value: "¿Cuál es la fecha límite de pago?",
     DataField.CHILDREN.value: "¿Cuántos menores viajan y qué edades tienen?",
     DataField.SUPPLIER.value: "¿Con qué proveedor es? Dime su nombre.",
+    DataField.OPERATION_DATE.value: "¿Qué día se vendió? (por ejemplo: 10 de septiembre de 2026)",
 }
 
 
@@ -159,6 +160,7 @@ FIELD_PHRASE = {
     DataField.PAYMENT_DUE_DATE.value: "la fecha límite de pago",
     DataField.SUPPLIER.value: "el proveedor",
     DataField.CHILDREN.value: "cuántos menores viajan y sus edades",
+    DataField.OPERATION_DATE.value: "el día que se vendió",
 }
 
 
@@ -187,6 +189,8 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         fields = subject.get("fields") or [subject["field"]]
         ask = FIELD_QUESTION[fields[0]] if len(fields) == 1 else _combined(fields)
         return f"{_register_lead(subject)} {ask}".strip()
+    if kind == QuestionKind.WHICH_CURRENCY and subject.get("purpose") == "commission_currency":
+        return f"{_register_lead(subject)} ¿En qué moneda es tu comisión?".strip()
     if kind == QuestionKind.WHICH_CURRENCY:
         return f"{_register_lead(subject)} ¿En qué moneda es?".strip()
     if kind == QuestionKind.MATERIAL_KIND:

@@ -26,11 +26,13 @@ Uses `langgraph` for the graph and our own adapter for the model (no LangChain).
 """
 from __future__ import annotations
 
+import os
+import tempfile
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from staff_bot_v2 import chat_upload, confirm, drafts, links, llm, registration, spend, wording
-from staff_bot_v2.contracts import DocumentType, ResultType, State, User
+from staff_bot_v2.contracts import DocumentType, Result, ResultType, State, User
 from staff_bot_v2.documents import MAX_FILE_BYTES, validate_file
 from staff_bot_v2.nodes.save_document import save_document
 from staff_bot_v2.focus import in_focus, with_focus
@@ -60,14 +62,14 @@ MAX_PROBLEMS = 12           # a draft has fewer kinds of problem than this: more
 # How a labelled reply is written for `read_material`, per field: "Precio total: 48 mil" reads as the price of a trip.
 FIELD_LABEL = {Field.DEPARTURE_DATE: "Fecha de salida", Field.RETURN_DATE: "Fecha de regreso", Field.PRICE: "Precio total del viaje",
                Field.COMMISSION: "Comisión (monto)", Field.PAYMENT_DUE_DATE: "Fecha límite de pago",
-               Field.CHILDREN: "Menores que viajan y sus edades"}
+               Field.CHILDREN: "Menores que viajan y sus edades", Field.OPERATION_DATE: "Fecha en que se vendió"}
 # `read_material` speaks in its own field names (`MaterialOutput`); these are the ones a labelled answer may fill.
 MATERIAL_KEYS = {Field.DEPARTURE_DATE: "departure_date", Field.RETURN_DATE: "return_date", Field.PRICE: "price",
-                 Field.COMMISSION: "commission", Field.PAYMENT_DUE_DATE: "payment_due_date", Field.CHILDREN: "children"}
+                 Field.COMMISSION: "commission", Field.PAYMENT_DUE_DATE: "payment_due_date", Field.CHILDREN: "children", Field.OPERATION_DATE: "operation_date"}
 # The key `summaries` looks for in `doubts` for each attribute of the data (a corrected value is no longer doubted).
 DOUBT_KEY = {"primary_passenger": "client_name", "destination": "destination", "departure_date": "departure_date",
              "return_date": "return_date", "price": "price", "currency": "currency", "commission": "commission",
-             "supplier_name": "supplier", "payment_due_date": "payment_due_date", "adults": "adults", "children": "children",
+             "supplier_name": "supplier", "payment_due_date": "payment_due_date", "operation_date": "operation_date", "adults": "adults", "children": "children",
              "children_ages": "children_ages", "hotel": "hotel", "hotel_category": "hotel_category"}
 
 # What a wrong value is told to the person as, by the `problems` code, and which attributes are emptied so it can be asked again.
@@ -173,6 +175,16 @@ def _ask_currency(conn, user: User, draft_id: int, data: OperationData, *, note:
     return {"output": messages}
 
 
+def _ask_commission_currency(conn, user: User, draft_id: int, data: OperationData, *, note: str | None = None) -> dict:
+    """The commission is in pesos or in the sale's currency: two buttons, never guessed (a sale in USD with a commission of 20,500 is almost surely pesos, but only the person knows)."""
+    names = {"MXN": "Pesos (MXN)", "USD": "Dólares (USD)", "EUR": "Euros (EUR)"}
+    options = [Option("MXN", names["MXN"]), Option(data.currency, names[data.currency])]
+    subject = {"flow": FLOW, "purpose": "commission_currency", "draft_id": draft_id, "operation_kind": data.kind.value, "have": _describe(data), "note": note,
+               "conversion": drafts.draft_operation_id(conn, user["tenant_id"], user["salesperson_id"], draft_id) is not None}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_CURRENCY, subject, options, draft_id=draft_id)
+    return {"output": messages}
+
+
 def _adopt_supplier(conn, tenant_id: int, data: OperationData, doubts: dict) -> tuple[OperationData, dict]:
     """A supplier NAME becomes a directory entry when it is one (exact) or clearly one (a single similar, marked as a doubt). Several similar, or none,
     leave it as the text it was: the directory is not required (Edgar, 2026-09-29), and a sale adds it when it is written."""
@@ -215,7 +227,7 @@ def _group(absent: list[Field]) -> list[Field]:
     with options, so it ends the group; and never two amounts together (document 20, validation 3: "2 mil" would not say if it is the price or the commission)."""
     group: list[Field] = []
     for field in absent:
-        if field == Field.CURRENCY or (field in MONEY_FIELDS and any(f in MONEY_FIELDS for f in group)):
+        if field in (Field.CURRENCY, Field.COMMISSION_CURRENCY) or (field in MONEY_FIELDS and any(f in MONEY_FIELDS for f in group)):
             break
         group.append(field)
         if len(group) == MAX_COMBINED:
@@ -238,6 +250,10 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
         group = _group(absent)
         if Field.PRICE in group and price_unclear:  # REG-08: a price that is not stated as a total is asked, never guessed; say why
             note = "El precio que leí no dice si es el total del viaje o por persona."
+    if asked is None and data.kind == Kind.SALE and data.operation_date is None and data.departure_date and data.departure_date < today \
+            and drafts.draft_operation_id(conn, tenant_id, person, draft_id) is None:
+        # The trip already happened: a sale of it was not made today, and the booking date drives the reports. Asked instead of assumed (a conversion is today's by nature, so it is not asked).
+        asked, group, note = Field.OPERATION_DATE, [Field.OPERATION_DATE], "El viaje ya ocurrió, así que la venta no fue de hoy."
     if asked is None:
         operation_id = drafts.draft_operation_id(conn, tenant_id, person, draft_id)
         if operation_id is None:
@@ -250,6 +266,8 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
         update = {"output": [m.model_dump() for m in messages]}
     elif asked == Field.CURRENCY:
         update = _ask_currency(conn, user, draft_id, data, note=note)
+    elif asked == Field.COMMISSION_CURRENCY:
+        update = _ask_commission_currency(conn, user, draft_id, data, note=note)
     else:
         update = _ask_field(conn, user, draft_id, data, asked, note=note, fields=group)
     if notices and update.get("output"):
@@ -396,7 +414,7 @@ def _misread_note(field: Field, extraction: Extraction) -> str:
 
 def _filled(field: Field, data: OperationData) -> bool:
     value = {Field.DEPARTURE_DATE: data.departure_date, Field.RETURN_DATE: data.return_date, Field.PRICE: data.price,
-             Field.COMMISSION: data.commission, Field.PAYMENT_DUE_DATE: data.payment_due_date, Field.CHILDREN: data.children}[field]
+             Field.COMMISSION: data.commission, Field.PAYMENT_DUE_DATE: data.payment_due_date, Field.CHILDREN: data.children, Field.OPERATION_DATE: data.operation_date}[field]
     return value is not None
 
 
@@ -467,6 +485,35 @@ def _read_material_into(conn, adapter, user: User, draft, fields: list[Field], r
     return advance(conn, user, draft.id, merged, kept, today=today, price_unclear=extraction.price_unit_unclear)
 
 
+def read_kept_file_into_draft(conn, adapter, storage, user: User, draft_id: int, document_id: int, *, today: date) -> dict | None:
+    """The file kept with an open draft, read like any other material (`prepare_material`, the model for a scan) and merged over what the draft already has: it fills only what was empty, and `advance` goes on
+    (asks what is still missing, or proposes the registration for confirming). Real chat, 2026-10-04: the itinerary arrived AFTER «Venta» was chosen and the person asked «lee de ahí las fechas»: the file was
+    kept for the draft but nothing read it again. A file whose type is sensitive is never read (document 34 D4). None when there is nothing to read or to fill: the caller keeps its own message."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    draft = drafts.load_draft(conn, tenant_id, person, draft_id)
+    absent = [f for f in missing(draft.data) if f.value in FIELD_PHRASE] if draft else []
+    if draft is None or storage is None or not absent:
+        return None
+    with conn.cursor() as cur:
+        cur.execute("SELECT file_name, mime, storage_key, type FROM documents WHERE id = %s AND tenant_id = %s AND status = 'pending' AND operation_id IS NULL", (document_id, tenant_id))
+        row = cur.fetchone()
+    conn.commit()
+    if row is None or not row[2] or DocumentType(row[3]).sensitive:
+        return None
+    name, mime, key, _ = row
+    content = storage.get(tenant_id, key)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "kept")
+        with open(path, "wb") as handle:
+            handle.write(content)
+        prepared = prepare_material("", [{"name": name, "mime": mime, "path": path, "size_bytes": len(content)}])
+        seen = _read_with_vision(conn, adapter, user, prepared.for_model)[0] if prepared.for_model else ""
+    material = "\n\n".join(part for part in (prepared.text, seen) if part.strip())
+    if not material.strip():
+        return None
+    return _read_material_into(conn, adapter, user, draft, absent, material, today, say_unread=False)
+
+
 def _without(doubts: dict, key: str) -> dict:
     return {k: v for k, v in doubts.items() if k != key}
 
@@ -504,7 +551,7 @@ def _fix_again(conn, user: User, draft_id: int, data: OperationData, note: str) 
 
 
 SHORT_FIELD = {Field.PRIMARY_PASSENGER: "nombre completo", Field.DESTINATION: "destino", Field.DEPARTURE_DATE: "salida", Field.RETURN_DATE: "regreso",
-               Field.PRICE: "precio", Field.CURRENCY: "moneda", Field.COMMISSION: "comisión", Field.SUPPLIER: "proveedor", Field.PAYMENT_DUE_DATE: "pago límite"}
+               Field.PRICE: "precio", Field.CURRENCY: "moneda", Field.COMMISSION: "comisión", Field.COMMISSION_CURRENCY: "moneda de la comisión", Field.SUPPLIER: "proveedor", Field.PAYMENT_DUE_DATE: "pago límite", Field.OPERATION_DATE: "fecha de venta"}
 
 
 def describe_draft(data: OperationData) -> tuple[str, str]:
@@ -616,6 +663,8 @@ def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date, st
     data, doubts = draft.data, dict(draft.doubts)
 
     try:
+        if kind == QuestionKind.WHICH_CURRENCY and subject.get("purpose") == "commission_currency":
+            return advance(conn, user, draft.id, data.with_(commission_currency=chosen["value"]), doubts, today=today)
         if kind == QuestionKind.WHICH_CURRENCY:
             return advance(conn, user, draft.id, data.with_(currency=chosen["value"]), _without(doubts, "currency"), today=today)
         if kind == QuestionKind.COMPLETE_DRAFT:
@@ -764,12 +813,25 @@ EXPIRED_REASON = "esa propuesta ya venció (dura 24 horas). Mándame los datos o
 GONE_REASON = "esa propuesta ya no está vigente. Dime qué necesitas."
 
 
+def _then_the_payment(conn, user: User, result: dict, *, today: date) -> dict:
+    """The person said the sale is already paid: after «Listo, registré la venta…» comes the proposal of the payment of the whole price, in the same turn."""
+    from staff_bot_v2 import payment_flow
+    said = _done(result, already=False)
+    proposal = payment_flow.start_settling(conn, user, result["operation_id"], today=today)
+    if not proposal.get("output"):
+        return said
+    registered = [m.model_dump() for m in wording.result_messages(Result.model_validate(said["result"]))]
+    return {**proposal, "output": [*registered, *proposal["output"]]}
+
+
 def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: date, storage=None) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
 
     if action == "confirm_proposal":  # TRA-04, TRA-05: expired, discarded or already executed is never executed; a second tap gets the first result
         done = confirm.confirm(conn, tenant_id, person, proposal_id, _executor(tenant_id, person, today=today, is_owner=user["role"] == "owner", timezone_name=user.get("timezone")))
         if done.outcome == confirm.Outcome.EXECUTED:
+            if done.result.get("paid_in_full") and done.result.get("kind") == "sale" and not done.result.get("converted"):
+                return _then_the_payment(conn, user, done.result, today=today)
             return _done(done.result, already=False)
         if done.outcome == confirm.Outcome.ALREADY_EXECUTED:
             return _done(done.result, already=True)

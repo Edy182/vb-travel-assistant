@@ -158,15 +158,15 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
                 INSERT INTO operations (
                     tenant_id, folio_number, type, client_id, vendedor_id, destination, departure_city, hotel, hotel_category,
                     quote_date, sale_date, departure_date, return_date, payment_due_date, adults, children, children_ages,
-                    quoted_price, sale_price, commission, currency, supplier_id, supplier_name, booking_number, notes)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    quoted_price, sale_price, commission, commission_currency, currency, supplier_id, supplier_name, booking_number, notes)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (tenant_id, folio, data.kind.value, client_id, salesperson_id, clean_name(data.destination) or "",
                  data.departure_city or "", data.hotel or "", data.hotel_category or "",
                  None if is_sale else when, when if is_sale else None, data.departure_date, data.return_date,
                  data.payment_due_date, data.adults or 0, data.children or 0, list(data.children_ages),
-                 None if is_sale else data.price, data.price if is_sale else None, data.commission,
+                 None if is_sale else data.price, data.price if is_sale else None, data.commission, data.commission_currency,
                  data.currency or "MXN", supplier_id, data.supplier_name or "",
                  data.booking_number or "", data.notes or ""))
             (operation_id,) = cur.fetchone()

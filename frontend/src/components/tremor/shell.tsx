@@ -10,7 +10,40 @@
  * con otro — que es exactamente lo que había antes de Tremor.
  */
 
+import { useSyncExternalStore } from "react";
 import { Card } from "@/components/tremor/Card";
+
+// Ver los totales en pesos es una preferencia de quien mira, no de una
+// tarjeta: se guarda en el navegador y vale para todas las tarjetas y todas las
+// pantallas, hasta que se vuelva a elegir la moneda original (el botón dice cuál).
+const CLAVE_PESOS = "voyage.verTotalesEnPesos";
+const oyentes = new Set<() => void>();
+
+function leerPesos() {
+  try {
+    return window.localStorage.getItem(CLAVE_PESOS) === "1";
+  } catch {
+    return false; // navegación privada o almacenamiento bloqueado: sin preferencia
+  }
+}
+
+function suscribirPesos(avisar: () => void) {
+  oyentes.add(avisar);
+  window.addEventListener("storage", avisar); // otra pestaña la cambió
+  return () => {
+    oyentes.delete(avisar);
+    window.removeEventListener("storage", avisar);
+  };
+}
+
+function guardarPesos(valor: boolean) {
+  try {
+    window.localStorage.setItem(CLAVE_PESOS, valor ? "1" : "0");
+  } catch {
+    // sin almacenamiento: vale solo mientras la página siga abierta
+  }
+  oyentes.forEach((avisar) => avisar());
+}
 
 export function Encabezado({
   titulo,
@@ -44,21 +77,80 @@ export function Tarjeta({
   etiqueta,
   valor,
   pie,
+  desglose,
 }: {
   etiqueta: string;
-  valor: string;
+  // Una lista cuando el total tiene más de una moneda: un renglón por moneda,
+  // nunca sumadas (`$15,988 USD` y `$20,500 MXN`). Un renglón que termina en
+  // « est.» es el total estimado en pesos: no se muestra de entrada, se ve al
+  // elegir «MXN» (aparece al pasar el cursor; en celular queda visible).
+  valor: string | string[];
   pie?: string;
+  // De qué se compone el total en pesos (lo exacto y lo estimado): se ve al
+  // pasar el cursor sobre ese total.
+  desglose?: string;
 }) {
+  const enPesos = useSyncExternalStore(suscribirPesos, leerPesos, () => false);
+  const lineas = Array.isArray(valor) ? valor : [valor];
+  const estimado = lineas.find((l) => l.endsWith(" est.") || l.endsWith(" pagados"));
+  const montos = lineas.filter((l) => l !== estimado);
+  const verPesos = enPesos && Boolean(estimado);
+  // Para volver, el botón dice la moneda original de la tarjeta ("USD"), no
+  // "Original": se toma del final de cada renglón ("$15,988 USD").
+  const originales = [
+    ...new Set(montos.map((l) => l.match(/\b([A-Z]{3})$/)?.[1]).filter(Boolean)),
+  ].join("/");
+  const mostrados = verPesos && estimado ? [estimado] : montos;
   return (
-    <Card>
-      <dt className="text-sm font-bold text-gray-900 dark:text-gray-50">
-        {etiqueta}
-      </dt>
-      <dd className="mt-2 flex items-baseline gap-2">
-        <span className="text-xl text-gray-900 dark:text-gray-50">{valor}</span>
-        {pie ? <span className="text-sm text-gray-500">{pie}</span> : null}
-      </dd>
-    </Card>
+    <div className="group relative">
+      <Card>
+        <dt className="text-sm font-bold text-gray-900 dark:text-gray-50">
+          {etiqueta}
+        </dt>
+        <dd className="mt-2 flex items-baseline gap-2">
+          <div className="flex flex-col">
+            {mostrados.map((linea) => (
+              <span
+                key={linea}
+                title={
+                  verPesos
+                    ? [
+                        desglose,
+                        "Tipo de cambio de referencia del BCE del día de cada venta.",
+                      ]
+                        .filter(Boolean)
+                        .join("\n")
+                    : undefined
+                }
+                className={`${
+                  mostrados.length > 1 ? "text-lg" : "text-xl"
+                } text-gray-900 dark:text-gray-50`}
+              >
+                {linea}
+              </span>
+            ))}
+          </div>
+          {pie ? <span className="text-sm text-gray-500">{pie}</span> : null}
+        </dd>
+      </Card>
+      {estimado ? (
+        <button
+          type="button"
+          onClick={() => guardarPesos(!enPesos)}
+          aria-pressed={verPesos}
+          title={
+            verPesos
+              ? "Volver a ver cada moneda como se registró"
+              : "Ver los totales en pesos (queda así en todas las pantallas)"
+          }
+          className={`absolute right-3 top-3 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-500 transition-opacity hover:text-gray-900 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-400 ${
+            verPesos ? "opacity-100" : "opacity-0"
+          }`}
+        >
+          {verPesos ? originales || "Original" : "MXN"}
+        </button>
+      ) : null}
+    </div>
   );
 }
 

@@ -21,10 +21,9 @@ whose shape the register subgraph hasn't defined yet, so the default summary onl
 draft's goal and, if they are there, a client name and a destination. It is a replaceable
 function (`summarize_draft`) and must be revisited when that subgraph exists.
 
-DEVIATION from document 20, sheet 1, which also shows "the last 5 operations (client,
-destination)": not shown yet. The evaluation of the router (document 13) never had them, so
-adding them now would be an untested change to a prompt that was measured. Add them
-together with a new measurement.
+The latest operations (document 20, sheet 1: "the last 5 operations (client, destination)") are shown since 2026-10-04, with what was PAID, plus the ones the message NAMES (any age): the
+router mistook «lo de Javier fue en pesos, 280,000» for a change of the sale because it did not see that the sale was already paid. They travel in the user prompt, with their sentence, and only
+when there are operations (document 13, «The router sees the operations»).
 
 Nothing in this file imports `langgraph` or `langchain`.
 """
@@ -36,7 +35,8 @@ from datetime import datetime
 
 from staff_bot_v2.confirm import open_proposal
 from staff_bot_v2.nodes.ask_for_data import CAPTURE_WINDOW_HOURS, SHORT_CAPTURE_HOURS, Option, QuestionKind, build_question
-from staff_bot_v2.nodes.classify_request import MAX_DRAFTS_SHOWN, RouterContext
+from staff_bot_v2.nodes.classify_request import MAX_DRAFTS_SHOWN, MAX_RECENT_OPERATIONS, RouterContext
+from staff_bot_v2.nodes.find_operation import named_operations
 
 LAST_BOT_MAX_AGE_MINUTES = 30  # a proposal
 MAX_LAST_BOT_CHARS = 500
@@ -182,6 +182,34 @@ def _open_drafts(conn, tenant_id: int, salesperson_id: int, summarize) -> tuple[
         return tuple(summarize(goal, payload or {}) for goal, payload in cur.fetchall())
 
 
+def _money(amount, currency: str) -> str:
+    text = f"{amount:,.2f}"
+    return f"{text[:-3] if text.endswith('.00') else text} {currency}"
+
+
+def _recent_operations(conn, tenant_id: int, message_text: str = "") -> tuple[str, ...]:
+    """The franchise's latest active sales and quotes, one line each: «Javier Duarte Carmona, Japón: venta 15,988 USD, pagado 15,988 USD». What was PAID is what tells «lo de Javier fue en pesos»
+    (a payment) from «cámbiale la moneda» (a change of the sale). Read-only; scoped to the franchise like every other search."""
+    named = named_operations(conn, tenant_id, message_text)
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT o.id, c.name, o.destination, o.type, COALESCE(o.sale_price, o.quoted_price), o.currency,
+                   COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0)
+            FROM operations o JOIN clients c ON c.id = o.client_id AND c.tenant_id = o.tenant_id
+            WHERE o.tenant_id = %s AND o.status = 'active' AND (o.id = ANY(%s) OR o.id IN (
+                SELECT x.id FROM operations x WHERE x.tenant_id = %s AND x.status = 'active' ORDER BY x.updated_at DESC, x.id DESC LIMIT %s))
+            """, (tenant_id, named, tenant_id, MAX_RECENT_OPERATIONS))
+        rows = {row[0]: row[1:] for row in cur.fetchall()}
+    conn.commit()
+    lines = []
+    for op_id in [*named, *sorted((i for i in rows if i not in named), reverse=True)]:   # the ones the message names first, then the latest (the newest id stands for the newest)
+        name, destination, kind, price, currency, paid = rows[op_id]
+        what = f"venta {_money(price, currency)}, pagado {_money(paid, currency)}" if kind == "sale" else f"cotización {_money(price, currency)}" if price is not None else "cotización"
+        lines.append(f"{name}, {destination}: {what}")
+    return tuple(lines)
+
+
 def open_draft_refs(conn, tenant_id: int, salesperson_id: int) -> tuple[DraftRef, ...]:
     with conn.cursor() as cur:
         cur.execute(
@@ -199,7 +227,7 @@ def open_draft_refs(conn, tenant_id: int, salesperson_id: int) -> tuple[DraftRef
 
 def read_context(
     conn, tenant_id: int, salesperson_id: int, *, channel_source: str = "text",
-    file_names: tuple[str, ...] = (), summarize_draft=default_draft_summary,
+    file_names: tuple[str, ...] = (), summarize_draft=default_draft_summary, message_text: str = "",
 ) -> UnderstandContext:
     questions = pending_questions(conn, tenant_id, salesperson_id)
     pending = questions[0] if questions else None
@@ -210,6 +238,7 @@ def read_context(
         earlier_bot=earlier_bot,
         previous_user=_previous_user_messages(conn, tenant_id, salesperson_id) if last_bot or pending else (),   # only inside a conversation: with nothing recent said, nothing is "previous"
         open_drafts=_open_drafts(conn, tenant_id, salesperson_id, summarize_draft),
+        recent_operations=_recent_operations(conn, tenant_id, message_text),
         channel_source=channel_source,
         file_names=tuple(file_names),
     )

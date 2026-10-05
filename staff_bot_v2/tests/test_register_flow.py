@@ -175,6 +175,8 @@ def test_a_whole_sale_is_completed_field_by_field_and_registered(scene):
 
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
     asked = scene.say("3,000")
+    assert asked[0][0] == "buttons" and "moneda es tu comisión" in bodies(asked)[0]          # a sale in dollars: is the commission in dollars or in pesos?
+    asked = scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Dólares")))
     assert "fecha límite de pago" in bodies(asked)[0]
     scene.model.will(route(answers=AP.YES), reading(payment_due_date=got("2026-11-30", "30 de noviembre")))
     proposed = scene.say("30 de noviembre")
@@ -183,6 +185,45 @@ def test_a_whole_sale_is_completed_field_by_field_and_registered(scene):
     scene.say(button=proposal_button(proposed, "ok"))
     [(kind, status, destination, price, currency, supplier_id, folio, client_id)] = operations(scene)
     assert (kind, currency) == ("sale", "USD") and price == Decimal("48000.00")
+
+
+def _sale_in_dollars_with_a_commission_of(scene, amount):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**FULL))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
+    asked = scene.say(button=asked[0][1]["buttons"][1]["id"])          # Dólares (USD)
+    scene.model.will(route(answers=AP.YES), reading(commission=got(amount, amount)))
+    return scene.say(amount)
+
+
+def test_a_commission_in_pesos_on_a_sale_in_dollars_is_asked_not_compared_and_is_written_with_its_own_currency(scene):
+    """Real chat, 2026-10-04: a sale in USD and a commission of 20,500 pesos were taken as the same currency and refused («no puede ser igual o mayor que el precio»)."""
+    asked = _sale_in_dollars_with_a_commission_of(scene, "60000")        # more than the price (48,000 USD) as a number: only a different currency makes it possible
+    assert asked[0][0] == "buttons" and "moneda es tu comisión" in bodies(asked)[0]
+    assert [b["label"] for b in asked[0][1]["buttons"]] == ["Pesos (MXN)", "Dólares (USD)"]
+    asked = scene.say(button=asked[0][1]["buttons"][0]["id"])           # pesos
+    assert "fecha límite de pago" in bodies(asked)[0]
+    scene.model.will(route(answers=AP.YES), reading(payment_due_date=got("2026-11-30", "30 de noviembre")))
+    proposed = scene.say("30 de noviembre")
+    assert "Precio: $48,000 USD" in proposed[0][1]["body"] and "Comisión: $60,000 MXN" in proposed[0][1]["body"]
+    scene.say(button=proposal_button(proposed, "ok"))
+    assert scene.rows("SELECT currency, commission, commission_currency FROM operations WHERE tenant_id = %s") == [("USD", Decimal("60000.00"), "MXN")]
+
+
+def test_a_commission_in_the_same_currency_that_is_not_below_the_price_is_still_refused(scene):
+    asked = _sale_in_dollars_with_a_commission_of(scene, "60000")
+    asked = scene.say(button=asked[0][1]["buttons"][1]["id"])           # dollars: now both are USD and 60,000 is not below 48,000
+    assert "La comisión no puede ser igual o mayor que el precio." in bodies(asked)[0] and operations(scene) == []
+
+
+def test_a_sale_in_pesos_never_asks_the_currency_of_its_commission(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**FULL))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
+    asked = scene.say(button=asked[0][1]["buttons"][0]["id"])           # Pesos (MXN)
+    scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3000")))
+    asked = scene.say("3000")
+    assert "moneda es tu comisión" not in bodies(asked)[0] and "fecha límite de pago" in bodies(asked)[0]
 
 
 def test_a_return_before_the_departure_is_emptied_and_asked_again_with_the_reason(scene):
@@ -668,3 +709,77 @@ def test_a_correction_is_read_with_the_kind_of_summary_it_corrects(scene):
     shown = scene.model.shown[-1]
     assert "CORRECTION of the summary of a quote" in shown and shown.endswith('Text: "52 mil"')
     assert "Precio: $52,000 MXN" in proposed[0][1]["body"]
+
+
+def test_a_sale_said_to_be_paid_proposes_the_payment_of_the_whole_price_after_it_is_registered(scene):
+    """Real chat, 2026-10-04: «y ya está liquidado» was kept as a note and the panel showed the whole price as owed. A payment is not a field of the sale, so it is PROPOSED after the confirmation, with its own tap."""
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**dict(FULL, paid_in_full=got("true", "ya está liquidado"))))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta") + " y ya está liquidado")
+    asked = scene.say(button=asked[0][1]["buttons"][0]["id"])                      # Pesos (MXN)
+    scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
+    scene.say("3,000")
+    scene.model.will(route(answers=AP.YES), reading(payment_due_date=got("2026-11-30", "30 de noviembre")))
+    proposed = scene.say("30 de noviembre")
+    assert "Pago: Liquidado" in proposed[0][1]["body"]
+
+    done = scene.say(button=proposal_button(proposed, "ok"))
+    texts = bodies(done)
+    assert texts[0].startswith("Listo, registré la venta") and "Esto entendí del abono" in texts[1] and "$48,000" in texts[1]
+    assert scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s") == [(0,)]                # nothing recorded until the tap on the payment
+    scene.say(button=proposal_button(done, "ok"))
+    assert scene.rows("SELECT amount, currency FROM payments WHERE tenant_id = %s") == [(Decimal("48000.00"), "MXN")]
+
+
+def test_a_sale_not_said_to_be_paid_proposes_no_payment(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**FULL))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
+    asked = scene.say(button=asked[0][1]["buttons"][0]["id"])
+    scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
+    scene.say("3,000")
+    scene.model.will(route(answers=AP.YES), reading(payment_due_date=got("2026-11-30", "30 de noviembre")))
+    proposed = scene.say("30 de noviembre")
+    assert "Pago: Liquidado" not in proposed[0][1]["body"]
+    done = scene.say(button=proposal_button(proposed, "ok"))
+    assert len(done) == 1 and scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s") == [(0,)]
+
+
+PAST = MESSAGE.replace("20 de diciembre de 2026", "15 de septiembre de 2026").replace("27 de diciembre de 2026", "26 de septiembre de 2026").replace("Cotización", "Venta")
+PAST_FULL = dict(FULL, departure_date=got("2026-09-15", "sale el 15 de septiembre de 2026"), return_date=got("2026-09-26", "regresa el 26 de septiembre de 2026"))
+
+
+def _past_sale_until_the_due_date(scene, **extra):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**{**PAST_FULL, **extra}))
+    asked = scene.say(PAST + (" Vendí el 10 de septiembre." if "operation_date" in extra else ""))
+    asked = scene.say(button=asked[0][1]["buttons"][0]["id"])                      # Pesos (MXN)
+    scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
+    scene.say("3,000")
+    scene.model.will(route(answers=AP.YES), reading(payment_due_date=got("2026-08-15", "15 de agosto")))
+    return scene.say("15 de agosto")
+
+
+def test_a_sale_of_a_trip_that_already_happened_asks_the_day_it_was_sold_and_keeps_it(scene):
+    """Real chat, 2026-10-04: a sale of September registered in October counted as October's (the bot assumed today). The trip already passed, so the booking date is asked, not assumed."""
+    asked = _past_sale_until_the_due_date(scene)
+    assert "El viaje ya ocurrió" in bodies(asked)[0] and "¿Qué día se vendió?" in bodies(asked)[0] and operations(scene) == []
+    scene.model.will(route(answers=AP.YES), reading(operation_date=got("2026-09-10", "10 de septiembre de 2026")))
+    proposed = scene.say("10 de septiembre de 2026")
+    assert "Fecha: 10 sep 2026" in proposed[0][1]["body"]
+    scene.say(button=proposal_button(proposed, "ok"))
+    from datetime import date
+    assert scene.rows("SELECT sale_date FROM operations WHERE tenant_id = %s") == [(date(2026, 9, 10),)]
+
+
+def test_a_sale_that_already_says_the_day_it_was_closed_does_not_ask_it(scene):
+    proposed = _past_sale_until_the_due_date(scene, operation_date=got("2026-09-10", "Vendí el 10 de septiembre"))
+    assert "¿Qué día se vendió?" not in bodies(proposed)[0]
+
+
+def test_a_quote_or_a_trip_still_to_come_never_asks_the_day_it_was_sold(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**PAST_FULL))
+    asked = scene.say(PAST.replace("Venta", "Cotización"))
+    assert "¿Qué día se vendió?" not in bodies(asked)[0]                           # a quote: nothing was sold
+

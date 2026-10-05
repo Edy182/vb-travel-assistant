@@ -38,7 +38,7 @@ import time
 
 import psycopg
 
-from staff_bot_v2 import inbound, llm, outbound, storage as storage_module, twilio_content
+from staff_bot_v2 import inbound, llm, outbound, rates, storage as storage_module, twilio_content
 from staff_bot_v2.nodes.classify_request import ROUTER_MODEL
 from staff_bot_v2.nodes.read_material import READ_MATERIAL_MODEL
 from staff_bot_v2.runner import make_process_batch
@@ -172,7 +172,7 @@ def make_web_app():
     dsn = database_url()
     return create_app(get_conn=lambda: psycopg.connect(dsn), storage=storage_module.from_env(),
                       auth_token=env["TWILIO_AUTH_TOKEN"], public_base_url=env["PUBLIC_BASE_URL"],
-                      close_connections=True, debug_token=os.environ.get("DEBUG_TOKEN", ""), panel_secret=os.environ.get("PANEL_SESSION_SECRET", ""))
+                      close_connections=True, debug_token=os.environ.get("DEBUG_TOKEN", ""), panel_secret=os.environ.get("PANEL_SESSION_SECRET", ""), rates_fetch=rates.fetch_from_api)
 
 
 def run_worker(stop: threading.Event | None = None) -> None:

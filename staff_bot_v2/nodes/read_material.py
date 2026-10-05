@@ -77,6 +77,8 @@ class MaterialOutput(BaseModel):
     departure_city: Read = Field(description="The city the travellers leave from.")
     booking_number: Read
     notes: Read = Field(description="Anything else worth keeping, briefly. Leave null if there is nothing.")
+    operation_date: Read = Field(description="The day the SALE was closed or booked, as YYYY-MM-DD, ONLY if the text says it ('vendí el 10 de septiembre', 'se cerró el 3 de agosto'). It is not the departure, the return or a payment date, and it is never worked out from the dates of a chat: leave null if the text does not say it.")
+    paid_in_full: Read = Field(description="'true' ONLY if the text says this sale is ALREADY FULLY PAID (liquidado, pagado por completo, ya pagó todo). A deposit, a partial payment or what is still owed is NOT this: leave null. The quote is the words that say it.")
 
 
 SYSTEM_PROMPT = """You extract the data of a travel quote or sale from text that a salesperson at a Mexican travel agency sent.
@@ -203,6 +205,14 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
             dropped["client_phone"] = "not a phone number"
     if "destination" in values:
         fields["destination"] = " ".join(values["destination"].split())
+    if "operation_date" in values:
+        sold = _date(values["operation_date"])
+        if sold is None:
+            dropped["operation_date"] = "not a valid date"
+        elif sold > today or sold.year < today.year - 3:
+            dropped["operation_date"] = "a date in the future, or years back, is a misread"
+        else:   # the day a SALE was closed or the day a QUOTE was made: the person may say it for either (found 2026-10-04: «la fecha de la cotización fue el 27 de agosto» was dropped for a quote)
+            fields["operation_date"] = sold
     for name, key in (("departure_date", "departure_date"), ("return_date", "return_date"), ("payment_due_date", "payment_due_date")):
         if name in values:
             parsed = _date(values[name])
@@ -243,6 +253,11 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
             dropped["currency"] = f"{code!r} is not one of {CURRENCIES}"
     if "supplier" in values:
         fields["supplier_name"] = " ".join(values["supplier"].split())
+    if "paid_in_full" in values:
+        if kind == Kind.SALE and values["paid_in_full"].strip().lower() in ("true", "sí", "si", "yes", "1"):
+            fields["paid_in_full"] = True
+        else:
+            dropped["paid_in_full"] = "only a sale can be paid, and only a plain yes counts"
     for name in ("adults", "children"):
         if name in values:
             count = _int(values[name])
