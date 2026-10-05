@@ -73,7 +73,7 @@ def upload_url(token: str, base_url: str) -> str:
 
 
 def link_reply(token: str, base_url: str) -> str:
-    return ("WhatsApp no me deja recibir ese tipo de archivo (los .zip y .txt). Súbelo desde aquí, el enlace dura 1 hora:\n"
+    return ("Súbelo desde aquí, el enlace dura 1 hora:\n"
             f"{upload_url(token, base_url)}\n\n"
             "Al exportar el chat elige «Sin multimedia»: pesa mucho menos. Cuando lo subas sigo por aquí.")
 
