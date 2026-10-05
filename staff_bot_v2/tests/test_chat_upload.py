@@ -336,3 +336,23 @@ def test_every_visit_and_upload_leaves_a_trace_with_the_device_and_never_the_tok
     assert "the file was refused: No pude abrir ese .zip" in lines[1] and "device=android" in lines[-1] and "ext=-" in lines[-1]
     everything = " ".join(r.getMessage() for r in caplog.records)
     assert token not in everything and "Valerie" not in everything and "Cancun" not in everything                                  # no credential, no client's name, no content
+
+
+def test_the_web_process_prints_the_info_lines_of_our_own_code_and_not_those_of_the_libraries(monkeypatch, capfd):
+    """Under gunicorn nothing configured the logging, so every `log.info` of the web code was dropped (the upload page's trace never showed)."""
+    import logging
+    from staff_bot_v2 import service
+    root, ours = logging.getLogger(), logging.getLogger("staff_bot_v2")
+    saved = (root.handlers[:], root.level, ours.level)
+    root.handlers.clear()                                                                          # as under gunicorn: no handler, the default level
+    root.setLevel(logging.WARNING)
+    monkeypatch.delenv("LOG_LEVEL", raising=False)
+    try:
+        service.configure_web_logging()
+        logging.getLogger("staff_bot_v2.webhook").info("upload page: GET -> 200 device=ios")
+        logging.getLogger("httpx").info("a library's INFO line")
+        printed = capfd.readouterr().err
+        assert "upload page: GET -> 200 device=ios" in printed and "a library's INFO line" not in printed
+    finally:
+        root.handlers[:], root.level = saved[0], saved[1]
+        ours.setLevel(saved[2])
