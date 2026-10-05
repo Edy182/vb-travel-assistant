@@ -13,6 +13,7 @@
  */
 
 import Link from "next/link";
+import { useState } from "react";
 import {
 } from "@remixicon/react";
 import { RiArrowRightLine } from "@remixicon/react";
@@ -110,21 +111,41 @@ async function cargarResumen(): Promise<Resumen> {
   };
 }
 
+// El periodo de las tarjetas lo elige quien mira; por omisión, el mes en curso
+// (aunque no tenga ventas todavía: mostrar el último mes que sí tiene obligaba
+// a explicar de qué mes era la cifra).
+type Periodo = "este-mes" | "mes-pasado" | "este-anio";
+const PERIODOS: { id: Periodo; etiqueta: string; pie: string }[] = [
+  { id: "este-mes", etiqueta: "Este mes", pie: "este mes" },
+  { id: "mes-pasado", etiqueta: "Mes pasado", pie: "el mes pasado" },
+  { id: "este-anio", etiqueta: "Este año", pie: "este año" },
+];
+
+function mesDe(fecha: Date) {
+  return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, "0")}`;
+}
+
 export default function ResumenPage() {
   const { datos, cargando } = useDatos(cargarResumen, VACIO);
   const { viajes, comisiones, conversion, porLiquidar, porSalir } = datos;
 
-  const mesActual = comisiones.length ? comisiones[0].mes : "";
-  const delMes = comisiones.filter((c) => c.mes === mesActual);
-  const comisionMes = sumarPorMoneda(delMes, (c) => c.comision, (c) => c.moneda_comision);
-  const vendidoMes = sumarPorMoneda(delMes, (c) => c.vendido, (c) => c.moneda);
-  const viajesMes = delMes.reduce((s, c) => s + (c.viajes || 0), 0);
-  // «Este mes» solo si el mes que se muestra (el último que tiene ventas) es el
-  // de calendario; si no, se dice cuál es ("sep 2026").
+  const [periodo, setPeriodo] = useState<Periodo>("este-mes");
   const hoy = new Date();
-  const delCalendario = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
-  const esteMes = mesActual === delCalendario;
-  const nombreMes = esteMes ? "este mes" : mes(mesActual);
+  const esteMes = mesDe(hoy);
+  const mesPasado = mesDe(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1));
+  const delPeriodo = comisiones.filter((c) =>
+    periodo === "este-mes"
+      ? c.mes === esteMes
+      : periodo === "mes-pasado"
+        ? c.mes === mesPasado
+        : c.mes.startsWith(String(hoy.getFullYear()))
+  );
+  const comisionMes = sumarPorMoneda(delPeriodo, (c) => c.comision, (c) => c.moneda_comision);
+  const vendidoMes = sumarPorMoneda(delPeriodo, (c) => c.vendido, (c) => c.moneda);
+  const viajesMes = delPeriodo.reduce((s, c) => s + (c.viajes || 0), 0);
+  const pie = PERIODOS.find((p) => p.id === periodo)?.pie ?? "";
+  const nombrePeriodo =
+    periodo === "este-mes" ? mes(esteMes) : periodo === "mes-pasado" ? mes(mesPasado) : String(hoy.getFullYear());
 
   const ultimos = viajes.slice(0, 8);
   const abiertas = viajes.filter((v) => v.estatus === "cotizada").length;
@@ -139,14 +160,35 @@ export default function ResumenPage() {
       <Fondo>
         <Encabezado
           titulo="Resumen"
-          detalle={cargando ? "Cargando…" : mes(mesActual) || "Sin movimientos todavía"}
+          detalle={cargando ? "Cargando…" : nombrePeriodo}
         />
 
         <div className="mt-6 space-y-8 lg:mt-10">
+          <div
+            role="group"
+            aria-label="Periodo"
+            className="inline-flex rounded-md border border-gray-200 bg-white p-0.5 text-sm dark:border-gray-800 dark:bg-gray-950"
+          >
+            {PERIODOS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setPeriodo(p.id)}
+                aria-pressed={periodo === p.id}
+                className={`rounded px-3 py-1 ${
+                  periodo === p.id
+                    ? "bg-gray-900 text-white dark:bg-gray-50 dark:text-gray-900"
+                    : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50"
+                }`}
+              >
+                {p.etiqueta}
+              </button>
+            ))}
+          </div>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Tarjeta etiqueta="Vendido" valor={lineasConEstimado(vendidoMes, sumarEstimado(delMes, (c) => c.vendido_mxn_estimado))} pie={nombreMes} />
-            <Tarjeta etiqueta="Comisión" valor={lineasConEstimado(comisionMes, sumarEstimado(delMes, (c) => c.comision_mxn_estimado))} pie={nombreMes} />
-            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={esteMes ? "vendidos este mes" : `vendidos en ${nombreMes}`} />
+            <Tarjeta etiqueta="Vendido" valor={lineasConEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado))} pie={pie} />
+            <Tarjeta etiqueta="Comisión" valor={lineasConEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} />
+            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} />
             <Tarjeta etiqueta="Conversión" valor={conversion} pie={`${abiertas} sin cerrar`} />
           </div>
 
