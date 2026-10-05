@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Bot, TriangleAlert, User } from "lucide-react";
 import { getChatStaff } from "@/lib/api";
+import { useDesde } from "@/lib/staff-monitor";
 import { cn } from "@/lib/utils";
 import { PageTransition } from "@/components/page-transition";
 import { hace } from "@/components/monitor-staff";
@@ -39,6 +40,7 @@ export default function ChatStaffPage() {
   const persona = Number(params.person);
   const [chat, setChat] = useState<Chat | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const desde = useDesde();   // el corte «Contar desde ahora» de la lista: lo anterior se ve, apagado
   const fondo = useRef<HTMLDivElement>(null);
   const primeraVez = useRef(true);
 
@@ -70,7 +72,8 @@ export default function ChatStaffPage() {
     }
   }, [chat]);
 
-  const fallos = chat?.mensajes.filter((m) => m.fallo).length ?? 0;
+  const anterior = (m: Mensaje) => Boolean(desde) && new Date(m.at) < new Date(desde as string);
+  const fallos = chat?.mensajes.filter((m) => m.fallo && !anterior(m)).length ?? 0;
 
   return (
     <PageTransition>
@@ -117,7 +120,7 @@ export default function ChatStaffPage() {
                       esPersona
                         ? "rounded-br-md bg-[#635bff] text-white"
                         : m.fallo
-                          ? "rounded-bl-md border border-amber-300/70 bg-amber-50 text-[#0a0a0a]"
+                          ? cn("rounded-bl-md border border-amber-300/70 bg-amber-50 text-[#0a0a0a]", anterior(m) && "opacity-50")
                           : "rounded-bl-md border border-[#e5e7eb] bg-white text-[#0a0a0a]",
                     )}
                   >
@@ -133,7 +136,7 @@ export default function ChatStaffPage() {
                     </div>
                   )}
                   <p className={cn("mt-1 text-[11px] text-[#aaa]", esPersona ? "text-right" : "text-left")} title={hora(m.at)}>
-                    {hora(m.at)} · {hace(m.at)}
+                    {hora(m.at)} · {hace(m.at)}{m.fallo && anterior(m) ? " · fallo antes del conteo" : ""}
                   </p>
                 </div>
                 {esPersona && (
