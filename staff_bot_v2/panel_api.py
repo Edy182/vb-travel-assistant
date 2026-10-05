@@ -234,6 +234,7 @@ def sales(conn, tenant_id: int, limit: int = MAX_SALES, rates: Rates | None = No
         day = row["fecha_cierre"] or row["created_at"]
         row["tipo_cambio"] = _factor(rates, row["moneda"], day)
         row["tipo_cambio_comision"] = _factor(rates, row["moneda_comision"], day)
+        row["tipo_cambio_hoy"] = _factor(rates, row["moneda"], date.today())   # what is still to be paid is worth today's rate, not the rate of the day it was sold
     return rows
 
 
@@ -244,6 +245,7 @@ def upcoming(conn, tenant_id: int, days: int = 30, rates: Rates | None = None) -
     for row in every:
         row["tipo_cambio"] = _factor(rates, row["moneda"], booked.get(row["id"]))
         row["tipo_cambio_comision"] = _factor(rates, row.get("moneda_comision"), booked.get(row["id"]))
+        row["tipo_cambio_hoy"] = _factor(rates, row["moneda"], date.today())
     return data
 
 

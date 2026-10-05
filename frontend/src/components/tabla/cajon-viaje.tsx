@@ -207,7 +207,7 @@ export function CajonViaje({
                 />
                 <Dato
                   etiqueta="Saldo"
-                  valor={falta > 0 ? [dinero(falta, viaje.moneda), equivalente(falta, viaje.moneda, viaje.tipo_cambio)].filter(Boolean).join("  ") : "pagado"}
+                  valor={falta > 0 ? [dinero(falta, viaje.moneda), equivalente(falta, viaje.moneda, viaje.tipo_cambio_hoy)].filter(Boolean).join("  ") : "pagado"}
                 />
                 <Dato
                   etiqueta="Liquidar antes del"

@@ -121,10 +121,14 @@ export function Equivalente({
   tc,
   pesosPagados,
   cubierto,
+  hoy,
 }: {
   monto: number | null | undefined;
   moneda: string | undefined;
   tc: number | null | undefined;
+  // Lo que falta por pagar se estima con la tasa de HOY (así se pagaría), no con
+  // la del día de la venta; el texto al pasar el cursor lo dice.
+  hoy?: boolean;
   // Solo para el precio de una venta: los pesos que de verdad se pagaron y lo
   // que esos pagos cubrieron en la moneda de la venta.
   pesosPagados?: number;
@@ -134,7 +138,14 @@ export function Equivalente({
     pesosPagados !== undefined
       ? equivalentePrecio(monto, moneda, tc, pesosPagados, cubierto)
       : equivalente(monto, moneda, tc);
-  return texto ? <span className="block text-xs text-gray-400">{texto}</span> : null;
+  return texto ? (
+    <span
+      className="block text-xs text-gray-400"
+      title={hoy ? "Con la tasa de referencia de hoy (así se pagaría ahora)" : undefined}
+    >
+      {texto}
+    </span>
+  ) : null;
 }
 
 /**

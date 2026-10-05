@@ -30,6 +30,7 @@ export interface Viaje {
   moneda_comision?: string;
   tipo_cambio?: number | null;
   tipo_cambio_comision?: number | null;
+  tipo_cambio_hoy?: number | null;   // la tasa de hoy: lo que falta por pagar se paga hoy
   // Los pesos que de verdad se pagaron de esta venta y lo que esos pagos
   // cubrieron en la moneda de la venta (0 si ningún abono llegó en pesos).
   pesos_pagados?: number;
@@ -149,7 +150,7 @@ export function columnasViajes({ hayEquipo }: { hayEquipo: boolean }) {
             <p className="tabular-nums text-gray-900 dark:text-gray-50">
               {dinero(falta, v.moneda)}
             </p>
-            <Equivalente monto={falta} moneda={v.moneda} tc={v.tipo_cambio} />
+            <Equivalente monto={falta} moneda={v.moneda} tc={v.tipo_cambio_hoy} hoy />
             {c.texto ? (
               <p
                 className={cx(
