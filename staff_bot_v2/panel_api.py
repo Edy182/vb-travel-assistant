@@ -51,7 +51,7 @@ def _rows(cur) -> list[dict]:
     return [{name: _jsonable(value) for name, value in zip(names, row)} for row in cur.fetchall()]
 
 
-def _sales_rows(conn, tenant_id: int, limit: int = MAX_SALES) -> list[dict]:
+def _sales_rows(conn, tenant_id: int, limit: int = MAX_SALES, person: int | None = None) -> list[dict]:
     with conn.cursor() as cur:
         cur.execute(f"""
             SELECT o.id, o.folio_number AS folio, c.name AS cliente_nombre, COALESCE(c.phone_e164, '') AS cliente_telefono, COALESCE(v.nombre, '') AS vendedor_nombre,
@@ -62,9 +62,9 @@ def _sales_rows(conn, tenant_id: int, limit: int = MAX_SALES) -> list[dict]:
             FROM operations o
             JOIN clients c ON c.id = o.client_id AND c.tenant_id = o.tenant_id
             LEFT JOIN vendedores v ON v.id = o.vendedor_id AND v.tenant_id = o.tenant_id
-            WHERE o.tenant_id = %s
+            WHERE o.tenant_id = %s AND (%s::int IS NULL OR o.vendedor_id = %s)
             ORDER BY o.created_at DESC
-            LIMIT %s""", (tenant_id, limit))
+            LIMIT %s""", (tenant_id, person, person, limit))
         return _rows(cur)
 
 
@@ -228,8 +228,9 @@ def _booking_days(conn, tenant_id: int, ids: list[int]) -> dict[int, date]:
         return dict(cur.fetchall())
 
 
-def sales(conn, tenant_id: int, limit: int = MAX_SALES, rates: Rates | None = None) -> list[dict]:
-    rows = _sales_rows(conn, tenant_id, limit)
+def sales(conn, tenant_id: int, limit: int = MAX_SALES, rates: Rates | None = None, person: int | None = None) -> list[dict]:
+    """`person`: a staff member's own id: only the operations THEY registered (2026-10-06). None: the whole franchise."""
+    rows = _sales_rows(conn, tenant_id, limit, person)
     real = _real_pesos(conn, tenant_id)
     for row in rows:
         row["pesos_pagados"], row["cubierto_en_pesos"] = (float(n) for n in real.get(row["id"], (0, 0)))
@@ -293,11 +294,13 @@ def report(conn, tenant_id: int, rates: Rates | None = None) -> dict:
     return data
 
 
-def documents_of(conn, tenant_id: int, operation_id: int) -> list[dict]:
+def documents_of(conn, tenant_id: int, operation_id: int, person: int | None = None) -> list[dict]:
     with conn.cursor() as cur:
         cur.execute("""
             SELECT d.id, d.type, d.file_name, d.created_at FROM documents d
-            WHERE d.operation_id = %s AND d.tenant_id = %s AND d.status = 'attached' ORDER BY d.created_at DESC""", (operation_id, tenant_id))
+            WHERE d.operation_id = %s AND d.tenant_id = %s AND d.status = 'attached'
+              AND (%s::int IS NULL OR EXISTS (SELECT 1 FROM operations o WHERE o.id = d.operation_id AND o.tenant_id = d.tenant_id AND o.vendedor_id = %s))
+            ORDER BY d.created_at DESC""", (operation_id, tenant_id, person, person))
         return [{"id": i, "tipo": TIPO.get(kind, "otro"), "nombre_archivo": name, "created_at": _jsonable(created), "descarga": f"/api/crm/documentos/{i}"} for i, kind, name, created in cur.fetchall()]
 
 
@@ -367,6 +370,16 @@ def effective_tenant() -> tuple[int, bool]:
 
 
 READ_ONLY_ERROR = "Solo lectura: estás viendo la franquicia de otra persona."
+OWNERS_ONLY_ERROR = "Esto es solo para los dueños de la franquicia."
+
+
+def staff_person() -> int | None:
+    """The id of the STAFF member whose own work is all the panel may show them, or None when nothing is restricted (2026-10-06, Edgar: staff sees only what is theirs). Restricted only when the session says it plainly: a
+    person who is not an owner (`es_dueno` is False). An owner, the franchise's own door, a platform administrator viewing another franchise and a session made by the OLD login (it has no such key) are not restricted:
+    the last one keeps what it had until it expires. Staff sees their trips (and their documents) and nothing at franchise level: clients, commissions, reports and what is due are for owners."""
+    if effective_tenant()[1] or session.get("es_dueno") is not False:
+        return None
+    return session.get("vendedor_id") or -1
 
 
 def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
@@ -385,39 +398,55 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
             return view(tenant, *args, **kwargs)
         return guarded
 
+    def owners_only(view):
+        """The franchise-level screens (clients, commissions, reports, what is due) are for owners; a staff member has only their own trips."""
+        @wraps(view)
+        def guarded(*args, **kwargs):
+            if staff_person() is not None:
+                return jsonify({"error": OWNERS_ONLY_ERROR}), 403
+            return view(*args, **kwargs)
+        return guarded
+
     @app.get("/api/crm/ventas")
     @needs_session
     def crm_sales(tenant_id):
-        return jsonify({"ventas": sales(db(), tenant_id, rates=Rates(db(), rates_fetch))})
+        return jsonify({"ventas": sales(db(), tenant_id, rates=Rates(db(), rates_fetch), person=staff_person())})
 
     @app.get("/api/crm/clientes")
     @needs_session
+    @owners_only
     def crm_clients(tenant_id):
         return jsonify({"clientes": clients(db(), tenant_id, rates=Rates(db(), rates_fetch))})
 
     @app.get("/api/crm/comisiones")
     @needs_session
+    @owners_only
     def crm_commissions(tenant_id):
         return jsonify({"comisiones": commissions(db(), tenant_id, rates=Rates(db(), rates_fetch))})
 
     @app.get("/api/crm/reportes")
     @needs_session
+    @owners_only
     def crm_report(tenant_id):
         return jsonify(report(db(), tenant_id, rates=Rates(db(), rates_fetch)))
 
     @app.get("/api/crm/proximos")
     @needs_session
+    @owners_only
     def crm_upcoming(tenant_id):
         return jsonify(upcoming(db(), tenant_id, rates=Rates(db(), rates_fetch)))
 
     @app.get("/api/crm/ventas/<int:operation_id>/documentos")
     @needs_session
     def crm_documents(tenant_id, operation_id):
-        return jsonify({"documentos": documents_of(db(), tenant_id, operation_id)})
+        return jsonify({"documentos": documents_of(db(), tenant_id, operation_id, staff_person())})
 
     def _document(conn, tenant_id: int, document_id: int):
+        person = staff_person()
         with conn.cursor() as cur:
-            cur.execute("SELECT id, file_name, mime, url, storage_key FROM documents WHERE id = %s AND tenant_id = %s AND status = 'attached'", (document_id, tenant_id))
+            cur.execute("SELECT d.id, d.file_name, d.mime, d.url, d.storage_key FROM documents d WHERE d.id = %s AND d.tenant_id = %s AND d.status = 'attached' "
+                        "AND (%s::int IS NULL OR EXISTS (SELECT 1 FROM operations o WHERE o.id = d.operation_id AND o.tenant_id = d.tenant_id AND o.vendedor_id = %s))",
+                        (document_id, tenant_id, person, person))
             return cur.fetchone()
 
     @app.get("/api/crm/documentos/<int:document_id>")
@@ -439,6 +468,7 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
 
     @app.delete("/api/crm/documentos/<int:document_id>")
     @needs_session
+    @owners_only
     def crm_delete_document(tenant_id, document_id):
         """A real delete, like the old panel (a document attached by mistake is not a business fact worth keeping). The row first, the file after: if the file was already gone, the row is still cleaned."""
         conn = db()

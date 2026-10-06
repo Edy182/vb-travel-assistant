@@ -70,8 +70,9 @@ export function Sidebar({
 
   // Arranca en false para que la sección de sistema no parpadee visible
   // mientras se resuelve la sesión.
-  const { is_admin: esAdmin, es_dueno: esDueno } = useSesion();
-  const secciones = SECCIONES.map((s) =>
+  const { is_admin: esAdmin, es_dueno: esDueno, restringido } = useSesion();
+  // El staff solo ve sus viajes: lo demás (resumen, clientes, comisiones, reportes) es de los dueños.
+  const secciones = (restringido ? SECCIONES.map((s) => ({ ...s, items: s.items.filter((i) => i.href === "/dashboard/viajes") })) : SECCIONES).map((s) =>
     // «Equipo» solo para los dueños de la franquicia (quien agrega o quita gente del bot).
     s.items[0]?.href === "/dashboard" && esDueno
       ? { ...s, items: [...s.items, { href: "/dashboard/equipo", icon: Users, label: "Equipo" }] }

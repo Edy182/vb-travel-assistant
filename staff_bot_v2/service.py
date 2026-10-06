@@ -262,9 +262,9 @@ def main(argv: list[str]) -> int:
     seed.add_argument("--whatsapp", required=True, help="with country code, e.g. +521551234567")
     seed.add_argument("--sample-operations", action="store_true",
                       help="also add three invented quotes (Julián/Japón, Marisol/Cancún, Fernando/Punta Cana) to try documents")
-    create = commands.add_parser("create-franchise", help="a franchise that can log in to the panel, and its owner (the password comes from PANEL_PASSWORD, never from the command line)")
+    create = commands.add_parser("create-franchise", help="a franchise and its owner, who logs in to the panel with --email (the password comes from PANEL_PASSWORD, never from the command line)")
     create.add_argument("--franchise", required=True)
-    create.add_argument("--email", required=True, help="the franchise's own panel login")
+    create.add_argument("--email", required=True, help="the OWNER's panel login (a franchise has no login of its own)")
     create.add_argument("--owner", required=True, help="the owner's full name")
     create.add_argument("--whatsapp", required=True, help="the owner's WhatsApp, with country code")
     create.add_argument("--slug", help="a short unique identifier (default: made from the name)")
