@@ -40,8 +40,13 @@ MAX_FILES = 5                       # per message (document 34, D2)
 MAX_PDF_PAGES = 10
 MAX_PDF_BYTES = 5 * 1024 * 1024
 MIN_CHARS_PER_PAGE = 80             # below this on average a PDF is taken as scanned (a guess; see the docstring)
-MIN_LETTER_SHARE = 0.25             # below this share of letters among the non-blank characters the text layer is NOT text (glyph codes) and the PDF goes to the model like a scan. A guess with ONE real sample: Gisela's
-                                    # Punta Cana PDF (2026-10-05) has 28,000 characters and 3% letters («/0/1/2/3…», fonts with no unicode map); normal wholesaler text is above 60%. Replace it with more samples.
+# A PAGE whose text layer is not text sends the whole PDF to the model like a scan (Anthropic reads every page as an image plus its text anyway). Three signals, the ones pdf-inspector and OCRmyPDF's «force» mode are built on: glyph codes
+# (little letters), the replacement character U+FFFD (a font that could not be decoded) and `(cid:N)` marks. ALL THREE THRESHOLDS ARE GUESSES; the only real sample is Gisela's Punta Cana PDF (2026-10-05): 28,000 characters and
+# 3% letters («/0/1/2/3…», fonts with no unicode map), while a wholesaler's text page is above 60%. A page with fewer than `MIN_CHARS_TO_JUDGE` characters is not judged (a cover, a photo with a caption). Replace them with more samples.
+MIN_LETTER_SHARE = 0.25
+MIN_CHARS_TO_JUDGE = 150
+MAX_REPLACEMENT_SHARE = 0.05
+MAX_CID_MARKS = 3
 MAX_STREAM_BYTES = 20_000_000       # what pypdf may decompress from one stream (its own default is 75 MB)
 MAX_TEXT_FILE_CHARS = wording.MAX_TEXT_CHARS * 40
 MAX_MODEL_FILES = 3                 # images and scans a model reads for one message (one call; cost and the lease of a turn)
@@ -89,16 +94,26 @@ def _pdf_text(raw: bytes) -> tuple[str | None, str | None]:
         pages = len(reader.pages)
         if pages > MAX_PDF_PAGES:
             return None, f"tiene {pages} páginas y leo hasta {MAX_PDF_PAGES}; mándame las páginas que importan"
-        text = "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+        page_texts = [(page.extract_text() or "") for page in reader.pages]
+        text = "\n".join(page_texts).strip()
     except Exception:  # noqa: BLE001 - a corrupted or hostile PDF is a reason to say so, never to fail the turn
         log.warning("a PDF could not be opened", exc_info=True)
         return None, "no pude abrirlo"
     if len(text) < MIN_CHARS_PER_PAGE * max(pages, 1):
         return None, SCANNED
-    visible = [char for char in text if not char.isspace()]
-    if sum(char.isalpha() for char in visible) < MIN_LETTER_SHARE * len(visible):   # plenty of «text» that is not text: the model reads the pages as images
+    if any(_text_layer_is_garbled(page_text) for page_text in page_texts):   # plenty of «text» that is not text, on ANY page: the model reads the pages as images
         return None, SCANNED
     return text, None
+
+
+def _text_layer_is_garbled(page_text: str) -> bool:
+    """One page's text is not text: glyph codes (few letters), replacement characters or `(cid:N)` marks. A page with very little text is not judged."""
+    visible = [char for char in page_text if not char.isspace()]
+    if len(visible) < MIN_CHARS_TO_JUDGE:
+        return False
+    return (sum(char.isalpha() for char in visible) < MIN_LETTER_SHARE * len(visible)
+            or visible.count("�") > MAX_REPLACEMENT_SHARE * len(visible)
+            or page_text.count("(cid:") >= MAX_CID_MARKS)
 
 
 def _select_for_model(chosen: list[ModelFile], candidate: ModelFile, message: str) -> str | None:
