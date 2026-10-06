@@ -299,3 +299,40 @@ def test_a_message_that_names_nobody_adds_nothing(conn):
     quote(conn, tenant, person, "Javier Duarte Carmona", "Japón", kind="sale", price="15988")
     assert read_context(conn, tenant, person, message_text="hola, qué tal").router.recent_operations == read_context(conn, tenant, person).router.recent_operations
 
+
+
+# --- how long a question captures typed replies (real chat, 2026-10-05) ---
+
+def _aged(conn, who, minutes, kind, subject):
+    qid = _ask(conn, who, kind=kind, subject=subject, options=[])
+    with conn.cursor() as cur:
+        cur.execute("UPDATE pending_questions SET created_at = created_at - make_interval(mins => %s) WHERE id = %s", (minutes, qid))
+    conn.commit()
+    return qid
+
+
+CHANGE = {"flow": "change", "purpose": "data", "text": "Cambia la fecha", "lead": "Cambio en la venta de Javier.", "ask": "¿Cuál es la nueva fecha de la venta?"}
+
+
+def test_a_question_that_clarifies_one_action_captures_for_an_hour_and_not_longer(conn, who):
+    """The question about a sale's date, left open from 14:07, was still capturing at 17:34: hours after the person had moved on."""
+    _aged(conn, who, 30, QuestionKind.CHANGE_DATA, CHANGE)
+    assert _read(conn, who).pending is not None                                                  # 30 minutes: still the answer
+    other = (who[0], make_salesperson(conn, who[0]))
+    _aged(conn, other, 90, QuestionKind.CHANGE_DATA, CHANGE)
+    ctx = _read(conn, other)
+    assert ctx.pending is None and ctx.open_questions == 0                                       # 90 minutes: it no longer captures (it stays open until its days end)
+
+
+def test_the_question_of_a_registration_keeps_its_twenty_four_hours_because_the_draft_waits(conn, who):
+    _aged(conn, who, 5 * 60, QuestionKind.COMPLETE_DRAFT, {"flow": "register", "purpose": "field", "field": "price", "fields": ["price"], "draft_id": 1, "operation_kind": "quote"})
+    assert _read(conn, who).pending is not None                                                  # 5 hours: a draft is work in progress
+    other = (who[0], make_salesperson(conn, who[0]))
+    _aged(conn, other, 25 * 60, QuestionKind.COMPLETE_DRAFT, {"flow": "register", "purpose": "field", "field": "price", "fields": ["price"], "draft_id": 1, "operation_kind": "quote"})
+    assert _read(conn, other).pending is None                                                    # 25 hours: no
+
+
+def test_every_kind_of_question_is_in_exactly_one_window_or_in_none_on_purpose():
+    from staff_bot_v2.nodes.read_context import CAPTURE_BOUNDED_KINDS, ONE_SHOT_CAPTURE_KINDS, SHORT_CAPTURE_KINDS
+    groups = [set(CAPTURE_BOUNDED_KINDS), set(SHORT_CAPTURE_KINDS), set(ONE_SHOT_CAPTURE_KINDS)]
+    assert sum(len(g) for g in groups) == len(set().union(*groups))                              # no kind has two windows (the strictest would win silently)

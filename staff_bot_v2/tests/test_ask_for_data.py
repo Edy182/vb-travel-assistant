@@ -405,33 +405,83 @@ CHANGE_QUESTION = {"flow": "change", "purpose": "data", "text": "Cambia la fecha
 DRAFT_QUESTION = {"flow": "register", "purpose": "field", "field": "price", "draft_id": 1}
 
 
+def _in_flight(conn, tenant, person, text="mensaje"):
+    """A message of the person that a worker is processing right now (claimed, not processed): the key of the turn. Returns its id."""
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO inbox (tenant_id, vendedor_id, text, claimed_at) VALUES (%s, %s, %s, now()) RETURNING id", (tenant, person, text))
+        (inbox_id,) = cur.fetchone()
+    conn.commit()
+    return inbox_id
+
+
+def _finish(conn, inbox_id):
+    with conn.cursor() as cur:
+        cur.execute("UPDATE inbox SET processed_at = now() WHERE id = %s", (inbox_id,))
+    conn.commit()
+
+
 def _newest_open(conn, tenant, person):
     from staff_bot_v2.nodes.read_context import pending_questions
     found = pending_questions(conn, tenant, person)
     return found[0].id if found else None
 
 
-def test_the_same_question_that_is_still_the_newest_is_the_same_question_a_retried_turn_does_not_leave_two(conn, who):
+def test_the_same_question_in_the_same_turn_is_the_same_question_a_retried_turn_does_not_leave_two(conn, who):
     tenant, person = who
-    first = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [], operation_id=None)
-    again = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [], operation_id=None)
+    _in_flight(conn, tenant, person)
+    first = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])
+    again = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])      # the turn ran again: same message, same key
     assert again == first and _row(conn, first)[0] == "open"
 
 
-def test_a_question_asked_again_after_another_one_was_asked_becomes_the_newest_and_the_old_copy_is_closed(conn, who):
+def test_a_retried_turn_finds_its_question_even_when_the_turn_opened_another_one_after_it(conn, who):
+    """What «the newest open question» got wrong: the first question of a turn that opened two is no longer the newest when the turn runs again."""
     tenant, person = who
+    _in_flight(conn, tenant, person)
+    first = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])
+    second = afd.save_pending_question(conn, tenant, person, QuestionKind.COMPLETE_DRAFT, DRAFT_QUESTION, [])
+    assert afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, []) == first
+    assert afd.save_pending_question(conn, tenant, person, QuestionKind.COMPLETE_DRAFT, DRAFT_QUESTION, []) == second
+
+
+def test_a_question_asked_again_in_another_message_becomes_the_newest_and_the_old_copy_is_closed(conn, who):
+    tenant, person = who
+    first_message = _in_flight(conn, tenant, person)
     old = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])        # 14:07, left open
+    _finish(conn, first_message)
+    second_message = _in_flight(conn, tenant, person)
     draft = afd.save_pending_question(conn, tenant, person, QuestionKind.COMPLETE_DRAFT, DRAFT_QUESTION, [])    # 17:31, a registration asks for its price
+    _finish(conn, second_message)
     assert _newest_open(conn, tenant, person) == draft
+    _in_flight(conn, tenant, person)
     again = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])      # 17:33, the same question asked again
     assert again not in (old, draft) and _newest_open(conn, tenant, person) == again                          # the reply now goes to THIS one, not to the draft's
     assert _row(conn, old)[0] == "discarded" and _row(conn, draft)[0] == "open"                               # the old copy is closed; the registration's question is untouched
 
 
+def test_asked_again_in_another_message_with_nothing_in_between_is_still_a_fresh_question(conn, who):
+    tenant, person = who
+    first_message = _in_flight(conn, tenant, person)
+    old = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])
+    _finish(conn, first_message)
+    _in_flight(conn, tenant, person)
+    fresh = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])
+    assert fresh != old and _row(conn, old)[0] == "discarded" and _row(conn, fresh)[0] == "open"             # its capture window starts again, like a context that is matched again
+
+
 def test_a_repeated_question_never_touches_another_persons_questions(conn, who):
     tenant, person = who
     other = make_salesperson(conn, tenant)
+    _in_flight(conn, tenant, other)
     theirs = afd.save_pending_question(conn, tenant, other, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])
+    _in_flight(conn, tenant, person)
     afd.save_pending_question(conn, tenant, person, QuestionKind.COMPLETE_DRAFT, DRAFT_QUESTION, [])
     mine = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])
     assert mine != theirs and _row(conn, theirs)[0] == "open"
+
+
+def test_outside_a_turn_there_is_no_key_and_the_same_question_is_replaced_never_duplicated(conn, who):
+    tenant, person = who
+    first = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])
+    again = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])
+    assert again != first and _row(conn, first)[0] == "discarded" and _row(conn, again)[0] == "open"
