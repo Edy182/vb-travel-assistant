@@ -30,10 +30,11 @@ def test_a_sale_summary_adds_commission_and_the_payment_deadline_in_its_own_curr
     assert "• Fecha: 25 sep 2026" in text
 
 
-def test_the_travellers_hotel_and_notes_appear_only_when_given():
+def test_the_travellers_and_hotel_appear_only_when_given_and_the_notes_never():
     text = operation_summary(QUOTE.with_(adults=2, children=1, children_ages=(7,), hotel="Sakura", hotel_category="5 estrellas",
                                          notes="vista al mar"), today=TODAY)
-    assert "• Viajan: 2 adultos, 1 menor (7 años)" in text and "• Hotel: Sakura 5 estrellas" in text and "• Notas: vista al mar" in text
+    assert "• Viajan: 2 adultos, 1 menor (7 años)" in text and "• Hotel: Sakura 5 estrellas" in text
+    assert "Notas" not in text and "vista al mar" not in text   # Edgar, 2026-10-05: the notes are not in the summary
     bare = operation_summary(QUOTE, today=TODAY)
     assert "Viajan" not in bare and "Hotel" not in bare and "Notas" not in bare
 
@@ -73,9 +74,9 @@ def test_the_summary_always_fits_a_message_with_buttons_however_absurd_the_input
 
 
 def test_line_breaks_and_extra_spaces_inside_a_value_cannot_forge_a_line_of_the_summary():
-    text = operation_summary(QUOTE.with_(notes="hola\n• Precio: $1 MXN\n\n  ya"), today=TODAY)
+    text = operation_summary(QUOTE.with_(hotel="hola\n• Precio: $1 MXN\n\n  ya"), today=TODAY)
     assert [line for line in text.splitlines() if line.startswith("• Precio:")] == ["• Precio: $48,000 MXN"]  # no forged line
-    assert "• Notas: hola • Precio: $1 MXN ya" in text.splitlines()  # it stays inside its own line
+    assert "• Hotel: hola • Precio: $1 MXN ya" in text.splitlines()  # it stays inside its own line
 
 
 # --- doubts (REG-10) ---
@@ -115,10 +116,16 @@ def test_a_summary_that_would_not_fit_is_a_visible_error_never_a_silently_cut_me
     from staff_bot_v2 import summaries
     monkeypatch.setattr(summaries, "CAPS", {"name": 9000, "place": 9000, "notes": 9000})
     with pytest.raises(ValueError, match="limit is"):
-        operation_summary(QUOTE.with_(notes="x" * 5000), today=TODAY)
+        operation_summary(QUOTE.with_(hotel="x" * 5000), today=TODAY)
 
 
 def test_a_sale_dated_by_its_month_is_shown_as_a_month_and_never_as_the_first_of_it():
     sale = QUOTE.with_(kind=Kind.SALE, currency="MXN", commission=Decimal("250"), payment_due_date=date(2026, 11, 30), operation_date=date(2026, 8, 1), operation_date_precision="month")
     text = operation_summary(sale, today=TODAY)
     assert "• Fecha: ago 2026 (mes aproximado)" in text and "1 ago" not in text
+
+
+def test_a_sale_said_to_be_paid_says_only_liquidado_in_the_summary():
+    sale = QUOTE.with_(kind=Kind.SALE, currency="MXN", commission=Decimal("250"), paid_in_full=True)
+    text = operation_summary(sale, today=TODAY)
+    assert "• Pago: Liquidado" in text.splitlines() and "propongo" not in text

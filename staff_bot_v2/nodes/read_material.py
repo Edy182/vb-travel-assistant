@@ -76,7 +76,6 @@ class MaterialOutput(BaseModel):
     hotel_category: Read = Field(description="For example '5 estrellas' or 'todo incluido'.")
     departure_city: Read = Field(description="The city the travellers leave from.")
     booking_number: Read
-    notes: Read = Field(description="Anything else worth keeping, briefly. Leave null if there is nothing.")
     operation_date: Read = Field(description="The day the SALE was closed or booked, as YYYY-MM-DD, ONLY if the text says it ('vendí el 10 de septiembre', 'se cerró el 3 de agosto'). When only the MONTH is said ('se vendió en septiembre'), give YYYY-MM (no day). It is not the departure, the return or a payment date, and it is never worked out from the dates of a chat: leave null if the text does not say it.")
     sale_date_unknown: Read = Field(description="'true' ONLY if the text says the person does NOT remember or does NOT know when the sale was made (not even the month). Not for a date that is simply missing from the text: leave null then. The quote is the words that say it.")
     paid_in_full: Read = Field(description="'true' ONLY if the text says this sale is ALREADY FULLY PAID (liquidado, pagado por completo, ya pagó todo). A deposit, a partial payment or what is still owed is NOT this: leave null. The quote is the words that say it.")
@@ -282,7 +281,7 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
         if ages:
             fields["children_ages"] = ages
     for name, key in (("hotel", "hotel"), ("hotel_category", "hotel_category"), ("departure_city", "departure_city"),
-                      ("booking_number", "booking_number"), ("notes", "notes")):
+                      ("booking_number", "booking_number")):   # NO notes: «anything else worth keeping» filled the summary with junk («el PDF es ilegible», «cualquier aerolínea»); Edgar, 2026-10-05: a note is only what the person writes
         if name in values:
             fields[key] = " ".join(values[name].split())
 

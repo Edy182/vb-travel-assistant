@@ -382,3 +382,9 @@ def test_not_remembering_when_it_was_sold_is_read_only_for_a_sale_and_only_witho
     assert check(unknown, "Cotización a Javier, no me acuerdo cuándo se vendió", kind=Kind.QUOTE).data.operation_date_precision is None
     both = output(sale_date_unknown=got("true", "no me acuerdo"), operation_date=got("2026-08-10", "vendí el 10 de agosto"))
     assert check(both, "Venta, no me acuerdo, vendí el 10 de agosto", kind=Kind.SALE).data.operation_date_precision is None   # a date said wins over «no sé»
+
+
+def test_the_reading_never_fills_the_notes_of_an_operation():
+    """Edgar, 2026-10-05: «anything else worth keeping» filled the summary with junk from files and links. A note is only what the person writes (a change), never what a reading makes up."""
+    assert "notes" not in MaterialOutput.model_fields
+    assert check(output(), "Cotización a Javier, vista al mar", kind=Kind.QUOTE).data.notes is None
