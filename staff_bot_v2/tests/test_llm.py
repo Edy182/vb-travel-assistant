@@ -162,5 +162,11 @@ def test_the_anthropic_client_has_an_explicit_timeout_and_one_retry_not_the_sdks
     assert float(client.timeout) == llm.CALL_TIMEOUT_SECONDS == 30.0
 
 
+def test_a_call_that_carries_files_has_its_own_longer_timeout_and_no_retry_on_a_timeout():
+    adapter = llm.AnthropicAdapter(api_key="test-key-not-used")
+    assert float(adapter._files_client.timeout) == llm.FILE_CALL_TIMEOUT_SECONDS == 90.0 and adapter._files_client.max_retries == llm.FILE_CALL_MAX_RETRIES == 0
+    assert float(adapter._client.timeout) == 30.0     # the text calls keep theirs
+
+
 def test_the_worst_a_single_call_can_take_is_a_minute():
     assert llm.CALL_TIMEOUT_SECONDS * (1 + llm.CALL_MAX_RETRIES) == 60
