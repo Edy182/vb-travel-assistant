@@ -68,9 +68,9 @@ export const columnasClientes = [
     ),
   }),
   col.accessor("ultimo", {
-    header: "Último",
+    header: "Última operación",
     enableSorting: true,
-    meta: { className: "text-left", displayName: "Último" },
+    meta: { className: "text-left", displayName: "Última operación" },
     cell: ({ getValue }) => fecha(getValue() as string) || "—",
   }),
 ] as ColumnDef<Cliente>[];

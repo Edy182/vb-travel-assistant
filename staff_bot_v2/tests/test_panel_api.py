@@ -136,6 +136,22 @@ def test_a_client_counts_every_trip_but_sells_only_what_is_an_active_sale(panel)
     assert sorted(((r["viajes"], r["vendidos"], r["vendido_por_moneda"]) for r in rows), key=lambda t: t[1]) == [(1, 0, {}), (1, 1, {"MXN": 50000.0})]
 
 
+def test_the_last_operation_of_a_client_is_its_booking_day_not_the_day_it_was_registered(panel):
+    """A past sale loaded today must not look recent: «Última operación» is the sale date (else the quote date), and the list is ordered by it."""
+    loaded_today = sale(panel, "Norma Beltrán Ríos", "Los Cabos")
+    older_load = sale(panel, "Julián Rivas Carmona", "Oaxaca")
+    a_quote = quote(panel.conn, panel.tenant, panel.person, "Marisol Vega Ruiz", "Cancún")
+    with panel.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET sale_date = '2026-01-15', created_at = now() WHERE id = %s", (loaded_today,))          # bought in January, typed in today
+        cur.execute("UPDATE operations SET sale_date = '2026-03-10', created_at = now() - interval '90 days' WHERE id = %s", (older_load,))   # bought in March, typed long ago
+        cur.execute("UPDATE operations SET quote_date = '2026-05-02' WHERE id = %s", (a_quote,))
+    panel.conn.commit()
+    rows = {c["nombre"]: c["ultimo"] for c in panel.login().get("/api/crm/clientes").json["clientes"] if c["nombre"] in ("Norma Beltrán Ríos", "Julián Rivas Carmona", "Marisol Vega Ruiz")}
+    assert rows == {"Norma Beltrán Ríos": "2026-01-15", "Julián Rivas Carmona": "2026-03-10", "Marisol Vega Ruiz": "2026-05-02"}
+    order = [c["nombre"] for c in panel.get("/api/crm/clientes").json["clientes"] if c["nombre"] in rows]
+    assert order == ["Marisol Vega Ruiz", "Julián Rivas Carmona", "Norma Beltrán Ríos"]      # by booking day, newest first: not by when each was typed
+
+
 # ---- comisiones ----
 
 def test_commissions_count_only_active_sales_by_month_and_person(panel):
