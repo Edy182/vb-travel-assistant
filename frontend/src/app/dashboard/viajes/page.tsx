@@ -145,6 +145,7 @@ export default function ViajesPage() {
   const [busqueda, setBusqueda] = useState("");
   const [staff, setStaff] = useState(TODOS);
   const [estatus, setEstatus] = useState(TODOS);
+  const [mesElegido, setMesElegido] = useState(TODOS);
   const [elegido, setElegido] = useState<Viaje | null>(null);
   const [abierto, setAbierto] = useState(false);
 
@@ -153,17 +154,24 @@ export default function ViajesPage() {
     [viajes]
   );
 
+  // Los meses que tienen algo, del más reciente al más viejo (el de la reserva).
+  const meses = useMemo(
+    () => [...new Set(viajes.map(mesDe).filter(Boolean))].sort().reverse(),
+    [viajes]
+  );
+
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     return viajes.filter((v) => {
       if (staff !== TODOS && v.vendedor_nombre !== staff) return false;
       if (estatus !== TODOS && v.estatus !== estatus) return false;
+      if (mesElegido !== TODOS && mesDe(v) !== mesElegido) return false;
       if (!q) return true;
       return [v.cliente_nombre, v.destino, v.hotel, v.numero_reserva, v.proveedor].some(
         (c) => (c || "").toLowerCase().includes(q)
       );
     });
-  }, [viajes, busqueda, staff, estatus]);
+  }, [viajes, busqueda, staff, estatus, mesElegido]);
 
   // Agrupados por mes de reserva, del más reciente al más viejo.
   const grupos = useMemo(() => {
@@ -231,6 +239,19 @@ export default function ViajesPage() {
                     <SelectItem value="vendida">Vendidas</SelectItem>
                     <SelectItem value="cotizada">Cotizadas</SelectItem>
                     <SelectItem value="cancelada">Canceladas</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select value={mesElegido} onValueChange={setMesElegido}>
+                  <SelectTrigger className="w-full py-1.5 sm:w-40">
+                    <SelectValue placeholder="Mes…" />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectItem value={TODOS}>Todos los meses</SelectItem>
+                    {meses.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {mes(m)}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
                 {hayEquipo && (

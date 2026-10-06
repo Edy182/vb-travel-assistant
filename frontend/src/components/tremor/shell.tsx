@@ -147,7 +147,9 @@ export function Tarjeta({
             verPesos ? "opacity-100" : "opacity-0"
           }`}
         >
-          {verPesos ? originales || "Original" : "MXN"}
+          <span className={verPesos ? "" : "font-semibold text-gray-900 dark:text-gray-50"}>{originales || "USD"}</span>
+          /
+          <span className={verPesos ? "font-semibold text-gray-900 dark:text-gray-50" : ""}>MXN</span>
         </button>
       ) : null}
     </div>
