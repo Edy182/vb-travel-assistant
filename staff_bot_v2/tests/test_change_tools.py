@@ -452,3 +452,13 @@ def test_a_date_typed_in_a_change_makes_a_month_dated_sale_a_day_dated_one(conn,
     assert row(conn, a, "sale_date", "sale_date_precision") == (date(2026, 8, 1), "month")      # another change leaves it a month
     change(conn, tenant, me, a, ("operation_date", "2026-08-17"))
     assert row(conn, a, "sale_date", "sale_date_precision") == (date(2026, 8, 17), "day")
+
+
+def test_with_pesos_only_a_change_to_another_currency_is_refused_and_one_to_pesos_is_not(conn, who, monkeypatch):
+    from staff_bot_v2.nodes.change_tools import Change, load_operation, refusal
+    tenant, me, _ = who
+    a = sale(conn, tenant, me)
+    monkeypatch.setenv("PESOS_ONLY", "1")
+    operation = load_operation(conn, tenant, a)
+    assert "solo manejo pesos" in refusal(operation, [Change("currency", "USD")], salesperson_id=me, is_owner=False)
+    assert refusal(operation, [Change("currency", "MXN")], salesperson_id=me, is_owner=False) is None

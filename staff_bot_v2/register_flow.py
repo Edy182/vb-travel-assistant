@@ -271,6 +271,8 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
         group = _group(absent)
         if Field.PRICE in group and price_unclear:  # REG-08: a price that is not stated as a total is asked, never guessed; say why
             note = "El precio que leí no dice si es el total del viaje o por persona."
+        elif Field.PRICE in group and doubts.get("currency_foreign"):   # PESOS_ONLY: the amount came in dollars or euros
+            note = f"Por ahora solo manejo pesos: el precio que mandaste está en {'dólares' if doubts['currency_foreign'] == 'USD' else 'euros'}. Dime el precio total en pesos."
     if asked is None and data.kind == Kind.SALE and data.operation_date is None and data.departure_date and data.departure_date < today \
             and drafts.draft_operation_id(conn, tenant_id, person, draft_id) is None:
         # The trip already happened: a sale of it was not made today, and the booking date drives the reports. Asked instead of assumed (a conversion is today's by nature, so it is not asked).

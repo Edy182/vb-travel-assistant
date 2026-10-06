@@ -388,3 +388,15 @@ def test_the_reading_never_fills_the_notes_of_an_operation():
     """Edgar, 2026-10-05: «anything else worth keeping» filled the summary with junk from files and links. A note is only what the person writes (a change), never what a reading makes up."""
     assert "notes" not in MaterialOutput.model_fields
     assert check(output(), "Cotización a Javier, vista al mar", kind=Kind.QUOTE).data.notes is None
+
+
+def test_with_pesos_only_an_amount_in_dollars_is_never_taken_as_pesos_and_pesos_are_read_as_always(monkeypatch):
+    """Edgar, 2026-10-06: «15,988 dólares» must not become 15,988 pesos. The currency is told (a doubt the flow turns into «por ahora solo manejo pesos») and the price is dropped."""
+    monkeypatch.setenv("PESOS_ONLY", "1")
+    dollars = check(output(price=got("15988", "15,988 dólares"), price_basis="total", currency=got("USD", "dólares")), "Venta a Javier, total 15,988 dólares", kind=Kind.SALE)
+    assert dollars.data.price is None and dollars.data.currency is None and dollars.doubts.get("currency_foreign") == "USD" and "price" in dollars.dropped
+    pesos = check(output(price=got("48000", "48,000 pesos"), price_basis="total", currency=got("MXN", "pesos")), "Venta a Javier, total 48,000 pesos", kind=Kind.SALE)
+    assert pesos.data.price == Decimal("48000") and pesos.data.currency == "MXN" and "currency_foreign" not in pesos.doubts
+    monkeypatch.delenv("PESOS_ONLY")
+    asked = check(output(price=got("15988", "15,988 dólares"), price_basis="total", currency=got("USD", "dólares")), "Venta a Javier, total 15,988 dólares", kind=Kind.SALE)
+    assert asked.data.price == Decimal("15988") and asked.data.currency == "USD"            # off: as always

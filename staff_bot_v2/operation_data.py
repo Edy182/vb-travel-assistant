@@ -19,6 +19,7 @@ never found again (document 03, real history): a single word is not enough.
 """
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import date
@@ -174,6 +175,12 @@ def closed_history(data: OperationData, today: date | None) -> bool:
     return bool(today and data.kind == Kind.SALE and data.paid_in_full is True and data.departure_date and data.departure_date < today)
 
 
+def pesos_only() -> bool:
+    """`PESOS_ONLY=1` (Edgar, 2026-10-06): for now the bot handles pesos only. It stops asking the currency (a sale with none said is in pesos), and a message in dollars or euros is answered «por ahora solo manejo pesos» with its
+    amount NOT taken (15,988 dollars must never become 15,988 pesos). Off by default; the dollars code stays asleep, and turning the variable off brings the currency question back."""
+    return os.environ.get("PESOS_ONLY", "").strip() == "1"
+
+
 def missing(data: OperationData, today: date | None = None) -> list[Field]:
     """What the person still has to give, in asking order. Empty means it can be confirmed. With `today`, a commission or a supplier the person said they do not remember is not missing in a closed-history sale."""
     absent: list[Field] = []
@@ -183,7 +190,7 @@ def missing(data: OperationData, today: date | None = None) -> list[Field]:
         Field.DEPARTURE_DATE: data.departure_date is not None,
         Field.RETURN_DATE: data.return_date is not None,
         Field.PRICE: data.price is not None,
-        Field.CURRENCY: data.currency in CURRENCIES,
+        Field.CURRENCY: data.currency in CURRENCIES or (data.currency is None and pesos_only()),
         Field.COMMISSION: data.commission is not None,
         Field.COMMISSION_CURRENCY: commission_currency_settled(data),
         Field.SUPPLIER: data.supplier_id is not None or bool(clean_name(data.supplier_name)),

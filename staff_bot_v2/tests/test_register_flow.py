@@ -876,3 +876,27 @@ def test_a_settled_sale_that_gives_what_it_is_asked_is_saved_complete_and_marked
 def test_a_past_sale_that_is_not_settled_is_asked_everything_as_any_sale(scene):
     asked = _past_sale_until_the_due_date(scene)
     assert "¿Qué día se vendió?" in bodies(asked)[0]                                # the due date was asked and given: «No» changes nothing
+
+
+def test_with_pesos_only_a_sale_is_never_asked_its_currency_and_is_saved_in_pesos(scene, monkeypatch):
+    monkeypatch.setenv("PESOS_ONLY", "1")
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**FULL))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
+    assert "moneda" not in bodies(asked)[0].lower() and "tu comisión" in bodies(asked)[0]      # the currency question is gone: the commission comes first
+    scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
+    asked = scene.say("3,000")
+    scene.model.will(route(answers=AP.YES), reading(payment_due_date=got("2026-11-30", "30 de noviembre")))
+    proposed = scene.say("30 de noviembre")
+    assert "Precio: $48,000 MXN" in proposed[0][1]["body"]
+    scene.say(button=proposal_button(proposed, "ok"))
+    assert scene.rows("SELECT currency, commission_currency FROM operations WHERE tenant_id = %s") == [("MXN", None)]
+
+
+def test_with_pesos_only_a_price_in_dollars_is_answered_with_only_pesos_and_asked_again(scene, monkeypatch):
+    monkeypatch.setenv("PESOS_ONLY", "1")
+    supplier(scene, "Mayoreo Sol")
+    dollars = {k: v for k, v in FULL.items() if k != "price"}
+    scene.model.will(route(2), reading(**dollars, price=got("48000", "48,000 dólares"), currency=got("USD", "dólares")))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta").replace("$48,000 MXN", "48,000 dólares"))
+    assert "Por ahora solo manejo pesos" in bodies(asked)[0] and "dólares" in bodies(asked)[0] and operations(scene) == []
