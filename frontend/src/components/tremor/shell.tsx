@@ -99,7 +99,9 @@ export function Tarjeta({
   // "Original": se toma del final de cada renglón ("$15,988 USD").
   const originales = [
     ...new Set(montos.map((l) => l.match(/\b([A-Z]{3})$/)?.[1]).filter(Boolean)),
-  ].join("/");
+  ]
+    .filter((m) => m !== "MXN") // el botón dice «USD/MXN», nunca «MXN/USD/MXN»
+    .join("/");
   const mostrados = verPesos && estimado ? [estimado] : montos;
   return (
     <div className="group relative">
