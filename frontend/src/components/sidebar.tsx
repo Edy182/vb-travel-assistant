@@ -15,6 +15,7 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
+  type LucideIcon,
 } from "lucide-react";
 import { useSesion } from "@/hooks/useSesion";
 import { cn } from "@/lib/utils";
@@ -31,7 +32,8 @@ import { VoyageWordmark } from "@/components/logo";
 // /admin, que es otro panel: son herramientas de operar el SaaS, no de
 // operar una agencia, y mezclarlas le dice al franquiciatario que hay
 // puertas que no son suyas.
-const SECCIONES = [
+// Una sección puede llevar título (`label`); hoy hay una sola y no lo lleva (la de «Chat web» se retiró con el bot viejo, 2026-10-06).
+const SECCIONES: { label?: string; items: { href: string; icon: LucideIcon; label: string }[] }[] = [
   {
     items: [
       { href: "/dashboard", icon: LayoutDashboard, label: "Resumen" },
