@@ -45,7 +45,7 @@ export default function CuentaPage() {
   return (
     <PageTransition>
       <Fondo>
-        <Encabezado titulo="Mi contraseña" detalle="Cámbiala por una que solo tú conozcas." />
+        <Encabezado titulo="Mi contraseña" detalle="Actualiza tu contraseña de acceso." />
         <form onSubmit={guardar} className="mt-6 grid max-w-md grid-cols-1 gap-4 lg:mt-10">
           <label className="text-sm">
             Contraseña actual
@@ -58,7 +58,7 @@ export default function CuentaPage() {
             />
           </label>
           <label className="text-sm">
-            Contraseña nueva (mínimo 8 caracteres)
+            Contraseña nueva
             <Input
               type="password"
               autoComplete="new-password"
@@ -84,7 +84,7 @@ export default function CuentaPage() {
           )}
           {listo && (
             <p role="status" className="text-sm text-green-700">
-              Listo: tu contraseña cambió. La próxima vez que entres, usa la nueva.
+              Contraseña actualizada. Úsala la próxima vez que inicies sesión.
             </p>
           )}
           <div>
