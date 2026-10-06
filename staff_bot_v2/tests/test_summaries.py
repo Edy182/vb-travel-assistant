@@ -122,3 +122,9 @@ def test_a_sale_dated_by_its_month_is_shown_as_a_month_and_never_as_the_first_of
     sale = QUOTE.with_(kind=Kind.SALE, currency="MXN", commission=Decimal("250"), payment_due_date=date(2026, 11, 30), operation_date=date(2026, 8, 1), operation_date_precision="month")
     text = operation_summary(sale, today=TODAY)
     assert "• Fecha: ago 2026 (mes aproximado)" in text and "1 ago" not in text
+
+
+def test_a_sale_said_to_be_paid_says_only_liquidado_in_the_summary():
+    sale = QUOTE.with_(kind=Kind.SALE, currency="MXN", commission=Decimal("250"), paid_in_full=True)
+    text = operation_summary(sale, today=TODAY)
+    assert "• Pago: Liquidado" in text.splitlines() and "propongo" not in text

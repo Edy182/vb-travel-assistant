@@ -78,7 +78,7 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
         ("Comisión", format_money(data.commission, data.commission_currency or data.currency) if data.commission is not None else None),
         ("Proveedor", supplier),
         ("Pago límite", format_date(data.payment_due_date) if data.payment_due_date else None),
-        ("Pago", "Liquidado: al confirmar te propongo apuntar el abono" if data.paid_in_full and is_sale else None),
+        ("Pago", "Liquidado" if data.paid_in_full and is_sale else None),
         ("Hotel", _cut(" ".join(x for x in (data.hotel, data.hotel_category) if x), CAPS["place"]) or None),
         ("Notas", _cut(data.notes, CAPS["notes"]) or None),
         ("Fecha", f"{format_month(data.operation_date)} (mes aproximado)" if data.operation_date and data.operation_date_precision == "month" else format_date(data.operation_date or today)),  # REG-06: the date is proposed and shown; a month is shown as one
