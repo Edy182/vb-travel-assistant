@@ -38,146 +38,6 @@ export async function checkAuth() {
   }
 }
 
-export async function getPendingQuotes() {
-  const res = await fetchAPI("/api/pending-quotes");
-  return res.json();
-}
-
-export async function getNeedsAttention() {
-  const res = await fetchAPI("/api/needs-attention");
-  return res.json();
-}
-
-export async function submitPrices(sessionId: string, prices: unknown[]) {
-  const res = await fetchAPI("/api/submit-prices", {
-    method: "POST",
-    body: JSON.stringify({ session_id: sessionId, prices }),
-  });
-  return res.json();
-}
-
-export async function getQuoteHistory() {
-  const res = await fetchAPI("/api/quote-history");
-  return res.json();
-}
-
-export async function getMetrics() {
-  const res = await fetchAPI("/api/metrics");
-  return res.json();
-}
-
-export async function getMonitor(includeArchived = false) {
-  const url = includeArchived ? "/api/monitor?include_archived=1" : "/api/monitor";
-  const res = await fetchAPI(url);
-  return res.json();
-}
-
-export async function getSupplierResults(sessionId: string) {
-  const res = await fetchAPI(`/api/supplier-results/${encodeURIComponent(sessionId)}`);
-  return res.json();
-}
-
-export async function triggerSupplierSearch(sessionId: string) {
-  const res = await fetchAPI(`/api/search-suppliers/${encodeURIComponent(sessionId)}`, {
-    method: "POST",
-  });
-  return res.json();
-}
-
-export async function stopSupplierSearch(sessionId: string) {
-  const res = await fetchAPI(`/api/stop-search/${encodeURIComponent(sessionId)}`, {
-    method: "POST",
-  });
-  return res.json();
-}
-
-
-export async function archiveConversation(sessionId: string) {
-  const res = await fetchAPI(`/api/conversations/${encodeURIComponent(sessionId)}/archive`, {
-    method: "POST",
-  });
-  return res.json();
-}
-
-export async function unarchiveConversation(sessionId: string) {
-  const res = await fetchAPI(`/api/conversations/${encodeURIComponent(sessionId)}/unarchive`, {
-    method: "POST",
-  });
-  return res.json();
-}
-
-export async function deleteConversation(sessionId: string) {
-  const res = await fetchAPI(`/api/conversations/${encodeURIComponent(sessionId)}`, {
-    method: "DELETE",
-  });
-  return res.json();
-}
-
-/** Full snapshot payload for a specific past search — used by the
- *  "Búsquedas anteriores → Ver detalle" modal on the transcript page. */
-export async function getSearchSnapshot(sessionId: string, idx: number) {
-  const res = await fetchAPI(
-    `/api/transcript/${encodeURIComponent(sessionId)}/search-history/${idx}`,
-  );
-  return res.json();
-}
-
-export async function getErrors() {
-  const res = await fetchAPI("/api/errors");
-  return res.json();
-}
-
-export async function clearErrors() {
-  const res = await fetchAPI("/api/errors", { method: "DELETE" });
-  return res.json();
-}
-
-export async function getTranscript(sessionId: string) {
-  const res = await fetchAPI(`/api/transcript/${sessionId}`);
-  return res.json();
-}
-
-export async function sendReply(sessionId: string, message: string) {
-  const res = await fetchAPI("/api/send-reply", {
-    method: "POST",
-    body: JSON.stringify({ session_id: sessionId, message }),
-  });
-  return res.json();
-}
-
-export async function updateStatus(sessionId: string, status: string) {
-  const res = await fetchAPI("/api/update-status", {
-    method: "POST",
-    body: JSON.stringify({ session_id: sessionId, status }),
-  });
-  return res.json();
-}
-
-export async function getTenants() {
-  const res = await fetchAPI("/api/tenants");
-  return res.json();
-}
-
-export async function createTenant(data: Record<string, unknown>) {
-  const res = await fetchAPI("/api/tenants", {
-    method: "POST",
-    body: JSON.stringify(data),
-  });
-  return res.json();
-}
-
-export async function updateTenant(id: number, data: Record<string, unknown>) {
-  const res = await fetchAPI(`/api/tenants/${id}`, {
-    method: "PUT",
-    body: JSON.stringify(data),
-  });
-  return res.json();
-}
-
-export async function getSubscription() {
-  const res = await fetchAPI("/api/subscription");
-  return res.json();
-}
 
 /** Las ventas registradas de la franquicia, las más recientes primero. */
 export async function getVentas() {
@@ -270,4 +130,27 @@ export async function agregarPersona(datos: Record<string, unknown>): Promise<Re
 /** Desactiva o reactiva a alguien, lo hace o le quita lo de dueño, o le cambia el nombre, el correo o la contraseña del panel. */
 export async function cambiarPersona(id: number, datos: Record<string, unknown>): Promise<Resultado> {
   return resultadoDe(await fetchAPI(`/api/crm/equipo/${id}`, { method: "PATCH", body: JSON.stringify(datos) }));
+}
+
+/** Una franquicia de la plataforma (`/api/crm/franquicias`, solo el administrador). */
+export interface Franquicia {
+  id: number;
+  nombre: string;
+  slug: string;
+  email: string;
+  activa: boolean;
+  personas: number;
+  duenos: number;
+}
+
+export async function getFranquicias(): Promise<Franquicia[]> {
+  const res = await fetchAPI("/api/crm/franquicias");
+  return (await res.json()).franquicias ?? [];
+}
+
+/** Una franquicia que puede entrar al panel, con su dueña, que desde ese momento le puede escribir al bot. */
+export async function crearFranquicia(datos: Record<string, string>): Promise<{ ok: true } | { ok: false; error: string }> {
+  const res = await fetchAPI("/api/crm/franquicias", { method: "POST", body: JSON.stringify(datos) });
+  const cuerpo = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true } : { ok: false, error: cuerpo.error || "No se pudo crear." };
 }

@@ -34,3 +34,9 @@ service runs two) and lost on a restart, so the real limit is a bit higher. (3) 
 
 A person cannot belong to two franchises (a number must match one person, or the bot ignores it). The group of franchises (the «agency» that gathers several) and the combined view are NOT built: each partner is a franchise of their own, with total
 separation, and the group would only label them. Franchise creation is by command (`create-franchise`), not by a form in the panel: that is the next step, on top of this.
+
+## Retired from the panel (2026-10-06, Edgar: the old bot for clients and its server are not used)
+
+**Removed:** the pages Pendientes, Historial, Métricas, Errores and Transcripciones, the old quote cards and form, the HotelDO refresh button, the sound notifications (they polled the old server) and the «Chat web» section of the menu; the Monitor keeps only its Staff Bot view; the Administration page no longer manages the old server's franchises (Twilio and supplier credentials): it lists the franchises of this database and creates one with its owner (`GET/POST /api/crm/franquicias`, platform administrator only, `provision.create_franchise`). All of it stays in the git history.
+**Reconnecting the bot for clients** needs the old server and its database, which are NOT deleted: the server is paused (not removed) and the database kept, backed up, for some weeks before it is dropped. Which WhatsApp number that bot used must be checked before it is turned on again so that it does not clash with the staff's.
+**Not done:** switching off the old server and deleting its database (after the new login has been used for some days); deactivating a franchise from the panel (the bot does not look at `tenants.active`, so it would only close the panel: it needs its own design).

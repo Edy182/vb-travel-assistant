@@ -230,3 +230,47 @@ def test_the_last_owner_cannot_be_demoted_by_another_session_and_an_owner_is_dea
     assert panel.client.patch(f"/api/crm/equipo/{second['id']}", json={"activo": False}).status_code == 409                # an owner: first lose the role
     assert panel.client.patch(f"/api/crm/equipo/{second['id']}", json={"es_dueno": False}).status_code == 200
     assert panel.client.patch(f"/api/crm/equipo/{second['id']}", json={"activo": False}).status_code == 200
+
+
+# ---- the franchises ----
+
+def as_platform_admin(panel):
+    with panel.client.session_transaction() as s:
+        s.update(authenticated=True, tenant_id=panel.tenant, es_dueno=True, is_admin=True)
+    return panel
+
+
+def new_franchise(**change):
+    token = uuid.uuid4().hex[:10]
+    return {"franquicia": f"Bumeran Polaris {token}", "email": mail("agencia"), "password": PASSWORD, "dueno": "Socia Prueba", "whatsapp": number(), "slug": f"polaris-{token}", **change}
+
+
+def test_only_the_platform_administrator_reaches_the_franchises(panel):
+    assert panel.client.get("/api/crm/franquicias").status_code == 401
+    as_owner(panel)                                                                    # an owner of a franchise is not the platform's administrator
+    assert panel.client.get("/api/crm/franquicias").status_code == 403 and panel.client.post("/api/crm/franquicias", json=new_franchise()).status_code == 403
+    as_platform_admin(panel)
+    assert panel.client.get("/api/crm/franquicias").status_code == 200
+
+
+def test_a_franchise_is_created_from_the_form_and_its_owner_can_enter_and_write_to_the_bot(panel):
+    as_platform_admin(panel)
+    data = new_franchise()
+    made = panel.client.post("/api/crm/franquicias", json=data)
+    assert made.status_code == 201 and "password" not in str(made.get_json())
+    listed = {row["slug"]: row for row in panel.client.get("/api/crm/franquicias").get_json()["franquicias"]}
+    assert listed[data["slug"]]["nombre"] == data["franquicia"] and listed[data["slug"]]["personas"] == 1 and listed[data["slug"]]["duenos"] == 1
+    assert find_salesperson(panel.conn, "521" + data["whatsapp"]) == (made.get_json()["id"], made.get_json()["dueno_id"])
+    panel.client.get("/logout")
+    assert login(panel, data["email"], PASSWORD).status_code == 200                      # the franchise's own door works
+
+
+def test_a_repeated_slug_email_or_number_is_told_in_spanish_and_a_bad_form_is_refused(panel):
+    as_platform_admin(panel)
+    first = new_franchise()
+    assert panel.client.post("/api/crm/franquicias", json=first).status_code == 201
+    for clash, words in (({"slug": first["slug"]}, "identificador"), ({"email": first["email"]}, "correo"), ({"whatsapp": first["whatsapp"]}, "número")):
+        answer = panel.client.post("/api/crm/franquicias", json=new_franchise(**clash))
+        assert answer.status_code == 409 and words in answer.get_json()["error"]
+    for bad in ({"password": "corta"}, {"email": "no-es-correo"}, {"whatsapp": "123"}, {"dueno": "A"}, {"franquicia": ""}):
+        assert panel.client.post("/api/crm/franquicias", json=new_franchise(**bad)).status_code == 400

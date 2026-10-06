@@ -12,6 +12,7 @@ const STAFF_BOT_PATHS = [
   /^\/api\/crm\/ventas\/\d+\/documentos$/,
   /^\/api\/crm\/documentos\/\d+$/,
   /^\/api\/crm\/monitor(\/\d+\/\d+)?$/,   // the Staff Bot monitor (administrator only)
+  /^\/api\/crm\/franquicias$/,   // the franchises (platform administrator only)
   /^\/api\/crm\/equipo(\/\d+)?$/,   // the franchise team: who may write to the bot and enter the panel (owners only)
 ];
 // The login moves to the staff bot when the panel says so (PANEL_AUTH=staffbot): the old app is retired and its database is no longer the one that matters.
