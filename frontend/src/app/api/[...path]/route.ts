@@ -92,6 +92,10 @@ export async function PUT(request: NextRequest) {
   return proxyToFlask(request);
 }
 
+export async function PATCH(request: NextRequest) {
+  return proxyToFlask(request);   // the Equipo page changes people with PATCH: without this the proxy answered 405
+}
+
 export async function DELETE(request: NextRequest) {
   return proxyToFlask(request);
 }
