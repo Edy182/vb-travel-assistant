@@ -19,6 +19,7 @@ import { PageTransition } from "@/components/page-transition";
 import { Encabezado, Fondo, Vacio } from "@/components/tremor/shell";
 import { Button } from "@/components/tremor/Button";
 import { Input } from "@/components/tremor/Input";
+import { SugerirContrasena } from "@/components/sugerir-contrasena";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRoot, TableRow } from "@/components/tremor/Table";
 
 const VACIO = { franquicia: "", slug: "", dueno: "", whatsapp: "", email: "", password: "" };
@@ -122,6 +123,7 @@ export default function AdminPage() {
               {campo("whatsapp", "WhatsApp del dueño", { placeholder: "+52 55 1234 5678", required: "true" })}
               {campo("email", "Usuario (correo electrónico)", { type: "email", required: "true" })}
               {campo("password", "Contraseña inicial", { type: "password", autoComplete: "new-password", required: "true" })}
+              <SugerirContrasena onSugerida={(frase) => setFormulario({ ...formulario, password: frase })} />
               <p className="text-sm text-gray-500 sm:col-span-2">
                 El identificador es opcional y no puede repetirse. El usuario debe tener formato de correo electrónico. La contraseña tiene un mínimo de 8 caracteres y el
                 dueño puede cambiarla en «Mi contraseña».
@@ -173,6 +175,7 @@ export default function AdminPage() {
                       required
                     />
                   </label>
+                  <SugerirContrasena onSugerida={(frase) => setClaveNueva({ ...claveNueva, password: frase })} />
                 </>
               )}
               <div className="flex items-end gap-2 sm:col-span-2">
