@@ -148,3 +148,21 @@ def test_a_pdf_whose_text_layer_is_glyph_codes_goes_to_the_model_like_a_scan_and
     codes = "/" + "/".join(str(n) for n in range(1, 300))
     prepared = prepare_material("", [attach(tmp_path, "opcion.pdf", "application/pdf", text_pdf(codes, codes))])
     assert prepared.text == "" and [f.name for f in prepared.for_model] == ["opcion.pdf"]
+
+
+def test_one_garbled_page_among_good_ones_sends_the_whole_pdf_to_the_model(tmp_path):
+    """Per page, like pdf-inspector: the share of letters of the WHOLE document would look fine with 8 good pages and one made of glyph codes."""
+    good = "Cotización para Julián Rivas a Cancún, sale el 20 de diciembre y regresa el 27 de diciembre. Precio total 48,000 pesos con Mayoreo Sol. " * 3
+    codes = "/" + "/".join(str(n) for n in range(1, 300))
+    mixed = prepare_material("", [attach(tmp_path, "mixta.pdf", "application/pdf", text_pdf(good, good, codes, good))])
+    assert mixed.text == "" and [f.name for f in mixed.for_model] == ["mixta.pdf"]
+    clean = prepare_material("", [attach(tmp_path, "limpia.pdf", "application/pdf", text_pdf(good, good, good))])
+    assert "Cancún" in clean.text and clean.for_model == ()
+
+
+def test_the_other_signals_of_a_text_layer_that_is_not_text_and_the_pages_that_are_not_judged():
+    letters = "Cotización para Julián Rivas a Cancún con salida el veinte de diciembre. " * 4
+    assert not pm._text_layer_is_garbled(letters)
+    assert pm._text_layer_is_garbled(letters + "�" * 40)                                 # a font that could not be decoded
+    assert pm._text_layer_is_garbled(letters + "(cid:12)(cid:7)(cid:44)")                       # CID marks
+    assert not pm._text_layer_is_garbled("/1/2/3 portada")                                    # too little text to judge: a cover, a caption

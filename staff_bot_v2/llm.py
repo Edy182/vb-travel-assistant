@@ -173,9 +173,10 @@ class _NoCompletions:
 CALL_TIMEOUT_SECONDS = 30.0
 CALL_MAX_RETRIES = 1
 # A call that carries FILES (the transcription of images and scanned PDFs) takes longer: a 9-page PDF with 28,000 characters of text-layer junk (Gisela's Punta Cana, 2026-10-05) timed out at 30 s and the person would have been
-# told «no pude leer el archivo». 90 s and NO retry on a timeout (a retry would double the time the single worker is held): the worst case of such a call is 90 s, 30 s more than before for the pair (document 34).
+# told «no pude leer el archivo». 90 s, and the SDK's retry stays at one (it also covers a connection error, a 429 and a 5xx or 529, which a first version without retries lost): the worst case of such a call is 180 s, the same
+# factor of two as the text calls (document 34).
 FILE_CALL_TIMEOUT_SECONDS = 90.0
-FILE_CALL_MAX_RETRIES = 0
+FILE_CALL_MAX_RETRIES = 1
 
 
 class AnthropicAdapter:
