@@ -149,3 +149,21 @@ def test_a_stored_operation_with_a_field_we_do_not_know_is_refused_not_ignored()
 def test_money_keeps_its_cents_and_never_becomes_a_float():
     stored = quote(price=Decimal("0.10")).to_dict()
     assert stored["price"] == "0.10" and OperationData.from_dict(stored).price == Decimal("0.10")
+
+
+# --- the month of a sale (2026-10-05) ---
+
+def test_not_remembering_the_sale_date_becomes_the_month_of_a_trip_that_already_happened_and_nothing_else():
+    from staff_bot_v2.operation_data import settle_sale_date
+    today = date(2026, 9, 29)
+    past = sale(departure_date=date(2026, 8, 28), return_date=date(2026, 8, 31), operation_date_precision="unknown")
+    settled = settle_sale_date(past, today)
+    assert (settled.operation_date, settled.operation_date_precision) == (date(2026, 8, 1), "month")
+    future = sale(departure_date=date(2026, 12, 20), return_date=date(2026, 12, 27), operation_date_precision="unknown")
+    assert settle_sale_date(future, today).operation_date_precision is None and settle_sale_date(future, today).operation_date is None   # a trip to come: dated today as always
+    waiting = sale(departure_date=None, operation_date_precision="unknown")
+    assert settle_sale_date(waiting, today) == waiting                                                          # the trip is not known yet: settled when it is
+    said = sale(departure_date=date(2026, 8, 28), operation_date=date(2026, 8, 10), operation_date_precision="unknown")
+    assert settle_sale_date(said, today).operation_date == date(2026, 8, 10) and settle_sale_date(said, today).operation_date_precision is None   # a real day wins
+    plain = sale()
+    assert settle_sale_date(plain, today) == plain

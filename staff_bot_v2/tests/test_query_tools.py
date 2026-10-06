@@ -387,3 +387,16 @@ def test_a_figure_that_comes_from_one_operation_hands_over_its_id_and_from_two_o
     asked = aggregate_summary(conn, user_of(tenant, owner, owner=True), "commissions", date_from=None, date_to=None, today=TODAY, whose="franchise")
     assert asked["focus_id"] is None                                                                                        # the franchise's commission is two sales
     assert aggregate_summary(conn, mine, "commissions", date_from=date(2020, 1, 1), date_to=date(2020, 1, 31), today=TODAY)["focus_id"] is None
+
+
+def test_the_detail_of_a_sale_dated_by_its_month_says_the_month_and_not_a_day(conn, who):
+    from staff_bot_v2.nodes.compose_answer import render_detail
+    tenant, me, _ = who
+    sale = quote(conn, tenant, me, "Javier Zaragoza Burgos", "Punta Cana", kind="sale")
+    with conn.cursor() as cur:
+        cur.execute("UPDATE operations SET sale_date = '2026-08-01', sale_date_precision = 'month' WHERE id = %s", (sale,))
+    conn.commit()
+    [op] = operation_detail(conn, user_of(tenant, me), sale)["operations"]
+    assert op["booked_on_is_month"] is True
+    text = render_detail(op)
+    assert "Fecha de venta: ago 2026" in text and "1 ago" not in text

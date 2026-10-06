@@ -20,7 +20,7 @@ from staff_bot_v2 import llm, spend
 from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS
 from staff_bot_v2.nodes.query_tools import MAX_ROWS
 from staff_bot_v2.nodes.verify_figures import unverified_figures
-from staff_bot_v2.summaries import format_date, format_money
+from staff_bot_v2.summaries import format_date, format_money, format_month
 from staff_bot_v2.wording import CANCELLED_STATUSES
 
 MAX_ANSWER_CHARS = 700
@@ -174,7 +174,7 @@ def render_detail(op: dict) -> str:
     payments = [(_when(p["date"]), _amount(p["amount"], p["currency"]) + (f" (pagó {_amount(p['paid_in'], p['paid_currency'])})" if p.get("paid_in") and p.get("paid_currency") and p["paid_currency"] != p["currency"] else ""))
                 for p in op.get("payments") or []]
     booking = [("Proveedor", op.get("supplier")), ("Número de reserva", op.get("booking_number")), ("Vendedor", op.get("salesperson")), ("Teléfono del cliente", op.get("client_phone")),
-               ("Fecha de venta" if sale else "Fecha de cotización", (op.get("booked_on") if sale else op.get("quoted_on")) and _when(op.get("booked_on") if sale else op.get("quoted_on")))]
+               ("Fecha de venta" if sale else "Fecha de cotización", (op.get("booked_on") if sale else op.get("quoted_on")) and (format_month(date.fromisoformat(op["booked_on"])) if sale and op.get("booked_on_is_month") else _when(op.get("booked_on") if sale else op.get("quoted_on"))))]
 
     def group(title, rows):
         lines = [f"{label}: {_clean(value)}" for label, value in rows if value]

@@ -116,3 +116,9 @@ def test_a_summary_that_would_not_fit_is_a_visible_error_never_a_silently_cut_me
     monkeypatch.setattr(summaries, "CAPS", {"name": 9000, "place": 9000, "notes": 9000})
     with pytest.raises(ValueError, match="limit is"):
         operation_summary(QUOTE.with_(notes="x" * 5000), today=TODAY)
+
+
+def test_a_sale_dated_by_its_month_is_shown_as_a_month_and_never_as_the_first_of_it():
+    sale = QUOTE.with_(kind=Kind.SALE, currency="MXN", commission=Decimal("250"), payment_due_date=date(2026, 11, 30), operation_date=date(2026, 8, 1), operation_date_precision="month")
+    text = operation_summary(sale, today=TODAY)
+    assert "• Fecha: ago 2026 (mes aproximado)" in text and "1 ago" not in text

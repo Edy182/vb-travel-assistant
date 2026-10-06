@@ -91,12 +91,12 @@ _OPERATION_COLUMNS = """
     o.id, o.folio_number, o.type, o.status, c.name, c.phone_e164, o.destination, o.departure_city, o.hotel, o.hotel_category, o.departure_date, o.return_date,
     o.payment_due_date, o.sale_date, o.quote_date, o.adults, o.children, o.quoted_price, o.sale_price, o.currency, o.commission, o.commission_currency, o.vendedor_id, v.nombre, o.supplier_name,
     o.booking_number, o.closure_reason, o.notes,
-    COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id), 0)"""
+    COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id), 0), o.sale_date_precision"""
 
 
 def _operation_row(user: User, row) -> tuple[int, dict]:
     (op_id, folio, kind, status, client, phone, destination, city, hotel, category, departure, back, due, sold, quoted_on, adults, children, quoted, sale_price, currency,
-     commission, commission_currency, owner_id, owner_name, supplier, booking, reason, notes, paid) = row
+     commission, commission_currency, owner_id, owner_name, supplier, booking, reason, notes, paid, sold_precision) = row
     sale = kind == "sale"
     shown = {
         "folio": folio, "type": kind, "status": status, "client": client, "client_phone": phone, "destination": destination, "departure_city": city or None,
@@ -105,6 +105,8 @@ def _operation_row(user: User, row) -> tuple[int, dict]:
         "price": _money(sale_price if sale else quoted), "currency": currency, "supplier": supplier or None, "booking_number": booking or None,
         "salesperson": owner_name, "closure_reason": reason, "notes": notes or None,
     }
+    if sale and sold_precision == "month":
+        shown["booked_on_is_month"] = True   # only the month is known: said as a month, never as the first of it
     if sale and quoted is not None and quoted != sale_price:
         shown["quoted_price"] = _money(quoted)
     if sale and status == "active":

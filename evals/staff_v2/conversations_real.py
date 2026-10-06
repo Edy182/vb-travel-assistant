@@ -2487,6 +2487,37 @@ def register_a_sale_of_a_trip_that_already_happened_asks_the_day_it_was_sold(sce
     return ("ok", "") if rows == [(date(2026, 9, 10),)] else ("WRONG", f"sale dates: {rows}")
 
 
+PAST_SALE_TEXT = ("Venta a Javier Duarte Carmona a Japón del 15 al 26 de septiembre de 2026, total 15,988 pesos, con el mayorista Mayoreo Sol, mi comisión es de $3,000 y tenía que pagar antes del 15 de agosto de 2026")
+
+
+def register_sale_date_month_only_is_kept_as_a_month(scene):
+    """Edgar, 2026-10-05: they do not always remember the day. «Fue en agosto» answers the sale-date question: it is kept as a month (the first of it, marked), shown as «ago 2026 (mes aproximado)» and saved so."""
+    from datetime import date
+    sent = scene.say(PAST_SALE_TEXT)
+    if "qué día se vendió" not in text_of(sent).lower():
+        return "WRONG", f"it did not ask the day the sale was made: {text_of(sent)[:300]}"
+    sent = scene.say("Fue en agosto")
+    if "Fecha: ago 2026 (mes aproximado)" not in text_of(sent):
+        return "WRONG", f"the summary does not carry the month: {text_of(sent)[:400]}"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT sale_date, sale_date_precision FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
+    return ("ok", "") if rows == [(date(2026, 8, 1), "month")] else ("WRONG", f"sale dates: {rows}")
+
+
+def register_sale_date_not_remembered_takes_the_month_of_the_trip_marked_as_approximate(scene):
+    """«No me acuerdo» (no word list: the reading model decides) dates the sale by the month of the trip, never today, marked as a month."""
+    from datetime import date
+    sent = scene.say(PAST_SALE_TEXT)
+    if "qué día se vendió" not in text_of(sent).lower():
+        return "WRONG", f"it did not ask the day the sale was made: {text_of(sent)[:300]}"
+    sent = scene.say("la verdad no me acuerdo cuándo se vendió")
+    if "Fecha: sep 2026 (mes aproximado)" not in text_of(sent):
+        return "WRONG", f"the summary does not carry the trip's month: {text_of(sent)[:400]}"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT sale_date, sale_date_precision FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
+    return ("ok", "") if rows == [(date(2026, 9, 1), "month")] else ("WRONG", f"sale dates: {rows}")
+
+
 def _dollar_sale_paid_in_dollars(scene):
     from datetime import date
     from staff_bot_v2.tests.test_payment_tools import pay

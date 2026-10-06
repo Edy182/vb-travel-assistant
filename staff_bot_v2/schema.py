@@ -194,6 +194,9 @@ def _create_core(cur) -> None:
             END IF;
         END $$
     """)
+    # 2026-10-05 (Edgar): a sale of a trip that already happened may know only the MONTH it was sold. The date is kept as the first day of that month (a date column always has a day, and every report that filters
+    # by range keeps working: the sale falls inside its month) and this says it is not a real day. The practice: a full date plus a precision column, shown by its precision (document 06).
+    cur.execute("ALTER TABLE operations ADD COLUMN IF NOT EXISTS sale_date_precision TEXT NOT NULL DEFAULT 'day' CHECK (sale_date_precision IN ('day', 'month'))")
     # The currency of the COMMISSION when it is not the sale's (a sale in USD whose commission is paid in pesos). NULL = the sale's own currency, which is what every earlier row means.
     cur.execute("ALTER TABLE operations ADD COLUMN IF NOT EXISTS commission_currency TEXT CHECK (commission_currency IN ('MXN', 'USD', 'EUR'))")
     # The estimated exchange rates the panel shows next to amounts in dollars (`rates.py`): one per currency and day, kept forever (the rate of a past day never changes). Global: no franchise owns a rate.

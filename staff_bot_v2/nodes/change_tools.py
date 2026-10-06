@@ -342,6 +342,8 @@ def apply_changes(conn, tenant_id: int, salesperson_id: int, is_owner: bool, *, 
                     column = {"price": "sale_price" if operation.type == "sale" else "quoted_price", "operation_date": "sale_date" if operation.type == "sale" else "quote_date"}.get(key, key)
                     sets.append(f"{column} = %s")
                     params.append(db_value(key, value))
+                    if key == "operation_date" and operation.type == "sale":
+                        sets.append("sale_date_precision = 'day'")   # a date typed in a change is a day (a month-only sale date is only born at registration)
                 applied.append(Applied(key, before, value))
             if not applied:
                 raise ChangeConflict("eso ya está así: no hay nada que cambiar")

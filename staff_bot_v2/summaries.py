@@ -29,6 +29,10 @@ def format_date(value: date) -> str:
     return f"{value.day} {MONTHS[value.month - 1]} {value.year}"
 
 
+def format_month(value: date) -> str:
+    return f"{MONTHS[value.month - 1]} {value.year}"
+
+
 def format_money(amount: Decimal, currency: str | None) -> str:
     text = f"{amount:,.2f}"
     if text.endswith(".00"):
@@ -77,7 +81,7 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
         ("Pago", "Liquidado: al confirmar te propongo apuntar el abono" if data.paid_in_full and is_sale else None),
         ("Hotel", _cut(" ".join(x for x in (data.hotel, data.hotel_category) if x), CAPS["place"]) or None),
         ("Notas", _cut(data.notes, CAPS["notes"]) or None),
-        ("Fecha", format_date(data.operation_date or today)),  # REG-06: the date is proposed and shown
+        ("Fecha", f"{format_month(data.operation_date)} (mes aproximado)" if data.operation_date and data.operation_date_precision == "month" else format_date(data.operation_date or today)),  # REG-06: the date is proposed and shown; a month is shown as one
     ]
     marked = 0
     for label, value in rows:
