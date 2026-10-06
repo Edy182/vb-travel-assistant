@@ -29,6 +29,9 @@ def format_date(value: date) -> str:
     return f"{value.day} {MONTHS[value.month - 1]} {value.year}"
 
 
+NO_DATA = "sin dato"   # a commission or a supplier the person does not remember in a sale already settled (Edgar, 2026-10-05); Corregir adds it
+
+
 def format_month(value: date) -> str:
     return f"{MONTHS[value.month - 1]} {value.year}"
 
@@ -75,10 +78,10 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
         ("Viajan", _travellers(data)),
         ("Precio", format_money(data.price, data.currency) if data.price is not None else None),
         ("Cotizado", format_money(conversion["quoted_price"], data.currency) if conversion and conversion.get("quoted_price") not in (None, data.price) else None),
-        ("Comisión", format_money(data.commission, data.commission_currency or data.currency) if data.commission is not None else None),
-        ("Proveedor", supplier),
+        ("Comisión", format_money(data.commission, data.commission_currency or data.currency) if data.commission is not None else (NO_DATA if "commission" in data.unknown_fields else None)),
+        ("Proveedor", supplier or (NO_DATA if "supplier" in data.unknown_fields else None)),
         ("Pago límite", format_date(data.payment_due_date) if data.payment_due_date else None),
-        ("Pago", "Liquidado" if data.paid_in_full and is_sale else None),
+        ("Pago", f"Liquidado ({format_money(data.price, data.currency)})" if data.paid_in_full and is_sale and data.price is not None else ("Liquidado" if data.paid_in_full and is_sale else None)),
         ("Hotel", _cut(" ".join(x for x in (data.hotel, data.hotel_category) if x), CAPS["place"]) or None),
         # no «Notas» row (Edgar, 2026-10-05: the person does not care to read them in the summary)
         ("Fecha", f"{format_month(data.operation_date)} (mes aproximado)" if data.operation_date and data.operation_date_precision == "month" else format_date(data.operation_date or today)),  # REG-06: the date is proposed and shown; a month is shown as one

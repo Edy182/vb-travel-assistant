@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from staff_bot_v2.nodes.resolve_supplier import normalize_supplier_name
-from staff_bot_v2.operation_data import Kind, OperationData, clean_name, missing, problems
+from staff_bot_v2.operation_data import Kind, OperationData, clean_name, closed_history, missing, problems
 
 
 class NotReadyError(ValueError):
@@ -137,10 +137,11 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
     """`commit=False` leaves the transaction open for the caller (the confirmation writes the operation and marks its
     proposal executed in ONE transaction, so a crash between the two can't leave a written operation with a proposal that
     still looks pending, and a second tap can't write it again)."""
-    absent, wrong = missing(data), problems(data)
+    absent, wrong = missing(data, today), problems(data)
     if absent or wrong:
         raise NotReadyError(f"not ready to write: missing {[f.value for f in absent]}, problems {[p.code for p in wrong]}")
     is_sale = data.kind == Kind.SALE
+    settled = is_sale and bool(data.paid_in_full) and (data.commission is None or not (data.supplier_id or data.supplier_name) or data.payment_due_date is None)   # the marks the table lets lack (migration of 2026-10-05)
     when = data.operation_date or today
     try:
         with conn.cursor() as cur:
@@ -150,16 +151,18 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
                 cur.execute("SELECT 1 FROM suppliers WHERE id = %s AND tenant_id = %s AND deleted_at IS NULL", (supplier_id, tenant_id))
                 if cur.fetchone() is None:
                     raise NotReadyError(f"supplier {supplier_id} is not an active supplier of this franchise")
-            elif is_sale:  # the table requires a directory supplier on a sale: a name that was typed becomes an entry (the summary said so)
+            elif is_sale and clean_name(data.supplier_name):  # the table requires a directory supplier on a sale: a name that was typed becomes an entry (the summary said so)
                 supplier_id = find_or_create_supplier(cur, tenant_id, salesperson_id, data.supplier_name, proposal_id)
+            elif is_sale and not (closed_history(data, today) and "supplier" in data.unknown_fields):
+                raise NotReadyError("a sale needs a supplier")   # `missing` already says it; this keeps the write from relying on it
             client_id, created_client = find_or_create_client(cur, tenant_id, data.primary_passenger, data.client_phone)
             cur.execute(
                 """
                 INSERT INTO operations (
                     tenant_id, folio_number, type, client_id, vendedor_id, destination, departure_city, hotel, hotel_category,
                     quote_date, sale_date, departure_date, return_date, payment_due_date, adults, children, children_ages,
-                    quoted_price, sale_price, commission, commission_currency, currency, supplier_id, supplier_name, booking_number, notes, sale_date_precision)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    quoted_price, sale_price, commission, commission_currency, currency, supplier_id, supplier_name, booking_number, notes, sale_date_precision, settled_on_registration)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (tenant_id, folio, data.kind.value, client_id, salesperson_id, clean_name(data.destination) or "",
@@ -168,7 +171,7 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
                  data.payment_due_date, data.adults or 0, data.children or 0, list(data.children_ages),
                  None if is_sale else data.price, data.price if is_sale else None, data.commission, data.commission_currency,
                  data.currency or "MXN", supplier_id, data.supplier_name or "",
-                 data.booking_number or "", data.notes or "", "month" if is_sale and data.operation_date_precision == "month" else "day"))
+                 data.booking_number or "", data.notes or "", "month" if is_sale and data.operation_date_precision == "month" else "day", settled))
             (operation_id,) = cur.fetchone()
             cur.execute("INSERT INTO passengers (tenant_id, operation_id, name, type, is_primary) VALUES (%s, %s, %s, 'adult', TRUE)",
                         (tenant_id, operation_id, clean_name(data.primary_passenger)))

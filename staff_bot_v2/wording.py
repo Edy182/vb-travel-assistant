@@ -250,6 +250,12 @@ MAX_PENDING_SHOWN = 700
 UPLOAD_HINT = "Si tienes un chat exportado de WhatsApp, escribe *chat* o *export* y te mando el enlace para subirlo."
 
 
+def _settled_line(data: dict) -> str:
+    """A sale said to be already paid is registered WITH its payment of the whole price (Edgar, 2026-10-05): the confirmation says so, there is no second question."""
+    paid = data.get("paid")
+    return f" Registré también su pago de {format_money(Decimal(paid['amount']), paid['currency'])}: queda liquidada." if paid else ""
+
+
 def result_messages(result: Result) -> list[OutputMessage]:
     """The messages for one result."""
     kind, data = result.type, result.data
@@ -257,7 +263,7 @@ def result_messages(result: Result) -> list[OutputMessage]:
         where = describe_operation(data.get("client") or "", data.get("destination") or "")
         if data.get("already"):
             return _text(f"Esa cotización de {where} ya era venta (folio {data['folio_number']}). No la convertí otra vez.")
-        return _text(f"Listo, la cotización de {where} ya es una venta, folio {data['folio_number']}.")
+        return _text(f"Listo, la cotización de {where} ya es una venta, folio {data['folio_number']}.{_settled_line(data)}")
     if kind == ResultType.REGISTERED:
         what = "la venta" if data["kind"] == "sale" else "la cotización"
         where = describe_operation(data.get("client") or "", data.get("destination") or "")
@@ -268,7 +274,7 @@ def result_messages(result: Result) -> list[OutputMessage]:
             dates = f" ({format_date(date.fromisoformat(data['departure_date']))} al {format_date(date.fromisoformat(data['return_date']))})"
         kept = int(data.get("files") or 0)
         saved = "" if not kept else " Guardé el archivo en su expediente." if kept == 1 else f" Guardé los {kept} archivos en su expediente."
-        return _text(f"Listo, registré {what} de {where}{dates}. Folio {data['folio_number']}.{saved}")
+        return _text(f"Listo, registré {what} de {where}{dates}. Folio {data['folio_number']}.{_settled_line(data)}{saved}")
     if kind == ResultType.CHANGED:
         where = describe_operation(data.get("client") or "", data.get("destination") or "")
         what = "la venta" if data.get("kind") == "sale" else "la cotización"

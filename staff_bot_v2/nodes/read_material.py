@@ -77,6 +77,7 @@ class MaterialOutput(BaseModel):
     departure_city: Read = Field(description="The city the travellers leave from.")
     booking_number: Read
     operation_date: Read = Field(description="The day the SALE was closed or booked, as YYYY-MM-DD, ONLY if the text says it ('vendí el 10 de septiembre', 'se cerró el 3 de agosto'). When only the MONTH is said ('se vendió en septiembre'), give YYYY-MM (no day). It is not the departure, the return or a payment date, and it is never worked out from the dates of a chat: leave null if the text does not say it.")
+    not_remembered: Read = Field(description="WHICH of the pieces of data they were just asked for the person says they do NOT remember or do NOT know: 'commission', 'supplier', or both separated by a comma ('commission,supplier'). Say 'all' only when they say they remember none of what was asked ('no me acuerdo de nada', 'no me acuerdo' to a question about one piece). «No me acuerdo con quién fue» is only the supplier. Not for a value that is simply absent from the text: leave null then. The quote is the words that say it.")
     sale_date_unknown: Read = Field(description="'true' ONLY if the text says the person does NOT remember or does NOT know when the sale was made (not even the month). Not for a date that is simply missing from the text: leave null then. The quote is the words that say it.")
     paid_in_full: Read = Field(description="'true' ONLY if the text says this sale is ALREADY FULLY PAID (liquidado, pagado por completo, ya pagó todo). A deposit, a partial payment or what is still owed is NOT this: leave null. The quote is the words that say it.")
 
@@ -109,6 +110,10 @@ class Extraction:
     doubts: dict[str, str] = field(default_factory=dict)   # field name -> why it is doubtful
     dropped: dict[str, str] = field(default_factory=dict)  # field name -> why the value was thrown away
     price_unit_unclear: bool = False                       # the price was read but not as a total: ask
+    not_remembered: tuple[str, ...] = ()                   # the pieces the person said they do not remember: «commission», «supplier» or «all» (what they were asked)
+
+    def forgot(self, name: str) -> bool:
+        return "all" in self.not_remembered or name in self.not_remembered
 
 
 def _plain(text: str) -> str:
@@ -285,7 +290,9 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
         if name in values:
             fields[key] = " ".join(values[name].split())
 
-    return Extraction(OperationData(**fields), doubts, dropped, price_unit_unclear)
+    said = [word for word in re.split(r"[\s,;]+", values.get("not_remembered", "").lower()) if word]
+    forgotten = tuple(word for word in said if word in ("commission", "supplier", "all")) or (("all",) if said and said[0] in ("true", "yes", "sí", "si", "1") else ())
+    return Extraction(OperationData(**fields), doubts, dropped, price_unit_unclear, forgotten)
 
 
 def _user_prompt(material: str, today: date, asked: list[str] | None = None, correcting: str | None = None, question: str | None = None) -> str:

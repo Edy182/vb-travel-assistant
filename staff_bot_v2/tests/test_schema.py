@@ -70,27 +70,27 @@ def test_a_sale_without_commission_cannot_be_saved(conn, tenant_and_salesperson)
     conn.rollback()
 
 
-def test_a_sale_without_a_due_date_can_be_saved_but_not_without_commission_or_supplier(conn, tenant_and_salesperson):
-    """2026-10-05: a sale registered as already paid has no due date. The code still asks for it on every other sale (`operation_data.missing`)."""
+def test_a_sale_lacking_commission_supplier_or_due_date_can_only_be_saved_when_it_is_marked_settled(conn, tenant_and_salesperson):
+    """2026-10-05: a sale registered as already settled (a past trip, paid) may lack them; every other sale still needs all three, in the table."""
     tenant_id, salesperson_id = tenant_and_salesperson
     client_id = _create_client(conn, tenant_id, "5215500000021")
     with conn.cursor() as cur:
         cur.execute("INSERT INTO suppliers (tenant_id, name, normalized_name) VALUES (%s, 'Mayoreo Sol', 'mayoreo sol sin fecha') RETURNING id", (tenant_id,))
         supplier_id = cur.fetchone()[0]
-        cur.execute("INSERT INTO operations (tenant_id, type, client_id, vendedor_id, destination, sale_price, commission, supplier_id) VALUES (%s, 'sale', %s, %s, 'Cancún', 1000, 100, %s) RETURNING id",
-                    (tenant_id, client_id, salesperson_id, supplier_id))
+        cur.execute("SAVEPOINT unmarked")
+        with pytest.raises(psycopg.errors.CheckViolation):                      # not marked: the due date is required too
+            cur.execute("INSERT INTO operations (tenant_id, type, client_id, vendedor_id, destination, sale_price, commission, supplier_id) VALUES (%s, 'sale', %s, %s, 'Cancún', 1000, 100, %s)",
+                        (tenant_id, client_id, salesperson_id, supplier_id))
+        cur.execute("ROLLBACK TO SAVEPOINT unmarked")
+        cur.execute("INSERT INTO operations (tenant_id, type, client_id, vendedor_id, destination, sale_price, settled_on_registration) VALUES (%s, 'sale', %s, %s, 'Cancún', 1000, TRUE) RETURNING id",
+                    (tenant_id, client_id, salesperson_id))     # marked: none of the three
         assert cur.fetchone()[0]
-        for columns, values in (("commission", (None, supplier_id)), ("supplier_id", (100, None))):
-            with pytest.raises(psycopg.errors.CheckViolation):
-                cur.execute("INSERT INTO operations (tenant_id, type, client_id, vendedor_id, destination, commission, supplier_id) VALUES (%s, 'sale', %s, %s, 'Cancún', %s, %s)",
-                            (tenant_id, client_id, salesperson_id, *values))
-            conn.rollback()
-            cur = conn.cursor()
     conn.rollback()
 
 
-def test_migrating_a_database_with_the_old_constraint_relaxes_it_once(conn):
-    """A production database created before 2026-10-05 requires the due date: `migrate` replaces that constraint, and a second run leaves it alone."""
+def test_migrating_a_database_with_an_older_constraint_replaces_it_marks_the_rows_and_runs_once(conn, tenant_and_salesperson):
+    """A database created before 2026-10-05 requires the due date, and the one relaxed that day requires only commission and supplier: `migrate` replaces either with the constraint that excuses a MARKED sale, marks the sales that
+    lack one of the three (they could only be paid ones) and a second run leaves it alone."""
     from staff_bot_v2.schema import migrate
 
     def definition():
@@ -98,18 +98,28 @@ def test_migrating_a_database_with_the_old_constraint_relaxes_it_once(conn):
             cur.execute("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'operations_sale_required_fields' AND conrelid = 'operations'::regclass")
             return cur.fetchone()[0]
 
-    with conn.cursor() as cur:
+    tenant_id, salesperson_id = tenant_and_salesperson
+    client_id = _create_client(conn, tenant_id, "5215500000041")
+    with conn.cursor() as cur:   # the constraint relaxed on 2026-10-05 (commission and supplier only), with a paid sale that has no due date
         cur.execute("ALTER TABLE operations DROP CONSTRAINT operations_sale_required_fields")
-        cur.execute("ALTER TABLE operations ADD CONSTRAINT operations_sale_required_fields CHECK (type = 'quote' OR (commission IS NOT NULL AND supplier_id IS NOT NULL AND payment_due_date IS NOT NULL))")
+        cur.execute("ALTER TABLE operations ADD CONSTRAINT operations_sale_required_fields CHECK (type = 'quote' OR (commission IS NOT NULL AND supplier_id IS NOT NULL))")
+        cur.execute("INSERT INTO suppliers (tenant_id, name, normalized_name) VALUES (%s, 'Mayoreo Sol', 'mayoreo sol migracion') RETURNING id", (tenant_id,))
+        supplier_id = cur.fetchone()[0]
+        cur.execute("INSERT INTO operations (tenant_id, type, client_id, vendedor_id, destination, sale_price, commission, supplier_id) VALUES (%s, 'sale', %s, %s, 'Cancún', 1000, 100, %s) RETURNING id",
+                    (tenant_id, client_id, salesperson_id, supplier_id))
+        lacking = cur.fetchone()[0]
     conn.commit()
-    assert "payment_due_date" in definition()
+    assert "settled_on_registration" not in definition()
     migrate(conn)
     conn.commit()
-    relaxed = definition()
-    assert "payment_due_date" not in relaxed and "commission" in relaxed and "supplier_id" in relaxed
+    marked = definition()
+    assert "settled_on_registration" in marked and "payment_due_date" in marked
+    with conn.cursor() as cur:
+        cur.execute("SELECT settled_on_registration FROM operations WHERE id = %s", (lacking,))
+        assert cur.fetchone()[0] is True                                           # the sale that lacked a due date is marked, so the new constraint holds
     migrate(conn)
     conn.commit()
-    assert definition() == relaxed
+    assert definition() == marked
 
 
 def test_a_quote_without_commission_can_be_saved(conn, tenant_and_salesperson):

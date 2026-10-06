@@ -711,25 +711,24 @@ def test_a_correction_is_read_with_the_kind_of_summary_it_corrects(scene):
     assert "Precio: $52,000 MXN" in proposed[0][1]["body"]
 
 
-def test_a_sale_said_to_be_paid_proposes_the_payment_of_the_whole_price_after_it_is_registered(scene):
-    """Real chat, 2026-10-04: «y ya está liquidado» was kept as a note and the panel showed the whole price as owed. A payment is not a field of the sale, so it is PROPOSED after the confirmation, with its own tap."""
+def test_a_sale_said_to_be_paid_is_registered_with_its_payment_in_one_tap(scene):
+    """Real chat, 2026-10-04: «y ya está liquidado» was kept as a note and the panel showed the whole price as owed. Edgar, 2026-10-05: the summary already says «Pago: Liquidado», a second question about the payment was
+    noise: the payment of the whole price is written WITH the sale, in the same transaction."""
     supplier(scene, "Mayoreo Sol")
     scene.model.will(route(2), reading(**dict(FULL, paid_in_full=got("true", "ya está liquidado"))))
     asked = scene.say(MESSAGE.replace("Cotización", "Venta") + " y ya está liquidado")
     asked = scene.say(button=asked[0][1]["buttons"][0]["id"])                      # Pesos (MXN)
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
     proposed = scene.say("3,000")                                                  # a settled sale has no due date to ask for (2026-10-05)
-    assert "Pago: Liquidado" in proposed[0][1]["body"]
+    assert "Pago: Liquidado ($48,000 MXN)" in proposed[0][1]["body"]
+    assert scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s") == [(0,)]                # nothing recorded before the tap
 
     done = scene.say(button=proposal_button(proposed, "ok"))
-    texts = bodies(done)
-    assert texts[0].startswith("Listo, registré la venta") and "Esto entendí del abono" in texts[1] and "$48,000" in texts[1]
-    assert scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s") == [(0,)]                # nothing recorded until the tap on the payment
-    scene.say(button=proposal_button(done, "ok"))
+    assert len(bodies(done)) == 1 and bodies(done)[0].startswith("Listo, registré la venta") and "Registré también su pago de $48,000 MXN: queda liquidada." in bodies(done)[0]
     assert scene.rows("SELECT amount, currency FROM payments WHERE tenant_id = %s") == [(Decimal("48000.00"), "MXN")]
 
 
-def test_paid_said_as_the_answer_to_the_due_date_question_registers_the_sale_with_no_due_date_and_proposes_the_payment(scene):
+def test_paid_said_as_the_answer_to_the_due_date_question_registers_the_sale_with_no_due_date_and_its_payment(scene):
     """Real chat, 2026-10-05 (Gisela, a trip already taken): the bot asked «¿Cuál es la fecha límite de pago?», she answered «Ya está liquidada» and was told it still needed the date. A settled sale has none: it is registered
     without it, the summary says «Liquidado», and the payment of the whole price is proposed. NOT a rule about words: the reading marks the sale as paid, and `missing` excuses only the due date."""
     supplier(scene, "Mayoreo Sol")
@@ -743,8 +742,9 @@ def test_paid_said_as_the_answer_to_the_due_date_question_registers_the_sale_wit
     proposed = scene.say("Ya está liquidada")
     assert "Pago: Liquidado" in proposed[0][1]["body"] and "Pago límite" not in proposed[0][1]["body"]
     done = scene.say(button=proposal_button(proposed, "ok"))
-    assert bodies(done)[0].startswith("Listo, registré la venta") and "Esto entendí del abono" in bodies(done)[1]
-    assert scene.rows("SELECT type, payment_due_date FROM operations WHERE tenant_id = %s") == [("sale", None)]
+    assert bodies(done)[0].startswith("Listo, registré la venta") and "Registré también su pago de $48,000 MXN" in bodies(done)[0]
+    assert scene.rows("SELECT type, payment_due_date, settled_on_registration FROM operations WHERE tenant_id = %s") == [("sale", None, True)]
+    assert scene.rows("SELECT amount FROM payments WHERE tenant_id = %s") == [(Decimal("48000.00"),)]
 
 
 def test_a_sale_not_said_to_be_paid_proposes_no_payment(scene):
@@ -769,6 +769,8 @@ def _past_sale_until_the_due_date(scene, **extra):
     supplier(scene, "Mayoreo Sol")
     scene.model.will(route(2), reading(**{**PAST_FULL, **extra}))
     asked = scene.say(PAST + (" Vendí el 10 de septiembre." if "operation_date" in extra else ""))
+    assert "¿la venta ya está liquidada?" in bodies(asked)[0]                       # a past trip: paid or not comes first (2026-10-05)
+    asked = scene.say(button=asked[0][1]["buttons"][1]["id"])                      # No, aún se debe
     asked = scene.say(button=asked[0][1]["buttons"][0]["id"])                      # Pesos (MXN)
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
     scene.say("3,000")
@@ -821,3 +823,56 @@ def test_not_remembering_the_sale_date_takes_the_month_of_the_trip_marked_as_app
     scene.say(button=proposal_button(proposed, "ok"))
     from datetime import date
     assert scene.rows("SELECT sale_date, sale_date_precision FROM operations WHERE tenant_id = %s") == [(date(2026, 9, 1), "month")]
+
+
+def _settled_past_sale(scene, **drop):
+    """A sale of a past trip, said (with the button) to be settled; returns what the bot asks next."""
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**{k: v for k, v in PAST_FULL.items() if k not in drop}))
+    asked = scene.say(PAST)
+    assert "¿la venta ya está liquidada?" in bodies(asked)[0] and [b["label"] for b in asked[0][1]["buttons"]] == ["Sí, liquidada", "No, aún se debe"]
+    return scene.say(button=asked[0][1]["buttons"][0]["id"])                       # Sí, liquidada
+
+
+def _settled_past_sale_until_the_commission(scene):
+    asked = _settled_past_sale(scene)
+    return scene.say(button=asked[0][1]["buttons"][0]["id"])                       # Pesos (MXN)
+
+
+def test_a_settled_sale_of_a_past_trip_asks_the_commission_and_the_supplier_with_a_way_out_and_is_saved_without_them(scene):
+    """Edgar, 2026-10-05: they are still asked (a good culture) but a person who does not remember is not stuck: «sin dato», the sale is marked as settled on registration, and its payment is written with it (dated the month of the sale)."""
+    asked = _settled_past_sale(scene, supplier=None)
+    assert "proveedor" in bodies(asked)[0] and "Si no te acuerdas, dímelo." in bodies(asked)[0] and "fecha límite" not in bodies(asked)[0]   # a settled sale has no due date to ask for
+    scene.model.will(route(answers=AP.YES), reading(not_remembered=got("true", "no me acuerdo")))
+    asked = scene.say("no me acuerdo")
+    asked = scene.say(button=asked[0][1]["buttons"][0]["id"])                      # the currency: Pesos (MXN)
+    assert "tu comisión" in bodies(asked)[0] and "Si no te acuerdas, dímelo." in bodies(asked)[0]
+    scene.model.will(route(answers=AP.YES), reading(not_remembered=got("true", "tampoco me acuerdo")))
+    asked = scene.say("tampoco me acuerdo")
+    assert "¿Qué día se vendió?" in bodies(asked)[0]
+    scene.model.will(route(answers=AP.YES), reading(operation_date=got("2026-09", "en septiembre")))
+    proposed = scene.say("en septiembre")
+    body = proposed[0][1]["body"]
+    assert "• Comisión: sin dato" in body and "• Proveedor: sin dato" in body and "Pago: Liquidado ($48,000 MXN)" in body and "Fecha: sep 2026 (mes aproximado)" in body
+    done = scene.say(button=proposal_button(proposed, "ok"))
+    assert "Registré también su pago de $48,000 MXN" in bodies(done)[0]
+    from datetime import date
+    assert scene.rows("SELECT commission, supplier_id, payment_due_date, sale_date, sale_date_precision, settled_on_registration FROM operations WHERE tenant_id = %s") == [(None, None, None, date(2026, 9, 1), "month", True)]
+    assert scene.rows("SELECT amount, date FROM payments WHERE tenant_id = %s") == [(Decimal("48000.00"), date(2026, 9, 1))]
+
+
+def test_a_settled_sale_that_gives_what_it_is_asked_is_saved_complete_and_marked_only_for_what_it_lacks(scene):
+    asked = _settled_past_sale_until_the_commission(scene)
+    assert "tu comisión" in bodies(asked)[0] and "Si no te acuerdas, dímelo." in bodies(asked)[0] and "el proveedor" not in bodies(asked)[0]   # the supplier came in the message: not asked
+    scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
+    asked = scene.say("3,000")
+    scene.model.will(route(answers=AP.YES), reading(operation_date=got("2026-09-10", "10 de septiembre")))
+    proposed = scene.say("10 de septiembre")
+    assert "• Comisión: $3,000 MXN" in proposed[0][1]["body"] and "sin dato" not in proposed[0][1]["body"]
+    scene.say(button=proposal_button(proposed, "ok"))
+    assert scene.rows("SELECT commission, payment_due_date, settled_on_registration FROM operations WHERE tenant_id = %s") == [(Decimal("3000.00"), None, True)]   # no due date: marked
+
+
+def test_a_past_sale_that_is_not_settled_is_asked_everything_as_any_sale(scene):
+    asked = _past_sale_until_the_due_date(scene)
+    assert "¿Qué día se vendió?" in bodies(asked)[0]                                # the due date was asked and given: «No» changes nothing

@@ -47,7 +47,7 @@ from staff_bot_v2.nodes.convert_operation import can_convert, find_convertible_q
 from staff_bot_v2.nodes.resolve_supplier import Outcome as SupplierOutcome
 from staff_bot_v2.nodes.resolve_supplier import resolve_supplier
 from staff_bot_v2.operation_data import (
-    CURRENCIES, QUOTE_REQUIRED, SALE_EXTRA, Field, Kind, OperationData, clean_name, has_last_name, missing, problems, settle_sale_date,
+    CURRENCIES, QUOTE_REQUIRED, SALE_EXTRA, Field, Kind, OperationData, clean_name, closed_history, has_last_name, missing, problems, settle_sale_date,
 )
 
 FLOW = "register"
@@ -154,15 +154,32 @@ def _describe(data: OperationData) -> str | None:
 
 
 def _ask_field(conn, user: User, draft_id: int, data: OperationData, field: Field, *, note: str | None = None,
-               fields: list[Field] | None = None, agent_question: str | None = None) -> dict:
+               fields: list[Field] | None = None, agent_question: str | None = None, forgettable: bool = False) -> dict:
     """One question (`COMPLETE_DRAFT`, free text) about `fields` (PED-04: up to three, combined; `field` is the first)."""
     group = fields or [field]
     subject = {"flow": FLOW, "purpose": "field", "field": group[0].value, "fields": [f.value for f in group], "draft_id": draft_id,
-               "operation_kind": data.kind.value, "have": _describe(data), "note": note, "agent_question": agent_question,
+               "operation_kind": data.kind.value, "have": _describe(data), "note": note, "agent_question": agent_question, "forgettable": forgettable,
                "conversion": drafts.draft_operation_id(conn, user["tenant_id"], user["salesperson_id"], draft_id) is not None}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.COMPLETE_DRAFT, subject, [],
                                     draft_id=draft_id)
     return {"output": messages}
+
+
+def _ask_if_settled(conn, user: User, draft_id: int, data: OperationData) -> dict:
+    """A sale of a trip that already happened: is it already paid? Two buttons (Edgar, 2026-10-05). «Sí» marks it paid (`paid_in_full`): the due date is not asked, the commission and the supplier may be «sin dato», and the payment of the
+    whole price is written with the sale; «No» goes on as any sale."""
+    options = [Option("yes", "Sí, liquidada"), Option("no", "No, aún se debe")]
+    subject = {"flow": FLOW, "purpose": "settled", "draft_id": draft_id, "operation_kind": data.kind.value, "have": _describe(data), "note": None,
+               "conversion": drafts.draft_operation_id(conn, user["tenant_id"], user["salesperson_id"], draft_id) is not None}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WAS_SETTLED, subject, options, draft_id=draft_id)
+    return {"output": messages}
+
+
+def _should_ask_if_settled(data: OperationData, today: date) -> bool:
+    """Not said yet whether it is paid, a sale, the trip already happened, and the basics of the trip are known (the question comes after them and BEFORE the commission, the supplier and the due date)."""
+    if data.kind != Kind.SALE or data.paid_in_full is not None or not data.departure_date or data.departure_date >= today:
+        return False
+    return not {Field.PRIMARY_PASSENGER, Field.DESTINATION, Field.DEPARTURE_DATE, Field.RETURN_DATE} & set(missing(data, today))
 
 
 def _ask_currency(conn, user: User, draft_id: int, data: OperationData, *, note: str | None = None) -> dict:
@@ -246,8 +263,10 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
     if not drafts.update_draft(conn, tenant_id, person, draft_id, data, doubts):
         return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
 
+    if asked is None and _should_ask_if_settled(data, today):
+        return _ask_if_settled(conn, user, draft_id, data)
     group: list[Field] | None = None
-    if asked is None and (absent := missing(data)):  # REG-01, REG-02, REG-03: without a required field nothing is registered: it stays a draft and the bot asks
+    if asked is None and (absent := missing(data, today)):  # REG-01, REG-02, REG-03: without a required field nothing is registered: it stays a draft and the bot asks
         asked = absent[0]
         group = _group(absent)
         if Field.PRICE in group and price_unclear:  # REG-08: a price that is not stated as a total is asked, never guessed; say why
@@ -271,7 +290,7 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
     elif asked == Field.COMMISSION_CURRENCY:
         update = _ask_commission_currency(conn, user, draft_id, data, note=note)
     else:
-        update = _ask_field(conn, user, draft_id, data, asked, note=note, fields=group)
+        update = _ask_field(conn, user, draft_id, data, asked, note=note, fields=group, forgettable=closed_history(data, today))
     if notices and update.get("output"):
         update["output"] = [*[m.model_dump() for m in wording.text_messages(" ".join(notices))], *update["output"]]
     return update
@@ -466,6 +485,12 @@ def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, toda
         if not clean_name(text) or len(text) > MAX_NAME_CHARS:
             return _ask_field(conn, user, draft_id, data, field, note="No pude leer el destino.")
         return advance(conn, user, draft_id, data.with_(destination=clean_name(text)), _without(doubts, "destination"), today=today)
+    if field == Field.SUPPLIER and closed_history(data, today):   # read, not taken as typed: it may be «no me acuerdo»
+        said = read_material(conn, user["tenant_id"], adapter, material=f"Proveedor: {text}", kind=data.kind, today=today, salesperson_id=user["salesperson_id"], question=question)
+        if clean_name(said.data.supplier_name):
+            return advance(conn, user, draft_id, data.with_(supplier_id=None, supplier_name=clean_name(said.data.supplier_name)), _without(doubts, "supplier"), today=today)
+        if said.forgot("supplier"):
+            return advance(conn, user, draft_id, data.with_(unknown_fields=(*data.unknown_fields, "supplier")), doubts, today=today)
     if field == Field.SUPPLIER:
         if not clean_name(text) or len(text) > MAX_NAME_CHARS:
             return _ask_field(conn, user, draft_id, data, field, note="No pude leer el proveedor.")
@@ -473,6 +498,8 @@ def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, toda
 
     extraction = _read_labelled(conn, adapter, user, field, reply, data.kind, today, pages, question)
     merged = settle_sale_date(drafts.merge_reading(data, extraction.data), today)
+    if field == Field.COMMISSION and extraction.forgot("commission") and not _filled(field, merged) and closed_history(merged, today):   # «no me acuerdo»: saved without it
+        return advance(conn, user, draft_id, merged.with_(unknown_fields=(*merged.unknown_fields, "commission")), doubts, today=today)
     if not _filled(field, merged):
         note = _misread_note(field, extraction)
         if note == GENERIC_MISREAD and (step := _assist(conn, adapter, user, draft.data, reply, today, asked=[FIELD_LABEL[field]], dropped=extraction.dropped, question=question)):
@@ -515,6 +542,10 @@ def _read_material_into(conn, adapter, user: User, draft, fields: list[Field], r
                                asked=[FIELD_PHRASE[f.value] for f in fields], question=question)
     merged = drafts.merge_reading(data, extraction.data)
     newly = [name for name in DOUBT_KEY if _empty(getattr(data, name)) and not _empty(getattr(merged, name))]
+    if extraction.not_remembered and closed_history(merged, today):   # «no me acuerdo» to a question about a commission and/or a supplier of a sale already settled: ONLY the pieces the person said
+        forgotten = tuple(f.value for f in fields if extraction.forgot(f.value) and ((f == Field.COMMISSION and merged.commission is None) or (f == Field.SUPPLIER and not (merged.supplier_id or merged.supplier_name))))
+        if forgotten:
+            return advance(conn, user, draft.id, merged.with_(unknown_fields=(*merged.unknown_fields, *(f for f in forgotten if f not in merged.unknown_fields))), doubts, today=today)
     if not newly and not say_unread:
         return advance(conn, user, draft.id, data, doubts, today=today)
     if not newly:
@@ -539,7 +570,7 @@ def read_kept_file_into_draft(conn, adapter, storage, user: User, draft_id: int,
     kept for the draft but nothing read it again. A file whose type is sensitive is never read (document 34 D4). None when there is nothing to read or to fill: the caller keeps its own message."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     draft = drafts.load_draft(conn, tenant_id, person, draft_id)
-    absent = [f for f in missing(draft.data) if f.value in FIELD_PHRASE] if draft else []
+    absent = [f for f in missing(draft.data, today) if f.value in FIELD_PHRASE] if draft else []
     if draft is None or storage is None or not absent:
         return None
     with conn.cursor() as cur:
@@ -670,7 +701,7 @@ def resume(conn, user: User, draft_id: int, *, today: date, adapter=None, text: 
         cur.execute("UPDATE pending_questions SET status = 'discarded' WHERE tenant_id = %s AND vendedor_id = %s AND draft_id = %s AND status = 'open'",
                     (tenant_id, person, draft.id))
     conn.commit()
-    absent = [f for f in missing(draft.data) if f.value in FIELD_PHRASE][:5]
+    absent = [f for f in missing(draft.data, today) if f.value in FIELD_PHRASE][:5]
     if text.strip() and adapter is not None and absent:  # "sigue lo de Ana, regresan el 5 de enero": the data goes INTO this draft, not into a new one
         return _read_into(conn, adapter, user, draft, absent, text, today, say_unread=False)
     return advance(conn, user, draft.id, draft.data, draft.doubts, today=today)
@@ -748,6 +779,8 @@ def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date, st
     data, doubts = draft.data, dict(draft.doubts)
 
     try:
+        if kind == QuestionKind.WAS_SETTLED:   # the value comes from the buttons WE stored
+            return advance(conn, user, draft.id, data.with_(paid_in_full=chosen["value"] == "yes"), doubts, today=today)
         if kind == QuestionKind.WHICH_CURRENCY and subject.get("purpose") == "commission_currency":
             return advance(conn, user, draft.id, data.with_(commission_currency=chosen["value"]), doubts, today=today)
         if kind == QuestionKind.WHICH_CURRENCY:
@@ -865,7 +898,7 @@ def convert_step(conn, adapter, user: User, text: str, reference: str | None, *,
 # --- the proposal: Confirmar / Corregir / Descartar ---
 
 def _converted(data: dict, *, already: bool) -> dict:
-    return _say(ResultType.CONVERTED, folio_number=data["folio_number"], client=data.get("client"), destination=data.get("destination"), already=already)
+    return _say(ResultType.CONVERTED, folio_number=data["folio_number"], client=data.get("client"), destination=data.get("destination"), already=already, paid=data.get("paid"))
 
 
 def _done(result: dict, *, already: bool) -> dict:
@@ -889,7 +922,7 @@ def _done(result: dict, *, already: bool) -> dict:
 def _registered(data: dict, *, already: bool) -> dict:
     return _say(ResultType.REGISTERED, kind=data["kind"], folio_number=data["folio_number"], client=data.get("client"),
                 destination=data.get("destination"), departure_date=data.get("departure_date"), return_date=data.get("return_date"),
-                already=already, files=data.get("files", 0))
+                already=already, files=data.get("files", 0), paid=data.get("paid"))
 
 
 CONFLICT_REASON = ("algo cambió mientras confirmabas (por ejemplo, el proveedor ya no está activo). "
@@ -898,26 +931,13 @@ EXPIRED_REASON = "esa propuesta ya venció (dura 24 horas). Mándame los datos o
 GONE_REASON = "esa propuesta ya no está vigente. Dime qué necesitas."
 
 
-def _then_the_payment(conn, user: User, result: dict, *, today: date) -> dict:
-    """The person said the sale is already paid: after «Listo, registré la venta…» comes the proposal of the payment of the whole price, in the same turn."""
-    from staff_bot_v2 import payment_flow
-    said = _done(result, already=False)
-    proposal = payment_flow.start_settling(conn, user, result["operation_id"], today=today)
-    if not proposal.get("output"):
-        return said
-    registered = [m.model_dump() for m in wording.result_messages(Result.model_validate(said["result"]))]
-    return {**proposal, "output": [*registered, *proposal["output"]]}
-
-
 def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: date, storage=None) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
 
     if action == "confirm_proposal":  # TRA-04, TRA-05: expired, discarded or already executed is never executed; a second tap gets the first result
         done = confirm.confirm(conn, tenant_id, person, proposal_id, _executor(tenant_id, person, today=today, is_owner=user["role"] == "owner", timezone_name=user.get("timezone")))
         if done.outcome == confirm.Outcome.EXECUTED:
-            if done.result.get("paid_in_full") and done.result.get("kind") == "sale":   # a registration or a conversion: the same settled sale
-                return _then_the_payment(conn, user, done.result, today=today)
-            return _done(done.result, already=False)
+            return _done(done.result, already=False)   # a settled sale already carries its payment (`registration._record_settlement`)
         if done.outcome == confirm.Outcome.ALREADY_EXECUTED:
             return _done(done.result, already=True)
         if done.outcome == confirm.Outcome.EXPIRED:

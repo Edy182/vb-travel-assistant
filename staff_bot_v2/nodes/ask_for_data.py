@@ -100,6 +100,7 @@ class QuestionKind(StrEnum):
     WHICH_CONTACT = "which_contact"        # which of a supplier's contact people
     MATERIAL_KIND = "material_kind"        # an uploaded chat arrived: is it a quote or a sale? two buttons (document 34 D9)
     CLOSURE_REASON = "closure_reason"      # why it is cancelled: the numbered list of document 08, free text read by `interpret_reason` (CAN-01)
+    WAS_SETTLED = "was_settled"            # a sale of a trip that already happened: is it already paid? two buttons (Edgar, 2026-10-05); the answer changes which questions follow
     DISCARD_DRAFT = "discard_draft"        # the person said, in their own words, to throw away the registration in progress: two buttons, nothing is discarded before the tap
 
 
@@ -185,6 +186,7 @@ def _register_lead(subject: dict) -> str:
 
 
 SETTLED_HINT = " Si ya está liquidada, dímelo y no la necesito."
+FORGETTABLE_HINT = " Si no te acuerdas, dímelo."   # a commission or a supplier of a sale already settled (Edgar, 2026-10-05): the person may not remember; it is saved «sin dato"
 
 
 def _combined(fields: list[str]) -> str:
@@ -199,7 +201,9 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         fields = subject.get("fields") or [subject["field"]]
         ask = subject.get("agent_question") or (FIELD_QUESTION[fields[0]] if len(fields) == 1 else _combined(fields))   # the register agent wrote its own question (document 06)
         if not subject.get("agent_question") and DataField.PAYMENT_DUE_DATE.value in fields and subject.get("operation_kind") == "sale":
-            ask += SETTLED_HINT   # the way out of the question is IN the question: the person sees it and the router reads «ya está liquidada» as its answer (real model, 2026-10-05: without it, «¿a cuál te refieres?»)
+            ask += SETTLED_HINT
+        if not subject.get("agent_question") and subject.get("forgettable") and ({DataField.COMMISSION.value, DataField.SUPPLIER.value} & set(fields)):
+            ask += FORGETTABLE_HINT   # the way out of the question is IN the question: the person sees it and the router reads «ya está liquidada» as its answer (real model, 2026-10-05: without it, «¿a cuál te refieres?»)
         return f"{_register_lead(subject)} {ask}".strip()
     if kind == QuestionKind.WHICH_CURRENCY and subject.get("purpose") == "commission_currency":
         return f"{_register_lead(subject)} ¿En qué moneda es tu comisión?".strip()
@@ -207,6 +211,8 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         return f"{_register_lead(subject)} ¿En qué moneda es?".strip()
     if kind == QuestionKind.MATERIAL_KIND:
         return "Recibí la conversación. ¿Es una cotización o una venta?"
+    if kind == QuestionKind.WAS_SETTLED:
+        return f"{_register_lead(subject)} El viaje ya ocurrió: ¿la venta ya está liquidada?".strip()
     if kind == QuestionKind.DISCARD_DRAFT:
         return f"¿Descarto {subject.get('what') or 'el registro que llevas'}? No registraré nada y se pierde lo que llevo."
     if kind == QuestionKind.WHICH_DRAFT:
