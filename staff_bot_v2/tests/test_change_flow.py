@@ -398,7 +398,7 @@ def test_without_a_reason_it_shows_the_numbered_list_and_a_number_or_words_answe
     a = sale(scene)
     scene.model.will(routes(6), reason())
     asked = text_of(scene.say("cancela la de Norma"))
-    assert "¿Por qué se cancela la venta de Norma Beltrán Ríos a Los Cabos?" in asked and "1. Desistió" in asked and "7. Error de captura" in asked and "8. Otro" in asked
+    assert "¿Por qué se cancela la venta de Norma Beltrán Ríos a Los Cabos?" in asked and "1. Desistió" in asked and "7. Error de captura" in asked and "8. Compró por su cuenta" in asked and "9. Otro" in asked
     assert values(scene, a, "status") == ("active",)
     scene.model.will(answers(), reason(reason="Sin disponibilidad"))
     sent = scene.say("3")

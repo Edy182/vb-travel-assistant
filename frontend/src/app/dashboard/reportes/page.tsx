@@ -93,9 +93,9 @@ export default function ReportesPage() {
   const canceladas = cuenta("cancelada");
   const total = vendidas + cotizadas + canceladas;
 
-  // Se convierte sobre todo lo que entró, no solo sobre lo que sigue
-  // abierto: una cotización que se canceló también fue una oportunidad.
-  const conversion = porcentaje(vendidas, total);
+  // La conversión es de lo CERRADO: vendido entre vendido más perdido. Una cotización que se canceló
+  // también fue una oportunidad y resta; lo que sigue abierto no cuenta hasta que se cierre.
+  const conversion = porcentaje(vendidas, vendidas + canceladas);
   const filaVendida = datos.por_estatus.find((x) => x.estatus === "vendida");
   const vendido = lineasConEstimado(montosDe(filaVendida?.monto_por_moneda), filaVendida?.monto_mxn_estimado);
 
@@ -125,7 +125,7 @@ export default function ReportesPage() {
                 <Tarjeta
                   etiqueta="Conversión"
                   valor={conversion}
-                  pie="cotizadas que cerraron"
+                  pie="de lo que ya se cerró"
                 />
                 <Tarjeta etiqueta="Vendido" valor={vendido} pie={`${vendidas} venta${vendidas !== 1 ? "s" : ""}`} />
                 <Tarjeta etiqueta="Abiertas" valor={String(cotizadas)} pie="sin cerrar" />

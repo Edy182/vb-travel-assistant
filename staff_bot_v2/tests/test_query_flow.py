@@ -145,7 +145,7 @@ def test_an_answer_too_long_for_whatsapp_is_not_sent(conn, scene):
     {"tool": "aggregate_summary", "metric": "upcoming_trips", "period": {"from": "2026-09-29", "to": "2026-10-29"}, "total": 1,
      "operations": [{"folio": 3, "client": "Ana", "destination": "Roma", "departure_date": "2026-10-10", "return_date": "2026-10-15"}]},
     {"tool": "aggregate_summary", "metric": "conversion", "period": {"from": "2026-09-01", "to": "2026-09-30"}, "quotes_made": 4, "converted": 1, "still_open": 2, "lost": 1,
-     "rate_percent": 25},
+     "rate_percent": 50},
 ])
 def test_what_the_code_renders_never_contains_a_figure_that_is_not_in_the_results(results):
     assert unverified_figures(render(results), results) == []

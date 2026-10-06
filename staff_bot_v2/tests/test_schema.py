@@ -270,3 +270,38 @@ def test_the_sale_date_precision_defaults_to_a_day_and_only_accepts_day_or_month
         with pytest.raises(psycopg.errors.CheckViolation):
             cur.execute("INSERT INTO operations (tenant_id, type, client_id, vendedor_id, destination, sale_date_precision) VALUES (%s, 'quote', %s, %s, 'Cancún', 'year')", (tenant_id, client_id, salesperson_id))
     conn.rollback()
+
+
+def test_the_closure_reason_list_of_an_older_database_gets_the_new_reason_once_and_still_refuses_others(conn, tenant_and_salesperson):
+    from staff_bot_v2.schema import migrate
+    tenant_id, salesperson_id = tenant_and_salesperson
+    client_id = _create_client(conn, tenant_id, "5215500000051")
+
+    def definition():
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'operations_closure_reason_check' AND conrelid = 'operations'::regclass")
+            return cur.fetchone()[0]
+
+    with conn.cursor() as cur:   # the list as it was before 2026-10-06
+        cur.execute("ALTER TABLE operations DROP CONSTRAINT operations_closure_reason_check")
+        cur.execute("ALTER TABLE operations ADD CONSTRAINT operations_closure_reason_check CHECK (closure_reason IN ('Desistió', 'Sin respuesta', 'Sin disponibilidad', 'Falta de pago', "
+                    "'Mejor precio afuera', 'Pospuesto', 'Error de captura', 'Otro'))")
+    conn.commit()
+    assert "Compró por su cuenta" not in definition()
+    migrate(conn)
+    conn.commit()
+    migrated = definition()
+    assert "Compró por su cuenta" in migrated and "Mejor precio afuera" in migrated
+    migrate(conn)
+    conn.commit()
+    assert definition() == migrated
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO operations (tenant_id, type, status, client_id, vendedor_id, destination, closure_reason) VALUES (%s, 'quote', 'lost', %s, %s, 'Cancún', 'Compró por su cuenta') RETURNING id",
+                    (tenant_id, client_id, salesperson_id))
+        assert cur.fetchone()[0]
+        cur.execute("SAVEPOINT unknown_reason")
+        with pytest.raises(psycopg.errors.CheckViolation):
+            cur.execute("INSERT INTO operations (tenant_id, type, status, client_id, vendedor_id, destination, closure_reason) VALUES (%s, 'quote', 'lost', %s, %s, 'Cancún', 'Se fue a la playa')",
+                        (tenant_id, client_id, salesperson_id))
+        cur.execute("ROLLBACK TO SAVEPOINT unknown_reason")
+    conn.rollback()

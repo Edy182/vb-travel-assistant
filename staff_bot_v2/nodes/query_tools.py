@@ -283,13 +283,13 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
             cur.execute(f"SELECT count(*) {base}", params)
             out["total"] = cur.fetchone()[0]
             out["focus_id"] = _only_operation(cur, base, params)
-        else:  # conversion: of the operations that started as a quote in the period, how many are sales now
+        else:  # conversion: of the operations that started as a quote in the period and are CLOSED (a sale or lost), how many are sales; the open ones stay out until they close (the usual win rate, 2026-10-06)
             cur.execute("SELECT count(*), count(*) FILTER (WHERE type = 'sale'), count(*) FILTER (WHERE type = 'quote' AND status = 'active'), "
                         "count(*) FILTER (WHERE type = 'quote' AND status = 'lost') FROM operations WHERE tenant_id = %(tenant)s AND quote_date BETWEEN %(from)s AND %(to)s",
                         params)
             quoted, converted, still_open, lost = cur.fetchone()
             out.update({"quotes_made": quoted, "converted": converted, "still_open": still_open, "lost": lost,
-                        "rate_percent": None if quoted == 0 else int((Decimal(converted) * 100 / Decimal(quoted)).quantize(Decimal("1")))})
+                        "rate_percent": None if quoted - still_open == 0 else int((Decimal(converted) * 100 / Decimal(quoted - still_open)).quantize(Decimal("1")))})
     return out
 
 

@@ -74,6 +74,7 @@ class ClosureReason(StrEnum):
     BETTER_PRICE_ELSEWHERE = "Mejor precio afuera"
     POSTPONED = "Pospuesto"
     DATA_ENTRY_ERROR = "Error de captura"
+    BOUGHT_ON_THEIR_OWN = "Compró por su cuenta"   # 2026-10-06: the client bypassed the agency (bought directly from the official channel); not the same as a better price elsewhere
     OTHER = "Otro"
 
 

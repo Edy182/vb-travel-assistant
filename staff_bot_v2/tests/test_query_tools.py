@@ -316,14 +316,19 @@ def test_upcoming_trips_are_the_active_sales_departing_in_the_window(conn, who):
     assert [o["client"] for o in out["operations"]] == ["Norma Beltrán Ríos"] and out["total"] == 1 and out["period"]["to"] == "2026-10-29"
 
 
-def test_conversion_counts_the_quotes_of_the_period_that_are_sales_now(conn, who):
+def test_conversion_is_of_the_closed_ones_and_the_open_quotes_stay_out_until_they_close(conn, who):
     tenant, me, _ = who
     quote(conn, tenant, me, "Norma Beltrán Ríos", "Los Cabos", kind="sale")       # was quoted 2026-09-01 by the fixture, now a sale
     quote(conn, tenant, me, "Pedro Luna Soto", "Oaxaca")
     quote(conn, tenant, me, "Ana Duarte Ruiz", "Roma", status="lost")
     quote(conn, tenant, me, "Luis Duarte Paz", "Japón")
     out = aggregate_summary(conn, user_of(tenant, me), "conversion", date_from=None, date_to=None, today=TODAY)
-    assert (out["quotes_made"], out["converted"], out["still_open"], out["lost"], out["rate_percent"]) == (4, 1, 2, 1, 25)
+    assert (out["quotes_made"], out["converted"], out["still_open"], out["lost"], out["rate_percent"]) == (4, 1, 2, 1, 50)                 # 1 sale of 2 closed (1 sale + 1 lost); the 2 open ones are left out
+    lonely = make_tenant(conn)                                                        # a franchise with a single OPEN quote: nothing closed yet, so no rate (and no division by zero)
+    lonely_person = make_salesperson(conn, lonely)
+    quote(conn, lonely, lonely_person, "Ana Soto Ruiz", "Roma")
+    only_open = aggregate_summary(conn, user_of(lonely, lonely_person), "conversion", date_from=None, date_to=None, today=TODAY)
+    assert (only_open["quotes_made"], only_open["still_open"], only_open["rate_percent"]) == (1, 1, None)
     empty = aggregate_summary(conn, user_of(tenant, me), "conversion", date_from=date(2025, 1, 1), date_to=date(2025, 1, 31), today=TODAY)
     assert empty["quotes_made"] == 0 and empty["rate_percent"] is None                # no division by zero, no invented rate
 

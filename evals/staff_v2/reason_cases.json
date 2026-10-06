@@ -226,7 +226,7 @@
   {
    "id": "r21",
    "origin": "written",
-   "message": "8",
+   "message": "9",
    "asked": true,
    "intent": "other",
    "reason": "Otro",
@@ -269,6 +269,39 @@
    "reason": "Sin disponibilidad",
    "accept": [
     "Sin disponibilidad"
+   ]
+  },
+  {
+   "id": "r25",
+   "origin": "written",
+   "message": "cancélala, el cliente la compró directo en la página oficial",
+   "asked": false,
+   "intent": "cancel",
+   "reason": "Compró por su cuenta",
+   "accept": [
+    "Compró por su cuenta"
+   ]
+  },
+  {
+   "id": "r26",
+   "origin": "written",
+   "message": "cancela, ya la compró por su cuenta",
+   "asked": false,
+   "intent": "cancel",
+   "reason": "Compró por su cuenta",
+   "accept": [
+    "Compró por su cuenta"
+   ]
+  },
+  {
+   "id": "r27",
+   "origin": "written",
+   "message": "8",
+   "asked": true,
+   "intent": "other",
+   "reason": "Compró por su cuenta",
+   "accept": [
+    "Compró por su cuenta"
    ]
   }
  ]
