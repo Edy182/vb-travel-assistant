@@ -165,3 +165,17 @@ export async function salirDeVerComo(): Promise<boolean> {
   const res = await fetchAPI("/api/crm/ver-como", { method: "DELETE" });
   return res.ok;
 }
+
+/** Cada quien cambia su propia contraseña (pide la actual). */
+export async function cambiarMiContrasena(actual: string, nueva: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const res = await fetchAPI("/api/crm/mi-contrasena", { method: "POST", body: JSON.stringify({ actual, nueva }) });
+  const cuerpo = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true } : { ok: false, error: cuerpo.error || "No se pudo cambiar." };
+}
+
+/** El administrador de la plataforma le pone una contraseña nueva a la puerta de una franquicia. */
+export async function restablecerFranquicia(id: number, password: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const res = await fetchAPI(`/api/crm/franquicias/${id}`, { method: "PATCH", body: JSON.stringify({ password }) });
+  const cuerpo = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true } : { ok: false, error: cuerpo.error || "No se pudo cambiar." };
+}

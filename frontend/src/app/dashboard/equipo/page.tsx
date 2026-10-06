@@ -58,6 +58,26 @@ export default function EquipoPage() {
     recargar();
   }
 
+  // Restablecer la contraseña de alguien: el dueño le pone una inicial y esa persona la cambia en «Mi contraseña».
+  const [conClave, setConClave] = useState<Persona | null>(null);
+  const [claveNueva, setClaveNueva] = useState({ email: "", password: "" });
+
+  async function guardarClave(evento: React.FormEvent) {
+    evento.preventDefault();
+    if (!conClave) return;
+    setError("");
+    const cuerpo: Record<string, unknown> = { password: claveNueva.password };
+    if (!conClave.email) cuerpo.email = claveNueva.email;
+    const respuesta = await cambiarPersona(conClave.id, cuerpo);
+    if (!respuesta.ok) {
+      setError(respuesta.error);
+      return;
+    }
+    setConClave(null);
+    setClaveNueva({ email: "", password: "" });
+    recargar();
+  }
+
   async function cambiarRol(persona: Persona) {
     setError("");
     const haceDueno = !persona.es_dueno;
@@ -137,6 +157,36 @@ export default function EquipoPage() {
             </form>
           )}
 
+          {conClave && (
+            <form onSubmit={guardarClave} className="grid grid-cols-1 gap-4 rounded-lg border border-gray-200 p-4 sm:grid-cols-2 dark:border-gray-800">
+              <p className="text-sm sm:col-span-2">
+                Contraseña de <strong>{conClave.nombre}</strong>. Dísela por un medio privado y pídele que la cambie en «Mi contraseña».
+              </p>
+              {!conClave.email && (
+                <label className="text-sm">
+                  Correo para que entre al panel
+                  <Input type="email" value={claveNueva.email} onChange={(e) => setClaveNueva({ ...claveNueva, email: e.target.value })} required />
+                </label>
+              )}
+              <label className="text-sm">
+                Contraseña nueva (mínimo 8)
+                <Input
+                  type="password"
+                  autoComplete="new-password"
+                  value={claveNueva.password}
+                  onChange={(e) => setClaveNueva({ ...claveNueva, password: e.target.value })}
+                  required
+                />
+              </label>
+              <div className="flex gap-2 sm:col-span-2">
+                <Button type="submit">Guardar contraseña</Button>
+                <Button type="button" variant="secondary" onClick={() => setConClave(null)}>
+                  Cancelar
+                </Button>
+              </div>
+            </form>
+          )}
+
           {error && (
             <p role="alert" className="text-sm text-red-600">
               {error}
@@ -169,6 +219,11 @@ export default function EquipoPage() {
                       <TableCell>{p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
+                          {p.activo && (
+                            <Button variant="secondary" onClick={() => setConClave(p)}>
+                              Contraseña
+                            </Button>
+                          )}
                           {p.activo && (
                             <Button variant="secondary" onClick={() => cambiarRol(p)}>
                               {p.es_dueno ? "Quitar dueño" : "Hacer dueño"}
