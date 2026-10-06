@@ -45,7 +45,8 @@ MAX_ATTEMPTS = 3
 #
 # Document 35 adds, per link of the message (at most `links.MAX_LINKS`): one call to the page reader (`links.CALL_TIMEOUT_SECONDS`, 60 s) and one `read_page_brand` call (60 s with its retry): 360 + 2 * 60 + 2 * 60 = 600 s on the
 # slowest turn; 720 s leaves the same 120 s for the database and the files.
-LEASE_SECONDS = 720
+# 2026-10-05: the transcription of files is bounded by `llm.FILE_CALL_TIMEOUT_SECONDS` (90 s, no retry on a timeout), so its two attempts are 180 s, not 120: 660 s, and 780 s with the same 120 s.
+LEASE_SECONDS = 780
 NOTIFY_CHANNEL = "burst_ready"
 
 

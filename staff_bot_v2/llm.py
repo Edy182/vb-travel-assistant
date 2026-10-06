@@ -172,6 +172,10 @@ class _NoCompletions:
 # Worst case per call: CALL_TIMEOUT_SECONDS * (1 + CALL_MAX_RETRIES) = 60 s. `inbound.LEASE_SECONDS` is derived from this (see there).
 CALL_TIMEOUT_SECONDS = 30.0
 CALL_MAX_RETRIES = 1
+# A call that carries FILES (the transcription of images and scanned PDFs) takes longer: a 9-page PDF with 28,000 characters of text-layer junk (Gisela's Punta Cana, 2026-10-05) timed out at 30 s and the person would have been
+# told «no pude leer el archivo». 90 s and NO retry on a timeout (a retry would double the time the single worker is held): the worst case of such a call is 90 s, 30 s more than before for the pair (document 34).
+FILE_CALL_TIMEOUT_SECONDS = 90.0
+FILE_CALL_MAX_RETRIES = 0
 
 
 class AnthropicAdapter:
@@ -182,9 +186,12 @@ class AnthropicAdapter:
         from langsmith.wrappers import wrap_anthropic
 
         client = anthropic.Anthropic(api_key=api_key, timeout=CALL_TIMEOUT_SECONDS, max_retries=CALL_MAX_RETRIES)
-        if not hasattr(client, "completions"):
-            client.completions = _NoCompletions()  # see _NoCompletions
+        files_client = client.with_options(timeout=FILE_CALL_TIMEOUT_SECONDS, max_retries=FILE_CALL_MAX_RETRIES)
+        for each in (client, files_client):
+            if not hasattr(each, "completions"):
+                each.completions = _NoCompletions()  # see _NoCompletions
         self._client = wrap_anthropic(client)
+        self._files_client = wrap_anthropic(files_client)   # the same account, with the longer timeout of a call that carries files
         self.model = model
 
     @staticmethod
@@ -203,7 +210,7 @@ class AnthropicAdapter:
 
     def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024, attachments=()) -> CallResult:
         t0 = time.perf_counter()
-        response = self._client.messages.create(
+        response = (self._files_client if attachments else self._client).messages.create(
             model=self.model,
             system=system,
             messages=[{"role": "user", "content": self._content(user, attachments)}],
