@@ -167,7 +167,7 @@ def missing(data: OperationData) -> list[Field]:
         Field.COMMISSION: data.commission is not None,
         Field.COMMISSION_CURRENCY: commission_currency_settled(data),
         Field.SUPPLIER: data.supplier_id is not None or bool(clean_name(data.supplier_name)),
-        Field.PAYMENT_DUE_DATE: data.payment_due_date is not None,
+        Field.PAYMENT_DUE_DATE: data.payment_due_date is not None or bool(data.paid_in_full),   # a sale said to be already paid has no due date to give (Edgar, 2026-10-05; real chat: «ya está liquidada» to the due-date question)
     }
     wanted = QUOTE_REQUIRED + (SALE_EXTRA if data.kind == Kind.SALE else ())
     for f in wanted:

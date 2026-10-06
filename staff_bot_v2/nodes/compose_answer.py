@@ -230,7 +230,7 @@ def render(results: dict) -> str:
         if not results["operations"]:
             return "No hay pagos pendientes en ese plazo."
         owed = _money_lines(results["owed"], "Por cobrar")
-        lines = [f"• {o['client']} a {o['destination']}: {_money(o['balance'], o['currency'])}, vence {_when(o['payment_due_date'])}" + (" (vencido)" if o["overdue"] else "")
+        lines = [f"• {o['client']} a {o['destination']}: {_money(o['balance'], o['currency'])}, " + (f"vence {_when(o['payment_due_date'])}" if o["payment_due_date"] else "sin fecha límite") + (" (vencido)" if o["overdue"] else "")
                  for o in results["operations"]]
         return f"Pagos pendientes{' ' + span if span else ''}:\n{owed}\n" +"\n".join(lines) + _more({**results, "shown": len(results["operations"])})
     if metric == "upcoming_trips":

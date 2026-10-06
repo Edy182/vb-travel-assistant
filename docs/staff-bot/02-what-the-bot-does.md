@@ -54,7 +54,7 @@ the bot does on its own. Agreed with Edgar; the details of each point are being 
   and it expires in hours), and being able to resume one with "continue Javier's."
 - A quote requires a primary passenger with last name, destination, departure and return dates, and price.
 - A sale requires a primary passenger with last name, destination, departure date, price, currency (asked if not
-  stated: Edgar, 2026-09-30), commission, supplier and payment due date. The rest is optional. **DEVIATION (Edgar, 2026-09-29): the supplier may be just the name typed; a sale adds it to the directory when it is written (document 06).**
+  stated: Edgar, 2026-09-30), commission, supplier and payment due date (**DEVIATION (Edgar, 2026-10-05): a sale said to be already paid has no due date: it is not asked and the sale is saved without one**). The rest is optional. **DEVIATION (Edgar, 2026-09-29): the supplier may be just the name typed; a sale adds it to the directory when it is written (document 06).**
 - When converting a quote into a sale, the bot only asks for the fields missing to meet the
   sale's rules, and the record stays a draft until it has them.
 - ~~A client who only asks for a price, with no exact dates, is **left out**~~ **Superseded (Edgar, 2026-09-30):** such a message stays a draft and the bot keeps asking for the dates.

@@ -432,7 +432,7 @@ def _misread_note(field: Field, extraction: Extraction) -> str:
 def _filled(field: Field, data: OperationData) -> bool:
     value = {Field.DEPARTURE_DATE: data.departure_date, Field.RETURN_DATE: data.return_date, Field.PRICE: data.price,
              Field.COMMISSION: data.commission, Field.PAYMENT_DUE_DATE: data.payment_due_date, Field.CHILDREN: data.children, Field.OPERATION_DATE: data.operation_date}[field]
-    return value is not None
+    return value is not None or (field == Field.PAYMENT_DUE_DATE and bool(data.paid_in_full))   # «ya está liquidada» answers the due-date question: a settled sale has none (same rule as `missing`)
 
 
 UPLOAD_HINT = "Si tienes el chat exportado, escríbeme «chat» y te mando el enlace para subirlo."

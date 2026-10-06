@@ -289,6 +289,21 @@ def test_payments_due_lists_what_is_owed_and_marks_what_is_overdue(conn, who):
     assert [o["client"] for o in narrowed["operations"]] == ["Norma Beltrán Ríos", "Pedro Luna Soto"] and narrowed["owed"][0]["total"] == "60000.00" and soon and far
 
 
+def test_payments_due_lists_a_sale_without_a_due_date_last_and_never_overdue(conn, who):
+    """A sale registered as paid has no due date; if its payment is later corrected away it is owed with no deadline: it shows up, last, and the answer does not break."""
+    from staff_bot_v2.nodes.compose_answer import render
+    tenant, me, _ = who
+    dated = quote(conn, tenant, me, "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="50000", due=date(2026, 9, 1))
+    open_ended = quote(conn, tenant, me, "Pedro Luna Soto", "Oaxaca", kind="sale", price="20000")
+    with conn.cursor() as cur:
+        cur.execute("UPDATE operations SET payment_due_date = NULL WHERE id = %s", (open_ended,))
+    conn.commit()
+    out = aggregate_summary(conn, user_of(tenant, me), "payments_due", date_from=None, date_to=None, today=TODAY)
+    assert [(o["client"], o["payment_due_date"], o["overdue"]) for o in out["operations"]] == [("Norma Beltrán Ríos", "2026-09-01", True), ("Pedro Luna Soto", None, False)] and dated
+    said = render(out)
+    assert "Pedro Luna Soto a Oaxaca" in said and "sin fecha límite" in said and "vence" in said and "(vencido)" in said
+
+
 def test_upcoming_trips_are_the_active_sales_departing_in_the_window(conn, who):
     tenant, me, _ = who
     near = quote(conn, tenant, me, "Norma Beltrán Ríos", "Los Cabos", kind="sale")

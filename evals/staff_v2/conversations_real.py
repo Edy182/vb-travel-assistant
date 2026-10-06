@@ -2416,6 +2416,23 @@ def register_a_sale_said_to_be_paid_proposes_the_payment_of_the_whole_price(scen
     return ("ok", "") if rows == [(Decimal("15988.00"), "USD")] else ("WRONG", f"payments: {rows}")
 
 
+def register_paid_said_as_the_answer_to_the_due_date_question_registers_without_a_due_date(scene):
+    """Gisela's real chat of 2026-10-05: «¿Cuál es la fecha límite de pago?» answered «Ya está liquidada» got «aún necesito la fecha». A settled sale has no due date: the summary says «Liquidado», the sale is saved with none and
+    the payment of the whole price is proposed."""
+    sent = scene.say("Venta a Javier Zaragoza Burgos a Punta Cana del 14 al 17 de marzo de 2027, total $23,757 pesos, con el mayorista Mayoreo Sol, mi comisión es de $2,500")
+    if "fecha límite" not in text_of(sent):
+        return "ASKED", f"did not ask the due date: {text_of(sent)[:300]}"
+    sent = scene.say("Ya está liquidada")
+    body = text_of(sent)
+    if "Pago: Liquidado" not in body or "fecha límite" in body.lower().replace("pago límite", ""):
+        return "WRONG", f"the answer was not taken as paid: {body[:400]}"
+    done = scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT type, payment_due_date FROM operations WHERE tenant_id = %s")
+    if "Esto entendí del abono" not in text_of(done) or rows != [("sale", None)]:
+        return "WRONG", f"{rows} {text_of(done)[:300]}"
+    return "ok", ""
+
+
 def pay_a_sale_said_to_be_paid_in_full_later_proposes_the_whole_balance_as_one_payment(scene):
     """Edgar, 2026-10-04: «la venta de Javier Duarte ya está liquidada», said at any time after the registration. The flag «liquidó» takes the amount from the stored balance (never from the message)."""
     from decimal import Decimal
