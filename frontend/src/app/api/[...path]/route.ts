@@ -10,6 +10,7 @@ const STAFF_BOT_URL = process.env.STAFF_BOT_URL || "";
 const STAFF_BOT_PATHS = [
   /^\/api\/crm\/(ventas|clientes|comisiones|reportes|proximos)$/,
   /^\/api\/crm\/ventas\/\d+\/documentos$/,
+  /^\/api\/crm\/ventas\/\d+(\/(edicion|reactivar))?$/,   // an owner edits or reactivates an operation (owners only)
   /^\/api\/crm\/documentos\/\d+$/,
   /^\/api\/crm\/monitor(\/\d+\/\d+)?$/,   // the Staff Bot monitor (administrator only)
   /^\/api\/crm\/franquicias(\/\d+\/personas(\/\d+)?)?$/,   // the franchises and the people the administrator adds to them (platform administrator only)

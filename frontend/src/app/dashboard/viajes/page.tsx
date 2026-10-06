@@ -142,7 +142,7 @@ function exportar(viajes: Viaje[]) {
 }
 
 export default function ViajesPage() {
-  const { datos: viajes, cargando } = useDatos<Viaje[]>(getVentas, []);
+  const { datos: viajes, cargando, recargar } = useDatos<Viaje[]>(getVentas, []);
   const { hayEquipo } = useSesion();
   const [busqueda, setBusqueda] = useState("");
   const [staff, setStaff] = useState(TODOS);
@@ -428,7 +428,7 @@ export default function ViajesPage() {
           </section>
         </div>
 
-        <CajonViaje viaje={elegido} abierto={abierto} onCambio={setAbierto} />
+        <CajonViaje viaje={elegido} abierto={abierto} onCambio={setAbierto} onGuardado={recargar} />
       </Fondo>
     </PageTransition>
   );
