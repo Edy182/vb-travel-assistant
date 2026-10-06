@@ -8,7 +8,7 @@ in both databases with the same ids. With the old app out, that stops being need
 
 - **`panel_auth.py`** (the staff bot's web service): `POST /login`, `GET /logout`, `GET /api/auth/check` (the same two doors and the same answer shape the panel already reads), and the team: `GET/POST /api/crm/equipo`, `PATCH /api/crm/equipo/<id>`
   (only an owner of the franchise, or the franchise's own door). A new person's number is saved for sending (`+521` and ten digits, or `+` and the digits given), found by the bot by its last ten digits, and refused if ANY active person of ANY franchise has it.
-  Deactivating closes both doors (WhatsApp and panel); an owner is not deactivated from here.
+  Deactivating closes both doors (WhatsApp and panel); an owner is not deactivated from here. **Owner or plain staff (2026-10-06, Edgar):** a person is added as an owner (`es_dueno`: sees and edits everything and manages the team) or as staff (the default); an owner can be made or unmade from the page; one active owner always remains, nobody unmakes themselves, and an owner is deactivated only after losing the role. Giving the role asks to confirm.
 - **The panel:** a page **Equipo** (owners only, in the menu) to add, deactivate and reactivate people; `useSesion` knows `es_dueno`.
 - **`provision`** (run on the worker with `python -m staff_bot_v2.service ...`): `create-franchise` (a franchise that can log in plus its owner: this is how a franchise is born now) and `set-panel-access` (a person's own login, and `--platform` for the
   administrator). The password comes from `PANEL_PASSWORD` in the environment, never from the command line. The person logins of the old database were NOT copied, so they come back this way.

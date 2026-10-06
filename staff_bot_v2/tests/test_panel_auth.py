@@ -198,3 +198,35 @@ def test_changing_a_password_or_a_name_and_asking_for_nothing(panel):
     assert panel.client.patch(f"/api/crm/equipo/{added['id']}", json={"password": "corta"}).status_code == 400
     changed = panel.client.patch(f"/api/crm/equipo/{added['id']}", json={"password": PASSWORD, "nombre": "Ana P. López"})
     assert changed.status_code == 200 and changed.get_json()["persona"]["acceso_panel"] is True and changed.get_json()["persona"]["nombre"] == "Ana P. López"
+
+
+def test_someone_can_be_added_as_owner_or_as_plain_staff_and_the_default_is_staff(panel):
+    as_owner(panel)
+    staff = panel.client.post("/api/crm/equipo", json={"nombre": "Ana Pérez", "whatsapp": number()}).get_json()["persona"]
+    boss = panel.client.post("/api/crm/equipo", json={"nombre": "Luis Soto", "whatsapp": number(), "es_dueno": True}).get_json()["persona"]
+    assert staff["es_dueno"] is False and boss["es_dueno"] is True
+    assert panel.client.post("/api/crm/equipo", json={"nombre": "Eva Ríos", "whatsapp": number(), "es_dueno": "true"}).get_json()["persona"]["es_dueno"] is False    # only a real true counts
+
+
+def test_an_owner_can_be_made_and_unmade_but_one_always_remains_and_nobody_unmakes_themselves(panel):
+    tenant, _ = door(panel.conn)
+    me, my_email = person(panel.conn, tenant, owner=True)
+    login(panel, my_email)                                                            # a real session: it knows who is asking
+    boss = panel.client.post("/api/crm/equipo", json={"nombre": "Luis Soto", "whatsapp": number()}).get_json()["persona"]
+    promoted = panel.client.patch(f"/api/crm/equipo/{boss['id']}", json={"es_dueno": True})
+    assert promoted.status_code == 200 and promoted.get_json()["persona"]["es_dueno"] is True
+    assert panel.client.patch(f"/api/crm/equipo/{me}", json={"es_dueno": False}).status_code == 409                        # not yourself
+    demoted = panel.client.patch(f"/api/crm/equipo/{boss['id']}", json={"es_dueno": False})
+    assert demoted.status_code == 200 and demoted.get_json()["persona"]["es_dueno"] is False
+    assert panel.client.patch(f"/api/crm/equipo/{boss['id']}", json={"es_dueno": "no"}).status_code == 400
+
+
+def test_the_last_owner_cannot_be_demoted_by_another_session_and_an_owner_is_deactivated_only_after_losing_the_role(panel):
+    tenant = panel.tenant
+    only = make_salesperson(panel.conn, tenant, owner=True)
+    as_owner(panel)                                                                    # the franchise's own door: no person behind it
+    assert panel.client.patch(f"/api/crm/equipo/{only}", json={"es_dueno": False}).status_code == 409                       # it would leave none
+    second = panel.client.post("/api/crm/equipo", json={"nombre": "Luis Soto", "whatsapp": number(), "es_dueno": True}).get_json()["persona"]
+    assert panel.client.patch(f"/api/crm/equipo/{second['id']}", json={"activo": False}).status_code == 409                # an owner: first lose the role
+    assert panel.client.patch(f"/api/crm/equipo/{second['id']}", json={"es_dueno": False}).status_code == 200
+    assert panel.client.patch(f"/api/crm/equipo/{second['id']}", json={"activo": False}).status_code == 200

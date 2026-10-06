@@ -23,7 +23,7 @@ import { Input } from "@/components/tremor/Input";
 import { Badge } from "@/components/tremor/Badge";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRoot, TableRow } from "@/components/tremor/Table";
 
-const VACIO = { nombre: "", whatsapp: "", email: "", password: "" };
+const VACIO = { nombre: "", whatsapp: "", email: "", password: "", es_dueno: false };
 
 export default function EquipoPage() {
   const { es_dueno: esDueno } = useSesion();
@@ -37,7 +37,7 @@ export default function EquipoPage() {
     evento.preventDefault();
     setError("");
     setGuardando(true);
-    const cuerpo: Record<string, string> = { nombre: formulario.nombre, whatsapp: formulario.whatsapp };
+    const cuerpo: Record<string, unknown> = { nombre: formulario.nombre, whatsapp: formulario.whatsapp, es_dueno: formulario.es_dueno };
     if (formulario.email) cuerpo.email = formulario.email;
     if (formulario.password) cuerpo.password = formulario.password;
     const respuesta = await agregarPersona(cuerpo);
@@ -54,6 +54,16 @@ export default function EquipoPage() {
   async function alternar(persona: Persona) {
     setError("");
     const respuesta = await cambiarPersona(persona.id, { activo: !persona.activo });
+    if (!respuesta.ok) setError(respuesta.error);
+    recargar();
+  }
+
+  async function cambiarRol(persona: Persona) {
+    setError("");
+    const haceDueno = !persona.es_dueno;
+    // Un dueño ve y edita todo y maneja al equipo: se pregunta antes de dar ese poder.
+    if (haceDueno && !window.confirm(`¿Hacer dueño a ${persona.nombre}? Podrá ver y editar todo y agregar o quitar gente.`)) return;
+    const respuesta = await cambiarPersona(persona.id, { es_dueno: haceDueno });
     if (!respuesta.ok) setError(respuesta.error);
     recargar();
   }
@@ -105,6 +115,20 @@ export default function EquipoPage() {
                   onChange={(e) => setFormulario({ ...formulario, password: e.target.value })}
                 />
               </label>
+              <label className="flex items-start gap-2 text-sm sm:col-span-2">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={formulario.es_dueno}
+                  onChange={(e) => setFormulario({ ...formulario, es_dueno: e.target.checked })}
+                />
+                <span>
+                  Es dueño de la franquicia
+                  <span className="block text-gray-500">
+                    Ve y edita todo y agrega o quita gente. Sin esto, es staff: registra con el bot y ve lo suyo.
+                  </span>
+                </span>
+              </label>
               <div className="sm:col-span-2">
                 <Button type="submit" disabled={guardando}>
                   {guardando ? "Guardando…" : "Guardar"}
@@ -144,11 +168,18 @@ export default function EquipoPage() {
                       <TableCell className="hidden md:table-cell">{p.acceso_panel ? p.email : "Solo bot"}</TableCell>
                       <TableCell>{p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}</TableCell>
                       <TableCell className="text-right">
-                        {!p.es_dueno && (
-                          <Button variant="secondary" onClick={() => alternar(p)}>
-                            {p.activo ? "Desactivar" : "Reactivar"}
-                          </Button>
-                        )}
+                        <div className="flex justify-end gap-2">
+                          {p.activo && (
+                            <Button variant="secondary" onClick={() => cambiarRol(p)}>
+                              {p.es_dueno ? "Quitar dueño" : "Hacer dueño"}
+                            </Button>
+                          )}
+                          {!p.es_dueno && (
+                            <Button variant="secondary" onClick={() => alternar(p)}>
+                              {p.activo ? "Desactivar" : "Reactivar"}
+                            </Button>
+                          )}
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}
