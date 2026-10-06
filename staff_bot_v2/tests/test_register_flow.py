@@ -738,7 +738,7 @@ def test_paid_said_as_the_answer_to_the_due_date_question_registers_the_sale_wit
     asked = scene.say(button=asked[0][1]["buttons"][0]["id"])                      # Pesos (MXN)
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
     asked = scene.say("3,000")
-    assert "fecha límite" in bodies(asked)[0]
+    assert "fecha límite" in bodies(asked)[0] and "Si ya está liquidada, dímelo" in bodies(asked)[0]   # the way out is in the question
     scene.model.will(route(answers=AP.YES), reading(paid_in_full=got("true", "ya está liquidada")))
     proposed = scene.say("Ya está liquidada")
     assert "Pago: Liquidado" in proposed[0][1]["body"] and "Pago límite" not in proposed[0][1]["body"]

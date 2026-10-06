@@ -335,7 +335,7 @@ def test_julian_accepted_asks_only_the_currency_then_what_a_sale_lacks_and_conve
     usd = next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Dólares"))
     calls = scene.model.calls
     asked = scene.say(button=usd)
-    assert scene.model.calls == calls and "Me falta tu comisión (el monto) y la fecha límite de pago." in bodies(asked)[0]
+    assert scene.model.calls == calls and "Me falta tu comisión (el monto) y la fecha límite de pago." in bodies(asked)[0] and "liquidada" not in bodies(asked)[0]   # a conversion does not read «liquidada»
 
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3 mil"), payment_due_date=got("2026-11-30", "30 de noviembre")))
     asked = scene.say("3 mil, 30 de noviembre")

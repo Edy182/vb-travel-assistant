@@ -2427,7 +2427,7 @@ def register_paid_said_as_the_answer_to_the_due_date_question_registers_without_
     if "Pago: Liquidado" not in body or "fecha límite" in body.lower().replace("pago límite", ""):
         return "WRONG", f"the answer was not taken as paid: {body[:400]}"
     done = scene.say(button=proposal_button(sent, "ok"))
-    rows = scene.rows("SELECT type, payment_due_date FROM operations WHERE tenant_id = %s")
+    rows = scene.rows("SELECT type, payment_due_date FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))   # the five seeded ones are not ours
     if "Esto entendí del abono" not in text_of(done) or rows != [("sale", None)]:
         return "WRONG", f"{rows} {text_of(done)[:300]}"
     return "ok", ""
