@@ -164,12 +164,14 @@ def _create_core(cur) -> None:
             created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
             updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
 
-            -- A sale requires commission, supplier and a due date; a quote does
-            -- not (document 02, rule REG-02). Possible because only confirmed
-            -- records land here: an incomplete draft lives in `drafts`, not here.
+            -- A sale requires commission and supplier; a quote does not (document
+            -- 02, rule REG-02). Possible because only confirmed records land here:
+            -- an incomplete draft lives in `drafts`, not here. The due date is
+            -- required by the code (`operation_data.missing`) EXCEPT on a sale
+            -- registered as already paid, which has none (2026-10-05).
             CONSTRAINT operations_sale_required_fields CHECK (
                 type = 'quote'
-                OR (commission IS NOT NULL AND supplier_id IS NOT NULL AND payment_due_date IS NOT NULL)
+                OR (commission IS NOT NULL AND supplier_id IS NOT NULL)
             ),
             CONSTRAINT operations_return_not_before_departure CHECK (
                 return_date IS NULL OR departure_date IS NULL OR return_date >= departure_date
@@ -180,6 +182,17 @@ def _create_core(cur) -> None:
                 AND (status <> 'cancelled' OR type = 'sale')
             )
         )
+    """)
+    # 2026-10-05 (Edgar): a sale registered as already paid has no due date, so the table stops requiring it (the code still asks for it on every other sale). Replaces the constraint a database created before this date has; the
+    # test of the definition makes it a no-op afterwards. Rollback: re-add the old constraint (it fails while a sale without a due date exists, which is the point).
+    cur.execute("""
+        DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'operations_sale_required_fields' AND conrelid = 'operations'::regclass
+                       AND pg_get_constraintdef(oid) LIKE '%payment_due_date%') THEN
+                ALTER TABLE operations DROP CONSTRAINT operations_sale_required_fields;
+                ALTER TABLE operations ADD CONSTRAINT operations_sale_required_fields CHECK (type = 'quote' OR (commission IS NOT NULL AND supplier_id IS NOT NULL));
+            END IF;
+        END $$
     """)
     # The currency of the COMMISSION when it is not the sale's (a sale in USD whose commission is paid in pesos). NULL = the sale's own currency, which is what every earlier row means.
     cur.execute("ALTER TABLE operations ADD COLUMN IF NOT EXISTS commission_currency TEXT CHECK (commission_currency IN ('MXN', 'USD', 'EUR'))")

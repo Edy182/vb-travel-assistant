@@ -98,7 +98,7 @@ NO_OPEN_QUOTE = "no encontré una cotización abierta de eso. Mándame otra vez 
 QUOTE_NOT_OPEN = "esa cotización ya no está abierta (¿ya es venta, o se perdió?)."
 TRIP_NOT_CHANGED = "Al convertir no cambio el cliente, el destino ni las fechas: eso se cambia aparte."
 # What the message that asks for the conversion may state ("Julián aceptó en 45 mil, comisión de 3 mil"): the sale's own fields. The client, destination and dates are the quote's.
-CONVERT_FIELDS = ("price", "currency", "commission", "supplier_name", "payment_due_date", "booking_number", "operation_date")
+CONVERT_FIELDS = ("price", "currency", "commission", "supplier_name", "payment_due_date", "booking_number", "operation_date", "paid_in_full")
 TRIP_FIELDS = ("primary_passenger", "client_phone", "destination", "departure_date", "return_date", "adults", "children", "children_ages", "hotel", "hotel_category",
                "departure_city")
 CURRENCY_WORDS = frozenset({"pesos", "peso", "dolares", "dolar", "euros", "euro", "usd", "mxn", "eur"})
@@ -432,7 +432,7 @@ def _misread_note(field: Field, extraction: Extraction) -> str:
 def _filled(field: Field, data: OperationData) -> bool:
     value = {Field.DEPARTURE_DATE: data.departure_date, Field.RETURN_DATE: data.return_date, Field.PRICE: data.price,
              Field.COMMISSION: data.commission, Field.PAYMENT_DUE_DATE: data.payment_due_date, Field.CHILDREN: data.children, Field.OPERATION_DATE: data.operation_date}[field]
-    return value is not None
+    return value is not None or (field == Field.PAYMENT_DUE_DATE and bool(data.paid_in_full))   # «ya está liquidada» answers the due-date question: a settled sale has none (same rule as `missing`)
 
 
 UPLOAD_HINT = "Si tienes el chat exportado, escríbeme «chat» y te mando el enlace para subirlo."
@@ -914,7 +914,7 @@ def handle_proposal(conn, user: User, action: str, proposal_id: int, *, today: d
     if action == "confirm_proposal":  # TRA-04, TRA-05: expired, discarded or already executed is never executed; a second tap gets the first result
         done = confirm.confirm(conn, tenant_id, person, proposal_id, _executor(tenant_id, person, today=today, is_owner=user["role"] == "owner", timezone_name=user.get("timezone")))
         if done.outcome == confirm.Outcome.EXECUTED:
-            if done.result.get("paid_in_full") and done.result.get("kind") == "sale" and not done.result.get("converted"):
+            if done.result.get("paid_in_full") and done.result.get("kind") == "sale":   # a registration or a conversion: the same settled sale
                 return _then_the_payment(conn, user, done.result, today=today)
             return _done(done.result, already=False)
         if done.outcome == confirm.Outcome.ALREADY_EXECUTED:

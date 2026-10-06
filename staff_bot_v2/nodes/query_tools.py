@@ -266,10 +266,10 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
                     "AND (%(to)s::date IS NULL OR o.payment_due_date <= %(to)s)")
             cur.execute(f"SELECT o.currency, sum(o.sale_price - pd.paid), count(*) {base} GROUP BY o.currency ORDER BY o.currency", params)
             out["owed"] = _by_currency(cur.fetchall())
-            cur.execute(f"SELECT o.folio_number, c.name, o.destination, o.payment_due_date, o.currency, o.sale_price - pd.paid {base} ORDER BY o.payment_due_date, o.id "
+            cur.execute(f"SELECT o.folio_number, c.name, o.destination, o.payment_due_date, o.currency, o.sale_price - pd.paid {base} ORDER BY o.payment_due_date NULLS LAST, o.id "
                         "LIMIT %(limit)s", params)
             out["operations"] = [{"folio": folio, "client": client, "destination": destination, "payment_due_date": _day(due), "currency": currency,
-                                  "balance": _money(balance), "overdue": due < today} for folio, client, destination, due, currency, balance in cur.fetchall()]
+                                  "balance": _money(balance), "overdue": due is not None and due < today} for folio, client, destination, due, currency, balance in cur.fetchall()]
             out["total"] = sum(item["count"] for item in out["owed"])
             out["focus_id"] = _only_operation(cur, base, params)
         elif metric == "upcoming_trips":

@@ -718,9 +718,7 @@ def test_a_sale_said_to_be_paid_proposes_the_payment_of_the_whole_price_after_it
     asked = scene.say(MESSAGE.replace("Cotización", "Venta") + " y ya está liquidado")
     asked = scene.say(button=asked[0][1]["buttons"][0]["id"])                      # Pesos (MXN)
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
-    scene.say("3,000")
-    scene.model.will(route(answers=AP.YES), reading(payment_due_date=got("2026-11-30", "30 de noviembre")))
-    proposed = scene.say("30 de noviembre")
+    proposed = scene.say("3,000")                                                  # a settled sale has no due date to ask for (2026-10-05)
     assert "Pago: Liquidado" in proposed[0][1]["body"]
 
     done = scene.say(button=proposal_button(proposed, "ok"))
@@ -729,6 +727,24 @@ def test_a_sale_said_to_be_paid_proposes_the_payment_of_the_whole_price_after_it
     assert scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s") == [(0,)]                # nothing recorded until the tap on the payment
     scene.say(button=proposal_button(done, "ok"))
     assert scene.rows("SELECT amount, currency FROM payments WHERE tenant_id = %s") == [(Decimal("48000.00"), "MXN")]
+
+
+def test_paid_said_as_the_answer_to_the_due_date_question_registers_the_sale_with_no_due_date_and_proposes_the_payment(scene):
+    """Real chat, 2026-10-05 (Gisela, a trip already taken): the bot asked «¿Cuál es la fecha límite de pago?», she answered «Ya está liquidada» and was told it still needed the date. A settled sale has none: it is registered
+    without it, the summary says «Liquidado», and the payment of the whole price is proposed. NOT a rule about words: the reading marks the sale as paid, and `missing` excuses only the due date."""
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**FULL))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
+    asked = scene.say(button=asked[0][1]["buttons"][0]["id"])                      # Pesos (MXN)
+    scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
+    asked = scene.say("3,000")
+    assert "fecha límite" in bodies(asked)[0] and "Si ya está liquidada, dímelo" in bodies(asked)[0]   # the way out is in the question
+    scene.model.will(route(answers=AP.YES), reading(paid_in_full=got("true", "ya está liquidada")))
+    proposed = scene.say("Ya está liquidada")
+    assert "Pago: Liquidado" in proposed[0][1]["body"] and "Pago límite" not in proposed[0][1]["body"]
+    done = scene.say(button=proposal_button(proposed, "ok"))
+    assert bodies(done)[0].startswith("Listo, registré la venta") and "Esto entendí del abono" in bodies(done)[1]
+    assert scene.rows("SELECT type, payment_due_date FROM operations WHERE tenant_id = %s") == [("sale", None)]
 
 
 def test_a_sale_not_said_to_be_paid_proposes_no_payment(scene):

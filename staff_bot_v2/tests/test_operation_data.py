@@ -77,6 +77,15 @@ def test_a_sale_adds_currency_commission_and_due_date_to_what_a_quote_needs():
     assert missing(sale(supplier_id=None)) == [Field.SUPPLIER]
 
 
+def test_a_sale_said_to_be_paid_needs_no_due_date_and_any_other_sale_still_does():
+    """Real chat, 2026-10-05: «ya está liquidada» answered the due-date question and the bot still asked for it. A settled sale has nothing to pay by."""
+    assert missing(sale(payment_due_date=None, paid_in_full=True)) == []
+    assert ready_to_confirm(sale(payment_due_date=None, paid_in_full=True))
+    assert missing(sale(payment_due_date=None)) == [Field.PAYMENT_DUE_DATE]
+    assert missing(sale(payment_due_date=None, paid_in_full=False)) == [Field.PAYMENT_DUE_DATE]
+    assert missing(sale(payment_due_date=None, paid_in_full=True, commission=None)) == [Field.COMMISSION]   # only the due date is excused
+
+
 def test_a_sale_with_a_supplier_that_is_only_a_name_is_ready_the_write_adds_it_to_the_directory():
     assert missing(sale(supplier_id=None, supplier_name="Mayoreo Sol")) == []
     assert missing(sale(supplier_id=None, supplier_name=None)) == [Field.SUPPLIER]
