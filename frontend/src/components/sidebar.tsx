@@ -3,20 +3,15 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { useSyncExternalStore, useEffect } from "react";
+import { useEffect } from "react";
 import {
   LayoutDashboard,
   Receipt,
   Users,
   Wallet,
   BarChart3,
-  Inbox,
-  Clock,
-  Activity,
   Shield,
   LogOut,
-  Bell,
-  BellOff,
   X,
   PanelLeftClose,
   PanelLeftOpen,
@@ -24,13 +19,6 @@ import {
 import { useSesion } from "@/hooks/useSesion";
 import { cn } from "@/lib/utils";
 import { VoyageWordmark } from "@/components/logo";
-import {
-  toggleMuted,
-  requestNotificationPermission,
-  subscribeMuted,
-  getMutedSnapshot,
-  getMutedServerSnapshot,
-} from "@/components/notifications-host";
 
 // El menú del dueño de la franquicia. Solo lo suyo: su mes, sus viajes, su
 // gente, su dinero. Nada de aquí es nuestro.
@@ -51,15 +39,6 @@ const SECCIONES = [
       { href: "/dashboard/clientes", icon: Users, label: "Clientes" },
       { href: "/dashboard/comisiones", icon: Wallet, label: "Comisiones" },
       { href: "/dashboard/reportes", icon: BarChart3, label: "Reportes" },
-    ],
-  },
-  {
-    label: "Chat web",
-    soloConChatClientes: true,
-    items: [
-      { href: "/dashboard/pendientes", icon: Inbox, label: "Pendientes" },
-      { href: "/dashboard/history", icon: Clock, label: "Historial" },
-      { href: "/dashboard/metrics", icon: Activity, label: "Métricas" },
     ],
   },
 ];
@@ -85,14 +64,11 @@ export function Sidebar({
   onToggleCollapsed,
 }: SidebarProps) {
   const pathname = usePathname();
-  const muted = useSyncExternalStore(subscribeMuted, getMutedSnapshot, getMutedServerSnapshot);
 
   // Arranca en false para que la sección de sistema no parpadee visible
   // mientras se resuelve la sesión.
-  const { is_admin: esAdmin, bot_clientes_activo: chatClientes, es_dueno: esDueno } = useSesion();
-  const secciones = SECCIONES.filter(
-    (s) => !s.soloConChatClientes || chatClientes
-  ).map((s) =>
+  const { is_admin: esAdmin, es_dueno: esDueno } = useSesion();
+  const secciones = SECCIONES.map((s) =>
     // «Equipo» solo para los dueños de la franquicia (quien agrega o quita gente del bot).
     s.items[0]?.href === "/dashboard" && esDueno
       ? { ...s, items: [...s.items, { href: "/dashboard/equipo", icon: Users, label: "Equipo" }] }
@@ -106,13 +82,6 @@ export function Sidebar({
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = prev; };
   }, [mobileOpen]);
-
-  function handleBellClick() {
-    const next = toggleMuted();
-    if (!next) {
-      requestNotificationPermission().catch(() => {});
-    }
-  }
 
   // Mobile drawer always shows full sidebar; only desktop respects the
   // `collapsed` flag. We gate with a media-query-aware class below.
@@ -148,19 +117,6 @@ export function Sidebar({
         <div className={cn("flex h-16 items-center px-4", narrow ? "md:justify-center md:px-2" : "justify-between px-6")}>
           <VoyageWordmark className={cn("text-rose-600", narrow && "md:hidden")} />
           <div className={cn("flex items-center gap-1", narrow && "md:hidden")}>
-            <button
-              type="button"
-              onClick={handleBellClick}
-              className={cn(
-                "flex h-8 w-8 items-center justify-center rounded-lg transition-colors",
-                muted ? "text-[#bbb] hover:bg-black/[0.04]" : "text-rose-500 hover:bg-rose-50"
-              )}
-              title={muted ? "Notificaciones silenciadas" : "Notificaciones activas"}
-              aria-label={muted ? "Activar notificaciones" : "Silenciar notificaciones"}
-              aria-pressed={muted}
-            >
-              {muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-            </button>
             {/* Desktop collapse toggle — lives next to the bell when
                 expanded. Hidden on mobile (mobile uses the X button). */}
             <button

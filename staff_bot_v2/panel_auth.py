@@ -240,3 +240,52 @@ def register(app, *, db) -> None:
             row = cur.fetchone()
         conn.commit()
         return jsonify({"persona": member(row)})
+
+    # ---- the franchises (the platform administrator only) ----
+
+    def platform_only(view):
+        """Franchises are the platform's, not any agency's: only the administrator (the flag the session carries since the login) lists or creates them."""
+        @wraps(view)
+        def guarded(*args, **kwargs):
+            if not session.get("authenticated") or not session.get("tenant_id"):
+                return jsonify({"error": "Unauthorized"}), 401
+            if not session.get("is_admin"):
+                return jsonify({"error": "Forbidden"}), 403
+            return view(*args, **kwargs)
+        return guarded
+
+    @app.get("/api/crm/franquicias")
+    @platform_only
+    def franchises_list():
+        with db().cursor() as cur:
+            cur.execute("SELECT t.id, t.name, t.slug, t.email, t.active, count(v.id) FILTER (WHERE v.activo), count(v.id) FILTER (WHERE v.activo AND v.es_dueno) "
+                        "FROM tenants t LEFT JOIN vendedores v ON v.tenant_id = t.id GROUP BY t.id ORDER BY t.id")
+            return jsonify({"franquicias": [{"id": r[0], "nombre": r[1], "slug": r[2], "email": r[3], "activa": bool(r[4]), "personas": r[5], "duenos": r[6]} for r in cur.fetchall()]})
+
+    @app.post("/api/crm/franquicias")
+    @platform_only
+    def franchises_create():
+        """A franchise that can log in and its owner (`provision.create_franchise`): the form of the Administration page. The password is only ever sent here, never returned."""
+        from staff_bot_v2 import provision
+        body = request.get_json(silent=True) or {}
+        try:
+            tenant_id, owner_id = provision.create_franchise(
+                db(), franchise=str(body.get("franquicia") or ""), email=str(body.get("email") or ""), password=str(body.get("password") or ""),
+                owner=str(body.get("dueno") or ""), whatsapp=str(body.get("whatsapp") or ""), slug=(str(body["slug"]).strip() or None) if body.get("slug") else None)
+        except provision.ProvisionError as error:
+            db().rollback()
+            text = str(error)
+            if "slug" in text:
+                return jsonify({"error": "Ese identificador ya existe: escribe otro."}), 409
+            if "already in use" in text:
+                return jsonify({"error": "Ese correo ya está en uso."}), 409
+            if "already belongs" in text:
+                return jsonify({"error": "Ese número ya pertenece a otra persona."}), 409
+            if "password" in text:
+                return jsonify({"error": f"La contraseña necesita al menos {MIN_PASSWORD} caracteres."}), 400
+            if "email" in text:
+                return jsonify({"error": "Ese correo no parece un correo."}), 400
+            if "phone" in text:
+                return jsonify({"error": "El número de WhatsApp no parece válido: escríbelo con su clave de país."}), 400
+            return jsonify({"error": "Revisa los datos: el nombre de la franquicia y el de la dueña son obligatorios."}), 400
+        return jsonify({"id": tenant_id, "dueno_id": owner_id}), 201
