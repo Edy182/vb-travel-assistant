@@ -35,6 +35,7 @@ import type { Viaje } from "@/components/tabla/columnas-viajes";
 const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
   vendida: "success",
   cotizada: "warning",
+  perdida: "error",
   cancelada: "error",
 };
 

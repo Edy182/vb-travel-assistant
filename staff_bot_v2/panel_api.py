@@ -9,7 +9,7 @@ not change), from the new tables. Seven calls: `/api/crm/ventas`, `clientes`, `c
 (`PANEL_SESSION_SECRET`, a reference to the old app's `SECRET_KEY`). The tenant ids and the salesperson ids are the same in both databases (`provision.copy_franchises` copies them with their ids), so a session
 made by the old app means the same franchise here. Without the secret the routes are not registered at all: off by default.
 
-**Mapping of the old vocabulary** (what the panel knows) to the new one: `vendida` = a sale that is active, `cotizada` = a quote that is active, `cancelada` = a sale cancelled or a quote lost. The reports leave
+**Mapping of the old vocabulary** (what the panel knows) to the new one: `vendida` = a sale that is active, `cotizada` = a quote that is active, `perdida` = a quote lost (not sold), `cancelada` = a sale cancelled (2026-10-06: before it was one word, `cancelada`, for both). The reports leave
 out what was closed as «Error de captura» (a duplicate was never an opportunity), as the old report did.
 
 **Declared deviations (document 06):** (1) the panel's session is the franchise's, not a person's, so the rule of the bot «a commission is seen only by who registered it or the franchise owner» is NOT applied
@@ -30,7 +30,8 @@ from flask import Response, jsonify, redirect, request, session
 
 from staff_bot_v2.rates import Rates
 
-ESTATUS = ("CASE WHEN o.type = 'sale' AND o.status = 'active' THEN 'vendida' WHEN o.type = 'quote' AND o.status = 'active' THEN 'cotizada' ELSE 'cancelada' END")
+ESTATUS = ("CASE WHEN o.type = 'sale' AND o.status = 'active' THEN 'vendida' WHEN o.type = 'quote' AND o.status = 'active' THEN 'cotizada' "
+           "WHEN o.type = 'quote' THEN 'perdida' ELSE 'cancelada' END")   # 2026-10-06: a quote that was not sold is «perdida», a sale that fell through is «cancelada» (it used to be one word for both)
 MOTIVO_ERROR_CAPTURA = "Error de captura"
 PAID = "COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0)"
 TIPO = {"itinerary": "itinerario", "quote": "cotizacion", "voucher": "voucher", "payment_proof": "comprobante", "id_document": "identificacion", "passport": "pasaporte", "other": "otro"}
@@ -130,6 +131,7 @@ def _report_rows(conn, tenant_id: int) -> dict:
             SELECT to_char(date_trunc('month', COALESCE(o.sale_date, o.quote_date, o.created_at::date)), 'YYYY-MM') AS mes,
                    count(*) FILTER (WHERE {ESTATUS} = 'vendida') AS vendidas,
                    count(*) FILTER (WHERE {ESTATUS} = 'cotizada') AS cotizadas,
+                   count(*) FILTER (WHERE {ESTATUS} = 'perdida') AS perdidas,
                    count(*) FILTER (WHERE {ESTATUS} = 'cancelada') AS canceladas
             FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s
             GROUP BY 1 ORDER BY 1 DESC LIMIT 12""", (tenant_id, MOTIVO_ERROR_CAPTURA))

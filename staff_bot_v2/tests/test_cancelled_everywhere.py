@@ -27,8 +27,8 @@ def everything_said(sent):
 
 # --- the one function ---
 
-@pytest.mark.parametrize("status, tag", [("cancelled", " (cancelada)"), ("lost", " (cancelada)"), ("active", ""), (None, ""), ("", "")])
-def test_a_cancelled_sale_and_a_lost_quote_read_the_same_and_anything_else_reads_as_nothing(status, tag):
+@pytest.mark.parametrize("status, tag", [("cancelled", " (cancelada)"), ("lost", " (perdida)"), ("active", ""), (None, ""), ("", "")])
+def test_a_cancelled_sale_reads_cancelada_a_lost_quote_reads_perdida_and_anything_else_reads_as_nothing(status, tag):
     assert wording.status_tag(status) == tag
     assert wording.describe_operation("Valerie Bala", "Cancún", status) == "Valerie Bala a Cancún" + tag
     assert wording.describe_operation("Valerie Bala", "", status) == "Valerie Bala" + tag
@@ -44,7 +44,7 @@ def test_a_file_saved_in_a_cancelled_quote_says_cotizacion_and_cancelada_and_in_
     lost = scene.operation("Valerie Bala Cano", "Cancún", status="lost")
     scene.model.will(route(7), file_says(DT.VOUCHER, 1))
     [(_, body)] = scene.say("voucher de Valerie", files=[("hotel.pdf", "application/pdf", PDF)])
-    assert body["body"] == "Guardé el voucher en la cotización de Valerie Bala Cano a Cancún (cancelada)."
+    assert body["body"] == "Guardé el voucher en la cotización de Valerie Bala Cano a Cancún (perdida)."
     assert lost
 
 
@@ -67,15 +67,15 @@ def test_a_document_handed_over_from_a_cancelled_quote_says_so(scene):
     scene.document(op, "itinerary", file_name="itinerario.pdf")
     scene.model.will(route(8), InterpretRequestOutput(operation_ref=1, document_type=DT.ITINERARY))
     sent = scene.say("Mándame el itinerario de Valerie")
-    assert "itinerario de Valerie Bala Cano a Cancún (cancelada)" in sent[0][1]["body"]
+    assert "itinerario de Valerie Bala Cano a Cancún (perdida)" in sent[0][1]["body"]
 
 
 def test_the_inventory_of_a_cancelled_quote_says_cotizacion_and_cancelada_even_when_it_is_empty(scene):
     scene.operation("Valerie Bala Cano", "Cancún", status="lost")
     scene.model.will(route(8), InterpretRequestOutput(operation_ref=1, document_type=DT.ITINERARY))
     [(_, body)] = scene.say("Mándame el itinerario de Valerie")
-    assert body["body"].startswith("La cotización de Valerie Bala Cano a Cancún (cancelada) no tiene documentos guardados.")
-    assert "Cotización cancelada" in body["body"]      # and the card of the record follows, not a dead end
+    assert body["body"].startswith("La cotización de Valerie Bala Cano a Cancún (perdida) no tiene documentos guardados.")
+    assert "Cotización perdida" in body["body"]      # and the card of the record follows, not a dead end
 
 
 def test_the_question_whose_is_this_file_labels_the_cancelled_twin_and_not_the_active_one(scene):
@@ -83,7 +83,7 @@ def test_the_question_whose_is_this_file_labels_the_cancelled_twin_and_not_the_a
     scene.operation("Valerie Bala Cano", "Cancún", status="lost")
     scene.model.will(route(7), file_says(DT.VOUCHER, None))
     said = everything_said(scene.say("este voucher", files=[("hotel.pdf", "application/pdf", PDF)]))
-    assert said.count("(cancelada)") == 1 and "Cancún" in said
+    assert said.count("(perdida)") == 1 and "Cancún" in said
 
 
 def test_the_candidates_the_model_is_shown_carry_no_status_on_purpose(scene):
@@ -100,7 +100,7 @@ def test_a_reminder_that_names_several_operations_labels_the_cancelled_one(scene
     quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún", status="lost")
     scene.model.will(route10("Valerie"), reminder_reading(text="cobrar", literal_when="mañana", proposed_when="2026-09-30T09:00", operation_ref="Valerie"))
     said = everything_said(scene.say("recuérdame cobrar lo de Valerie mañana"))
-    assert said.count("cancelada") == 1
+    assert said.count("perdida") == 1
 
 
 def test_a_reminder_linked_to_a_single_cancelled_operation_says_so_in_its_summary(scene):
@@ -117,4 +117,4 @@ def test_the_which_one_options_of_a_query_label_a_cancelled_operation():
         {"client": "Valerie Bala", "destination": "Cancún", "departure_date": "2026-12-19", "folio": 2, "status": "active"},
         {"client": "Valerie Bala", "destination": "Cancún", "departure_date": "2026-12-19", "folio": 3, "status": "lost"}]}
     first, second = query_flow._options(results)
-    assert first.description == "Cancún · 19 dic 2026 · folio 2" and second.description == "Cancún · 19 dic 2026 · folio 3 · cancelada"
+    assert first.description == "Cancún · 19 dic 2026 · folio 2" and second.description == "Cancún · 19 dic 2026 · folio 3 · perdida"

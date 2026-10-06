@@ -325,5 +325,6 @@ export function cuando(iso: string | null) {
 export const COLOR_ESTATUS: Record<string, string> = {
   vendida: "bg-emerald-500/10 text-emerald-700",
   cotizada: "bg-amber-400/15 text-amber-700",
+  perdida: "bg-rose-400/15 text-rose-600",
   cancelada: "bg-rose-400/15 text-rose-600",
 };

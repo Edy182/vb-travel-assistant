@@ -50,6 +50,7 @@ export interface Viaje {
 const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
   vendida: "success",
   cotizada: "warning",
+  perdida: "error",
   cancelada: "error",
 };
 

@@ -51,12 +51,14 @@ const TODOS = "__todos__";
 const PUNTO: Record<string, string> = {
   vendida: "bg-emerald-600 dark:bg-emerald-400",
   cotizada: "bg-amber-500 dark:bg-amber-400",
+  perdida: "bg-red-500 dark:bg-red-400",
   cancelada: "bg-red-500 dark:bg-red-400",
 };
 
 const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
   vendida: "success",
   cotizada: "warning",
+  perdida: "error",
   cancelada: "error",
 };
 
@@ -238,6 +240,7 @@ export default function ViajesPage() {
                     <SelectItem value={TODOS}>Todos los estatus</SelectItem>
                     <SelectItem value="vendida">Vendidas</SelectItem>
                     <SelectItem value="cotizada">Cotizadas</SelectItem>
+                    <SelectItem value="perdida">Perdidas</SelectItem>
                     <SelectItem value="cancelada">Canceladas</SelectItem>
                   </SelectContent>
                 </Select>

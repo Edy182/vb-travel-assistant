@@ -40,7 +40,7 @@ import {
 
 interface PorEstatus { estatus: string; n: number; monto_por_moneda: Record<string, number>; monto_mxn_estimado: number | null }
 interface Motivo { motivo: string; n: number }
-interface PorMes { mes: string; vendidas: number; cotizadas: number; canceladas: number }
+interface PorMes { mes: string; vendidas: number; cotizadas: number; perdidas: number; canceladas: number }
 
 interface Reportes {
   por_estatus: PorEstatus[];
@@ -90,12 +90,13 @@ export default function ReportesPage() {
     datos.por_estatus.find((x) => x.estatus === e)?.n ?? 0;
   const vendidas = cuenta("vendida");
   const cotizadas = cuenta("cotizada");
+  const perdidas = cuenta("perdida");
   const canceladas = cuenta("cancelada");
-  const total = vendidas + cotizadas + canceladas;
+  const total = vendidas + cotizadas + perdidas + canceladas;
 
-  // La conversión es de lo CERRADO: vendido entre vendido más perdido. Una cotización que se canceló
+  // La conversión es de lo CERRADO: vendido entre vendido más perdido o cancelado. Una cotización perdida
   // también fue una oportunidad y resta; lo que sigue abierto no cuenta hasta que se cierre.
-  const conversion = porcentaje(vendidas, vendidas + canceladas);
+  const conversion = porcentaje(vendidas, vendidas + perdidas + canceladas);
   const filaVendida = datos.por_estatus.find((x) => x.estatus === "vendida");
   const vendido = lineasConEstimado(montosDe(filaVendida?.monto_por_moneda), filaVendida?.monto_mxn_estimado);
 
@@ -121,7 +122,7 @@ export default function ReportesPage() {
 
           {!cargando && total > 0 && (
             <>
-              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
                 <Tarjeta
                   etiqueta="Conversión"
                   valor={conversion}
@@ -129,11 +130,8 @@ export default function ReportesPage() {
                 />
                 <Tarjeta etiqueta="Vendido" valor={vendido} pie={`${vendidas} venta${vendidas !== 1 ? "s" : ""}`} />
                 <Tarjeta etiqueta="Abiertas" valor={String(cotizadas)} pie="sin cerrar" />
-                <Tarjeta
-                  etiqueta="Canceladas"
-                  valor={String(canceladas)}
-                  pie={porcentaje(canceladas, total)}
-                />
+                <Tarjeta etiqueta="Perdidas" valor={String(perdidas)} pie={`cotizaciones · ${porcentaje(perdidas, total)}`} />
+                <Tarjeta etiqueta="Canceladas" valor={String(canceladas)} pie={`ventas · ${porcentaje(canceladas, total)}`} />
               </div>
 
               <section>
@@ -163,13 +161,14 @@ export default function ReportesPage() {
                           <TableHeaderCell>Mes</TableHeaderCell>
                           <TableHeaderCell className="text-right">Vendidas</TableHeaderCell>
                           <TableHeaderCell className="text-right">Abiertas</TableHeaderCell>
+                          <TableHeaderCell className="text-right">Perdidas</TableHeaderCell>
                           <TableHeaderCell className="text-right">Canceladas</TableHeaderCell>
                           <TableHeaderCell className="text-right">Conversión</TableHeaderCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
                         {porMes.map((m) => {
-                          const t = m.vendidas + m.cotizadas + m.canceladas;
+                          const cerradas = m.vendidas + m.perdidas + m.canceladas;   // la conversión de un mes es de lo cerrado
                           return (
                             <TableRow key={m.mes}>
                               <TableCell className="text-gray-900 dark:text-gray-50">
@@ -182,10 +181,13 @@ export default function ReportesPage() {
                                 {m.cotizadas}
                               </TableCell>
                               <TableCell className="text-right tabular-nums text-red-700 dark:text-red-500">
+                                {m.perdidas}
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums text-red-700 dark:text-red-500">
                                 {m.canceladas}
                               </TableCell>
                               <TableCell className="text-right tabular-nums">
-                                {porcentaje(m.vendidas, t)}
+                                {porcentaje(m.vendidas, cerradas)}
                               </TableCell>
                             </TableRow>
                           );
@@ -198,21 +200,21 @@ export default function ReportesPage() {
 
               <section>
                 <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">
-                  Motivo de cancelación
+                  Motivo de pérdida o cancelación
                 </h2>
                 <div>
                   {datos.motivos.length === 0 ? (
-                    <Vacio texto="Ninguna cancelada todavía." />
+                    <Vacio texto="Nada perdido ni cancelado todavía." />
                   ) : (
                     <TableRoot>
                       <Table>
-                        <caption className="sr-only">Motivos de cancelación</caption>
+                        <caption className="sr-only">Motivos de pérdida o cancelación</caption>
                         <TableHead>
                           <TableRow>
                             <TableHeaderCell>Motivo</TableHeaderCell>
                             <TableHeaderCell className="text-right">Viajes</TableHeaderCell>
                             <TableHeaderCell className="hidden text-right md:table-cell">
-                              Del total cancelado
+                              Del total perdido o cancelado
                             </TableHeaderCell>
                           </TableRow>
                         </TableHead>
@@ -224,7 +226,7 @@ export default function ReportesPage() {
                               </TableCell>
                               <TableCell className="text-right tabular-nums">{m.n}</TableCell>
                               <TableCell className="hidden text-right tabular-nums text-gray-500 md:table-cell">
-                                {porcentaje(m.n, canceladas)}
+                                {porcentaje(m.n, perdidas + canceladas)}
                               </TableCell>
                             </TableRow>
                           ))}

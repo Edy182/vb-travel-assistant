@@ -1885,13 +1885,13 @@ def avi_the_discard_button_of_a_draft_registers_nothing_and_a_new_message_starts
 
 
 def query_a_cancelled_quote_is_always_said_cancelled_never_lost_and_never_looks_active(scene):
-    """Edgar, 2026-10-03: "si lo lista, debe poner claramente cancelado siempre". A lost quote next to its active twin, asked about in the model's own words and as a list."""
+    """Edgar, 2026-10-03: "si lo lista, debe poner claramente cancelado siempre"; 2026-10-06: a lost QUOTE is «perdida» (a cancelled sale is «cancelada»). A lost quote next to its active twin, asked about in the model's own words and as a list."""
     from staff_bot_v2.tests.test_convert_quote import quote
     quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún")
     quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún", status="lost")
     listed = text_of(scene.say("qué cotizaciones tengo de Valerie"))
     told = text_of(scene.say("cuéntame de las cotizaciones de Valerie, cuál sigue viva"))
-    if "perdida" in (listed + told).lower() or "cancelada" not in listed.lower():             # the model answers these in its own words: "cancelada", never "perdida"
+    if "cancelada" in (listed + told).lower() or "perdida" not in listed.lower():             # the model answers these in its own words: a lost quote is "perdida", never "cancelada"
         return "WRONG", f"list: {listed[:200]} / told: {told[:250]}"
     return "ok", ""
 
@@ -1906,10 +1906,10 @@ def cnl_a_file_saved_in_a_cancelled_quote_names_the_type_and_says_cancelled(scen
     asked = scene.say("este voucher es del folio 7003", files=[("voucher.pdf", "application/pdf", _case_file("cotizacion_megatravel.pdf"))])
     said = text_of(asked)
     if "¿De quién es este archivo?" in said:                  # the model is not shown folios: with one candidate it still asks (measured, document 36); the option is labelled and "1" takes it
-        if "Valerie Bala Cano — Cancún (cancelada)" not in said:
+        if "Valerie Bala Cano — Cancún (perdida)" not in said:
             return "WRONG", f"the option is not labelled: {said[:300]}"
         said = text_of(scene.say("1"))
-    return ("ok", "") if "en la cotización de Valerie Bala Cano a Cancún (cancelada)" in said else ("WRONG", said[:300])
+    return ("ok", "") if "en la cotización de Valerie Bala Cano a Cancún (perdida)" in said else ("WRONG", said[:300])
 
 
 def query_a_list_of_quotes_is_ordered_and_always_the_same_shape(scene):

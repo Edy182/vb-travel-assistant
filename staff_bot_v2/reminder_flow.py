@@ -196,7 +196,7 @@ def _when_or_ask(conn, user: User, path: str, text: str, intent: ReminderIntent,
 
 def _which_sale(conn, user: User, intent: ReminderIntent, text: str, when: datetime, moved_from: datetime | None, found) -> dict:
     """REC-04: the words fit several sales, so the person picks (or says none), as everywhere else in the bot. The moment already settled rides in the question: it is not worked out again."""
-    choices = [Option(str(m.id), m.client[:24], f"{m.destination}{'' if m.type == 'sale' else ' · cotización'}{' · cancelada' if wording.status_tag(m.status) else ''}") for m in found[:5]] + [Option("none", "Ninguna venta")]
+    choices = [Option(str(m.id), m.client[:24], f"{m.destination}{'' if m.type == 'sale' else ' · cotización'}{f' · {wording.status_word(m.status)}' if wording.status_word(m.status) else ''}") for m in found[:5]] + [Option("none", "Ninguna venta")]
     subject = {"flow": FLOW, "purpose": "sale", "path": "create", "text": text, "intent": intent.to_row(), "when": when.isoformat(timespec="minutes"),
                "moved_from": moved_from.isoformat(timespec="minutes") if moved_from else None, "ask": f"Hay varias ventas que se parecen a «{intent.operation_ref}». ¿De cuál es el recordatorio?"}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_OPERATION, subject, choices)

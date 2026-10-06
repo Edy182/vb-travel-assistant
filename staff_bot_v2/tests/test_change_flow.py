@@ -240,7 +240,7 @@ def test_a_required_field_is_not_emptied(scene):
 def test_a_cancelled_operation_is_not_edited(scene):
     a = quote(scene.conn, scene.tenant, scene.person, "Marisol Ruiz Vega", "Cancún", status="lost")
     scene.model.will(routes(5, "Marisol"), reading(item("price", "50 mil", "50000")))
-    assert "está cancelada y ya no se edita" in text_of(scene.say("el precio de Marisol es 50 mil")) and values(scene, a, "quoted_price") == (Decimal("48000.00"),)
+    assert "está perdida y ya no se edita" in text_of(scene.say("el precio de Marisol es 50 mil")) and values(scene, a, "quoted_price") == (Decimal("48000.00"),)
 
 
 def test_an_incoherent_change_is_refused(scene):
@@ -442,7 +442,7 @@ def test_reactivating_is_the_owners_and_a_not_cancelled_one_has_nothing_to_react
     a = quote(scene.conn, scene.tenant, scene.person, "Lorena Quiroz Vega", "Mérida", status="lost")
     scene.model.will(routes(6, "Lorena"))
     said = text_of(scene.say("reactiva la de Lorena"))
-    assert "ya está cancelada. Reactivarla lo hace el dueño de la franquicia (desde el panel o por aquí)" in said and scene.model.calls == 1       # no second reading: one message covers both
+    assert "ya está perdida. Reactivarla lo hace el dueño de la franquicia (desde el panel o por aquí)" in said and scene.model.calls == 1       # no second reading: one message covers both
     assert values(scene, a, "status") == ("lost",)
     sale(scene)
     scene.model.will(routes(6), reason(intent="reactivate"))

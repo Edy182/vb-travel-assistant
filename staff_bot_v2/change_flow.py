@@ -27,7 +27,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from staff_bot_v2 import cancel_agent, change_agent, confirm, llm, spend
+from staff_bot_v2 import cancel_agent, change_agent, confirm, llm, spend, wording
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import in_focus, with_focus
 from staff_bot_v2.nodes import ask_for_data as afd
@@ -50,9 +50,9 @@ NO_PERMISSION_WHO = "el dueño de esa operación o de la franquicia"
 WHAT_CAN_BE_CHANGED = ("Puedo cambiar el precio, la comisión, las fechas, el destino, el hotel, el nombre o el teléfono del cliente, el proveedor, la moneda y otros datos de la operación. "
                        "Dime cuál y el valor nuevo, por ejemplo «el precio es 52,000».")
 DELETE_NOTE = "No borro operaciones para que quede el historial. Sí puedo cancelarla con un motivo."
-ALREADY_CLOSED = ("esa operación ya está cancelada. Reactivarla lo hace el dueño de la franquicia (desde el panel o por aquí); si solo quieres corregir el motivo, dime «el motivo es …».")
-ALREADY_CLOSED_FOR_THE_OWNER = ("esa operación ya está cancelada. Si quieres que vuelva a estar activa dime «reactívala»; si solo quieres corregir el motivo, dime «el motivo es …».")
-NOT_CANCELLED = "esa operación no está cancelada, así que no hay nada que reactivar."
+ALREADY_CLOSED = ("esa operación ya está {word}. Reactivarla lo hace el dueño de la franquicia (desde el panel o por aquí); si solo quieres corregir el motivo, dime «el motivo es …».")
+ALREADY_CLOSED_FOR_THE_OWNER = ("esa operación ya está {word}. Si quieres que vuelva a estar activa dime «reactívala»; si solo quieres corregir el motivo, dime «el motivo es …».")
+NOT_CANCELLED = "esa operación no está {word}, así que no hay nada que reactivar."   # `{word}` is «cancelada» for a sale and «perdida» for a quote
 
 
 def _result(result_type: ResultType, **data) -> dict:
@@ -99,7 +99,7 @@ def _what(operation: OperationForChange) -> str:
 
 def _option(match) -> Option:
     kind = "" if match.type == "sale" else " · cotización"
-    state = {"active": "", "cancelled": " · cancelada", "lost": " · cancelada"}[match.status]   # a lost quote reads as cancelled, always
+    state = {"active": "", "cancelled": " · cancelada", "lost": " · perdida"}[match.status]   # a sale is cancelled, a quote is lost
     return Option(str(match.id), match.client, f"{match.destination}{f' · folio {match.folio}' if match.folio else ''}{kind}{state}")
 
 
@@ -255,12 +255,12 @@ def cancel_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: in
         return _say(ResultType.NO_PERMISSION, who=NO_PERMISSION_WHO)
     if not operation.open:
         if user["role"] != "owner":
-            return _not_done(ALREADY_CLOSED, operation.id)   # no reading needed: one message covers cancelling again and reactivating
+            return _not_done(ALREADY_CLOSED.format(word=wording.closed_word(operation.type)), operation.id)   # no reading needed: one message covers cancelling again and reactivating
         try:
             wants = interpret_reason(conn, tenant_id, adapter, message_text=text, asked=False, salesperson_id=person).intent == "reactivate"   # the owner may: the model says whether they want it
         except llm.InvalidOutputError:
             wants = False
-        return _propose_reactivate(conn, user, operation, text) if wants else _not_done(ALREADY_CLOSED_FOR_THE_OWNER, operation.id)
+        return _propose_reactivate(conn, user, operation, text) if wants else _not_done(ALREADY_CLOSED_FOR_THE_OWNER.format(word=wording.closed_word(operation.type)), operation.id)
     agent_read = None
     try:
         if cancel_agent.enabled():   # EXPERIMENT (CANCEL_AGENT, document 08): the agent reads, and may ask or reply in its own words
@@ -277,7 +277,7 @@ def cancel_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: in
     if agent_read is not None and agent_read.ask:   # its question in front of the same numbered list
         return _ask_reason(conn, user, operation, text, agent_read.ask)
     if reading.intent == "reactivate":
-        return _not_done(NOT_CANCELLED, operation.id)
+        return _not_done(NOT_CANCELLED.format(word=wording.closed_word(operation.type)), operation.id)
     if reading.intent == "delete":
         note = f"{note + ' ' if note else ''}{DELETE_NOTE}"
     if reading.reason is None:
@@ -295,7 +295,7 @@ def start_cancel(conn, user: User, operation_id: int) -> dict:
     if not can_change(operation.owner_id, salesperson_id=user["salesperson_id"], is_owner=user["role"] == "owner"):
         return _say(ResultType.NO_PERMISSION, who=NO_PERMISSION_WHO)
     if not operation.open:
-        return _not_done(ALREADY_CLOSED, operation.id)
+        return _not_done(ALREADY_CLOSED.format(word=wording.closed_word(operation.type)), operation.id)
     return _ask_reason(conn, user, operation, "")
 
 
