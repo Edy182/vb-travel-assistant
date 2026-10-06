@@ -184,7 +184,7 @@ def _register_lead(subject: dict) -> str:
     return f"Sobre {what} que estás registrando."
 
 
-SETTLED_HINT = " Si ya está liquidada, dímelo y no la necesito."   # not on a conversion: converting a quote does not read «liquidada» (document 06)
+SETTLED_HINT = " Si ya está liquidada, dímelo y no la necesito."
 
 
 def _combined(fields: list[str]) -> str:
@@ -198,7 +198,7 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
     if kind == QuestionKind.COMPLETE_DRAFT:
         fields = subject.get("fields") or [subject["field"]]
         ask = subject.get("agent_question") or (FIELD_QUESTION[fields[0]] if len(fields) == 1 else _combined(fields))   # the register agent wrote its own question (document 06)
-        if not subject.get("agent_question") and DataField.PAYMENT_DUE_DATE.value in fields and subject.get("operation_kind") == "sale" and not subject.get("conversion"):
+        if not subject.get("agent_question") and DataField.PAYMENT_DUE_DATE.value in fields and subject.get("operation_kind") == "sale":
             ask += SETTLED_HINT   # the way out of the question is IN the question: the person sees it and the router reads «ya está liquidada» as its answer (real model, 2026-10-05: without it, «¿a cuál te refieres?»)
         return f"{_register_lead(subject)} {ask}".strip()
     if kind == QuestionKind.WHICH_CURRENCY and subject.get("purpose") == "commission_currency":

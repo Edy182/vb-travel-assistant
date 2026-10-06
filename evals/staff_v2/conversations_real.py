@@ -2433,6 +2433,26 @@ def register_paid_said_as_the_answer_to_the_due_date_question_registers_without_
     return "ok", ""
 
 
+def convert_paid_said_as_the_answer_to_the_due_date_question_converts_without_a_due_date(scene):
+    """The same dead end on the way a quote becomes a sale (Gisela, 2026-10-05): «ya está liquidada» answers the due-date question, the sale is saved without one and the payment of the whole price is proposed."""
+    operation_id = norma_quote(scene)
+    sent = scene.say("Norma aceptó")
+    if "Convierto la cotización de Norma Beltrán Ríos" not in text_of(sent):
+        return "OTHER", f"did not start a conversion: {text_of(sent)[:160]}"
+    sent = scene.say("pesos")
+    sent = scene.say("3 mil")
+    if "fecha límite" not in text_of(sent):
+        return "ASKED", f"did not ask the due date: {text_of(sent)[:300]}"
+    sent = scene.say("Ya está liquidada")
+    if "Pago: Liquidado" not in text_of(sent) or "convertir" not in text_of(sent).lower():
+        return "WRONG", f"the answer was not taken as paid: {text_of(sent)[:400]}"
+    done = scene.say(button=proposal_button(sent, "ok"))
+    row = sale_row(scene, operation_id)
+    if "Esto entendí del abono" not in text_of(done) or (row[0], row[5]) != ("sale", None):
+        return "WRONG", f"{row} {text_of(done)[:300]}"
+    return "ok", ""
+
+
 def pay_a_sale_said_to_be_paid_in_full_later_proposes_the_whole_balance_as_one_payment(scene):
     """Edgar, 2026-10-04: «la venta de Javier Duarte ya está liquidada», said at any time after the registration. The flag «liquidó» takes the amount from the stored balance (never from the message)."""
     from decimal import Decimal

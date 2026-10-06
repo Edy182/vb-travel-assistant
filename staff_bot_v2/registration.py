@@ -68,7 +68,7 @@ def registration_executor(tenant_id: int, salesperson_id: int, *, today: date, i
             if proposal.draft_id is not None:
                 drafts.close_draft(conn, tenant_id, salesperson_id, proposal.draft_id, "confirmed", operation_id=done.operation_id, commit=False)
             return {"operation_id": done.operation_id, "folio_number": done.folio_number, "kind": "sale", "converted": True,
-                    "client": done.client, "destination": done.destination}
+                    "client": done.client, "destination": done.destination, "paid_in_full": bool(data.paid_in_full)}
         try:
             data = OperationData.from_dict(proposal.data)
             written = write_operation(conn, tenant_id, salesperson_id, data, today=today, proposal_id=proposal.id, commit=False)
