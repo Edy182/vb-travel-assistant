@@ -1,0 +1,200 @@
+# -*- coding: utf-8 -*-
+"""The panel's login and the franchise team, served by the staff bot (`panel_auth.py`). Through Flask's test client against a real Postgres, like `test_panel_api.py`.
+The test database keeps what earlier runs wrote, and emails and numbers are unique across franchises: every email and number here is made fresh."""
+import random
+import uuid
+
+import pytest
+from werkzeug.security import generate_password_hash
+
+from staff_bot_v2 import panel_auth
+from staff_bot_v2.tests._factories import make_salesperson, make_tenant
+from staff_bot_v2.tests.test_panel_api import Panel
+from staff_bot_v2.tests.test_webhook import conn, link_secret  # noqa: F401
+from staff_bot_v2.webhook import find_salesperson
+
+PASSWORD = "una-contraseña-larga"
+
+
+@pytest.fixture(autouse=True)
+def forget_failures():
+    panel_auth._failures.clear()
+
+
+@pytest.fixture()
+def panel(conn, tmp_path):
+    return Panel(conn, tmp_path)
+
+
+def mail(label="x"):
+    return f"{label}-{uuid.uuid4().hex[:10]}@example.test"
+
+
+def number():
+    """Ten digits nobody used (the prefix 56 keeps clear of the factories' numbers)."""
+    return "56" + "".join(random.choice("0123456789") for _ in range(8))
+
+
+def door(conn, email=None, password=PASSWORD, *, admin=False):
+    """A franchise with its own door. Returns (tenant id, email)."""
+    email = email or mail("agencia")
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO tenants (slug, name, email, password_hash, is_admin) VALUES (%s, 'Agencia de prueba', %s, %s, %s) RETURNING id",
+                    (f"slug-{email}", email, generate_password_hash(password), admin))
+        (tenant,) = cur.fetchone()
+    conn.commit()
+    return tenant, email
+
+
+def person(conn, tenant, email=None, password=PASSWORD, *, owner=False, platform=False, active=True):
+    """A salesperson with panel access. Returns (id, email)."""
+    email = email or mail("persona")
+    who = make_salesperson(conn, tenant, owner=owner)
+    with conn.cursor() as cur:
+        cur.execute("UPDATE vendedores SET email = %s, password_hash = %s, es_plataforma = %s, activo = %s WHERE id = %s", (email, generate_password_hash(password), platform, active, who))
+    conn.commit()
+    return who, email
+
+
+def login(panel, email, password=PASSWORD):
+    return panel.client.post("/login", json={"email": email, "password": password})
+
+
+def as_owner(panel, tenant=None, *, owner=True):
+    with panel.client.session_transaction() as s:
+        s.update(authenticated=True, tenant_id=tenant or panel.tenant, es_dueno=owner)
+    return panel
+
+
+# ---- the two doors ----
+
+def test_the_franchises_own_door_works_with_the_copied_hash_and_keeps_the_shape_the_panel_reads(panel):
+    tenant, email = door(panel.conn)
+    answer = login(panel, email.upper())                                            # the email is not case sensitive
+    assert answer.status_code == 200 and answer.get_json() == {"success": True, "tenant_name": "Agencia de prueba", "is_admin": False}
+    check = panel.client.get("/api/auth/check")
+    assert check.status_code == 200 and check.get_json()["tenant_id"] == tenant and check.get_json()["authenticated"] is True and check.get_json()["es_dueno"] is True
+
+
+def test_a_person_enters_with_their_own_email_and_password_and_the_platform_flag_makes_the_administrator(panel):
+    tenant, _ = door(panel.conn)
+    owner, owner_email = person(panel.conn, tenant, owner=True, platform=True)
+    seller, seller_email = person(panel.conn, tenant)
+    assert login(panel, owner_email).get_json()["is_admin"] is True
+    check = panel.client.get("/api/auth/check").get_json()
+    assert check["es_dueno"] is True and check["tenant_id"] == tenant and owner
+    assert login(panel, seller_email).get_json()["is_admin"] is False
+    assert panel.client.get("/api/auth/check").get_json()["es_dueno"] is False and seller
+
+
+def test_wrong_password_unknown_email_and_a_deactivated_person_are_refused_the_same_way(panel):
+    tenant, agency = door(panel.conn)
+    _, gone = person(panel.conn, tenant, active=False)
+    for email, password in ((agency, "otra"), (mail("nadie"), PASSWORD), (gone, PASSWORD), ("", ""), (agency, "")):
+        answer = login(panel, email, password)
+        assert answer.status_code == 401 and answer.get_json() == {"success": False, "error": "Invalid credentials"}
+    assert panel.client.get("/api/auth/check").status_code == 401
+
+
+def test_five_failures_lock_that_email_for_a_while_and_a_good_login_clears_the_count(panel):
+    _, agency = door(panel.conn)
+    for _ in range(panel_auth.MAX_FAILS - 1):
+        assert login(panel, agency, "mal").status_code == 401
+    assert login(panel, agency).status_code == 200                                  # under the limit: it enters and the count is gone
+    for _ in range(panel_auth.MAX_FAILS):
+        login(panel, agency, "mal")
+    assert login(panel, agency).status_code == 429                                  # locked, even with the right password
+    assert login(panel, mail("otra"), "mal").status_code == 401                     # another email is not locked
+
+
+def test_logout_closes_the_session(panel):
+    _, agency = door(panel.conn)
+    login(panel, agency)
+    panel.client.get("/logout")
+    assert panel.client.get("/api/auth/check").status_code == 401
+
+
+# ---- the team ----
+
+def test_only_an_owner_of_the_franchise_reaches_the_team(panel):
+    assert panel.client.get("/api/crm/equipo").status_code == 401
+    as_owner(panel, owner=False)
+    assert panel.client.get("/api/crm/equipo").status_code == 403 and panel.client.post("/api/crm/equipo", json={}).status_code == 403
+    as_owner(panel)
+    assert panel.client.get("/api/crm/equipo").status_code == 200
+
+
+def test_adding_someone_saves_their_number_for_sending_and_the_bot_finds_them_by_their_last_ten_digits(panel):
+    as_owner(panel)
+    digits = number()
+    added = panel.client.post("/api/crm/equipo", json={"nombre": "  María   López ", "whatsapp": f"{digits[:2]} {digits[2:6]} {digits[6:]}"})
+    assert added.status_code == 201
+    saved = added.get_json()["persona"]
+    assert saved["nombre"] == "María López" and saved["whatsapp"] == "+521" + digits and saved["es_dueno"] is False and saved["activo"] is True and saved["acceso_panel"] is False
+    assert find_salesperson(panel.conn, "whatsapp:+521" + digits) == (panel.tenant, saved["id"])
+    assert any(row["nombre"] == "María López" for row in panel.client.get("/api/crm/equipo").get_json()["equipo"])
+
+
+def test_a_number_that_belongs_to_anyone_is_refused_without_saying_whose(panel):
+    other = make_tenant(panel.conn, "Otra franquicia")
+    digits = number()
+    make_salesperson(panel.conn, other, whatsapp="521" + digits)
+    as_owner(panel)
+    answer = panel.client.post("/api/crm/equipo", json={"nombre": "Ana Pérez", "whatsapp": f"+52 1 {digits}"})
+    assert answer.status_code == 409 and "otra persona" in answer.get_json()["error"] and "Otra franquicia" not in str(answer.get_json())
+
+
+@pytest.mark.parametrize("body", [{"nombre": "A", "whatsapp": "5612345678"}, {"nombre": "Ana Pérez", "whatsapp": "123"}, {"nombre": "Ana Pérez"},
+                                  {"nombre": "Ana Pérez", "whatsapp": "5612345678", "email": "ana@example.test", "password": "corta1"},
+                                  {"nombre": "Ana Pérez", "whatsapp": "5612345678", "password": PASSWORD},
+                                  {"nombre": "Ana Pérez", "whatsapp": "5612345678", "email": "no-es-correo"}])
+def test_bad_data_is_refused_with_a_reason_and_nothing_is_saved(panel, body):
+    as_owner(panel)
+    before = len(panel.client.get("/api/crm/equipo").get_json()["equipo"])
+    answer = panel.client.post("/api/crm/equipo", json=body)
+    assert answer.status_code == 400 and answer.get_json()["error"]
+    assert len(panel.client.get("/api/crm/equipo").get_json()["equipo"]) == before
+
+
+def test_panel_access_needs_an_email_that_no_one_else_uses_and_then_the_person_can_log_in(panel):
+    _, agency = door(panel.conn)
+    ana = mail("ana")
+    as_owner(panel)
+    added = panel.client.post("/api/crm/equipo", json={"nombre": "Ana Pérez", "whatsapp": number(), "email": ana, "password": PASSWORD})
+    assert added.status_code == 201 and added.get_json()["persona"]["acceso_panel"] is True
+    assert panel.client.post("/api/crm/equipo", json={"nombre": "Luis Soto", "whatsapp": number(), "email": ana.upper()}).status_code == 409        # the same email
+    assert panel.client.post("/api/crm/equipo", json={"nombre": "Luis Soto", "whatsapp": number(), "email": agency}).status_code == 409             # an agency's door
+    assert login(panel, ana).status_code == 200
+
+
+def test_deactivating_closes_both_doors_and_reactivating_brings_them_back_but_an_owner_is_not_deactivated_here(panel):
+    tenant = panel.tenant
+    owner = make_salesperson(panel.conn, tenant, owner=True)
+    as_owner(panel)
+    ana, digits = mail("ana"), number()
+    added = panel.client.post("/api/crm/equipo", json={"nombre": "Ana Pérez", "whatsapp": digits, "email": ana, "password": PASSWORD}).get_json()["persona"]
+    off = panel.client.patch(f"/api/crm/equipo/{added['id']}", json={"activo": False})
+    assert off.status_code == 200 and off.get_json()["persona"]["activo"] is False
+    assert find_salesperson(panel.conn, "521" + digits) is None                        # the bot ignores a deactivated number
+    assert login(panel, ana).status_code == 401
+    as_owner(panel)
+    assert panel.client.patch(f"/api/crm/equipo/{added['id']}", json={"activo": True}).status_code == 200
+    assert find_salesperson(panel.conn, "521" + digits) == (tenant, added["id"])
+    assert panel.client.patch(f"/api/crm/equipo/{owner}", json={"activo": False}).status_code == 409
+
+
+def test_a_person_of_another_franchise_cannot_be_read_or_changed_from_this_one(panel):
+    other = make_tenant(panel.conn, "Otra franquicia")
+    stranger = make_salesperson(panel.conn, other)
+    as_owner(panel)
+    assert panel.client.patch(f"/api/crm/equipo/{stranger}", json={"activo": False}).status_code == 404
+    assert all(row["id"] != stranger for row in panel.client.get("/api/crm/equipo").get_json()["equipo"])
+
+
+def test_changing_a_password_or_a_name_and_asking_for_nothing(panel):
+    as_owner(panel)
+    added = panel.client.post("/api/crm/equipo", json={"nombre": "Ana Pérez", "whatsapp": number(), "email": mail("ana")}).get_json()["persona"]
+    assert panel.client.patch(f"/api/crm/equipo/{added['id']}", json={}).status_code == 400
+    assert panel.client.patch(f"/api/crm/equipo/{added['id']}", json={"password": "corta"}).status_code == 400
+    changed = panel.client.patch(f"/api/crm/equipo/{added['id']}", json={"password": PASSWORD, "nombre": "Ana P. López"})
+    assert changed.status_code == 200 and changed.get_json()["persona"]["acceso_panel"] is True and changed.get_json()["persona"]["nombre"] == "Ana P. López"

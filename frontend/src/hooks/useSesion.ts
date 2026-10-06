@@ -20,6 +20,7 @@ interface Sesion {
   is_admin: boolean;
   bot_clientes_activo: boolean;
   staff_activos: number;
+  es_dueno: boolean;
 }
 
 export function useSesion() {
@@ -28,6 +29,7 @@ export function useSesion() {
     is_admin: false,
     bot_clientes_activo: false,
     staff_activos: 1,
+    es_dueno: false,
   });
 
   useEffect(() => {
@@ -37,6 +39,7 @@ export function useSesion() {
           is_admin: Boolean(s?.is_admin),
           bot_clientes_activo: Boolean(s?.bot_clientes_activo),
           staff_activos: Number(s?.staff_activos ?? 1),
+          es_dueno: Boolean(s?.es_dueno),
         })
       )
       .catch(() => {});

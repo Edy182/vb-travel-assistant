@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 
 const FLASK_URL = process.env.FLASK_URL || "http://localhost:5007";
+const AUTH_URL = process.env.PANEL_AUTH === "staffbot" && process.env.STAFF_BOT_URL ? process.env.STAFF_BOT_URL : FLASK_URL;   // see login-api
 
 export async function GET(request: Request) {
   // Call Flask logout to clear the server-side session
@@ -10,7 +11,7 @@ export async function GET(request: Request) {
 
   if (sessionCookie) {
     try {
-      await fetch(`${FLASK_URL}/logout`, {
+      await fetch(`${AUTH_URL}/logout`, {
         headers: { Cookie: `session=${sessionCookie.value}` },
       });
     } catch {

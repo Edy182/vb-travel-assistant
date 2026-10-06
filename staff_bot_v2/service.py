@@ -262,6 +262,16 @@ def main(argv: list[str]) -> int:
     seed.add_argument("--whatsapp", required=True, help="with country code, e.g. +521551234567")
     seed.add_argument("--sample-operations", action="store_true",
                       help="also add three invented quotes (Julián/Japón, Marisol/Cancún, Fernando/Punta Cana) to try documents")
+    create = commands.add_parser("create-franchise", help="a franchise that can log in to the panel, and its owner (the password comes from PANEL_PASSWORD, never from the command line)")
+    create.add_argument("--franchise", required=True)
+    create.add_argument("--email", required=True, help="the franchise's own panel login")
+    create.add_argument("--owner", required=True, help="the owner's full name")
+    create.add_argument("--whatsapp", required=True, help="the owner's WhatsApp, with country code")
+    create.add_argument("--slug", help="a short unique identifier (default: made from the name)")
+    access = commands.add_parser("set-panel-access", help="give a person of the team their own panel login (the password comes from PANEL_PASSWORD)")
+    access.add_argument("--whatsapp", required=True)
+    access.add_argument("--email", required=True)
+    access.add_argument("--platform", action="store_true", help="also make them the platform administrator")
     copy = commands.add_parser("copy-franchises", help="copy franchises and salespeople from the OLD database (read only) "
                                                        "into this freshly initialized one")
     copy.add_argument("--from-env", required=True,
@@ -306,6 +316,22 @@ def main(argv: list[str]) -> int:
         with psycopg.connect(database_url()) as conn:
             ids = provision.seed_sample_operations_for(conn, args.whatsapp)
         print(f"added {len(ids)} sample quotes")
+        return 0
+    if args.command in ("create-franchise", "set-panel-access"):
+        password = os.environ.get("PANEL_PASSWORD", "")
+        if not password:
+            print("set PANEL_PASSWORD in the environment first (the password is never taken from the command line)", file=sys.stderr)
+            return 2
+        try:
+            with psycopg.connect(database_url()) as conn:
+                if args.command == "create-franchise":
+                    tenant_id, owner_id = provision.create_franchise(conn, franchise=args.franchise, email=args.email, password=password, owner=args.owner, whatsapp=args.whatsapp, slug=args.slug)
+                    print(f"franchise {tenant_id}, owner {owner_id}")
+                else:
+                    print(f"person {provision.set_panel_access(conn, whatsapp=args.whatsapp, email=args.email, password=password, platform=args.platform)} can log in")
+        except provision.ProvisionError as error:
+            print(f"refused: {error}", file=sys.stderr)
+            return 1
         return 0
     if args.command == "seed-franchise":
         with psycopg.connect(database_url()) as conn:

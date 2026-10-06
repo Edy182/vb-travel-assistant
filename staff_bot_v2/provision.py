@@ -87,6 +87,73 @@ def seed_franchise(conn, *, franchise: str, salesperson: str, whatsapp: str) -> 
     return tenant_id, salesperson_id
 
 
+def _check_new_email_and_number(cur, email: str, number: str | None, *, but_person: int | None = None) -> None:
+    """The email names exactly one door and the number exactly one person, across ALL franchises (the bot ignores a number that matches two people)."""
+    cur.execute("SELECT 1 FROM tenants WHERE lower(email) = %s UNION ALL SELECT 1 FROM vendedores WHERE lower(email) = %s AND id IS DISTINCT FROM %s", (email, email, but_person))
+    if cur.fetchone():
+        raise ProvisionError(f"the email {email} is already in use")
+    if number:
+        cur.execute("SELECT 1 FROM vendedores WHERE right(regexp_replace(whatsapp, '\\D', '', 'g'), 10) = %s AND activo AND id IS DISTINCT FROM %s", (re.sub(r"\D", "", number)[-10:], but_person))
+        if cur.fetchone():
+            raise ProvisionError(f"the number {number} already belongs to another person")
+
+
+def create_franchise(conn, *, franchise: str, email: str, password: str, owner: str, whatsapp: str, slug: str | None = None) -> tuple[int, int]:
+    """A franchise that can LOG IN and its owner, who can write to the bot (2026-10-06: the old app is retired, so this is how a franchise is born). The franchise's own door is `email` + `password`; the owner is a person with
+    that WhatsApp and `es_dueno`. Returns (tenant_id, owner_id). Only inserts; a repeated slug, email or number is refused."""
+    from werkzeug.security import generate_password_hash
+
+    from staff_bot_v2.panel_auth import MIN_PASSWORD, normalize_whatsapp
+    name = " ".join(franchise.split())
+    owner_name = " ".join(owner.split())
+    email = email.strip().lower()
+    slug = slug or re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    number = normalize_whatsapp(whatsapp)
+    if len(name) < 2 or len(owner_name) < 2 or not slug:
+        raise ProvisionError("the franchise and the owner need a name")
+    if "@" not in email:
+        raise ProvisionError(f"{email!r} is not an email")
+    if len(password) < MIN_PASSWORD:
+        raise ProvisionError(f"the password needs at least {MIN_PASSWORD} characters")
+    if number is None:
+        raise ProvisionError(f"{whatsapp!r} doesn't look like a phone number with its country code")
+    with conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM tenants WHERE slug = %s", (slug,))
+        if cur.fetchone():
+            raise ProvisionError(f"the slug {slug!r} is already in use: pass another with --slug")
+        _check_new_email_and_number(cur, email, number)
+        cur.execute("INSERT INTO tenants (slug, name, email, password_hash) VALUES (%s, %s, %s, %s) RETURNING id", (slug, name, email, generate_password_hash(password)))
+        (tenant_id,) = cur.fetchone()
+        cur.execute("INSERT INTO vendedores (tenant_id, nombre, whatsapp, es_dueno) VALUES (%s, %s, %s, TRUE) RETURNING id", (tenant_id, owner_name, number))
+        (owner_id,) = cur.fetchone()
+    conn.commit()
+    return tenant_id, owner_id
+
+
+def set_panel_access(conn, *, whatsapp: str, email: str, password: str, platform: bool = False) -> int:
+    """Gives a person of the team (found by the last ten digits of their WhatsApp, exactly one) their own panel login, and the platform administrator's flag if `platform`. The person logins of the old database were NOT copied
+    (`COPIED_SALESPERSON_COLUMNS`), so this is how they come back. Returns the person's id."""
+    from werkzeug.security import generate_password_hash
+
+    from staff_bot_v2.panel_auth import MIN_PASSWORD
+    email = email.strip().lower()
+    if "@" not in email:
+        raise ProvisionError(f"{email!r} is not an email")
+    if len(password) < MIN_PASSWORD:
+        raise ProvisionError(f"the password needs at least {MIN_PASSWORD} characters")
+    tail = re.sub(r"\D", "", whatsapp)[-10:]
+    with conn.cursor() as cur:
+        cur.execute("SELECT id FROM vendedores WHERE right(regexp_replace(whatsapp, '\\D', '', 'g'), 10) = %s AND activo", (tail,))
+        found = cur.fetchall()
+        if len(found) != 1:
+            raise ProvisionError(f"the number {whatsapp} matched {len(found)} active people; expected exactly 1")
+        (person_id,) = found[0]
+        _check_new_email_and_number(cur, email, None, but_person=person_id)
+        cur.execute("UPDATE vendedores SET email = %s, password_hash = %s, es_plataforma = es_plataforma OR %s WHERE id = %s", (email, generate_password_hash(password), platform, person_id))
+    conn.commit()
+    return person_id
+
+
 SAMPLE_OPERATIONS = (("Julián Rivas Carmona", "Japón"), ("Marisol Ruiz", "Cancún"), ("Fernando Zapata Burgos", "Punta Cana"))
 
 

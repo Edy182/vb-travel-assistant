@@ -12,9 +12,14 @@ const STAFF_BOT_PATHS = [
   /^\/api\/crm\/ventas\/\d+\/documentos$/,
   /^\/api\/crm\/documentos\/\d+$/,
   /^\/api\/crm\/monitor(\/\d+\/\d+)?$/,   // the Staff Bot monitor (administrator only)
+  /^\/api\/crm\/equipo(\/\d+)?$/,   // the franchise team: who may write to the bot and enter the panel (owners only)
 ];
+// The login moves to the staff bot when the panel says so (PANEL_AUTH=staffbot): the old app is retired and its database is no longer the one that matters.
+// Off by default: until then the login, the session check and the logout stay where they were.
+const AUTH_FROM_STAFF_BOT = process.env.PANEL_AUTH === "staffbot" && Boolean(STAFF_BOT_URL);
 
 function backendFor(path: string): string {
+  if (AUTH_FROM_STAFF_BOT && path === "/api/auth/check") return STAFF_BOT_URL;
   return STAFF_BOT_URL && STAFF_BOT_PATHS.some((pattern) => pattern.test(path)) ? STAFF_BOT_URL : FLASK_URL;
 }
 
