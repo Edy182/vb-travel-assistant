@@ -36,7 +36,7 @@ from pydantic import BaseModel, Field
 
 from staff_bot_v2 import llm, spend
 from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS
-from staff_bot_v2.operation_data import CURRENCIES, Field as OperationField, Kind, OperationData, missing  # noqa: F401  (re-exported for the evaluation runner)
+from staff_bot_v2.operation_data import CURRENCIES, Field as OperationField, Kind, OperationData, missing, pesos_only  # noqa: F401  (re-exported for the evaluation runner)
 
 # Chosen 2026-09-29 from the evaluation in document 06: Sonnet 5.5 resisted the injected instructions in 3 of 3 runs (Haiku 4.5 obeyed one),
 # and made no invented value the labels are not disputed on. It costs ~0.010 USD a reading against ~0.004; registering is a few a day, so quality decides.
@@ -261,9 +261,14 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
             dropped["commission"] = "not an amount"
         else:
             fields["commission"] = amount
+    foreign = False
     if "currency" in values:
         code = values["currency"].strip().upper()
-        if code in CURRENCIES:
+        if code in CURRENCIES and code != "MXN" and pesos_only():   # PESOS_ONLY: told to the person (the price is asked in pesos), and the amount is NOT taken as pesos
+            doubts["currency_foreign"] = code
+            dropped["currency"] = f"{code}: for now only pesos"
+            foreign = True
+        elif code in CURRENCIES:
             fields["currency"] = code
         else:
             dropped["currency"] = f"{code!r} is not one of {CURRENCIES}"
@@ -291,6 +296,9 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
             fields[key] = " ".join(values[name].split())
 
     said = [word for word in re.split(r"[\s,;]+", values.get("not_remembered", "").lower()) if word]
+    if foreign:
+        fields.pop("price", None)
+        dropped["price"] = "the amount is in a currency the bot does not handle for now"
     forgotten = tuple(word for word in said if word in ("commission", "supplier", "all")) or (("all",) if said and said[0] in ("true", "yes", "sí", "si", "1") else ())
     return Extraction(OperationData(**fields), doubts, dropped, price_unit_unclear, forgotten)
 

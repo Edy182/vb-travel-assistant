@@ -179,3 +179,11 @@ def test_the_commission_and_the_supplier_may_be_unknown_only_in_a_settled_sale_o
     assert Field.COMMISSION in missing(past.with_(paid_in_full=None), today)                      # not said to be paid
     assert Field.COMMISSION in missing(past.with_(departure_date=date(2026, 12, 20), return_date=date(2026, 12, 27)), today)   # a trip still to come
     assert missing(past.with_(unknown_fields=("supplier",)), today) == [Field.COMMISSION]        # only what was said not to be remembered
+
+
+def test_with_pesos_only_the_currency_is_never_missing_and_without_it_it_still_is(monkeypatch):
+    monkeypatch.delenv("PESOS_ONLY", raising=False)
+    assert missing(sale(currency=None)) == [Field.CURRENCY]
+    monkeypatch.setenv("PESOS_ONLY", "1")
+    assert missing(sale(currency=None)) == []                                  # a sale with no currency said is in pesos
+    assert ready_to_confirm(sale(currency=None))

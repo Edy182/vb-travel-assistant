@@ -166,7 +166,7 @@ def convert_quote(conn, tenant_id: int, salesperson_id: int, is_owner: bool, dat
                 "UPDATE operations SET type = 'sale', sale_price = %s, sale_date = %s, commission = %s, commission_currency = %s, currency = %s, supplier_id = %s, supplier_name = %s, "
                 "payment_due_date = %s, booking_number = COALESCE(NULLIF(%s, ''), booking_number), sale_date_precision = %s, settled_on_registration = %s, version = version + 1, updated_at = now() "
                 "WHERE id = %s AND tenant_id = %s AND version = %s",
-                (data.price, data.operation_date or today, data.commission, data.commission_currency, data.currency, supplier_id, data.supplier_name or "", data.payment_due_date,
+                (data.price, data.operation_date or today, data.commission, data.commission_currency, data.currency or "MXN", supplier_id, data.supplier_name or "", data.payment_due_date,
                  data.booking_number or "", "month" if data.operation_date and data.operation_date_precision == "month" else "day",
                  bool(data.paid_in_full) and (data.commission is None or supplier_id is None or data.payment_due_date is None), operation_id, tenant_id, version_read))
             if cur.rowcount != 1:  # cannot happen under the lock; if it ever does it is a refusal, not a silent no-op

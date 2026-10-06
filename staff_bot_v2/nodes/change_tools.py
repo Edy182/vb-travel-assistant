@@ -30,7 +30,7 @@ import psycopg
 from staff_bot_v2.contracts import ClosureReason
 from staff_bot_v2.nodes.write_operation import find_or_create_supplier
 from staff_bot_v2.nodes.resolve_supplier import normalize_supplier_name
-from staff_bot_v2.operation_data import CURRENCIES, Kind, OperationData, clean_name, has_last_name, problems
+from staff_bot_v2.operation_data import CURRENCIES, Kind, OperationData, clean_name, has_last_name, pesos_only, problems
 
 MAX_TEXT = 200
 MAX_NOTES = 500
@@ -246,6 +246,8 @@ def refusal(operation: OperationForChange, changes: list[Change], *, salesperson
             return f"{spec.label[0].upper() + spec.label[1:]} es obligatorio y no se puede dejar vacío: dime el nuevo valor."
         if change.field == "currency" and operation.type != "sale":
             return "la moneda solo se cambia en una venta."
+        if change.field == "currency" and pesos_only() and change.value not in (None, "MXN"):
+            return "por ahora solo manejo pesos. Dime el monto en pesos."
         if change.field in ("commission", "payment_due_date") and operation.type != "sale" and change.value is None:
             continue
     after = {**operation.values, **{change.field: change.value for change in changes}}
