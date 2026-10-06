@@ -20,6 +20,7 @@ import { PageTransition } from "@/components/page-transition";
 import { Encabezado, Fondo, Vacio } from "@/components/tremor/shell";
 import { Button } from "@/components/tremor/Button";
 import { Input } from "@/components/tremor/Input";
+import { SugerirContrasena } from "@/components/sugerir-contrasena";
 import { Badge } from "@/components/tremor/Badge";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRoot, TableRow } from "@/components/tremor/Table";
 
@@ -142,6 +143,7 @@ export default function EquipoPage() {
                   onChange={(e) => setFormulario({ ...formulario, password: e.target.value })}
                 />
               </label>
+              <SugerirContrasena onSugerida={(frase) => setFormulario({ ...formulario, password: frase })} />
               <p className="text-sm text-gray-500 sm:col-span-2">
                 El WhatsApp se escribe con clave de país. Con usuario y contraseña (mínimo 8 caracteres), la persona también puede entrar al panel.
               </p>
@@ -186,6 +188,7 @@ export default function EquipoPage() {
                   required
                 />
               </label>
+              <SugerirContrasena onSugerida={(frase) => setClaveNueva({ ...claveNueva, password: frase })} />
               <div className="flex gap-2 sm:col-span-2">
                 <Button type="submit">Guardar contraseña</Button>
                 <Button type="button" variant="secondary" onClick={() => setConClave(null)}>
