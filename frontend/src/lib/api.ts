@@ -238,3 +238,36 @@ export async function getChatStaff(franquicia: number, persona: number) {
   if (!res.ok) throw new Error(`chat ${res.status}`);
   return res.json();
 }
+
+/** Una persona del equipo de la franquicia (`/api/crm/equipo`). */
+export interface Persona {
+  id: number;
+  nombre: string;
+  whatsapp: string;
+  email: string;
+  es_dueno: boolean;
+  activo: boolean;
+  acceso_panel: boolean;
+}
+
+export async function getEquipo(): Promise<Persona[]> {
+  const res = await fetchAPI("/api/crm/equipo");
+  return (await res.json()).equipo ?? [];
+}
+
+type Resultado = { ok: true; persona: Persona } | { ok: false; error: string };
+
+async function resultadoDe(res: Response): Promise<Resultado> {
+  const cuerpo = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true, persona: cuerpo.persona } : { ok: false, error: cuerpo.error || "No se pudo guardar." };
+}
+
+/** Da de alta a alguien: desde ese momento el bot le contesta. */
+export async function agregarPersona(datos: Record<string, string>): Promise<Resultado> {
+  return resultadoDe(await fetchAPI("/api/crm/equipo", { method: "POST", body: JSON.stringify(datos) }));
+}
+
+/** Desactiva o reactiva a alguien, o le cambia el nombre, el correo o la contraseña del panel. */
+export async function cambiarPersona(id: number, datos: Record<string, unknown>): Promise<Resultado> {
+  return resultadoDe(await fetchAPI(`/api/crm/equipo/${id}`, { method: "PATCH", body: JSON.stringify(datos) }));
+}

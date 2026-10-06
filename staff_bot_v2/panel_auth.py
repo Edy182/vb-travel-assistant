@@ -1,0 +1,230 @@
+# -*- coding: utf-8 -*-
+"""The panel's login and the team of each franchise, served by the staff bot (2026-10-06, Edgar: the old server is retired).
+
+Until now the login, the franchises and each person's access lived in the OLD app and its OWN database; this service only read the session cookie that app made. With the old app going away there must be ONE place
+for people and franchises: this service's database. What moves here:
+
+- `POST /login`, `GET /logout`, `GET /api/auth/check`: the same two doors as before. The franchise's own (an email and a password per agency: the hash was copied, so it keeps working) and each person's (a salesperson's
+  email and password, which were NOT copied: they are set again with `set-panel-access` or from the Equipo page). The answer keeps the shape the panel already reads.
+- `GET/POST /api/crm/equipo`, `PATCH /api/crm/equipo/<id>`: who may write to the bot and who may enter the panel. Only an owner of the franchise (`es_dueno`) or the franchise's own door.
+
+**Reversible:** nothing here is used until the panel's login points at this service (`PANEL_AUTH=staffbot` on the panel); the old routes stay where they are.
+
+What it protects. (1) The password check is Werkzeug's, the same as the old app's (copied hashes keep working), and it runs against a dummy hash when the email is unknown, so the time does not say whether an email exists.
+(2) After `MAX_FAILS` failures for an email, `LOCK_SECONDS` of 429: per process (the web service runs two), so the real limit is a bit higher; a guess with ONE heuristic name: the lock is per email and not per
+address because the panel's server is the one that calls, so an attacker can lock an agency's door for five minutes, which is the price. (3) Every team query filters by the franchise of the SESSION. (4) A number that already belongs
+to another person of ANY franchise is refused (the bot ignores a number that matches two people), without saying whose.
+
+Nothing in this file imports `langgraph` or `langchain`.
+"""
+from __future__ import annotations
+
+import re
+import time
+from functools import wraps
+
+from flask import jsonify, request, session
+from werkzeug.security import check_password_hash, generate_password_hash
+
+MAX_FAILS = 5
+LOCK_SECONDS = 300
+MIN_PASSWORD = 8
+DUMMY_HASH = generate_password_hash("not-a-real-password")   # compared against when the email is unknown: the same work either way
+_failures: dict[str, list[float]] = {}
+
+EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def digits(value: str | None) -> str:
+    return re.sub(r"\D", "", value or "")
+
+
+def normalize_whatsapp(raw: str | None) -> str | None:
+    """The number as the bot sends to it: «+» and the country code. Ten digits are a Mexican mobile (WhatsApp writes it with the 1: +521…); eleven to fifteen already carry their country code. None if it cannot be a
+    number. Matching an inbound message uses only the last ten digits, so the prefix matters for SENDING."""
+    only = digits(raw)
+    if len(only) == 10:
+        return "+521" + only
+    if 11 <= len(only) <= 15:
+        return "+" + only
+    return None
+
+
+def _locked(email: str) -> bool:
+    now = time.time()
+    recent = [t for t in _failures.get(email, []) if now - t < LOCK_SECONDS]
+    _failures[email] = recent
+    return len(recent) >= MAX_FAILS
+
+
+def _failed(email: str) -> None:
+    _failures.setdefault(email, []).append(time.time())
+
+
+def register(app, *, db) -> None:
+    """Adds the routes. `db()` is the request's connection. The session secret was already set by `panel_api.register`."""
+
+    # ---- the login ----
+
+    @app.post("/login")
+    def panel_login():
+        body = request.get_json(silent=True) or request.form
+        email = (body.get("email") or "").strip().lower()
+        password = body.get("password") or ""
+        if not email or not password:
+            return jsonify({"success": False, "error": "Invalid credentials"}), 401
+        if _locked(email):
+            return jsonify({"success": False, "error": "Too many attempts"}), 429
+        conn = db()
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, name, password_hash, is_admin FROM tenants WHERE lower(email) = %s AND active", (email,))
+            door = cur.fetchone()
+            person = None
+            if not (door and check_password_hash(door[2], password)):
+                door = None
+                cur.execute("SELECT v.id, v.nombre, v.tenant_id, v.password_hash, v.es_plataforma, v.es_dueno, t.name FROM vendedores v JOIN tenants t ON t.id = v.tenant_id "
+                            "WHERE lower(v.email) = %s AND v.password_hash IS NOT NULL AND v.activo AND t.active", (email,))
+                person = cur.fetchone()
+                if not (person and check_password_hash(person[3], password)):
+                    check_password_hash(DUMMY_HASH, password)   # the same work when nothing matched
+                    person = None
+        if door is None and person is None:
+            _failed(email)
+            return jsonify({"success": False, "error": "Invalid credentials"}), 401
+        _failures.pop(email, None)
+        session.clear()
+        session["authenticated"] = True
+        if door is not None:
+            session.update(tenant_id=door[0], tenant_name=door[1], is_admin=bool(door[3]), vendedor_id=None, vendedor_nombre="", es_dueno=True)
+        else:
+            session.update(tenant_id=person[2], tenant_name=person[6], is_admin=bool(person[4]), vendedor_id=person[0], vendedor_nombre=person[1], es_dueno=bool(person[5]))
+        return jsonify({"success": True, "tenant_name": session["tenant_name"], "is_admin": session["is_admin"]})
+
+    @app.route("/logout", methods=["GET", "POST"])
+    def panel_logout():
+        session.clear()
+        return jsonify({"ok": True})
+
+    @app.get("/api/auth/check")
+    def panel_auth_check():
+        if not session.get("authenticated") or not session.get("tenant_id"):
+            return jsonify({"authenticated": False}), 401
+        with db().cursor() as cur:
+            cur.execute("SELECT count(*) FROM vendedores WHERE tenant_id = %s AND activo", (session["tenant_id"],))
+            (active,) = cur.fetchone()
+        return jsonify({"authenticated": True, "tenant_id": session["tenant_id"], "tenant_name": session.get("tenant_name", ""), "is_admin": bool(session.get("is_admin")),
+                        "bot_clientes_activo": False, "staff_activos": active, "es_dueno": bool(session.get("es_dueno")), "vendedor_nombre": session.get("vendedor_nombre", "")})
+
+    # ---- the team ----
+
+    def owner_only(view):
+        """Only an owner of the franchise (or its own door) manages the team; the franchise comes from the session, never from the request."""
+        @wraps(view)
+        def guarded(*args, **kwargs):
+            if not session.get("authenticated") or not session.get("tenant_id"):
+                return jsonify({"error": "Unauthorized"}), 401
+            if not session.get("es_dueno"):
+                return jsonify({"error": "Forbidden"}), 403
+            return view(session["tenant_id"], *args, **kwargs)
+        return guarded
+
+    def member(row) -> dict:
+        return {"id": row[0], "nombre": row[1], "whatsapp": row[2] or "", "email": row[3] or "", "es_dueno": bool(row[4]), "activo": bool(row[5]), "acceso_panel": bool(row[6])}
+
+    columns = "id, nombre, whatsapp, email, es_dueno, activo, (password_hash IS NOT NULL)"
+
+    def taken(cur, number: str, *, but: int | None = None) -> bool:
+        """Another ACTIVE person, of any franchise, with that number (its last ten digits): the bot would ignore both."""
+        cur.execute("SELECT 1 FROM vendedores WHERE right(regexp_replace(whatsapp, '\\D', '', 'g'), 10) = %s AND activo AND id IS DISTINCT FROM %s", (digits(number)[-10:], but))
+        return cur.fetchone() is not None
+
+    def email_taken(cur, email: str, *, but: int | None = None) -> bool:
+        """The email is how a person or an agency enters: it must name exactly one door (a franchise's, or another person's, of ANY franchise)."""
+        cur.execute("SELECT 1 FROM tenants WHERE lower(email) = %s UNION ALL SELECT 1 FROM vendedores WHERE lower(email) = %s AND id IS DISTINCT FROM %s", (email, email, but))
+        return cur.fetchone() is not None
+
+    def bad_extras(email, password):
+        if email and not EMAIL.match(email):
+            return "Ese correo no parece un correo."
+        if password and len(password) < MIN_PASSWORD:
+            return f"La contraseña necesita al menos {MIN_PASSWORD} caracteres."
+        if password and not email:
+            return "Para darle acceso al panel hace falta su correo."
+        return None
+
+    @app.get("/api/crm/equipo")
+    @owner_only
+    def team_list(tenant_id):
+        with db().cursor() as cur:
+            cur.execute(f"SELECT {columns} FROM vendedores WHERE tenant_id = %s ORDER BY activo DESC, es_dueno DESC, nombre", (tenant_id,))
+            return jsonify({"equipo": [member(r) for r in cur.fetchall()]})
+
+    @app.post("/api/crm/equipo")
+    @owner_only
+    def team_add(tenant_id):
+        body = request.get_json(silent=True) or {}
+        name = " ".join(str(body.get("nombre") or "").split())
+        number = normalize_whatsapp(body.get("whatsapp"))
+        email = str(body.get("email") or "").strip().lower() or None
+        password = body.get("password") or None
+        if len(name) < 2 or len(name) > 80:
+            return jsonify({"error": "Escribe su nombre completo."}), 400
+        if number is None:
+            return jsonify({"error": "Ese número de WhatsApp no parece válido: escríbelo con su clave de país."}), 400
+        if (problem := bad_extras(email, password)):
+            return jsonify({"error": problem}), 400
+        conn = db()
+        with conn.cursor() as cur:
+            if taken(cur, number):
+                return jsonify({"error": "Ese número ya está registrado con otra persona."}), 409
+            if email and email_taken(cur, email):
+                return jsonify({"error": "Ese correo ya está en uso."}), 409
+            cur.execute("INSERT INTO vendedores (tenant_id, nombre, whatsapp, email, password_hash, es_dueno) VALUES (%s, %s, %s, %s, %s, FALSE) "
+                        f"RETURNING {columns}", (tenant_id, name, number, email, generate_password_hash(password) if password else None))
+            row = cur.fetchone()
+        conn.commit()
+        return jsonify({"persona": member(row)}), 201
+
+    @app.patch("/api/crm/equipo/<int:person_id>")
+    @owner_only
+    def team_change(tenant_id, person_id):
+        body = request.get_json(silent=True) or {}
+        conn = db()
+        with conn.cursor() as cur:
+            cur.execute("SELECT es_dueno, whatsapp, email FROM vendedores WHERE id = %s AND tenant_id = %s FOR UPDATE", (person_id, tenant_id))
+            found = cur.fetchone()
+            if found is None:
+                return jsonify({"error": "No encontrado"}), 404
+            is_owner, number, stored_email = found
+            sets, params = [], []
+            if "activo" in body:
+                if is_owner and not body["activo"]:
+                    return jsonify({"error": "Un dueño no se desactiva desde aquí."}), 409
+                if body["activo"] and number and taken(cur, number, but=person_id):
+                    return jsonify({"error": "Ese número ya está activo con otra persona."}), 409
+                sets.append("activo = %s")
+                params.append(bool(body["activo"]))
+            if "nombre" in body:
+                name = " ".join(str(body["nombre"] or "").split())
+                if len(name) < 2 or len(name) > 80:
+                    return jsonify({"error": "Escribe su nombre completo."}), 400
+                sets.append("nombre = %s")
+                params.append(name)
+            email = str(body["email"] or "").strip().lower() or None if "email" in body else stored_email
+            password = body.get("password") or None
+            if (problem := bad_extras(email if ("email" in body or password) else None, password)):
+                return jsonify({"error": problem}), 400
+            if "email" in body and email and email != stored_email and email_taken(cur, email, but=person_id):
+                return jsonify({"error": "Ese correo ya está en uso."}), 409
+            if "email" in body:
+                sets.append("email = %s")
+                params.append(email)
+            if password:
+                sets.append("password_hash = %s")
+                params.append(generate_password_hash(password))
+            if not sets:
+                return jsonify({"error": "No hay nada que cambiar."}), 400
+            cur.execute(f"UPDATE vendedores SET {', '.join(sets)} WHERE id = %s AND tenant_id = %s RETURNING {columns}", (*params, person_id, tenant_id))
+            row = cur.fetchone()
+        conn.commit()
+        return jsonify({"persona": member(row)})

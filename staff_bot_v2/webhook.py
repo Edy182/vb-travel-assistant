@@ -313,6 +313,8 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
     if panel_secret:   # the panel's CRM screens read from here; off unless the old app's session secret is given (panel_api.py)
         from staff_bot_v2 import panel_api
         panel_api.register(app, db=db, storage=storage, secret=panel_secret, rates_fetch=rates_fetch)
+        from staff_bot_v2 import panel_auth
+        panel_auth.register(app, db=db)   # the login and the team: the old app is retired (panel_auth.py)
 
     return app
 

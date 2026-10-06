@@ -89,9 +89,14 @@ export function Sidebar({
 
   // Arranca en false para que la sección de sistema no parpadee visible
   // mientras se resuelve la sesión.
-  const { is_admin: esAdmin, bot_clientes_activo: chatClientes } = useSesion();
+  const { is_admin: esAdmin, bot_clientes_activo: chatClientes, es_dueno: esDueno } = useSesion();
   const secciones = SECCIONES.filter(
     (s) => !s.soloConChatClientes || chatClientes
+  ).map((s) =>
+    // «Equipo» solo para los dueños de la franquicia (quien agrega o quita gente del bot).
+    s.items[0]?.href === "/dashboard" && esDueno
+      ? { ...s, items: [...s.items, { href: "/dashboard/equipo", icon: Users, label: "Equipo" }] }
+      : s
   );
 
   useEffect(() => {
