@@ -24,7 +24,7 @@ from datetime import date
 
 from staff_bot_v2.nodes.find_operation import MATCH_THRESHOLD, folio_in, significant_words
 from staff_bot_v2.nodes.write_operation import NotReadyError, find_or_create_supplier
-from staff_bot_v2.operation_data import Kind, OperationData, missing, problems
+from staff_bot_v2.operation_data import Kind, OperationData, clean_name, closed_history, missing, problems
 
 MAX_QUOTES_OFFERED = 5
 
@@ -137,7 +137,7 @@ def load_quote(conn, tenant_id: int, operation_id: int) -> QuoteToConvert | None
 def convert_quote(conn, tenant_id: int, salesperson_id: int, is_owner: bool, data: OperationData, *, operation_id: int, version_read: int, today: date,
                   proposal_id: int | None = None, commit: bool = True) -> ConvertedOperation:
     """Writes the conversion. `commit=False` leaves the transaction to the caller (the confirmation writes this and marks its proposal executed in ONE transaction)."""
-    absent, wrong = missing(data), problems(data)
+    absent, wrong = missing(data, today), problems(data)
     if data.kind != Kind.SALE or absent or wrong:
         raise NotReadyError(f"not ready to convert: missing {[f.value for f in absent]}, problems {[p.code for p in wrong]}")
     try:
@@ -160,14 +160,15 @@ def convert_quote(conn, tenant_id: int, salesperson_id: int, is_owner: bool, dat
                 cur.execute("SELECT 1 FROM suppliers WHERE id = %s AND tenant_id = %s AND deleted_at IS NULL", (supplier_id, tenant_id))
                 if cur.fetchone() is None:
                     raise ConversionConflict("el proveedor ya no está en tu directorio")
-            else:  # a quote may keep just the supplier's name; a sale needs the entry (the table's CHECK), so it is added in this same transaction
+            elif clean_name(data.supplier_name) or not (closed_history(data, today) and "supplier" in data.unknown_fields):   # a quote may keep just the supplier's name; a sale needs the entry (the table's CHECK), so it is added in this same transaction
                 supplier_id = find_or_create_supplier(cur, tenant_id, salesperson_id, data.supplier_name, proposal_id)
             cur.execute(
                 "UPDATE operations SET type = 'sale', sale_price = %s, sale_date = %s, commission = %s, commission_currency = %s, currency = %s, supplier_id = %s, supplier_name = %s, "
-                "payment_due_date = %s, booking_number = COALESCE(NULLIF(%s, ''), booking_number), sale_date_precision = %s, version = version + 1, updated_at = now() "
+                "payment_due_date = %s, booking_number = COALESCE(NULLIF(%s, ''), booking_number), sale_date_precision = %s, settled_on_registration = %s, version = version + 1, updated_at = now() "
                 "WHERE id = %s AND tenant_id = %s AND version = %s",
                 (data.price, data.operation_date or today, data.commission, data.commission_currency, data.currency, supplier_id, data.supplier_name or "", data.payment_due_date,
-                 data.booking_number or "", "month" if data.operation_date and data.operation_date_precision == "month" else "day", operation_id, tenant_id, version_read))
+                 data.booking_number or "", "month" if data.operation_date and data.operation_date_precision == "month" else "day",
+                 bool(data.paid_in_full) and (data.commission is None or supplier_id is None or data.payment_due_date is None), operation_id, tenant_id, version_read))
             if cur.rowcount != 1:  # cannot happen under the lock; if it ever does it is a refusal, not a silent no-op
                 raise ConversionConflict("esa cotización cambió mientras confirmabas")
             for field, before, after in (("type", "quote", "sale"), ("sale_price", None if quoted is None else str(quoted), str(data.price))):

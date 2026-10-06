@@ -164,14 +164,14 @@ def _create_core(cur) -> None:
             created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
             updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
 
-            -- A sale requires commission and supplier; a quote does not (document
-            -- 02, rule REG-02). Possible because only confirmed records land here:
-            -- an incomplete draft lives in `drafts`, not here. The due date is
-            -- required by the code (`operation_data.missing`) EXCEPT on a sale
-            -- registered as already paid, which has none (2026-10-05).
+            -- A sale requires commission, supplier and a due date; a quote does
+            -- not (document 02, rule REG-02). Possible because only confirmed
+            -- records land here: an incomplete draft lives in `drafts`, not here.
+            -- (This is the first definition; `migrate` replaces it below with the
+            -- one that excuses a sale registered as already settled.)
             CONSTRAINT operations_sale_required_fields CHECK (
                 type = 'quote'
-                OR (commission IS NOT NULL AND supplier_id IS NOT NULL)
+                OR (commission IS NOT NULL AND supplier_id IS NOT NULL AND payment_due_date IS NOT NULL)
             ),
             CONSTRAINT operations_return_not_before_departure CHECK (
                 return_date IS NULL OR departure_date IS NULL OR return_date >= departure_date
@@ -183,14 +183,17 @@ def _create_core(cur) -> None:
             )
         )
     """)
-    # 2026-10-05 (Edgar): a sale registered as already paid has no due date, so the table stops requiring it (the code still asks for it on every other sale). Replaces the constraint a database created before this date has; the
-    # test of the definition makes it a no-op afterwards. Rollback: re-add the old constraint (it fails while a sale without a due date exists, which is the point).
+    # 2026-10-05 (Edgar): a sale of a trip that already happened and is already paid, registered as such, may lack commission, supplier and due date (the person does not remember them). It is MARKED, so the table still
+    # requires all three of every other sale (this closes the hole of the first relaxation of this day, which let any sale lack the due date). Existing rows that lack one of them are marked (they could only be paid sales).
+    cur.execute("ALTER TABLE operations ADD COLUMN IF NOT EXISTS settled_on_registration BOOLEAN NOT NULL DEFAULT FALSE")
     cur.execute("""
         DO $$ BEGIN
             IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'operations_sale_required_fields' AND conrelid = 'operations'::regclass
-                       AND pg_get_constraintdef(oid) LIKE '%payment_due_date%') THEN
+                       AND pg_get_constraintdef(oid) NOT LIKE '%settled_on_registration%') THEN
                 ALTER TABLE operations DROP CONSTRAINT operations_sale_required_fields;
-                ALTER TABLE operations ADD CONSTRAINT operations_sale_required_fields CHECK (type = 'quote' OR (commission IS NOT NULL AND supplier_id IS NOT NULL));
+                UPDATE operations SET settled_on_registration = TRUE WHERE type = 'sale' AND (commission IS NULL OR supplier_id IS NULL OR payment_due_date IS NULL);
+                ALTER TABLE operations ADD CONSTRAINT operations_sale_required_fields CHECK (
+                    type = 'quote' OR settled_on_registration OR (commission IS NOT NULL AND supplier_id IS NOT NULL AND payment_due_date IS NOT NULL));
             END IF;
         END $$
     """)

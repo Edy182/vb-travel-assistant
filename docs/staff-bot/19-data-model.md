@@ -56,7 +56,7 @@ Every table carries `id`, `tenant_id INTEGER NOT NULL REFERENCES tenants(id)`, `
 | `booking_number`, `notes` | Text |
 | `closure_reason`, `closure_detail` | Why it fell through or got cancelled, from a fixed list; "data entry error" doesn't count in reports |
 | `version` | `INTEGER NOT NULL DEFAULT 1`; increases on every change |
-Integrity constraints, possible because only confirmed records land here: `CHECK (type = 'quote' OR (commission IS NOT NULL AND supplier_id IS NOT NULL AND payment_due_date IS NOT NULL))`
+Integrity constraints, possible because only confirmed records land here: `CHECK (type = 'quote' OR settled_on_registration OR (commission IS NOT NULL AND supplier_id IS NOT NULL AND payment_due_date IS NOT NULL))` (2026-10-05: `settled_on_registration` marks a sale of a past trip registered as already paid, which may lack the three; document 06)
 and `CHECK (return_date IS NULL OR return_date >= departure_date)`. Reports by `sale_date`, never by `created_at` alone.
 
 **`drafts`** (what the bot builds before confirming)

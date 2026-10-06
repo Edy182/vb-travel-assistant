@@ -83,6 +83,7 @@ class OperationData:
     notes: str | None = None
     extra_passengers: tuple[str, ...] = field(default=())
     operation_date: date | None = None        # quote date or booking date; proposed by the bot and shown (REG-06)
+    unknown_fields: tuple[str, ...] = ()      # «commission» and/or «supplier»: the person does not remember them. Only honored for a sale already settled whose trip already happened (`closed_history`): it is saved without them (2026-10-05)
     operation_date_precision: str | None = None   # SALES only. None = a real day. "month" = only the month is known: `operation_date` is the first of it. "unknown" = the person does not remember: settled to the trip's month by `settle_sale_date`
 
     def with_(self, **changes) -> "OperationData":
@@ -116,7 +117,7 @@ class OperationData:
         for key in ("price", "commission"):
             if values.get(key) is not None:
                 values[key] = Decimal(values[key])
-        for key in ("children_ages", "extra_passengers"):
+        for key in ("children_ages", "extra_passengers", "unknown_fields"):
             values[key] = tuple(values.get(key) or ())
         return cls(**values)
 
@@ -167,8 +168,14 @@ def commission_currency_settled(data: OperationData) -> bool:
     return (data.commission is None or data.currency not in CURRENCIES or data.currency == "MXN" or data.commission_currency in CURRENCIES)
 
 
-def missing(data: OperationData) -> list[Field]:
-    """What the person still has to give, in asking order. Empty means it can be confirmed."""
+def closed_history(data: OperationData, today: date | None) -> bool:
+    """A sale of a trip that already happened and is already paid (said by the person): the case in which the commission and the supplier may be «sin dato» if the person does not remember them (Edgar, 2026-10-05). Without
+    `today` nothing is closed history: the caller that cannot say keeps the strict rules."""
+    return bool(today and data.kind == Kind.SALE and data.paid_in_full is True and data.departure_date and data.departure_date < today)
+
+
+def missing(data: OperationData, today: date | None = None) -> list[Field]:
+    """What the person still has to give, in asking order. Empty means it can be confirmed. With `today`, a commission or a supplier the person said they do not remember is not missing in a closed-history sale."""
     absent: list[Field] = []
     have = {
         Field.PRIMARY_PASSENGER: has_last_name(data.primary_passenger),
@@ -183,8 +190,10 @@ def missing(data: OperationData) -> list[Field]:
         Field.PAYMENT_DUE_DATE: data.payment_due_date is not None or bool(data.paid_in_full),   # a sale said to be already paid has no due date to give (Edgar, 2026-10-05; real chat: «ya está liquidada» to the due-date question)
     }
     wanted = QUOTE_REQUIRED + (SALE_EXTRA if data.kind == Kind.SALE else ())
+    forgotten = {"commission": (Field.COMMISSION, Field.COMMISSION_CURRENCY), "supplier": (Field.SUPPLIER,)} if closed_history(data, today) else {}
+    excused = {f for name in data.unknown_fields for f in forgotten.get(name, ())}
     for f in wanted:
-        if not have[f]:
+        if not have[f] and f not in excused:
             absent.append(f)
     return absent
 
@@ -215,5 +224,5 @@ def problems(data: OperationData) -> list[Problem]:
     return found
 
 
-def ready_to_confirm(data: OperationData) -> bool:
-    return not missing(data) and not problems(data)
+def ready_to_confirm(data: OperationData, today: date | None = None) -> bool:
+    return not missing(data, today) and not problems(data)

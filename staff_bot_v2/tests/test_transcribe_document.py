@@ -80,7 +80,7 @@ def sdk_call(attachments):
             return SimpleNamespace(content=[SimpleNamespace(type="text", text='{"files": []}')], usage=SimpleNamespace(input_tokens=1, output_tokens=1), stop_reason="end_turn")
 
     adapter = object.__new__(llm.AnthropicAdapter)
-    adapter._client = SimpleNamespace(messages=_Messages())
+    adapter._client = adapter._files_client = SimpleNamespace(messages=_Messages())   # the text client and the one for calls with files
     adapter.model = "claude-haiku-4-5-20251001"
     adapter.call(system="s", user="la pregunta", schema=TranscriptionOutput, attachments=attachments)
     return seen["messages"][0]["content"]

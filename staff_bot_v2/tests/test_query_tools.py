@@ -296,7 +296,7 @@ def test_payments_due_lists_a_sale_without_a_due_date_last_and_never_overdue(con
     dated = quote(conn, tenant, me, "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="50000", due=date(2026, 9, 1))
     open_ended = quote(conn, tenant, me, "Pedro Luna Soto", "Oaxaca", kind="sale", price="20000")
     with conn.cursor() as cur:
-        cur.execute("UPDATE operations SET payment_due_date = NULL WHERE id = %s", (open_ended,))
+        cur.execute("UPDATE operations SET payment_due_date = NULL, settled_on_registration = TRUE WHERE id = %s", (open_ended,))   # only a sale marked settled may lack it
     conn.commit()
     out = aggregate_summary(conn, user_of(tenant, me), "payments_due", date_from=None, date_to=None, today=TODAY)
     assert [(o["client"], o["payment_due_date"], o["overdue"]) for o in out["operations"]] == [("Norma Beltrán Ríos", "2026-09-01", True), ("Pedro Luna Soto", None, False)] and dated

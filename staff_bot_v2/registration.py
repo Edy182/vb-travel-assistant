@@ -21,7 +21,8 @@ from staff_bot_v2 import confirm, drafts, summaries
 from staff_bot_v2.contracts import ButtonsMessage
 from staff_bot_v2.nodes.convert_operation import ConversionConflict, QuoteToConvert, convert_quote
 from staff_bot_v2.nodes.write_operation import NotReadyError, find_repeat, write_operation
-from staff_bot_v2.operation_data import OperationData, ready_to_confirm
+from staff_bot_v2.nodes.payment_tools import record_payment
+from staff_bot_v2.operation_data import Kind, OperationData, ready_to_confirm
 
 ACTION = "register_operation"
 ACTION_CONVERT = "convert_quote"
@@ -29,7 +30,7 @@ ACTION_CONVERT = "convert_quote"
 
 def propose_registration(conn, tenant_id: int, salesperson_id: int, data: OperationData, *, today: date,
                          doubts: dict | None = None, draft_id: int | None = None) -> tuple[confirm.Proposal, list[ButtonsMessage]]:
-    if not ready_to_confirm(data):
+    if not ready_to_confirm(data, today):
         raise ValueError("only complete, valid data is proposed: ask for what is missing first (`operation_data.missing`)")
     repeat = find_repeat(conn, tenant_id, client_name=data.primary_passenger, client_phone=data.client_phone,
                          destination=data.destination, departure_date=data.departure_date)
@@ -44,7 +45,7 @@ def propose_conversion(conn, tenant_id: int, salesperson_id: int, data: Operatio
                        doubts: dict | None = None, draft_id: int | None = None) -> tuple[confirm.Proposal, list[ButtonsMessage]]:
     """The proposal to convert `quote` into the sale `data` describes. It holds the VERSION the quote has now and what it will change (`before`): the write is refused if
     the quote moved in between (document 14, decision 5). No repeat warning: the "repeat" would be the quote itself."""
-    if not ready_to_confirm(data):
+    if not ready_to_confirm(data, today):
         raise ValueError("only complete, valid data is proposed: ask for what is missing first (`operation_data.missing`)")
     proposal = confirm.create_proposal(conn, tenant_id, salesperson_id, ACTION_CONVERT, data.to_dict(), version_read=quote.version, before=quote.snapshot, draft_id=draft_id)
     quoted = quote.snapshot.get("quoted_price")
@@ -67,8 +68,9 @@ def registration_executor(tenant_id: int, salesperson_id: int, *, today: date, i
                 raise confirm.ConflictError(str(error), say="No pude convertirla: solo quien la registró o el dueño de la franquicia puede hacerlo.") from error
             if proposal.draft_id is not None:
                 drafts.close_draft(conn, tenant_id, salesperson_id, proposal.draft_id, "confirmed", operation_id=done.operation_id, commit=False)
+            paid = _record_settlement(conn, tenant_id, salesperson_id, data, done.operation_id, proposal.id, today)
             return {"operation_id": done.operation_id, "folio_number": done.folio_number, "kind": "sale", "converted": True,
-                    "client": done.client, "destination": done.destination, "paid_in_full": bool(data.paid_in_full)}
+                    "client": done.client, "destination": done.destination, "paid": paid}
         try:
             data = OperationData.from_dict(proposal.data)
             written = write_operation(conn, tenant_id, salesperson_id, data, today=today, proposal_id=proposal.id, commit=False)
@@ -81,5 +83,16 @@ def registration_executor(tenant_id: int, salesperson_id: int, *, today: date, i
             drafts.close_draft(conn, tenant_id, salesperson_id, proposal.draft_id, "confirmed", operation_id=written.operation_id, commit=False)
         return {"files": files, "operation_id": written.operation_id, "folio_number": written.folio_number, "client_id": written.client_id,
                 "kind": data.kind.value, "client": data.primary_passenger, "destination": data.destination,
-                "departure_date": data.departure_date.isoformat(), "return_date": data.return_date.isoformat(), "paid_in_full": bool(data.paid_in_full)}
+                "departure_date": data.departure_date.isoformat(), "return_date": data.return_date.isoformat(),
+                "paid": _record_settlement(conn, tenant_id, salesperson_id, data, written.operation_id, proposal.id, today)}
     return execute
+
+
+def _record_settlement(conn, tenant_id: int, salesperson_id: int, data: OperationData, operation_id: int, proposal_id: int, today: date) -> dict | None:
+    """A sale said to be already paid in full gets its payment of the whole price in the SAME transaction (Edgar, 2026-10-05: the summary already said «Pago: Liquidado», a second question about the payment was noise). Dated the day
+    of the sale (the first of its month when only the month is known), or today for a sale of today; the key makes a retry the same payment. Returns what the confirmation says, or None when the sale was not said to be paid."""
+    if data.kind != Kind.SALE or not data.paid_in_full or data.price is None:
+        return None
+    paid_on = data.operation_date or today
+    record_payment(conn, tenant_id, salesperson_id, operation_id=operation_id, amount=data.price, pay_date=paid_on, idempotency_key=f"registration:{proposal_id}", proposal_id=proposal_id, commit=False)
+    return {"amount": str(data.price), "currency": data.currency or "MXN"}

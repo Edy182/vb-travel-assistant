@@ -80,7 +80,7 @@ class UnderstandContext:
 
 # The kinds of question that belong to a registration: the ones with a way back (resuming the draft), so the ones whose capture of typed replies is bounded.
 CAPTURE_BOUNDED_KINDS = (QuestionKind.COMPLETE_DRAFT.value, QuestionKind.WHICH_CURRENCY.value, QuestionKind.FIX_WHAT.value, QuestionKind.WHICH_DRAFT.value,
-                         QuestionKind.DISCARD_DRAFT.value)
+                         QuestionKind.DISCARD_DRAFT.value, QuestionKind.WAS_SETTLED.value)
 # The questions that clarify ONE action (a change, a payment, the reason of a cancellation): bounded to `ONE_SHOT_CAPTURE_MINUTES` (see there).
 ONE_SHOT_CAPTURE_KINDS = (QuestionKind.PAYMENT_DATA.value, QuestionKind.CHANGE_DATA.value, QuestionKind.CLOSURE_REASON.value, QuestionKind.AMOUNT_SCOPE.value, QuestionKind.WHICH_PAYMENT.value,
                           QuestionKind.WHICH_FOR_TOTAL.value, QuestionKind.WHICH_SCOPE.value)

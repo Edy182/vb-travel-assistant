@@ -355,7 +355,7 @@ def test_julian_accepted_asks_only_the_currency_then_what_a_sale_lacks_and_conve
     assert scene.rows("SELECT count(*) FROM operations WHERE tenant_id = %s") == [(1,)]
 
 
-def test_a_conversion_said_to_be_paid_needs_no_due_date_saves_the_sale_without_one_and_proposes_the_payment(scene):
+def test_a_conversion_said_to_be_paid_needs_no_due_date_saves_the_sale_without_one_and_its_payment(scene):
     """Gisela's real chat of 2026-10-05, on the way a quote becomes a sale: «ya está liquidada» answers the due-date question, the sale is saved without one and the payment of the whole price is proposed (same rule as a registration)."""
     operation_id = owned_quote(scene)
     scene.model.will(accepted("Julián"))
@@ -368,9 +368,9 @@ def test_a_conversion_said_to_be_paid_needs_no_due_date_saves_the_sale_without_o
     proposed = scene.say("Ya está liquidada")
     assert "Pago: Liquidado" in proposed[0][1]["body"] and proposed[0][1]["body"].startswith("Esto entendí: convertir la cotización")
     done = scene.say(button=proposal_button(proposed, "ok"))
-    assert bodies(done)[0].startswith("Listo, la cotización de Julián Rivas Carmona a Cancún ya es una venta") and "Esto entendí del abono" in bodies(done)[1] and "$48,000" in bodies(done)[1]
+    assert bodies(done)[0].startswith("Listo, la cotización de Julián Rivas Carmona a Cancún ya es una venta") and "Registré también su pago de $48,000 MXN: queda liquidada." in bodies(done)[0]
     assert operation(scene, operation_id)[0] == "sale" and operation(scene, operation_id)[10] is None   # no due date
-    assert scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s") == [(0,)]                    # nothing recorded until the tap on the payment
+    assert scene.rows("SELECT amount FROM payments WHERE tenant_id = %s") == [(Decimal("48000.00"),)]    # the payment is written with the sale
 
 
 def test_a_quote_that_already_told_its_commission_and_deadline_is_asked_nothing_else_than_the_currency(scene):

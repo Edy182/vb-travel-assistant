@@ -167,3 +167,15 @@ def test_not_remembering_the_sale_date_becomes_the_month_of_a_trip_that_already_
     assert settle_sale_date(said, today).operation_date == date(2026, 8, 10) and settle_sale_date(said, today).operation_date_precision is None   # a real day wins
     plain = sale()
     assert settle_sale_date(plain, today) == plain
+
+
+def test_the_commission_and_the_supplier_may_be_unknown_only_in_a_settled_sale_of_a_trip_that_already_happened():
+    from staff_bot_v2.operation_data import closed_history
+    today = date(2026, 9, 29)
+    past = sale(departure_date=date(2026, 8, 28), return_date=date(2026, 8, 31), paid_in_full=True, commission=None, supplier_id=None, supplier_name=None, payment_due_date=None,
+                unknown_fields=("commission", "supplier"))
+    assert closed_history(past, today) and missing(past, today) == []
+    assert missing(past) == [Field.SUPPLIER, Field.COMMISSION]                                   # without `today` nothing is excused
+    assert Field.COMMISSION in missing(past.with_(paid_in_full=None), today)                      # not said to be paid
+    assert Field.COMMISSION in missing(past.with_(departure_date=date(2026, 12, 20), return_date=date(2026, 12, 27)), today)   # a trip still to come
+    assert missing(past.with_(unknown_fields=("supplier",)), today) == [Field.COMMISSION]        # only what was said not to be remembered

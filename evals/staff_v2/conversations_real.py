@@ -2405,13 +2405,12 @@ def register_a_sale_said_to_be_paid_proposes_the_payment_of_the_whole_price(scen
     body = text_of(sent)
     if "Pago: Liquidado" not in body:
         return "WRONG", f"the summary does not say it is paid: {body[:400]}"
+    if scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s")[0][0] != 0:
+        return "WRONG", "recorded the payment before the tap"
     done = scene.say(button=proposal_button(sent, "ok"))
     said = text_of(done)
-    if "Esto entendí del abono" not in said or "15,988" not in said:
-        return "WRONG", f"the payment of the whole price was not proposed: {said[:400]}"
-    if scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s")[0][0] != 0:
-        return "WRONG", "recorded the payment before its own tap"
-    scene.say(button=proposal_button(done, "ok"))
+    if "Registré también su pago" not in said or "15,988" not in said or "Esto entendí del abono" in said:
+        return "WRONG", f"the payment was not written with the sale in one tap: {said[:400]}"
     rows = scene.rows("SELECT amount, currency FROM payments WHERE tenant_id = %s")
     return ("ok", "") if rows == [(Decimal("15988.00"), "USD")] else ("WRONG", f"payments: {rows}")
 
@@ -2428,7 +2427,7 @@ def register_paid_said_as_the_answer_to_the_due_date_question_registers_without_
         return "WRONG", f"the answer was not taken as paid: {body[:400]}"
     done = scene.say(button=proposal_button(sent, "ok"))
     rows = scene.rows("SELECT type, payment_due_date FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))   # the five seeded ones are not ours
-    if "Esto entendí del abono" not in text_of(done) or rows != [("sale", None)]:
+    if "Registré también su pago" not in text_of(done) or rows != [("sale", None)]:
         return "WRONG", f"{rows} {text_of(done)[:300]}"
     return "ok", ""
 
@@ -2448,7 +2447,7 @@ def convert_paid_said_as_the_answer_to_the_due_date_question_converts_without_a_
         return "WRONG", f"the answer was not taken as paid: {text_of(sent)[:400]}"
     done = scene.say(button=proposal_button(sent, "ok"))
     row = sale_row(scene, operation_id)
-    if "Esto entendí del abono" not in text_of(done) or (row[0], row[5]) != ("sale", None):
+    if "Registré también su pago" not in text_of(done) or (row[0], row[5]) != ("sale", None):
         return "WRONG", f"{row} {text_of(done)[:300]}"
     return "ok", ""
 
@@ -2470,11 +2469,19 @@ def pay_a_sale_said_to_be_paid_in_full_later_proposes_the_whole_balance_as_one_p
     return ("ok", "") if rows == [(Decimal("15988.00"), "USD")] else ("WRONG", f"payments: {rows}")
 
 
+def _past_sale_not_settled(scene, text):
+    """A sale of a trip that already happened: since 2026-10-05 the first question is «¿ya está liquidada?»; these scenarios are about the NOT settled path, so the answer is the second button."""
+    sent = scene.say(text)
+    if "liquidada" not in text_of(sent).lower() or _button_with(sent, "No") is None:
+        return sent    # the caller's own check says what came instead
+    return scene.say(button=_button_with(sent, "No"))
+
+
 def register_a_sale_of_a_trip_that_already_happened_asks_the_day_it_was_sold(scene):
     """Edgar's real chat of 2026-10-04: a sale of September was registered in October and counted as October's (the bot assumed today). When the trip already happened the booking date is ASKED, and what the person
     answers is the date that drives the reports."""
     from datetime import date
-    sent = scene.say("Venta a Javier Duarte Carmona a Japón del 15 al 26 de septiembre de 2026, total 15,988 pesos, con el mayorista Mayoreo Sol, mi comisión es de $3,000 y tenía que pagar antes del 15 de agosto de 2026")
+    sent = _past_sale_not_settled(scene, "Venta a Javier Duarte Carmona a Japón del 15 al 26 de septiembre de 2026, total 15,988 pesos, con el mayorista Mayoreo Sol, mi comisión es de $3,000 y tenía que pagar antes del 15 de agosto de 2026")
     if "qué día se vendió" not in text_of(sent).lower():
         return "WRONG", f"it did not ask the day the sale was made: {text_of(sent)[:300]}"
     if new_operations(scene):
@@ -2493,7 +2500,7 @@ PAST_SALE_TEXT = ("Venta a Javier Duarte Carmona a Japón del 15 al 26 de septie
 def register_sale_date_month_only_is_kept_as_a_month(scene):
     """Edgar, 2026-10-05: they do not always remember the day. «Fue en agosto» answers the sale-date question: it is kept as a month (the first of it, marked), shown as «ago 2026 (mes aproximado)» and saved so."""
     from datetime import date
-    sent = scene.say(PAST_SALE_TEXT)
+    sent = _past_sale_not_settled(scene, PAST_SALE_TEXT)
     if "qué día se vendió" not in text_of(sent).lower():
         return "WRONG", f"it did not ask the day the sale was made: {text_of(sent)[:300]}"
     sent = scene.say("Fue en agosto")
@@ -2507,7 +2514,7 @@ def register_sale_date_month_only_is_kept_as_a_month(scene):
 def register_sale_date_not_remembered_takes_the_month_of_the_trip_marked_as_approximate(scene):
     """«No me acuerdo» (no word list: the reading model decides) dates the sale by the month of the trip, never today, marked as a month."""
     from datetime import date
-    sent = scene.say(PAST_SALE_TEXT)
+    sent = _past_sale_not_settled(scene, PAST_SALE_TEXT)
     if "qué día se vendió" not in text_of(sent).lower():
         return "WRONG", f"it did not ask the day the sale was made: {text_of(sent)[:300]}"
     sent = scene.say("la verdad no me acuerdo cuándo se vendió")
@@ -2516,6 +2523,34 @@ def register_sale_date_not_remembered_takes_the_month_of_the_trip_marked_as_appr
     scene.say(button=proposal_button(sent, "ok"))
     rows = scene.rows("SELECT sale_date, sale_date_precision FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
     return ("ok", "") if rows == [(date(2026, 9, 1), "month")] else ("WRONG", f"sale dates: {rows}")
+
+
+def register_a_settled_sale_of_a_past_trip_is_asked_what_it_can_and_saved_with_sin_dato_what_is_not_remembered(scene):
+    """Gisela's case (2026-10-05) as designed with Edgar: the trip already happened, the sale is already paid. The bot asks «¿ya está liquidada?», then the supplier and the commission WITH a way out, then the month of the sale; a person who
+    remembers nothing gets «sin dato» twice and a month, one tap registers the sale AND its payment, and the due date is never asked."""
+    from datetime import date
+    from decimal import Decimal
+    sent = scene.say("Venta a Javier Duarte Carmona a Japón del 15 al 26 de septiembre de 2026, total 15,988 pesos")
+    if "liquidada" not in text_of(sent).lower() or _button_with(sent, "Sí") is None:
+        return "WRONG", f"it did not ask if it is settled: {text_of(sent)[:300]}"
+    sent = scene.say(button=_button_with(sent, "Sí"))
+    for answer in ("no me acuerdo con quién fue", "tampoco me acuerdo de la comisión"):
+        body = text_of(sent)
+        if "fecha límite" in body.lower() or "Si no te acuerdas" not in body:
+            return "WRONG", f"the question has no way out, or asks a due date: {body[:300]}"
+        sent = scene.say(answer)
+    if "qué día se vendió" not in text_of(sent).lower():
+        return "WRONG", f"it did not ask the day the sale was made: {text_of(sent)[:300]}"
+    sent = scene.say("la verdad no me acuerdo cuándo se vendió")
+    body = text_of(sent)
+    if "Comisión: sin dato" not in body or "Proveedor: sin dato" not in body or "Pago: Liquidado" not in body or "(mes aproximado)" not in body:
+        return "WRONG", f"the summary: {body[:500]}"
+    done = scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT commission, supplier_id, payment_due_date, sale_date_precision, settled_on_registration FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
+    paid = scene.rows("SELECT amount FROM payments WHERE tenant_id = %s AND operation_id NOT IN (SELECT unnest(%s))", (list(scene.ops.values()),))
+    if "Registré también su pago" not in text_of(done) or rows != [(None, None, None, "month", True)] or paid != [(Decimal("15988.00"),)]:
+        return "WRONG", f"{rows} {paid} {text_of(done)[:300]}"
+    return "ok", ""
 
 
 def _dollar_sale_paid_in_dollars(scene):
