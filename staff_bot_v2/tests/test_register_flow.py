@@ -799,3 +799,25 @@ def test_a_quote_or_a_trip_still_to_come_never_asks_the_day_it_was_sold(scene):
     asked = scene.say(PAST.replace("Venta", "Cotización"))
     assert "¿Qué día se vendió?" not in bodies(asked)[0]                           # a quote: nothing was sold
 
+
+def test_a_sale_of_a_trip_that_already_happened_can_be_dated_by_its_month_and_is_saved_and_shown_as_one(scene):
+    """Edgar, 2026-10-05: they do not always remember the day. The month is enough: saved as the first of it with its precision, shown as a month."""
+    asked = _past_sale_until_the_due_date(scene)
+    assert "¿Qué día se vendió?" in bodies(asked)[0]
+    scene.model.will(route(answers=AP.YES), reading(operation_date=got("2026-09", "en septiembre")))
+    proposed = scene.say("en septiembre")
+    assert "Fecha: sep 2026 (mes aproximado)" in proposed[0][1]["body"]
+    scene.say(button=proposal_button(proposed, "ok"))
+    from datetime import date
+    assert scene.rows("SELECT sale_date, sale_date_precision FROM operations WHERE tenant_id = %s") == [(date(2026, 9, 1), "month")]
+
+
+def test_not_remembering_the_sale_date_takes_the_month_of_the_trip_marked_as_approximate(scene):
+    """«No me acuerdo» is read by the model (no word list): the sale is dated by the month of the trip, never today, and the summary says so."""
+    asked = _past_sale_until_the_due_date(scene)
+    scene.model.will(route(answers=AP.YES), reading(sale_date_unknown=got("true", "no me acuerdo")))
+    proposed = scene.say("no me acuerdo")
+    assert "Fecha: sep 2026 (mes aproximado)" in proposed[0][1]["body"] and asked
+    scene.say(button=proposal_button(proposed, "ok"))
+    from datetime import date
+    assert scene.rows("SELECT sale_date, sale_date_precision FROM operations WHERE tenant_id = %s") == [(date(2026, 9, 1), "month")]

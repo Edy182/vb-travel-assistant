@@ -249,3 +249,14 @@ def test_similar_suppliers_by_trigram(conn, tenant_and_salesperson):
         similar = cur.fetchall()
     assert any(name == "Viajes del Bosque" for name, _ in similar)
     conn.rollback()
+
+
+def test_the_sale_date_precision_defaults_to_a_day_and_only_accepts_day_or_month(conn, tenant_and_salesperson):
+    tenant_id, salesperson_id = tenant_and_salesperson
+    client_id = _create_client(conn, tenant_id, "5215500000031")
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO operations (tenant_id, type, client_id, vendedor_id, destination) VALUES (%s, 'quote', %s, %s, 'Cancún') RETURNING sale_date_precision", (tenant_id, client_id, salesperson_id))
+        assert cur.fetchone()[0] == "day"
+        with pytest.raises(psycopg.errors.CheckViolation):
+            cur.execute("INSERT INTO operations (tenant_id, type, client_id, vendedor_id, destination, sale_date_precision) VALUES (%s, 'quote', %s, %s, 'Cancún', 'year')", (tenant_id, client_id, salesperson_id))
+    conn.rollback()

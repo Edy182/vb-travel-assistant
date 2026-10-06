@@ -440,3 +440,15 @@ def test_what_cancelling_turned_off_is_not_turned_back_on(conn, who):
     with conn.cursor() as cur:
         cur.execute("SELECT status FROM notifications WHERE operation_id = %s", (a,))
         assert cur.fetchall() == [("dismissed",)]                                                      # said in the summary: the reminders subgraph will create new ones
+
+
+def test_a_date_typed_in_a_change_makes_a_month_dated_sale_a_day_dated_one(conn, who):
+    tenant, me, _ = who
+    a = sale(conn, tenant, me)
+    with conn.cursor() as cur:
+        cur.execute("UPDATE operations SET sale_date = '2026-08-01', sale_date_precision = 'month' WHERE id = %s", (a,))
+    conn.commit()
+    change(conn, tenant, me, a, ("price", "51000"))
+    assert row(conn, a, "sale_date", "sale_date_precision") == (date(2026, 8, 1), "month")      # another change leaves it a month
+    change(conn, tenant, me, a, ("operation_date", "2026-08-17"))
+    assert row(conn, a, "sale_date", "sale_date_precision") == (date(2026, 8, 17), "day")

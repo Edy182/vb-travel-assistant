@@ -34,7 +34,7 @@ from staff_bot_v2.operation_data import Kind, OperationData
 DRAFT_LIFETIME_DAYS = QUESTION_LIFETIME_DAYS
 log = logging.getLogger(__name__)
 _EMPTY = (None, ())
-_NOT_MERGED = {"kind"}
+_NOT_MERGED = {"kind", "operation_date_precision"}   # the precision travels WITH its date (below), never alone
 
 
 @dataclass(frozen=True)
@@ -56,6 +56,8 @@ def merge_reading(current: OperationData, found: OperationData, *, overwrite: bo
             continue
         if old in _EMPTY or overwrite:
             changes[f.name] = new
+    if "operation_date" in changes or (found.operation_date_precision == "unknown" and current.operation_date is None):
+        changes["operation_date_precision"] = found.operation_date_precision   # a new date brings its own precision (a day resets it); «no me acuerdo» only counts while there is no date
     return replace(current, **changes)
 
 

@@ -83,6 +83,7 @@ class OperationData:
     notes: str | None = None
     extra_passengers: tuple[str, ...] = field(default=())
     operation_date: date | None = None        # quote date or booking date; proposed by the bot and shown (REG-06)
+    operation_date_precision: str | None = None   # SALES only. None = a real day. "month" = only the month is known: `operation_date` is the first of it. "unknown" = the person does not remember: settled to the trip's month by `settle_sale_date`
 
     def with_(self, **changes) -> "OperationData":
         return replace(self, **changes)
@@ -118,6 +119,18 @@ class OperationData:
         for key in ("children_ages", "extra_passengers"):
             values[key] = tuple(values.get(key) or ())
         return cls(**values)
+
+
+def settle_sale_date(data: OperationData, today: date) -> OperationData:
+    """«No me acuerdo» (precision "unknown") becomes the month of the trip, marked as a month, ONLY when the trip already happened (the same case in which the day of the sale is asked); for a trip still to come there
+    is nothing to settle and the sale is dated today as always. The trip's month is a PROXY, not a fact (Tern, a travel CRM, asks for «a good proxy date instead of today's date»): the summary shows it as approximate."""
+    if data.operation_date_precision != "unknown":
+        return data
+    if data.operation_date is None and data.departure_date and data.departure_date < today:
+        return data.with_(operation_date=data.departure_date.replace(day=1), operation_date_precision="month")
+    if data.operation_date is None and data.departure_date is None:
+        return data   # the trip is not known yet: settled when it is
+    return data.with_(operation_date_precision=None)
 
 
 @dataclass(frozen=True)

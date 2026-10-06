@@ -47,7 +47,7 @@ from staff_bot_v2.nodes.convert_operation import can_convert, find_convertible_q
 from staff_bot_v2.nodes.resolve_supplier import Outcome as SupplierOutcome
 from staff_bot_v2.nodes.resolve_supplier import resolve_supplier
 from staff_bot_v2.operation_data import (
-    CURRENCIES, QUOTE_REQUIRED, SALE_EXTRA, Field, Kind, OperationData, clean_name, has_last_name, missing, problems,
+    CURRENCIES, QUOTE_REQUIRED, SALE_EXTRA, Field, Kind, OperationData, clean_name, has_last_name, missing, problems, settle_sale_date,
 )
 
 FLOW = "register"
@@ -241,6 +241,7 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
     missing, propose the registration. Returns a state update."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     data, doubts = _adopt_supplier(conn, tenant_id, data, doubts)
+    data = settle_sale_date(data, today)   # «no me acuerdo» becomes the month of the trip (only when the trip already happened)
     data, asked, note, notices = _settle_problems(data)  # REG-11: a wrong value is never kept nor guessed
     if not drafts.update_draft(conn, tenant_id, person, draft_id, data, doubts):
         return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
@@ -471,7 +472,7 @@ def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, toda
         return advance(conn, user, draft_id, data.with_(supplier_id=None, supplier_name=clean_name(text)), _without(doubts, "supplier"), today=today)
 
     extraction = _read_labelled(conn, adapter, user, field, reply, data.kind, today, pages, question)
-    merged = drafts.merge_reading(data, extraction.data)
+    merged = settle_sale_date(drafts.merge_reading(data, extraction.data), today)
     if not _filled(field, merged):
         note = _misread_note(field, extraction)
         if note == GENERIC_MISREAD and (step := _assist(conn, adapter, user, draft.data, reply, today, asked=[FIELD_LABEL[field]], dropped=extraction.dropped, question=question)):

@@ -363,3 +363,22 @@ def test_the_day_a_sale_was_closed_or_a_quote_made_is_read_only_when_the_text_sa
     extraction = check(future, "Venta, vendí el 1 de enero", kind=Kind.SALE)
     assert extraction.data.operation_date is None and "operation_date" in extraction.dropped
 
+
+def test_a_sale_date_with_only_the_month_is_kept_as_a_month_and_a_quote_date_still_needs_the_day():
+    month = output(operation_date=got("2026-08", "se vendió en agosto"))
+    sold = check(month, "Venta a Javier, se vendió en agosto", kind=Kind.SALE).data
+    assert (sold.operation_date, sold.operation_date_precision) == (date(2026, 8, 1), "month")
+    quoted = check(month, "Cotización a Javier, se cotizó en agosto", kind=Kind.QUOTE)
+    assert quoted.data.operation_date is None and "operation_date" in quoted.dropped
+    future = check(output(operation_date=got("2026-12", "se vendió en diciembre")), "Venta, se vendió en diciembre", kind=Kind.SALE)
+    assert future.data.operation_date is None and "operation_date" in future.dropped                          # a month still to come is a misread
+    day = check(output(operation_date=got("2026-08-10", "vendí el 10 de agosto")), "Venta, vendí el 10 de agosto", kind=Kind.SALE).data
+    assert day.operation_date == date(2026, 8, 10) and day.operation_date_precision is None
+
+
+def test_not_remembering_when_it_was_sold_is_read_only_for_a_sale_and_only_without_a_date():
+    unknown = output(sale_date_unknown=got("true", "no me acuerdo cuándo se vendió"))
+    assert check(unknown, "Venta a Javier, no me acuerdo cuándo se vendió", kind=Kind.SALE).data.operation_date_precision == "unknown"
+    assert check(unknown, "Cotización a Javier, no me acuerdo cuándo se vendió", kind=Kind.QUOTE).data.operation_date_precision is None
+    both = output(sale_date_unknown=got("true", "no me acuerdo"), operation_date=got("2026-08-10", "vendí el 10 de agosto"))
+    assert check(both, "Venta, no me acuerdo, vendí el 10 de agosto", kind=Kind.SALE).data.operation_date_precision is None   # a date said wins over «no sé»
