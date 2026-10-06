@@ -397,3 +397,41 @@ def test_the_pause_survives_a_process_restart_with_the_strict_serializer_on(conn
     import json
     assert json.loads(run("pause")) == {"paused": True}
     assert json.loads(run("resume")) == {"outcome": "answered", "value": "205"}  # ONE resume, checked exactly
+
+
+# ---- a question asked again (real chat, 2026-10-05: «13 de enero» answered the wrong question) ----
+
+CHANGE_QUESTION = {"flow": "change", "purpose": "data", "text": "Cambia la fecha de venta de Javier Duarte", "lead": "Cambio en la venta de Javier Duarte.", "ask": "¿Cuál es la nueva fecha de la venta?"}
+DRAFT_QUESTION = {"flow": "register", "purpose": "field", "field": "price", "draft_id": 1}
+
+
+def _newest_open(conn, tenant, person):
+    from staff_bot_v2.nodes.read_context import pending_questions
+    found = pending_questions(conn, tenant, person)
+    return found[0].id if found else None
+
+
+def test_the_same_question_that_is_still_the_newest_is_the_same_question_a_retried_turn_does_not_leave_two(conn, who):
+    tenant, person = who
+    first = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [], operation_id=None)
+    again = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [], operation_id=None)
+    assert again == first and _row(conn, first)[0] == "open"
+
+
+def test_a_question_asked_again_after_another_one_was_asked_becomes_the_newest_and_the_old_copy_is_closed(conn, who):
+    tenant, person = who
+    old = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])        # 14:07, left open
+    draft = afd.save_pending_question(conn, tenant, person, QuestionKind.COMPLETE_DRAFT, DRAFT_QUESTION, [])    # 17:31, a registration asks for its price
+    assert _newest_open(conn, tenant, person) == draft
+    again = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])      # 17:33, the same question asked again
+    assert again not in (old, draft) and _newest_open(conn, tenant, person) == again                          # the reply now goes to THIS one, not to the draft's
+    assert _row(conn, old)[0] == "discarded" and _row(conn, draft)[0] == "open"                               # the old copy is closed; the registration's question is untouched
+
+
+def test_a_repeated_question_never_touches_another_persons_questions(conn, who):
+    tenant, person = who
+    other = make_salesperson(conn, tenant)
+    theirs = afd.save_pending_question(conn, tenant, other, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])
+    afd.save_pending_question(conn, tenant, person, QuestionKind.COMPLETE_DRAFT, DRAFT_QUESTION, [])
+    mine = afd.save_pending_question(conn, tenant, person, QuestionKind.CHANGE_DATA, CHANGE_QUESTION, [])
+    assert mine != theirs and _row(conn, theirs)[0] == "open"

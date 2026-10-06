@@ -361,16 +361,24 @@ def save_pending_question(conn, tenant_id: int, salesperson_id: int, kind: Quest
     with conn.cursor() as cur:
         # IDEMPOTENT BY CONTENT (constitution 4): the same question, still open, for the same person is THE question, not a second one. A turn that runs again
         # (the process died, the lease requeued it) must not leave two open questions with the buttons of the first pointing at the second's id.
+        # BUT only while it is still the NEWEST open question of the person, which is what a retry finds (nothing was asked after it). Found in a real chat (2026-10-05): the question about a
+        # sale's date was asked at 14:07 and left open, a draft's question came at 17:31 and the same sale's question was asked again at 17:33: it was handed the id of 14:07, the OLDER one, so the
+        # person's newest question was the draft's and «13 de enero» answered the wrong one. A question repeated after another one was asked is a new question: the old copy is closed and a fresh one
+        # is the newest.
         cur.execute(
-            """SELECT id FROM pending_questions
-               WHERE tenant_id = %s AND vendedor_id = %s AND status = 'open' AND (expires_at IS NULL OR expires_at > now())
-                 AND draft_id IS NOT DISTINCT FROM %s AND operation_id IS NOT DISTINCT FROM %s AND data = %s AND options IS NOT DISTINCT FROM %s
-               ORDER BY id DESC LIMIT 1""",
+            """SELECT p.id, NOT EXISTS (SELECT 1 FROM pending_questions n WHERE n.tenant_id = p.tenant_id AND n.vendedor_id = p.vendedor_id AND n.status = 'open'
+                                        AND (n.expires_at IS NULL OR n.expires_at > now()) AND n.id > p.id) AS is_newest
+               FROM pending_questions p
+               WHERE p.tenant_id = %s AND p.vendedor_id = %s AND p.status = 'open' AND (p.expires_at IS NULL OR p.expires_at > now())
+                 AND p.draft_id IS NOT DISTINCT FROM %s AND p.operation_id IS NOT DISTINCT FROM %s AND p.data = %s AND p.options IS NOT DISTINCT FROM %s
+               ORDER BY p.id DESC LIMIT 1""",
             (tenant_id, salesperson_id, draft_id, operation_id, data, stored_options))
         same = cur.fetchone()
-        if same:
+        if same and same[1]:
             conn.commit()
             return same[0]
+        if same:   # the same question, but something was asked after it: this is a NEW turn asking again
+            cur.execute("UPDATE pending_questions SET status = 'discarded' WHERE id = %s AND tenant_id = %s", (same[0], tenant_id))
         cur.execute(
             """
             INSERT INTO pending_questions (tenant_id, vendedor_id, draft_id, operation_id, data, options,
