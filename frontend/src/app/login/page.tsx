@@ -60,9 +60,6 @@ export default function Login() {
           <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-50">
             Entra a tu panel
           </h1>
-          <p className="mt-2 text-base text-gray-600 dark:text-gray-300">
-            Las ventas se registran por WhatsApp; aquí las revisas.
-          </p>
         </div>
 
         <div className="mt-10 w-full">
