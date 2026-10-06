@@ -4,8 +4,8 @@
  * Administración de la plataforma: las franquicias y el monitor del Staff Bot.
  *
  * Solo para quien administra la plataforma. Una franquicia es un contenedor de datos: NO tiene correo ni
- * contraseña propios. Todo acceso es de una persona. Al crear una franquicia se crea a su dueña, con su
- * correo y su contraseña inicial (ella la cambia en «Mi contraseña») y su WhatsApp, y queda lista para
+ * contraseña propios. Todo acceso es de una persona. Al crear una franquicia se crea a su dueño, con su
+ * usuario (correo electrónico), su contraseña inicial y su WhatsApp, y queda listo para
  * escribirle al bot. Cada socio que no quiere ver las ventas de otro es una franquicia aparte, con el
  * mismo nombre si hace falta (lo único que no se repite es el identificador).
  */
@@ -48,7 +48,7 @@ export default function AdminPage() {
     recargar();
   }
 
-  // Restablecer la contraseña de una dueña (la forma de volver cuando perdió la suya).
+  // Restablecer la contraseña de un dueño: la vía de recuperación cuando perdió la suya.
   const [conClave, setConClave] = useState<Franquicia | null>(null);
   const [duenoElegido, setDuenoElegido] = useState<number | null>(null);
   const [claveNueva, setClaveNueva] = useState({ email: "", password: "" });
@@ -113,11 +113,15 @@ export default function AdminPage() {
           {abierto && (
             <form onSubmit={crear} className="grid grid-cols-1 gap-4 rounded-lg border border-gray-200 p-4 sm:grid-cols-2 dark:border-gray-800">
               {campo("franquicia", "Nombre de la franquicia", { required: "true", placeholder: "Viajes Bumeran Polaris" })}
-              {campo("slug", "Identificador corto (opcional, no se repite)", { placeholder: "polaris-sur" })}
-              {campo("dueno", "Nombre completo de la dueña o dueño", { required: "true" })}
-              {campo("whatsapp", "WhatsApp de la dueña (con clave de país)", { placeholder: "+52 55 1234 5678", required: "true" })}
-              {campo("email", "Correo de la dueña (con él entra al panel)", { type: "email", required: "true" })}
-              {campo("password", "Contraseña inicial (mínimo 8; ella la cambia en «Mi contraseña»)", { type: "password", autoComplete: "new-password", required: "true" })}
+              {campo("slug", "Identificador", { placeholder: "polaris-sur" })}
+              {campo("dueno", "Nombre del dueño", { required: "true" })}
+              {campo("whatsapp", "WhatsApp del dueño", { placeholder: "+52 55 1234 5678", required: "true" })}
+              {campo("email", "Usuario (correo electrónico)", { type: "email", required: "true" })}
+              {campo("password", "Contraseña inicial", { type: "password", autoComplete: "new-password", required: "true" })}
+              <p className="text-sm text-gray-500 sm:col-span-2">
+                El identificador es opcional y no puede repetirse. El usuario debe tener formato de correo electrónico. La contraseña tiene un mínimo de 8 caracteres y el
+                dueño puede cambiarla en «Mi contraseña».
+              </p>
               <div className="sm:col-span-2">
                 <Button type="submit" disabled={guardando}>
                   {guardando ? "Creando…" : "Crear franquicia"}
@@ -129,10 +133,10 @@ export default function AdminPage() {
           {conClave && (
             <form onSubmit={guardarClave} className="grid grid-cols-1 gap-4 rounded-lg border border-gray-200 p-4 sm:grid-cols-2 dark:border-gray-800">
               <p className="text-sm sm:col-span-2">
-                Contraseña de una dueña de <strong>{conClave.nombre}</strong>. Dísela por un medio privado; ella la cambia en «Mi contraseña».
+                Restablecer la contraseña de un dueño de <strong>{conClave.nombre}</strong>. El dueño puede cambiarla después en «Mi contraseña».
               </p>
               {conClave.lista_duenos.length === 0 ? (
-                <p className="text-sm text-red-600 sm:col-span-2">Esta franquicia no tiene dueños activos: agrega uno desde su Equipo o con el comando.</p>
+                <p className="text-sm text-red-600 sm:col-span-2">Esta franquicia no tiene dueños activos.</p>
               ) : (
                 <>
                   {conClave.lista_duenos.length > 1 && (
@@ -153,12 +157,12 @@ export default function AdminPage() {
                   )}
                   {duenoActual && !duenoActual.email && (
                     <label className="text-sm">
-                      Correo con el que entrará
+                      Usuario (correo electrónico)
                       <Input type="email" value={claveNueva.email} onChange={(e) => setClaveNueva({ ...claveNueva, email: e.target.value })} required />
                     </label>
                   )}
                   <label className="text-sm">
-                    Contraseña nueva (mínimo 8)
+                    Contraseña nueva
                     <Input
                       type="password"
                       autoComplete="new-password"
@@ -207,7 +211,7 @@ export default function AdminPage() {
                       <TableCell className="hidden md:table-cell">
                         {f.lista_duenos.length === 0
                           ? "—"
-                          : f.lista_duenos.map((d) => `${d.nombre}${d.acceso_panel ? "" : " (solo bot)"}`).join(", ")}
+                          : f.lista_duenos.map((d) => `${d.nombre}${d.acceso_panel ? "" : " · sin acceso al panel"}`).join(", ")}
                       </TableCell>
                       <TableCell className="text-right">{f.personas}</TableCell>
                       <TableCell className="text-right">

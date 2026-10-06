@@ -114,7 +114,7 @@ export default function EquipoPage() {
                 <Input value={formulario.nombre} onChange={(e) => setFormulario({ ...formulario, nombre: e.target.value })} required />
               </label>
               <label className="text-sm">
-                WhatsApp (con clave de país)
+                WhatsApp
                 <Input
                   value={formulario.whatsapp}
                   onChange={(e) => setFormulario({ ...formulario, whatsapp: e.target.value })}
@@ -123,11 +123,11 @@ export default function EquipoPage() {
                 />
               </label>
               <label className="text-sm">
-                Correo para entrar al panel (opcional)
+                Usuario (correo electrónico, opcional)
                 <Input type="email" value={formulario.email} onChange={(e) => setFormulario({ ...formulario, email: e.target.value })} />
               </label>
               <label className="text-sm">
-                Contraseña del panel (opcional, mínimo 8)
+                Contraseña (opcional)
                 <Input
                   type="password"
                   autoComplete="new-password"
@@ -135,6 +135,9 @@ export default function EquipoPage() {
                   onChange={(e) => setFormulario({ ...formulario, password: e.target.value })}
                 />
               </label>
+              <p className="text-sm text-gray-500 sm:col-span-2">
+                El WhatsApp se escribe con clave de país. Con usuario y contraseña (mínimo 8 caracteres), la persona también puede entrar al panel.
+              </p>
               <label className="flex items-start gap-2 text-sm sm:col-span-2">
                 <input
                   type="checkbox"
@@ -143,9 +146,9 @@ export default function EquipoPage() {
                   onChange={(e) => setFormulario({ ...formulario, es_dueno: e.target.checked })}
                 />
                 <span>
-                  Es dueño de la franquicia
+                  Dueño de la franquicia
                   <span className="block text-gray-500">
-                    Ve y edita todo y agrega o quita gente. Sin esto, es staff: registra con el bot y ve lo suyo.
+                    Accede a toda la información y administra el equipo. Sin esta opción, la persona es staff y solo ve sus propios viajes.
                   </span>
                 </span>
               </label>
@@ -160,16 +163,16 @@ export default function EquipoPage() {
           {conClave && (
             <form onSubmit={guardarClave} className="grid grid-cols-1 gap-4 rounded-lg border border-gray-200 p-4 sm:grid-cols-2 dark:border-gray-800">
               <p className="text-sm sm:col-span-2">
-                Contraseña de <strong>{conClave.nombre}</strong>. Dísela por un medio privado y pídele que la cambie en «Mi contraseña».
+                Restablecer la contraseña de <strong>{conClave.nombre}</strong>. La persona puede cambiarla después en «Mi contraseña».
               </p>
               {!conClave.email && (
                 <label className="text-sm">
-                  Correo para que entre al panel
+                  Usuario (correo electrónico)
                   <Input type="email" value={claveNueva.email} onChange={(e) => setClaveNueva({ ...claveNueva, email: e.target.value })} required />
                 </label>
               )}
               <label className="text-sm">
-                Contraseña nueva (mínimo 8)
+                Contraseña nueva
                 <Input
                   type="password"
                   autoComplete="new-password"
@@ -215,7 +218,7 @@ export default function EquipoPage() {
                         {p.nombre} {p.es_dueno && <Badge variant="neutral">Dueño</Badge>}
                       </TableCell>
                       <TableCell>{p.whatsapp || "—"}</TableCell>
-                      <TableCell className="hidden md:table-cell">{p.acceso_panel ? p.email : "Solo bot"}</TableCell>
+                      <TableCell className="hidden md:table-cell">{p.acceso_panel ? p.email : "Sin acceso"}</TableCell>
                       <TableCell>{p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
