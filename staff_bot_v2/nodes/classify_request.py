@@ -125,7 +125,8 @@ The requests, by number:
 4  QUERY data about sales, payments, commissions, trips or the supplier directory
    ("what time does Julián leave", "how much commission do I have", "what is Ana's phone at Mayoreo Sol")
 5  CHANGE a field of a sale or quote (name, price, commission, dates, destination, a cancellation reason)
-6  CANCEL a sale, including "delete" or "erase" it, or reactivate a cancelled one
+6  END an operation that is already registered: cancel a sale that fell through, close a quote that was not sold (it is kept as lost), erase one, or reopen one that was closed. What decides it is that
+   the person wants an operation to stop being open (or to be open again), with or without a reason and in any words ("cancela la venta de Javier", "dala por perdida la de Marisol", "bórrala", "reábrela")
 7  SAVE a file or link to an existing sale or quote (itinerary, voucher, payment proof, ID, passport, link)
 8  ASK FOR A FILE BACK ("send me Julián's itinerary"), or ask WHICH FILES a sale has ("what files are there for Luis")
 9  LOG or correct a PAYMENT ("Julián paid 5 thousand")
