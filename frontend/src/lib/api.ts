@@ -263,11 +263,11 @@ async function resultadoDe(res: Response): Promise<Resultado> {
 }
 
 /** Da de alta a alguien: desde ese momento el bot le contesta. */
-export async function agregarPersona(datos: Record<string, string>): Promise<Resultado> {
+export async function agregarPersona(datos: Record<string, unknown>): Promise<Resultado> {
   return resultadoDe(await fetchAPI("/api/crm/equipo", { method: "POST", body: JSON.stringify(datos) }));
 }
 
-/** Desactiva o reactiva a alguien, o le cambia el nombre, el correo o la contraseña del panel. */
+/** Desactiva o reactiva a alguien, lo hace o le quita lo de dueño, o le cambia el nombre, el correo o la contraseña del panel. */
 export async function cambiarPersona(id: number, datos: Record<string, unknown>): Promise<Resultado> {
   return resultadoDe(await fetchAPI(`/api/crm/equipo/${id}`, { method: "PATCH", body: JSON.stringify(datos) }));
 }

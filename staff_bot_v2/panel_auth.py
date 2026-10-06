@@ -179,8 +179,8 @@ def register(app, *, db) -> None:
                 return jsonify({"error": "Ese número ya está registrado con otra persona."}), 409
             if email and email_taken(cur, email):
                 return jsonify({"error": "Ese correo ya está en uso."}), 409
-            cur.execute("INSERT INTO vendedores (tenant_id, nombre, whatsapp, email, password_hash, es_dueno) VALUES (%s, %s, %s, %s, %s, FALSE) "
-                        f"RETURNING {columns}", (tenant_id, name, number, email, generate_password_hash(password) if password else None))
+            cur.execute("INSERT INTO vendedores (tenant_id, nombre, whatsapp, email, password_hash, es_dueno) VALUES (%s, %s, %s, %s, %s, %s) "
+                        f"RETURNING {columns}", (tenant_id, name, number, email, generate_password_hash(password) if password else None, body.get("es_dueno") is True))
             row = cur.fetchone()
         conn.commit()
         return jsonify({"persona": member(row)}), 201
@@ -197,9 +197,21 @@ def register(app, *, db) -> None:
                 return jsonify({"error": "No encontrado"}), 404
             is_owner, number, stored_email = found
             sets, params = [], []
+            if "es_dueno" in body:
+                if body["es_dueno"] is not True and body["es_dueno"] is not False:
+                    return jsonify({"error": "Dato no válido."}), 400
+                if is_owner and not body["es_dueno"] and session.get("vendedor_id") == person_id:
+                    return jsonify({"error": "No te puedes quitar lo de dueño a ti mismo: pídeselo a otro dueño."}), 409
+                if is_owner and not body["es_dueno"]:
+                    cur.execute("SELECT count(*) FROM vendedores WHERE tenant_id = %s AND es_dueno AND activo AND id <> %s", (tenant_id, person_id))
+                    (others,) = cur.fetchone()
+                    if others == 0:
+                        return jsonify({"error": "Tiene que quedar al menos un dueño en la franquicia."}), 409
+                sets.append("es_dueno = %s")
+                params.append(body["es_dueno"])
             if "activo" in body:
-                if is_owner and not body["activo"]:
-                    return jsonify({"error": "Un dueño no se desactiva desde aquí."}), 409
+                if is_owner and not body["activo"] and body.get("es_dueno") is not False:
+                    return jsonify({"error": "Un dueño no se desactiva desde aquí: primero quítale lo de dueño."}), 409
                 if body["activo"] and number and taken(cur, number, but=person_id):
                     return jsonify({"error": "Ese número ya está activo con otra persona."}), 409
                 sets.append("activo = %s")
