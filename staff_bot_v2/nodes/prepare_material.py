@@ -40,6 +40,8 @@ MAX_FILES = 5                       # per message (document 34, D2)
 MAX_PDF_PAGES = 10
 MAX_PDF_BYTES = 5 * 1024 * 1024
 MIN_CHARS_PER_PAGE = 80             # below this on average a PDF is taken as scanned (a guess; see the docstring)
+MIN_LETTER_SHARE = 0.25             # below this share of letters among the non-blank characters the text layer is NOT text (glyph codes) and the PDF goes to the model like a scan. A guess with ONE real sample: Gisela's
+                                    # Punta Cana PDF (2026-10-05) has 28,000 characters and 3% letters («/0/1/2/3…», fonts with no unicode map); normal wholesaler text is above 60%. Replace it with more samples.
 MAX_STREAM_BYTES = 20_000_000       # what pypdf may decompress from one stream (its own default is 75 MB)
 MAX_TEXT_FILE_CHARS = wording.MAX_TEXT_CHARS * 40
 MAX_MODEL_FILES = 3                 # images and scans a model reads for one message (one call; cost and the lease of a turn)
@@ -92,6 +94,9 @@ def _pdf_text(raw: bytes) -> tuple[str | None, str | None]:
         log.warning("a PDF could not be opened", exc_info=True)
         return None, "no pude abrirlo"
     if len(text) < MIN_CHARS_PER_PAGE * max(pages, 1):
+        return None, SCANNED
+    visible = [char for char in text if not char.isspace()]
+    if sum(char.isalpha() for char in visible) < MIN_LETTER_SHARE * len(visible):   # plenty of «text» that is not text: the model reads the pages as images
         return None, SCANNED
     return text, None
 

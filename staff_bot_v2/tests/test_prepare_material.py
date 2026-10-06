@@ -140,3 +140,11 @@ def test_a_hostile_file_name_is_shortened_and_stripped_before_it_reaches_the_per
 
 def test_nothing_attached_is_just_the_message(tmp_path):
     assert prepare_material("hola", []) == pm.Prepared("hola", (), False) and prepare_material("", []) == pm.Prepared("", (), False)
+
+
+def test_a_pdf_whose_text_layer_is_glyph_codes_goes_to_the_model_like_a_scan_and_is_not_read_as_text(tmp_path):
+    """Gisela's Punta Cana PDF (2026-10-05): 28,000 characters of «/0/1/2/3…» (fonts with no unicode map), 3% letters. It was read as text, the dates were lost and a note said the body was unreadable. Plenty of characters that are not
+    letters is not text: the pages go to the model as images."""
+    codes = "/" + "/".join(str(n) for n in range(1, 300))
+    prepared = prepare_material("", [attach(tmp_path, "opcion.pdf", "application/pdf", text_pdf(codes, codes))])
+    assert prepared.text == "" and [f.name for f in prepared.for_model] == ["opcion.pdf"]
