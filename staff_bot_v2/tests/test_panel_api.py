@@ -110,13 +110,13 @@ def test_the_sales_have_exactly_the_keys_the_trips_table_reads(panel):
     assert row["cliente_telefono"] == "+525512345678" and row["moneda"] == "MXN" and row["fecha_ida"] == "2026-12-20" and row["vendedor_nombre"] == "Test person"
 
 
-def test_the_status_words_are_the_panels_vendida_cotizada_cancelada(panel):
+def test_the_status_words_are_the_panels_vendida_cotizada_perdida_cancelada(panel):
     sale(panel, "Venta Activa", "A")
     quote(panel.conn, panel.tenant, panel.person, "Cotizacion Activa", "B")
     sale(panel, "Venta Cancelada", "C", status="cancelled")
     quote(panel.conn, panel.tenant, panel.person, "Cotizacion Perdida", "D", status="lost")
     by_client = {r["cliente_nombre"]: r["estatus"] for r in panel.login().get("/api/crm/ventas").json["ventas"]}
-    assert by_client == {"Venta Activa": "vendida", "Cotizacion Activa": "cotizada", "Venta Cancelada": "cancelada", "Cotizacion Perdida": "cancelada"}
+    assert by_client == {"Venta Activa": "vendida", "Cotizacion Activa": "cotizada", "Venta Cancelada": "cancelada", "Cotizacion Perdida": "perdida"}                # a quote that was not sold is «perdida», a sale that fell through «cancelada»
 
 
 def test_what_is_paid_counts_only_active_payments_a_corrected_one_is_not_added_twice(panel):
@@ -160,9 +160,9 @@ def test_the_report_leaves_out_a_data_entry_error_and_returns_it_apart(panel):
     panel.conn.commit()
     data = panel.login().get("/api/crm/reportes").json
     assert set(data) == {"por_estatus", "motivos", "por_mes", "errores_captura"}
-    assert {r["estatus"]: r["n"] for r in data["por_estatus"]} == {"vendida": 1, "cotizada": 1, "cancelada": 1}
+    assert {r["estatus"]: r["n"] for r in data["por_estatus"]} == {"vendida": 1, "cotizada": 1, "perdida": 1}
     assert data["motivos"] == [{"motivo": "Mejor precio afuera", "n": 1}] and data["errores_captura"] == 1
-    assert sum(m["vendidas"] + m["cotizadas"] + m["canceladas"] for m in data["por_mes"]) == 3
+    assert sum(m["vendidas"] + m["cotizadas"] + m["perdidas"] + m["canceladas"] for m in data["por_mes"]) == 3
 
 
 # ---- proximos ----

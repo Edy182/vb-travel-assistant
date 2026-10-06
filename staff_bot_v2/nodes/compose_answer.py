@@ -44,7 +44,7 @@ ANSWER_RULES = """- Every amount, count and date you write must be copied from t
 - "yours" is the commission of the person asking; "franchise" (only present for the owner) is everyone's. When they ask "how much do I have", answer with "yours" first and mention
   "franchise" only as extra; never tell them you cannot separate theirs. When "franchise" is absent, do not mention the franchise's total at all.
 - Copy phone numbers and folio numbers exactly. Never mention internal ids.
-- An operation whose status is "cancelled" or "lost" is ALWAYS written as cancelled ("cancelada"), a quote too; never write "perdida" and never leave a cancelled one looking active."""
+- An operation whose status is "cancelled" (a sale) is written "cancelada"; one whose status is "lost" (a quote that was not sold) is written "perdida". Never leave a closed one looking active."""
 
 SYSTEM_PROMPT = f"""You answer a salesperson at a Mexican travel agency over WhatsApp, using ONLY the RESULTS given. Write in Mexican Spanish, short (under 600 characters), plain text.
 
@@ -91,7 +91,7 @@ def _list_line(op: dict, mixed: bool) -> str:
 
 def _list(results: dict) -> str:
     """The list of operations, built by code (Edgar, 2026-10-03: "una lista bien ordenada"): the same shape every time, in the order the tool returned them (active first, the newest folio on top), with no
-    comment of its own. A header that says how many, the cards separated by a blank line, the cancelled ones under their own title "Canceladas" (and the others under "Activas" when there is a cancelled one; a green and
+    comment of its own. A header that says how many, the cards separated by a blank line, the cancelled sales under their own title "Canceladas" and the lost quotes under "Perdidas" (and the others under "Activas" when there is a closed one; a green and
     a red circle, the only decoration), one footer. The query picks the NEWEST (a cap of 5 must never hide the last one registered) and the list SHOWS them from the smallest folio to the largest. Every figure in it IS
     a figure of the results, so it needs no check."""
     operations = results["operations"][:MAX_ROWS]
@@ -109,9 +109,10 @@ def _list(results: dict) -> str:
         """The operations of a group from the smallest folio to the largest (Edgar: "deberian salir en orden"); one with no folio goes last. WHICH operations are shown is decided by the query (the newest), not here."""
         return sorted(group, key=lambda op: (op.get("folio") is None, op.get("folio") or 0))
 
-    cancelled = in_order([op for op in operations if op["status"] in CANCELLED_STATUSES])
+    cancelled = in_order([op for op in operations if op["status"] == "cancelled"])
+    lost = in_order([op for op in operations if op["status"] == "lost"])
     active = in_order([op for op in operations if op["status"] not in CANCELLED_STATUSES])
-    groups = [("🟢", "Activas", active), ("🔴", "Canceladas", cancelled)] if cancelled else [(None, None, active)]
+    groups = [("🟢", "Activas", active), ("🔴", "Canceladas", cancelled), ("🔴", "Perdidas", lost)] if (cancelled or lost) else [(None, None, active)]
     blocks = []
     for icon, title, group in groups:
         if not group:
@@ -122,7 +123,7 @@ def _list(results: dict) -> str:
 
 
 KIND_WORD = {"sale": "Venta", "quote": "Cotización"}
-STATUS_WORD = {"active": "activa", "cancelled": "cancelada", "lost": "cancelada"}      # a lost quote reads as cancelled (CAN-09)
+STATUS_WORD = {"active": "activa", "cancelled": "cancelada", "lost": "perdida"}      # a sale is cancelled, a quote is lost (2026-10-06)
 LEG_WORD = {"outbound": "Ida", "return": "Vuelta", "other": "Vuelo"}
 PASSENGER_WORD = {"adult": "adulto", "child": "menor"}
 NOTES_MAX = 300

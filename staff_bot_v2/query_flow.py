@@ -48,7 +48,7 @@ def _options(results: dict) -> list[Option]:
     out = []
     for op_id, op in zip(results["ids"], results["operations"]):
         when = format_date(date.fromisoformat(op["departure_date"])) if op.get("departure_date") else None
-        detail = " · ".join(part for part in (op["destination"], when, f"folio {op['folio']}" if op.get("folio") else None, "cancelada" if wording.status_tag(op.get("status")) else None) if part)
+        detail = " · ".join(part for part in (op["destination"], when, f"folio {op['folio']}" if op.get("folio") else None, wording.status_word(op.get("status"))) if part)
         out.append(Option(str(op_id), op["client"], detail))
     return out
 

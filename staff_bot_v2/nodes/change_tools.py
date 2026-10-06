@@ -31,6 +31,7 @@ from staff_bot_v2.contracts import ClosureReason
 from staff_bot_v2.nodes.write_operation import find_or_create_supplier
 from staff_bot_v2.nodes.resolve_supplier import normalize_supplier_name
 from staff_bot_v2.operation_data import CURRENCIES, Kind, OperationData, clean_name, has_last_name, pesos_only, problems
+from staff_bot_v2.wording import closed_word
 
 MAX_TEXT = 200
 MAX_NOTES = 500
@@ -231,7 +232,7 @@ def refusal(operation: OperationForChange, changes: list[Change], *, salesperson
         return "solo quien registró esa operación o el dueño de la franquicia puede cambiarla."
     if not operation.open:
         if any(change.field != "closure_reason" for change in changes):
-            return "esa operación está cancelada y ya no se edita. Lo único que sí puedo corregir es el motivo de cierre."
+            return f"esa operación está {closed_word(operation.type)} y ya no se edita. Lo único que sí puedo corregir es el motivo de cierre."
         if any(change.value is None for change in changes):
             return "el motivo de cierre es obligatorio: dime cuál es el correcto."
     elif any(change.field == "closure_reason" for change in changes):
@@ -407,7 +408,7 @@ def cancel_operation(conn, tenant_id: int, salesperson_id: int, is_owner: bool, 
             if not can_change(operation.owner_id, salesperson_id=salesperson_id, is_owner=is_owner):
                 raise ChangeConflict("solo quien registró esa operación o el dueño de la franquicia puede cancelarla")
             if not operation.open:
-                raise ChangeConflict("esa operación ya está cancelada")
+                raise ChangeConflict(f"esa operación ya está {closed_word(operation.type)}")
             new_status = "cancelled" if operation.type == "sale" else "lost"
             cur.execute("UPDATE operations SET status = %s, closure_reason = %s, closure_detail = %s, version = version + 1, updated_at = now() WHERE id = %s AND tenant_id = %s",
                         (new_status, reason, (detail or "")[:MAX_TEXT], operation_id, tenant_id))

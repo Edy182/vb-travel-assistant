@@ -35,7 +35,7 @@ def test_the_whole_card_of_an_active_sale():
 
 def test_the_whole_card_of_a_cancelled_quote_with_a_flight_and_a_hidden_commission():
     assert render_detail(QUOTE) == (
-        "*Folio 3: Valerie Bala*\nCotización cancelada (motivo: Error de captura)\n\n"
+        "*Folio 3: Valerie Bala*\nCotización perdida (motivo: Error de captura)\n\n"
         "*Viaje*\nDestino: Cancún\nSalida: 19 dic 2026\nRegreso: 26 dic 2026\nIda: Aeroméxico AM123, MEX a CUN, 19 dic 2026 17:45\nViajan: 5 adultos\n\n"
         "*Dinero*\nPrecio: $28,502 MXN\n\n"
         "*Reserva*\nVendedor: Edgar Duarte\nFecha de cotización: 3 oct 2026\n\n"
@@ -43,10 +43,10 @@ def test_the_whole_card_of_a_cancelled_quote_with_a_flight_and_a_hidden_commissi
         "Sin registrar: teléfono del cliente, hotel, ciudad de salida, proveedor")
 
 
-def test_a_cancelled_sale_and_a_lost_quote_both_say_cancelada_and_the_motivo():
+def test_a_cancelled_sale_says_cancelada_and_a_lost_quote_says_perdida_each_with_the_motivo():
     for kind, status in (("sale", "cancelled"), ("quote", "lost")):
         card = render_detail(dict(SALE, type=kind, status=status, closure_reason="Desistió"))
-        assert card.split("\n")[1] == f"{'Venta' if kind == 'sale' else 'Cotización'} cancelada (motivo: Desistió)" and "perdida" not in card.lower()
+        assert card.split("\n")[1] == f"{'Venta cancelada' if kind == 'sale' else 'Cotización perdida'} (motivo: Desistió)"
 
 
 def test_the_commission_is_shown_only_when_the_tool_let_this_person_see_it_and_a_hidden_one_is_not_called_missing():
@@ -131,12 +131,12 @@ def test_the_card_is_given_even_if_the_plan_did_not_mark_it_as_one_operation(sce
     assert scene.model.calls == 2 and body["body"].startswith(f"*Folio {n}: Valerie Bala Cano*\nCotización activa")
 
 
-def test_a_quote_that_fell_through_says_cancelada_in_its_card(scene):
+def test_a_quote_that_fell_through_says_perdida_in_its_card(scene):
     a = quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún", status="lost")
     n = folio_of(scene, a)
     scene.model.will(route(4), plan(one_operation=True, folio_number=n))
     [(kind, body)] = scene.say(f"folio {n}")
-    assert body["body"].split("\n")[1] == "Cotización cancelada (motivo: Desistió)"                  # the test factory closes it with that reason
+    assert body["body"].split("\n")[1] == "Cotización perdida (motivo: Desistió)"                  # the test factory closes it with that reason
 
 
 def test_a_question_about_one_fact_of_the_operation_is_still_answered_by_the_model(scene):

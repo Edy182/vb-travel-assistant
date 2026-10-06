@@ -94,6 +94,7 @@ const VACIO: Resumen = {
 const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
   vendida: "success",
   cotizada: "warning",
+  perdida: "error",
   cancelada: "error",
 };
 
@@ -105,8 +106,8 @@ async function cargarResumen(): Promise<Resumen> {
   const porEstatus = r?.por_estatus ?? [];
   const n = (e: string) =>
     porEstatus.find((x: { estatus: string }) => x.estatus === e)?.n ?? 0;
-  // La conversión es de lo CERRADO (vendido o perdido): lo que sigue abierto no cuenta hasta que se cierre.
-  const cerradas = n("vendida") + n("cancelada");
+  // La conversión es de lo CERRADO (vendido, perdido o cancelado): lo que sigue abierto no cuenta hasta que se cierre.
+  const cerradas = n("vendida") + n("perdida") + n("cancelada");
   return {
     viajes: v,
     comisiones: c,

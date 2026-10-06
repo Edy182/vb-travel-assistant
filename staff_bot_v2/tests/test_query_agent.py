@@ -125,5 +125,5 @@ def test_ask_which_without_several_results_is_refused_and_the_model_gets_another
 def test_the_agent_is_told_to_word_an_answer_with_the_same_rules_as_the_fixed_path():
     from staff_bot_v2.nodes import compose_answer
     assert compose_answer.ANSWER_RULES in agent.SYSTEM_PROMPT and compose_answer.ANSWER_RULES in compose_answer.SYSTEM_PROMPT
-    for rule in ("$40,000 MXN", "never as 2026-12-20", "hidden from this person", "ALWAYS written as cancelled"):   # money, dates, the permission rule, the cancelled rule
+    for rule in ("$40,000 MXN", "never as 2026-12-20", "hidden from this person", "is written \"perdida\""):   # money, dates, the permission rule, the cancelled rule
         assert rule in agent.SYSTEM_PROMPT

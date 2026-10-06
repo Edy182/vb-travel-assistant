@@ -86,12 +86,24 @@ def count_phrase(doc_type, count: int) -> str:
     return f"{count} {TYPE_LABEL[kind] if count == 1 else TYPE_LABEL_PLURAL[kind]}"
 
 
-CANCELLED_STATUSES = ("cancelled", "lost")   # a quote that fell through is `lost` underneath and reads as cancelled to the person (CAN-09)
+CANCELLED_STATUSES = ("cancelled", "lost")   # the two ways an operation is closed without being active: a SALE is cancelled, a QUOTE that was not sold is lost
+STATUS_WORD = {"cancelled": "cancelada", "lost": "perdida"}   # 2026-10-06: each has its own word, as in a CRM (a quote is «perdida», a sale «cancelada»); this REPLACES the one word of 2026-10-03 (CAN-09)
+
+
+def status_word(status: str | None) -> str | None:
+    """«cancelada» for a cancelled sale, «perdida» for a lost quote, None for anything else."""
+    return STATUS_WORD.get(status or "")
 
 
 def status_tag(status: str | None) -> str:
-    """" (cancelada)" for a cancelled sale or a lost quote, "" for anything else. THE one word the person reads for it: every message that names an operation takes it from here."""
-    return " (cancelada)" if status in CANCELLED_STATUSES else ""
+    """" (cancelada)" or " (perdida)", "" for anything else. THE word the person reads for it: every message that names an operation takes it from here."""
+    word = status_word(status)
+    return f" ({word})" if word else ""
+
+
+def closed_word(kind: str | None) -> str:
+    """The word for an operation already known to be closed, from its TYPE: a quote is «perdida», a sale «cancelada»."""
+    return STATUS_WORD["lost"] if kind == "quote" else STATUS_WORD["cancelled"]
 
 
 def operation_word(kind: str | None) -> str:
@@ -100,7 +112,7 @@ def operation_word(kind: str | None) -> str:
 
 
 def describe_operation(client: str, destination: str, status: str | None = None) -> str:
-    """"Julián Rivas a Japón", or just the client if the operation has no destination, and " (cancelada)" when it is (CAN-09): a cancelled operation never reads as an active one, whatever the message is about."""
+    """"Julián Rivas a Japón", or just the client if the operation has no destination, and " (cancelada)" or " (perdida)" when it is closed (CAN-09): a closed operation never reads as an active one, whatever the message is about."""
     return (f"{client} a {destination}" if destination else client) + status_tag(status)
 
 
