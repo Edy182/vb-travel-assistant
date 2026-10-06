@@ -99,8 +99,8 @@ def _check_new_email_and_number(cur, email: str, number: str | None, *, but_pers
 
 
 def create_franchise(conn, *, franchise: str, email: str, password: str, owner: str, whatsapp: str, slug: str | None = None) -> tuple[int, int]:
-    """A franchise that can LOG IN and its owner, who can write to the bot (2026-10-06: the old app is retired, so this is how a franchise is born). The franchise's own door is `email` + `password`; the owner is a person with
-    that WhatsApp and `es_dueno`. Returns (tenant_id, owner_id). Only inserts; a repeated slug, email or number is refused."""
+    """A franchise and its owner (2026-10-06: the old app is retired, so this is how a franchise is born). The FRANCHISE has no login (it is a container of data: its email is a placeholder and its password cannot match anything);
+    the OWNER is a person with that WhatsApp, `es_dueno`, and `email` + `password` to enter the panel. Returns (tenant_id, owner_id). Only inserts; a repeated slug, email or number is refused."""
     from werkzeug.security import generate_password_hash
 
     from staff_bot_v2.panel_auth import MIN_PASSWORD, normalize_whatsapp
@@ -122,9 +122,10 @@ def create_franchise(conn, *, franchise: str, email: str, password: str, owner: 
         if cur.fetchone():
             raise ProvisionError(f"the slug {slug!r} is already in use: pass another with --slug")
         _check_new_email_and_number(cur, email, number)
-        cur.execute("INSERT INTO tenants (slug, name, email, password_hash) VALUES (%s, %s, %s, %s) RETURNING id", (slug, name, email, generate_password_hash(password)))
+        cur.execute("INSERT INTO tenants (slug, name, email, password_hash) VALUES (%s, %s, %s, '!') RETURNING id", (slug, name, f"{slug}@franquicia.invalid"))
         (tenant_id,) = cur.fetchone()
-        cur.execute("INSERT INTO vendedores (tenant_id, nombre, whatsapp, es_dueno) VALUES (%s, %s, %s, TRUE) RETURNING id", (tenant_id, owner_name, number))
+        cur.execute("INSERT INTO vendedores (tenant_id, nombre, whatsapp, email, password_hash, es_dueno) VALUES (%s, %s, %s, %s, %s, TRUE) RETURNING id",
+                    (tenant_id, owner_name, number, email, generate_password_hash(password)))
         (owner_id,) = cur.fetchone()
     conn.commit()
     return tenant_id, owner_id

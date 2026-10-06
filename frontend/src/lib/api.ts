@@ -137,10 +137,10 @@ export interface Franquicia {
   id: number;
   nombre: string;
   slug: string;
-  email: string;
   activa: boolean;
   personas: number;
   duenos: number;
+  lista_duenos: { id: number; nombre: string; email: string; acceso_panel: boolean }[];
 }
 
 export async function getFranquicias(): Promise<Franquicia[]> {
@@ -173,9 +173,11 @@ export async function cambiarMiContrasena(actual: string, nueva: string): Promis
   return res.ok ? { ok: true } : { ok: false, error: cuerpo.error || "No se pudo cambiar." };
 }
 
-/** El administrador de la plataforma le pone una contraseña nueva a la puerta de una franquicia. */
-export async function restablecerFranquicia(id: number, password: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  const res = await fetchAPI(`/api/crm/franquicias/${id}`, { method: "PATCH", body: JSON.stringify({ password }) });
+/** El administrador de la plataforma le pone una contraseña nueva a una dueña (y su correo, si no tenía). */
+export async function restablecerDueno(franquicia: number, persona: number, password: string, email: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const datos: Record<string, string> = { password };
+  if (email) datos.email = email;
+  const res = await fetchAPI(`/api/crm/franquicias/${franquicia}/personas/${persona}`, { method: "PATCH", body: JSON.stringify(datos) });
   const cuerpo = await res.json().catch(() => ({}));
   return res.ok ? { ok: true } : { ok: false, error: cuerpo.error || "No se pudo cambiar." };
 }

@@ -26,7 +26,7 @@ from functools import wraps
 from flask import jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from staff_bot_v2.panel_api import READ_ONLY_ERROR, effective_tenant
+from staff_bot_v2.panel_api import READ_ONLY_ERROR, effective_tenant, staff_person
 
 MAX_FAILS = 5
 LOCK_SECONDS = 300
@@ -117,7 +117,8 @@ def register(app, *, db) -> None:
             (active,) = cur.fetchone()
         return jsonify({"authenticated": True, "tenant_id": session["tenant_id"], "tenant_name": session.get("tenant_name", ""), "is_admin": bool(session.get("is_admin")),
                         "bot_clientes_activo": False, "staff_activos": active, "es_dueno": bool(session.get("es_dueno")), "vendedor_nombre": session.get("vendedor_nombre", ""),
-                        "ver_como": {"id": tenant, "nombre": session.get("ver_como_nombre", "")} if viewing else None})
+                        "ver_como": {"id": tenant, "nombre": session.get("ver_como_nombre", "")} if viewing else None,
+                        "restringido": staff_person() is not None})   # staff: the panel shows only their own trips
 
     # ---- the team ----
 
@@ -266,9 +267,14 @@ def register(app, *, db) -> None:
     @platform_only
     def franchises_list():
         with db().cursor() as cur:
-            cur.execute("SELECT t.id, t.name, t.slug, t.email, t.active, count(v.id) FILTER (WHERE v.activo), count(v.id) FILTER (WHERE v.activo AND v.es_dueno) "
+            cur.execute("SELECT t.id, t.name, t.slug, t.active, count(v.id) FILTER (WHERE v.activo), count(v.id) FILTER (WHERE v.activo AND v.es_dueno) "
                         "FROM tenants t LEFT JOIN vendedores v ON v.tenant_id = t.id GROUP BY t.id ORDER BY t.id")
-            return jsonify({"franquicias": [{"id": r[0], "nombre": r[1], "slug": r[2], "email": r[3], "activa": bool(r[4]), "personas": r[5], "duenos": r[6]} for r in cur.fetchall()]})
+            rows = cur.fetchall()
+            cur.execute("SELECT id, tenant_id, nombre, COALESCE(email, ''), (password_hash IS NOT NULL) FROM vendedores WHERE activo AND es_dueno ORDER BY tenant_id, nombre")
+            owners: dict[int, list] = {}
+            for person_id, tenant_id, name, email, access in cur.fetchall():
+                owners.setdefault(tenant_id, []).append({"id": person_id, "nombre": name, "email": email, "acceso_panel": bool(access)})
+        return jsonify({"franquicias": [{"id": r[0], "nombre": r[1], "slug": r[2], "activa": bool(r[3]), "personas": r[4], "duenos": r[5], "lista_duenos": owners.get(r[0], [])} for r in rows]})
 
     @app.post("/api/crm/franquicias")
     @platform_only
@@ -361,19 +367,32 @@ def register(app, *, db) -> None:
         _failures.pop(key, None)
         return jsonify({"ok": True})
 
-    @app.patch("/api/crm/franquicias/<int:franchise_id>")
+    @app.patch("/api/crm/franquicias/<int:franchise_id>/personas/<int:person_id>")
     @platform_only
-    def franchise_reset_password(franchise_id):
-        """The platform administrator sets a new password for a franchise's own door (the way back when its owner lost every password). Never returned; the owner is told it and changes it from «Mi contraseña»."""
-        password = str((request.get_json(silent=True) or {}).get("password") or "")
+    def franchise_reset_owner_password(franchise_id, person_id):
+        """The platform administrator sets a new password for an OWNER of a franchise (the way back when the owners lost theirs; a franchise has no login of its own to fall back on). Gives the email too when the owner has none.
+        Never returned; the owner is told it and changes it from «Mi contraseña»."""
+        body = request.get_json(silent=True) or {}
+        password = str(body.get("password") or "")
+        email = str(body.get("email") or "").strip().lower() or None
+        if email and not EMAIL.match(email):
+            return jsonify({"error": "Ese correo no parece un correo."}), 400
         if len(password) < MIN_PASSWORD:
             return jsonify({"error": f"La contraseña necesita al menos {MIN_PASSWORD} caracteres."}), 400
         conn = db()
         with conn.cursor() as cur:
-            cur.execute("UPDATE tenants SET password_hash = %s WHERE id = %s RETURNING id", (generate_password_hash(password), franchise_id))
+            cur.execute("SELECT email FROM vendedores WHERE id = %s AND tenant_id = %s AND es_dueno AND activo FOR UPDATE", (person_id, franchise_id))
             found = cur.fetchone()
-        if found is None:
-            conn.rollback()
-            return jsonify({"error": "No encontrada"}), 404
+            if found is None:
+                conn.rollback()
+                return jsonify({"error": "No encontrado"}), 404
+            stored = found[0]
+            if not stored and not email:
+                conn.rollback()
+                return jsonify({"error": "Para darle acceso al panel hace falta su correo."}), 400
+            if email and email != stored and email_taken(cur, email, but=person_id):
+                conn.rollback()
+                return jsonify({"error": "Ese correo ya está en uso."}), 409
+            cur.execute("UPDATE vendedores SET password_hash = %s, email = COALESCE(%s, email) WHERE id = %s AND tenant_id = %s", (generate_password_hash(password), email, person_id, franchise_id))
         conn.commit()
         return jsonify({"ok": True})

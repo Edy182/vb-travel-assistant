@@ -20,7 +20,7 @@ def fresh():
     return {"franchise": f"Bumeran Polaris {token}", "email": f"agencia-{token}@example.test", "owner": "Socia Prueba", "whatsapp": "57" + "".join(random.choice("0123456789") for _ in range(8)), "slug": f"polaris-{token}"}
 
 
-def test_a_franchise_is_born_with_its_own_door_and_an_owner_the_bot_recognizes(conn):
+def test_a_franchise_is_born_without_a_login_and_its_owner_has_one_and_the_bot_recognizes_them(conn):
     data = fresh()
     tenant, owner = provision.create_franchise(conn, password=PASSWORD, **data)
     with conn.cursor() as cur:
@@ -28,8 +28,13 @@ def test_a_franchise_is_born_with_its_own_door_and_an_owner_the_bot_recognizes(c
         name, email, hashed, active = cur.fetchone()
         cur.execute("SELECT nombre, whatsapp, es_dueno, activo FROM vendedores WHERE id = %s AND tenant_id = %s", (owner, tenant))
         person = cur.fetchone()
-    assert name == data["franchise"] and email == data["email"] and check_password_hash(hashed, PASSWORD) and active
+    assert name == data["franchise"] and active
+    assert email.endswith("@franquicia.invalid") and not check_password_hash(hashed, PASSWORD) and not check_password_hash(hashed, "")    # the franchise itself cannot log in
     assert person == ("Socia Prueba", "+521" + data["whatsapp"], True, True)
+    with conn.cursor() as cur:
+        cur.execute("SELECT email, password_hash FROM vendedores WHERE id = %s", (owner,))
+        owner_email, owner_hash = cur.fetchone()
+    assert owner_email == data["email"] and check_password_hash(owner_hash, PASSWORD)                                                       # the owner does
     assert find_salesperson(conn, "whatsapp:+521" + data["whatsapp"]) == (tenant, owner)
 
 

@@ -22,6 +22,7 @@ interface Sesion {
   staff_activos: number;
   es_dueno: boolean;
   ver_como: { id: number; nombre: string } | null;
+  restringido: boolean;   // staff: el panel solo le muestra sus propios viajes
 }
 
 export function useSesion() {
@@ -32,6 +33,7 @@ export function useSesion() {
     staff_activos: 1,
     es_dueno: false,
     ver_como: null,
+    restringido: false,
   });
 
   useEffect(() => {
@@ -43,6 +45,7 @@ export function useSesion() {
           staff_activos: Number(s?.staff_activos ?? 1),
           es_dueno: Boolean(s?.es_dueno),
           ver_como: s?.ver_como ?? null,
+          restringido: Boolean(s?.restringido),
         })
       )
       .catch(() => {});

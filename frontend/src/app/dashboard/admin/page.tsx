@@ -3,18 +3,16 @@
 /**
  * Administración de la plataforma: las franquicias y el monitor del Staff Bot.
  *
- * Solo para quien administra la plataforma. Una franquicia nueva nace aquí con su dueña: el correo y la
- * contraseña son la puerta de la franquicia al panel, y la dueña queda lista para escribirle al bot. Cada socio
- * que no quiere ver las ventas de otro es una franquicia aparte, con el mismo nombre si hace falta (lo único
- * que no se repite es el identificador).
- *
- * Antes esta página administraba las franquicias del servidor viejo (con sus credenciales de Twilio y de
- * proveedores y el botón de HotelDO): se retiró con ese servidor (2026-10-06).
+ * Solo para quien administra la plataforma. Una franquicia es un contenedor de datos: NO tiene correo ni
+ * contraseña propios. Todo acceso es de una persona. Al crear una franquicia se crea a su dueña, con su
+ * correo y su contraseña inicial (ella la cambia en «Mi contraseña») y su WhatsApp, y queda lista para
+ * escribirle al bot. Cada socio que no quiere ver las ventas de otro es una franquicia aparte, con el
+ * mismo nombre si hace falta (lo único que no se repite es el identificador).
  */
 
 import Link from "next/link";
 import { useState } from "react";
-import { crearFranquicia, getFranquicias, restablecerFranquicia, verComo, type Franquicia } from "@/lib/api";
+import { crearFranquicia, getFranquicias, restablecerDueno, verComo, type Franquicia } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
 import { PageTransition } from "@/components/page-transition";
@@ -23,7 +21,7 @@ import { Button } from "@/components/tremor/Button";
 import { Input } from "@/components/tremor/Input";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRoot, TableRow } from "@/components/tremor/Table";
 
-const VACIO = { franquicia: "", slug: "", email: "", password: "", dueno: "", whatsapp: "" };
+const VACIO = { franquicia: "", slug: "", dueno: "", whatsapp: "", email: "", password: "" };
 
 export default function AdminPage() {
   const { is_admin: esAdmin } = useSesion();
@@ -50,20 +48,29 @@ export default function AdminPage() {
     recargar();
   }
 
+  // Restablecer la contraseña de una dueña (la forma de volver cuando perdió la suya).
   const [conClave, setConClave] = useState<Franquicia | null>(null);
-  const [claveNueva, setClaveNueva] = useState("");
+  const [duenoElegido, setDuenoElegido] = useState<number | null>(null);
+  const [claveNueva, setClaveNueva] = useState({ email: "", password: "" });
+
+  function abrirClave(franquicia: Franquicia) {
+    setError("");
+    setConClave(franquicia);
+    setDuenoElegido(franquicia.lista_duenos[0]?.id ?? null);
+    setClaveNueva({ email: "", password: "" });
+  }
 
   async function guardarClave(evento: React.FormEvent) {
     evento.preventDefault();
-    if (!conClave) return;
+    if (!conClave || duenoElegido === null) return;
     setError("");
-    const respuesta = await restablecerFranquicia(conClave.id, claveNueva);
+    const respuesta = await restablecerDueno(conClave.id, duenoElegido, claveNueva.password, claveNueva.email);
     if (!respuesta.ok) {
       setError(respuesta.error);
       return;
     }
     setConClave(null);
-    setClaveNueva("");
+    recargar();
   }
 
   async function ver(franquicia: Franquicia) {
@@ -89,6 +96,8 @@ export default function AdminPage() {
     </label>
   );
 
+  const duenoActual = conClave?.lista_duenos.find((d) => d.id === duenoElegido);
+
   return (
     <PageTransition>
       <Fondo>
@@ -105,10 +114,10 @@ export default function AdminPage() {
             <form onSubmit={crear} className="grid grid-cols-1 gap-4 rounded-lg border border-gray-200 p-4 sm:grid-cols-2 dark:border-gray-800">
               {campo("franquicia", "Nombre de la franquicia", { required: "true", placeholder: "Viajes Bumeran Polaris" })}
               {campo("slug", "Identificador corto (opcional, no se repite)", { placeholder: "polaris-sur" })}
-              {campo("email", "Correo con el que la franquicia entra al panel", { type: "email", required: "true" })}
-              {campo("password", "Contraseña del panel (mínimo 8)", { type: "password", autoComplete: "new-password", required: "true" })}
               {campo("dueno", "Nombre completo de la dueña o dueño", { required: "true" })}
               {campo("whatsapp", "WhatsApp de la dueña (con clave de país)", { placeholder: "+52 55 1234 5678", required: "true" })}
+              {campo("email", "Correo de la dueña (con él entra al panel)", { type: "email", required: "true" })}
+              {campo("password", "Contraseña inicial (mínimo 8; ella la cambia en «Mi contraseña»)", { type: "password", autoComplete: "new-password", required: "true" })}
               <div className="sm:col-span-2">
                 <Button type="submit" disabled={guardando}>
                   {guardando ? "Creando…" : "Crear franquicia"}
@@ -120,14 +129,48 @@ export default function AdminPage() {
           {conClave && (
             <form onSubmit={guardarClave} className="grid grid-cols-1 gap-4 rounded-lg border border-gray-200 p-4 sm:grid-cols-2 dark:border-gray-800">
               <p className="text-sm sm:col-span-2">
-                Contraseña de acceso de <strong>{conClave.nombre}</strong> ({conClave.email}). Dísela por un medio privado; ella la cambia en «Mi contraseña».
+                Contraseña de una dueña de <strong>{conClave.nombre}</strong>. Dísela por un medio privado; ella la cambia en «Mi contraseña».
               </p>
-              <label className="text-sm">
-                Contraseña nueva (mínimo 8)
-                <Input type="password" autoComplete="new-password" value={claveNueva} onChange={(e) => setClaveNueva(e.target.value)} required />
-              </label>
-              <div className="flex items-end gap-2">
-                <Button type="submit">Guardar contraseña</Button>
+              {conClave.lista_duenos.length === 0 ? (
+                <p className="text-sm text-red-600 sm:col-span-2">Esta franquicia no tiene dueños activos: agrega uno desde su Equipo o con el comando.</p>
+              ) : (
+                <>
+                  {conClave.lista_duenos.length > 1 && (
+                    <label className="text-sm">
+                      ¿De quién?
+                      <select
+                        className="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-800 dark:bg-gray-950"
+                        value={duenoElegido ?? ""}
+                        onChange={(e) => setDuenoElegido(Number(e.target.value))}
+                      >
+                        {conClave.lista_duenos.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.nombre}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {duenoActual && !duenoActual.email && (
+                    <label className="text-sm">
+                      Correo con el que entrará
+                      <Input type="email" value={claveNueva.email} onChange={(e) => setClaveNueva({ ...claveNueva, email: e.target.value })} required />
+                    </label>
+                  )}
+                  <label className="text-sm">
+                    Contraseña nueva (mínimo 8)
+                    <Input
+                      type="password"
+                      autoComplete="new-password"
+                      value={claveNueva.password}
+                      onChange={(e) => setClaveNueva({ ...claveNueva, password: e.target.value })}
+                      required
+                    />
+                  </label>
+                </>
+              )}
+              <div className="flex items-end gap-2 sm:col-span-2">
+                {conClave.lista_duenos.length > 0 && <Button type="submit">Guardar contraseña</Button>}
                 <Button type="button" variant="secondary" onClick={() => setConClave(null)}>
                   Cancelar
                 </Button>
@@ -151,9 +194,8 @@ export default function AdminPage() {
                   <TableRow>
                     <TableHeaderCell>Franquicia</TableHeaderCell>
                     <TableHeaderCell className="hidden md:table-cell">Identificador</TableHeaderCell>
-                    <TableHeaderCell className="hidden md:table-cell">Correo de acceso</TableHeaderCell>
+                    <TableHeaderCell className="hidden md:table-cell">Dueños</TableHeaderCell>
                     <TableHeaderCell className="text-right">Personas</TableHeaderCell>
-                    <TableHeaderCell className="text-right">Dueños</TableHeaderCell>
                     <TableHeaderCell className="text-right">Tablero</TableHeaderCell>
                   </TableRow>
                 </TableHead>
@@ -162,12 +204,15 @@ export default function AdminPage() {
                     <TableRow key={f.id}>
                       <TableCell>{f.nombre}</TableCell>
                       <TableCell className="hidden md:table-cell">{f.slug}</TableCell>
-                      <TableCell className="hidden md:table-cell">{f.email}</TableCell>
+                      <TableCell className="hidden md:table-cell">
+                        {f.lista_duenos.length === 0
+                          ? "—"
+                          : f.lista_duenos.map((d) => `${d.nombre}${d.acceso_panel ? "" : " (solo bot)"}`).join(", ")}
+                      </TableCell>
                       <TableCell className="text-right">{f.personas}</TableCell>
-                      <TableCell className="text-right">{f.duenos}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
-                          <Button variant="secondary" onClick={() => setConClave(f)}>
+                          <Button variant="secondary" onClick={() => abrirClave(f)}>
                             Contraseña
                           </Button>
                           <Button variant="secondary" onClick={() => ver(f)}>

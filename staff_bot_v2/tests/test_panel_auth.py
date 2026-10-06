@@ -254,16 +254,21 @@ def test_only_the_platform_administrator_reaches_the_franchises(panel):
     assert panel.client.get("/api/crm/franquicias").status_code == 200
 
 
-def test_a_franchise_is_created_from_the_form_and_its_owner_can_enter_and_write_to_the_bot(panel):
+def test_a_franchise_is_created_from_the_form_with_its_owner_who_enters_with_their_own_email_and_writes_to_the_bot(panel):
     as_platform_admin(panel)
     data = new_franchise()
     made = panel.client.post("/api/crm/franquicias", json=data)
     assert made.status_code == 201 and "password" not in str(made.get_json())
     listed = {row["slug"]: row for row in panel.client.get("/api/crm/franquicias").get_json()["franquicias"]}
-    assert listed[data["slug"]]["nombre"] == data["franquicia"] and listed[data["slug"]]["personas"] == 1 and listed[data["slug"]]["duenos"] == 1
+    row = listed[data["slug"]]
+    assert row["nombre"] == data["franquicia"] and row["personas"] == 1 and row["duenos"] == 1 and "email" not in row                  # a franchise has no email of its own to show
+    assert [(d["nombre"], d["email"], d["acceso_panel"]) for d in row["lista_duenos"]] == [("Socia Prueba", data["email"], True)]
     assert find_salesperson(panel.conn, "521" + data["whatsapp"]) == (made.get_json()["id"], made.get_json()["dueno_id"])
     panel.client.get("/logout")
-    assert login(panel, data["email"], PASSWORD).status_code == 200                      # the franchise's own door works
+    entered = login(panel, data["email"], PASSWORD)
+    assert entered.status_code == 200
+    check = panel.client.get("/api/auth/check").get_json()
+    assert check["tenant_id"] == made.get_json()["id"] and check["es_dueno"] is True and check["restringido"] is False
 
 
 def test_a_repeated_slug_email_or_number_is_told_in_spanish_and_a_bad_form_is_refused(panel):
@@ -378,14 +383,86 @@ def test_while_viewing_another_franchise_the_own_password_cannot_be_changed(pane
     assert panel.client.post("/api/crm/mi-contrasena", json={"actual": PASSWORD, "nueva": NEW_PASSWORD}).status_code == 403
 
 
-def test_the_administrator_resets_a_franchises_door_and_nobody_else_can(panel):
-    tenant, agency = door(panel.conn)
-    assert panel.client.patch(f"/api/crm/franquicias/{tenant}", json={"password": NEW_PASSWORD}).status_code == 401
+def test_the_administrator_resets_an_owners_password_and_nobody_else_can(panel):
+    tenant, _ = door(panel.conn)
+    owner, owner_email = person(panel.conn, tenant, owner=True)
+    staff, _ = person(panel.conn, tenant)
+    url = f"/api/crm/franquicias/{tenant}/personas/{owner}"
+    assert panel.client.patch(url, json={"password": NEW_PASSWORD}).status_code == 401
     as_owner(panel)
-    assert panel.client.patch(f"/api/crm/franquicias/{tenant}", json={"password": NEW_PASSWORD}).status_code == 403
+    assert panel.client.patch(url, json={"password": NEW_PASSWORD}).status_code == 403
     as_platform_admin(panel)
-    assert panel.client.patch(f"/api/crm/franquicias/{tenant}", json={"password": "corta"}).status_code == 400
-    assert panel.client.patch("/api/crm/franquicias/999999999", json={"password": NEW_PASSWORD}).status_code == 404
-    assert panel.client.patch(f"/api/crm/franquicias/{tenant}", json={"password": NEW_PASSWORD}).status_code == 200
+    assert panel.client.patch(url, json={"password": "corta"}).status_code == 400
+    assert panel.client.patch(f"/api/crm/franquicias/{tenant}/personas/999999999", json={"password": NEW_PASSWORD}).status_code == 404
+    assert panel.client.patch(f"/api/crm/franquicias/{tenant}/personas/{staff}", json={"password": NEW_PASSWORD}).status_code == 404      # only an owner
+    assert panel.client.patch(f"/api/crm/franquicias/{make_tenant(panel.conn)}/personas/{owner}", json={"password": NEW_PASSWORD}).status_code == 404   # of THAT franchise
+    assert panel.client.patch(url, json={"password": NEW_PASSWORD}).status_code == 200
     panel.client.get("/logout")
-    assert login(panel, agency, PASSWORD).status_code == 401 and login(panel, agency, NEW_PASSWORD).status_code == 200
+    assert login(panel, owner_email, PASSWORD).status_code == 401 and login(panel, owner_email, NEW_PASSWORD).status_code == 200
+
+
+def test_an_owner_with_no_panel_access_gets_it_from_the_administrator_with_a_password_and_an_email(panel):
+    tenant = make_tenant(panel.conn)
+    owner = make_salesperson(panel.conn, tenant, owner=True)                                    # the factory leaves the owner without an email or a password
+    as_platform_admin(panel)
+    url = f"/api/crm/franquicias/{tenant}/personas/{owner}"
+    assert panel.client.patch(url, json={"password": NEW_PASSWORD}).status_code == 400            # no email yet: it is asked
+    mine = mail("duena")
+    assert panel.client.patch(url, json={"password": NEW_PASSWORD, "email": mine}).status_code == 200
+    panel.client.get("/logout")
+    assert login(panel, mine, NEW_PASSWORD).status_code == 200
+
+
+# ---- staff sees only their own work ----
+
+def staff_session(panel, who, tenant=None):
+    with panel.client.session_transaction() as s:
+        s.update(authenticated=True, tenant_id=tenant or panel.tenant, vendedor_id=who, es_dueno=False)
+    return panel
+
+
+def test_a_staff_member_sees_only_the_trips_they_registered_and_the_owner_sees_all(panel):
+    mine = make_salesperson(panel.conn, panel.tenant)
+    theirs = make_salesperson(panel.conn, panel.tenant)
+    my_client, their_client = f"Mio {uuid.uuid4().hex[:8]} Cliente", f"Ajeno {uuid.uuid4().hex[:8]} Cliente"
+    quote(panel.conn, panel.tenant, mine, my_client, "Cancún", kind="sale")
+    quote(panel.conn, panel.tenant, theirs, their_client, "Oaxaca", kind="sale")
+    as_owner(panel)
+    everything = str(panel.client.get("/api/crm/ventas").get_json())
+    assert my_client in everything and their_client in everything
+    staff_session(panel, mine)
+    only_mine = str(panel.client.get("/api/crm/ventas").get_json())
+    assert my_client in only_mine and their_client not in only_mine
+    assert panel.client.get("/api/auth/check").get_json()["restringido"] is True
+
+
+def test_the_franchise_level_screens_are_for_owners_and_a_staff_member_gets_403(panel):
+    mine = make_salesperson(panel.conn, panel.tenant)
+    staff_session(panel, mine)
+    for path in ("/api/crm/clientes", "/api/crm/comisiones", "/api/crm/reportes", "/api/crm/proximos"):
+        assert panel.client.get(path).status_code == 403, path
+    as_owner(panel)
+    for path in ("/api/crm/clientes", "/api/crm/comisiones", "/api/crm/reportes", "/api/crm/proximos"):
+        assert panel.client.get(path).status_code == 200, path
+
+
+def test_a_staff_member_gets_only_the_documents_of_their_own_trips_and_cannot_delete_any(panel):
+    mine = make_salesperson(panel.conn, panel.tenant)
+    theirs = make_salesperson(panel.conn, panel.tenant)
+    my_trip = quote(panel.conn, panel.tenant, mine, "Cliente Mío Uno", "Cancún", kind="sale")
+    their_trip = quote(panel.conn, panel.tenant, theirs, "Cliente Ajeno Dos", "Oaxaca", kind="sale")
+    from staff_bot_v2.tests._factories import make_document
+    my_document = make_document(panel.conn, panel.tenant, my_trip, "voucher")
+    their_document = make_document(panel.conn, panel.tenant, their_trip, "voucher")
+    staff_session(panel, mine)
+    assert [d["id"] for d in panel.client.get(f"/api/crm/ventas/{my_trip}/documentos").get_json()["documentos"]] == [my_document]
+    assert panel.client.get(f"/api/crm/ventas/{their_trip}/documentos").get_json()["documentos"] == []
+    assert panel.client.get(f"/api/crm/documentos/{their_document}").status_code == 404
+    assert panel.client.delete(f"/api/crm/documentos/{my_document}").status_code == 403
+
+
+def test_a_session_from_the_old_login_has_no_role_and_is_not_restricted_until_it_expires(panel):
+    with panel.client.session_transaction() as s:
+        s.update(authenticated=True, tenant_id=panel.tenant, vendedor_id=make_salesperson(panel.conn, panel.tenant))   # what the old app wrote: no `es_dueno` at all
+    assert panel.client.get("/api/crm/clientes").status_code == 200
+    assert panel.client.get("/api/auth/check").get_json()["restringido"] is False

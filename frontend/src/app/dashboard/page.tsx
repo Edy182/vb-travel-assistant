@@ -13,12 +13,14 @@
  */
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import {
 } from "@remixicon/react";
 import { RiArrowRightLine } from "@remixicon/react";
 import { getReportes, getComisiones, getVentas, getProximos } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
+import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Badge } from "@/components/tremor/Badge";
@@ -128,6 +130,12 @@ function mesDe(fecha: Date) {
 }
 
 export default function ResumenPage() {
+  const { restringido } = useSesion();
+  const router = useRouter();
+  // El staff no ve el resumen de la franquicia: lo que le toca son sus viajes.
+  useEffect(() => {
+    if (restringido) router.replace("/dashboard/viajes");
+  }, [restringido, router]);
   const { datos, cargando } = useDatos(cargarResumen, VACIO);
   const { viajes, comisiones, conversion, porLiquidar, porSalir } = datos;
 
