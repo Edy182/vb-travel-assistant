@@ -9,6 +9,7 @@ from werkzeug.security import generate_password_hash
 
 from staff_bot_v2 import panel_auth
 from staff_bot_v2.tests._factories import make_salesperson, make_tenant
+from staff_bot_v2.tests.test_convert_quote import quote
 from staff_bot_v2.tests.test_panel_api import Panel
 from staff_bot_v2.tests.test_webhook import conn, link_secret  # noqa: F401
 from staff_bot_v2.webhook import find_salesperson
@@ -274,3 +275,61 @@ def test_a_repeated_slug_email_or_number_is_told_in_spanish_and_a_bad_form_is_re
         assert answer.status_code == 409 and words in answer.get_json()["error"]
     for bad in ({"password": "corta"}, {"email": "no-es-correo"}, {"whatsapp": "123"}, {"dueno": "A"}, {"franquicia": ""}):
         assert panel.client.post("/api/crm/franquicias", json=new_franchise(**bad)).status_code == 400
+
+
+# ---- «Ver como esta franquicia» ----
+
+def other_franchise_with_a_sale(panel):
+    """A second franchise with one sale whose client has a name nobody else has; returns (tenant, client name)."""
+    other = make_tenant(panel.conn, "Franquicia de la socia")
+    who = make_salesperson(panel.conn, other)
+    client = f"Cliente {uuid.uuid4().hex[:8]} Reservado"
+    quote(panel.conn, other, who, client, "Cancún", kind="sale")
+    return other, client
+
+
+def test_only_the_platform_administrator_can_start_viewing_another_franchise(panel):
+    other, other_client = other_franchise_with_a_sale(panel)
+    assert panel.client.post("/api/crm/ver-como", json={"franquicia": other}).status_code == 401
+    as_owner(panel)                                                                    # an owner of a franchise is not the platform's administrator
+    assert panel.client.post("/api/crm/ver-como", json={"franquicia": other}).status_code == 403
+    assert other_client not in str(panel.client.get("/api/crm/ventas").get_json())     # and it never saw hers
+
+
+def test_while_viewing_the_panel_answers_about_the_other_franchise_and_stopping_brings_back_your_own(panel):
+    other, client = other_franchise_with_a_sale(panel)
+    as_platform_admin(panel)
+    assert client not in str(panel.client.get("/api/crm/ventas").get_json())            # your own franchise does not have it
+    started = panel.client.post("/api/crm/ver-como", json={"franquicia": other})
+    assert started.status_code == 200 and started.get_json()["nombre"] == "Franquicia de la socia"
+    assert client in str(panel.client.get("/api/crm/ventas").get_json())                # now it answers about hers
+    assert client in str(panel.client.get("/api/crm/clientes").get_json())
+    check = panel.client.get("/api/auth/check").get_json()
+    assert check["ver_como"] == {"id": other, "nombre": "Franquicia de la socia"} and check["tenant_id"] == panel.tenant
+    assert panel.client.delete("/api/crm/ver-como").status_code == 200
+    assert client not in str(panel.client.get("/api/crm/ventas").get_json()) and panel.client.get("/api/auth/check").get_json()["ver_como"] is None
+
+
+def test_viewing_is_read_only_everywhere_the_panel_changes_something(panel):
+    other, _ = other_franchise_with_a_sale(panel)
+    as_platform_admin(panel)
+    panel.client.post("/api/crm/ver-como", json={"franquicia": other})
+    assert panel.client.delete("/api/crm/documentos/1").status_code == 403              # the panel's own write
+    assert panel.client.post("/api/crm/equipo", json={"nombre": "Ana Pérez", "whatsapp": number()}).status_code == 403
+    assert panel.client.get("/api/crm/equipo").status_code == 200                       # looking at her team is allowed
+    with panel.conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM vendedores WHERE tenant_id = %s", (panel.tenant,))
+        assert cur.fetchone()[0] == 1                                                   # nothing was added to either franchise by the refused calls
+    assert panel.client.post("/api/crm/franquicias", json=new_franchise()).status_code == 201   # the administrator's own tools keep working while viewing
+
+
+def test_a_bad_or_unknown_franchise_is_refused_and_a_person_who_logs_in_again_is_not_still_viewing(panel):
+    other, _ = other_franchise_with_a_sale(panel)
+    tenant, _ = door(panel.conn)
+    admin, admin_email = person(panel.conn, tenant, owner=True, platform=True)
+    login(panel, admin_email)
+    assert panel.client.post("/api/crm/ver-como", json={"franquicia": "no"}).status_code == 400
+    assert panel.client.post("/api/crm/ver-como", json={"franquicia": 999999999}).status_code == 404
+    assert panel.client.post("/api/crm/ver-como", json={"franquicia": other}).status_code == 200
+    login(panel, admin_email)                                                           # a new login starts clean
+    assert panel.client.get("/api/auth/check").get_json()["ver_como"] is None and admin

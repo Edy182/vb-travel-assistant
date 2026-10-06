@@ -154,3 +154,14 @@ export async function crearFranquicia(datos: Record<string, string>): Promise<{ 
   const cuerpo = await res.json().catch(() => ({}));
   return res.ok ? { ok: true } : { ok: false, error: cuerpo.error || "No se pudo crear." };
 }
+
+/** El administrador mira el panel como si fuera esa franquicia, solo lectura. */
+export async function verComo(franquicia: number): Promise<boolean> {
+  const res = await fetchAPI("/api/crm/ver-como", { method: "POST", body: JSON.stringify({ franquicia }) });
+  return res.ok;
+}
+
+export async function salirDeVerComo(): Promise<boolean> {
+  const res = await fetchAPI("/api/crm/ver-como", { method: "DELETE" });
+  return res.ok;
+}

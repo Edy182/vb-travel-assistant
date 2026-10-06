@@ -14,7 +14,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { crearFranquicia, getFranquicias, type Franquicia } from "@/lib/api";
+import { crearFranquicia, getFranquicias, verComo, type Franquicia } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
 import { PageTransition } from "@/components/page-transition";
@@ -48,6 +48,12 @@ export default function AdminPage() {
     setFormulario(VACIO);
     setAbierto(false);
     recargar();
+  }
+
+  async function ver(franquicia: Franquicia) {
+    setError("");
+    if (await verComo(franquicia.id)) window.location.href = "/dashboard";
+    else setError("No se pudo abrir esa franquicia.");
   }
 
   if (!esAdmin) {
@@ -114,6 +120,7 @@ export default function AdminPage() {
                     <TableHeaderCell className="hidden md:table-cell">Correo de acceso</TableHeaderCell>
                     <TableHeaderCell className="text-right">Personas</TableHeaderCell>
                     <TableHeaderCell className="text-right">Dueños</TableHeaderCell>
+                    <TableHeaderCell className="text-right">Tablero</TableHeaderCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -124,6 +131,11 @@ export default function AdminPage() {
                       <TableCell className="hidden md:table-cell">{f.email}</TableCell>
                       <TableCell className="text-right">{f.personas}</TableCell>
                       <TableCell className="text-right">{f.duenos}</TableCell>
+                      <TableCell className="text-right">
+                        <Button variant="secondary" onClick={() => ver(f)}>
+                          Ver como
+                        </Button>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
