@@ -116,7 +116,7 @@ async function cargarResumen(): Promise<Resumen> {
 // El periodo de las tarjetas lo elige quien mira; por omisión, el mes en curso
 // (aunque no tenga ventas todavía: mostrar el último mes que sí tiene obligaba
 // a explicar de qué mes era la cifra).
-type Periodo = "este-mes" | "mes-pasado" | "este-anio";
+type Periodo = "este-mes" | "mes-pasado" | "este-anio" | `mes:${string}`;   // `mes:2026-08`: cualquier otro mes
 const PERIODOS: { id: Periodo; etiqueta: string; pie: string }[] = [
   { id: "este-mes", etiqueta: "Este mes", pie: "este mes" },
   { id: "mes-pasado", etiqueta: "Mes pasado", pie: "el mes pasado" },
@@ -135,19 +135,24 @@ export default function ResumenPage() {
   const hoy = new Date();
   const esteMes = mesDe(hoy);
   const mesPasado = mesDe(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1));
+  const otroMes = periodo.startsWith("mes:") ? periodo.slice(4) : "";
+  const mesesConDatos = [...new Set(comisiones.map((c) => c.mes))].sort().reverse();
   const delPeriodo = comisiones.filter((c) =>
     periodo === "este-mes"
       ? c.mes === esteMes
       : periodo === "mes-pasado"
         ? c.mes === mesPasado
-        : c.mes.startsWith(String(hoy.getFullYear()))
+        : otroMes
+          ? c.mes === otroMes
+          : c.mes.startsWith(String(hoy.getFullYear()))
   );
   const comisionMes = sumarPorMoneda(delPeriodo, (c) => c.comision, (c) => c.moneda_comision);
   const vendidoMes = sumarPorMoneda(delPeriodo, (c) => c.vendido, (c) => c.moneda);
   const viajesMes = delPeriodo.reduce((s, c) => s + (c.viajes || 0), 0);
-  const pie = PERIODOS.find((p) => p.id === periodo)?.pie ?? "";
-  const nombrePeriodo =
-    periodo === "este-mes" ? mes(esteMes) : periodo === "mes-pasado" ? mes(mesPasado) : String(hoy.getFullYear());
+  const pie = otroMes ? `en ${mes(otroMes)}` : PERIODOS.find((p) => p.id === periodo)?.pie ?? "";
+  const nombrePeriodo = otroMes
+    ? mes(otroMes)
+    : periodo === "este-mes" ? mes(esteMes) : periodo === "mes-pasado" ? mes(mesPasado) : String(hoy.getFullYear());
 
   const ultimos = viajes.slice(0, 8);
   const abiertas = viajes.filter((v) => v.estatus === "cotizada").length;
@@ -186,6 +191,25 @@ export default function ResumenPage() {
                 {p.etiqueta}
               </button>
             ))}
+            {mesesConDatos.length > 0 && (
+              <select
+                aria-label="Otro mes"
+                value={otroMes}
+                onChange={(e) => e.target.value && setPeriodo(`mes:${e.target.value}`)}
+                className={`rounded bg-transparent px-2 py-1 ${
+                  otroMes
+                    ? "bg-gray-900 text-white dark:bg-gray-50 dark:text-gray-900"
+                    : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50"
+                }`}
+              >
+                <option value="">Otro mes…</option>
+                {mesesConDatos.map((m) => (
+                  <option key={m} value={m}>
+                    {mes(m)}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado), sumarEstimado(delPeriodo, (c) => c.vendido_mxn_exacto))} pie={pie} />

@@ -49,8 +49,13 @@ export default function ComisionesPage() {
     [filas, anio]
   );
 
-  // El mes en curso es el número que importa; el resto es historia.
-  const mesActual = visibles.length ? visibles[0].mes : "";
+  // Por omisión, el mes más reciente que tiene algo (el número que importa); se puede elegir otro.
+  const mesesDisponibles = useMemo(
+    () => [...new Set(visibles.map((f) => f.mes))].sort().reverse(),
+    [visibles]
+  );
+  const [mesElegido, setMesElegido] = useState("");
+  const mesActual = mesesDisponibles.includes(mesElegido) ? mesElegido : mesesDisponibles[0] ?? "";
   const delMes = visibles.filter((f) => f.mes === mesActual);
   const comisionMes = sumarPorMoneda(delMes, (f) => f.comision, (f) => f.moneda_comision);
   const vendidoMes = sumarPorMoneda(delMes, (f) => f.vendido, (f) => f.moneda);
@@ -64,8 +69,23 @@ export default function ComisionesPage() {
           detalle={cargando ? "Cargando…" : "Solo cuenta lo vendido"}
         />
         <div className="mt-6 space-y-6 lg:mt-10">
-          {!cargando && anios.length > 1 && (
-            <div className="flex justify-end">
+          {!cargando && (anios.length > 1 || mesesDisponibles.length > 1) && (
+            <div className="flex flex-col justify-end gap-2 sm:flex-row">
+              {mesesDisponibles.length > 1 && (
+                <Select value={mesActual} onValueChange={setMesElegido}>
+                  <SelectTrigger className="w-full py-1.5 sm:w-40">
+                    <SelectValue placeholder="Mes…" />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    {mesesDisponibles.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {mes(m)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              {anios.length > 1 && (
               <Select value={anio} onValueChange={setAnio}>
                 <SelectTrigger className="w-full py-1.5 sm:w-40">
                   <SelectValue placeholder="Año…" />
@@ -79,6 +99,7 @@ export default function ComisionesPage() {
                   ))}
                 </SelectContent>
               </Select>
+              )}
             </div>
           )}
 
