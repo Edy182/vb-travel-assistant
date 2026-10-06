@@ -24,7 +24,7 @@ import { Badge } from "@/components/tremor/Badge";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRoot, TableRow } from "@/components/tremor/Table";
 
 export default function EquipoPage() {
-  const { es_dueno: esDueno, is_admin: esAdmin } = useSesion();
+  const { es_dueno: esDueno, is_admin: esAdmin, ver_como: verComo } = useSesion();
   const { datos: equipo, cargando, recargar } = useDatos<Persona[]>(getEquipo, []);
   const [error, setError] = useState("");
 
@@ -153,7 +153,8 @@ export default function EquipoPage() {
                       <TableCell className="hidden md:table-cell">{p.acceso_panel ? p.email : p.email ? `${p.email} · sin contraseña` : "Sin acceso"}</TableCell>
                       <TableCell>{p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}</TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-2">
+                        {/* «Ver como» es solo lectura: el administrador mira el equipo de otra franquicia y no tiene acciones aquí (el servidor las rechazaría). */}
+                        <div className={`flex justify-end gap-2 ${verComo ? "hidden" : ""}`}>
                           {p.activo && (
                             <Button variant="secondary" onClick={() => abrirClave(p)}>
                               Contraseña
