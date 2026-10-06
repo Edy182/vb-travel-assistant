@@ -3,8 +3,10 @@
 /**
  * Los clientes de la franquicia.
  *
- * Ordenados por su último viaje: a quien acaba de viajar es a quien se le da
- * seguimiento. La tabla es la `DataTable` del template, la misma de Viajes,
+ * Ordenados por su última operación: la fecha de reserva más reciente de sus
+ * ventas y cotizaciones, no el día en que se capturó (una venta pasada que se
+ * carga hoy no hace al cliente «reciente»). A quien acaba de comprar o de
+ * cotizar es a quien se le da seguimiento. La tabla es la `DataTable` del template, la misma de Viajes,
  * así que ordena y pagina igual — antes cada pantalla tenía su propia tabla
  * y no empataban entre pestañas.
  *

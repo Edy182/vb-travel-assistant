@@ -72,6 +72,8 @@ def _sales_rows(conn, tenant_id: int, limit: int = MAX_SALES, person: int | None
 
 
 def _clients_rows(conn, tenant_id: int, limit: int = MAX_CLIENTS) -> list[dict]:
+    """`ultimo`: the booking day of the client's latest operation (the sale date, else the quote date, else the day it was registered: the same «booking day» the reports use). It was the day it was
+    REGISTERED, which for a past sale loaded later is the day of the loading and not when the client bought (2026-10-06, Edgar). Any operation counts, a quote and a closed one too."""
     with conn.cursor() as cur:
         cur.execute("""
             SELECT c.id, c.name AS nombre, COALESCE(c.phone_e164, '') AS telefono, COALESCE(c.email, '') AS email,
@@ -80,12 +82,12 @@ def _clients_rows(conn, tenant_id: int, limit: int = MAX_CLIENTS) -> list[dict]:
                    (SELECT COALESCE(jsonb_object_agg(t.moneda, t.total), '{}'::jsonb)
                       FROM (SELECT x.currency AS moneda, sum(x.sale_price) AS total FROM operations x
                             WHERE x.client_id = c.id AND x.tenant_id = c.tenant_id AND x.type = 'sale' AND x.status = 'active' GROUP BY 1) t) AS vendido_por_moneda,
-                   max(o.created_at) AS ultimo
+                   max(COALESCE(o.sale_date, o.quote_date, o.created_at::date)) AS ultimo
             FROM clients c
             LEFT JOIN operations o ON o.client_id = c.id AND o.tenant_id = c.tenant_id
             WHERE c.tenant_id = %s
             GROUP BY c.id, c.name, c.phone_e164, c.email
-            ORDER BY max(o.created_at) DESC NULLS LAST, c.name
+            ORDER BY max(COALESCE(o.sale_date, o.quote_date, o.created_at::date)) DESC NULLS LAST, c.name
             LIMIT %s""", (tenant_id, limit))
         return _rows(cur)
 
