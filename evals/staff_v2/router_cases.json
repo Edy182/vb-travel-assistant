@@ -182,7 +182,8 @@
     {"id": "cl02", "origin": "written", "message": {"text": "Cierra la cotización de Valerie, no se vendió"}, "context": {}, "expected": {"groups": ["change_cancel"], "requests": [6], "answers_pending": "not_applicable"}},
     {"id": "cl03", "origin": "written", "message": {"text": "Dala por perdida la de Valerie"}, "context": {}, "expected": {"groups": ["change_cancel"], "requests": [6], "answers_pending": "not_applicable"}},
     {"id": "cl04", "origin": "written", "message": {"text": "Ya no se vendió la cotización de Valerie, la compró directo"}, "context": {}, "expected": {"groups": ["change_cancel"], "requests": [6], "answers_pending": "not_applicable"}},
-    {"id": "cl06", "origin": "written", "message": {"text": "Cancela la venta de Javier Duarte, el cliente se arrepintió"}, "context": {}, "expected": {"groups": ["change_cancel"], "requests": [6], "answers_pending": "not_applicable"}}
+    {"id": "cl06", "origin": "written", "message": {"text": "Cancela la venta de Javier Duarte, el cliente se arrepintió"}, "context": {}, "expected": {"groups": ["change_cancel"], "requests": [6], "answers_pending": "not_applicable"}},
+    {"id": "cl07", "origin": "written", "message": {"text": "Cierra la cotización de valerie bala"}, "context": {}, "expected": {"groups": ["change_cancel"], "requests": [6], "answers_pending": "not_applicable"}}
   ],
   "shortcuts": [
     {"id": "a01", "button": "c:1:ok", "expected": "confirm_proposal"},
