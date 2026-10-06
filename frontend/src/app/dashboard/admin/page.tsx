@@ -14,7 +14,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { crearFranquicia, getFranquicias, verComo, type Franquicia } from "@/lib/api";
+import { crearFranquicia, getFranquicias, restablecerFranquicia, verComo, type Franquicia } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
 import { PageTransition } from "@/components/page-transition";
@@ -48,6 +48,22 @@ export default function AdminPage() {
     setFormulario(VACIO);
     setAbierto(false);
     recargar();
+  }
+
+  const [conClave, setConClave] = useState<Franquicia | null>(null);
+  const [claveNueva, setClaveNueva] = useState("");
+
+  async function guardarClave(evento: React.FormEvent) {
+    evento.preventDefault();
+    if (!conClave) return;
+    setError("");
+    const respuesta = await restablecerFranquicia(conClave.id, claveNueva);
+    if (!respuesta.ok) {
+      setError(respuesta.error);
+      return;
+    }
+    setConClave(null);
+    setClaveNueva("");
   }
 
   async function ver(franquicia: Franquicia) {
@@ -101,6 +117,24 @@ export default function AdminPage() {
             </form>
           )}
 
+          {conClave && (
+            <form onSubmit={guardarClave} className="grid grid-cols-1 gap-4 rounded-lg border border-gray-200 p-4 sm:grid-cols-2 dark:border-gray-800">
+              <p className="text-sm sm:col-span-2">
+                Contraseña de acceso de <strong>{conClave.nombre}</strong> ({conClave.email}). Dísela por un medio privado; ella la cambia en «Mi contraseña».
+              </p>
+              <label className="text-sm">
+                Contraseña nueva (mínimo 8)
+                <Input type="password" autoComplete="new-password" value={claveNueva} onChange={(e) => setClaveNueva(e.target.value)} required />
+              </label>
+              <div className="flex items-end gap-2">
+                <Button type="submit">Guardar contraseña</Button>
+                <Button type="button" variant="secondary" onClick={() => setConClave(null)}>
+                  Cancelar
+                </Button>
+              </div>
+            </form>
+          )}
+
           {error && (
             <p role="alert" className="text-sm text-red-600">
               {error}
@@ -132,9 +166,14 @@ export default function AdminPage() {
                       <TableCell className="text-right">{f.personas}</TableCell>
                       <TableCell className="text-right">{f.duenos}</TableCell>
                       <TableCell className="text-right">
-                        <Button variant="secondary" onClick={() => ver(f)}>
-                          Ver como
-                        </Button>
+                        <div className="flex justify-end gap-2">
+                          <Button variant="secondary" onClick={() => setConClave(f)}>
+                            Contraseña
+                          </Button>
+                          <Button variant="secondary" onClick={() => ver(f)}>
+                            Ver como
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}

@@ -11,6 +11,7 @@ import {
   Wallet,
   BarChart3,
   Shield,
+  KeyRound,
   LogOut,
   X,
   PanelLeftClose,
@@ -233,6 +234,20 @@ export function Sidebar({
               <span className={cn(narrow && "md:hidden")}>Administración</span>
             </Link>
           )}
+          <Link
+            href="/dashboard/cuenta"
+            onClick={onMobileClose}
+            title={narrow ? "Mi contraseña" : undefined}
+            aria-current={pathname.startsWith("/dashboard/cuenta") ? "page" : undefined}
+            className={cn(
+              "flex h-9 items-center rounded-lg text-[14px] font-medium transition-colors duration-200",
+              pathname.startsWith("/dashboard/cuenta") ? "text-[#0a0a0a]" : "text-[#aaa] hover:text-[#666]",
+              narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
+            )}
+          >
+            <KeyRound className="h-[16px] w-[16px]" strokeWidth={1.5} />
+            <span className={cn(narrow && "md:hidden")}>Mi contraseña</span>
+          </Link>
           <a
             href="/logout"
             title={narrow ? "Cerrar sesión" : undefined}

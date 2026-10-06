@@ -333,3 +333,59 @@ def test_a_bad_or_unknown_franchise_is_refused_and_a_person_who_logs_in_again_is
     assert panel.client.post("/api/crm/ver-como", json={"franquicia": other}).status_code == 200
     login(panel, admin_email)                                                           # a new login starts clean
     assert panel.client.get("/api/auth/check").get_json()["ver_como"] is None and admin
+
+
+# ---- passwords ----
+
+NEW_PASSWORD = "otra-contraseña-larga"
+
+
+def test_a_person_changes_their_own_password_and_only_the_new_one_works_afterwards(panel):
+    tenant, _ = door(panel.conn)
+    _, email = person(panel.conn, tenant)
+    login(panel, email)
+    assert panel.client.post("/api/crm/mi-contrasena", json={"actual": "mal", "nueva": NEW_PASSWORD}).status_code == 400          # 400, never 401: the panel sends a 401 to the login
+    assert panel.client.post("/api/crm/mi-contrasena", json={"actual": PASSWORD, "nueva": "corta"}).status_code == 400
+    assert panel.client.post("/api/crm/mi-contrasena", json={"actual": PASSWORD, "nueva": PASSWORD}).status_code == 400
+    assert panel.client.post("/api/crm/mi-contrasena", json={"actual": PASSWORD, "nueva": NEW_PASSWORD}).status_code == 200
+    panel.client.get("/logout")
+    assert login(panel, email, PASSWORD).status_code == 401 and login(panel, email, NEW_PASSWORD).status_code == 200
+
+
+def test_the_franchises_own_door_changes_the_franchises_password_not_a_persons(panel):
+    tenant, agency = door(panel.conn)
+    person(panel.conn, tenant)
+    login(panel, agency)
+    assert panel.client.post("/api/crm/mi-contrasena", json={"actual": PASSWORD, "nueva": NEW_PASSWORD}).status_code == 200
+    panel.client.get("/logout")
+    assert login(panel, agency, NEW_PASSWORD).status_code == 200
+
+
+def test_changing_a_password_needs_a_session_and_a_wrong_current_one_locks_after_five_tries(panel):
+    assert panel.client.post("/api/crm/mi-contrasena", json={"actual": PASSWORD, "nueva": NEW_PASSWORD}).status_code == 401
+    tenant, _ = door(panel.conn)
+    _, email = person(panel.conn, tenant)
+    login(panel, email)
+    for _ in range(panel_auth.MAX_FAILS):
+        assert panel.client.post("/api/crm/mi-contrasena", json={"actual": "mal", "nueva": NEW_PASSWORD}).status_code == 400
+    assert panel.client.post("/api/crm/mi-contrasena", json={"actual": PASSWORD, "nueva": NEW_PASSWORD}).status_code == 429       # locked even with the right one
+
+
+def test_while_viewing_another_franchise_the_own_password_cannot_be_changed(panel):
+    other, _ = other_franchise_with_a_sale(panel)
+    as_platform_admin(panel)
+    panel.client.post("/api/crm/ver-como", json={"franquicia": other})
+    assert panel.client.post("/api/crm/mi-contrasena", json={"actual": PASSWORD, "nueva": NEW_PASSWORD}).status_code == 403
+
+
+def test_the_administrator_resets_a_franchises_door_and_nobody_else_can(panel):
+    tenant, agency = door(panel.conn)
+    assert panel.client.patch(f"/api/crm/franquicias/{tenant}", json={"password": NEW_PASSWORD}).status_code == 401
+    as_owner(panel)
+    assert panel.client.patch(f"/api/crm/franquicias/{tenant}", json={"password": NEW_PASSWORD}).status_code == 403
+    as_platform_admin(panel)
+    assert panel.client.patch(f"/api/crm/franquicias/{tenant}", json={"password": "corta"}).status_code == 400
+    assert panel.client.patch("/api/crm/franquicias/999999999", json={"password": NEW_PASSWORD}).status_code == 404
+    assert panel.client.patch(f"/api/crm/franquicias/{tenant}", json={"password": NEW_PASSWORD}).status_code == 200
+    panel.client.get("/logout")
+    assert login(panel, agency, PASSWORD).status_code == 401 and login(panel, agency, NEW_PASSWORD).status_code == 200

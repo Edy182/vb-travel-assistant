@@ -322,3 +322,58 @@ def register(app, *, db) -> None:
         session.pop("ver_como", None)
         session.pop("ver_como_nombre", None)
         return jsonify({"ok": True})
+
+    # ---- passwords ----
+
+    @app.post("/api/crm/mi-contrasena")
+    def change_own_password():
+        """Whoever is logged in changes THEIR OWN password: a person's, or the franchise's own door's when they came in by it. The current one is asked (a left-open screen is not enough), a wrong one counts toward the same
+        lock as a login, and the status of a wrong current password is 400, never 401: the panel sends a 401 to the login page. Not while viewing another franchise."""
+        if not session.get("authenticated") or not session.get("tenant_id"):
+            return jsonify({"error": "Unauthorized"}), 401
+        if effective_tenant()[1]:
+            return jsonify({"error": READ_ONLY_ERROR}), 403
+        body = request.get_json(silent=True) or {}
+        current, new = str(body.get("actual") or ""), str(body.get("nueva") or "")
+        if len(new) < MIN_PASSWORD:
+            return jsonify({"error": f"La contraseña nueva necesita al menos {MIN_PASSWORD} caracteres."}), 400
+        tenant_id, person_id = session["tenant_id"], session.get("vendedor_id")
+        key = f"cambio:{tenant_id}:{person_id}"
+        if _locked(key):
+            return jsonify({"error": "Demasiados intentos: espera unos minutos."}), 429
+        conn = db()
+        with conn.cursor() as cur:
+            if person_id:
+                cur.execute("SELECT password_hash FROM vendedores WHERE id = %s AND tenant_id = %s AND activo", (person_id, tenant_id))
+            else:
+                cur.execute("SELECT password_hash FROM tenants WHERE id = %s AND active", (tenant_id,))
+            row = cur.fetchone()
+            if not row or not row[0] or not check_password_hash(row[0], current):
+                _failed(key)
+                return jsonify({"error": "La contraseña actual no es correcta."}), 400
+            if check_password_hash(row[0], new):
+                return jsonify({"error": "La contraseña nueva es igual a la actual."}), 400
+            if person_id:
+                cur.execute("UPDATE vendedores SET password_hash = %s WHERE id = %s AND tenant_id = %s", (generate_password_hash(new), person_id, tenant_id))
+            else:
+                cur.execute("UPDATE tenants SET password_hash = %s WHERE id = %s", (generate_password_hash(new), tenant_id))
+        conn.commit()
+        _failures.pop(key, None)
+        return jsonify({"ok": True})
+
+    @app.patch("/api/crm/franquicias/<int:franchise_id>")
+    @platform_only
+    def franchise_reset_password(franchise_id):
+        """The platform administrator sets a new password for a franchise's own door (the way back when its owner lost every password). Never returned; the owner is told it and changes it from «Mi contraseña»."""
+        password = str((request.get_json(silent=True) or {}).get("password") or "")
+        if len(password) < MIN_PASSWORD:
+            return jsonify({"error": f"La contraseña necesita al menos {MIN_PASSWORD} caracteres."}), 400
+        conn = db()
+        with conn.cursor() as cur:
+            cur.execute("UPDATE tenants SET password_hash = %s WHERE id = %s RETURNING id", (generate_password_hash(password), franchise_id))
+            found = cur.fetchone()
+        if found is None:
+            conn.rollback()
+            return jsonify({"error": "No encontrada"}), 404
+        conn.commit()
+        return jsonify({"ok": True})

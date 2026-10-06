@@ -12,7 +12,8 @@ const STAFF_BOT_PATHS = [
   /^\/api\/crm\/ventas\/\d+\/documentos$/,
   /^\/api\/crm\/documentos\/\d+$/,
   /^\/api\/crm\/monitor(\/\d+\/\d+)?$/,   // the Staff Bot monitor (administrator only)
-  /^\/api\/crm\/franquicias$/,   // the franchises (platform administrator only)
+  /^\/api\/crm\/franquicias(\/\d+)?$/,   // the franchises (platform administrator only)
+  /^\/api\/crm\/mi-contrasena$/,   // each person changes their own password
   /^\/api\/crm\/ver-como$/,   // «Ver como esta franquicia» (platform administrator only, read only)
   /^\/api\/crm\/equipo(\/\d+)?$/,   // the franchise team: who may write to the bot and enter the panel (owners only)
 ];
