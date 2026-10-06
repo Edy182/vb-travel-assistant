@@ -67,6 +67,14 @@ def as_owner(panel, tenant=None, *, owner=True):
     return panel
 
 
+def add_person(panel, tenant=None, **body):
+    """Adds a person the only way that exists now: as the platform administrator, on a client of their own (the test's own session is left alone)."""
+    admin = panel.app.test_client()
+    with admin.session_transaction() as s:
+        s.update(authenticated=True, tenant_id=panel.tenant, es_dueno=True, is_admin=True)
+    return admin.post(f"/api/crm/franquicias/{tenant or panel.tenant}/personas", json=body)
+
+
 # ---- the two doors ----
 
 def test_the_franchises_own_door_works_with_the_copied_hash_and_keeps_the_shape_the_panel_reads(panel):
@@ -128,7 +136,7 @@ def test_only_an_owner_of_the_franchise_reaches_the_team(panel):
 def test_adding_someone_saves_their_number_for_sending_and_the_bot_finds_them_by_their_last_ten_digits(panel):
     as_owner(panel)
     digits = number()
-    added = panel.client.post("/api/crm/equipo", json={"nombre": "  María   López ", "whatsapp": f"{digits[:2]} {digits[2:6]} {digits[6:]}"})
+    added = add_person(panel, **{"nombre": "  María   López ", "whatsapp": f"{digits[:2]} {digits[2:6]} {digits[6:]}"})
     assert added.status_code == 201
     saved = added.get_json()["persona"]
     assert saved["nombre"] == "María López" and saved["whatsapp"] == "+521" + digits and saved["es_dueno"] is False and saved["activo"] is True and saved["acceso_panel"] is False
@@ -141,7 +149,7 @@ def test_a_number_that_belongs_to_anyone_is_refused_without_saying_whose(panel):
     digits = number()
     make_salesperson(panel.conn, other, whatsapp="521" + digits)
     as_owner(panel)
-    answer = panel.client.post("/api/crm/equipo", json={"nombre": "Ana Pérez", "whatsapp": f"+52 1 {digits}"})
+    answer = add_person(panel, **{"nombre": "Ana Pérez", "whatsapp": f"+52 1 {digits}"})
     assert answer.status_code == 409 and "otra persona" in answer.get_json()["error"] and "Otra franquicia" not in str(answer.get_json())
 
 
@@ -152,7 +160,7 @@ def test_a_number_that_belongs_to_anyone_is_refused_without_saying_whose(panel):
 def test_bad_data_is_refused_with_a_reason_and_nothing_is_saved(panel, body):
     as_owner(panel)
     before = len(panel.client.get("/api/crm/equipo").get_json()["equipo"])
-    answer = panel.client.post("/api/crm/equipo", json=body)
+    answer = add_person(panel, **body)
     assert answer.status_code == 400 and answer.get_json()["error"]
     assert len(panel.client.get("/api/crm/equipo").get_json()["equipo"]) == before
 
@@ -161,10 +169,10 @@ def test_panel_access_needs_an_email_that_no_one_else_uses_and_then_the_person_c
     _, agency = door(panel.conn)
     ana = mail("ana")
     as_owner(panel)
-    added = panel.client.post("/api/crm/equipo", json={"nombre": "Ana Pérez", "whatsapp": number(), "email": ana, "password": PASSWORD})
+    added = add_person(panel, **{"nombre": "Ana Pérez", "whatsapp": number(), "email": ana, "password": PASSWORD})
     assert added.status_code == 201 and added.get_json()["persona"]["acceso_panel"] is True
-    assert panel.client.post("/api/crm/equipo", json={"nombre": "Luis Soto", "whatsapp": number(), "email": ana.upper()}).status_code == 409        # the same email
-    assert panel.client.post("/api/crm/equipo", json={"nombre": "Luis Soto", "whatsapp": number(), "email": agency}).status_code == 409             # an agency's door
+    assert add_person(panel, **{"nombre": "Luis Soto", "whatsapp": number(), "email": ana.upper()}).status_code == 409        # the same email
+    assert add_person(panel, **{"nombre": "Luis Soto", "whatsapp": number(), "email": agency}).status_code == 409             # an agency's door
     assert login(panel, ana).status_code == 200
 
 
@@ -173,12 +181,16 @@ def test_deactivating_closes_both_doors_and_reactivating_brings_them_back_but_an
     owner = make_salesperson(panel.conn, tenant, owner=True)
     as_owner(panel)
     ana, digits = mail("ana"), number()
-    added = panel.client.post("/api/crm/equipo", json={"nombre": "Ana Pérez", "whatsapp": digits, "email": ana, "password": PASSWORD}).get_json()["persona"]
+    added = add_person(panel, **{"nombre": "Ana Pérez", "whatsapp": digits, "email": ana, "password": PASSWORD}).get_json()["persona"]
     off = panel.client.patch(f"/api/crm/equipo/{added['id']}", json={"activo": False})
     assert off.status_code == 200 and off.get_json()["persona"]["activo"] is False
     assert find_salesperson(panel.conn, "521" + digits) is None                        # the bot ignores a deactivated number
     assert login(panel, ana).status_code == 401
     as_owner(panel)
+    refused = panel.client.patch(f"/api/crm/equipo/{added['id']}", json={"activo": True})
+    assert refused.status_code == 403 and "administrador" in refused.get_json()["error"]          # an owner does not bring people back: it is adding them again
+    assert find_salesperson(panel.conn, "521" + digits) is None
+    as_platform_admin(panel)
     assert panel.client.patch(f"/api/crm/equipo/{added['id']}", json={"activo": True}).status_code == 200
     assert find_salesperson(panel.conn, "521" + digits) == (tenant, added["id"])
     assert panel.client.patch(f"/api/crm/equipo/{owner}", json={"activo": False}).status_code == 409
@@ -194,7 +206,7 @@ def test_a_person_of_another_franchise_cannot_be_read_or_changed_from_this_one(p
 
 def test_changing_a_password_or_a_name_and_asking_for_nothing(panel):
     as_owner(panel)
-    added = panel.client.post("/api/crm/equipo", json={"nombre": "Ana Pérez", "whatsapp": number(), "email": mail("ana")}).get_json()["persona"]
+    added = add_person(panel, **{"nombre": "Ana Pérez", "whatsapp": number(), "email": mail("ana")}).get_json()["persona"]
     assert panel.client.patch(f"/api/crm/equipo/{added['id']}", json={}).status_code == 400
     assert panel.client.patch(f"/api/crm/equipo/{added['id']}", json={"password": "corta"}).status_code == 400
     changed = panel.client.patch(f"/api/crm/equipo/{added['id']}", json={"password": PASSWORD, "nombre": "Ana P. López"})
@@ -203,17 +215,30 @@ def test_changing_a_password_or_a_name_and_asking_for_nothing(panel):
 
 def test_someone_can_be_added_as_owner_or_as_plain_staff_and_the_default_is_staff(panel):
     as_owner(panel)
-    staff = panel.client.post("/api/crm/equipo", json={"nombre": "Ana Pérez", "whatsapp": number()}).get_json()["persona"]
-    boss = panel.client.post("/api/crm/equipo", json={"nombre": "Luis Soto", "whatsapp": number(), "es_dueno": True}).get_json()["persona"]
+    staff = add_person(panel, **{"nombre": "Ana Pérez", "whatsapp": number()}).get_json()["persona"]
+    boss = add_person(panel, **{"nombre": "Luis Soto", "whatsapp": number(), "es_dueno": True}).get_json()["persona"]
     assert staff["es_dueno"] is False and boss["es_dueno"] is True
-    assert panel.client.post("/api/crm/equipo", json={"nombre": "Eva Ríos", "whatsapp": number(), "es_dueno": "true"}).get_json()["persona"]["es_dueno"] is False    # only a real true counts
+    assert add_person(panel, **{"nombre": "Eva Ríos", "whatsapp": number(), "es_dueno": "true"}).get_json()["persona"]["es_dueno"] is False    # only a real true counts
 
 
-def test_an_owner_can_be_made_and_unmade_but_one_always_remains_and_nobody_unmakes_themselves(panel):
+def test_an_owner_does_not_make_or_unmake_owners_and_nobody_is_added_by_an_owner(panel):
     tenant, _ = door(panel.conn)
     me, my_email = person(panel.conn, tenant, owner=True)
-    login(panel, my_email)                                                            # a real session: it knows who is asking
-    boss = panel.client.post("/api/crm/equipo", json={"nombre": "Luis Soto", "whatsapp": number()}).get_json()["persona"]
+    login(panel, my_email)                                                            # a real session of an owner
+    other = add_person(panel, tenant, **{"nombre": "Luis Soto", "whatsapp": number()}).get_json()["persona"]
+    promote = panel.client.patch(f"/api/crm/equipo/{other['id']}", json={"es_dueno": True})
+    assert promote.status_code == 403 and "dueños" in promote.get_json()["error"]
+    assert panel.client.patch(f"/api/crm/equipo/{me}", json={"es_dueno": False}).status_code == 403
+    assert panel.client.post("/api/crm/equipo", json={"nombre": "Eva Ríos", "whatsapp": number(), "es_dueno": True}).status_code == 403
+    assert [row["es_dueno"] for row in panel.client.get("/api/crm/equipo").get_json()["equipo"] if row["id"] == other["id"]] == [False]
+
+
+def test_the_administrator_makes_and_unmakes_owners_but_one_always_remains_and_nobody_unmakes_themselves(panel):
+    tenant, _ = door(panel.conn)
+    me, _ = person(panel.conn, tenant, owner=True)
+    with panel.client.session_transaction() as s:                                     # the administrator who is also an owner here: the session knows who is asking
+        s.update(authenticated=True, tenant_id=tenant, vendedor_id=me, es_dueno=True, is_admin=True)
+    boss = add_person(panel, tenant, **{"nombre": "Luis Soto", "whatsapp": number()}).get_json()["persona"]
     promoted = panel.client.patch(f"/api/crm/equipo/{boss['id']}", json={"es_dueno": True})
     assert promoted.status_code == 200 and promoted.get_json()["persona"]["es_dueno"] is True
     assert panel.client.patch(f"/api/crm/equipo/{me}", json={"es_dueno": False}).status_code == 409                        # not yourself
@@ -225,9 +250,9 @@ def test_an_owner_can_be_made_and_unmade_but_one_always_remains_and_nobody_unmak
 def test_the_last_owner_cannot_be_demoted_by_another_session_and_an_owner_is_deactivated_only_after_losing_the_role(panel):
     tenant = panel.tenant
     only = make_salesperson(panel.conn, tenant, owner=True)
-    as_owner(panel)                                                                    # the franchise's own door: no person behind it
+    as_platform_admin(panel)                                                           # no person behind this session: it cannot be «yourself»
     assert panel.client.patch(f"/api/crm/equipo/{only}", json={"es_dueno": False}).status_code == 409                       # it would leave none
-    second = panel.client.post("/api/crm/equipo", json={"nombre": "Luis Soto", "whatsapp": number(), "es_dueno": True}).get_json()["persona"]
+    second = add_person(panel, **{"nombre": "Luis Soto", "whatsapp": number(), "es_dueno": True}).get_json()["persona"]
     assert panel.client.patch(f"/api/crm/equipo/{second['id']}", json={"activo": False}).status_code == 409                # an owner: first lose the role
     assert panel.client.patch(f"/api/crm/equipo/{second['id']}", json={"es_dueno": False}).status_code == 200
     assert panel.client.patch(f"/api/crm/equipo/{second['id']}", json={"activo": False}).status_code == 200
@@ -466,3 +491,14 @@ def test_a_session_from_the_old_login_has_no_role_and_is_not_restricted_until_it
         s.update(authenticated=True, tenant_id=panel.tenant, vendedor_id=make_salesperson(panel.conn, panel.tenant))   # what the old app wrote: no `es_dueno` at all
     assert panel.client.get("/api/crm/clientes").status_code == 200
     assert panel.client.get("/api/auth/check").get_json()["restringido"] is False
+
+
+def test_only_the_platform_administrator_adds_people_to_a_franchise_and_an_unknown_franchise_is_not_found(panel):
+    body = {"nombre": "Ana Pérez", "whatsapp": number()}
+    as_owner(panel)
+    assert panel.client.post(f"/api/crm/franquicias/{panel.tenant}/personas", json=body).status_code == 403          # an owner is not the administrator
+    as_platform_admin(panel)
+    assert panel.client.post("/api/crm/franquicias/999999/personas", json=body).status_code == 404
+    other = make_tenant(panel.conn, "Otra franquicia")
+    added = panel.client.post(f"/api/crm/franquicias/{other}/personas", json=body)                                    # any franchise, not only the session's own
+    assert added.status_code == 201 and added.get_json()["persona"]["nombre"] == "Ana Pérez"

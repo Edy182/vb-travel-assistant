@@ -122,9 +122,9 @@ async function resultadoDe(res: Response): Promise<Resultado> {
   return res.ok ? { ok: true, persona: cuerpo.persona } : { ok: false, error: cuerpo.error || "No se pudo guardar." };
 }
 
-/** Da de alta a alguien: desde ese momento el bot le contesta. */
-export async function agregarPersona(datos: Record<string, unknown>): Promise<Resultado> {
-  return resultadoDe(await fetchAPI("/api/crm/equipo", { method: "POST", body: JSON.stringify(datos) }));
+/** El administrador de la plataforma da de alta a alguien en una franquicia (staff o dueño): desde ese momento el bot le contesta. */
+export async function agregarPersona(franquicia: number, datos: Record<string, unknown>): Promise<Resultado> {
+  return resultadoDe(await fetchAPI(`/api/crm/franquicias/${franquicia}/personas`, { method: "POST", body: JSON.stringify(datos) }));
 }
 
 /** Desactiva o reactiva a alguien, lo hace o le quita lo de dueño, o le cambia el nombre, el correo o la contraseña del panel. */

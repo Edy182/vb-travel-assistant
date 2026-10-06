@@ -8,11 +8,14 @@
  * usuario (correo electrónico), su contraseña inicial y su WhatsApp, y queda listo para
  * escribirle al bot. Cada socio que no quiere ver las ventas de otro es una franquicia aparte, con el
  * mismo nombre si hace falta (lo único que no se repite es el identificador).
+ *
+ * Por ahora aquí, y solo aquí, se agregan las demás personas de una franquicia (staff o dueños): el dueño de una
+ * franquicia no agrega gente ni hace dueños desde su panel.
  */
 
 import Link from "next/link";
 import { useState } from "react";
-import { crearFranquicia, getFranquicias, restablecerDueno, verComo, type Franquicia } from "@/lib/api";
+import { agregarPersona, crearFranquicia, getFranquicias, restablecerDueno, verComo, type Franquicia } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
 import { PageTransition } from "@/components/page-transition";
@@ -23,6 +26,7 @@ import { SugerirContrasena } from "@/components/sugerir-contrasena";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRoot, TableRow } from "@/components/tremor/Table";
 
 const VACIO = { franquicia: "", slug: "", dueno: "", whatsapp: "", email: "", password: "" };
+const PERSONA_VACIA = { nombre: "", whatsapp: "", email: "", password: "", es_dueno: false };
 
 export default function AdminPage() {
   const { is_admin: esAdmin } = useSesion();
@@ -49,6 +53,36 @@ export default function AdminPage() {
     recargar();
   }
 
+  // Agregar a una persona (staff o dueño) a una franquicia: por ahora solo el administrador lo hace.
+  const [conPersona, setConPersona] = useState<Franquicia | null>(null);
+  const [personaNueva, setPersonaNueva] = useState(PERSONA_VACIA);
+
+  function abrirPersona(franquicia: Franquicia) {
+    setError("");
+    setConClave(null);
+    setConPersona(franquicia);
+    setPersonaNueva(PERSONA_VACIA);
+  }
+
+  async function guardarPersona(evento: React.FormEvent) {
+    evento.preventDefault();
+    if (!conPersona) return;
+    setError("");
+    setGuardando(true);
+    const cuerpo: Record<string, unknown> = { nombre: personaNueva.nombre, whatsapp: personaNueva.whatsapp, es_dueno: personaNueva.es_dueno };
+    if (personaNueva.email) cuerpo.email = personaNueva.email;
+    if (personaNueva.password) cuerpo.password = personaNueva.password;
+    const respuesta = await agregarPersona(conPersona.id, cuerpo);
+    setGuardando(false);
+    if (!respuesta.ok) {
+      setError(respuesta.error);
+      return;
+    }
+    setConPersona(null);
+    setPersonaNueva(PERSONA_VACIA);
+    recargar();
+  }
+
   // Restablecer la contraseña de un dueño: la vía de recuperación cuando perdió la suya.
   const [conClave, setConClave] = useState<Franquicia | null>(null);
   const [duenoElegido, setDuenoElegido] = useState<number | null>(null);
@@ -56,6 +90,7 @@ export default function AdminPage() {
 
   function abrirClave(franquicia: Franquicia) {
     setError("");
+    setConPersona(null);
     setConClave(franquicia);
     setDuenoElegido(franquicia.lista_duenos[0]?.id ?? null);
     setClaveNueva({ email: franquicia.lista_duenos[0]?.email ?? "", password: "" });
@@ -131,6 +166,66 @@ export default function AdminPage() {
               <div className="sm:col-span-2">
                 <Button type="submit" disabled={guardando}>
                   {guardando ? "Creando…" : "Crear franquicia"}
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {conPersona && (
+            <form onSubmit={guardarPersona} className="grid grid-cols-1 gap-4 rounded-lg border border-gray-200 p-4 sm:grid-cols-2 dark:border-gray-800">
+              <p className="text-sm sm:col-span-2">
+                Agregar a una persona a <strong>{conPersona.nombre}</strong>. Desde que se guarda, el bot le contesta a ese WhatsApp.
+              </p>
+              <label className="text-sm">
+                Nombre completo
+                <Input value={personaNueva.nombre} onChange={(e) => setPersonaNueva({ ...personaNueva, nombre: e.target.value })} required />
+              </label>
+              <label className="text-sm">
+                WhatsApp
+                <Input
+                  value={personaNueva.whatsapp}
+                  onChange={(e) => setPersonaNueva({ ...personaNueva, whatsapp: e.target.value })}
+                  placeholder="+52 55 1234 5678"
+                  required
+                />
+              </label>
+              <label className="text-sm">
+                Usuario (correo electrónico, opcional)
+                <Input type="email" value={personaNueva.email} onChange={(e) => setPersonaNueva({ ...personaNueva, email: e.target.value })} />
+              </label>
+              <label className="text-sm">
+                Contraseña (opcional)
+                <Input
+                  type="password"
+                  autoComplete="new-password"
+                  value={personaNueva.password}
+                  onChange={(e) => setPersonaNueva({ ...personaNueva, password: e.target.value })}
+                />
+              </label>
+              <SugerirContrasena onSugerida={(frase) => setPersonaNueva({ ...personaNueva, password: frase })} />
+              <p className="text-sm text-gray-500 sm:col-span-2">
+                El WhatsApp se escribe con clave de país. Con usuario y contraseña (mínimo 8 caracteres), la persona también puede entrar al panel.
+              </p>
+              <label className="flex items-start gap-2 text-sm sm:col-span-2">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={personaNueva.es_dueno}
+                  onChange={(e) => setPersonaNueva({ ...personaNueva, es_dueno: e.target.checked })}
+                />
+                <span>
+                  Dueño de la franquicia
+                  <span className="block text-gray-500">
+                    Accede a toda la información y administra el equipo. Sin esta opción, la persona es staff y solo ve sus propios viajes.
+                  </span>
+                </span>
+              </label>
+              <div className="flex gap-2 sm:col-span-2">
+                <Button type="submit" disabled={guardando}>
+                  {guardando ? "Guardando…" : "Guardar"}
+                </Button>
+                <Button type="button" variant="secondary" onClick={() => setConPersona(null)}>
+                  Cancelar
                 </Button>
               </div>
             </form>
@@ -220,7 +315,10 @@ export default function AdminPage() {
                       </TableCell>
                       <TableCell className="text-right">{f.personas}</TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-2">
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <Button variant="secondary" onClick={() => abrirPersona(f)}>
+                            Agregar persona
+                          </Button>
                           <Button variant="secondary" onClick={() => abrirClave(f)}>
                             Contraseña
                           </Button>

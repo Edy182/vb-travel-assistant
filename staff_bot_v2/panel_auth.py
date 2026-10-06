@@ -168,10 +168,11 @@ def register(app, *, db) -> None:
             cur.execute(f"SELECT {columns} FROM vendedores WHERE tenant_id = %s ORDER BY activo DESC, es_dueno DESC, nombre", (tenant_id,))
             return jsonify({"equipo": [member(r) for r in cur.fetchall()]})
 
-    @app.post("/api/crm/equipo")
-    @owner_only
-    def team_add(tenant_id):
-        body = request.get_json(silent=True) or {}
+    ADMIN_ONLY = "Por ahora solo el administrador de la plataforma agrega o reactiva personas: pídeselo."
+    ADMIN_ONLY_OWNERS = "Por ahora solo el administrador de la plataforma hace o quita dueños: pídeselo."
+
+    def add_person(tenant_id: int, body: dict):
+        """Adds a person to a franchise: the platform administrator's, from Administración (`franchise_add_person`)."""
         name = " ".join(str(body.get("nombre") or "").split())
         number = normalize_whatsapp(body.get("whatsapp"))
         email = str(body.get("email") or "").strip().lower() or None
@@ -194,19 +195,27 @@ def register(app, *, db) -> None:
         conn.commit()
         return jsonify({"persona": member(row)}), 201
 
+    @app.post("/api/crm/equipo")
+    @owner_only
+    def team_add(tenant_id):
+        """An owner does NOT add people for now (it costs messages and a number belongs to one person in the whole system): the administrator does, from Administración."""
+        return jsonify({"error": ADMIN_ONLY}), 403
+
     @app.patch("/api/crm/equipo/<int:person_id>")
     @owner_only
     def team_change(tenant_id, person_id):
         body = request.get_json(silent=True) or {}
         conn = db()
         with conn.cursor() as cur:
-            cur.execute("SELECT es_dueno, whatsapp, email FROM vendedores WHERE id = %s AND tenant_id = %s FOR UPDATE", (person_id, tenant_id))
+            cur.execute("SELECT es_dueno, whatsapp, email, activo FROM vendedores WHERE id = %s AND tenant_id = %s FOR UPDATE", (person_id, tenant_id))
             found = cur.fetchone()
             if found is None:
                 return jsonify({"error": "No encontrado"}), 404
-            is_owner, number, stored_email = found
+            is_owner, number, stored_email, was_active = found
             sets, params = [], []
             if "es_dueno" in body:
+                if not session.get("is_admin"):
+                    return jsonify({"error": ADMIN_ONLY_OWNERS}), 403   # the owner role is granted like a new access: by the administrator
                 if body["es_dueno"] is not True and body["es_dueno"] is not False:
                     return jsonify({"error": "Dato no válido."}), 400
                 if is_owner and not body["es_dueno"] and session.get("vendedor_id") == person_id:
@@ -219,6 +228,8 @@ def register(app, *, db) -> None:
                 sets.append("es_dueno = %s")
                 params.append(body["es_dueno"])
             if "activo" in body:
+                if body["activo"] and not was_active and not session.get("is_admin"):
+                    return jsonify({"error": ADMIN_ONLY}), 403   # bringing someone back is adding them again
                 if is_owner and not body["activo"] and body.get("es_dueno") is not False:
                     return jsonify({"error": "Un dueño no se desactiva desde aquí: primero quítale lo de dueño."}), 409
                 if body["activo"] and number and taken(cur, number, but=person_id):
@@ -366,6 +377,16 @@ def register(app, *, db) -> None:
         conn.commit()
         _failures.pop(key, None)
         return jsonify({"ok": True})
+
+    @app.post("/api/crm/franquicias/<int:franchise_id>/personas")
+    @platform_only
+    def franchise_add_person(franchise_id):
+        """The platform administrator adds a person (staff, or an owner) to ANY franchise: the only way to add people for now."""
+        with db().cursor() as cur:
+            cur.execute("SELECT 1 FROM tenants WHERE id = %s", (franchise_id,))
+            if cur.fetchone() is None:
+                return jsonify({"error": "No encontrada"}), 404
+        return add_person(franchise_id, request.get_json(silent=True) or {})
 
     @app.patch("/api/crm/franquicias/<int:franchise_id>/personas/<int:person_id>")
     @platform_only
