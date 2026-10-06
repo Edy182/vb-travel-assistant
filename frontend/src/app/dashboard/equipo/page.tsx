@@ -62,12 +62,19 @@ export default function EquipoPage() {
   const [conClave, setConClave] = useState<Persona | null>(null);
   const [claveNueva, setClaveNueva] = useState({ email: "", password: "" });
 
+  // El usuario se ve siempre, ya llenado con el que tiene guardado (puede venir de antes): se puede corregir.
+  function abrirClave(persona: Persona) {
+    setError("");
+    setConClave(persona);
+    setClaveNueva({ email: persona.email, password: "" });
+  }
+
   async function guardarClave(evento: React.FormEvent) {
     evento.preventDefault();
     if (!conClave) return;
     setError("");
     const cuerpo: Record<string, unknown> = { password: claveNueva.password };
-    if (!conClave.email) cuerpo.email = claveNueva.email;
+    if (claveNueva.email !== conClave.email) cuerpo.email = claveNueva.email;
     const respuesta = await cambiarPersona(conClave.id, cuerpo);
     if (!respuesta.ok) {
       setError(respuesta.error);
@@ -165,12 +172,10 @@ export default function EquipoPage() {
               <p className="text-sm sm:col-span-2">
                 Restablecer la contraseña de <strong>{conClave.nombre}</strong>. La persona puede cambiarla después en «Mi contraseña».
               </p>
-              {!conClave.email && (
-                <label className="text-sm">
-                  Usuario (correo electrónico)
-                  <Input type="email" value={claveNueva.email} onChange={(e) => setClaveNueva({ ...claveNueva, email: e.target.value })} required />
-                </label>
-              )}
+              <label className="text-sm">
+                Usuario (correo electrónico)
+                <Input type="email" value={claveNueva.email} onChange={(e) => setClaveNueva({ ...claveNueva, email: e.target.value })} required />
+              </label>
               <label className="text-sm">
                 Contraseña nueva
                 <Input
@@ -218,12 +223,12 @@ export default function EquipoPage() {
                         {p.nombre} {p.es_dueno && <Badge variant="neutral">Dueño</Badge>}
                       </TableCell>
                       <TableCell>{p.whatsapp || "—"}</TableCell>
-                      <TableCell className="hidden md:table-cell">{p.acceso_panel ? p.email : "Sin acceso"}</TableCell>
+                      <TableCell className="hidden md:table-cell">{p.acceso_panel ? p.email : p.email ? `${p.email} · sin contraseña` : "Sin acceso"}</TableCell>
                       <TableCell>{p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
                           {p.activo && (
-                            <Button variant="secondary" onClick={() => setConClave(p)}>
+                            <Button variant="secondary" onClick={() => abrirClave(p)}>
                               Contraseña
                             </Button>
                           )}
