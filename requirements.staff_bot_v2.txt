@@ -4,6 +4,8 @@
 # packages and take ~4 minutes. Keep the pins here in step with requirements.txt.
 # If the service fails at start with "No module named X", X belongs here.
 flask
+# panel_auth.py checks and makes password hashes with werkzeug.security (Flask installs it, but it is imported directly: the test of the requirements asks for it to be listed).
+werkzeug
 gunicorn
 requests
 twilio

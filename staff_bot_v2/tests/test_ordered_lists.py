@@ -85,7 +85,7 @@ def test_the_whole_text_of_a_list():
                     "🟢 *Activas*\n"
                     "*Folio 2: Valerie Bala*\nCancún, sale 19 dic 2026, $28,502 MXN\n\n"
                     "*Folio 6: Fernando Zapata Burgos*\nPunta Cana, sin fecha, sin precio\n\n"
-                    "🔴 *Canceladas*\n"
+                    "🔴 *Perdidas*\n"
                     "*Folio 3: Valerie Bala*\nCancún, sale 19 dic 2026, $28,502 MXN\n\n"
                     "Para ver todos los datos de una, escribe por ejemplo «folio 6».")
 
@@ -98,9 +98,9 @@ def test_the_cards_are_shown_from_the_smallest_folio_to_the_largest_and_the_one_
 
 def test_the_group_titles_appear_only_when_there_is_a_cancelled_one_and_a_group_with_nobody_has_none():
     no_cancelled = _list({"tool": "search_operations", "total": 2, "shown": 2, "operations": OPS[:2]})
-    assert "Activas" not in no_cancelled and "Canceladas" not in no_cancelled and "🟢" not in no_cancelled
+    assert "Activas" not in no_cancelled and "Canceladas" not in no_cancelled and "Perdidas" not in no_cancelled and "🟢" not in no_cancelled
     only_cancelled = _list({"tool": "search_operations", "total": 1, "shown": 1, "operations": OPS[2:]})
-    assert "🔴 *Canceladas*" in only_cancelled and "Activas" not in only_cancelled and "🟢" not in only_cancelled
+    assert "🔴 *Perdidas*" in only_cancelled and "Canceladas" not in only_cancelled and "Activas" not in only_cancelled and "🟢" not in only_cancelled
 
 
 def test_one_operation_is_singular_and_a_mixed_list_names_the_type_of_each_card():
@@ -161,7 +161,7 @@ def test_the_question_what_quotes_do_i_have_is_answered_by_code_picks_the_newest
     assert scene.model.calls == 2                                                                  # the router and the plan: nothing writes the answer
     assert body["body"].startswith("*Tienes 5 cotizaciones*\n\n🟢 *Activas*\n")
     assert re.findall(r"^\*(Folio \d+|Sin folio):", body["body"], re.MULTILINE) == ["Folio 7002", "Folio 7003", "Folio 7006", "Sin folio", "Folio 7004"]
-    assert "🔴 *Canceladas*\n*Folio 7004:" in body["body"] and body["body"].endswith("\n\nPara ver todos los datos de una, escribe por ejemplo «folio 7006».")
+    assert "🔴 *Perdidas*\n*Folio 7004:" in body["body"] and body["body"].endswith("\n\nPara ver todos los datos de una, escribe por ejemplo «folio 7006».")
 
 
 def test_with_more_than_the_cap_the_newest_are_the_ones_shown_and_they_are_shown_in_order(scene):

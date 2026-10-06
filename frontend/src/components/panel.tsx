@@ -79,6 +79,13 @@ function ordenar(por: Map<string, number>): Monto[] {
 }
 
 /**
+ * Por ahora solo pesos (Edgar, 2026-10-06: «quitar los dólares, es mucho lío»):
+ * sin equivalentes «est.», sin total estimado en pesos y, por eso, sin el botón
+ * MXN/USD de las tarjetas. Regresarlos es poner esto en `false`.
+ */
+export const SOLO_PESOS = true;
+
+/**
  * Lo que valdría en pesos, ESTIMADO con el tipo de cambio de referencia del
  * Banco Central Europeo del día de la venta (no el del mayorista, que no se
  * registra, ni el de hoy). Solo con una tasa y solo si la moneda no es pesos;
@@ -89,6 +96,7 @@ export function equivalente(
   moneda: string | undefined,
   tc: number | null | undefined
 ): string | null {
+  if (SOLO_PESOS) return null;
   if (n === null || n === undefined || !tc || !moneda || moneda === "MXN") return null;
   return `${dinero(n * tc, "MXN", true)} est.`;
 }
@@ -105,6 +113,7 @@ export function equivalentePrecio(
   pesosPagados = 0,
   cubierto = 0
 ): string | null {
+  if (SOLO_PESOS) return null;
   if (precio === null || precio === undefined || !moneda || moneda === "MXN") return null;
   const resto = Math.max(precio - cubierto, 0);
   if (resto > 0 && !tc) {
@@ -160,7 +169,7 @@ export function lineasConEstimado(
 ): string[] {
   const lineas = lineasDeDinero(montos);
   const hayOtra = montos.some((m) => m.moneda !== "MXN" && m.total);
-  if (!hayOtra || estimado === null || estimado === undefined) return lineas;
+  if (SOLO_PESOS || !hayOtra || estimado === null || estimado === undefined) return lineas;
   // Todo pagado en pesos: la cifra es exacta, no estimada.
   const todoExacto = exacto !== null && exacto !== undefined && estimado - exacto < 1;
   return [...lineas, `${dinero(estimado, "MXN", true)}${todoExacto ? " pagados" : " est."}`];
