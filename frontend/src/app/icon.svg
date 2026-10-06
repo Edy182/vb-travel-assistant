@@ -1,30 +1,13 @@
 <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <!-- Compass scaled to the top half of the tile (translate(16 2) scale(0.5)
-       puts the original center (32,32) at (32,18) — top-half centered).
-       Rose (#e11d48, Tailwind rose-600) to match the on-page wordmark in
-       sidebar.tsx and login/page.tsx. -->
-  <g transform="translate(16 2) scale(0.5)">
-    <path d="M32 2L35 28L32 32L29 28Z" fill="#e11d48" />
-    <path d="M62 32L36 35L32 32L36 29Z" fill="#e11d48" />
-    <path d="M32 62L29 36L32 32L35 36Z" fill="#e11d48" fill-opacity="0.4" />
-    <path d="M2 32L28 29L32 32L28 35Z" fill="#e11d48" fill-opacity="0.4" />
-    <path d="M50 8L37 27L32 32L35 27Z" fill="#e11d48" fill-opacity="0.6" />
-    <path d="M56 50L37 35L32 32L37 37Z" fill="#e11d48" fill-opacity="0.3" />
-    <path d="M14 56L27 37L32 32L29 37Z" fill="#e11d48" fill-opacity="0.3" />
-    <path d="M8 14L27 29L32 32L27 27Z" fill="#e11d48" fill-opacity="0.6" />
-  </g>
-  <!-- Wordmark below the compass. font-size 13 reads as ~20% of tile
-       height which is legible on home-screen icons (180px+). At 16px
-       browser-tab size the text becomes a blur but the compass still
-       carries the brand. -->
-  <text
-    x="32"
-    y="56"
-    text-anchor="middle"
-    font-family="-apple-system, BlinkMacSystemFont, 'Geist', 'Inter', system-ui, sans-serif"
-    font-size="13"
-    font-weight="700"
-    fill="#0a0a0a"
-    letter-spacing="-0.4"
-  >voyage</text>
+  <!-- Only the compass, filling the tile (Edgar, 2026-10-06: the page title already says «Voyage» beside the
+       icon in the browser tab, so the word under the compass was a second, unreadable «voyage» in black).
+       Rose (#e11d48, Tailwind rose-600) to match the on-page wordmark in sidebar.tsx and login/page.tsx. -->
+  <path d="M32 2L35 28L32 32L29 28Z" fill="#e11d48" />
+  <path d="M62 32L36 35L32 32L36 29Z" fill="#e11d48" />
+  <path d="M32 62L29 36L32 32L35 36Z" fill="#e11d48" fill-opacity="0.4" />
+  <path d="M2 32L28 29L32 32L28 35Z" fill="#e11d48" fill-opacity="0.4" />
+  <path d="M50 8L37 27L32 32L35 27Z" fill="#e11d48" fill-opacity="0.6" />
+  <path d="M56 50L37 35L32 32L37 37Z" fill="#e11d48" fill-opacity="0.3" />
+  <path d="M14 56L27 37L32 32L29 37Z" fill="#e11d48" fill-opacity="0.3" />
+  <path d="M8 14L27 29L32 32L27 27Z" fill="#e11d48" fill-opacity="0.6" />
 </svg>
