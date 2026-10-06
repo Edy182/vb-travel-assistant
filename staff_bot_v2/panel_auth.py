@@ -26,6 +26,8 @@ from functools import wraps
 from flask import jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from staff_bot_v2.panel_api import READ_ONLY_ERROR, effective_tenant
+
 MAX_FAILS = 5
 LOCK_SECONDS = 300
 MIN_PASSWORD = 8
@@ -109,11 +111,13 @@ def register(app, *, db) -> None:
     def panel_auth_check():
         if not session.get("authenticated") or not session.get("tenant_id"):
             return jsonify({"authenticated": False}), 401
+        tenant, viewing = effective_tenant()
         with db().cursor() as cur:
-            cur.execute("SELECT count(*) FROM vendedores WHERE tenant_id = %s AND activo", (session["tenant_id"],))
+            cur.execute("SELECT count(*) FROM vendedores WHERE tenant_id = %s AND activo", (tenant,))
             (active,) = cur.fetchone()
         return jsonify({"authenticated": True, "tenant_id": session["tenant_id"], "tenant_name": session.get("tenant_name", ""), "is_admin": bool(session.get("is_admin")),
-                        "bot_clientes_activo": False, "staff_activos": active, "es_dueno": bool(session.get("es_dueno")), "vendedor_nombre": session.get("vendedor_nombre", "")})
+                        "bot_clientes_activo": False, "staff_activos": active, "es_dueno": bool(session.get("es_dueno")), "vendedor_nombre": session.get("vendedor_nombre", ""),
+                        "ver_como": {"id": tenant, "nombre": session.get("ver_como_nombre", "")} if viewing else None})
 
     # ---- the team ----
 
@@ -123,9 +127,13 @@ def register(app, *, db) -> None:
         def guarded(*args, **kwargs):
             if not session.get("authenticated") or not session.get("tenant_id"):
                 return jsonify({"error": "Unauthorized"}), 401
-            if not session.get("es_dueno"):
+            tenant, viewing = effective_tenant()
+            if viewing:
+                if request.method not in ("GET", "HEAD"):
+                    return jsonify({"error": READ_ONLY_ERROR}), 403   # an administrator looking at another franchise's team cannot change it
+            elif not session.get("es_dueno"):
                 return jsonify({"error": "Forbidden"}), 403
-            return view(session["tenant_id"], *args, **kwargs)
+            return view(tenant, *args, **kwargs)
         return guarded
 
     def member(row) -> dict:
@@ -289,3 +297,28 @@ def register(app, *, db) -> None:
                 return jsonify({"error": "El número de WhatsApp no parece válido: escríbelo con su clave de país."}), 400
             return jsonify({"error": "Revisa los datos: el nombre de la franquicia y el de la dueña son obligatorios."}), 400
         return jsonify({"id": tenant_id, "dueno_id": owner_id}), 201
+
+    @app.post("/api/crm/ver-como")
+    @platform_only
+    def view_as_start():
+        """«Ver como esta franquicia» (the platform administrator only): the panel then answers about that franchise, READ ONLY (`panel_api.effective_tenant`). No log of who looks and when: Edgar's decision, 2026-10-06
+        (the recommendation to keep one stands, and adding it would not change anything else)."""
+        body = request.get_json(silent=True) or {}
+        try:
+            wanted = int(body.get("franquicia"))
+        except (TypeError, ValueError):
+            return jsonify({"error": "Dato no válido."}), 400
+        with db().cursor() as cur:
+            cur.execute("SELECT name FROM tenants WHERE id = %s", (wanted,))
+            found = cur.fetchone()
+        if found is None:
+            return jsonify({"error": "No encontrada"}), 404
+        session["ver_como"], session["ver_como_nombre"] = wanted, found[0]
+        return jsonify({"ok": True, "nombre": found[0]})
+
+    @app.delete("/api/crm/ver-como")
+    @platform_only
+    def view_as_stop():
+        session.pop("ver_como", None)
+        session.pop("ver_como_nombre", None)
+        return jsonify({"ok": True})

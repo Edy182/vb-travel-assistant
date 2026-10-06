@@ -360,6 +360,15 @@ def team_transcript(conn, tenant_id: int, salesperson_id: int) -> dict | None:
     return {"nombre": who[0], "franquicia": who[1], "mensajes": messages}
 
 
+def effective_tenant() -> tuple[int, bool]:
+    """(the franchise the panel answers about, whether it is someone else's). A platform administrator who chose «Ver como» sees THAT franchise, read only (2026-10-06, Edgar); everyone else, their own."""
+    viewing = session.get("ver_como") if session.get("is_admin") else None
+    return (viewing or session["tenant_id"]), bool(viewing)
+
+
+READ_ONLY_ERROR = "Solo lectura: estás viendo la franquicia de otra persona."
+
+
 def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     """Adds the routes to the web app. `db()` gives the request's connection. `secret` is the old app's session secret: with it, this app reads the sessions that app creates."""
     app.secret_key = secret
@@ -370,7 +379,10 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
         def guarded(*args, **kwargs):
             if not session.get("authenticated") or not session.get("tenant_id"):
                 return jsonify({"error": "Unauthorized"}), 401
-            return view(session["tenant_id"], *args, **kwargs)
+            tenant, viewing = effective_tenant()
+            if viewing and request.method not in ("GET", "HEAD"):
+                return jsonify({"error": READ_ONLY_ERROR}), 403   # looking is allowed, changing is not
+            return view(tenant, *args, **kwargs)
         return guarded
 
     @app.get("/api/crm/ventas")

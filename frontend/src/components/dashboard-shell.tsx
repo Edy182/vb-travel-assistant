@@ -5,6 +5,8 @@ import { Menu } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 import { VoyageWordmark } from "@/components/logo";
 import { SISTEMA } from "@/components/tremor/shell";
+import { useSesion } from "@/hooks/useSesion";
+import { salirDeVerComo } from "@/lib/api";
 
 const COLLAPSE_KEY = "voyage:sidebar:collapsed";
 
@@ -17,6 +19,7 @@ const COLLAPSE_KEY = "voyage:sidebar:collapsed";
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const { ver_como: verComo } = useSesion();
 
   // Hydrate from localStorage. Avoid SSR/CSR mismatch by deferring to
   // useEffect rather than reading localStorage during initial render.
@@ -75,6 +78,23 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         role="main"
         aria-label="Contenido principal"
       >
+        {verComo && (
+          <div role="status" className="sticky top-14 z-40 flex flex-wrap items-center justify-between gap-2 bg-amber-100 px-4 py-2 text-sm text-amber-900 md:top-0">
+            <span>
+              Estás viendo la franquicia <strong>{verComo.nombre}</strong>. Solo lectura: no se puede cambiar nada.
+            </span>
+            <button
+              type="button"
+              className="rounded border border-amber-400 bg-white px-2 py-0.5 font-medium"
+              onClick={async () => {
+                await salirDeVerComo();
+                window.location.href = "/dashboard/admin";
+              }}
+            >
+              Salir
+            </button>
+          </div>
+        )}
         {children}
       </main>
     </div>

@@ -21,6 +21,7 @@ interface Sesion {
   bot_clientes_activo: boolean;
   staff_activos: number;
   es_dueno: boolean;
+  ver_como: { id: number; nombre: string } | null;
 }
 
 export function useSesion() {
@@ -30,6 +31,7 @@ export function useSesion() {
     bot_clientes_activo: false,
     staff_activos: 1,
     es_dueno: false,
+    ver_como: null,
   });
 
   useEffect(() => {
@@ -40,6 +42,7 @@ export function useSesion() {
           bot_clientes_activo: Boolean(s?.bot_clientes_activo),
           staff_activos: Number(s?.staff_activos ?? 1),
           es_dueno: Boolean(s?.es_dueno),
+          ver_como: s?.ver_como ?? null,
         })
       )
       .catch(() => {});
