@@ -179,12 +179,22 @@ def test_the_questions_of_reminders_and_suppliers_capture_for_three_hours_and_th
 
 
 @pytest.mark.parametrize("kind", [QuestionKind.AMOUNT_SCOPE, QuestionKind.WHICH_PAYMENT, QuestionKind.WHICH_FOR_TOTAL, QuestionKind.WHICH_SCOPE])
-def test_the_remaining_questions_of_payments_and_changes_are_bounded_to_the_24_hours_like_their_siblings(conn, who, kind):
+def test_the_questions_that_clarify_one_action_of_a_payment_or_a_change_capture_for_an_hour_not_for_a_day(conn, who, kind):
+    """Changed on 2026-10-05 (they were bounded to 24 hours with their siblings): the question about a sale's date, left open from 14:07, was still capturing at 17:34. The question of a registration keeps
+    its 24 hours (a draft is work in progress that waits); these clarify ONE action and a late answer applied to them is the costly mistake."""
     assert read_context(conn, *who).pending is None
-    young = question(conn, who, kind, hours_old=20, subject=SUBJECT)
+    young = afd_question_minutes(conn, who, kind, minutes_old=40, subject=SUBJECT)
     assert read_context(conn, *who).pending.id == young
-    question(conn, who, kind, hours_old=30, subject={**SUBJECT, "again": True})
-    assert read_context(conn, *who).pending.id == young                       # the 30-hour-old one is not the pending question: only the young one captures
+    afd_question_minutes(conn, who, kind, minutes_old=90, subject={**SUBJECT, "again": True})
+    assert read_context(conn, *who).pending.id == young                       # the 90-minute-old one is not the pending question: only the young one captures
+
+
+def afd_question_minutes(conn, who, kind, *, minutes_old, subject):
+    qid, _ = afd.open_question(conn, *who, kind, subject, [])
+    with conn.cursor() as cur:
+        cur.execute("UPDATE pending_questions SET created_at = created_at - make_interval(mins => %s) WHERE id = %s", (minutes_old, qid))
+    conn.commit()
+    return qid
 
 
 def test_the_question_of_an_uploaded_chat_keeps_its_seven_days_like_a_file_waiting_for_its_owner(conn, who):

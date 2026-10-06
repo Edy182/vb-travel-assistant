@@ -66,6 +66,12 @@ CAPTURE_WINDOW_HOURS = 24
 # must not keep swallowing their messages, a hello included, for the rest of its seven days. Found in a real chat (2026-10-02): a reminder question left at 15:13 made the "Hola" of 23:05 answer "No estoy seguro de
 # lo que necesitas". Three hours is a heuristic of ours, generous next to the session lengths of Lex (5 minutes by default), Dialogflow CX (30) and Rasa (60); a measured number would replace it.
 SHORT_CAPTURE_HOURS = 3
+# The questions that clarify ONE action (a change of a data, a payment, the reason of a cancellation): 60 minutes. They have nothing to resume (the action is asked again in a sentence) and a late answer applied to
+# them is the costly mistake: found in a real chat (2026-10-05), the question about a sale's date left open from 14:07 was still capturing at 17:34, hours after the person had moved on. Sources
+# (document 15): the replies to a message come fast and with a long tail (about 70% of the WhatsApp messages of a published study were answered in 5 minutes, 0.22% took more than a week), pending approvals
+# should expire and fail closed (Cloudflare), the references' sessions last 30 to 60 minutes (Dialogflow CX, Rasa) and at most 24 hours. 60 minutes is OUR heuristic, not a measured number: the time
+# between a question and its answer in real use replaces it. A late answer is not lost silently: the question stays open until its seven days end, it only stops capturing typed replies.
+ONE_SHOT_CAPTURE_MINUTES = 60
 
 
 class QuestionKind(StrEnum):
@@ -350,27 +356,51 @@ def match_option(reply: Reply, options: list[Option], question_id: int) -> Optio
 
 # --- the pending question in the database (document 19, `pending_questions`) ---
 
+def turn_key(conn, tenant_id: int, salesperson_id: int) -> int | None:
+    """The message this turn is answering: the newest inbox row of the person that is claimed and not yet processed (a burst is one turn: the newest of its messages). A turn that runs again after the
+    process died finds the same rows (`requeue_stale_claims` gives them back unchanged), hence the same key. None when nothing is in flight (outside a turn)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT max(id) FROM inbox WHERE tenant_id = %s AND vendedor_id = %s AND claimed_at IS NOT NULL AND processed_at IS NULL AND failed_at IS NULL", (tenant_id, salesperson_id))
+        (key,) = cur.fetchone()
+    return key
+
+
 def save_pending_question(conn, tenant_id: int, salesperson_id: int, kind: QuestionKind, subject: dict,
                           options: list[Option], *, draft_id: int | None = None,
                           operation_id: int | None = None, lifetime_seconds: int | None = None) -> int:
     """Every question stays tied to what it is about (rule PED-01), so a short
-    reply can be read against it later, even after days or a restart."""
+    reply can be read against it later, even after days or a restart.
+
+    **Idempotent by the KEY OF THE MESSAGE that is being answered, not by content** (constitution 4; the idempotent consumer pattern, microservices.io, and Stripe's idempotency keys, Brandur's
+    «Implementing Stripe-like Idempotency Keys in Postgres»: a unique key per operation, scoped to who asks). The key (`turn_key`) is stored in the question's data. A turn that runs again (the process died,
+    the lease requeued it) finds its question by that key and gets the same one: no second question with the buttons of the first pointing at the second's id. The SAME question asked in ANOTHER turn is
+    a new question: the old open copy is closed and the fresh one is the newest. Found in a real chat (2026-10-05): comparing by content, the question about a sale's date, asked at 14:07 and
+    left open, was handed back at 17:33 with its OLD id, below the id of a registration's question of 17:31, and «13 de enero» answered the registration. **Limit, on record:** the lookup is a SELECT and
+    then an INSERT, safe because the worker is ONE process on purpose (Dockerfile); with several workers a unique index on (person, key, content) would be needed (the sources use one), which asks a
+    migration of production."""
     import psycopg.types.json as pj
-    data = pj.Jsonb({"kind": kind.value, "subject": subject})
+    key = turn_key(conn, tenant_id, salesperson_id)
+    body = {"kind": kind.value, "subject": subject}
+    data = pj.Jsonb({**body, "turn": key} if key is not None else body)
     stored_options = pj.Jsonb([o.__dict__ for o in options])
     with conn.cursor() as cur:
-        # IDEMPOTENT BY CONTENT (constitution 4): the same question, still open, for the same person is THE question, not a second one. A turn that runs again
-        # (the process died, the lease requeued it) must not leave two open questions with the buttons of the first pointing at the second's id.
+        if key is not None:
+            cur.execute(
+                """SELECT id FROM pending_questions
+                   WHERE tenant_id = %s AND vendedor_id = %s AND status = 'open' AND (expires_at IS NULL OR expires_at > now())
+                     AND draft_id IS NOT DISTINCT FROM %s AND operation_id IS NOT DISTINCT FROM %s AND data = %s AND options IS NOT DISTINCT FROM %s
+                   ORDER BY id DESC LIMIT 1""",
+                (tenant_id, salesperson_id, draft_id, operation_id, data, stored_options))
+            same = cur.fetchone()
+            if same:   # the same message, the same question: this turn ran before
+                conn.commit()
+                return same[0]
+        # the same question left open by an EARLIER message is replaced by this one (it becomes the newest)
         cur.execute(
-            """SELECT id FROM pending_questions
-               WHERE tenant_id = %s AND vendedor_id = %s AND status = 'open' AND (expires_at IS NULL OR expires_at > now())
-                 AND draft_id IS NOT DISTINCT FROM %s AND operation_id IS NOT DISTINCT FROM %s AND data = %s AND options IS NOT DISTINCT FROM %s
-               ORDER BY id DESC LIMIT 1""",
-            (tenant_id, salesperson_id, draft_id, operation_id, data, stored_options))
-        same = cur.fetchone()
-        if same:
-            conn.commit()
-            return same[0]
+            """UPDATE pending_questions SET status = 'discarded'
+               WHERE tenant_id = %s AND vendedor_id = %s AND status = 'open'
+                 AND draft_id IS NOT DISTINCT FROM %s AND operation_id IS NOT DISTINCT FROM %s AND (data - 'turn') = %s::jsonb AND options IS NOT DISTINCT FROM %s""",
+            (tenant_id, salesperson_id, draft_id, operation_id, pj.Jsonb(body), stored_options))
         cur.execute(
             """
             INSERT INTO pending_questions (tenant_id, vendedor_id, draft_id, operation_id, data, options,

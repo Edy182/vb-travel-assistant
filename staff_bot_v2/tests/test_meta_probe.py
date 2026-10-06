@@ -9,6 +9,7 @@ import pytest
 from flask import Flask
 
 from staff_bot_v2 import meta_probe
+from staff_bot_v2.tests.test_webhook import link_secret  # noqa: F401  (sets the download-link secret `create_app` requires)
 
 VERIFY, SECRET, TOKEN = "verify-me", "app-secret", "access-token"
 ZIP_BYTES = b"PK\x03\x04" + b"rest of the archive"
@@ -97,7 +98,7 @@ def test_only_twenty_records_are_kept():
 
 
 @pytest.mark.parametrize("config", [None, {}, {"verify_token": "x", "app_secret": ""}, {"verify_token": "", "app_secret": "y"}])
-def test_the_routes_do_not_exist_unless_both_the_verify_token_and_the_app_secret_are_set(config):
+def test_the_routes_do_not_exist_unless_both_the_verify_token_and_the_app_secret_are_set(config, link_secret):   # `create_app` needs the download-link secret: the fixture sets it, the test no longer depends on whoever runs it
     from staff_bot_v2.webhook import create_app
     app = create_app(get_conn=lambda: None, storage=None, auth_token="t", public_base_url="https://bot.example.test", meta_probe=config)
     client = app.test_client()

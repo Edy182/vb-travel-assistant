@@ -38,6 +38,11 @@ def ask(conn, who, subject=SUBJECT, options=OPS, kind=QuestionKind.WHICH_OPERATI
 # --- questions: the same open question is THE question ---
 
 def test_asking_the_same_open_question_twice_is_one_row_with_the_same_id_in_the_same_buttons(conn, who):
+    """A turn that runs again: the SAME message is in flight both times (the key of the turn), so the second ask finds the first one's question."""
+    tenant, person = who
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO inbox (tenant_id, vendedor_id, text, claimed_at) VALUES (%s, %s, 'mensaje', now())", (tenant, person))
+    conn.commit()
     first, again = ask(conn, who), ask(conn, who)
     assert again == first and open_count(conn, who) == 1
 
