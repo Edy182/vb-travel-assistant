@@ -127,7 +127,7 @@ export default function ReportesPage() {
                   valor={conversion}
                   pie="cotizadas que cerraron"
                 />
-                <Tarjeta etiqueta="Vendidas" valor={String(vendidas)} pie={vendido.join(" · ")} />
+                <Tarjeta etiqueta="Vendido" valor={vendido} pie={`${vendidas} venta${vendidas !== 1 ? "s" : ""}`} />
                 <Tarjeta etiqueta="Abiertas" valor={String(cotizadas)} pie="sin cerrar" />
                 <Tarjeta
                   etiqueta="Canceladas"
