@@ -57,7 +57,13 @@ export default function AdminPage() {
     setError("");
     setConClave(franquicia);
     setDuenoElegido(franquicia.lista_duenos[0]?.id ?? null);
-    setClaveNueva({ email: "", password: "" });
+    setClaveNueva({ email: franquicia.lista_duenos[0]?.email ?? "", password: "" });
+  }
+
+  // El usuario se ve siempre, ya llenado con el que tiene guardado (puede venir de antes): se puede corregir.
+  function elegirDueno(id: number) {
+    setDuenoElegido(id);
+    setClaveNueva({ email: conClave?.lista_duenos.find((d) => d.id === id)?.email ?? "", password: "" });
   }
 
   async function guardarClave(evento: React.FormEvent) {
@@ -95,8 +101,6 @@ export default function AdminPage() {
       <Input value={formulario[clave]} onChange={(e) => setFormulario({ ...formulario, [clave]: e.target.value })} {...extra} />
     </label>
   );
-
-  const duenoActual = conClave?.lista_duenos.find((d) => d.id === duenoElegido);
 
   return (
     <PageTransition>
@@ -145,7 +149,7 @@ export default function AdminPage() {
                       <select
                         className="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-800 dark:bg-gray-950"
                         value={duenoElegido ?? ""}
-                        onChange={(e) => setDuenoElegido(Number(e.target.value))}
+                        onChange={(e) => elegirDueno(Number(e.target.value))}
                       >
                         {conClave.lista_duenos.map((d) => (
                           <option key={d.id} value={d.id}>
@@ -155,12 +159,10 @@ export default function AdminPage() {
                       </select>
                     </label>
                   )}
-                  {duenoActual && !duenoActual.email && (
-                    <label className="text-sm">
-                      Usuario (correo electrónico)
-                      <Input type="email" value={claveNueva.email} onChange={(e) => setClaveNueva({ ...claveNueva, email: e.target.value })} required />
-                    </label>
-                  )}
+                  <label className="text-sm">
+                    Usuario (correo electrónico)
+                    <Input type="email" value={claveNueva.email} onChange={(e) => setClaveNueva({ ...claveNueva, email: e.target.value })} required />
+                  </label>
                   <label className="text-sm">
                     Contraseña nueva
                     <Input
