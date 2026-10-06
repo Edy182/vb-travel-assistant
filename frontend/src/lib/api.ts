@@ -181,3 +181,54 @@ export async function restablecerDueno(franquicia: number, persona: number, pass
   const cuerpo = await res.json().catch(() => ({}));
   return res.ok ? { ok: true } : { ok: false, error: cuerpo.error || "No se pudo cambiar." };
 }
+
+/** Un dato que el formulario de edición ofrece (`/api/crm/ventas/<id>/edicion`, solo dueños). */
+export interface CampoEditable {
+  clave: string;
+  etiqueta: string;
+  tipo: "name" | "phone" | "text" | "date" | "money" | "currency" | "int" | "supplier";
+  riesgoso: boolean;   // dinero y fechas límite: piden confirmación
+  obligatorio: boolean;
+}
+
+export interface EdicionVenta {
+  id: number;
+  folio: number | null;
+  tipo: "sale" | "quote";
+  estatus: string;
+  version: number;   // la versión que se estaba viendo: si la operación cambió, no se escribe nada
+  editable: boolean;
+  otras_ventas_del_cliente: number;
+  valores: Record<string, string>;
+  campos: CampoEditable[];
+}
+
+export async function getEdicionVenta(id: number): Promise<EdicionVenta> {
+  const res = await fetchAPI(`/api/crm/ventas/${id}/edicion`);
+  if (!res.ok) throw new Error(`edicion ${res.status}`);
+  return (await res.json()).operacion;
+}
+
+export type ResultadoEdicion =
+  | { ok: true; operacion: EdicionVenta }
+  | { ok: false; error: string; necesitaConfirmacion: boolean; necesitaAlcance: boolean };
+
+async function resultadoEdicion(res: Response): Promise<ResultadoEdicion> {
+  const cuerpo = await res.json().catch(() => ({}));
+  return res.ok
+    ? { ok: true, operacion: cuerpo.operacion }
+    : { ok: false, error: cuerpo.error || "No se pudo guardar.", necesitaConfirmacion: Boolean(cuerpo.necesita_confirmacion), necesitaAlcance: Boolean(cuerpo.necesita_alcance) };
+}
+
+/** Solo un dueño. Escribe igual que el bot: con la versión vista, la confirmación del dinero y el historial. */
+export async function guardarVenta(
+  id: number,
+  datos: { version: number; cambios: Record<string, string | null>; alcance?: "operation" | "client"; confirmado?: boolean }
+): Promise<ResultadoEdicion> {
+  return resultadoEdicion(await fetchAPI(`/api/crm/ventas/${id}`, { method: "PATCH", body: JSON.stringify(datos) }));
+}
+
+/** Solo un dueño: una venta cancelada o una cotización perdida vuelve a estar activa. */
+export async function reactivarVenta(id: number, version: number): Promise<ResultadoEdicion> {
+  return resultadoEdicion(await fetchAPI(`/api/crm/ventas/${id}/reactivar`, { method: "POST", body: JSON.stringify({ version, confirmado: true }) }));
+}

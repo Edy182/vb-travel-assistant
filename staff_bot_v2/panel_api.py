@@ -28,6 +28,8 @@ from functools import wraps
 
 from flask import Response, jsonify, redirect, request, session
 
+from staff_bot_v2.nodes.change_tools import load_operation
+from staff_bot_v2.panel_edit import EditProblem, edit_operation, edit_view, reactivate
 from staff_bot_v2.rates import Rates
 
 ESTATUS = ("CASE WHEN o.type = 'sale' AND o.status = 'active' THEN 'vendida' WHEN o.type = 'quote' AND o.status = 'active' THEN 'cotizada' "
@@ -491,6 +493,38 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
             except Exception:
                 pass
         return jsonify({"ok": True})
+
+    # ---- editing from the panel (owners only, 2026-10-06, Edgar): the bot's own write, `panel_edit.py` ----
+
+    def _edit_failed(problem: EditProblem):
+        return jsonify({"error": str(problem), **problem.extra}), problem.status
+
+    @app.get("/api/crm/ventas/<int:operation_id>/edicion")
+    @needs_session
+    @owners_only
+    def crm_edit_view(tenant_id, operation_id):
+        operation = load_operation(db(), tenant_id, operation_id)
+        if operation is None:
+            return jsonify({"error": "no encontrado"}), 404
+        return jsonify({"operacion": edit_view(operation)})
+
+    @app.patch("/api/crm/ventas/<int:operation_id>")
+    @needs_session
+    @owners_only
+    def crm_edit(tenant_id, operation_id):
+        try:
+            return jsonify({"operacion": edit_operation(db(), tenant_id, session.get("vendedor_id"), operation_id, request.get_json(silent=True) or {})})
+        except EditProblem as problem:
+            return _edit_failed(problem)
+
+    @app.post("/api/crm/ventas/<int:operation_id>/reactivar")
+    @needs_session
+    @owners_only
+    def crm_reactivate(tenant_id, operation_id):
+        try:
+            return jsonify({"operacion": reactivate(db(), tenant_id, session.get("vendedor_id"), operation_id, request.get_json(silent=True) or {})})
+        except EditProblem as problem:
+            return _edit_failed(problem)
 
     def needs_admin(view):
         """The Staff Bot monitor shows what the franchises' people write to the bot (a client's name, a phone, sometimes a passport number): only the platform's administrator, the same flag the old app puts in

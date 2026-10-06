@@ -7,14 +7,18 @@
  * dieciocho campos. Antes, para ver el número de reserva o las notas había
  * que ir a preguntarle al bot por WhatsApp.
  *
- * Es solo de lectura por ahora. Editar desde aquí es lo siguiente, y
- * necesita una ruta que escriba — hoy los cambios pasan por la conversación,
- * que es donde está la reja del motivo y la del dinero.
+ * Los dueños pueden editar una venta abierta o reactivar una cancelada o
+ * perdida desde aquí (2026-10-06, Edgar). La escritura es la misma que la del
+ * bot —la reja del dinero, la del motivo y el historial son las suyas—, así que
+ * el panel y el chat no pueden discrepar sobre qué cambio es válido. El
+ * personal (staff) y el administrador en «Ver como» solo miran.
  */
 
 import { useEffect, useState } from "react";
 import { RiFileTextLine, RiDeleteBinLine } from "@remixicon/react";
-import { getDocumentos, eliminarDocumento } from "@/lib/api";
+import { getDocumentos, eliminarDocumento, getEdicionVenta, reactivarVenta } from "@/lib/api";
+import { useSesion } from "@/hooks/useSesion";
+import { EditarViaje } from "@/components/tabla/editar-viaje";
 import {
   Drawer,
   DrawerBody,
@@ -149,12 +153,54 @@ export function CajonViaje({
   viaje,
   abierto,
   onCambio,
+  onGuardado,
 }: {
   viaje: Viaje | null;
   abierto: boolean;
   onCambio: (v: boolean) => void;
+  onGuardado?: () => void;
 }) {
+  const { es_dueno: esDueno, ver_como: verComo } = useSesion();
+  const [editando, setEditando] = useState(false);
+  const [reactivando, setReactivando] = useState(false);
+  const idDelViaje = viaje?.id;
+
+  // Al cerrar el cajón, o al abrir otra venta, se vuelve a la vista de lectura.
+  useEffect(() => {
+    setEditando(false);
+  }, [abierto, idDelViaje]);
+
   if (!viaje) return null;
+  const puedeCambiar = esDueno && !verComo;
+  const abierta = viaje.estatus === "vendida" || viaje.estatus === "cotizada";
+  const cerrada = viaje.estatus === "perdida" || viaje.estatus === "cancelada";
+
+  async function reactivar() {
+    if (!viaje) return;
+    setReactivando(true);
+    try {
+      const actual = await getEdicionVenta(viaje.id);
+      const que = actual.tipo === "sale" ? "venta" : "cotización";
+      if (
+        !window.confirm(
+          `¿Reactivar la ${que} de ${viaje.cliente_nombre}? Vuelve a estar activa y se borra el motivo de cierre. Los recordatorios que se apagaron al cerrarla no se encienden otra vez.`
+        )
+      ) {
+        return;
+      }
+      const respuesta = await reactivarVenta(viaje.id, actual.version);
+      if (!respuesta.ok) {
+        window.alert(respuesta.error);
+        return;
+      }
+      onCambio(false);
+      onGuardado?.();
+    } catch {
+      window.alert("No se pudo reactivar. Intenta de nuevo.");
+    } finally {
+      setReactivando(false);
+    }
+  }
   const falta = (viaje.precio_venta || 0) - (viaje.abonado || 0);
   const c = cuando(viaje.fecha_limite_pago);
 
@@ -179,6 +225,18 @@ export function CajonViaje({
           </DrawerDescription>
         </DrawerHeader>
 
+        {editando ? (
+          <EditarViaje
+            ventaId={viaje.id}
+            onCancelar={() => setEditando(false)}
+            onGuardado={() => {
+              setEditando(false);
+              onCambio(false);
+              onGuardado?.();
+            }}
+          />
+        ) : (
+          <>
         <DrawerBody>
           <dl className="divide-y divide-gray-200 dark:divide-gray-800">
             <Dato etiqueta="Teléfono" valor={viaje.cliente_telefono} />
@@ -255,12 +313,24 @@ export function CajonViaje({
         </DrawerBody>
 
         <DrawerFooter>
+          {puedeCambiar && abierta ? (
+            <Button className="w-full" onClick={() => setEditando(true)}>
+              Editar
+            </Button>
+          ) : null}
+          {puedeCambiar && cerrada ? (
+            <Button className="w-full" onClick={reactivar} disabled={reactivando}>
+              {reactivando ? "Reactivando…" : "Reactivar"}
+            </Button>
+          ) : null}
           <DrawerClose asChild>
             <Button variant="secondary" className="w-full">
               Cerrar
             </Button>
           </DrawerClose>
         </DrawerFooter>
+          </>
+        )}
       </DrawerContent>
     </Drawer>
   );
