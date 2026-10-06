@@ -241,8 +241,10 @@ def render(results: dict) -> str:
     if metric == "conversion":
         if results["quotes_made"] == 0:
             return f"No hubo cotizaciones {span}."
-        return (f"Cotizaciones {span}: {results['quotes_made']}. Ya son venta: {results['converted']} ({results['rate_percent']}%). "
-                f"Siguen abiertas: {results['still_open']}. Perdidas: {results['lost']}.")
+        rate = (f"Conversión de las cerradas: {results['rate_percent']}%." if results["rate_percent"] is not None
+                else "Todavía no hay cotizaciones cerradas para calcular la conversión.")
+        return (f"Cotizaciones {span}: {results['quotes_made']}. Ya son venta: {results['converted']}. Perdidas: {results['lost']}. "
+                f"Siguen abiertas: {results['still_open']}. {rate}")
     raise ValueError(f"no rendering for {results!r}")
 
 

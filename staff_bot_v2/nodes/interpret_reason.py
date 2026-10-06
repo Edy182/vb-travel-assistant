@@ -49,12 +49,13 @@ SYSTEM_PROMPT = """A salesperson at a Mexican travel agency talks over WhatsApp 
 
 Reasons (the numbered list the person was shown):
 1 Desistió (the client gave up), 2 Sin respuesta (the client stopped answering), 3 Sin disponibilidad (no availability), 4 Falta de pago (the client did not pay), 5 Mejor precio afuera
-(the client found a better price elsewhere), 6 Pospuesto (postponed), 7 Error de captura (the sale or quote was registered by mistake), 8 Otro (something else).
+(the client found a better price elsewhere), 6 Pospuesto (postponed), 7 Error de captura (the sale or quote was registered by mistake), 8 Compró por su cuenta (the client bought it on their own,
+for example directly from the official site or the supplier, without the agency), 9 Otro (something else).
 
 Rules:
 - intent: cancel for cancelling; delete for erasing it ("bórrala", "elimínala", "quítala del sistema"); reactivate for bringing a cancelled one back ("reábrela", "que vuelva a estar activa");
   other for anything else, or when the message just answers "why".
-- reason: from the list, if the message gives one: a number ("3") means that option, words mean the closest option ("ya no quiso" is Desistió, "no contesta" is Sin respuesta, "lo dejó para el
+- reason: from the list, if the message gives one: a number ("3") means that option, words mean the closest option ("ya no quiso" is Desistió, "no contesta" is Sin respuesta, "lo compró directo" or "compró por su cuenta" is Compró por su cuenta, "se fue con otra agencia más barata" is Mejor precio afuera, "lo dejó para el
   próximo año" is Pospuesto). Error de captura ONLY if the person says it was registered by mistake or says "error de captura"; do not choose it for any other kind of cancellation.
   Null if the message gives no reason or it fits none.
 - detail: what they said about why, in their words, up to 200 characters, or null.

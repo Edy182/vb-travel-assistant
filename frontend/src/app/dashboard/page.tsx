@@ -105,11 +105,12 @@ async function cargarResumen(): Promise<Resumen> {
   const porEstatus = r?.por_estatus ?? [];
   const n = (e: string) =>
     porEstatus.find((x: { estatus: string }) => x.estatus === e)?.n ?? 0;
-  const total = n("vendida") + n("cotizada") + n("cancelada");
+  // La conversión es de lo CERRADO (vendido o perdido): lo que sigue abierto no cuenta hasta que se cierre.
+  const cerradas = n("vendida") + n("cancelada");
   return {
     viajes: v,
     comisiones: c,
-    conversion: total ? `${Math.round((n("vendida") / total) * 100)}%` : "—",
+    conversion: cerradas ? `${Math.round((n("vendida") / cerradas) * 100)}%` : "—",
     porLiquidar: p?.por_liquidar ?? [],
     porSalir: p?.por_salir ?? [],
   };

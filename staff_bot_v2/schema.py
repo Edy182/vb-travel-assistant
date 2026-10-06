@@ -157,7 +157,7 @@ def _create_core(cur) -> None:
             notes               TEXT DEFAULT '',
             closure_reason      TEXT CHECK (closure_reason IN (
                 'Desistió', 'Sin respuesta', 'Sin disponibilidad', 'Falta de pago',
-                'Mejor precio afuera', 'Pospuesto', 'Error de captura', 'Otro'
+                'Mejor precio afuera', 'Pospuesto', 'Error de captura', 'Compró por su cuenta', 'Otro'
             )),
             closure_detail      TEXT DEFAULT '',
             version             INTEGER NOT NULL DEFAULT 1,
@@ -194,6 +194,17 @@ def _create_core(cur) -> None:
                 UPDATE operations SET settled_on_registration = TRUE WHERE type = 'sale' AND (commission IS NULL OR supplier_id IS NULL OR payment_due_date IS NULL);
                 ALTER TABLE operations ADD CONSTRAINT operations_sale_required_fields CHECK (
                     type = 'quote' OR settled_on_registration OR (commission IS NOT NULL AND supplier_id IS NOT NULL AND payment_due_date IS NOT NULL));
+            END IF;
+        END $$
+    """)
+    # 2026-10-06 (Edgar): a new closure reason, «Compró por su cuenta». A database created before has the list without it: the constraint is replaced once (the definition tells whether it already has it).
+    cur.execute("""
+        DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'operations_closure_reason_check' AND conrelid = 'operations'::regclass
+                       AND pg_get_constraintdef(oid) NOT LIKE '%Compró por su cuenta%') THEN
+                ALTER TABLE operations DROP CONSTRAINT operations_closure_reason_check;
+                ALTER TABLE operations ADD CONSTRAINT operations_closure_reason_check CHECK (closure_reason IN (
+                    'Desistió', 'Sin respuesta', 'Sin disponibilidad', 'Falta de pago', 'Mejor precio afuera', 'Pospuesto', 'Error de captura', 'Compró por su cuenta', 'Otro'));
             END IF;
         END $$
     """)
