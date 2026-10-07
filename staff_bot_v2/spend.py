@@ -27,7 +27,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
-from staff_bot_v2 import llm
+from staff_bot_v2 import llm, prompts
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -131,16 +131,17 @@ def check_budget(conn, tenant_id: int) -> None:
 
 
 def log_call(conn, tenant_id: int, node: str, result: llm.CallResult,
-             salesperson_id: int | None = None) -> None:
+             salesperson_id: int | None = None, prompt_version: str | None = None) -> None:
+    """`prompt_version`: the fingerprint of the system prompt that was sent (`prompts.version_of`), so the cost, the latency and the quality of a node can be compared across prompt changes."""
     with conn.cursor() as cur:
         cur.execute("""
             INSERT INTO llm_traces
                 (tenant_id, vendedor_id, node, provider, model,
-                 input_tokens, output_tokens, cost_usd, latency_seconds, attempts)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 input_tokens, output_tokens, cost_usd, latency_seconds, attempts, prompt_version)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """, (tenant_id, salesperson_id, node, result.provider, result.model,
               result.input_tokens, result.output_tokens, result.cost_usd,
-              result.latency_seconds, result.attempts))
+              result.latency_seconds, result.attempts, prompt_version))
     conn.commit()
 
 
@@ -172,5 +173,5 @@ def call_model_with_spend(
         if _is_provider_cap(adapter.provider, e):
             raise ProviderCapError(adapter.provider, e) from e
         raise
-    log_call(conn, tenant_id, node, result, salesperson_id=salesperson_id)
+    log_call(conn, tenant_id, node, result, salesperson_id=salesperson_id, prompt_version=prompts.version_of(system))
     return result

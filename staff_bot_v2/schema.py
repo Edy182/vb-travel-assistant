@@ -629,6 +629,8 @@ def _create_spend(cur) -> None:
         CREATE INDEX IF NOT EXISTS idx_llm_traces_tenant_date
         ON llm_traces (tenant_id, created_at)
     """)
+    # 2026-10-07: the fingerprint of the system prompt of each call (`prompts.version_of`), to compare cost and quality across prompt changes (document 40). NULL for the calls made before.
+    cur.execute("ALTER TABLE llm_traces ADD COLUMN IF NOT EXISTS prompt_version TEXT")
 
 
 # Tables the query tools read, and every one of them has a `tenant_id` the policy compares.
