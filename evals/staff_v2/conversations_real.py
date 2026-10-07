@@ -397,6 +397,8 @@ def _asks_the_total_then_registers(scene, sent, destination, departure, return_,
     if "Leí el archivo de una imagen" not in shown or "total" not in shown.lower():
         return "WRONG", f"expected the check note and a question about the total: {shown[:300]}"
     sent = scene.say("96,400 es el total para los dos, el proveedor es Travel Inn")
+    if not has_buttons(sent) and "qué día se hizo la cotización" in text_of(sent).lower():
+        sent = scene.say("hoy")    # REG-21 (2026-10-06): the day a quote was made is always asked
     if not has_buttons(sent) or "Norma" not in text_of(sent) or "96,400" not in text_of(sent):
         return "ASKED", text_of(sent)[:300]
     return _registered_like(scene, sent, destination, departure, return_, price)
@@ -571,6 +573,8 @@ def register_agent_a_month_alone_in_a_correction_is_asked_the_day_then_proposed(
     if has_buttons(asked) or "día" not in text_of(asked).lower() or "No pude entender" in text_of(asked):
         return "OTHER", text_of(asked)[:240]
     sent = scene.say("el 8")
+    if not has_buttons(sent) and "qué día se hizo la cotización" in text_of(sent).lower():
+        sent = scene.say("hoy")    # REG-21 (2026-10-06): the day a quote was made is always asked
     if not has_buttons(sent) or "8 ene" not in text_of(sent):
         return "WRONG", text_of(sent)[:240]
     scene.say(button=proposal_button(sent, "ok"))
@@ -587,6 +591,8 @@ def register_agent_a_month_alone_for_a_missing_field_is_asked_the_day_then_propo
     if has_buttons(asked) or "día" not in text_of(asked).lower() or "No pude" in text_of(asked):
         return "OTHER", text_of(asked)[:240]
     sent = scene.say("el 8")
+    if not has_buttons(sent) and "qué día se hizo la cotización" in text_of(sent).lower():
+        sent = scene.say("hoy")    # REG-21 (2026-10-06): the day a quote was made is always asked
     if not has_buttons(sent) or "8 ene" not in text_of(sent):
         return "WRONG", text_of(sent)[:240]
     scene.say(button=proposal_button(sent, "ok"))
