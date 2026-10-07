@@ -116,3 +116,20 @@ The one failure in both is `register_agent_a_month_alone_for_a_missing_field_is_
 **Not measured:** the other 43 cases of `read_material` and its repetitions (one pass); the whole conversations of registering that go through `read_material` (`register_*`); the agents that are OFF; `answer_general`.
 
 **Data for the cost plan (step «plan_query to Haiku»):** `plan_query` with the group A prompt, 38 cases: Haiku 37/38 ($0.128), Sonnet 5.5 38/38 ($0.324). They are not equal: Haiku sends one plain question about a client's phone to the supplier directory. Saves ~60 % of that node (~6.6 % of the total spend), at the price of that one miss; the decision is Edgar's.
+
+## Group C, the router (2026-10-07)
+
+`classify_request` rewritten to the standard: role, inputs, requests defined by what the person wants, `special` and `answers_pending` defined by condition, rules with their reason, six examples, shared untrusted block; its user prompt has the context in `<context>` and the message last. The guard passes. New knobs in the Anthropic adapter and the node runner: `--effort` and `--thinking` (they send `output_config.effort` and `thinking.type`; with none given nothing changes).
+
+**Measured (Sonnet 5.5, the 28 cases the labels call difficulty high or medium, one pass):**
+
+| | result | cost per call |
+|---|---|---|
+| new prompt, default effort (`high`) | 26/28 | $0.0081 |
+| old prompt, default effort | the same two misses (r13, e36, checked on both); r06 passes 2/2 | $0.0097 |
+| new prompt, `low` | 25/28: r13, e36, r06 | $0.0073 |
+| new prompt, `medium` | r06 fails 2/2 | |
+
+**The prompt holds on the hard cases** (same two known misses as before: a reply that the labels want as «unsure»). **Lower effort does not hold:** `low` and `medium` both read the real message «La puedes renombrar» as unclear (3 of 3 and 2 of 2 runs; default effort 2 of 2 right), the model no longer infers the field from the verb. The saving was ~25 % of a router call (~13 % of the total spend); it breaks a real case, so **it is not adopted: the router stays at the default effort.** Not tested: `thinking: between_tools`, and effort on the 153 easy cases (it would not be adopted anyway after this).
+
+**Not measured, and it matters:** the other 153 cases of the router with the NEW prompt. The router is the first call of every message and a restructured prompt can move easy cases. A pass of the remaining cases costs ~$1.25. Edgar decides whether to pay it before the merge.
