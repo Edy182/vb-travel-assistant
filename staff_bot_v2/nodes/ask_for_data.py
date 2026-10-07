@@ -153,8 +153,20 @@ FIELD_QUESTION = {
     DataField.PAYMENT_DUE_DATE.value: "¿Cuál es la fecha límite de pago?",
     DataField.CHILDREN.value: "¿Cuántos menores viajan y qué edades tienen?",
     DataField.SUPPLIER.value: "¿Con qué proveedor es? Dime su nombre.",
-    DataField.OPERATION_DATE.value: "¿Qué día se vendió? (por ejemplo: 10 de septiembre de 2026)",
+    DataField.OPERATION_DATE.value: "¿Qué día se vendió? (por ejemplo: 10 de septiembre de 2026)",   # the fallback: the question of this date is built by `_date_question`
 }
+
+
+DATE_HOW = " Dime el día (por ejemplo «hoy», «ayer» o «10 de septiembre»). Si no te acuerdas del día, dime al menos el mes."
+
+
+def _date_question(subject: dict) -> str:
+    """The day a quote was made, a sale was closed or a quote was accepted (REG-21): always asked when it was not said, and at least the MONTH is required. After a «no me acuerdo» only the month is asked."""
+    if subject.get("month_only"):
+        return "¿En qué mes fue? Dime el mes (por ejemplo «septiembre»)."
+    if subject.get("conversion"):
+        return "¿Qué día aceptó el cliente?" + DATE_HOW
+    return ("¿Qué día se vendió?" if subject.get("operation_kind") == "sale" else "¿Qué día se hizo la cotización?") + DATE_HOW
 
 
 # How each field is named INSIDE a combined question ("Me falta: el precio total del viaje y el proveedor").
@@ -199,7 +211,7 @@ def _combined(fields: list[str]) -> str:
 def _first_line(kind: QuestionKind, subject: dict) -> str:
     if kind == QuestionKind.COMPLETE_DRAFT:
         fields = subject.get("fields") or [subject["field"]]
-        ask = subject.get("agent_question") or (FIELD_QUESTION[fields[0]] if len(fields) == 1 else _combined(fields))   # the register agent wrote its own question (document 06)
+        ask = subject.get("agent_question") or (_date_question(subject) if fields == [DataField.OPERATION_DATE.value] else FIELD_QUESTION[fields[0]] if len(fields) == 1 else _combined(fields))   # the register agent wrote its own question (document 06)
         if not subject.get("agent_question") and DataField.PAYMENT_DUE_DATE.value in fields and subject.get("operation_kind") == "sale":
             ask += SETTLED_HINT
         if not subject.get("agent_question") and subject.get("forgettable") and ({DataField.COMMISSION.value, DataField.SUPPLIER.value} & set(fields)):

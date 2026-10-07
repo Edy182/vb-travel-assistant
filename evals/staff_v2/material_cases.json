@@ -1088,6 +1088,15 @@
    },
    "note": "HOLD-OUT (written after the prompt change): two values, the total stated",
    "correcting": "quote"
-  }
+  },
+  {"id": "dt01", "origin": "written", "material": "Fecha en que se vendió: hoy", "expected": {"operation_date": "2026-09-29"}, "empty": ["departure_date", "price"], "note": "REG-21: «hoy» is today"},
+  {"id": "dt02", "origin": "written", "material": "Fecha en que se vendió: ayer", "expected": {"operation_date": "2026-09-28"}, "empty": ["departure_date", "price"], "note": "REG-21: «ayer»"},
+  {"id": "dt03", "origin": "written", "material": "Fecha en que se vendió: el viernes", "expected": {"operation_date": "2026-09-25"}, "empty": ["departure_date", "price"], "note": "REG-21: the most recent Friday before a Tuesday"},
+  {"id": "dt04", "origin": "written", "material": "Fecha en que se vendió: el 10 de septiembre", "expected": {"operation_date": "2026-09-10"}, "empty": ["departure_date", "price"], "note": "REG-21: a day"},
+  {"id": "dt05", "origin": "written", "material": "Fecha en que se vendió: en septiembre", "expected": {"operation_date": "2026-09-01", "operation_date_precision": "month"}, "empty": ["departure_date", "price"], "note": "REG-21: only the month"},
+  {"id": "dt06", "origin": "written", "material": "Fecha en que se vendió: no me acuerdo", "expected": {"operation_date_precision": "unknown"}, "empty": ["operation_date", "departure_date", "price"], "note": "REG-21: «no me acuerdo» is a mark, never a date"},
+  {"id": "dt07", "origin": "written", "material": "Fecha en que se hizo la cotización: ayer", "expected": {"operation_date": "2026-09-28"}, "empty": ["departure_date", "price"], "note": "REG-21: the same for a quote"},
+  {"id": "dt08", "origin": "written", "material": "Fecha en que se vendió: hace como una semana", "none_or_doubtful": ["operation_date"], "empty": ["departure_date", "price"], "note": "REG-21: neither a day nor a month: not invented, or doubtful"},
+  {"id": "dt09", "origin": "written", "material": "Venta para Ana Soto Díaz a Cancún, sale hoy y regresa el 5 de octubre de 2026. Precio total $20,000 MXN. Mayorista: Mayoreo Sol.", "expected": {"primary_passenger": "Ana Soto Díaz", "destination": "Cancún", "return_date": "2026-10-05", "price": "20000"}, "empty": ["operation_date"], "note": "REG-21: «sale hoy» is the departure, not the day of the sale"}
  ]
 }

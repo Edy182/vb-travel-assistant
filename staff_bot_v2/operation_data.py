@@ -41,7 +41,7 @@ class Field(StrEnum):
     PRICE = "price"
     CURRENCY = "currency"
     COMMISSION = "commission"
-    OPERATION_DATE = "operation_date"            # the day a SALE was closed: asked only when the trip already happened (a sale of a past trip was not made today)
+    OPERATION_DATE = "operation_date"            # the day a QUOTE was made or a SALE was closed: asked always when not said, by `register_flow.advance` (it needs no `today`, but it is not in `missing`: see there)
     COMMISSION_CURRENCY = "commission_currency"   # asked only when the sale is not in pesos and a commission is given: it may be in the sale's currency or in pesos
     SUPPLIER = "supplier"
     PAYMENT_DUE_DATE = "payment_due_date"
@@ -83,9 +83,9 @@ class OperationData:
     booking_number: str | None = None
     notes: str | None = None
     extra_passengers: tuple[str, ...] = field(default=())
-    operation_date: date | None = None        # quote date or booking date; proposed by the bot and shown (REG-06)
+    operation_date: date | None = None        # the day a QUOTE was made or a SALE was closed (the day the client said yes): always asked, never assumed (REG-21, 2026-10-06)
     unknown_fields: tuple[str, ...] = ()      # «commission» and/or «supplier»: the person does not remember them. Only honored for a sale already settled whose trip already happened (`closed_history`): it is saved without them (2026-10-05)
-    operation_date_precision: str | None = None   # SALES only. None = a real day. "month" = only the month is known: `operation_date` is the first of it. "unknown" = the person does not remember: settled to the trip's month by `settle_sale_date`
+    operation_date_precision: str | None = None   # None = a real day. "month" = only the month is known: `operation_date` is the first of it. "unknown" = the person said they do not remember: it is NOT a date, the bot asks for at least the month (REG-21)
 
     def with_(self, **changes) -> "OperationData":
         return replace(self, **changes)
@@ -123,16 +123,12 @@ class OperationData:
         return cls(**values)
 
 
-def settle_sale_date(data: OperationData, today: date) -> OperationData:
-    """«No me acuerdo» (precision "unknown") becomes the month of the trip, marked as a month, ONLY when the trip already happened (the same case in which the day of the sale is asked); for a trip still to come there
-    is nothing to settle and the sale is dated today as always. The trip's month is a PROXY, not a fact (Tern, a travel CRM, asks for «a good proxy date instead of today's date»): the summary shows it as approximate."""
-    if data.operation_date_precision != "unknown":
-        return data
-    if data.operation_date is None and data.departure_date and data.departure_date < today:
-        return data.with_(operation_date=data.departure_date.replace(day=1), operation_date_precision="month")
-    if data.operation_date is None and data.departure_date is None:
-        return data   # the trip is not known yet: settled when it is
-    return data.with_(operation_date_precision=None)
+def clear_stale_unknown_date(data: OperationData) -> OperationData:
+    """«No me acuerdo» is kept as a mark (precision "unknown") only while there is NO date: it makes the bot ask for at least the month. Once a day or a month arrives the mark goes away. It used to be
+    settled to the trip's month (REG-20); a month that is not the person's is a made-up date that flows into the reports (the trip is always the same month or later than the sale), so it is not done any more (REG-21)."""
+    if data.operation_date_precision == "unknown" and data.operation_date is not None:
+        return data.with_(operation_date_precision=None)
+    return data
 
 
 @dataclass(frozen=True)

@@ -117,6 +117,11 @@ def trip_message(row: dict) -> tuple[str, dict]:
     return TEMPLATE_OF["upcoming_trip"], {"1": _clean(row["client"]), "2": _clean(row["destination"]), "3": format_date(row["departure"]), "4": str(row["id"])}
 
 
+# Where a quote's follow-up counts from. A quote whose date is only a MONTH (`sale_date_precision = 'month'`, REG-21: the person did not remember the day) is dated the first of that month: counting from there would send the
+# notice the day the clock is turned on. It counts from the day it was REGISTERED instead (never earlier than the month it says).
+FOLLOWUP_FROM = "CASE WHEN o.sale_date_precision = 'month' THEN GREATEST(o.quote_date, o.created_at::date) ELSE o.quote_date END"
+
+
 def followup_message(row: dict, today: date) -> tuple[str, dict]:
     """(the template, its variables) for a quote follow-up. `seguimiento_cotizacion_v1` (stages 1 to 3) and `cierre_cotizacion_v1` (the question of the stage 4) take the same variables: 1 client,
     2 destination, 3 days since the quote, 4 the notice's id."""
@@ -239,7 +244,7 @@ def generate_followups(conn, *, now_utc: datetime | None = None) -> int:
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT o.id, o.tenant_id, o.vendedor_id, o.quote_date, t.zona_horaria, t.dias_seguimiento_cotizacion, "
+                f"SELECT o.id, o.tenant_id, o.vendedor_id, {FOLLOWUP_FROM}, t.zona_horaria, t.dias_seguimiento_cotizacion, "
                 "(SELECT count(*) FROM notifications n WHERE n.tenant_id = o.tenant_id AND n.operation_id = o.id AND n.type = 'quote_followup'), "
                 "(SELECT max(n.expires_local) FROM notifications n WHERE n.tenant_id = o.tenant_id AND n.operation_id = o.id AND n.type = 'quote_followup'), "
                 "(SELECT max(h.created_at) FROM history h WHERE h.tenant_id = o.tenant_id AND h.entity = 'operation' AND h.entity_id = o.id AND h.action = 'followup') "
@@ -315,7 +320,7 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT n.id, n.tenant_id, n.vendedor_id, n.type, n.text, n.expires_at, n.expires_local, n.timezone, n.stage, v.whatsapp, c.name, o.destination, o.currency, o.type, o.status, "
-                "o.payment_due_date, o.departure_date, o.quote_date, COALESCE(o.sale_price, 0) - COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0), "
+                f"o.payment_due_date, o.departure_date, {FOLLOWUP_FROM}, COALESCE(o.sale_price, 0) - COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0), "
                 "dr.status, dr.expires_at, dr.updated_at, dr.payload "
                 "FROM notifications n JOIN vendedores v ON v.id = n.vendedor_id AND v.tenant_id = n.tenant_id "
                 "LEFT JOIN operations o ON o.id = n.operation_id LEFT JOIN clients c ON c.id = o.client_id "

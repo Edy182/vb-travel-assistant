@@ -98,8 +98,8 @@ def page_with_a_logo(monkeypatch):
 
 def test_the_brand_read_from_the_logo_is_a_line_of_the_material_so_the_supplier_has_literal_evidence(scene, page_with_a_logo):
     from staff_bot_v2.nodes.read_page_brand import BrandOutput
-    scene.model.will(route(1), BrandOutput(brand="HotelDO"), reading(**dict(FULL, supplier=got("HotelDO"))))
-    sent = scene.say(f"registra esta cotización {LINK}")
+    scene.model.will(route(1), BrandOutput(brand="HotelDO"), reading(**dict(FULL, supplier=got("HotelDO"), operation_date=got("2026-09-10", "la cotización fue el 10 de septiembre de 2026"))))
+    sent = scene.say(f"registra esta cotización, la cotización fue el 10 de septiembre de 2026 {LINK}")
     assert [len(a) for a in scene.model.attachments] == [0, 1, 0] and scene.model.attachments[1][0].media_type == "image/png"      # the router, the logo (ONE picture), the reading
     assert "Mayorista (logo de la página): HotelDO" in scene.model.shown[-1] and "Proveedor: HotelDO" in bodies(sent)
 

@@ -323,6 +323,13 @@ def operation(scene, operation_id):
     return row(scene.conn, operation_id)
 
 
+def says_the_day(scene, asked, said="hoy"):
+    """REG-21 (Edgar, 2026-10-06): the day the client said yes is asked on every conversion when it was not said; the answer is read like any other. Returns what the bot says next (the summary)."""
+    assert "¿Qué día aceptó el cliente?" in bodies(asked)[0] and "Si no te acuerdas del día, dime al menos el mes." in bodies(asked)[0]
+    scene.model.will(route(answers=AP.YES), reading(operation_date=got("2026-09-29", said)))
+    return scene.say(said)
+
+
 def test_julian_accepted_asks_only_the_currency_then_what_a_sale_lacks_and_converts_the_same_record(scene):
     operation_id = owned_quote(scene)
     scene.model.will(accepted("Julián"))
@@ -340,7 +347,7 @@ def test_julian_accepted_asks_only_the_currency_then_what_a_sale_lacks_and_conve
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3 mil"), payment_due_date=got("2026-11-30", "30 de noviembre")))
     asked = scene.say("3 mil, 30 de noviembre")
     assert "moneda es tu comisión" in bodies(asked)[0]                                   # a sale in dollars: the commission may be in pesos, so it is asked
-    proposed = scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Dólares")))
+    proposed = says_the_day(scene, scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Dólares"))))
     body = proposed[0][1]["body"]
     assert body.startswith("Esto entendí: convertir la cotización (folio ") and "Precio: $48,000 USD" in body and "Comisión: $3,000 USD" in body
     assert "¿La convierto así?" in body and "Cotizado" not in body
@@ -365,7 +372,7 @@ def test_a_conversion_said_to_be_paid_needs_no_due_date_saves_the_sale_without_o
     asked = scene.say("3 mil")
     assert "fecha límite" in bodies(asked)[0] and "Si ya está liquidada, dímelo" in bodies(asked)[0]
     scene.model.will(route(answers=AP.YES), reading(paid_in_full=got("true", "ya está liquidada")))
-    proposed = scene.say("Ya está liquidada")
+    proposed = says_the_day(scene, scene.say("Ya está liquidada"))
     assert "Pago: Liquidado" in proposed[0][1]["body"] and proposed[0][1]["body"].startswith("Esto entendí: convertir la cotización")
     done = scene.say(button=proposal_button(proposed, "ok"))
     assert bodies(done)[0].startswith("Listo, la cotización de Julián Rivas Carmona a Cancún ya es una venta") and "Registré también su pago de $48,000 MXN: queda liquidada." in bodies(done)[0]
@@ -378,7 +385,7 @@ def test_a_quote_that_already_told_its_commission_and_deadline_is_asked_nothing_
     scene.model.will(accepted("Julián"))
     asked = scene.say("Julián aceptó")
     mxn = next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Pesos"))
-    proposed = scene.say(button=mxn)
+    proposed = says_the_day(scene, scene.say(button=mxn))
     assert proposed[0][0] == "buttons" and "Comisión: $2,500 MXN" in proposed[0][1]["body"] and "Pago límite: 20 nov 2026" in proposed[0][1]["body"]
     scene.say(button=proposal_button(proposed, "ok"))
     assert operation(scene, operation_id)[0] == "sale"
@@ -388,8 +395,8 @@ def test_the_message_can_carry_what_the_sale_lacks_and_it_is_read_on_top_of_the_
     operation_id = owned_quote(scene)
     scene.model.will(accepted("Julián"), reading(price=got("45000", "45 mil en total"), price_basis="total", currency=got("MXN", "pesos"),
                                                   commission=got("3000", "comisión de 3 mil"), payment_due_date=got("2026-11-30", "30 de noviembre"),
-                                                  client_name=got("Julián", "Julián")))  # the reading also sees "Julián": it must not rename the client
-    proposed = scene.say("Julián aceptó en 45 mil en total pesos, comisión de 3 mil, paga antes del 30 de noviembre")
+                                                  client_name=got("Julián", "Julián"), operation_date=got("2026-09-29", "aceptó hoy")))  # the reading also sees "Julián": it must not rename the client
+    proposed = scene.say("Julián aceptó hoy en 45 mil en total pesos, comisión de 3 mil, paga antes del 30 de noviembre")
     body = proposed[0][1]["body"]
     assert proposed[0][0] == "buttons" and "Precio: $45,000 MXN" in body and "Cotizado: $48,000 MXN" in body and "Cliente: Julián Rivas Carmona" in body
     scene.say(button=proposal_button(proposed, "ok"))
@@ -447,7 +454,7 @@ def test_a_quote_that_changed_between_the_summary_and_the_tap_is_not_converted_a
     operation_id = owned_quote(scene, commission="2500", due=date(2026, 11, 20))
     scene.model.will(accepted("Julián"))
     asked = scene.say("Julián aceptó")
-    proposed = scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Pesos")))
+    proposed = says_the_day(scene, scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Pesos"))))
     with scene.conn.cursor() as cur:
         cur.execute("UPDATE operations SET version = version + 1 WHERE id = %s", (operation_id,))
     scene.conn.commit()
@@ -460,7 +467,7 @@ def test_the_second_tap_says_it_was_already_a_sale_and_converts_nothing_more(sce
     operation_id = owned_quote(scene, commission="2500", due=date(2026, 11, 20))
     scene.model.will(accepted("Julián"))
     asked = scene.say("Julián aceptó")
-    proposed = scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Pesos")))
+    proposed = says_the_day(scene, scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Pesos"))))
     scene.say(button=proposal_button(proposed, "ok"))
     version = operation(scene, operation_id)[11]
     again = scene.say(button=proposal_button(proposed, "ok"))
@@ -471,7 +478,7 @@ def test_discarding_leaves_the_quote_a_quote_and_closes_the_draft(scene):
     operation_id = owned_quote(scene, commission="2500", due=date(2026, 11, 20))
     scene.model.will(accepted("Julián"))
     asked = scene.say("Julián aceptó")
-    proposed = scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Pesos")))
+    proposed = says_the_day(scene, scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Pesos"))))
     scene.say(button=proposal_button(proposed, "no"))
     assert operation(scene, operation_id)[0] == "quote" and scene.rows("SELECT status FROM drafts WHERE tenant_id = %s") == [("discarded",)]
 
@@ -480,7 +487,7 @@ def test_correcting_changes_the_sales_own_fields_but_never_whose_trip_it_is(scen
     operation_id = owned_quote(scene, commission="2500", due=date(2026, 11, 20))
     scene.model.will(accepted("Julián"))
     asked = scene.say("Julián aceptó")
-    proposed = scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Pesos")))
+    proposed = says_the_day(scene, scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Pesos"))))
     scene.say(button=proposal_button(proposed, "fix"))
     scene.model.will(route(answers=AP.YES), reading(commission=got("3500", "3,500"), destination=got("Tulum", "Tulum")))
     corrected = scene.say("la comisión es 3,500 y el destino Tulum")
@@ -551,7 +558,7 @@ def test_correcting_after_the_draft_expired_rebuilds_a_CONVERSION_not_a_registra
     operation_id = owned_quote(scene, commission="2500", due=date(2026, 11, 20))
     scene.model.will(accepted("Julián"))
     asked = scene.say("Julián aceptó")
-    proposed = scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Pesos")))
+    proposed = says_the_day(scene, scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Pesos"))))
     with scene.conn.cursor() as cur:
         cur.execute("UPDATE drafts SET status = 'expired' WHERE tenant_id = %s", (scene.tenant,))  # the draft lapsed while the summary waited
     scene.conn.commit()
