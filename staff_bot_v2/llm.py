@@ -182,7 +182,7 @@ FILE_CALL_MAX_RETRIES = 1
 class AnthropicAdapter:
     provider = "anthropic"
 
-    def __init__(self, api_key: str, model: str = "claude-haiku-4-5-20251001"):
+    def __init__(self, api_key: str, model: str = "claude-haiku-4-5-20251001", effort: str | None = None, thinking: str | None = None):
         import anthropic
         from langsmith.wrappers import wrap_anthropic
 
@@ -194,6 +194,8 @@ class AnthropicAdapter:
         self._client = wrap_anthropic(client)
         self._files_client = wrap_anthropic(files_client)   # the same account, with the longer timeout of a call that carries files
         self.model = model
+        self.effort = effort      # `output_config.effort` (low, medium, high...): None sends nothing and the model runs at its own default. Chosen by measurement per node (document 40, the effort sweep).
+        self.thinking = thinking  # the `thinking.type` ("adaptive", "between_tools"...): None sends nothing
 
     @staticmethod
     def _content(user: str, attachments) -> "str | list[dict]":
@@ -211,13 +213,18 @@ class AnthropicAdapter:
 
     def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024, attachments=()) -> CallResult:
         t0 = time.perf_counter()
+        output_config = {"format": {"type": "json_schema", "schema": _with_additional_properties_false(schema.model_json_schema())}}
+        effort, thinking = getattr(self, "effort", None), getattr(self, "thinking", None)   # getattr: the tests build the adapter without its constructor
+        if effort:
+            output_config["effort"] = effort
+        extra = {"thinking": {"type": thinking}} if thinking else {}
         response = (self._files_client if attachments else self._client).messages.create(
             model=self.model,
             system=system,
             messages=[{"role": "user", "content": self._content(user, attachments)}],
             max_tokens=max_tokens,
-            output_config={"format": {"type": "json_schema",
-                                       "schema": _with_additional_properties_false(schema.model_json_schema())}},
+            output_config=output_config,
+            **extra,
         )
         # Some models (Sonnet 5.5) answer with a thinking block BEFORE the text
         # block, so the text is not always content[0]: found 2026-09-28 by

@@ -116,3 +116,22 @@ The one failure in both is `register_agent_a_month_alone_for_a_missing_field_is_
 **Not measured:** the other 43 cases of `read_material` and its repetitions (one pass); the whole conversations of registering that go through `read_material` (`register_*`); the agents that are OFF; `answer_general`.
 
 **Data for the cost plan (step «plan_query to Haiku»):** `plan_query` with the group A prompt, 38 cases: Haiku 37/38 ($0.128), Sonnet 5.5 38/38 ($0.324). They are not equal: Haiku sends one plain question about a client's phone to the supplier directory. Saves ~60 % of that node (~6.6 % of the total spend), at the price of that one miss; the decision is Edgar's.
+
+## Group C, the router (2026-10-07)
+
+`classify_request` rewritten to the standard: role, inputs, requests defined by what the person wants, `special` and `answers_pending` defined by condition, rules with their reason, six examples, shared untrusted block; its user prompt has the context in `<context>` and the message last. The guard passes. New knobs in the Anthropic adapter and the node runner: `--effort` and `--thinking` (they send `output_config.effort` and `thinking.type`; with none given nothing changes).
+
+**Measured (Sonnet 5.5, the 28 cases the labels call difficulty high or medium, one pass):**
+
+| | result | cost per call |
+|---|---|---|
+| new prompt, default effort (`high`) | 26/28 | $0.0081 |
+| old prompt, default effort | the same two misses (r13, e36, checked on both); r06 passes 2/2 | $0.0097 |
+| new prompt, `low` | 25/28: r13, e36, r06 | $0.0073 |
+| new prompt, `medium` | r06 fails 2/2 | |
+
+**The prompt holds on the hard cases** (same two known misses as before: a reply that the labels want as «unsure»). **Lower effort does not hold:** `low` and `medium` both read the real message «La puedes renombrar» as unclear (3 of 3 and 2 of 2 runs; default effort 2 of 2 right), the model no longer infers the field from the verb. The saving was ~25 % of a router call (~13 % of the total spend); it breaks a real case, so **it is not adopted: the router stays at the default effort.** Not tested: `thinking: between_tools`, and effort on the 153 easy cases (it would not be adopted anyway after this).
+
+**The whole set, new prompt, default effort (one pass, $1.35): 177/181.** The misses: r13 and e36 (the two the old prompt also misses), **n22** («Julián pagó y ya se va el jueves, cámbiale la salida al viernes»: it gave only the change, not the payment first) and **h04** («qué tengo guardado de Fernando»: it gave a query, not the files). n22 and h04 were hold-outs written to catch overfitting; the old prompt passes both (2 of 2 runs, twice), so they were **regressions of the rewrite**. Fixed by condition (no phrase of the cases): request 4 asks for «a fact» of the data, request 8 for «which files are kept for a sale or a person (what is saved for them)», and a message that reports that somebody paid, with no amount, carries a payment (9) and the other request it also asks for.
+
+**After the fix (one pass each):** the cases of the groups touched by the wording (payments and changes `n`, hold-outs `h`, files `fo`, `of`, whole record `w`, `f`, `g`, `tq`, `cl`): **84 of 84**, including n22 and h04. **Not rerun after the fix: the 97 cases `r`, `e` and `ro`**, which passed in the full pass (except r13 and e36, the old misses) with the wording before the fix; the fix only touches the lines of requests 4, 8 and 9. Limits: one pass, no repeats; the router has no measure of its own run-to-run flips (document 38, point 9).
