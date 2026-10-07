@@ -147,7 +147,9 @@ def main() -> int:
     wait_for(FLASK + "/health", 30, "the staff bot's web app")
 
     # 3. The panel, over the build that is already made. The process environment wins over any `.env.local`, so it can only talk to the local app.
-    env = dict(os.environ, FLASK_URL=FLASK, STAFF_BOT_URL=FLASK, PANEL_AUTH="staffbot")
+    # The OLD server (FLASK_URL) is a port nobody listens on: a path that the proxy does not send to the staff bot (STAFF_BOT_PATHS) fails here as it does in production, where the old server does not know it
+    # (a route added to the staff bot and forgotten in the proxy answered 404 with no text: «No se pudo guardar», 2026-10-06).
+    env = dict(os.environ, FLASK_URL="http://localhost:5999", STAFF_BOT_URL=FLASK, PANEL_AUTH="staffbot")
     next_proc = subprocess.Popen("npx next start --port 3188", cwd=os.path.join(ROOT, "frontend"), env=env, shell=True,
                                  stdout=open(os.path.join(temp_dir, "next.log"), "w"), stderr=subprocess.STDOUT)
     processes.append(next_proc)
