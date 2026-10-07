@@ -170,3 +170,26 @@ def test_a_call_that_carries_files_has_its_own_longer_timeout_and_keeps_one_retr
 
 def test_the_worst_a_single_call_can_take_is_a_minute():
     assert llm.CALL_TIMEOUT_SECONDS * (1 + llm.CALL_MAX_RETRIES) == 60
+
+
+def test_the_anthropic_adapter_sends_effort_and_thinking_only_when_they_are_set():
+    """The effort sweep (document 40) needs the knobs; the production adapters stay as they were measured because the default sends nothing."""
+    from types import SimpleNamespace
+
+    seen = []
+
+    class _Messages:
+        def create(self, **kwargs):
+            seen.append(kwargs)
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text='{"number": 1, "text": "x"}')],
+                                   usage=SimpleNamespace(input_tokens=10, output_tokens=5), stop_reason="end_turn")
+
+    adapter = object.__new__(llm.AnthropicAdapter)
+    adapter._client = SimpleNamespace(messages=_Messages())
+    adapter.model = "claude-sonnet-5-5"
+    adapter.call(system="s", user="u", schema=_TestResponse)
+    assert "effort" not in seen[-1]["output_config"] and "thinking" not in seen[-1]
+    adapter.effort, adapter.thinking = "low", "between_tools"
+    adapter.call(system="s", user="u", schema=_TestResponse)
+    assert seen[-1]["output_config"]["effort"] == "low" and seen[-1]["output_config"]["format"]["type"] == "json_schema"
+    assert seen[-1]["thinking"] == {"type": "between_tools"}

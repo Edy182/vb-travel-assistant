@@ -26,7 +26,7 @@ def test_the_earlier_lines_go_through_json_so_they_cannot_pass_themselves_off_as
 def test_without_operations_the_prompt_is_exactly_what_it_always_was():
     from staff_bot_v2.nodes.classify_request import RouterContext, build_user_prompt
     prompt = build_user_prompt("Julián abonó 5 mil", RouterContext())
-    assert "Recent operations" not in prompt and "PAYMENT" not in prompt and prompt.startswith("Pending question: (none)")
+    assert "Recent operations" not in prompt and "PAYMENT" not in prompt and prompt.startswith("<context>\nPending question: (none)")
 
 
 def test_with_operations_they_travel_in_the_user_prompt_with_the_sentence_about_payments():

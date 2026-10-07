@@ -420,6 +420,8 @@ def main() -> int:
     parser.add_argument("--cap", type=float, default=0.20, help="hard spend cap in USD, all runs together; above $0.20 it needs --approved (spend_guard)")
     parser.add_argument("--approved", type=float, default=None, help="the amount Edgar approved for this command (the claude code hook also asks for his approval file)")
     parser.add_argument("--runs", type=int, default=1)
+    parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], default=None, help="Anthropic `output_config.effort` for the sweep (default: send nothing, the model's own default)")
+    parser.add_argument("--thinking", choices=["adaptive", "between_tools", "disabled"], default=None, help="Anthropic `thinking.type` (Sonnet 5.5: between_tools is the lowest setting; document 40)")
     parser.add_argument("--provider", choices=sorted(PROVIDERS), default="anthropic")
     parser.add_argument("--model", default=None, help="defaults to the model the node runs on in production (PRODUCTION_MODEL), else the adapter's own default")
     parser.add_argument("--only", default=None, help="run only the cases whose id starts with one of these "
@@ -454,7 +456,12 @@ def main() -> int:
                   for i, o in enumerate(data.get("operations", []), start=1)]
     model = args.model or (PRODUCTION_MODEL.get(args.node) if args.provider == "anthropic" else None)
     adapter = adapter_class(api_key=api_key, **({"model": model} if model else {}))
-    print(f"node={args.node} provider={adapter.provider} model={adapter.model} runs={args.runs}")
+    if args.effort or args.thinking:
+        if args.provider != "anthropic":
+            print("--effort and --thinking are for the Anthropic adapter")
+            return 2
+        adapter.effort, adapter.thinking = args.effort, args.thinking
+    print(f"node={args.node} provider={adapter.provider} model={adapter.model} runs={args.runs}" + (f" effort={args.effort}" if args.effort else "") + (f" thinking={args.thinking}" if args.thinking else ""))
 
     spent, latencies = 0.0, []
     atexit.register(lambda: spend_guard.record(spent))   # what this run spent counts for the day, also when it stops early
