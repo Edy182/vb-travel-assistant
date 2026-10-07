@@ -343,6 +343,7 @@ def _create_core(cur) -> None:
     """)
     # For a database created before `storage_key` existed (CREATE TABLE IF NOT EXISTS leaves it alone).
     cur.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS storage_key TEXT")
+    cur.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS text_cut BOOLEAN NOT NULL DEFAULT FALSE")   # `read_document` stored only the first part of a long file (document 07)
     cur.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_fingerprint
         ON documents (operation_id, fingerprint) WHERE fingerprint IS NOT NULL AND operation_id IS NOT NULL

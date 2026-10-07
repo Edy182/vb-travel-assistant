@@ -20,6 +20,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from staff_bot_v2 import llm, prompts, spend
+from staff_bot_v2.contracts import DocumentType
 from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS, Conversation, conversation_text
 from staff_bot_v2.nodes.query_tools import METRICS
 
@@ -28,9 +29,10 @@ WEEKDAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "do
 
 
 class QueryPlan(BaseModel):
-    tool: Literal["search_operations", "aggregate_summary", "look_up_supplier", "unsupported"] = Field(
+    tool: Literal["search_operations", "aggregate_summary", "look_up_supplier", "read_document", "unsupported"] = Field(
         description="search_operations: sales or quotes (one, or a list). aggregate_summary: a figure for a period (commissions, payments due, upcoming trips, conversion, sales). "
-                    "look_up_supplier: a supplier or one of its contacts. unsupported: the question needs something none of these give (for example what a document says).")
+                    "look_up_supplier: a supplier or one of its contacts. read_document: what a stored document of a sale or quote SAYS (its text: an itinerary, a voucher, a quote). "
+                    "unsupported: the question needs something none of these give.")
     one_operation: bool = Field(description="search_operations only: true if the question is about ONE particular sale or quote (its price, dates, hotel, flight, balance...); false for a list or a count.")
     whole_record: bool = Field(description="search_operations with one_operation true only: true if the person asks for the operation ITSELF, all of its data or its details in general, with no particular fact (for example asking to be told about a client by name, or for the data of a client's quote); "
                                            "false if they ask for one thing (a time, an amount, a date, a phone, a hotel, who sold it, whether it is paid) or for a list, a count or a figure.")
@@ -52,6 +54,7 @@ class QueryPlan(BaseModel):
                     "if it is about the asker's own ('how much do I have'); null otherwise.")
     supplier: str | None = Field(description="look_up_supplier only: the supplier's name as said, or null.")
     person: str | None = Field(description="look_up_supplier only: the contact person's name as said, or null.")
+    document_type: DocumentType | None = Field(description="read_document only: the kind of document the question is about (itinerary, quote, voucher, payment_proof, other) if the question names it, else null. Never id_document or passport: those are not read.")
 
 
 @dataclass(frozen=True)
@@ -73,6 +76,7 @@ class CheckedPlan:
     whose: str | None = None
     supplier: str | None = None
     person: str | None = None
+    document_type: str | None = None
 
 
 SYSTEM_PROMPT = f"""<role>
@@ -89,7 +93,8 @@ The tools, by what the person wants to get back:
   whole_record is true, with one_operation, when the person asks for the operation ITSELF, all of its data or its details in general, with no particular fact. A message that only points at ONE trip, by its client or its destination, and asks nothing specific about it (to be told about it, to see it) asks for the whole record, and one_operation is true; false when they ask for one thing, a list, a count or a figure.
 - aggregate_summary: a FIGURE for a period, an amount or a count the person asks HOW MUCH or HOW MANY of. metric is one of commissions, payments_due, upcoming_trips, conversion, sales_by_period, and is used only for those totals, never to show the operations themselves.
 - look_up_supplier: the directory of suppliers and their contacts.
-- unsupported: any other question about the data, for example what a document says, because the tools do not read the contents of documents.
+- read_document: what a stored document of a sale or quote SAYS (a date, a hotel, a flight, an amount written in the file itself), as opposed to the data the agency registered. client, destination, folio and document_type identify which document.
+- unsupported: any other question about the data that none of these tools gives.
 
 A question about what ONE client's sale has (its commission, price, balance, hotel, flight) is search_operations with one_operation true and the client's name, even when it mentions commission. aggregate_summary is for totals over many sales or over a period.
 
@@ -121,7 +126,10 @@ Question: how much commission does the whole agency have this month. aggregate_s
 Question: who travels next week. aggregate_summary, metric upcoming_trips, date_field departure, the week as the period.
 </example>
 <example>
-Question: what does the voucher of Daniel say. unsupported.
+Question: what hotel does the voucher of Daniel say. read_document, client "Daniel", document_type voucher.
+</example>
+<example>
+Question: how many people called the agency yesterday. unsupported.
 </example>
 </examples>
 
@@ -158,6 +166,11 @@ def check_plan(plan: QueryPlan) -> CheckedPlan:
     if plan.tool == "look_up_supplier":
         supplier, person = _text(plan.supplier), _text(plan.person)
         return CheckedPlan("look_up_supplier", supplier=supplier, person=person)   # with no name it is the directory itself ("qué proveedores tengo"): the tool lists the first few and says how many there are
+    if plan.tool == "read_document":
+        kind = plan.document_type if plan.document_type and not plan.document_type.sensitive else None   # an identity document is never read, whatever the model says (document 07, decision 2)
+        folio = plan.folio_number if plan.folio_number and plan.folio_number > 0 else None
+        return CheckedPlan("read_document", client=_text(plan.client), destination=_text(plan.destination), folio_number=folio, booking_number=_text(plan.booking_number),
+                           operation_type=plan.operation_type, document_type=kind.value if kind else None)
     if plan.tool == "search_operations":
         folio = plan.folio_number if plan.folio_number and plan.folio_number > 0 else None
         date_field = plan.date_field if (date_from or date_to) else None

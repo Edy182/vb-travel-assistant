@@ -22,7 +22,7 @@ TODAY = date(2026, 9, 29)
 
 def plan(**kw) -> QueryPlan:
     base = dict(tool="search_operations", one_operation=False, whole_record=False, client=None, destination=None, operation_type=None, status=None, folio_number=None, booking_number=None,
-                date_field=None, date_from=None, date_to=None, metric=None, whose=None, supplier=None, person=None)
+                date_field=None, date_from=None, date_to=None, metric=None, whose=None, supplier=None, person=None, document_type=None)
     return QueryPlan(**{**base, **kw})
 
 
@@ -266,10 +266,10 @@ def test_a_supplier_contact_question_is_answered_from_the_directory(scene):
     assert "Rosa Medina" in body["body"] and scene.model.calls == 3
 
 
-def test_a_question_that_needs_a_documents_content_is_said_not_to_be_supported(scene):
+def test_a_question_no_tool_gives_is_said_to_be_unsupported_and_says_what_can_be_asked(scene):
     scene.model.will(route(4), plan(tool="unsupported"))
-    [(kind, body)] = scene.say("qué dice el voucher de Julián")
-    assert "lo que dicen los documentos todavía no lo leo" in body["body"] and "no leo lo que dicen" not in body["body"].split("(")[0] and scene.model.calls == 2
+    [(kind, body)] = scene.say("cuántas personas llamaron ayer a la agencia")
+    assert "todavía no lo sé ver por aquí" in body["body"] and "lo que dicen sus documentos" in body["body"] and scene.model.calls == 2
 
 
 def test_a_plan_the_model_cannot_fill_asks_the_person_instead_of_guessing(scene):

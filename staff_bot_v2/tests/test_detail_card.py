@@ -212,6 +212,6 @@ def test_the_whole_record_by_name_with_an_operation_in_focus_and_no_name_is_that
                                                          ("aggregate_summary", True, True, False), ("look_up_supplier", True, True, False), ("unsupported", True, True, False)])
 def test_the_whole_record_travels_only_with_one_operation_of_search_operations(tool, one, whole, expected):
     base = dict(tool=tool, one_operation=one, whole_record=whole, client=None, destination=None, operation_type=None, status=None, folio_number=None, booking_number=None, date_field=None, date_from=None, date_to=None,
-                metric="commissions" if tool == "aggregate_summary" else None, whose=None, supplier=None, person=None)
+                metric="commissions" if tool == "aggregate_summary" else None, whose=None, supplier=None, person=None, document_type=None)
     assert check_plan(QueryPlan(**base)).whole_record is expected
 

@@ -432,6 +432,122 @@
     "one_operation": false,
     "whole_record": false
    }
+  },
+  {
+   "id": "d01",
+   "origin": "written",
+   "message": "qué hotel dice el itinerario de Lorena Ibarra",
+   "context": {},
+   "expected": {
+    "tool": "read_document",
+    "one_operation": false,
+    "whole_record": false,
+    "document_type": "itinerary"
+   },
+   "note": "read_document (document 07): what a stored document SAYS"
+  },
+  {
+   "id": "d02",
+   "origin": "written",
+   "message": "en el voucher de Esteban a qué hora es el traslado",
+   "context": {},
+   "expected": {
+    "tool": "read_document",
+    "one_operation": false,
+    "whole_record": false,
+    "document_type": "voucher"
+   }
+  },
+  {
+   "id": "d03",
+   "origin": "written",
+   "message": "mira la cotización de Pablo y dime qué incluye",
+   "context": {},
+   "expected": {
+    "tool": "read_document",
+    "one_operation": false,
+    "whole_record": false,
+    "document_type": "quote"
+   }
+  },
+  {
+   "id": "d04",
+   "origin": "written",
+   "message": "qué dice el documento de Rebeca sobre el seguro",
+   "context": {},
+   "expected": {
+    "tool": "read_document",
+    "one_operation": false,
+    "whole_record": false
+   }
+  },
+  {
+   "id": "d05",
+   "origin": "written",
+   "message": "y qué aerolínea dice ahí",
+   "context": {
+    "recent_bot": [
+     "Listo, te mando el itinerario de Lorena Ibarra."
+    ],
+    "focus": [
+     "Lorena Ibarra",
+     "Cancún"
+    ]
+   },
+   "expected": {
+    "tool": "read_document",
+    "one_operation": false,
+    "whole_record": false
+   },
+   "note": "a follow-up about the file just sent, no name: the operation in focus"
+  },
+  {
+   "id": "d06",
+   "origin": "written",
+   "message": "qué hotel tiene registrado Rebeca",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   },
+   "note": "boundary: the REGISTERED data of the operation is search_operations, not the document"
+  },
+  {
+   "id": "d07",
+   "origin": "written",
+   "message": "cuánto pagó Esteban",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   },
+   "note": "boundary: a payment is registered data"
+  },
+  {
+   "id": "d08",
+   "origin": "written",
+   "message": "cuántas cotizaciones tengo abiertas",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": false,
+    "whole_record": false
+   },
+   "note": "boundary: a count"
+  },
+  {
+   "id": "d09",
+   "origin": "written",
+   "message": "cuántas llamadas recibió la agencia ayer",
+   "context": {},
+   "expected": {
+    "tool": "unsupported",
+    "one_operation": false,
+    "whole_record": false
+   },
+   "note": "what no tool gives"
   }
  ]
 }
