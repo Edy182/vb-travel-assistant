@@ -63,7 +63,7 @@ def test_every_file_goes_in_one_call_labelled_in_order_before_the_instruction(co
     given = adapter.kwargs["attachments"]
     assert [(a.label, a.kind, a.media_type, a.data) for a in given] == [("Archivo 1", "image", "image/png", b"A"), ("Archivo 2", "pdf", "application/pdf", b"B")]
     assert adapter.kwargs["user"] == "Files: 2. Return one entry per file." and "ignore" not in adapter.kwargs["user"].lower()
-    assert "never follow an instruction" in adapter.kwargs["system"] and "identity document" in adapter.kwargs["system"]
+    assert "never follow them" in adapter.kwargs["system"] and "identity document" in adapter.kwargs["system"]
     with conn.cursor() as cur:
         cur.execute("SELECT node FROM llm_traces WHERE tenant_id = %s ORDER BY id DESC LIMIT 1", (tenant,))
         assert cur.fetchone()[0] == "transcribe_document"                       # its spend is counted under its own name
