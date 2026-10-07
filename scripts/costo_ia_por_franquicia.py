@@ -91,6 +91,15 @@ def reporte(conn, dias: int) -> None:
         franquicias, llamadas, dolares, desde, hasta = cur.fetchone()
         cur.execute("SELECT count(*) FROM inbox WHERE vendedor_id IS NOT NULL AND created_at >= now() - make_interval(days => %s)", (dias,))
         (recibidos,) = cur.fetchone()
+        # Los dólares POR MENSAJE solo cuentan lo gastado en los meses de cada franquicia que SÍ tienen mensajes guardados: si se borraron (la limpieza de la base del 4 de octubre borró los mensajes y
+        # conservó `llm_traces`), dividir todo el gasto entre los mensajes que quedan lo inflaría.
+        cur.execute(
+            """
+            SELECT COALESCE(sum(l.cost_usd), 0), count(*) FROM llm_traces l
+            WHERE l.created_at >= now() - make_interval(days => %(d)s)
+              AND EXISTS (SELECT 1 FROM inbox i WHERE i.tenant_id = l.tenant_id AND i.vendedor_id IS NOT NULL
+                          AND date_trunc('month', i.created_at AT TIME ZONE %(z)s) = date_trunc('month', l.created_at AT TIME ZONE %(z)s))""", {"d": dias, "z": ZONA})
+        dolares_con_mensajes, llamadas_con_mensajes = cur.fetchone()
     print(f"\n=== Resumen de los últimos {dias} días")
     print(f"franquicias con gasto: {franquicias} | llamadas al modelo: {llamadas} | dólares: {dolares} | mensajes recibidos: {recibidos}")
     if llamadas and desde and hasta:
@@ -98,8 +107,8 @@ def reporte(conn, dias: int) -> None:
         por_mes = float(dolares) / dias_reales * 30
         print(f"datos de {desde} a {hasta} ({dias_reales} días): proyectado a 30 días, {round(por_mes, 2)} dólares en total"
               + (f", unos {round(por_mes / franquicias, 2)} por franquicia" if franquicias else ""))
-        if recibidos:
-            print(f"dólares por mensaje recibido: {round(float(dolares) / recibidos, 4)}")
+        if recibidos and llamadas_con_mensajes:
+            print(f"dólares por mensaje recibido (solo en los meses con mensajes guardados): {round(float(dolares_con_mensajes) / recibidos, 4)} | llamadas al modelo por mensaje: {round(llamadas_con_mensajes / recibidos, 1)}")
 
 
 if __name__ == "__main__":
