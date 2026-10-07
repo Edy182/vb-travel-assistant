@@ -66,3 +66,32 @@ Already done: request 6 of the router (document 38).
 ## Checklist of a converted prompt
 
 Role in one sentence; every category by condition with its reason; every rule positive with its why; 3 to 5 diverse examples in tags; no phrase of the case files; shared blocks from `prompts.py`; the user prompt tagged; measured before and after on the same cases and model; `CONVERTED` updated; limits of the measurement written in the PR.
+
+## Group A, converted (2026-10-07)
+
+Eight prompts: `classify_file`, `interpret_document_request`, `interpret_payment`, `interpret_change`, `interpret_reminder`, `interpret_supplier`, `interpret_reason`, `plan_query`. All registered in `prompts.CONVERTED`: the guard finds no phrase of the case files in them, and they have role, inputs, definitions, rules with their reasons, 4 to 6 examples and the untrusted-text block.
+
+**Measured with the real model (Haiku 4.5, one pass each; 244 cases; $0.51 before, $0.5 after, ~$0.3 in the re-runs):**
+
+| prompt | before | after | what moved |
+|---|---|---|---|
+| classify_file | 25/25 | 25/25 | f19 fell in the first pass and came back once «other» was defined by what the file shows |
+| interpret_document_request | 24/24 | 24/24 | |
+| interpret_change | 38/38 | 37/38 | c17 (per-person price): the case's own note calls it a known residual of Haiku; nothing is changed either way |
+| interpret_payment | 43/46 | 46/46 | p02, p12, p33 fixed (currency and date said only when the message says them); p38 fell and came back with the scope defined and one example |
+| interpret_reason | 27/27 | 27/27 | |
+| interpret_supplier | 19/19 | 19/19 | s10 fell, came back with «a supplier named and no person: target is supplier» |
+| interpret_reminder | 25/27 | 26/27 | r09 fixed; r24 and r25 fell, came back with «a bare verb is still that action» and «again is not a moment»; r12 is the old known miss |
+| plan_query | 37/38 | 37/38 | w08, w09 fell, came back with «a message that only points at one trip asks for the record»; f05 still misses (before: `unsupported`, now `look_up_supplier`; the same ambiguity: a phone of a person) |
+
+Total 238/244 before, 241/244 after. The table is the first pass plus the re-runs of the cases that moved.
+
+**Second step, the data of each turn (same day).** Anthropic asks for the data to be in tags too, and LangChain's context engineering asks for the context of a turn to be built apart from the instructions. The per-turn text of the eight readers now has its blocks tagged: `<operations>`, `<context>` (today, the sale's currency, the question being answered), and `conversation_text` (shared) wraps the lines in `<conversation>` and its rules in `<how_to_read_the_conversation>`; the message stays last, on its own line (`Message: "..."`, quoted by `json.dumps` as always). The text inside the tags is the same as before. A full pass of the eight sets with the tagged data: **241/244 in one clean pass** (c17 and p38 passed; w08 fell that time and had passed in the earlier runs; f05 and r12 are the old misses). Cost of that pass: $0.59. Three free tests that pinned the old format were updated (`test_readers_see_the_conversation.py`).
+
+**Deviations, declared:**
+- The `CONTEXT_RULES` of reminders, suppliers and document requests (the sentences that say how to read the conversation) are NOT rewritten to the standard: they quote phrases and change what the model does with the conversation; they go with the conversation scenarios. The tags around them are new.
+- Because `conversation_text` is shared, every node that shows a conversation now sees the tags: the answer-general node, the query, change, payment, reminder, supplier and cancel agents. They were NOT measured with the model.
+- The `description` of each schema field (which also reach the model) were not touched.
+- `documents_agent` used to cut its glossary out of the old interpreter prompt with `split("Document types:")`; it now takes `prompts.DOCUMENT_TYPES`, so ITS prompts changed too (the glossary gained its XML tags and «reservación», «boleto»). The agent scenarios were NOT measured with the model; the free tests of the agent pass.
+- `plan_query` was measured on Haiku (the runner's default), not on Sonnet, which is what production runs. The step of moving it to Haiku (document 38) rests on this measurement and still needs a measurement with the conversation scenarios.
+- Whole conversations (`conversations_real.py`) were not run for this group.

@@ -45,7 +45,10 @@ def conversation_text(conversation: "Conversation | None", rules: str = "") -> s
         text += f"The person's previous messages, newest first: {json.dumps(list(conversation.previous_user), ensure_ascii=False)}\n"
     if conversation.focus:
         text += f"Operation in focus (the one being talked about): client {json.dumps(conversation.focus[0], ensure_ascii=False)}, destination {json.dumps(conversation.focus[1], ensure_ascii=False)}\n"
-    return f"{text}{rules}\n" if text and rules else text
+    if not text:
+        return ""
+    block = f"<conversation>\n{text}</conversation>\n"      # tagged like every block of data of a turn (document 40)
+    return f"{block}<how_to_read_the_conversation>\n{rules}\n</how_to_read_the_conversation>\n" if rules else block
 
 
 def known_text(conversation: "Conversation | None") -> str:

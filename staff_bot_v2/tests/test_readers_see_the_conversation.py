@@ -31,9 +31,9 @@ def test_with_nothing_recent_a_prompt_is_exactly_what_it_was():
 
 def test_the_planner_says_it_with_the_same_words_as_before():
     """`plan_query` now builds its context with the shared function: the prompt must be byte for byte the one the recordings were made with."""
-    old = ("The bot's last messages, newest first: [\"a\"]\nThe person's previous messages, newest first: [\"b\"]\n"
-           "Operation in focus (the one being talked about): client \"Ana\", destination \"Roma\"\n")
-    assert plan_prompt("hola", date(2026, 10, 3), ("a",), ("Ana", "Roma"), ("b",)) == f"Today is {WEEKDAYS[date(2026, 10, 3).weekday()]} 2026-10-03.\n{old}Message: \"hola\""
+    old = ("<conversation>\nThe bot's last messages, newest first: [\"a\"]\nThe person's previous messages, newest first: [\"b\"]\n"
+           "Operation in focus (the one being talked about): client \"Ana\", destination \"Roma\"\n</conversation>\n")
+    assert plan_prompt("hola", date(2026, 10, 3), ("a",), ("Ana", "Roma"), ("b",)) == f"<context>\nToday is {WEEKDAYS[date(2026, 10, 3).weekday()]} 2026-10-03.\n</context>\n{old}Message: \"hola\""
 
 
 def test_what_the_conversation_says_goes_inside_quotes_as_data():
@@ -146,5 +146,5 @@ def test_the_system_prompts_say_nothing_about_a_conversation_so_with_none_they_a
 def test_the_rules_appear_with_the_lines_and_never_without_them():
     from staff_bot_v2.nodes import interpret_document_request as docs
     with_lines = conversation_text(CONVERSATION, docs.CONTEXT_RULES)
-    assert with_lines.endswith(docs.CONTEXT_RULES + "\n") and "Operation in focus" in with_lines
+    assert with_lines.endswith(f"<how_to_read_the_conversation>\n{docs.CONTEXT_RULES}\n</how_to_read_the_conversation>\n") and "Operation in focus" in with_lines
     assert conversation_text(Conversation(), docs.CONTEXT_RULES) == "" and conversation_text(None, docs.CONTEXT_RULES) == ""
