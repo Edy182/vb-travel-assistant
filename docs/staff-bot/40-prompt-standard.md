@@ -157,3 +157,13 @@ Source: [Prompt caching](https://platform.claude.com/docs/en/build-with-claude/p
 What changed: `AnthropicAdapter` marks the system prompt as cacheable when `PROMPT_CACHE` is `5m` or `1h` (off when unset, so it is undone with a variable, without a deploy; the node runner has `--cache`). The prompts are identical for every tenant and every call of a node, so all of them share one cache entry. `CallResult` and `llm_traces` record `cache_read_tokens` and `cache_write_tokens`, and `_cost_usd` prices them, so the spend control keeps adding up what is really billed.
 
 **Measured (router, the 28 hard cases, back to back, Sonnet 5.5, default effort): $0.0690 with the cache against $0.2278 without, 26/28 right in both with the same two misses; median latency 1.5 s against 2.1 s.** That is -70 % per router call at a hit rate near 100 %. **It is the best case**: real traffic is not back to back, and a cache that expires before the next call is paid at 1.25x for nothing. Break-even is a hit rate of about 28 % (a write costs 0.25x more than a plain read, a hit saves 0.9x of the cached part). With one or two franchises the hits will be rare; with twenty they will not. The column `cache_read_tokens` tells it from the first real week: if reads are fewer than a third of the calls, switch to `1h` (2x per write, but one write serves the whole hour) or switch it off.
+
+## Closing the measurements (2026-10-07)
+
+**Router, all 181 cases now measured with the final wording** (one pass each, with the cache on): the 97 cases `r`, `e` and `ro`: **95/97**, the two misses being r13 and e36 (the old ones, the old prompt misses them too); the 84 cases around requests 4, 8 and 9: 84/84 (section «Group C»); the 28 hard and medium ones: 26/28 with the same two. Nothing else fails.
+
+**`read_material`, all 79 cases:** the other 43: **43/43** ($0.304 with the cache, $0.0071 a call); the first 36 were 36/36 before and after the rewrite. Together, 79/79 with the new prompt.
+
+**`thinking: between_tools` on the router (the one effort setting left):** 25/28; it breaks r06 («La puedes renombrar») again, 2 of 2 runs more, exactly like `low` and `medium`. Cost $0.045 against $0.069 with the cache at default effort: -34 %, but at the price of reading a real message as unclear. **Not adopted: the router stays at default effort and thinking.** What is left of the idea is the cache.
+
+**What the cache did on `read_material`:** $0.0071 a call against $0.0137 uncached (the first 36 cases, new prompt): -48 %, in a back-to-back run (the best case; see the previous section).
