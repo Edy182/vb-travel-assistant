@@ -1,0 +1,68 @@
+# 40. The prompt standard (2026-10-07)
+
+**What this is.** The way every prompt of the bot is written, measured and changed from now on. It comes out of the review of document 38 (30 prompt texts read against Anthropic's guidance) and of the first fix measured with the real model (request 6 of the router, 47 of 47). Edgar asked (2026-10-07) to bring ALL the prompts to the best practice of Anthropic, LangGraph, LangChain and LangSmith, accepting the cost of the tests. This document is the standard; each group of prompts is converted in its own PR with its own measurement (section «Process»).
+
+## Sources (pages opened 2026-10-06 and 07)
+
+Anthropic: [Prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices), [Prompting Claude Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5), [Ticket routing](https://platform.claude.com/docs/en/about-claude/use-case-guides/ticket-routing) (document 38 has what each says).
+LangSmith: [Evaluation concepts](https://docs.langchain.com/langsmith/evaluation-concepts), [Prompt engineering concepts](https://docs.langchain.com/langsmith/prompt-engineering-concepts).
+LangGraph: [Thinking in LangGraph](https://docs.langchain.com/oss/python/langgraph/thinking-in-langgraph). LangChain: [Context engineering](https://docs.langchain.com/oss/python/langchain/context-engineering).
+
+## What each one gives us, and what we do with it
+
+| Practice | Source | What the bot does |
+|---|---|---|
+| Define a category by its CONDITION and say why; examples are 3-5, diverse and wrapped in `<example>` | Anthropic (clarity, examples, ticket routing) | every definition has a condition and a reason; examples differ in verb, form and situation |
+| Tags separate instructions, context, examples and inputs | Anthropic | the system prompt is sectioned (below); the data of each turn is tagged |
+| Say what to do, not what not to do; no shouting | Anthropic | rules are positive and carry their reason; an invariant that code also enforces says so |
+| Effort and thinking are chosen by measurement; a task of several steps needs thinking | Anthropic (Sonnet 5.5) | the effort of each node is swept against its cases before it is changed; never lowered by an instruction |
+| «Splits ... to prevent overfitting»; a dataset has a part that judges and a part that teaches | LangSmith (evaluation) | a prompt never quotes a phrase of the case files (the held-out guard, `test_prompt_standard.py`) |
+| Code evaluators first; an LLM judge «requires careful review» | LangSmith | all our cases are judged by code against the database or the schema: no model judges a model |
+| Outputs are not deterministic: repeat | LangSmith | `--runs 3` on any case that failed once or that decides money |
+| Compare versions side by side before promoting | LangSmith (experiments, prompt environments) | each group is measured BEFORE (the old prompt) and AFTER on the same cases, same model |
+| Every prompt change is a version with an identifier | LangSmith (prompt commits) | `llm_traces.prompt_version` = fingerprint of the system prompt of each call (`prompts.version_of`): cost and quality can be read per version |
+| State holds raw data; the prompt is built inside the node | LangGraph | already so (`_user_prompt` builds from the data); kept |
+| Errors by kind: retry what is transient, give the model what it can fix, ask the person what only they can say, let the rest surface | LangGraph | already so (`llm.call_model` retries invalid output once; asking is `ask_for_data`) |
+| «The right context was not passed to the LLM» is the first cause of failure; the prompt may depend on the state | LangChain (context engineering) | a rule that depends on optional data travels WITH the data (as `RECENT_OPERATIONS_BLOCK`); the rest of the rules do not change per turn |
+
+**Not adopted, on purpose:** the LangChain and LangSmith packages and services. The project decided against LangChain in the nodes and LangSmith is off (document 31); the practices are taken, the dependencies are not. If Edgar wants the LangSmith service for tracing, it is a separate decision with its own cost.
+
+## The structure of a system prompt
+
+```
+<role>   one sentence: who it is, the ONE decision it takes, and that the code (not it) writes, checks and decides the rest. </role>
+<inputs> what it is given each turn (names of the blocks) and what it never sees. </inputs>
+<definitions>
+   each category or field defined by its condition, with the reason; the Spanish vocabulary as a glossary («ficha», «abono»), never as the definition.
+</definitions>
+<rules>   positive, each with its why; invariants that code also checks are marked as such. </rules>
+<examples>
+   <example> 3 to 5, different in verb, form and situation, each with a one-line rationale; never a phrase of the case files. </example>
+</examples>
+<untrusted_text> the shared block: prompts.untrusted("...") </untrusted_text>
+```
+The data of each turn goes in the user prompt in tagged blocks (`<message>`, `<operations>`, `<pending_question>`...), every text written by a person through `json.dumps` as before. Shared pieces live in `staff_bot_v2/prompts.py` (the untrusted block, the glossary of kinds of document) and are written once.
+
+## Process, per group of prompts (never all at once)
+
+1. **Measure the old prompts** on their cases with the production model, ONE pass (three where a case flips): that is the baseline. Without it nothing can be said to have improved.
+2. **Rewrite** to the structure above. No quoted phrase of the case files (the guard fails the PR). One idea per rule. Shared parts from `prompts.py`.
+3. **Measure the new prompts** on the same cases, same model, and compare case by case (a case that passed and now fails is a regression to explain, not an average to accept).
+4. **Whole conversations** (`conversations_real.py`) for the paths the group touches, by exact name.
+5. **PR** with both measurements, the cost and what was NOT measured. Edgar approves before the merge (it changes what the model reads); then web and worker are deployed.
+6. Register the group in `prompts.CONVERTED` in the same PR.
+
+The cost gate stays: Edgar signs the spend of the day (`approve_spend.py`); the cap of every command is the one the tool enforces.
+
+## The groups, in the order of what they cost and what they risk
+
+- **A. The readers on Haiku and `plan_query`:** `interpret_payment`, `interpret_change`, `interpret_reminder`, `interpret_supplier`, `interpret_reason`, `classify_file`, `interpret_document_request`, `plan_query` (244 cases; ~$0.4 a pass on Haiku). `plan_query` runs on Sonnet in production and is 11 % of the spend: it is measured on both models (a cost step, document 38).
+- **B. `read_material` and the agents on Sonnet** (the reading is 24 % of the spend; 70 + the scenarios of registering).
+- **C. The router** (52 % of the spend): the remaining definitions as conditions, then the effort sweep; ~$1.4 a full pass of its 181 cases.
+- **D. The rest:** `compose_answer`, `answer_general`, the vision prompts and the agents on the fixed paths.
+
+Already done: request 6 of the router (document 38).
+
+## Checklist of a converted prompt
+
+Role in one sentence; every category by condition with its reason; every rule positive with its why; 3 to 5 diverse examples in tags; no phrase of the case files; shared blocks from `prompts.py`; the user prompt tagged; measured before and after on the same cases and model; `CONVERTED` updated; limits of the measurement written in the PR.
