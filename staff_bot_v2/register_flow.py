@@ -47,7 +47,7 @@ from staff_bot_v2.nodes.convert_operation import can_convert, find_convertible_q
 from staff_bot_v2.nodes.resolve_supplier import Outcome as SupplierOutcome
 from staff_bot_v2.nodes.resolve_supplier import resolve_supplier
 from staff_bot_v2.operation_data import (
-    CURRENCIES, QUOTE_REQUIRED, SALE_EXTRA, Field, Kind, OperationData, clean_name, closed_history, has_last_name, missing, problems, settle_sale_date,
+    CURRENCIES, QUOTE_REQUIRED, SALE_EXTRA, Field, Kind, OperationData, clean_name, closed_history, clear_stale_unknown_date, has_last_name, missing, problems,
 )
 
 FLOW = "register"
@@ -154,11 +154,11 @@ def _describe(data: OperationData) -> str | None:
 
 
 def _ask_field(conn, user: User, draft_id: int, data: OperationData, field: Field, *, note: str | None = None,
-               fields: list[Field] | None = None, agent_question: str | None = None, forgettable: bool = False) -> dict:
+               fields: list[Field] | None = None, agent_question: str | None = None, forgettable: bool = False, month_only: bool = False) -> dict:
     """One question (`COMPLETE_DRAFT`, free text) about `fields` (PED-04: up to three, combined; `field` is the first)."""
     group = fields or [field]
     subject = {"flow": FLOW, "purpose": "field", "field": group[0].value, "fields": [f.value for f in group], "draft_id": draft_id,
-               "operation_kind": data.kind.value, "have": _describe(data), "note": note, "agent_question": agent_question, "forgettable": forgettable,
+               "operation_kind": data.kind.value, "have": _describe(data), "note": note, "agent_question": agent_question, "forgettable": forgettable, "month_only": month_only,
                "conversion": drafts.draft_operation_id(conn, user["tenant_id"], user["salesperson_id"], draft_id) is not None}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.COMPLETE_DRAFT, subject, [],
                                     draft_id=draft_id)
@@ -257,8 +257,9 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
     """Saves the draft and takes it one step: settle the supplier, empty a wrong value, ask the next missing field or, when nothing is
     missing, propose the registration. Returns a state update."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    month_only = False
     data, doubts = _adopt_supplier(conn, tenant_id, data, doubts)
-    data = settle_sale_date(data, today)   # «no me acuerdo» becomes the month of the trip (only when the trip already happened)
+    data = clear_stale_unknown_date(data)   # «no me acuerdo» is only a mark while there is no date: a day or a month that arrives replaces it
     data, asked, note, notices = _settle_problems(data)  # REG-11: a wrong value is never kept nor guessed
     if not drafts.update_draft(conn, tenant_id, person, draft_id, data, doubts):
         return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
@@ -273,10 +274,12 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
             note = "El precio que leí no dice si es el total del viaje o por persona."
         elif Field.PRICE in group and doubts.get("currency_foreign"):   # PESOS_ONLY: the amount came in dollars or euros
             note = f"Por ahora solo manejo pesos: el precio que mandaste está en {'dólares' if doubts['currency_foreign'] == 'USD' else 'euros'}. Dime el precio total en pesos."
-    if asked is None and data.kind == Kind.SALE and data.operation_date is None and data.departure_date and data.departure_date < today \
-            and drafts.draft_operation_id(conn, tenant_id, person, draft_id) is None:
-        # The trip already happened: a sale of it was not made today, and the booking date drives the reports. Asked instead of assumed (a conversion is today's by nature, so it is not asked).
-        asked, group, note = Field.OPERATION_DATE, [Field.OPERATION_DATE], "El viaje ya ocurrió, así que la venta no fue de hoy."
+    if asked is None and data.operation_date is None:
+        # REG-21 (Edgar, 2026-10-06): the day a quote was made or a sale was closed is ALWAYS asked when it was not said, for a quote, a sale and a conversion, whether the trip is past or future: the sale date drives
+        # «how much was sold each month», and «today» assumed is wrong whenever the person registers late. At least the MONTH is required: «no me acuerdo» is not accepted, the bot asks for the month.
+        asked, group = Field.OPERATION_DATE, [Field.OPERATION_DATE]
+        month_only = data.operation_date_precision == "unknown"
+        note = "Necesito al menos el mes para registrarla." if month_only else None
     if asked is None:
         operation_id = drafts.draft_operation_id(conn, tenant_id, person, draft_id)
         if operation_id is None:
@@ -292,7 +295,7 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
     elif asked == Field.COMMISSION_CURRENCY:
         update = _ask_commission_currency(conn, user, draft_id, data, note=note)
     else:
-        update = _ask_field(conn, user, draft_id, data, asked, note=note, fields=group, forgettable=closed_history(data, today))
+        update = _ask_field(conn, user, draft_id, data, asked, note=note, fields=group, forgettable=closed_history(data, today), month_only=month_only)
     if notices and update.get("output"):
         update["output"] = [*[m.model_dump() for m in wording.text_messages(" ".join(notices))], *update["output"]]
     return update
@@ -438,7 +441,8 @@ def register_step(conn, adapter, user: User, text: str, files: list[dict], kind:
 # --- the way back in: an answered question ---
 
 def _read_labelled(conn, adapter, user: User, field: Field, reply: str, kind: Kind, today: date, pages: str = "", question: str | None = None) -> Extraction:
-    return read_material(conn, user["tenant_id"], adapter, material=f"{FIELD_LABEL[field]}: {reply}{pages}", kind=kind, today=today,
+    label = "Fecha en que se hizo la cotización" if field == Field.OPERATION_DATE and kind == Kind.QUOTE else FIELD_LABEL[field]
+    return read_material(conn, user["tenant_id"], adapter, material=f"{label}: {reply}{pages}", kind=kind, today=today,
                          salesperson_id=user["salesperson_id"], question=question)
 
 
@@ -499,9 +503,11 @@ def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, toda
         return advance(conn, user, draft_id, data.with_(supplier_id=None, supplier_name=clean_name(text)), _without(doubts, "supplier"), today=today)
 
     extraction = _read_labelled(conn, adapter, user, field, reply, data.kind, today, pages, question)
-    merged = settle_sale_date(drafts.merge_reading(data, extraction.data), today)
+    merged = clear_stale_unknown_date(drafts.merge_reading(data, extraction.data))
     if field == Field.COMMISSION and extraction.forgot("commission") and not _filled(field, merged) and closed_history(merged, today):   # «no me acuerdo»: saved without it
         return advance(conn, user, draft_id, merged.with_(unknown_fields=(*merged.unknown_fields, "commission")), doubts, today=today)
+    if field == Field.OPERATION_DATE and not _filled(field, merged) and merged.operation_date_precision == "unknown":   # «no me acuerdo» to the question of the date: not a misread, it is answered by asking for at least the month (REG-21)
+        return advance(conn, user, draft_id, merged, doubts, today=today)
     if not _filled(field, merged):
         note = _misread_note(field, extraction)
         if note == GENERIC_MISREAD and (step := _assist(conn, adapter, user, draft.data, reply, today, asked=[FIELD_LABEL[field]], dropped=extraction.dropped, question=question)):

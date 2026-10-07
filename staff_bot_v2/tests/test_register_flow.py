@@ -18,6 +18,7 @@ from staff_bot_v2.tests.test_turn import Scene, bodies, route
 DSN = os.environ.get("STAFF_BOT_DEV_DATABASE_URL")
 NONE = Read(value=None, quote=None, unsure=False)
 MESSAGE = ("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026 y regresa el 27 de diciembre de 2026. "
+           "La cotización fue el 10 de septiembre de 2026. "   # REG-21: the day of the quote is asked when not said, so the standard message says it
            "Precio total $48,000 MXN. Mayorista: Mayoreo Sol.")
 
 
@@ -32,7 +33,7 @@ def reading(**kw):
 
 FULL = dict(client_name=got("Julián Rivas Carmona"), destination=got("Cancún"),
             departure_date=got("2026-12-20", "sale el 20 de diciembre de 2026"), return_date=got("2026-12-27", "regresa el 27 de diciembre de 2026"),
-            price=got("48000", "$48,000 MXN"), price_basis="total", supplier=got("Mayoreo Sol"))
+            price=got("48000", "$48,000 MXN"), price_basis="total", supplier=got("Mayoreo Sol"), operation_date=got("2026-09-10", "La cotización fue el 10 de septiembre de 2026"))
 
 
 @pytest.fixture(scope="module")
@@ -369,9 +370,10 @@ def test_a_quote_in_a_pdf_with_text_is_read_from_its_text_and_proposed(scene):
     supplier(scene, "Mayoreo Sol")
     pdf = (pathlib.Path(__file__).resolve().parents[2] / "evals" / "crm" / "casos" / "cotizacion_megatravel.pdf").read_bytes()
     from_the_pdf = dict(client_name=got("Lorena Gutierrez Mena"), destination=got("Riviera Maya"), departure_date=got("2027-02-12", "12 de febrero de 2027"),
-                        return_date=got("2027-02-18", "18 de febrero de 2027"), price=got("74350", "$ 74,350.00 MXN"), price_basis="total", supplier=got("Mayoreo Sol", "Mayoreo Sol"))
+                        return_date=got("2027-02-18", "18 de febrero de 2027"), price=got("74350", "$ 74,350.00 MXN"), price_basis="total", supplier=got("Mayoreo Sol", "Mayoreo Sol"),
+                        operation_date=got("2026-09-10", "la cotización fue el 10 de septiembre de 2026"))
     scene.model.will(route(1), reading(**from_the_pdf))
-    sent = scene.say("registra esta cotización y el mayorista es Mayoreo Sol", files=[("cotizacion.pdf", "application/pdf", pdf)])
+    sent = scene.say("registra esta cotización, la cotización fue el 10 de septiembre de 2026, y el mayorista es Mayoreo Sol", files=[("cotizacion.pdf", "application/pdf", pdf)])
     assert "Lorena Gutierrez Mena" in scene.model.shown[-1] and "Bahia Principe Grand Coba" in scene.model.shown[-1]
     assert any(body.get("buttons") for _, body in sent) and "Lorena Gutierrez Mena" in bodies(sent)[-1] and "74,350" in bodies(sent)[-1]
 
@@ -588,7 +590,7 @@ def test_correcting_the_supplier_relinks_it_to_the_new_entry_and_never_keeps_the
 def test_what_is_missing_is_asked_in_one_question_and_one_reply_completes_it(scene):
     supplier(scene, "Mayoreo Sol")
     scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
-    asked = scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026")
+    asked = scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026")
     assert len(asked) == 1 and "Me falta la fecha de regreso, el precio total del viaje, para todos y el proveedor." in bodies(asked)[0]
 
     scene.model.will(route(answers=AP.YES), reading(return_date=got("2026-12-27", "regresan el 27 de diciembre"), price=got("48000", "48 mil en total"),
@@ -602,7 +604,7 @@ def test_what_is_missing_is_asked_in_one_question_and_one_reply_completes_it(sce
 def test_a_partial_reply_is_progress_and_the_rest_is_asked_again(scene):
     supplier(scene, "Mayoreo Sol")
     scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
-    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026")
+    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026")
     scene.model.will(route(answers=AP.YES), reading(return_date=got("2026-12-27", "regresan el 27 de diciembre")))
     again = scene.say("regresan el 27 de diciembre")
     assert "Me falta el precio total del viaje, para todos y el proveedor." in bodies(again)[0] and "regreso" not in bodies(again)[0]
@@ -612,7 +614,7 @@ def test_a_partial_reply_is_progress_and_the_rest_is_asked_again(scene):
 def test_a_reply_with_nothing_readable_asks_the_same_group_again_with_a_note(scene):
     supplier(scene, "Mayoreo Sol")
     scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
-    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026")
+    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026")
     scene.model.will(route(answers=AP.YES), reading())
     again = scene.say("no sé")
     assert "No pude leer esos datos. Me falta la fecha de regreso" in bodies(again)[0]
@@ -666,7 +668,7 @@ def test_with_two_drafts_each_question_names_its_own_client(scene):
 def test_a_doubt_the_model_had_about_a_value_the_reply_did_not_change_is_not_added_to_the_summary(scene):
     supplier(scene, "Mayoreo Sol")
     scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
-    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026")
+    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026")
     # the reply also mentions another departure date, unsure: the draft keeps ITS date, so that doubt describes nothing that is in the draft
     scene.model.will(route(answers=AP.YES), reading(return_date=got("2026-12-27", "regresan el 27 de diciembre"), price=got("48000", "48 mil en total"),
                                                     price_basis="total", supplier=got("Mayoreo Sol", "con Mayoreo Sol"),
@@ -678,7 +680,7 @@ def test_a_doubt_the_model_had_about_a_value_the_reply_did_not_change_is_not_add
 def test_a_terse_reply_is_read_with_the_question_it_answers_so_bare_values_mean_something(scene):
     """Found in the first real use (2026-09-30): "1 de enero, 55 mil, hoteldo" filled nothing because the model saw the words without the question."""
     scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
-    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026")
+    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026")
     scene.model.will(route(answers=AP.YES), reading(return_date=got("2027-01-01", "1 de enero"), price=got("55000", "55 mil"), price_basis="total",
                                                     supplier=got("hoteldo", "hoteldo")))
     proposed = scene.say("1 de enero, 55 mil, hoteldo")
@@ -761,8 +763,9 @@ def test_a_sale_not_said_to_be_paid_proposes_no_payment(scene):
     assert len(done) == 1 and scene.rows("SELECT count(*) FROM payments WHERE tenant_id = %s") == [(0,)]
 
 
-PAST = MESSAGE.replace("20 de diciembre de 2026", "15 de septiembre de 2026").replace("27 de diciembre de 2026", "26 de septiembre de 2026").replace("Cotización", "Venta")
-PAST_FULL = dict(FULL, departure_date=got("2026-09-15", "sale el 15 de septiembre de 2026"), return_date=got("2026-09-26", "regresa el 26 de septiembre de 2026"))
+PAST = (MESSAGE.replace("20 de diciembre de 2026", "15 de septiembre de 2026").replace("27 de diciembre de 2026", "26 de septiembre de 2026").replace("Cotización", "Venta")
+        .replace("La cotización fue el 10 de septiembre de 2026. ", ""))      # the day of the sale is NOT said: it is asked
+PAST_FULL = dict(FULL, departure_date=got("2026-09-15", "sale el 15 de septiembre de 2026"), return_date=got("2026-09-26", "regresa el 26 de septiembre de 2026"), operation_date=NONE)
 
 
 def _past_sale_until_the_due_date(scene, **extra):
@@ -779,9 +782,9 @@ def _past_sale_until_the_due_date(scene, **extra):
 
 
 def test_a_sale_of_a_trip_that_already_happened_asks_the_day_it_was_sold_and_keeps_it(scene):
-    """Real chat, 2026-10-04: a sale of September registered in October counted as October's (the bot assumed today). The trip already passed, so the booking date is asked, not assumed."""
+    """Real chat, 2026-10-04: a sale of September registered in October counted as October's (the bot assumed today). The booking date is asked, not assumed (REG-20, now for every quote and sale: REG-21)."""
     asked = _past_sale_until_the_due_date(scene)
-    assert "El viaje ya ocurrió" in bodies(asked)[0] and "¿Qué día se vendió?" in bodies(asked)[0] and operations(scene) == []
+    assert "¿Qué día se vendió?" in bodies(asked)[0] and "Si no te acuerdas del día, dime al menos el mes." in bodies(asked)[0] and operations(scene) == []
     scene.model.will(route(answers=AP.YES), reading(operation_date=got("2026-09-10", "10 de septiembre de 2026")))
     proposed = scene.say("10 de septiembre de 2026")
     assert "Fecha: 10 sep 2026" in proposed[0][1]["body"]
@@ -795,11 +798,43 @@ def test_a_sale_that_already_says_the_day_it_was_closed_does_not_ask_it(scene):
     assert "¿Qué día se vendió?" not in bodies(proposed)[0]
 
 
-def test_a_quote_or_a_trip_still_to_come_never_asks_the_day_it_was_sold(scene):
+# REG-21 (Edgar, 2026-10-06): the day is asked ALWAYS when it was not said, for a quote, a sale of a trip still to come and a conversion: it used to be asked only for a sale of a trip that already happened.
+
+def test_a_quote_asks_the_day_it_was_made_when_it_was_not_said(scene):
     supplier(scene, "Mayoreo Sol")
     scene.model.will(route(1), reading(**PAST_FULL))
     asked = scene.say(PAST.replace("Venta", "Cotización"))
-    assert "¿Qué día se vendió?" not in bodies(asked)[0]                           # a quote: nothing was sold
+    assert "¿Qué día se hizo la cotización?" in bodies(asked)[0] and "¿Qué día se vendió?" not in bodies(asked)[0] and operations(scene) == []
+    scene.model.will(route(answers=AP.YES), reading(operation_date=got("2026-09-29", "hoy")))
+    proposed = scene.say("hoy")
+    assert "Fecha: 29 sep 2026" in proposed[0][1]["body"]                           # «hoy» is today of the scene, said by the person
+
+
+def test_a_sale_of_a_trip_still_to_come_asks_the_day_it_was_sold_too(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(2), reading(**dict(FULL, operation_date=NONE)))
+    asked = scene.say(MESSAGE.replace("Cotización", "Venta").replace("La cotización fue el 10 de septiembre de 2026. ", ""))
+    asked = scene.say(button=asked[0][1]["buttons"][0]["id"])                      # Pesos (MXN)
+    scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
+    asked = scene.say("3,000")
+    scene.model.will(route(answers=AP.YES), reading(payment_due_date=got("2026-11-30", "30 de noviembre")))
+    asked = scene.say("30 de noviembre")
+    assert "¿Qué día se vendió?" in bodies(asked)[0] and operations(scene) == []   # nothing is assumed to be today
+
+
+def test_a_quote_of_which_the_person_does_not_remember_even_the_month_is_not_registered_until_the_month_is_said(scene):
+    supplier(scene, "Mayoreo Sol")
+    scene.model.will(route(1), reading(**dict(FULL, operation_date=NONE)))
+    scene.say(MESSAGE.replace("La cotización fue el 10 de septiembre de 2026. ", ""))
+    scene.model.will(route(answers=AP.YES), reading(sale_date_unknown=got("true", "no me acuerdo")))
+    asked = scene.say("no me acuerdo")
+    assert "Necesito al menos el mes" in bodies(asked)[0] and "¿En qué mes fue?" in bodies(asked)[0] and operations(scene) == []
+    scene.model.will(route(answers=AP.YES), reading(operation_date=got("2026-09", "septiembre")))
+    proposed = scene.say("septiembre")
+    assert "Fecha: sep 2026 (solo el mes)" in proposed[0][1]["body"]
+    scene.say(button=proposal_button(proposed, "ok"))
+    from datetime import date
+    assert scene.rows("SELECT quote_date, sale_date_precision FROM operations WHERE tenant_id = %s") == [(date(2026, 9, 1), "month")]
 
 
 def test_a_sale_of_a_trip_that_already_happened_can_be_dated_by_its_month_and_is_saved_and_shown_as_one(scene):
@@ -808,18 +843,25 @@ def test_a_sale_of_a_trip_that_already_happened_can_be_dated_by_its_month_and_is
     assert "¿Qué día se vendió?" in bodies(asked)[0]
     scene.model.will(route(answers=AP.YES), reading(operation_date=got("2026-09", "en septiembre")))
     proposed = scene.say("en septiembre")
-    assert "Fecha: sep 2026 (mes aproximado)" in proposed[0][1]["body"]
+    assert "Fecha: sep 2026 (solo el mes)" in proposed[0][1]["body"]
     scene.say(button=proposal_button(proposed, "ok"))
     from datetime import date
     assert scene.rows("SELECT sale_date, sale_date_precision FROM operations WHERE tenant_id = %s") == [(date(2026, 9, 1), "month")]
 
 
-def test_not_remembering_the_sale_date_takes_the_month_of_the_trip_marked_as_approximate(scene):
-    """«No me acuerdo» is read by the model (no word list): the sale is dated by the month of the trip, never today, and the summary says so."""
-    asked = _past_sale_until_the_due_date(scene)
+def test_not_remembering_the_sale_date_is_not_accepted_the_bot_asks_for_at_least_the_month_and_never_makes_one_up(scene):
+    """REG-21 (Edgar, 2026-10-06; it used to take the month of the trip, REG-20): that month is always the same or later than the real one and flowed into «how much was sold each month». «No me acuerdo» is read by the
+    model (no word list); the person is asked for the month, and nothing is saved before it."""
+    _past_sale_until_the_due_date(scene)
     scene.model.will(route(answers=AP.YES), reading(sale_date_unknown=got("true", "no me acuerdo")))
-    proposed = scene.say("no me acuerdo")
-    assert "Fecha: sep 2026 (mes aproximado)" in proposed[0][1]["body"] and asked
+    asked = scene.say("no me acuerdo")
+    assert "Necesito al menos el mes" in bodies(asked)[0] and "¿En qué mes fue?" in bodies(asked)[0] and operations(scene) == []
+    scene.model.will(route(answers=AP.YES), reading(sale_date_unknown=got("true", "ni el mes")))
+    again = scene.say("ni el mes")
+    assert "¿En qué mes fue?" in bodies(again)[0] and operations(scene) == []      # asked again: it is the one thing that cannot be left out
+    scene.model.will(route(answers=AP.YES), reading(operation_date=got("2026-09", "septiembre")))
+    proposed = scene.say("septiembre")
+    assert "Fecha: sep 2026 (solo el mes)" in proposed[0][1]["body"]
     scene.say(button=proposal_button(proposed, "ok"))
     from datetime import date
     assert scene.rows("SELECT sale_date, sale_date_precision FROM operations WHERE tenant_id = %s") == [(date(2026, 9, 1), "month")]
@@ -853,7 +895,7 @@ def test_a_settled_sale_of_a_past_trip_asks_the_commission_and_the_supplier_with
     scene.model.will(route(answers=AP.YES), reading(operation_date=got("2026-09", "en septiembre")))
     proposed = scene.say("en septiembre")
     body = proposed[0][1]["body"]
-    assert "• Comisión: sin dato" in body and "• Proveedor: sin dato" in body and "Pago: Liquidado ($48,000 MXN)" in body and "Fecha: sep 2026 (mes aproximado)" in body
+    assert "• Comisión: sin dato" in body and "• Proveedor: sin dato" in body and "Pago: Liquidado ($48,000 MXN)" in body and "Fecha: sep 2026 (solo el mes)" in body
     done = scene.say(button=proposal_button(proposed, "ok"))
     assert "Registré también su pago de $48,000 MXN" in bodies(done)[0]
     from datetime import date

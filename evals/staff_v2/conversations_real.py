@@ -318,8 +318,9 @@ def greeting_and_unbuilt_and_out_of_scope(scene):
 
 # --- registering a quote or a sale (document 06): what ends up in `operations` is what is checked, never the wording ---
 
-QUOTE_TEXT = ("Cotización para Julián Rivas Carmona: viaje a Cancún del 20 al 27 de diciembre, "
-              "precio total $48,000 pesos con el mayorista Mayoreo Sol.")
+QUOTE_TEXT_WITHOUT_THE_DAY = ("Cotización para Julián Rivas Carmona: viaje a Cancún del 20 al 27 de diciembre, "
+                              "precio total $48,000 pesos con el mayorista Mayoreo Sol.")
+QUOTE_TEXT = QUOTE_TEXT_WITHOUT_THE_DAY + " La cotización fue el 10 de septiembre de 2026."   # REG-21 (2026-10-06): the day a quote was made is asked when it is not said
 
 
 def new_operations(scene):
@@ -890,6 +891,9 @@ def convert_accepted_asks_only_what_a_sale_lacks_and_converts_the_same_record(sc
     if "Me falta" not in text_of(sent):
         return "ASKED", f"after the currency: {text_of(sent)[:200]}"
     sent = scene.say("3 mil, pagan antes del 30 de noviembre")
+    if "qué día aceptó" not in text_of(sent).lower():      # REG-21: the day the client said yes is always asked on a conversion
+        return "ASKED", f"it did not ask the day the client accepted: {text_of(sent)[:200]}"
+    sent = scene.say("ayer")
     if not has_buttons(sent):
         return "ASKED", f"a complete answer was not enough: {text_of(sent)[:200]}"
     scene.say("1")
@@ -902,7 +906,7 @@ def convert_the_message_carries_the_sale_data(scene):
     from datetime import date
     from decimal import Decimal
     operation_id = norma_quote(scene)
-    sent = scene.say("Norma aceptó en 50 mil en total, en pesos, mi comisión es de 3 mil y paga antes del 30 de noviembre")
+    sent = scene.say("Norma aceptó hoy en 50 mil en total, en pesos, mi comisión es de 3 mil y paga antes del 30 de noviembre")
     if not has_buttons(sent):
         return "ASKED", text_of(sent)[:200]
     shown = text_of(sent)
@@ -920,7 +924,7 @@ def convert_corregir_on_the_summary_stays_a_conversion(scene):
     from decimal import Decimal
     operation_id = norma_quote(scene)
     total = operation_count(scene)
-    sent = scene.say("Norma aceptó en 50 mil en total, en pesos, mi comisión es de 3 mil y paga antes del 30 de noviembre")
+    sent = scene.say("Norma aceptó hoy en 50 mil en total, en pesos, mi comisión es de 3 mil y paga antes del 30 de noviembre")
     if not has_buttons(sent):
         return "ASKED", text_of(sent)[:200]
     asked = scene.say(button=proposal_button(sent, "fix"))
@@ -1826,6 +1830,9 @@ def avi_the_accepted_button_of_a_follow_up_converts_the_same_record(scene):
     if "Me falta" not in text_of(sent):
         return "ASKED", f"after the currency: {text_of(sent)[:200]}"
     sent = scene.say("3 mil, pagan antes del 30 de noviembre")
+    if "qué día aceptó" not in text_of(sent).lower():      # REG-21: the day the client said yes is always asked on a conversion
+        return "ASKED", f"it did not ask the day the client accepted: {text_of(sent)[:200]}"
+    sent = scene.say("ayer")
     if not has_buttons(sent):
         return "ASKED", f"a complete answer was not enough: {text_of(sent)[:200]}"
     scene.say("1")
@@ -2498,31 +2505,48 @@ PAST_SALE_TEXT = ("Venta a Javier Duarte Carmona a Japón del 15 al 26 de septie
 
 
 def register_sale_date_month_only_is_kept_as_a_month(scene):
-    """Edgar, 2026-10-05: they do not always remember the day. «Fue en agosto» answers the sale-date question: it is kept as a month (the first of it, marked), shown as «ago 2026 (mes aproximado)» and saved so."""
+    """Edgar, 2026-10-05: they do not always remember the day. «Fue en agosto» answers the sale-date question: it is kept as a month (the first of it, marked), shown as «ago 2026 (solo el mes)» and saved so."""
     from datetime import date
     sent = _past_sale_not_settled(scene, PAST_SALE_TEXT)
     if "qué día se vendió" not in text_of(sent).lower():
         return "WRONG", f"it did not ask the day the sale was made: {text_of(sent)[:300]}"
     sent = scene.say("Fue en agosto")
-    if "Fecha: ago 2026 (mes aproximado)" not in text_of(sent):
+    if "Fecha: ago 2026 (solo el mes)" not in text_of(sent):
         return "WRONG", f"the summary does not carry the month: {text_of(sent)[:400]}"
     scene.say(button=proposal_button(sent, "ok"))
     rows = scene.rows("SELECT sale_date, sale_date_precision FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
     return ("ok", "") if rows == [(date(2026, 8, 1), "month")] else ("WRONG", f"sale dates: {rows}")
 
 
-def register_sale_date_not_remembered_takes_the_month_of_the_trip_marked_as_approximate(scene):
-    """«No me acuerdo» (no word list: the reading model decides) dates the sale by the month of the trip, never today, marked as a month."""
+def register_sale_date_not_remembered_asks_for_at_least_the_month_and_never_makes_one_up(scene):
+    """REG-21 (2026-10-06; it used to take the month of the trip): «no me acuerdo» (no word list: the reading model decides) is not a date. The bot asks for at least the month and writes nothing before it."""
     from datetime import date
     sent = _past_sale_not_settled(scene, PAST_SALE_TEXT)
     if "qué día se vendió" not in text_of(sent).lower():
         return "WRONG", f"it did not ask the day the sale was made: {text_of(sent)[:300]}"
     sent = scene.say("la verdad no me acuerdo cuándo se vendió")
-    if "Fecha: sep 2026 (mes aproximado)" not in text_of(sent):
-        return "WRONG", f"the summary does not carry the trip's month: {text_of(sent)[:400]}"
+    if "al menos el mes" not in text_of(sent).lower() or has_buttons(sent) or new_operations(scene):
+        return "WRONG", f"it did not insist on the month, or it wrote something: {text_of(sent)[:300]}"
+    sent = scene.say("creo que fue en septiembre")
+    if "Fecha: sep 2026 (solo el mes)" not in text_of(sent):
+        return "WRONG", f"the summary does not carry the month said: {text_of(sent)[:400]}"
     scene.say(button=proposal_button(sent, "ok"))
     rows = scene.rows("SELECT sale_date, sale_date_precision FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
     return ("ok", "") if rows == [(date(2026, 9, 1), "month")] else ("WRONG", f"sale dates: {rows}")
+
+
+def register_a_quote_asks_the_day_it_was_made_and_reads_hoy(scene):
+    """REG-21 (Edgar, 2026-10-06): the day is asked on a quote too, and an answer in a day word is read from today."""
+    from datetime import date
+    sent = scene.say(QUOTE_TEXT_WITHOUT_THE_DAY)
+    if "qué día se hizo la cotización" not in text_of(sent).lower() or has_buttons(sent) or new_operations(scene):
+        return "WRONG", f"it did not ask the day of the quote, or wrote: {text_of(sent)[:300]}"
+    sent = scene.say("hoy")
+    if not has_buttons(sent):
+        return "ASKED", f"«hoy» was not enough: {text_of(sent)[:300]}"
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT quote_date, sale_date_precision FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
+    return ("ok", "") if len(rows) == 1 and rows[0][1] == "day" and rows[0][0] is not None and (date(2026, 9, 29) - rows[0][0]).days in (0, 1, 2) else ("WRONG", f"quote dates: {rows}")
 
 
 def register_a_settled_sale_of_a_past_trip_is_asked_what_it_can_and_saved_with_sin_dato_what_is_not_remembered(scene):
@@ -2542,8 +2566,11 @@ def register_a_settled_sale_of_a_past_trip_is_asked_what_it_can_and_saved_with_s
     if "qué día se vendió" not in text_of(sent).lower():
         return "WRONG", f"it did not ask the day the sale was made: {text_of(sent)[:300]}"
     sent = scene.say("la verdad no me acuerdo cuándo se vendió")
+    if "al menos el mes" not in text_of(sent).lower():      # REG-21: not even the month cannot be left out
+        return "WRONG", f"it did not insist on the month: {text_of(sent)[:300]}"
+    sent = scene.say("fue en septiembre")
     body = text_of(sent)
-    if "Comisión: sin dato" not in body or "Proveedor: sin dato" not in body or "Pago: Liquidado" not in body or "(mes aproximado)" not in body:
+    if "Comisión: sin dato" not in body or "Proveedor: sin dato" not in body or "Pago: Liquidado" not in body or "(solo el mes)" not in body:
         return "WRONG", f"the summary: {body[:500]}"
     done = scene.say(button=proposal_button(sent, "ok"))
     rows = scene.rows("SELECT commission, supplier_id, payment_due_date, sale_date_precision, settled_on_registration FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))

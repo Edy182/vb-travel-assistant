@@ -171,7 +171,7 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
                  data.payment_due_date, data.adults or 0, data.children or 0, list(data.children_ages),
                  None if is_sale else data.price, data.price if is_sale else None, data.commission, data.commission_currency,
                  data.currency or "MXN", supplier_id, data.supplier_name or "",
-                 data.booking_number or "", data.notes or "", "month" if is_sale and data.operation_date_precision == "month" else "day", settled))
+                 data.booking_number or "", data.notes or "", "month" if data.operation_date_precision == "month" else "day", settled))
             (operation_id,) = cur.fetchone()
             cur.execute("INSERT INTO passengers (tenant_id, operation_id, name, type, is_primary) VALUES (%s, %s, %s, 'adult', TRUE)",
                         (tenant_id, operation_id, clean_name(data.primary_passenger)))

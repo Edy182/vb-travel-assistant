@@ -76,9 +76,9 @@ class MaterialOutput(BaseModel):
     hotel_category: Read = Field(description="For example '5 estrellas' or 'todo incluido'.")
     departure_city: Read = Field(description="The city the travellers leave from.")
     booking_number: Read
-    operation_date: Read = Field(description="The day the SALE was closed or booked, as YYYY-MM-DD, ONLY if the text says it ('vendí el 10 de septiembre', 'se cerró el 3 de agosto'). When only the MONTH is said ('se vendió en septiembre'), give YYYY-MM (no day). It is not the departure, the return or a payment date, and it is never worked out from the dates of a chat: leave null if the text does not say it.")
+    operation_date: Read = Field(description="The day the SALE was closed (the day the client said yes) or the day the QUOTE was made, as YYYY-MM-DD, ONLY if the text says it ('vendí el 10 de septiembre', 'se cerró el 3 de agosto', 'la cotización fue el 27 de agosto'). It may be said with a day word: 'hoy' is Today, 'ayer' the day before, 'el viernes' the most recent Friday before Today (Today itself if it is that weekday): work it out from Today and its weekday. A day word counts ONLY when it says when the sale was closed or the quote was made ('vendí hoy', 'fue ayer', or the whole text being the answer to a question about that day); when it is about the trip ('sale hoy', 'regresa el viernes') it is the departure or the return and never this. When only the MONTH is said ('se vendió en septiembre'), give YYYY-MM (no day). It is not the departure, the return or a payment date, and it is never worked out from the dates of a chat: leave null if the text does not say it.")
     not_remembered: Read = Field(description="WHICH of the pieces of data they were just asked for the person says they do NOT remember or do NOT know: 'commission', 'supplier', or both separated by a comma ('commission,supplier'). Say 'all' only when they say they remember none of what was asked ('no me acuerdo de nada', 'no me acuerdo' to a question about one piece). «No me acuerdo con quién fue» is only the supplier. Not for a value that is simply absent from the text: leave null then. The quote is the words that say it.")
-    sale_date_unknown: Read = Field(description="'true' ONLY if the text says the person does NOT remember or does NOT know when the sale was made (not even the month). Not for a date that is simply missing from the text: leave null then. The quote is the words that say it.")
+    sale_date_unknown: Read = Field(description="'true' ONLY if the text says the person does NOT remember or does NOT know when the sale was made or the quote was made (not even the month). Not for a date that is simply missing from the text: leave null then. The quote is the words that say it.")
     paid_in_full: Read = Field(description="'true' ONLY if the text says this sale is ALREADY FULLY PAID (liquidado, pagado por completo, ya pagó todo). A deposit, a partial payment or what is still owed is NOT this: leave null. The quote is the words that say it.")
 
 
@@ -210,7 +210,7 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
             dropped["client_phone"] = "not a phone number"
     if "destination" in values:
         fields["destination"] = " ".join(values["destination"].split())
-    if "operation_date" in values and kind == Kind.SALE and re.fullmatch(r"\d{4}-\d{2}", values["operation_date"].strip()):   # only the month: kept as its first day, marked as a month (a quote's date needs the day)
+    if "operation_date" in values and re.fullmatch(r"\d{4}-\d{2}", values["operation_date"].strip()):   # only the month: kept as its first day, marked as a month (a quote too since REG-21: its follow-up counts from the day it was registered, see `notify`)
         month = _date(values["operation_date"].strip() + "-01")
         if month is None:
             dropped["operation_date"] = "not a valid date"
@@ -226,7 +226,7 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
             dropped["operation_date"] = "a date in the future, or years back, is a misread"
         else:   # the day a SALE was closed or the day a QUOTE was made: the person may say it for either (found 2026-10-04: «la fecha de la cotización fue el 27 de agosto» was dropped for a quote)
             fields["operation_date"] = sold
-    if "sale_date_unknown" in values and kind == Kind.SALE and "operation_date" not in fields:
+    if "sale_date_unknown" in values and "operation_date" not in fields:
         if values["sale_date_unknown"].strip().lower() in ("true", "sí", "si", "yes", "1"):
             fields["operation_date_precision"] = "unknown"
     for name, key in (("departure_date", "departure_date"), ("return_date", "return_date"), ("payment_due_date", "payment_due_date")):
@@ -320,7 +320,8 @@ def _user_prompt(material: str, today: date, asked: list[str] | None = None, cor
     if question:   # the register agent's own question (document 06): the text is its ANSWER, read alone with the question in front (sheet 3), never joined to the earlier message
         context += (f"The assistant had just asked the salesperson: {json.dumps(question, ensure_ascii=False)}. The text is their ANSWER to it: a part of what it asks about (a month, a year, "
                     "which date) may come from the question, but every value you give still needs the words of the text as its quote.\n")
-    return f"Today: {today.isoformat()}\n{context}Text: {json.dumps(text, ensure_ascii=False)}"
+    weekday = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[today.weekday()]   # «el viernes» is only as right as the weekday the model starts from: given, not worked out
+    return f"Today: {today.isoformat()} ({weekday})\n{context}Text: {json.dumps(text, ensure_ascii=False)}"
 
 
 def read_material(conn, tenant_id: int, adapter: llm.ProviderAdapter, *, material: str, kind: Kind, today: date,

@@ -741,3 +741,17 @@ def test_each_text_is_the_body_of_its_template_filled_and_its_buttons_are_routab
 
 def test_a_template_that_is_not_in_the_list_has_no_free_text_version():
     assert notify.free_text_message("pago_por_vencer_v1", {"1": "a", "2": "b", "3": "c", "4": "d", "5": "9"}, 9) is None and set(notify.FREE_TEXT_IN_WINDOW) <= set(notify.TEMPLATE_OF.values()) | {notify.ASK_TEMPLATE, notify.DRAFT_WARN_TEMPLATE}
+
+
+def test_a_quote_dated_only_by_its_month_is_followed_up_from_the_day_it_was_registered_not_from_the_first_of_the_month(world):
+    """REG-21 (2026-10-06): the day of a quote is asked and at least the month is required, so a quote may be dated «october» = the first of it. Counting from there would send the notice on the 4th for a quote registered on
+    the 3rd. A quote whose date is a real day is counted from it, as always."""
+    exact = a_quote(world, date(2026, 10, 1), client="Ana Duarte")
+    by_month = a_quote(world, date(2026, 10, 1), client="Luis Soto")
+    world.conn.execute("UPDATE operations SET sale_date_precision = 'month', created_at = %s WHERE id = %s", (utc_of(local(3, 8, 0)), by_month))   # said «octubre», registered on the 3rd
+    world.conn.commit()
+    assert generate_on(world, 4) == 1 and {row[0] for row in followups(world)} == {world.person}         # only the exact one is due on the 4th
+    with world.conn.cursor() as cur:
+        cur.execute("SELECT operation_id FROM notifications WHERE tenant_id = %s AND type = 'quote_followup'", (world.tenant,))
+        assert [r[0] for r in cur.fetchall()] == [exact]
+    assert generate_on(world, 6) == 1 and len(followups(world)) == 2                                      # the by-month one is due three days after its registration

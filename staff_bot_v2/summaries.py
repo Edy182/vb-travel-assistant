@@ -84,7 +84,7 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
         ("Pago", f"Liquidado ({format_money(data.price, data.currency)})" if data.paid_in_full and is_sale and data.price is not None else ("Liquidado" if data.paid_in_full and is_sale else None)),
         ("Hotel", _cut(" ".join(x for x in (data.hotel, data.hotel_category) if x), CAPS["place"]) or None),
         # no «Notas» row (Edgar, 2026-10-05: the person does not care to read them in the summary)
-        ("Fecha", f"{format_month(data.operation_date)} (mes aproximado)" if data.operation_date and data.operation_date_precision == "month" else format_date(data.operation_date or today)),  # REG-06: the date is proposed and shown; a month is shown as one
+        ("Fecha", f"{format_month(data.operation_date)} (solo el mes)" if data.operation_date and data.operation_date_precision == "month" else format_date(data.operation_date or today)),  # REG-21: the date was said by the person (asked when not), shown as said; a month is shown as one
     ]
     marked = 0
     for label, value in rows:

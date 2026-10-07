@@ -153,20 +153,18 @@ def test_money_keeps_its_cents_and_never_becomes_a_float():
 
 # --- the month of a sale (2026-10-05) ---
 
-def test_not_remembering_the_sale_date_becomes_the_month_of_a_trip_that_already_happened_and_nothing_else():
-    from staff_bot_v2.operation_data import settle_sale_date
-    today = date(2026, 9, 29)
+def test_not_remembering_the_date_is_only_a_mark_and_never_becomes_the_month_of_the_trip():
+    """REG-21 (Edgar, 2026-10-06): it used to become the month of the trip when the trip had already happened (REG-20). That month is always the same or later than the real one and flowed into the
+    reports, so it is not made up any more: the mark stays while there is no date (the bot asks for at least the month) and goes away when a day or a month arrives."""
+    from staff_bot_v2.operation_data import clear_stale_unknown_date
     past = sale(departure_date=date(2026, 8, 28), return_date=date(2026, 8, 31), operation_date_precision="unknown")
-    settled = settle_sale_date(past, today)
-    assert (settled.operation_date, settled.operation_date_precision) == (date(2026, 8, 1), "month")
-    future = sale(departure_date=date(2026, 12, 20), return_date=date(2026, 12, 27), operation_date_precision="unknown")
-    assert settle_sale_date(future, today).operation_date_precision is None and settle_sale_date(future, today).operation_date is None   # a trip to come: dated today as always
-    waiting = sale(departure_date=None, operation_date_precision="unknown")
-    assert settle_sale_date(waiting, today) == waiting                                                          # the trip is not known yet: settled when it is
+    assert clear_stale_unknown_date(past) == past and clear_stale_unknown_date(past).operation_date is None             # still no date: nothing is made up
     said = sale(departure_date=date(2026, 8, 28), operation_date=date(2026, 8, 10), operation_date_precision="unknown")
-    assert settle_sale_date(said, today).operation_date == date(2026, 8, 10) and settle_sale_date(said, today).operation_date_precision is None   # a real day wins
+    assert clear_stale_unknown_date(said).operation_date == date(2026, 8, 10) and clear_stale_unknown_date(said).operation_date_precision is None   # a real day wins
+    month = sale(operation_date=date(2026, 8, 1), operation_date_precision="month")
+    assert clear_stale_unknown_date(month) == month                                                                    # a month said stays a month
     plain = sale()
-    assert settle_sale_date(plain, today) == plain
+    assert clear_stale_unknown_date(plain) == plain
 
 
 def test_the_commission_and_the_supplier_may_be_unknown_only_in_a_settled_sale_of_a_trip_that_already_happened():
