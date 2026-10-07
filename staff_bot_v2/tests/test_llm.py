@@ -193,3 +193,40 @@ def test_the_anthropic_adapter_sends_effort_and_thinking_only_when_they_are_set(
     adapter.call(system="s", user="u", schema=_TestResponse)
     assert seen[-1]["output_config"]["effort"] == "low" and seen[-1]["output_config"]["format"]["type"] == "json_schema"
     assert seen[-1]["thinking"] == {"type": "between_tools"}
+
+
+def test_the_cache_prices_are_a_tenth_for_a_read_and_one_and_a_quarter_or_two_for_a_write():
+    plain = llm._cost_usd("anthropic", "claude-sonnet-5-5", 3000, 300)                 # $2 in, $10 out per million
+    assert plain == pytest.approx((3000 * 2 + 300 * 10) / 1_000_000)
+    hit = llm._cost_usd("anthropic", "claude-sonnet-5-5", 3000, 300, cache_read_tokens=2000)
+    assert hit == pytest.approx((1000 * 2 + 2000 * 2 * 0.1 + 300 * 10) / 1_000_000)
+    wrote = llm._cost_usd("anthropic", "claude-sonnet-5-5", 3000, 300, cache_write_tokens=2000)
+    assert wrote == pytest.approx((1000 * 2 + 2000 * 2 * 1.25 + 300 * 10) / 1_000_000)
+    wrote_hour = llm._cost_usd("anthropic", "claude-sonnet-5-5", 3000, 300, cache_write_tokens=2000, cache_ttl="1h")
+    assert wrote_hour == pytest.approx((1000 * 2 + 2000 * 2 * 2.0 + 300 * 10) / 1_000_000)
+
+
+def test_the_adapter_caches_the_system_prompt_only_when_asked_and_counts_what_the_cache_gave():
+    from types import SimpleNamespace
+
+    seen = []
+
+    class _Messages:
+        def create(self, **kwargs):
+            seen.append(kwargs)
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text='{"number": 1, "text": "x"}')],
+                                   usage=SimpleNamespace(input_tokens=1000, output_tokens=5, cache_read_input_tokens=2000, cache_creation_input_tokens=0), stop_reason="end_turn")
+
+    adapter = object.__new__(llm.AnthropicAdapter)
+    adapter._client = SimpleNamespace(messages=_Messages())
+    adapter.model = "claude-sonnet-5-5"
+    result = adapter.call(system="the system prompt", user="u", schema=_TestResponse)
+    assert seen[-1]["system"] == "the system prompt"                       # off by default: the string goes as it always did
+    adapter.cache = "5m"
+    result = adapter.call(system="the system prompt", user="u", schema=_TestResponse)
+    assert seen[-1]["system"] == [{"type": "text", "text": "the system prompt", "cache_control": {"type": "ephemeral"}}]
+    assert result.cache_read_tokens == 2000 and result.input_tokens == 3000      # the total of the prompt, the cached part included
+    assert result.cost_usd == pytest.approx((1000 * 2 + 2000 * 2 * 0.1 + 5 * 10) / 1_000_000)
+    adapter.cache = "1h"
+    adapter.call(system="s", user="u", schema=_TestResponse)
+    assert seen[-1]["system"][0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}

@@ -137,11 +137,13 @@ def log_call(conn, tenant_id: int, node: str, result: llm.CallResult,
         cur.execute("""
             INSERT INTO llm_traces
                 (tenant_id, vendedor_id, node, provider, model,
-                 input_tokens, output_tokens, cost_usd, latency_seconds, attempts, prompt_version)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 input_tokens, output_tokens, cost_usd, latency_seconds, attempts, prompt_version,
+                 cache_read_tokens, cache_write_tokens)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """, (tenant_id, salesperson_id, node, result.provider, result.model,
               result.input_tokens, result.output_tokens, result.cost_usd,
-              result.latency_seconds, result.attempts, prompt_version))
+              result.latency_seconds, result.attempts, prompt_version,
+              result.cache_read_tokens, result.cache_write_tokens))
     conn.commit()
 
 
