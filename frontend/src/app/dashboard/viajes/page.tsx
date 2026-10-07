@@ -42,6 +42,7 @@ import {
   TableRow,
 } from "@/components/tremor/Table";
 import { CajonViaje } from "@/components/tabla/cajon-viaje";
+import { exportarViajes } from "@/lib/exportar-viajes";
 import { seSigueElPago, type Viaje } from "@/components/tabla/columnas-viajes";
 import { cx } from "@/lib/tremor";
 
@@ -89,56 +90,6 @@ const COLORES = [
 function colorDe(ini: string) {
   const suma = ini.split("").reduce((a, c) => a + c.charCodeAt(0), 0);
   return COLORES[suma % COLORES.length];
-}
-
-/**
- * Lo que se ve en pantalla, a un archivo que se abre en Excel.
- *
- * Separado por punto y coma y no por coma: Excel en español usa la coma como
- * decimal, y con comas parte las columnas donde no debe. El BOM al principio
- * es para que los acentos no salgan rotos.
- */
-function exportar(viajes: Viaje[]) {
-  const enc = [
-    "folio",
-    "cliente",
-    "destino",
-    "hotel",
-    "salida",
-    "regreso",
-    "precio",
-    "comision",
-    "moneda",
-    "abonado",
-    "limite_pago",
-    "staff",
-    "estatus",
-  ];
-  const filas = viajes.map((v) => [
-    v.folio ?? "",
-    v.cliente_nombre,
-    v.destino,
-    v.hotel,
-    v.fecha_ida,
-    v.fecha_vuelta,
-    v.precio_venta ?? "",
-    v.comision ?? "",
-    v.moneda,
-    v.abonado ?? 0,
-    v.fecha_limite_pago ?? "",
-    v.vendedor_nombre,
-    v.estatus,
-  ]);
-  const escapa = (c: unknown) => '"' + String(c ?? "").split('"').join('""') + '"';
-  const csv = [enc, ...filas].map((f) => f.map(escapa).join(";")).join("\n");
-  const url = URL.createObjectURL(
-    new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" })
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "viajes-" + new Date().toISOString().slice(0, 10) + ".csv";
-  a.click();
-  URL.revokeObjectURL(url);
 }
 
 export default function ViajesPage() {
@@ -233,7 +184,7 @@ export default function ViajesPage() {
               />
               <div className="flex flex-col items-center gap-2 sm:flex-row">
                 <Select value={estatus} onValueChange={setEstatus}>
-                  <SelectTrigger className="w-full py-1.5 sm:w-40">
+                  <SelectTrigger className="w-full py-1.5 sm:w-48">
                     <SelectValue placeholder="Estatus…" />
                   </SelectTrigger>
                   <SelectContent align="end">
@@ -275,7 +226,7 @@ export default function ViajesPage() {
                 <Button
                   variant="secondary"
                   className="w-full gap-2 py-1.5 sm:w-fit"
-                  onClick={() => exportar(filtrados)}
+                  onClick={() => exportarViajes(filtrados)}
                   disabled={!filtrados.length}
                 >
                   <RiDownloadLine className="-ml-0.5 size-4 shrink-0 text-gray-400" />

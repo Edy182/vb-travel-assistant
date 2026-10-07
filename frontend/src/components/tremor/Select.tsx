@@ -1,6 +1,7 @@
 // Tremor Raw Select [v0.0.2]
 
 import * as SelectPrimitives from "@radix-ui/react-select"
+import { SISTEMA } from "@/components/tremor/shell"
 import {
   RiArrowDownSLine,
   RiArrowUpSLine,
@@ -154,6 +155,7 @@ const SelectContent = React.forwardRef<
         sideOffset={sideOffset}
         position={position}
         collisionPadding={collisionPadding}
+        style={SISTEMA}   // se dibuja en un portal, fuera de <DashboardShell>: sin esto la lista sale al 62.5%
         {...props}
       >
         <SelectScrollUpButton />
