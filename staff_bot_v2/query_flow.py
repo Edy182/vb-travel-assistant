@@ -13,8 +13,9 @@ DECLARED DECISIONS (each reversible; the reasons and the practice behind them ar
 - **Steps are functions inside one node per request**, like the documents subgraph: none pauses, and each extra node is one more checkpoint write per turn (document 26).
 - **The model never sees who is asking, an id, or a table.** Permissions (the franchise, whose commission) are applied by the tools from the session (`query_tools`).
 - **A question about ONE operation that matches several asks which** (CST-02) with two or three data points each; the row it leaves is answered from the database, not from a paused graph.
-- **`read_document` (the fourth tool) is not built**: the text of a document is not stored yet (transcription is not wired), so there is nothing to read. A question that needs
-  it is answered honestly as unsupported.
+- **`read_document` (the fourth tool), built 2026-10-07** (document 40, «Read documents»): a question about what a stored file SAYS is read when it is asked, once: the text layer of a PDF
+  here, an image or a scan by the model, stored in `documents.text`; the answer is written from that text only and every date and number of it must be in the text (`verify_figures.unverified_in_document`).
+  Never an identity document. Declared deviations: no interim «lo estoy leyendo» message (a turn produces its messages at the end), and no Citations feature (incompatible with structured outputs).
 
 Uses `langgraph` (the graph) and our own adapter for the model (no LangChain).
 """
@@ -23,20 +24,23 @@ from __future__ import annotations
 from datetime import date
 
 from staff_bot_v2 import llm, register_flow, spend, wording
-from staff_bot_v2.contracts import ResultType, State, User
+from staff_bot_v2.contracts import DocumentType, ResultType, State, User
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
+from staff_bot_v2.nodes.answer_from_document import answer_from_document
 from staff_bot_v2.nodes.answer_general import answer_general
 from staff_bot_v2.nodes.compose_answer import compose_answer, render, render_detail
 from staff_bot_v2.nodes.find_operation import asks_for_a_folio, folio_in
 from staff_bot_v2.focus import conversation_of, in_focus as _in_focus, with_focus as _with_focus
 from staff_bot_v2.nodes.plan_query import CheckedPlan, plan_query
 from staff_bot_v2.nodes.query_tools import aggregate_summary, look_up_supplier, operation_detail, search_operations
+from staff_bot_v2.nodes.read_document import documents_of, read_stored_file
 from staff_bot_v2.summaries import format_date
 
 FLOW = "query"
 QUERY_REQUEST, GENERAL_REQUEST = 4, 12
-UNSUPPORTED = ("eso todavía no lo sé ver por aquí. Sí puedo contestar sobre tus ventas, cotizaciones, comisiones, pagos, viajes y proveedores (lo que dicen los documentos todavía no lo leo).")
+UNSUPPORTED = ("eso todavía no lo sé ver por aquí. Sí puedo contestar sobre tus ventas, cotizaciones, comisiones, pagos, viajes, proveedores y lo que dicen sus documentos.")
+WHICH_DOCUMENT_TO_READ = "¿De qué venta o cotización es el documento? Dime el nombre del cliente o el destino."
 
 
 def _say(kind: ResultType, **data) -> dict:
@@ -75,7 +79,7 @@ def _answer(conn, adapter, user: User, question: str, results: dict, *, listing:
 
 
 def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today, recent_bot: tuple[str, ...] = (), focus: tuple[int, str, str] | None = None,
-             previous_user: tuple[str, ...] = ()) -> dict:
+             previous_user: tuple[str, ...] = (), storage=None, reader=None) -> dict:
     """From a question to: the answer, or which operation it is about, or that it cannot be answered. `recent_bot` and `focus` are the conversation's context (document 20, sheet 1
     and section 1): with them a follow-up ("y la franquicia", "de qué vendedor es") is read against what was just said; without them nothing changes."""
     tenant_id = user["tenant_id"]
@@ -86,6 +90,8 @@ def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today
         return _say(ResultType.UNCLEAR)  # never guess what to read
     if plan.tool == "unsupported":
         return _say(ResultType.NOT_DONE, reason=UNSUPPORTED)
+    if plan.tool == "read_document":
+        return _read_document_step(conn, adapter, reader or adapter, storage, user, text, plan, focus)
     if focus and plan.tool == "search_operations" and plan.one_operation and not (plan.client or plan.destination or plan.folio_number or plan.booking_number):
         # The model said the question is about ONE operation and named none: the referent is the one in focus. The code decides that, from what the model said and what is stored.
         detail = operation_detail(conn, user, focus[0])
@@ -111,13 +117,72 @@ def ask_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, today
     return _with_focus(_answer(conn, adapter, user, text, results, listing=plan.tool == "search_operations" and not plan.one_operation, card=plan.whole_record), operation_id)   # `check_plan` keeps whole_record only for ONE operation of search_operations
 
 
+def _read_document_step(conn, adapter: llm.ProviderAdapter, reader: llm.ProviderAdapter, storage, user: User, question: str, plan: CheckedPlan, focus) -> dict:
+    """`read_document` (document 07, document 40 «Read documents»): which operation, then which of its files, then the answer from that file's text. The operation is the one the question names or, when it
+    names none, the one in focus; several that fit ask which (the answer comes back through `answer`). With no storage there is nothing to read."""
+    if storage is None:
+        return _say(ResultType.NOT_DONE, reason=UNSUPPORTED)
+    named = plan.client or plan.destination or plan.folio_number or plan.booking_number
+    if not named:
+        if not focus:
+            return _say(ResultType.NOT_DONE, reason=WHICH_DOCUMENT_TO_READ)
+        return _with_focus(_read_document_of(conn, adapter, reader, storage, user, question, focus[0], plan.document_type), focus[0])
+    results = search_operations(conn, user, client=plan.client, destination=plan.destination, type=plan.operation_type, folio_number=plan.folio_number, booking_number=plan.booking_number)
+    if results["total"] == 0:
+        return _say(ResultType.NOT_FOUND)
+    if results["total"] > 1:
+        subject = {"flow": FLOW, "purpose": "which", "question": question, "read_document": True, "document_type": plan.document_type}
+        _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_OPERATION, subject, _options(results))
+        return {"output": messages}
+    operation_id = results["ids"][0]
+    return _with_focus(_read_document_of(conn, adapter, reader, storage, user, question, operation_id, plan.document_type), operation_id)
+
+
+def _read_document_of(conn, adapter: llm.ProviderAdapter, reader: llm.ProviderAdapter, storage, user: User, question: str, operation_id: int, document_type: str | None) -> dict:
+    """The files of ONE operation: none says so, several kinds ask which, one is read (from the stored text, or now) and the question is answered from its text and nothing else."""
+    kind = DocumentType(document_type) if document_type else None
+    found = documents_of(conn, user, operation_id, kind)
+    if not found:
+        text = (f"De esa operación no tengo ningún archivo de tipo {wording.type_label(kind)}." if kind
+                else "De esa operación no tengo ningún archivo que pueda leer (los de identidad no los leo).")
+        return _say(ResultType.QUERY, text=text)
+    if kind is None and len({d.type for d in found}) > 1:
+        options = [Option(str(d.id), wording.type_label(d.type).capitalize(), f"{d.file_name} · {d.created}") for d in found]
+        subject = {"flow": FLOW, "purpose": "read", "question": question, "operation_id": operation_id}
+        _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_DOCUMENT, subject, options, operation_id=operation_id)
+        return {"output": messages}
+    return _answer_from(conn, adapter, reader, storage, user, question, found[0])
+
+
+def _answer_from(conn, adapter: llm.ProviderAdapter, reader: llm.ProviderAdapter, storage, user: User, question: str, document) -> dict:
+    reading = read_stored_file(conn, reader, storage, user, document)
+    if reading.problem:
+        return _say(ResultType.QUERY, text=reading.problem)
+    text = answer_from_document(conn, user["tenant_id"], adapter, question=question, document_text=reading.text, document_name=document.file_name, document_kind=document.type.value,
+                                cut=reading.cut, salesperson_id=user["salesperson_id"])
+    return _say(ResultType.QUERY, text=text)
+
+
 def general_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, conversation=None) -> dict:
     return _say(ResultType.GENERAL_ANSWER, text=answer_general(conn, user["tenant_id"], adapter, message_text=text, salesperson_id=user["salesperson_id"], conversation=conversation))
 
 
-def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcome) -> dict:
+def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcome, storage=None, reader=None) -> dict:
     """The person chose which operation they meant. The id comes from the options WE stored; the question is read again from the row, and the operation is read again from the
     database (it is checked against the franchise once more, by the tool)."""
+    if outcome.subject.get("purpose") == "read":   # which of several files to read: the id comes from the options WE stored, and the file is looked up again (franchise, not an identity document)
+        operation_id = int(outcome.subject["operation_id"])
+        chosen = [d for d in documents_of(conn, user, operation_id) if str(d.id) == str(outcome.answer["value"])]
+        if not chosen or storage is None:
+            return _say(ResultType.NOT_FOUND)
+        return _with_focus(_answer_from(conn, adapter, reader or adapter, storage, user, outcome.subject["question"], chosen[0]), operation_id)
+    if outcome.subject.get("purpose") == "which" and outcome.subject.get("read_document"):
+        if storage is None:
+            return _say(ResultType.NOT_DONE, reason=UNSUPPORTED)
+        operation_id = int(outcome.answer["value"])
+        if operation_detail(conn, user, operation_id) is None:
+            return _say(ResultType.NOT_FOUND)
+        return _with_focus(_read_document_of(conn, adapter, reader or adapter, storage, user, outcome.subject["question"], operation_id, outcome.subject.get("document_type")), operation_id)
     if outcome.subject.get("purpose") != "which":
         raise ValueError(f"a {FLOW} question with no known purpose: {outcome.subject}")
     detail = operation_detail(conn, user, int(outcome.answer["value"]))
@@ -126,7 +191,7 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
     return _with_focus(_answer(conn, adapter, user, outcome.subject["question"], detail, card=bool(outcome.subject.get("whole_record"))), int(outcome.answer["value"]))
 
 
-def make_query(get_conn, adapter: llm.ProviderAdapter):
+def make_query(get_conn, adapter: llm.ProviderAdapter, storage=None, reader_adapter: llm.ProviderAdapter | None = None):
     """The (uncompiled) `StateGraph` of the subgraph. The connection is never in the state."""
     from langgraph.graph import END, START, StateGraph
 
@@ -150,7 +215,8 @@ def make_query(get_conn, adapter: llm.ProviderAdapter):
         context = state.get("context") or {}
         recent = tuple(line for line in [context.get("last_bot"), *(context.get("earlier_bot") or ())] if line)
         return _guarded(state, lambda: ask_step(get_conn(), adapter, state["user"], _wording_text(state), today=register_flow.local_today(state), recent_bot=recent,
-                                                focus=_in_focus(get_conn(), state["user"], state), previous_user=tuple(context.get("previous_user") or ())))
+                                                focus=_in_focus(get_conn(), state["user"], state), previous_user=tuple(context.get("previous_user") or ()),
+                                                storage=storage, reader=reader_adapter))
 
     def general(state: State) -> dict:
         return _guarded(state, lambda: general_step(get_conn(), adapter, state["user"], _wording_text(state), conversation_of(get_conn(), state["user"], state, with_operation=False)))

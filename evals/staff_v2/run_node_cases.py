@@ -256,6 +256,8 @@ def _plan_call(case, operations):
             problems.append(("TOOL", f"{got.tool!r} (wanted {want['tool']!r})"))
         elif want["tool"] == "search_operations" and got.one_operation != want["one_operation"]:
             problems.append(("ONE OPERATION", f"{got.one_operation} (wanted {want['one_operation']})"))
+        elif want["tool"] == "read_document" and "document_type" in want and got.document_type != want["document_type"]:
+            problems.append(("KIND", f"document_type {got.document_type!r} (wanted {want['document_type']!r})"))
         if hasattr(got, "whole_record") and got.whole_record != want["whole_record"]:
             problems.append(("MISSED CARD" if want["whole_record"] else "UNWANTED CARD", f"whole_record {got.whole_record} (wanted {want['whole_record']})"))
         return problems

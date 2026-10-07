@@ -64,4 +64,31 @@ def unverified_figures(answer: str, results: dict) -> list[str]:
     return wrong
 
 
-__all__ = ["unverified_figures"]
+_NUMERIC_DATE = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?\b")
+
+
+def _dates_of_text(text: str) -> set[tuple[int, int]]:
+    """The (day, month) pairs a document's text writes, in any of the forms people use: «20 de diciembre», «20 dic 2026», «20/12/2026», «2026-12-20»."""
+    found = {(int(d), MONTHS[m.lower()]) for d, m, _ in _TEXT_DATE.findall(text)}
+    found |= {(int(d), int(m)) for _, m, d in _ISO_DATE.findall(text)}
+    found |= {(int(d), int(m)) for d, m, _ in _NUMERIC_DATE.findall(text)}
+    return found
+
+
+def unverified_in_document(answer: str, document_text: str) -> list[str]:
+    """`unverified_figures` for an answer about the TEXT of a document (document 07, `read_document`): every date the answer writes has to be a day and month the document writes, and every other number
+    has to be a number of the document, compared by value. The document is the source here, so the dates are not ISO and the check is by day and month. Same known limit as above: it stops an
+    invented figure, not a wrong pairing of real ones."""
+    allowed, known = _numbers(document_text), _dates_of_text(document_text)
+    wrong: list[str] = []
+    for match in _TEXT_DATE.finditer(answer):
+        if (int(match.group(1)), MONTHS[match.group(2).lower()]) not in known:
+            wrong.append(match.group(0))
+    for token in _NUMBER.findall(_TEXT_DATE.sub(" ", answer)):
+        canonical = _canonical(token)
+        if canonical is None or canonical not in allowed:
+            wrong.append(token)
+    return wrong
+
+
+__all__ = ["unverified_figures", "unverified_in_document"]

@@ -36,6 +36,7 @@ CONVERTED: tuple[str, ...] = (
     "staff_bot_v2.nodes.classify_request:SYSTEM_PROMPT",
     "staff_bot_v2.nodes.compose_answer:SYSTEM_PROMPT",
     "staff_bot_v2.nodes.answer_general:SYSTEM_PROMPT",
+    "staff_bot_v2.nodes.answer_from_document:SYSTEM_PROMPT",
     "staff_bot_v2.nodes.transcribe_document:SYSTEM_PROMPT",
     "staff_bot_v2.nodes.read_page_brand:SYSTEM_PROMPT",
     "staff_bot_v2.cancel_agent:SYSTEM_PROMPT",
