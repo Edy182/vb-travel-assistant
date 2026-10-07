@@ -206,10 +206,10 @@ export default function ResumenPage() {
               <Select value={otroMes} onValueChange={(m) => m && setPeriodo(`mes:${m}`)}>
                 <SelectTrigger
                   aria-label="Otro mes"
-                  className={`w-36 rounded border-0 px-3 py-1 shadow-none ${
+                  className={`w-36 rounded border-0 bg-transparent px-3 py-1 shadow-none hover:bg-transparent ${
                     otroMes
-                      ? "bg-gray-900 text-white hover:bg-gray-900 dark:bg-gray-50 dark:text-gray-900"
-                      : "bg-transparent text-gray-600 hover:bg-transparent hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50"
+                      ? "font-medium text-gray-900 dark:text-gray-50"
+                      : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50"
                   }`}
                 >
                   <SelectValue placeholder="Otro mes…" />
