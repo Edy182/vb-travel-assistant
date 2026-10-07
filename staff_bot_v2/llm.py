@@ -53,6 +53,7 @@ Nothing in this file imports `langgraph` or `langchain`.
 """
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass
 from typing import Protocol, TypeVar
@@ -102,11 +103,20 @@ class CallResult:
     cost_usd: float
     latency_seconds: float
     attempts: int
+    cache_read_tokens: int = 0    # tokens of the prompt that were read from Anthropic's cache (0.1x the input price); `input_tokens` counts them too
+    cache_write_tokens: int = 0   # tokens written to the cache by this call (1.25x for the 5 minute life, 2x for the hour)
 
 
-def _cost_usd(provider: str, model: str, input_tokens: int, output_tokens: int) -> float:
+CACHE_READ_MULTIPLIER = 0.1                    # Anthropic prompt caching, verified 2026-10-07 on the pricing page: a hit costs 0.1x the input price
+CACHE_WRITE_MULTIPLIER = {"5m": 1.25, "1h": 2.0}
+
+
+def _cost_usd(provider: str, model: str, input_tokens: int, output_tokens: int, cache_read_tokens: int = 0, cache_write_tokens: int = 0, cache_ttl: str = "5m") -> float:
+    """`input_tokens` is the TOTAL of the prompt (what was read from the cache and what was written to it included); the cached parts are priced apart."""
     input_price, output_price = USD_PRICE_PER_MILLION[(provider, model)]
-    return (input_tokens * input_price + output_tokens * output_price) / 1_000_000
+    plain = input_tokens - cache_read_tokens - cache_write_tokens
+    cost = plain * input_price + cache_read_tokens * input_price * CACHE_READ_MULTIPLIER + cache_write_tokens * input_price * CACHE_WRITE_MULTIPLIER.get(cache_ttl, 1.25) + output_tokens * output_price
+    return cost / 1_000_000
 
 
 def _with_additional_properties_false(schema: dict) -> dict:
@@ -182,7 +192,7 @@ FILE_CALL_MAX_RETRIES = 1
 class AnthropicAdapter:
     provider = "anthropic"
 
-    def __init__(self, api_key: str, model: str = "claude-haiku-4-5-20251001", effort: str | None = None, thinking: str | None = None):
+    def __init__(self, api_key: str, model: str = "claude-haiku-4-5-20251001", effort: str | None = None, thinking: str | None = None, cache: str | None = None):
         import anthropic
         from langsmith.wrappers import wrap_anthropic
 
@@ -195,6 +205,8 @@ class AnthropicAdapter:
         self._files_client = wrap_anthropic(files_client)   # the same account, with the longer timeout of a call that carries files
         self.model = model
         self.effort = effort      # `output_config.effort` (low, medium, high...): None sends nothing and the model runs at its own default. Chosen by measurement per node (document 40, the effort sweep).
+        env_cache = os.environ.get("PROMPT_CACHE", "").strip().lower()
+        self.cache = cache or (env_cache if env_cache in CACHE_WRITE_MULTIPLIER else None)   # "5m" or "1h": mark the system prompt as cacheable (reads cost 0.1x). None: off. Switched on by the variable PROMPT_CACHE, so it is undone without a deploy.
         self.thinking = thinking  # the `thinking.type` ("adaptive", "between_tools"...): None sends nothing
 
     @staticmethod
@@ -218,6 +230,10 @@ class AnthropicAdapter:
         if effort:
             output_config["effort"] = effort
         extra = {"thinking": {"type": thinking}} if thinking else {}
+        cache = getattr(self, "cache", None)
+        if cache:   # the system prompt is the same for every tenant and every call of a node: it is the part worth caching (document 40, cost plan)
+            control = {"type": "ephemeral"} if cache == "5m" else {"type": "ephemeral", "ttl": cache}
+            system = [{"type": "text", "text": system, "cache_control": control}]
         response = (self._files_client if attachments else self._client).messages.create(
             model=self.model,
             system=system,
@@ -236,13 +252,17 @@ class AnthropicAdapter:
             output = schema.model_validate_json(text)
         except ValidationError as e:
             raise InvalidOutputError(str(e)) from e
+        usage = response.usage
+        read = getattr(usage, "cache_read_input_tokens", 0) or 0
+        written = getattr(usage, "cache_creation_input_tokens", 0) or 0
+        total_input = usage.input_tokens + read + written   # Anthropic reports `input_tokens` WITHOUT the cached parts
         return CallResult(
             output=output, provider=self.provider, model=self.model,
-            input_tokens=response.usage.input_tokens,
-            output_tokens=response.usage.output_tokens,
-            cost_usd=_cost_usd(self.provider, self.model,
-                                response.usage.input_tokens, response.usage.output_tokens),
+            input_tokens=total_input,
+            output_tokens=usage.output_tokens,
+            cost_usd=_cost_usd(self.provider, self.model, total_input, usage.output_tokens, read, written, cache or "5m"),
             latency_seconds=time.perf_counter() - t0, attempts=1,
+            cache_read_tokens=read, cache_write_tokens=written,
         )
 
 

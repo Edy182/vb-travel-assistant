@@ -631,6 +631,8 @@ def _create_spend(cur) -> None:
     """)
     # 2026-10-07: the fingerprint of the system prompt of each call (`prompts.version_of`), to compare cost and quality across prompt changes (document 40). NULL for the calls made before.
     cur.execute("ALTER TABLE llm_traces ADD COLUMN IF NOT EXISTS prompt_version TEXT")
+    cur.execute("ALTER TABLE llm_traces ADD COLUMN IF NOT EXISTS cache_read_tokens INTEGER NOT NULL DEFAULT 0")
+    cur.execute("ALTER TABLE llm_traces ADD COLUMN IF NOT EXISTS cache_write_tokens INTEGER NOT NULL DEFAULT 0")
 
 
 # Tables the query tools read, and every one of them has a `tenant_id` the policy compares.
