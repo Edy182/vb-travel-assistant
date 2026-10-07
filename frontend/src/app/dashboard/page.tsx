@@ -24,6 +24,7 @@ import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Badge } from "@/components/tremor/Badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/tremor/Select";
 import { Encabezado, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
 import {
   Table,
@@ -202,23 +203,25 @@ export default function ResumenPage() {
               </button>
             ))}
             {mesesConDatos.length > 0 && (
-              <select
-                aria-label="Otro mes"
-                value={otroMes}
-                onChange={(e) => e.target.value && setPeriodo(`mes:${e.target.value}`)}
-                className={`rounded bg-transparent px-2 py-1 ${
-                  otroMes
-                    ? "bg-gray-900 text-white dark:bg-gray-50 dark:text-gray-900"
-                    : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50"
-                }`}
-              >
-                <option value="">Otro mes…</option>
-                {mesesConDatos.map((m) => (
-                  <option key={m} value={m}>
-                    {mes(m)}
-                  </option>
-                ))}
-              </select>
+              <Select value={otroMes} onValueChange={(m) => m && setPeriodo(`mes:${m}`)}>
+                <SelectTrigger
+                  aria-label="Otro mes"
+                  className={`w-36 rounded border-0 px-3 py-1 shadow-none ${
+                    otroMes
+                      ? "bg-gray-900 text-white hover:bg-gray-900 dark:bg-gray-50 dark:text-gray-900"
+                      : "bg-transparent text-gray-600 hover:bg-transparent hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50"
+                  }`}
+                >
+                  <SelectValue placeholder="Otro mes…" />
+                </SelectTrigger>
+                <SelectContent align="end">
+                  {mesesConDatos.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {mes(m)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
           </div>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

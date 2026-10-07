@@ -304,6 +304,55 @@ def main() -> int:
         check(button("Editar").count() == 0 and button("Marcar como perdida").count() == 0, "a lost quote offers Reactivar and nothing else")
         button("Cerrar").click()
 
+        # Readability and the Excel export (2026-10-06): the lists are not tiny, the footer of the drawer fits, «Otro mes…» reads, and the export is a real .xlsx.
+        shots = tempfile.gettempdir()
+        page.goto(NEXT + "/dashboard/viajes")
+        page.get_by_role("combobox").first.wait_for(timeout=30000)
+        page.get_by_role("combobox").first.click()
+        page.get_by_role("option", name="Cotizadas").wait_for(timeout=15000)
+        size = page.get_by_role("option", name="Cotizadas").evaluate("e => parseFloat(getComputedStyle(e).fontSize)")
+        check(size >= 13, "the status list is drawn at a readable size, not at 62.5 %", f"{size}px")
+        page.screenshot(path=os.path.join(shots, "ui_status_list.png"))
+        print("screenshot:", os.path.join(shots, "ui_status_list.png"))
+        page.keyboard.press("Escape")
+
+        open_row(valerie)
+        button("Cerrar").wait_for(timeout=15000)
+        box = page.get_by_role("dialog").bounding_box()
+        edit_box = button("Editar").bounding_box() if button("Editar").count() else button("Reactivar").bounding_box()
+        check(edit_box is not None and box is not None and edit_box["x"] >= box["x"] and edit_box["x"] + edit_box["width"] <= box["x"] + box["width"] + 1, "the buttons of the drawer fit inside it", f"{edit_box} in {box}")
+        page.screenshot(path=os.path.join(shots, "ui_drawer.png"))
+        print("screenshot:", os.path.join(shots, "ui_drawer.png"))
+        button("Cerrar").click()
+
+        page.goto(NEXT + "/dashboard")
+        page.get_by_role("group", name="Periodo").wait_for(timeout=30000)
+        other_month = page.get_by_label("Otro mes")
+        other_month.wait_for(timeout=15000)
+        label_color = other_month.evaluate("e => getComputedStyle(e).color")
+        check(other_month.inner_text().strip() == "Otro mes…" and label_color != "rgb(255, 255, 255)", "«Otro mes…» is readable on the summary", f"{other_month.inner_text()!r} {label_color}")
+        page.screenshot(path=os.path.join(shots, "ui_summary.png"))
+        print("screenshot:", os.path.join(shots, "ui_summary.png"))
+
+        page.goto(NEXT + "/dashboard/viajes")
+        page.get_by_text("Falta proveedor").first.wait_for(timeout=30000) if False else page.get_by_role("button", name="Exportar").wait_for(timeout=30000)
+        with page.expect_download(timeout=30000) as download_info:
+            page.get_by_role("button", name="Exportar").click()
+        download = download_info.value
+        target = os.path.join(shots, "viajes_check.xlsx")
+        download.save_as(target)
+        check(download.suggested_filename.endswith(".xlsx"), "the export is an .xlsx", download.suggested_filename)
+        import zipfile
+        import re as _re
+        with zipfile.ZipFile(target) as book:
+            names = book.namelist()
+            check("xl/worksheets/sheet1.xml" in names, "the file is a real workbook", str(names[:6]))
+            strings = book.read("xl/sharedStrings.xml").decode("utf-8") if "xl/sharedStrings.xml" in names else ""
+            sheet = book.read("xl/worksheets/sheet1.xml").decode("utf-8")
+        check("Fecha de venta o cotización" in strings and "Valerie Bala Ruiz" in strings and "Compró por su cuenta" in strings, "headers, names and the closure reason come out with their accents")
+        check('state="frozen"' in sheet or "<pane" in sheet, "the header row is frozen")
+        check(len(_re.findall(r'<c r="G\d+" s="\d+" t="n">', sheet)) + len(_re.findall(r'<c r="G\d+" s="\d+"><v>', sheet)) >= 3, "the departure dates are real dates (numbers with a date format), not text")
+
         # Staff sees their own trip and no way to change it.
         staff_ctx = browser.new_context(viewport={"width": 1280, "height": 900})
         staff_ctx.add_cookies(session_of(STAFF_EMAIL))
