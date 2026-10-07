@@ -26,7 +26,7 @@ _FIGURES = re.compile(r"\$\s?\d|\d\s?(?:pesos|mxn|usd|dólares|dolares|euros|%)|
 
 
 # How to read the lines of the conversation, given WITH them and not in the system prompt (see `common.conversation_text`).
-CONTEXT_RULES = ("About the lines above: a short follow-up (\"¿y si además viaja con niños?\", \"¿y si lo va a pensar?\") continues the topic of the last bot message.")
+CONTEXT_RULES = ("About the lines above: a short follow-up that adds a condition to the same question continues the topic of the last bot message.")
 
 
 class GeneralAnswer(BaseModel):

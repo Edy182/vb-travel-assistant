@@ -33,14 +33,14 @@ WEEKDAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "do
 
 class ReminderReading(BaseModel):
     action: Literal["create", "view", "change", "postpone", "remove", "unclear"] = Field(
-        description="create: a new reminder ('recuérdame...'). view: list the reminders ('qué recordatorios tengo'). change: change what one says or when. postpone: move one to later ('pospónlo'). "
-                    "remove: delete one ('quita el recordatorio'). unclear: anything else.")
+        description="create: a new reminder. view: list the reminders. change: change what one says or when. postpone: move one to later. "
+                    "remove: delete one. unclear: anything else.")
     text: str | None = Field(description="What to remind, short and in the person's words ('cobrarle a Javier'), without the time. For create and change; null if the message gives none.")
-    literal_when: str | None = Field(description="The words that say WHEN, EXACTLY as written ('el viernes a las 10', 'mañana', 'en 2 horas'), or null if the message says none.")
+    literal_when: str | None = Field(description="The words that say WHEN, EXACTLY as written (a day, a time of day or a span of time), or null if the message says none.")
     day: str | None = Field(description="The DAY you understood from those words, as YYYY-MM-DD, resolved from today's date ('el viernes' is the NEXT Friday). Null if the message says no day.")
-    time: str | None = Field(description="The TIME of day you understood, as HH:MM in 24 hours ('a las 5 de la tarde' is 17:00). Null if the message says no time.")
-    operation_ref: str | None = Field(description="The words that name a sale or quote this is about ('Javier', 'la de Cancún'), as written, or null.")
-    which: str | None = Field(description="Only for change, postpone and remove: the words that say WHICH reminder ('el de Javier', 'el primero', 'ese'), as written, or null.")
+    time: str | None = Field(description="The TIME of day you understood, as HH:MM in 24 hours (an afternoon or evening hour is 12 to 23). Null if the message says no time.")
+    operation_ref: str | None = Field(description="The words that name a sale or quote this is about (a client or a destination), as written, or null.")
+    which: str | None = Field(description="Only for change, postpone and remove: the words that say WHICH reminder (a client, an ordinal or a pointer), as written, or null.")
 
 
 @dataclass(frozen=True)
@@ -118,8 +118,7 @@ Answer to a question about when, with the reminder's current moment given: "mejo
 
 
 # How to read the lines of the conversation, given WITH them and not in the system prompt (see `common.conversation_text`).
-CONTEXT_RULES = ("About the lines above: ONLY when \"Operation in focus\" is given, and the message is about a reminder for \"her\", \"him\" or names nobody (\"recuérdame llamarle mañana\", "
-                 "\"avísame de su pago\"), operation_ref is that operation's client as given in focus.")
+CONTEXT_RULES = ("About the lines above: ONLY when an operation in focus is given, and the message is about a reminder for her, for him or for nobody named (to call, to check on a payment), operation_ref is that operation's client as given in focus.")
 
 
 def _user_prompt(message_text: str, now: datetime, tz_name: str, asked: str | None = None, current: datetime | None = None, conversation: Conversation | None = None) -> str:

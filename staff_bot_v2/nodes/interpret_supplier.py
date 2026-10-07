@@ -32,7 +32,7 @@ MAX_CONTACTS = 5
 
 class ContactReading(BaseModel):
     name: str | None = Field(description="The person's name EXACTLY as written ('Pedro Ruiz'), or null if the message gives none.")
-    phone: str | None = Field(description="Their phone EXACTLY as written ('55 1234 5678', '+1 305 555 0100'), or null.")
+    phone: str | None = Field(description="Their phone EXACTLY as written, or null.")
     email: str | None = Field(description="Their email EXACTLY as written, or null.")
 
 
@@ -128,7 +128,7 @@ Message asks who the contact at Mundo Azul is: action unclear, because it is a l
 
 
 # How to read the lines of the conversation, given WITH them and not in the system prompt (see `common.conversation_text`).
-CONTEXT_RULES = ("About the lines above: when \"The bot's last messages\" are given and the message names no supplier (\"agrégale a Marta, 998 765 4321\", \"cámbiale el teléfono\"), supplier_name is the supplier "
+CONTEXT_RULES = ("About the lines above: when the bot's last messages are given and the message names no supplier (it only gives a contact or asks to change one), supplier_name is the supplier "
                  "the LAST bot message is about, copied as it appears there; if the last messages mention several suppliers or none, leave it null: the system asks. Names, phones and emails of PEOPLE still come "
                  "only from the message.")
 

@@ -94,8 +94,8 @@ A request for a signed contract of a listed client: document_type is other, beca
 
 
 # How to read the lines of the conversation. They are given WITH the lines, not in the system prompt: with no conversation the prompt is exactly the one measured before (see `common.conversation_text`).
-CONTEXT_RULES = ("About the lines above: ONLY when \"Operation in focus\" is given, and the message names no client, destination or folio (\"sí, el itinerario\", \"mándamelo\", \"su voucher\"), the person means THAT operation, "
-                 "number 1 of the list. If the message names someone or a place, it is about what it names, whatever is in focus. A short answer like \"sí\" or \"ese\" answers the bot's last message: "
+CONTEXT_RULES = ("About the lines above: when an operation in focus is given and the message names no client, destination or folio (a bare confirmation, or a pointer at a kind of file), the person means THAT operation, "
+                 "number 1 of the list. If the message names someone or a place, it is about what it names, whatever is in focus. A short answer such as a yes or a pointer answers the bot's last message: "
                  "if that message offered or listed documents, the kind is the one it offered.")
 
 
