@@ -37,8 +37,14 @@ def _perfect(case) -> MaterialOutput:
     fields = {name: Read(value=None, quote=None, unsure=False) for name in MaterialOutput.model_fields if name != "price_basis"}
     basis = "total"
     for name, want in case.get("expected", {}).items():
+        if name == "operation_date_precision":   # not a field the model fills: «month» is said by giving YYYY-MM, «unknown» by `sale_date_unknown` (REG-21)
+            if want == "unknown":
+                fields["sale_date_unknown"] = Read(value="true", quote=case["material"], unsure=False)
+            continue
         key = NAMES.get(name, name)
         value = ", ".join(str(a) for a in want) if isinstance(want, list) else str(want)
+        if name == "operation_date" and case["expected"].get("operation_date_precision") == "month":
+            value = value[:7]
         # a date's quote is the whole material: a real model quotes the words WITH the year when the text has it, and the rule about a
         # year that was not stated (`read_material._year_stated`) looks at the quote
         fields[key] = Read(value=value, quote=case["material"] if name.endswith("_date") else quote, unsure=name in case.get("doubtful", []))
@@ -60,7 +66,7 @@ def test_the_file_is_well_formed():
     ids = [c["id"] for c in DATA["cases"]]
     assert len(ids) == len(set(ids)) >= 30
     strict, lenient = set(DATA["fields"]["strict"]), set(DATA["fields"]["lenient"])
-    known = strict | lenient
+    known = strict | lenient | {"operation_date", "operation_date_precision"}   # the date of the sale or quote (REG-21) is judged by its own rule, not by strict/lenient
     for case in DATA["cases"]:
         assert case["material"].strip() and case["origin"] in ("written", "real")
         for key in ("expected",):
