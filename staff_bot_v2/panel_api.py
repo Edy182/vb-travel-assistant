@@ -29,7 +29,7 @@ from functools import wraps
 from flask import Response, jsonify, redirect, request, session
 
 from staff_bot_v2.nodes.change_tools import load_operation
-from staff_bot_v2.panel_edit import EditProblem, edit_operation, edit_view, reactivate
+from staff_bot_v2.panel_edit import EditProblem, close, edit_operation, edit_view, reactivate
 from staff_bot_v2.rates import Rates
 
 ESTATUS = ("CASE WHEN o.type = 'sale' AND o.status = 'active' THEN 'vendida' WHEN o.type = 'quote' AND o.status = 'active' THEN 'cotizada' "
@@ -63,7 +63,7 @@ def _sales_rows(conn, tenant_id: int, limit: int = MAX_SALES, person: int | None
                    o.destination AS destino, COALESCE(o.hotel, '') AS hotel, o.departure_date AS fecha_ida, o.return_date AS fecha_vuelta,
                    COALESCE(o.sale_price, o.quoted_price) AS precio_venta, o.cost AS costo, o.commission AS comision, COALESCE(o.commission_currency, o.currency) AS moneda_comision, o.currency AS moneda,
                    COALESCE(o.supplier_name, '') AS proveedor, COALESCE(o.booking_number, '') AS numero_reserva, {ESTATUS} AS estatus, COALESCE(o.notes, '') AS notas,
-                   o.created_at, COALESCE(o.sale_date, o.quote_date) AS fecha_cierre, {PAID} AS abonado, o.payment_due_date AS fecha_limite_pago, COALESCE(o.closure_reason, '') AS motivo_cancelacion,
+                   o.created_at, COALESCE(o.sale_date, o.quote_date) AS fecha_cierre, o.sale_date_precision AS precision_fecha, {PAID} AS abonado, o.payment_due_date AS fecha_limite_pago, COALESCE(o.closure_reason, '') AS motivo_cancelacion,
                    (o.type = 'sale' AND o.status = 'active' AND o.commission IS NULL) AS falta_comision,
                    (o.type = 'sale' AND o.status = 'active' AND o.supplier_id IS NULL AND COALESCE(o.supplier_name, '') = '') AS falta_proveedor
             FROM operations o
@@ -528,6 +528,15 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     def crm_edit(tenant_id, operation_id):
         try:
             return jsonify({"operacion": edit_operation(db(), tenant_id, session.get("vendedor_id"), operation_id, request.get_json(silent=True) or {})})
+        except EditProblem as problem:
+            return _edit_failed(problem)
+
+    @app.post("/api/crm/ventas/<int:operation_id>/cerrar")
+    @needs_session
+    @owners_only
+    def crm_close(tenant_id, operation_id):
+        try:
+            return jsonify({"operacion": close(db(), tenant_id, session.get("vendedor_id"), operation_id, request.get_json(silent=True) or {})})
         except EditProblem as problem:
             return _edit_failed(problem)
 

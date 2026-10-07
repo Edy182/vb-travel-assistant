@@ -308,3 +308,95 @@ def test_an_owner_completes_the_commission_and_the_supplier_of_a_past_sale_and_t
     with panel.conn.cursor() as cur:
         cur.execute("SELECT supplier_id FROM operations WHERE id = %s", (op,))
         assert cur.fetchone()[0] is not None      # the supplier is a real directory entry, as when the bot writes it
+
+
+# ---- closing an open operation (a quote becomes lost, a sale becomes cancelled) ----
+
+def close(panel, operation_id, **body):
+    version = body.pop("version", None)
+    if version is None:
+        version = view(panel, operation_id).json["operacion"]["version"]
+    return panel.client.post(f"/api/crm/ventas/{operation_id}/cerrar", json={"version": version, **body})
+
+
+def test_without_a_session_or_as_staff_or_viewing_another_franchise_nothing_is_closed(panel):
+    op = a_sale(panel)
+    assert panel.client.post(f"/api/crm/ventas/{op}/cerrar", json={}).status_code == 401
+    as_staff(panel)
+    assert panel.client.post(f"/api/crm/ventas/{op}/cerrar", json={"version": 1, "motivo": "Desistió", "confirmado": True}).status_code == 403
+    other = make_tenant(panel.conn, "Casa del administrador")
+    with panel.client.session_transaction() as s:
+        s.update(authenticated=True, tenant_id=other, es_dueno=True, is_admin=True, ver_como=panel.tenant)
+    blocked = panel.client.post(f"/api/crm/ventas/{op}/cerrar", json={"version": 1, "motivo": "Desistió", "confirmado": True})
+    assert blocked.status_code == 403 and "Solo lectura" in blocked.json["error"]
+    assert stored(panel.conn, op, "status")[0] == "active"
+
+
+def test_the_form_offers_the_reasons_of_the_list_the_bot_asks(panel):
+    op = a_sale(panel)
+    as_owner(panel)
+    assert view(panel, op).json["operacion"]["motivos"] == ["Desistió", "Sin respuesta", "Sin disponibilidad", "Falta de pago", "Mejor precio afuera", "Pospuesto", "Error de captura", "Compró por su cuenta", "Otro"]
+
+
+def test_closing_a_quote_leaves_it_lost_and_a_sale_cancelled_with_the_reason_and_the_history(panel):
+    quote_op = quote(panel.conn, panel.tenant, panel.person, "Valerie Bala Ruiz", "Cancún")
+    sale_op = a_sale(panel)
+    as_owner(panel)
+    lost = close(panel, quote_op, motivo="Compró por su cuenta", detalle="  lo compró en la página   oficial ", confirmado=True)
+    assert lost.status_code == 200 and lost.json["operacion"]["estatus"] == "lost" and lost.json["operacion"]["editable"] is False
+    assert stored(panel.conn, quote_op, "status", "closure_reason", "closure_detail") == ("lost", "Compró por su cuenta", "lo compró en la página oficial")
+    cancelled = close(panel, sale_op, motivo="Desistió", confirmado=True)
+    assert cancelled.status_code == 200 and cancelled.json["operacion"]["estatus"] == "cancelled"
+    rows = history(panel.conn, quote_op)
+    assert [(r[1], r[2], r[3], r[4]) for r in rows if r[1] == "cancelled"] == [("cancelled", "status", "active", "lost"), ("cancelled", "closure_reason", None, "Compró por su cuenta")]
+    assert any(r[1] == "cancel_intent" for r in rows) and all(r[0] == panel.person for r in rows if r[1] in ("cancelled", "cancel_intent"))
+
+
+def test_closing_needs_the_confirmation_a_reason_from_the_list_and_the_version_that_was_seen(panel):
+    op = a_sale(panel)
+    as_owner(panel)
+    asked = close(panel, op, motivo="Desistió")
+    assert asked.status_code == 409 and asked.json["necesita_confirmacion"] is True and stored(panel.conn, op, "status")[0] == "active"
+    assert close(panel, op, motivo="Desistió", confirmado="true").status_code == 409      # only a real true counts
+    assert close(panel, op, motivo="Porque sí", confirmado=True).status_code == 400
+    assert close(panel, op, confirmado=True).status_code == 400
+    assert close(panel, op, motivo="Otro", detalle="x" * 201, confirmado=True).status_code == 400
+    seen = view(panel, op).json["operacion"]["version"]
+    assert edit(panel, op, {"destination": "Cancún"}, version=seen).status_code == 200          # somebody else changes it first
+    stale = close(panel, op, motivo="Desistió", confirmado=True, version=seen)
+    assert stale.status_code == 409 and "cambió" in stale.json["error"] and stored(panel.conn, op, "status")[0] == "active"
+    assert panel.client.post(f"/api/crm/ventas/{op}/cerrar", json={"motivo": "Desistió", "confirmado": True}).status_code == 400      # no version at all
+
+
+def test_an_operation_that_is_already_closed_or_of_another_franchise_cannot_be_closed_again(panel):
+    op = a_sale(panel)
+    other = make_tenant(panel.conn, "Otra franquicia")
+    stranger = quote(panel.conn, other, make_salesperson(panel.conn, other), "Eva Ríos Soto", "Oaxaca", kind="sale")
+    as_owner(panel)
+    assert close(panel, op, motivo="Desistió", confirmado=True).status_code == 200
+    again = close(panel, op, motivo="Otro", confirmado=True)
+    assert again.status_code == 409 and "ya está cancelada" in again.json["error"]
+    assert close(panel, stranger, motivo="Desistió", confirmado=True, version=1).status_code == 404 and stored(panel.conn, stranger, "status")[0] == "active"
+
+
+def test_a_closed_operation_can_be_reactivated_and_closed_again_with_another_reason(panel):
+    op = a_sale(panel)
+    as_owner(panel)
+    close(panel, op, motivo="Desistió", confirmado=True)
+    version = view(panel, op).json["operacion"]["version"]
+    assert panel.client.post(f"/api/crm/ventas/{op}/reactivar", json={"version": version, "confirmado": True}).status_code == 200
+    assert close(panel, op, motivo="Mejor precio afuera", confirmado=True).status_code == 200
+    assert stored(panel.conn, op, "status", "closure_reason") == ("cancelled", "Mejor precio afuera")
+
+
+def test_the_date_of_the_operation_is_named_by_what_it_is_and_the_sales_rows_say_if_it_is_only_a_month(panel):
+    sale_op = a_sale(panel)
+    quote_op = quote(panel.conn, panel.tenant, panel.person, "Julián Rivas Carmona", "Cancún")
+    with panel.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET sale_date = '2026-09-01', sale_date_precision = 'month' WHERE id = %s", (sale_op,))
+    panel.conn.commit()
+    as_owner(panel)
+    label = lambda op: next(c["etiqueta"] for c in view(panel, op).json["operacion"]["campos"] if c["clave"] == "operation_date")
+    assert label(sale_op) == "Fecha de venta" and label(quote_op) == "Fecha de la cotización"
+    rows = {r["id"]: r["precision_fecha"] for r in panel.client.get("/api/crm/ventas").json["ventas"]}
+    assert rows[sale_op] == "month" and rows[quote_op] == "day"

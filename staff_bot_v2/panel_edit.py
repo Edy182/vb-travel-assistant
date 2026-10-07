@@ -18,8 +18,9 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
-from staff_bot_v2.nodes.change_tools import (FIELDS, Change, ChangeConflict, OperationForChange, apply_changes, is_risky, load_operation, parse_value, reactivate_operation, record_intent,
-                                             refusal)
+from staff_bot_v2.contracts import ClosureReason
+from staff_bot_v2.nodes.change_tools import (FIELDS, Change, ChangeConflict, OperationForChange, apply_changes, cancel_operation, is_risky, load_operation, parse_value, reactivate_operation,
+                                             record_cancel_intent, record_intent, refusal)
 from staff_bot_v2.operation_data import pesos_only
 from staff_bot_v2.wording import closed_word
 
@@ -62,6 +63,13 @@ def _form_label(label: str) -> str:
     return _sentence(re.sub(r"^(el|la|los|las) ", "", label))
 
 
+def _label_of(operation: OperationForChange, key: str) -> str:
+    """The date of the operation is the day the sale was closed or the quote was made: the form says which (it said «Fecha de la operación», which says neither)."""
+    if key == "operation_date":
+        return "Fecha de venta" if operation.type == "sale" else "Fecha de la cotización"
+    return _form_label(FIELDS[key].label)
+
+
 def _fields_of(operation: OperationForChange) -> list[str]:
     """What the form offers for THIS operation: the currency only in a sale and only when the bot handles more than pesos."""
     if not operation.open:
@@ -74,8 +82,9 @@ def edit_view(operation: OperationForChange) -> dict:
         "id": operation.id, "folio": operation.folio, "tipo": operation.type, "estatus": operation.status, "version": operation.version, "editable": operation.open,
         "otras_ventas_del_cliente": operation.other_operations,
         "valores": {key: _plain(operation.values.get(key)) for key in EDITABLE},
-        "campos": [{"clave": key, "etiqueta": _form_label(FIELDS[key].label), "tipo": FIELDS[key].kind, "riesgoso": FIELDS[key].risky, "obligatorio": operation.type in FIELDS[key].required_in}
+        "campos": [{"clave": key, "etiqueta": _label_of(operation, key), "tipo": FIELDS[key].kind, "riesgoso": FIELDS[key].risky, "obligatorio": operation.type in FIELDS[key].required_in}
                    for key in _fields_of(operation)],
+        "motivos": [reason.value for reason in ClosureReason],      # what an open operation can be closed with (the list the bot shows)
     }
 
 
@@ -153,3 +162,32 @@ def reactivate(conn, tenant_id: int, person_id: int | None, operation_id: int, b
     except ChangeConflict as conflict:
         raise EditProblem(_sentence(str(conflict)), 409) from None
     return edit_view(load_operation(conn, tenant_id, operation_id))
+
+
+MAX_DETAIL = 200
+
+
+def close(conn, tenant_id: int, person_id: int | None, operation_id: int, body: dict) -> dict:
+    """The owner closes an OPEN operation: a sale becomes cancelled, a quote lost, with a reason from the same closed list the bot asks (CAN-01); reminders and followups of it are turned off and its documents stay (CAN-06).
+    The same write as the chat (`change_tools.cancel_operation`), with its intent recorded first and the version the owner was looking at. Always confirmed: a closed operation leaves the figures of the month."""
+    operation = load_operation(conn, tenant_id, operation_id)
+    if operation is None:
+        raise EditProblem("No encontrado.", 404)
+    if not operation.open:
+        raise EditProblem(f"Esa operación ya está {closed_word(operation.type)}.", 409)
+    version = _version_of(body, operation)
+    reason = body.get("motivo")
+    if reason not in {r.value for r in ClosureReason}:
+        raise EditProblem("Elige un motivo de la lista.")
+    detail = body.get("detalle")
+    if detail is not None and (not isinstance(detail, str) or len(detail) > MAX_DETAIL):
+        raise EditProblem(f"El detalle puede tener hasta {MAX_DETAIL} caracteres.")
+    if body.get("confirmado") is not True:
+        raise EditProblem("Cerrar una operación hay que confirmarlo.", 409, necesita_confirmacion=True)
+    record_cancel_intent(conn, tenant_id, person_id, operation_id, reason)
+    try:
+        cancel_operation(conn, tenant_id, person_id, True, operation_id=operation_id, reason=reason, detail=" ".join((detail or "").split()) or None, version_read=version)
+    except ChangeConflict as conflict:
+        raise EditProblem(_sentence(str(conflict)), 409) from None
+    return edit_view(load_operation(conn, tenant_id, operation_id))
+
