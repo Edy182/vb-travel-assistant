@@ -32,8 +32,8 @@ class QueryPlan(BaseModel):
         description="search_operations: sales or quotes (one, or a list). aggregate_summary: a figure for a period (commissions, payments due, upcoming trips, conversion, sales). "
                     "look_up_supplier: a supplier or one of its contacts. unsupported: the question needs something none of these give (for example what a document says).")
     one_operation: bool = Field(description="search_operations only: true if the question is about ONE particular sale or quote (its price, dates, hotel, flight, balance...); false for a list or a count.")
-    whole_record: bool = Field(description="search_operations with one_operation true only: true if the person asks for the operation ITSELF, all of its data or its details in general, with no particular fact "
-                                           "('dime de Norma', 'info de Marisol', 'folio 7'); false if they ask for one thing (a time, an amount, a date, a phone, a hotel, who sold it, whether it is paid) or for a list, a count or a figure.")
+    whole_record: bool = Field(description="search_operations with one_operation true only: true if the person asks for the operation ITSELF, all of its data or its details in general, with no particular fact (for example asking to be told about a client by name, or for the data of a client's quote); "
+                                           "false if they ask for one thing (a time, an amount, a date, a phone, a hotel, who sold it, whether it is paid) or for a list, a count or a figure.")
     client: str | None = Field(description="The client's name as the person said it (first name, surname or both), or null.")
     destination: str | None = Field(description="The destination as said, or null.")
     operation_type: Literal["quote", "sale"] | None = Field(description="quote or sale if the question says which, else null. Null when it doesn't say.")

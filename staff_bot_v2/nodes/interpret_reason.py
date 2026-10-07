@@ -32,7 +32,7 @@ MAX_DETAIL = 200
 
 class ReasonReading(BaseModel):
     intent: Literal["cancel", "delete", "reactivate", "other"] = Field(
-        description="What the person wants: cancel (a sale or quote that falls through), delete (erase it: 'bórrala', 'elimínala'), reactivate (bring a cancelled one back), other (anything else, or an answer to a question).")
+        description="What the person wants: cancel (a sale or quote that falls through), delete (erase it from the system), reactivate (bring a cancelled one back), other (anything else, or an answer to a question).")
     reason: Literal[REASONS] | None = Field(description="The reason, from the list, if the message gives one or answers 'why' (a number or words). Null if it does not say or it is not one of the list.")  # type: ignore[valid-type]
     detail: str | None = Field(description="Up to 200 characters of what the person said about why, in their words, or null.")
 
