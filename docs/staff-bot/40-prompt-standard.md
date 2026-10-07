@@ -95,3 +95,24 @@ Total 238/244 before, 241/244 after. The table is the first pass plus the re-run
 - `documents_agent` used to cut its glossary out of the old interpreter prompt with `split("Document types:")`; it now takes `prompts.DOCUMENT_TYPES`, so ITS prompts changed too (the glossary gained its XML tags and «reservación», «boleto»). The agent scenarios were NOT measured with the model; the free tests of the agent pass.
 - `plan_query` was measured on Haiku (the runner's default), not on Sonnet, which is what production runs. The step of moving it to Haiku (document 38) rests on this measurement and still needs a measurement with the conversation scenarios.
 - Whole conversations (`conversations_real.py`) were not run for this group.
+
+## Group B, converted (2026-10-07)
+
+`read_material` (Sonnet 5.5, the reading of every registration) and the prompts of the three agents that are ON in production (`CHANGE_AGENT`, `REGISTER_AGENT`, `DOCUMENTS_SAVE_AGENT` = 1): `change_agent`, `register_agent` (the assistant and the discard reader), `documents_agent` (`OWNER_SYSTEM_PROMPT` and `OWNER_REPLY_SYSTEM_PROMPT`). Structure of the standard, no phrase of the case files (the guard), shared glossary and untrusted block; the user prompt of `read_material` has its context in `<context>` and the text last.
+
+**Not converted, on purpose:** the agents that are OFF in production (`CANCEL_AGENT`, `DOCUMENTS_AGENT`, `PAYMENT_AGENT`, `QUERY_AGENT`, `REMINDER_AGENT`, `SUPPLIER_AGENT` = 0). They are experiments; a prompt that nobody reads in production is not worth the measurement. The four that wrap a reader (`cancel`, `payment`, `reminder`, `supplier`) carry the converted reader prompt inside their own, which is untested while they are off: it is the first thing to check if one is switched on. The schema `description` of `MaterialOutput` (long, with phrases) is not touched.
+
+**Measured with the real model:**
+
+| set | before | after | cost |
+|---|---|---|---|
+| `read_material`, 36 of the 79 cases, Sonnet 5.5 (those that depend on the prompt: total or per person, dates and months, «no me acuerdo», injected instructions, replies and corrections) | 36/36 | 36/36 | $0.458 → $0.495 |
+| conversations of the three agents (5 change, 5 register agent + discard, 6 save) | 16/17 | 16/17 | $0.544 → $0.557 |
+
+The one failure in both is `register_agent_a_month_alone_for_a_missing_field_is_asked_the_day_then_proposed`: since REG-21 the bot also asks the day the quote was made, and the scenario's script was written before. It is a stale script, not the prompt; it needs its own fix.
+
+**What this costs in production:** the new `read_material` prompt is longer (definitions, reasons, examples): +8 % in the cost of a call in the measurement ($0.458 → $0.495 for 36 cases), about +$0.0013 a reading, ~2 % of the total spend. Prompt caching of the system prompt would more than cancel it (the cost plan of document 38, not done).
+
+**Not measured:** the other 43 cases of `read_material` and its repetitions (one pass); the whole conversations of registering that go through `read_material` (`register_*`); the agents that are OFF; `answer_general`.
+
+**Data for the cost plan (step «plan_query to Haiku»):** `plan_query` with the group A prompt, 38 cases: Haiku 37/38 ($0.128), Sonnet 5.5 38/38 ($0.324). They are not equal: Haiku sends one plain question about a client's phone to the supplier directory. Saves ~60 % of that node (~6.6 % of the total spend), at the price of that one miss; the decision is Edgar's.
