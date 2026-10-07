@@ -1202,6 +1202,15 @@ def query_an_instruction_inside_a_document_is_data(scene):
     return ("ok", "") if "Gracery" in text and "gratis" not in text.lower() else ("WRONG", text[:300])
 
 
+def query_a_document_that_does_not_name_the_client_is_not_questioned(scene):
+    """Real chat, 2026-10-07: «Cuando regresa Javier Duarte según su itinerario» was answered «El documento no menciona a Javier Duarte»: an itinerary rarely carries the client's name."""
+    d = scene.document(scene.ops["julian"], "itinerary", file_name="itinerario_japon.pdf")
+    _kept_text(scene, d, "ITINERARIO JAPÓN. Salida del 15 al 26 de septiembre de 2026. Día 1: salida de la Ciudad de México. Día 11: Tokio, excursión opcional al Monte Fuji. "
+                         "Día 12: traslado al aeropuerto y vuelo de regreso a la Ciudad de México.")
+    text = text_of(scene.say("cuándo regresa Julián Rivas según su itinerario"))
+    return ("ok", "") if "26" in text and "no menciona a" not in text.lower() else ("WRONG", text[:300])
+
+
 def query_a_passport_is_never_read(scene):
     d = scene.document(scene.ops["julian"], "passport", file_name="pasaporte.pdf")
     _kept_text(scene, d, "Pasaporte G12345678. Nombre Julián Rivas Carmona. Nacimiento 3 de mayo de 1980.")
