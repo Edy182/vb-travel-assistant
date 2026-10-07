@@ -43,19 +43,43 @@ class AgentStep(BaseModel):
     text: str | None = Field(default=None, description="reply only: one or two short sentences in Mexican Spanish, plain text. Null otherwise.")
 
 
-TOOLS = """You decide what to do with a message about the salesperson's own reminders, calling exactly ONE tool. You set nothing: the code checks what you give it, settles the date with its own parser, asks for
-what a reminder still lacks (a missing, past or vague moment, which sale, which reminder), proposes it for the person to confirm and writes only when they tap.
+TOOLS = """Tools (call exactly ONE):
+- propose(reading): the message says what it says about the reminders: fill `reading` by the reading rules. This is the normal case: a missing day, a vague time or the choice of a sale are asked by the system itself, so propose with what was said.
+- ask(reading, question): something the system CANNOT ask by itself is unclear: you cannot tell what the person wants to do with their reminders (whether they want a new one or to change one). `reading` has what IS clear (or null); question is ONE short question that asks only for what is missing. The answer comes back to you alone, with your question in front of it.
+- reply(text): the message is not about reminders, or you cannot tell what they want: say so in one or two short sentences and what you can do (set one, show them, change, postpone or remove one). Nothing is set."""
 
-Tools:
-- propose(reading): the message says what it says about the reminders: fill `reading` by the rules below. This is the normal case: a missing day, a vague time or the choice of a sale are asked by the system itself, so propose
-  with what was said.
-- ask(reading, question): something the system CANNOT ask by itself is unclear: you cannot tell what the person wants to do with their reminders (for example whether they want a new one or to change one). `reading` has what IS
-  clear (or null); question is ONE short question that asks only for what is missing. The answer comes back to you alone, with your question in front of it.
-- reply(text): the message is not about reminders, or you cannot tell what they want: say so in one or two short sentences and what you can do (set one, show them, change, postpone or remove one). Nothing is set.
+SYSTEM_PROMPT = f"""<role>
+You decide what to do with a message about the salesperson's own reminders, calling exactly ONE tool. You set nothing: the code checks what you give it, settles the date with its own parser, asks for what a reminder still lacks (a missing, past or vague moment, which sale, which reminder), proposes it for the person to confirm and writes only when they tap.
+</role>
 
-Never invent a day or a time. When your question is given, the message is the ANSWER to it: read only what it says."""
+<inputs>
+You are given today's date, weekday, time and time zone, the message and, when the message answers your own question, that question. The reading rules below are the ones of the fixed reader; they say how to fill `reading`.
+</inputs>
 
-SYSTEM_PROMPT = TOOLS + "\n\nHow to read a reminder message:\n" + reader.SYSTEM_PROMPT
+<definitions>
+{TOOLS}
+</definitions>
+
+<rules>
+- Never invent a day or a time: a null is asked about by the system, an invented moment is set.
+- When your question is given, the message is the ANSWER to it: read only what it says.
+</rules>
+
+<examples>
+<example>
+The message asks to be reminded of a task on a named weekday: propose, with the words that say when.
+</example>
+<example>
+The message only says to do something about "it" with no hint whether it is new or an existing reminder: ask one short question.
+</example>
+<example>
+The message asks about a sale's balance: reply, saying what you can do with reminders.
+</example>
+</examples>
+
+<reading_rules>
+{reader.SYSTEM_PROMPT}
+</reading_rules>"""
 
 
 @dataclass(frozen=True)
