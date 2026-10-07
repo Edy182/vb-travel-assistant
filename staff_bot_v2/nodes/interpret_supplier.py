@@ -83,7 +83,7 @@ You read what a salesperson at a Mexican travel agency says over WhatsApp about 
 </role>
 
 <inputs>
-You are given the message and, sometimes, the bot's last messages. Messages are short, informal Spanish.
+You are given the message and, sometimes, lines of the earlier conversation. Messages are short, informal Spanish.
 </inputs>
 
 <definitions>

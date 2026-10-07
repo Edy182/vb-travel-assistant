@@ -103,7 +103,7 @@ def _build_user_prompt(message_text: str, operations: list[OpenOperation], conve
     """The data part of the prompt; the message goes through `json.dumps` so it
     can't break out of its quotes and pass itself off as an instruction."""
     return (
-        f"Open operations:\n{format_operations(operations)}\n\n"
+        f"<operations>\n{format_operations(operations)}\n</operations>\n\n"
         f"{conversation_text(conversation, CONTEXT_RULES)}"
         f"Message: {json.dumps(message_text, ensure_ascii=False)}"
     )

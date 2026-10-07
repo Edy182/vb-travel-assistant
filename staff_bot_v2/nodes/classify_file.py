@@ -113,7 +113,7 @@ def _build_user_prompt(message_text: str, file_name: str, operations: list[OpenO
     itself off as an instruction."""
     listed = format_operations(operations)
     return (
-        f"Open operations:\n{listed}\n\n"
+        f"<operations>\n{listed}\n</operations>\n\n"
         f"Message: {json.dumps(message_text, ensure_ascii=False)}\n"
         f"File name: {json.dumps(file_name, ensure_ascii=False)}"
     )

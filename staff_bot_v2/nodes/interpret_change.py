@@ -124,8 +124,8 @@ def _user_prompt(message_text: str, operation: OperationForChange, today: date, 
         question = "The assistant had shown the changes it was going to make and asked what to correct. The message is the person's ANSWER to that.\n"
     else:
         question = ""
-    return (f"Today is {WEEKDAYS[today.weekday()]} {today.isoformat()}.\nThe operation is a {operation.type} of {json.dumps(operation.client, ensure_ascii=False)}. Current values: "
-            f"{json.dumps(current, ensure_ascii=False)}\n{question}Message: {json.dumps(message_text, ensure_ascii=False)}")
+    return (f"<context>\nToday is {WEEKDAYS[today.weekday()]} {today.isoformat()}.\nThe operation is a {operation.type} of {json.dumps(operation.client, ensure_ascii=False)}. Current values: "
+            f"{json.dumps(current, ensure_ascii=False)}\n{question}</context>\nMessage: {json.dumps(message_text, ensure_ascii=False)}")
 
 
 def _says_amount_per_person(words: str, message: str) -> bool:

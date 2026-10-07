@@ -125,8 +125,8 @@ equivalent_words and equivalent: only when the payment came in another currency 
 def _user_prompt(message_text: str, sale_currency: str, balance: Decimal | None, today: date, asked: str | None = None) -> str:
     owed = "unknown" if balance is None else f"{balance:.2f}"
     question = f"The assistant had asked: {json.dumps(asked, ensure_ascii=False)}. The message is the person's ANSWER to that.\n" if asked else ""
-    return (f"Today is {WEEKDAYS[today.weekday()]} {today.isoformat()}.\nThe sale's currency: {sale_currency}. Still owed on the sale: {owed} {sale_currency}.\n"
-            f"{question}Message: {json.dumps(message_text, ensure_ascii=False)}")
+    return (f"<context>\nToday is {WEEKDAYS[today.weekday()]} {today.isoformat()}.\nThe sale's currency: {sale_currency}. Still owed on the sale: {owed} {sale_currency}.\n{question}</context>\n"
+            f"Message: {json.dumps(message_text, ensure_ascii=False)}")
 
 
 def _day(value: str | None) -> date | None:

@@ -126,7 +126,7 @@ def _user_prompt(message_text: str, now: datetime, tz_name: str, asked: str | No
     question = f"The assistant had asked: {json.dumps(asked, ensure_ascii=False)}. The message is the person's ANSWER to that.\n" if asked else ""
     if asked and current:
         question += f"The reminder is currently set for {WEEKDAYS[current.weekday()]} {current.strftime('%Y-%m-%d %H:%M')}.\n"
-    return (f"Today is {WEEKDAYS[now.weekday()]} {now.date().isoformat()}, it is {now.strftime('%H:%M')} in {tz_name}.\n{question}{conversation_text(conversation, CONTEXT_RULES)}Message: {json.dumps(message_text, ensure_ascii=False)}")
+    return (f"<context>\nToday is {WEEKDAYS[now.weekday()]} {now.date().isoformat()}, it is {now.strftime('%H:%M')} in {tz_name}.\n{question}</context>\n{conversation_text(conversation, CONTEXT_RULES)}Message: {json.dumps(message_text, ensure_ascii=False)}")
 
 
 def _day(value: str | None) -> date | None:

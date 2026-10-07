@@ -102,7 +102,7 @@ detail is what the person said about why, in their own words, up to 200 characte
 
 
 def _user_prompt(message_text: str, asked: bool) -> str:
-    return f"{'The bot just asked the person why it is being cancelled.' if asked else 'This is the first message about it.'}\nMessage: {json.dumps(message_text, ensure_ascii=False)}"
+    return f"<context>\n{'The bot just asked the person why it is being cancelled.' if asked else 'This is the first message about it.'}\n</context>\nMessage: {json.dumps(message_text, ensure_ascii=False)}"
 
 
 def _said_data_entry_error(message: str) -> bool:

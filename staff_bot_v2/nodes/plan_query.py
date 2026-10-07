@@ -131,7 +131,7 @@ Question: what does the voucher of Daniel say. unsupported.
 def _user_prompt(message_text: str, today: date, recent_bot: tuple[str, ...] = (), focus: tuple[str, str] | None = None, previous_user: tuple[str, ...] = ()) -> str:
     """The data part of the prompt. The conversation's context (document 20, sheet 1) is shown only when there is some: without it the prompt is what it was before."""
     context = conversation_text(Conversation(recent_bot, previous_user, focus))
-    return f"Today is {WEEKDAYS[today.weekday()]} {today.isoformat()}.\n{context}Message: {json.dumps(message_text, ensure_ascii=False)}"
+    return f"<context>\nToday is {WEEKDAYS[today.weekday()]} {today.isoformat()}.\n</context>\n{context}Message: {json.dumps(message_text, ensure_ascii=False)}"
 
 
 def _text(value: str | None) -> str | None:
