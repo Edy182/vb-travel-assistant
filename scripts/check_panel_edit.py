@@ -351,6 +351,8 @@ def main() -> int:
             check("xl/worksheets/sheet1.xml" in names, "the file is a real workbook", str(names[:6]))
             strings = book.read("xl/sharedStrings.xml").decode("utf-8") if "xl/sharedStrings.xml" in names else ""
             sheet = book.read("xl/worksheets/sheet1.xml").decode("utf-8")
+        folios = [int(v) for row, v in _re.findall(r'<c r="A(\d+)"[^>]*><v>(\d+)</v>', sheet) if int(row) >= 2]      # the data rows only: row 1 is the header
+        check(len(folios) >= 5 and folios == sorted(folios), "the rows come out by folio, from 1 up", str(folios))
         check("Fecha de venta o cotización" in strings and "Valerie Bala Ruiz" in strings and "Compró por su cuenta" in strings, "headers, names and the closure reason come out with their accents")
         check('state="frozen"' in sheet or "<pane" in sheet, "the header row is frozen")
         check(len(_re.findall(r'<c r="G\d+" s="\d+" t="n">', sheet)) + len(_re.findall(r'<c r="G\d+" s="\d+"><v>', sheet)) >= 3, "the departure dates are real dates (numbers with a date format), not text")

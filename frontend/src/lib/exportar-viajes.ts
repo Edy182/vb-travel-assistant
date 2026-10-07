@@ -73,7 +73,9 @@ export async function exportarViajes(viajes: Viaje[]) {
   const { default: escribir } = await import("write-excel-file/browser");
 
   const encabezado: Celda[] = ENCABEZADOS.map((e) => ({ value: e.titulo, type: String, fontWeight: "bold", backgroundColor: "#f3f4f6" }));
-  const filas = viajes.map((v): Celda[] => {
+  // Por folio, del 1 en adelante, como un libro de registro: la lista llega del servidor con lo último registrado primero (la pantalla la reagrupa por mes, el archivo no). Sin folio, al final.
+  const enOrden = [...viajes].sort((a, b) => (a.folio ?? Number.MAX_SAFE_INTEGER) - (b.folio ?? Number.MAX_SAFE_INTEGER) || a.id - b.id);
+  const filas = enOrden.map((v): Celda[] => {
     const abonado = v.abonado ?? 0;
     const saldo = v.estatus === "vendida" && v.precio_venta !== null ? Math.max((v.precio_venta ?? 0) - abonado, 0) : null;
     return [
