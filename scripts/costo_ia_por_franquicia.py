@@ -44,7 +44,21 @@ def tabla(titulo, encabezado, filas):
         print("  ".join(str(c).ljust(a) for c, a in zip(fila, ancho)))
 
 
+def verificar_base(conn) -> None:
+    """Dice a qué base se conectó (solo su nombre, nunca la dirección ni la contraseña) y para si no es la del bot: sin `llm_traces` es otra base (la del bot viejo, por ejemplo)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT current_database()")
+        (nombre,) = cur.fetchone()
+        cur.execute("SELECT count(*) FILTER (WHERE table_name = 'llm_traces'), count(*) FROM information_schema.tables WHERE table_schema = 'public'")
+        con_trazas, tablas = cur.fetchone()
+    print(f"base: {nombre} ({tablas} tablas)")
+    if not con_trazas:
+        sys.exit("esta base NO tiene `llm_traces`: no es la del bot nuevo. Prueba con la dirección pública de la base que usa el servicio staff-bot-web:\n"
+                 "  DATABASE_URL=\"$(railway variables --service staff-bot-web --kv | grep -a '^DATABASE_PUBLIC_URL=' | cut -d= -f2-)\" python scripts/costo_ia_por_franquicia.py")
+
+
 def reporte(conn, dias: int) -> None:
+    verificar_base(conn)
     with conn.cursor() as cur:
         # 1. por franquicia y por mes
         cur.execute(
