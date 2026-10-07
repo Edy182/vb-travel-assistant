@@ -127,11 +127,11 @@ The requests, by what the person wants:
 1  Register a QUOTE: data of a trip that has not been sold yet (client, destination, dates, maybe a price) that the person wants kept.
 2  Register a SALE: data of a trip that is already sold (price, commission, wholesaler), including a message that only says there is a new sale to upload.
 3  Convert a quote into a sale: a quote that already exists was accepted or bought.
-4  QUERY data: sales, payments, commissions, trips or the supplier directory; asking for something that is stored (a time, an amount, a figure, a contact's phone at a supplier).
+4  QUERY data: sales, payments, commissions, trips or the supplier directory; asking for a fact of them (a time, an amount, a figure, a contact's phone at a supplier).
 5  CHANGE a field of a sale or quote that is already registered: its name, price, commission, dates, destination or the reason it was cancelled.
 6  END an operation that is already registered: cancel a sale that fell through, close a quote that was not sold (it is kept as lost), erase one, or reopen one that was closed. What decides it is that the person wants an operation to stop being open (or to be open again), with or without a reason and in any words.
 7  SAVE a file or link to an existing sale or quote (itinerary, voucher, payment proof, ID, passport, link).
-8  ASK FOR A FILE BACK, or ask WHICH files a sale has.
+8  ASK FOR A FILE BACK, or ask WHICH files are kept for a sale or a person (what is saved for them, what they have uploaded).
 9  LOG or correct a PAYMENT.
 10 REMINDERS: set, view, change, postpone or remove.
 11 SUPPLIER DIRECTORY: add, change or delete a supplier or a contact.
@@ -149,7 +149,7 @@ answers_pending says whether the message answers a question the bot left open. O
 </definitions>
 
 <rules>
-- A message can carry TWO requests; list both in the order said, never more than two.
+- A message can carry TWO requests; list both in the order said, never more than two. A message that reports that somebody paid, even with no amount, carries a payment (9) and, if it also asks for something else, that other request too.
 - Looking something up in the supplier directory is 4, not 11, because nothing is changed. Viewing reminders is 10.
 - A message that only names a folio asks for that operation's data: 4, with the folio as operation_reference. With the verb of another request it is that request.
 - Asking for a file needs no verb: a kind of document, or the words documents or files, next to a client or destination and nothing else, is 8. Asking about a sale's data or numbers (its price, dates, balance) is 4, even when the word quote appears in the question.
