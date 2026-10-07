@@ -19,6 +19,7 @@ import { RiFileTextLine, RiDeleteBinLine } from "@remixicon/react";
 import { getDocumentos, eliminarDocumento, getEdicionVenta, reactivarVenta } from "@/lib/api";
 import { useSesion } from "@/hooks/useSesion";
 import { EditarViaje } from "@/components/tabla/editar-viaje";
+import { CerrarViaje } from "@/components/tabla/cerrar-viaje";
 import {
   Drawer,
   DrawerBody,
@@ -32,7 +33,7 @@ import {
 import { Button } from "@/components/tremor/Button";
 import { Badge } from "@/components/tremor/Badge";
 import { Divider } from "@/components/tremor/Divider";
-import { cuando, dinero, equivalente, equivalentePrecio, fecha } from "@/components/panel";
+import { cuando, dinero, equivalente, equivalentePrecio, fecha, mes } from "@/components/panel";
 import { SISTEMA } from "@/components/tremor/shell";
 import type { Viaje } from "@/components/tabla/columnas-viajes";
 
@@ -63,6 +64,13 @@ function Dato({ etiqueta, valor }: { etiqueta: string; valor?: string | null }) 
       </dd>
     </div>
   );
+}
+
+/** El día en que se vendió o se cotizó, con el año; de un mes solo se sabe el mes y se dice (el cliente no se acordaba del día). */
+function fechaDeLaOperacion(v: Viaje): string | null {
+  if (!v.fecha_cierre) return null;
+  if (v.precision_fecha === "month") return `${mes(v.fecha_cierre.slice(0, 7))} (solo el mes)`;
+  return `${fecha(v.fecha_cierre)} ${v.fecha_cierre.slice(0, 4)}`;
 }
 
 interface Documento {
@@ -162,12 +170,14 @@ export function CajonViaje({
 }) {
   const { es_dueno: esDueno, ver_como: verComo } = useSesion();
   const [editando, setEditando] = useState(false);
+  const [cerrando, setCerrando] = useState(false);
   const [reactivando, setReactivando] = useState(false);
   const idDelViaje = viaje?.id;
 
   // Al cerrar el cajón, o al abrir otra venta, se vuelve a la vista de lectura.
   useEffect(() => {
     setEditando(false);
+    setCerrando(false);
   }, [abierto, idDelViaje]);
 
   if (!viaje) return null;
@@ -225,7 +235,18 @@ export function CajonViaje({
           </DrawerDescription>
         </DrawerHeader>
 
-        {editando ? (
+        {cerrando ? (
+          <CerrarViaje
+            ventaId={viaje.id}
+            cliente={viaje.cliente_nombre}
+            onCancelar={() => setCerrando(false)}
+            onCerrada={() => {
+              setCerrando(false);
+              onCambio(false);
+              onGuardado?.();
+            }}
+          />
+        ) : editando ? (
           <EditarViaje
             ventaId={viaje.id}
             onCancelar={() => setEditando(false)}
@@ -257,6 +278,7 @@ export function CajonViaje({
                   : null
               }
             />
+            <Dato etiqueta={viaje.estatus === "cotizada" || viaje.estatus === "perdida" ? "Fecha de la cotización" : "Fecha de venta"} valor={fechaDeLaOperacion(viaje)} />
             <Dato etiqueta="Proveedor" valor={viaje.proveedor} />
             <Dato etiqueta="Reserva" valor={viaje.numero_reserva} />
             <Dato etiqueta="Staff" valor={viaje.vendedor_nombre} />
@@ -322,6 +344,11 @@ export function CajonViaje({
           {puedeCambiar && abierta ? (
             <Button className="w-full" onClick={() => setEditando(true)}>
               Editar
+            </Button>
+          ) : null}
+          {puedeCambiar && abierta ? (
+            <Button variant="secondary" className="w-full" onClick={() => setCerrando(true)}>
+              {viaje.estatus === "cotizada" ? "Marcar como perdida" : "Cancelar venta"}
             </Button>
           ) : null}
           {puedeCambiar && cerrada ? (

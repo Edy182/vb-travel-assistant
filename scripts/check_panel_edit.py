@@ -123,6 +123,10 @@ def main() -> int:
     with conn.cursor() as cur:
         cur.execute("UPDATE operations SET commission = NULL, supplier_id = NULL, supplier_name = '', settled_on_registration = TRUE WHERE id = %s", (gap,))
     conn.commit()
+    valerie = quote(conn, tenant, owner, "Valerie Bala Ruiz", "Tulum")   # a QUOTE made in August and typed now: it must show in August, never in the month it was typed
+    with conn.cursor() as cur:
+        cur.execute("UPDATE operations SET quote_date = '2026-08-12', created_at = now() WHERE id = %s", (valerie,))
+    conn.commit()
     twin = quote(conn, tenant, owner, "Otra Persona Pérez", "Mérida", kind="sale")   # a second sale of the same client as the open one: a new name must ask for its scope
     with conn.cursor() as cur:
         cur.execute("UPDATE operations SET client_id = (SELECT client_id FROM operations WHERE id = %s) WHERE id = %s", (open_sale, twin))
@@ -278,6 +282,28 @@ def main() -> int:
         page.get_by_text("Tulum").first.wait_for(timeout=30000)
         check(page.get_by_text("Falta comisión").count() == 0 and page.get_by_text("Falta proveedor").count() == 0, "the marks are gone once it is complete")
 
+        # A quote: dated by the day it was made, closed as «perdida» with a reason from the list.
+        page.goto(NEXT + "/dashboard/viajes")
+        page.get_by_text("ago 2026").first.wait_for(timeout=30000)
+        check(page.get_by_role("row").filter(has_text="ago 2026").count() >= 1 and page.get_by_text("Valerie Bala Ruiz").count() == 1, "the quote made in August is in the August group")
+        group_rows = page.get_by_role("row").all_inner_texts()
+        sep = next((i for i, t in enumerate(group_rows) if "ago 2026" in t), None)
+        check(sep is not None and any("Valerie" in t for t in group_rows[sep:sep + 2]), "...and not in the month it was typed", str(group_rows[:4]))
+        open_row(valerie)
+        page.get_by_text("Fecha de la cotización").first.wait_for(timeout=30000)
+        check(page.get_by_text("12 ago 2026").count() == 1, "the drawer shows the day the quote was made, with its name and year")
+        button("Marcar como perdida").click()
+        page.get_by_label("Motivo *").select_option("Compró por su cuenta")
+        page.get_by_label("Detalle (opcional)").fill("lo compró en la página oficial")
+        dialogs.clear()
+        button("Marcar como perdida").click()
+        check(wait_until(lambda: stored(valerie, "status", "closure_reason", "closure_detail") == ("lost", "Compró por su cuenta", "lo compró en la página oficial")), "the owner closes the quote as lost with its reason and detail", str(stored(valerie, "status", "closure_reason", "closure_detail")))
+        check(len(dialogs) == 1 and "Marcar como perdida la cotización de Valerie Bala Ruiz" in dialogs[0] and "Compró por su cuenta" in dialogs[0], "closing asked for confirmation naming the reason", repr(dialogs[-1:]))
+        open_row(valerie)
+        button("Reactivar").wait_for(timeout=30000)
+        check(button("Editar").count() == 0 and button("Marcar como perdida").count() == 0, "a lost quote offers Reactivar and nothing else")
+        button("Cerrar").click()
+
         # Staff sees their own trip and no way to change it.
         staff_ctx = browser.new_context(viewport={"width": 1280, "height": 900})
         staff_ctx.add_cookies(session_of(STAFF_EMAIL))
@@ -285,8 +311,9 @@ def main() -> int:
         staff_page.goto(NEXT + "/dashboard/viajes")
         staff_page.get_by_text("Pedro Soto Díaz").first.click(timeout=60000)
         staff_page.get_by_role("button", name="Cerrar", exact=True).wait_for(timeout=30000)
-        check(staff_page.get_by_role("button", name="Editar", exact=True).count() == 0 and staff_page.get_by_role("button", name="Reactivar", exact=True).count() == 0,
-              "staff sees the drawer of their own sale without Editar or Reactivar")
+        check(staff_page.get_by_role("button", name="Editar", exact=True).count() == 0 and staff_page.get_by_role("button", name="Reactivar", exact=True).count() == 0
+              and staff_page.get_by_role("button", name="Cancelar venta", exact=True).count() == 0 and staff_page.get_by_role("button", name="Marcar como perdida", exact=True).count() == 0,
+              "staff sees the drawer of their own sale without Editar, Reactivar or a way to close it")
         raw = staff_page.request.patch(NEXT + f"/api/crm/ventas/{open_sale}", data='{"version": 1, "cambios": {"destination": "Mérida"}}', headers={"Content-Type": "application/json"})
         check(raw.status == 403 and stored(open_sale, "destination")[0] == "Cancún", "and the server refuses a staff member who tries anyway", str(raw.status))
         browser.close()

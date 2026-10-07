@@ -208,6 +208,7 @@ export interface EdicionVenta {
   otras_ventas_del_cliente: number;
   valores: Record<string, string>;
   campos: CampoEditable[];
+  motivos: string[];   // con lo que se puede cerrar una operación abierta (la misma lista que le pregunta el bot)
 }
 
 export async function getEdicionVenta(id: number): Promise<EdicionVenta> {
@@ -233,6 +234,13 @@ export async function guardarVenta(
   datos: { version: number; cambios: Record<string, string | null>; alcance?: "operation" | "client"; confirmado?: boolean }
 ): Promise<ResultadoEdicion> {
   return resultadoEdicion(await fetchAPI(`/api/crm/ventas/${id}`, { method: "PATCH", body: JSON.stringify(datos) }));
+}
+
+/** Solo un dueño: una venta abierta queda cancelada y una cotización abierta, perdida, con el motivo de la lista. Siempre con confirmación. */
+export async function cerrarVenta(id: number, version: number, motivo: string, detalle: string): Promise<ResultadoEdicion> {
+  const cuerpo: Record<string, unknown> = { version, motivo, confirmado: true };
+  if (detalle.trim()) cuerpo.detalle = detalle.trim();
+  return resultadoEdicion(await fetchAPI(`/api/crm/ventas/${id}/cerrar`, { method: "POST", body: JSON.stringify(cuerpo) }));
 }
 
 /** Solo un dueño: una venta cancelada o una cotización perdida vuelve a estar activa. */
