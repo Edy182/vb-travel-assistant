@@ -55,13 +55,15 @@ def _rows(cur) -> list[dict]:
 
 
 def _sales_rows(conn, tenant_id: int, limit: int = MAX_SALES, person: int | None = None) -> list[dict]:
+    """`fecha_cierre` is the BOOKING day of the row: the sale date, and for a quote its quote date (it was only the sale date, so a quote fell to the day it was typed and showed in the month it was registered, not in the month it
+    was made: 2026-10-06). The panel groups and filters by it."""
     with conn.cursor() as cur:
         cur.execute(f"""
             SELECT o.id, o.folio_number AS folio, c.name AS cliente_nombre, COALESCE(c.phone_e164, '') AS cliente_telefono, COALESCE(v.nombre, '') AS vendedor_nombre,
                    o.destination AS destino, COALESCE(o.hotel, '') AS hotel, o.departure_date AS fecha_ida, o.return_date AS fecha_vuelta,
                    COALESCE(o.sale_price, o.quoted_price) AS precio_venta, o.cost AS costo, o.commission AS comision, COALESCE(o.commission_currency, o.currency) AS moneda_comision, o.currency AS moneda,
                    COALESCE(o.supplier_name, '') AS proveedor, COALESCE(o.booking_number, '') AS numero_reserva, {ESTATUS} AS estatus, COALESCE(o.notes, '') AS notas,
-                   o.created_at, o.sale_date AS fecha_cierre, {PAID} AS abonado, o.payment_due_date AS fecha_limite_pago, COALESCE(o.closure_reason, '') AS motivo_cancelacion,
+                   o.created_at, COALESCE(o.sale_date, o.quote_date) AS fecha_cierre, {PAID} AS abonado, o.payment_due_date AS fecha_limite_pago, COALESCE(o.closure_reason, '') AS motivo_cancelacion,
                    (o.type = 'sale' AND o.status = 'active' AND o.commission IS NULL) AS falta_comision,
                    (o.type = 'sale' AND o.status = 'active' AND o.supplier_id IS NULL AND COALESCE(o.supplier_name, '') = '') AS falta_proveedor
             FROM operations o

@@ -152,6 +152,18 @@ def test_the_last_operation_of_a_client_is_its_booking_day_not_the_day_it_was_re
     assert order == ["Marisol Vega Ruiz", "Julián Rivas Carmona", "Norma Beltrán Ríos"]      # by booking day, newest first: not by when each was typed
 
 
+def test_a_quote_is_dated_by_the_day_it_was_made_not_by_the_day_it_was_typed(panel):
+    """Edgar, 2026-10-06: filtering Viajes by October showed a quote made in August (it was registered in October): the month of a row comes from `fecha_cierre`, which was only the sale date."""
+    typed_late = quote(panel.conn, panel.tenant, panel.person, "Valerie Bala Ruiz", "Cancún")
+    a_sale = sale(panel, "Norma Beltrán Ríos", "Los Cabos")
+    with panel.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET quote_date = '2026-08-12', created_at = now() WHERE id = %s", (typed_late,))
+        cur.execute("UPDATE operations SET sale_date = '2026-09-10', created_at = now() WHERE id = %s", (a_sale,))
+    panel.conn.commit()
+    rows = {r["id"]: r["fecha_cierre"] for r in panel.login().get("/api/crm/ventas").json["ventas"]}
+    assert rows[typed_late] == "2026-08-12" and rows[a_sale] == "2026-09-10"
+
+
 # ---- comisiones ----
 
 def test_commissions_count_only_active_sales_by_month_and_person(panel):
