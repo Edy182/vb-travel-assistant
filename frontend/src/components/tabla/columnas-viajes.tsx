@@ -45,6 +45,8 @@ export interface Viaje {
   abonado: number;
   fecha_limite_pago: string | null;
   motivo_cancelacion?: string;
+  falta_comision?: boolean;   // una venta activa guardada «sin dato» en la comisión
+  falta_proveedor?: boolean;  // ídem en el proveedor
 }
 
 const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {

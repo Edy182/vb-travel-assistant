@@ -119,6 +119,10 @@ def main() -> int:
     closed_sale = quote(conn, tenant, owner, "Marisol Vega Ruiz", "Cancún", kind="sale")
     cancel_operation(conn, tenant, owner, True, operation_id=closed_sale, reason="Desistió")
     quote(conn, tenant, staff, "Pedro Soto Díaz", "Oaxaca", kind="sale")
+    gap = quote(conn, tenant, owner, "Lucía Mora Vega", "Tulum", kind="sale")   # a past sale saved as already settled, «sin dato» in the commission and the supplier
+    with conn.cursor() as cur:
+        cur.execute("UPDATE operations SET commission = NULL, supplier_id = NULL, supplier_name = '', settled_on_registration = TRUE WHERE id = %s", (gap,))
+    conn.commit()
     twin = quote(conn, tenant, owner, "Otra Persona Pérez", "Mérida", kind="sale")   # a second sale of the same client as the open one: a new name must ask for its scope
     with conn.cursor() as cur:
         cur.execute("UPDATE operations SET client_id = (SELECT client_id FROM operations WHERE id = %s) WHERE id = %s", (open_sale, twin))
@@ -253,6 +257,26 @@ def main() -> int:
         button("Reactivar").click()
         check(wait_until(lambda: stored(closed_sale, "status", "closure_reason") == ("active", None)), "reactivating brings it back without its reason", str(stored(closed_sale, "status", "closure_reason")))
         check(len(dialogs) == 1 and "Reactivar la venta de Marisol Vega Ruiz" in dialogs[0], "reactivating asked first", repr(dialogs[-1:]))
+
+        # A sale saved without commission or supplier: marked in Viajes, counted in Comisiones, completed with Editar.
+        page.goto(NEXT + "/dashboard/viajes")
+        page.get_by_text("Falta proveedor").first.wait_for(timeout=30000)
+        check(page.get_by_text("Falta comisión").count() == 1 and page.get_by_text("Falta proveedor").count() == 1, "Viajes marks the sale that has no commission and no supplier, and only that one")
+        page.goto(NEXT + "/dashboard/comisiones")
+        page.get_by_text("Hay 1 venta sin comisión registrada").wait_for(timeout=30000)
+        check(True, "Comisiones says how many sales are missing their commission")
+        open_row(gap)
+        page.get_by_text("Esta venta se guardó sin la comisión ni el proveedor").wait_for(timeout=30000)
+        button("Editar").click()
+        field("Proveedor").fill("Mayoreo Sol")
+        field("Comisión").fill("2500")
+        dialogs.clear()
+        button("Guardar cambios").click()
+        check(wait_until(lambda: float(stored(gap, "commission")[0] or 0) == 2500 and stored(gap, "supplier_name")[0] == "Mayoreo Sol"), "the owner completes the commission and the supplier with Editar", str(stored(gap, "commission", "supplier_name")))
+        check(len(dialogs) == 1 and "Comisión: vacío → 2500" in dialogs[0], "the commission asked for confirmation, showing before and after", repr(dialogs[-1:]))
+        page.goto(NEXT + "/dashboard/viajes")
+        page.get_by_text("Tulum").first.wait_for(timeout=30000)
+        check(page.get_by_text("Falta comisión").count() == 0 and page.get_by_text("Falta proveedor").count() == 0, "the marks are gone once it is complete")
 
         # Staff sees their own trip and no way to change it.
         staff_ctx = browser.new_context(viewport={"width": 1280, "height": 900})

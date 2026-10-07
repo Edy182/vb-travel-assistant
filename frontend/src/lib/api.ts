@@ -58,6 +58,13 @@ export async function getComisiones() {
   return (await res.json()).comisiones ?? [];
 }
 
+/** Las comisiones y cuántas ventas activas no tienen comisión registrada (no están en ninguna suma). */
+export async function getComisionesConAviso(): Promise<{ filas: any[]; sinComision: number }> {
+  const res = await fetchAPI("/api/crm/comisiones");
+  const cuerpo = await res.json();
+  return { filas: cuerpo.comisiones ?? [], sinComision: cuerpo.ventas_sin_comision ?? 0 };
+}
+
 /** Conversión, motivos de cancelación y el corte por mes. */
 export async function getReportes() {
   const res = await fetchAPI("/api/crm/reportes");

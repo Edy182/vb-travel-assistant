@@ -11,7 +11,7 @@
  */
 
 import { useMemo, useState } from "react";
-import { getComisiones } from "@/lib/api";
+import { getComisionesConAviso } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
@@ -33,7 +33,8 @@ import {
 const TODOS = "__todos__";
 
 export default function ComisionesPage() {
-  const { datos: filas, cargando } = useDatos<Comision[]>(getComisiones, []);
+  const { datos: respuesta, cargando } = useDatos<{ filas: Comision[]; sinComision: number }>(getComisionesConAviso, { filas: [], sinComision: 0 });
+  const filas = respuesta.filas;
   const { hayEquipo } = useSesion();
   const columnas = useMemo(() => columnasComisiones({ hayEquipo }), [hayEquipo]);
 
@@ -101,6 +102,13 @@ export default function ComisionesPage() {
               </Select>
               )}
             </div>
+          )}
+
+          {!cargando && respuesta.sinComision > 0 && (
+            <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+              {respuesta.sinComision === 1 ? "Hay 1 venta sin comisión registrada" : `Hay ${respuesta.sinComision} ventas sin comisión registrada`}: su monto vendido sí cuenta, pero
+              su comisión no está en estos totales. En Viajes aparecen marcadas con «Falta comisión»; el dueño puede completarlas con Editar.
+            </p>
           )}
 
           {!cargando && visibles.length > 0 && (

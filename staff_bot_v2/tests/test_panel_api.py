@@ -16,7 +16,7 @@ from staff_bot_v2.webhook import create_app
 
 SECRET = "the-old-apps-session-secret"
 SALE_KEYS = {"id", "folio", "cliente_nombre", "cliente_telefono", "vendedor_nombre", "destino", "hotel", "fecha_ida", "fecha_vuelta", "precio_venta", "costo", "comision", "moneda_comision", "tipo_cambio", "tipo_cambio_comision", "tipo_cambio_hoy", "pesos_pagados", "cubierto_en_pesos", "moneda", "proveedor",
-             "numero_reserva", "estatus", "notas", "created_at", "fecha_cierre", "abonado", "fecha_limite_pago", "motivo_cancelacion"}   # `Viaje` in columnas-viajes.tsx
+             "numero_reserva", "estatus", "notas", "created_at", "fecha_cierre", "abonado", "fecha_limite_pago", "motivo_cancelacion", "falta_comision", "falta_proveedor"}   # `Viaje` in columnas-viajes.tsx
 ROUTES = ["/api/crm/ventas", "/api/crm/clientes", "/api/crm/comisiones", "/api/crm/reportes", "/api/crm/proximos", "/api/crm/ventas/1/documentos", "/api/crm/documentos/1"]
 
 
@@ -161,6 +161,29 @@ def test_commissions_count_only_active_sales_by_month_and_person(panel):
     quote(panel.conn, panel.tenant, panel.person, "Solo Cotizacion", "Paris", price="70000")
     [row] = panel.login().get("/api/crm/comisiones").json["comisiones"]
     assert set(row) == {"mes", "staff", "moneda", "moneda_comision", "viajes", "vendido", "comision", "vendido_mxn_estimado", "vendido_mxn_exacto", "comision_mxn_estimado"} and row["viajes"] == 2 and row["vendido"] == 90000.0 and row["comision"] == 5000.0 and row["staff"] == "Test person"
+
+
+def settled_without_commission_or_supplier(panel, name="Marisol Vega Ruiz", destination="Cancún", *, status="active"):
+    """A past sale saved as already settled with «sin dato» in the commission and the supplier (how the bot leaves it): the table allows it only with `settled_on_registration`."""
+    op = sale(panel, name, destination, status=status)
+    with panel.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET commission = NULL, supplier_id = NULL, supplier_name = '', settled_on_registration = TRUE WHERE id = %s", (op,))
+    panel.conn.commit()
+    return op
+
+
+def test_a_sale_saved_without_commission_or_supplier_is_marked_and_counted_where_its_total_is_missing(panel):
+    complete = sale(panel, "Norma Beltrán Ríos", "Los Cabos", price="50000", commission="3000")
+    open_gap = settled_without_commission_or_supplier(panel)
+    settled_gap_cancelled = settled_without_commission_or_supplier(panel, "Cancelada Sin Dato", "Roma", status="cancelled")
+    panel.login()
+    rows = {r["id"]: r for r in panel.get("/api/crm/ventas").json["ventas"]}
+    assert (rows[complete]["falta_comision"], rows[complete]["falta_proveedor"]) == (False, False)
+    assert (rows[open_gap]["falta_comision"], rows[open_gap]["falta_proveedor"]) == (True, True)
+    assert (rows[settled_gap_cancelled]["falta_comision"], rows[settled_gap_cancelled]["falta_proveedor"]) == (False, False)      # a closed sale is nobody's pending work
+    answer = panel.get("/api/crm/comisiones").json
+    assert answer["ventas_sin_comision"] == 1
+    assert sum(r["viajes"] for r in answer["comisiones"]) == 2 and sum(r["comision"] for r in answer["comisiones"]) == 3000      # both are trips and both are sold; only the commission of one is missing from the sum
 
 
 # ---- reportes ----

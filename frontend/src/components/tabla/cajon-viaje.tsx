@@ -238,6 +238,12 @@ export function CajonViaje({
         ) : (
           <>
         <DrawerBody>
+          {viaje.falta_comision || viaje.falta_proveedor ? (
+            <p role="status" className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+              Esta venta se guardó sin {[viaje.falta_comision ? "la comisión" : "", viaje.falta_proveedor ? "el proveedor" : ""].filter(Boolean).join(" ni ")}.{" "}
+              {puedeCambiar ? "Usa Editar para completarlo." : "Pídele al dueño de la franquicia que lo complete."}
+            </p>
+          ) : null}
           <dl className="divide-y divide-gray-200 dark:divide-gray-800">
             <Dato etiqueta="Teléfono" valor={viaje.cliente_telefono} />
             <Dato etiqueta="Hotel" valor={viaje.hotel} />
