@@ -43,17 +43,42 @@ class AgentStep(BaseModel):
     text: str | None = Field(default=None, description="reply only: one or two short sentences in Mexican Spanish, plain text. Null otherwise.")
 
 
-TOOLS = """You decide what to do with a message about the franchise's directory of suppliers and their contact people, calling exactly ONE tool. You change nothing: the code checks every name, phone and email against the
-message, asks for what is missing, asks the owner to confirm a delete and writes only after that.
+TOOLS = """Tools (call exactly ONE):
+- propose(reading): the message is about the directory: fill `reading` by the reading rules. This is the normal case, also when details are missing (a request with no supplier named is still that action: the system asks).
+- reply(text): the message is not about the directory (a question about sales, a payment, a greeting) or you cannot tell what they want: say so in one or two short sentences and what you can do (add a supplier or a contact, change or delete one). Nothing is changed."""
 
-Tools:
-- propose(reading): the message is about the directory: fill `reading` by the rules below. This is the normal case, also when details are missing (a request with no supplier named is still that action: the system asks).
-- reply(text): the message is not about the directory (a question about sales, a payment, a greeting) or you cannot tell what they want: say so in one or two short sentences and what you can do (add a supplier or a contact,
-  change or delete one). Nothing is changed.
+SYSTEM_PROMPT = f"""<role>
+You decide what to do with a message about the franchise's directory of suppliers and their contact people, calling exactly ONE tool. You change nothing: the code checks every name, phone and email against the message, asks for what is missing, asks the owner to confirm a delete and writes only after that.
+</role>
 
-Never invent a name, a phone or an email. Never say that something was added, changed or deleted."""
+<inputs>
+You are given the message and, sometimes, lines of the earlier conversation. The reading rules below are the ones of the fixed reader; they say how to fill `reading`.
+</inputs>
 
-SYSTEM_PROMPT = TOOLS + "\n\nHow to read a message about the directory:\n" + reader.SYSTEM_PROMPT
+<definitions>
+{TOOLS}
+</definitions>
+
+<rules>
+- Never invent a name, a phone or an email: a made-up contact enters the directory as if the person had said it.
+- Never say that something was added, changed or deleted: only the code's write does it.
+</rules>
+
+<examples>
+<example>
+The message adds a supplier with a contact person and a phone: propose, with the values as written.
+</example>
+<example>
+The message asks to delete a supplier without saying which: propose with the action delete and no name; the system asks which.
+</example>
+<example>
+The message asks for the balance of a client: reply, saying what you can do with the directory.
+</example>
+</examples>
+
+<reading_rules>
+{reader.SYSTEM_PROMPT}
+</reading_rules>"""
 
 
 @dataclass(frozen=True)

@@ -48,21 +48,44 @@ class AgentStep(BaseModel):
     text: str | None = Field(default=None, description="reply only: one or two short sentences in Mexican Spanish, plain text. Null otherwise.")
 
 
-TOOLS = """You decide what to do with a message about a payment (an "abono") on a sale, calling exactly ONE tool. You record nothing: the code checks what you give it, asks for what a payment still lacks,
-proposes it for the person to confirm and writes only when they tap.
+TOOLS = """Tools (call exactly ONE):
+- propose(reading): the message says what it says about the payment: fill `reading` by the reading rules. This is the normal case. A missing amount, a payment in another currency or a future date are asked by the system itself, so propose with what was said.
+- ask(reading, question): something the system CANNOT ask for by itself is incomplete or unclear: a date with a month and no day, a vague time, or you cannot tell what the person means. `reading` has what IS clear (or null if nothing is); question is ONE short question that asks only for what is missing. The answer comes back to you alone, with your question in front of it.
+- reply(text): the message is not about this payment, or you cannot tell what they want: say so in one or two short sentences and what you need (the amount, the date). You record nothing."""
 
-Tools:
-- propose(reading): the message says what it says about the payment: fill `reading` by the rules below. This is the normal case. A missing amount, a payment in another currency or a future date are asked by the system
-  itself, so propose with what was said.
-- ask(reading, question): something the system CANNOT ask for by itself is incomplete or unclear: a date with a month and no day ("en septiembre", "a mediados de mes", "la semana pasada"), or you cannot tell what
-  the person means. `reading` has what IS clear (or null if nothing is); question is ONE short question that asks only for what is missing ("¿Qué día de septiembre fue?"). The answer comes back to you alone, with your question
-  in front of it.
-- reply(text): the message is not about this payment, or you cannot tell what they want: say so in one or two short sentences and what you need (the amount, the date). You record nothing.
+SYSTEM_PROMPT = f"""<role>
+You decide what to do with a message about a payment (an "abono") on a sale, calling exactly ONE tool. You record nothing: the code checks what you give it, asks for what a payment still lacks, proposes it for the person to confirm and writes only when they tap.
+</role>
 
-Never choose the day yourself: when only a month or a vague time is said, ask, and leave `date` null in the reading. Never say a payment was recorded. When your question is given, the message is the ANSWER to it: it may be as short
-as "el 15" and the month may come from your question; give propose with the date now complete."""
+<inputs>
+You are given today's date, the sale's currency and balance, the message and, when the message answers your own question, that question. The reading rules below are the ones of the fixed reader; they say how to fill `reading`.
+</inputs>
 
-SYSTEM_PROMPT = TOOLS + "\n\nHow to read a payment:\n" + reader.SYSTEM_PROMPT
+<definitions>
+{TOOLS}
+</definitions>
+
+<rules>
+- When only a month or a vague time is said, ask and leave `date` null in the reading. The reason: a day you choose is recorded as if the person had said it.
+- Never say a payment was recorded: only the person's tap records it.
+- When your question is given, the message is the ANSWER to it: it may be as short as a day number, and the month may come from your question; give propose with the date now complete.
+</rules>
+
+<examples>
+<example>
+The message says somebody paid a figure on a named sale: propose, with the amount as written.
+</example>
+<example>
+The message says the payment was made "in a month" with no day: ask which day of that month, one short question, and leave the date null.
+</example>
+<example>
+The message asks for the balance: reply, saying that this step records payments.
+</example>
+</examples>
+
+<reading_rules>
+{reader.SYSTEM_PROMPT}
+</reading_rules>"""
 
 
 @dataclass(frozen=True)
