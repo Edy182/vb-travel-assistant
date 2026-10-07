@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "description": "The 20 sentences to read aloud for the voice test (document 41). Read each one NATURALLY, as you would say it to the bot on the phone, as a WhatsApp voice note; numbers and dates as you would really say them. `names`, `amounts` and `dates` are what the transcription must get exactly right (the part that moves money); the text of `say` is only a guide, say it your own way. Sentences 19 and 20: record them in a noisy place (car, street, an open office).",
+  "sentences": [
+    {"id": "a01", "say": "Registra una cotización para Valerie Bala Duarte a Cancún, del veinte al veintisiete de diciembre, dos adultos, cuarenta y ocho mil pesos en total.", "names": ["Valerie Bala Duarte"], "amounts": ["48000"], "dates": ["20 dic", "27 dic"]},
+    {"id": "a02", "say": "Norma Beltrán abonó quince mil quinientos pesos ayer.", "names": ["Norma Beltrán"], "amounts": ["15500"], "dates": []},
+    {"id": "a03", "say": "Cuánto me debe Javier Zaragoza Burgos.", "names": ["Javier Zaragoza Burgos"], "amounts": [], "dates": []},
+    {"id": "a04", "say": "Cambia el precio de la venta de Marisol Ruiz a cincuenta y dos mil.", "names": ["Marisol Ruiz"], "amounts": ["52000"], "dates": []},
+    {"id": "a05", "say": "Cancela la cotización de Fernando Zapata, ya no contestó.", "names": ["Fernando Zapata"], "amounts": [], "dates": []},
+    {"id": "a06", "say": "Recuérdame mañana a las cinco de la tarde cobrarle a Julián Rivas.", "names": ["Julián Rivas"], "amounts": [], "dates": ["17:00"]},
+    {"id": "a07", "say": "Qué hotel dice el itinerario de Ana Duarte.", "names": ["Ana Duarte"], "amounts": [], "dates": []},
+    {"id": "a08", "say": "Nueva venta de Luis Duarte a Los Cabos, setenta y cuatro mil dólares, comisión tres mil quinientos, con el mayorista Mayoreo Sol.", "names": ["Luis Duarte", "Mayoreo Sol"], "amounts": ["74000", "3500"], "dates": []},
+    {"id": "a09", "say": "No, fueron cuatro mil, no cinco mil, el abono de Norma.", "names": ["Norma"], "amounts": ["4000"], "dates": []},
+    {"id": "a10", "say": "Cuántas ventas hice en septiembre.", "names": [], "amounts": [], "dates": ["septiembre"]},
+    {"id": "a11", "say": "Agrega al proveedor Viajes Aurora, contacto Sofía Pérez, cincuenta y cinco, doce treinta y cuatro, cincuenta y seis setenta y ocho.", "names": ["Viajes Aurora", "Sofía Pérez"], "amounts": [], "dates": []},
+    {"id": "a12", "say": "Cuánta comisión llevo este mes.", "names": [], "amounts": [], "dates": []},
+    {"id": "a13", "say": "Julián Rivas aceptó la cotización, ya compró.", "names": ["Julián Rivas"], "amounts": [], "dates": []},
+    {"id": "a14", "say": "La salida es el veinticuatro de enero y el regreso el dos de febrero.", "names": [], "amounts": [], "dates": ["24 ene", "2 feb"]},
+    {"id": "a15", "say": "Pospón el recordatorio de Valerie para el lunes a las diez.", "names": ["Valerie"], "amounts": [], "dates": ["lunes", "10:00"]},
+    {"id": "a16", "say": "Mándame el voucher de Punta Cana.", "names": ["Punta Cana"], "amounts": [], "dates": []},
+    {"id": "a17", "say": "Quítale las notas a la venta de Oaxaca.", "names": ["Oaxaca"], "amounts": [], "dates": []},
+    {"id": "a18", "say": "El abono de Marisol fue de dos mil dólares, equivalen a treinta y seis mil pesos.", "names": ["Marisol"], "amounts": ["2000", "36000"], "dates": []},
+    {"id": "a19", "say": "Cuándo sale el vuelo de Javier Duarte Carmona a Japón.", "names": ["Javier Duarte Carmona"], "amounts": [], "dates": [], "noise": true},
+    {"id": "a20", "say": "Dime de la cotización de Zaragoza.", "names": ["Zaragoza"], "amounts": [], "dates": [], "noise": true}
+  ]
+}
