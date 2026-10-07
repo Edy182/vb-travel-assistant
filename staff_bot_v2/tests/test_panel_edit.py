@@ -284,3 +284,27 @@ def test_reactivating_on_a_stale_view_is_refused(panel):
     assert stale.status_code == 409 and "cambió" in stale.json["error"]
     assert stored(panel.conn, op, "status")[0] == "cancelled"
     assert panel.client.post(f"/api/crm/ventas/{op}/reactivar", json={"confirmado": True}).status_code == 400
+
+
+# ---- completing what a past sale was saved without ----
+
+def test_an_owner_completes_the_commission_and_the_supplier_of_a_past_sale_and_the_marks_go_away(panel):
+    op = a_sale(panel, "Marisol Vega Ruiz", "Cancún")
+    with panel.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET commission = NULL, supplier_id = NULL, supplier_name = '', settled_on_registration = TRUE WHERE id = %s", (op,))
+    panel.conn.commit()
+    as_owner(panel)
+    flags = lambda: next((v["falta_comision"], v["falta_proveedor"]) for v in panel.client.get("/api/crm/ventas").json["ventas"] if v["id"] == op)
+    assert flags() == (True, True) and panel.client.get("/api/crm/comisiones").json["ventas_sin_comision"] >= 1
+    shown = view(panel, op).json["operacion"]["valores"]
+    assert shown["commission"] == "" and shown["supplier"] == ""      # the form shows them empty, ready to be filled
+    assert edit(panel, op, {"supplier": "Mayoreo Sol"}).status_code == 200      # a supplier is not money: no confirmation
+    assert flags() == (True, False)
+    asked = edit(panel, op, {"commission": "2500"})
+    assert asked.status_code == 409 and asked.json["necesita_confirmacion"] is True      # a commission is money: it asks
+    assert edit(panel, op, {"commission": "2500"}, confirmado=True).status_code == 200
+    assert flags() == (False, False)
+    assert stored(panel.conn, op, "commission", "supplier_name")[0] == 2500 and stored(panel.conn, op, "supplier_name")[0] == "Mayoreo Sol"
+    with panel.conn.cursor() as cur:
+        cur.execute("SELECT supplier_id FROM operations WHERE id = %s", (op,))
+        assert cur.fetchone()[0] is not None      # the supplier is a real directory entry, as when the bot writes it

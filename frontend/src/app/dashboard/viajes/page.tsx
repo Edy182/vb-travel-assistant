@@ -335,6 +335,9 @@ export default function ViajesPage() {
                                   #{v.folio}
                                 </span>
                               ) : null}
+                              {v.falta_proveedor ? (
+                                <span className="block text-xs font-normal text-amber-600">Falta proveedor</span>
+                              ) : null}
                             </TableCell>
                             <TableCell>
                               {v.destino}
@@ -349,7 +352,11 @@ export default function ViajesPage() {
                               {dinero(v.precio_venta, v.moneda)}
                             </TableCell>
                             <TableCell className="text-right tabular-nums">
-                              {dinero(v.comision, v.moneda_comision ?? v.moneda)}
+                              {v.falta_comision ? (
+                                <span className="text-xs font-normal text-amber-600">Falta comisión</span>
+                              ) : (
+                                dinero(v.comision, v.moneda_comision ?? v.moneda)
+                              )}
                             </TableCell>
                             <TableCell className="text-right">
                               {!seSigueElPago(v) ? (

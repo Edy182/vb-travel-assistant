@@ -61,7 +61,9 @@ def _sales_rows(conn, tenant_id: int, limit: int = MAX_SALES, person: int | None
                    o.destination AS destino, COALESCE(o.hotel, '') AS hotel, o.departure_date AS fecha_ida, o.return_date AS fecha_vuelta,
                    COALESCE(o.sale_price, o.quoted_price) AS precio_venta, o.cost AS costo, o.commission AS comision, COALESCE(o.commission_currency, o.currency) AS moneda_comision, o.currency AS moneda,
                    COALESCE(o.supplier_name, '') AS proveedor, COALESCE(o.booking_number, '') AS numero_reserva, {ESTATUS} AS estatus, COALESCE(o.notes, '') AS notas,
-                   o.created_at, o.sale_date AS fecha_cierre, {PAID} AS abonado, o.payment_due_date AS fecha_limite_pago, COALESCE(o.closure_reason, '') AS motivo_cancelacion
+                   o.created_at, o.sale_date AS fecha_cierre, {PAID} AS abonado, o.payment_due_date AS fecha_limite_pago, COALESCE(o.closure_reason, '') AS motivo_cancelacion,
+                   (o.type = 'sale' AND o.status = 'active' AND o.commission IS NULL) AS falta_comision,
+                   (o.type = 'sale' AND o.status = 'active' AND o.supplier_id IS NULL AND COALESCE(o.supplier_name, '') = '') AS falta_proveedor
             FROM operations o
             JOIN clients c ON c.id = o.client_id AND c.tenant_id = o.tenant_id
             LEFT JOIN vendedores v ON v.id = o.vendedor_id AND v.tenant_id = o.tenant_id
@@ -258,6 +260,14 @@ def upcoming(conn, tenant_id: int, days: int = 30, rates: Rates | None = None) -
     return data
 
 
+def sales_without_commission(conn, tenant_id: int, months: int = 12) -> int:
+    """How many active sales of the same window as `commissions` have NO commission recorded (a past sale saved with «sin dato»): they are in no total of that screen, so the screen says how many they are."""
+    with conn.cursor() as cur:
+        cur.execute("""SELECT count(*) FROM operations o WHERE o.tenant_id = %s AND o.type = 'sale' AND o.status = 'active' AND o.commission IS NULL
+                       AND COALESCE(o.sale_date, o.created_at::date) >= (date_trunc('month', now()) - (%s || ' months')::interval)::date""", (tenant_id, months))
+        return cur.fetchone()[0]
+
+
 def commissions(conn, tenant_id: int, months: int = 12, rates: Rates | None = None) -> list[dict]:
     rows = _commission_rows(conn, tenant_id, months)
     with conn.cursor() as cur:
@@ -428,7 +438,7 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     @needs_session
     @owners_only
     def crm_commissions(tenant_id):
-        return jsonify({"comisiones": commissions(db(), tenant_id, rates=Rates(db(), rates_fetch))})
+        return jsonify({"comisiones": commissions(db(), tenant_id, rates=Rates(db(), rates_fetch)), "ventas_sin_comision": sales_without_commission(db(), tenant_id)})
 
     @app.get("/api/crm/reportes")
     @needs_session
