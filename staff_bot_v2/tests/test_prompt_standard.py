@@ -34,7 +34,7 @@ def plain(text: str) -> str:
 def quoted_phrases(prompt: str) -> list[str]:
     """What a prompt quotes as an example of what a person says: «...» or "...", long enough to be a sentence."""
     found = re.findall(r"«([^»]+)»", prompt) + re.findall(r'"([^"\n]+)"', prompt)
-    return [p for p in found if len(plain(p)) >= MIN_PHRASE]
+    return [p for p in found if len(plain(p)) >= MIN_PHRASE and " " in plain(p)]   # a single word is vocabulary of the domain (the glossary of kinds of document), never a sentence somebody wrote
 
 
 def strings_of(value):

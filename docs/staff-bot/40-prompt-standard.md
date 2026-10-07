@@ -66,3 +66,29 @@ Already done: request 6 of the router (document 38).
 ## Checklist of a converted prompt
 
 Role in one sentence; every category by condition with its reason; every rule positive with its why; 3 to 5 diverse examples in tags; no phrase of the case files; shared blocks from `prompts.py`; the user prompt tagged; measured before and after on the same cases and model; `CONVERTED` updated; limits of the measurement written in the PR.
+
+## Group A, converted (2026-10-07)
+
+Eight prompts: `classify_file`, `interpret_document_request`, `interpret_payment`, `interpret_change`, `interpret_reminder`, `interpret_supplier`, `interpret_reason`, `plan_query`. All registered in `prompts.CONVERTED`: the guard finds no phrase of the case files in them, and they have role, inputs, definitions, rules with their reasons, 4 to 6 examples and the untrusted-text block.
+
+**Measured with the real model (Haiku 4.5, one pass each; 244 cases; $0.51 before, $0.5 after, ~$0.3 in the re-runs):**
+
+| prompt | before | after | what moved |
+|---|---|---|---|
+| classify_file | 25/25 | 25/25 | f19 fell in the first pass and came back once «other» was defined by what the file shows |
+| interpret_document_request | 24/24 | 24/24 | |
+| interpret_change | 38/38 | 37/38 | c17 (per-person price): the case's own note calls it a known residual of Haiku; nothing is changed either way |
+| interpret_payment | 43/46 | 46/46 | p02, p12, p33 fixed (currency and date said only when the message says them); p38 fell and came back with the scope defined and one example |
+| interpret_reason | 27/27 | 27/27 | |
+| interpret_supplier | 19/19 | 19/19 | s10 fell, came back with «a supplier named and no person: target is supplier» |
+| interpret_reminder | 25/27 | 26/27 | r09 fixed; r24 and r25 fell, came back with «a bare verb is still that action» and «again is not a moment»; r12 is the old known miss |
+| plan_query | 37/38 | 37/38 | w08, w09 fell, came back with «a message that only points at one trip asks for the record»; f05 still misses (before: `unsupported`, now `look_up_supplier`; the same ambiguity: a phone of a person) |
+
+Total 238/244 before, 241/244 after. **The numbers combine the first full pass with the re-runs of the cases that moved (2 runs each); the full set was not repeated after the fixes** (the cost rule of Edgar, 2026-10-07: as little as possible). A case that fell and came back is one run of noise away from a coin toss; the first pass of the real model is where any intermittence will show.
+
+**Deviations, declared:**
+- The user prompts (the data of each turn) and the `CONTEXT_RULES` of reminders, suppliers and document requests were NOT converted: they travel with the conversation, quote phrases, and are measured by the conversation scenarios. Next group.
+- The `description` of each schema field (which also reach the model) were not touched.
+- `documents_agent` used to cut its glossary out of the old interpreter prompt with `split("Document types:")`; it now takes `prompts.DOCUMENT_TYPES`, so ITS prompts changed too (the glossary gained its XML tags and «reservación», «boleto»). The agent scenarios were NOT measured with the model; the free tests of the agent pass.
+- `plan_query` was measured on Haiku (the runner's default), not on Sonnet, which is what production runs. The step of moving it to Haiku (document 38) rests on this measurement and still needs a measurement with the conversation scenarios.
+- Whole conversations (`conversations_real.py`) were not run for this group.

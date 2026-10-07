@@ -17,8 +17,17 @@ from __future__ import annotations
 import hashlib
 
 # The prompts that have been brought to the standard of document 40, as «module:CONSTANT». Each group of prompts is added here WHEN it is rewritten: `tests/test_prompt_standard.py` then checks that
-# it has the structure of the standard and that it quotes no phrase of the evaluation sets (the held-out guard). Empty until the first group.
-CONVERTED: tuple[str, ...] = ()
+# it has the structure of the standard and that it quotes no phrase of the evaluation sets (the held-out guard). Group A (document 40) is registered.
+CONVERTED: tuple[str, ...] = (
+    "staff_bot_v2.nodes.classify_file:SYSTEM_PROMPT",
+    "staff_bot_v2.nodes.interpret_document_request:SYSTEM_PROMPT",
+    "staff_bot_v2.nodes.interpret_payment:SYSTEM_PROMPT",
+    "staff_bot_v2.nodes.interpret_change:SYSTEM_PROMPT",
+    "staff_bot_v2.nodes.interpret_reminder:SYSTEM_PROMPT",
+    "staff_bot_v2.nodes.interpret_supplier:SYSTEM_PROMPT",
+    "staff_bot_v2.nodes.interpret_reason:SYSTEM_PROMPT",
+    "staff_bot_v2.nodes.plan_query:SYSTEM_PROMPT",
+)
 
 # One block for every prompt. `what` finishes the sentence «only <what>», in English, like the prompts: «classify», «read what they want changed».
 UNTRUSTED_TEMPLATE = """<untrusted_text>

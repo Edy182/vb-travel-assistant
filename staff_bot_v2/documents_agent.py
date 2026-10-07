@@ -28,11 +28,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from staff_bot_v2 import llm, spend
+from staff_bot_v2 import llm, prompts, spend
 from staff_bot_v2.contracts import DocumentType, ResultType, User
 from staff_bot_v2.documents_flow import (DRAFT_PREFIX, FLOW, _ask_after_saving_pending, _ask_which_operation_to_send, _operation_options, _say, _saved, deliver_step,
                                          draft_options, keep_for_draft)
-from staff_bot_v2.nodes import interpret_document_request as interpreter
 from staff_bot_v2.nodes.ask_for_data import Option, QuestionKind, Reply, match_option
 from staff_bot_v2.nodes.save_document import attach_pending_document, save_document, set_pending_document_type
 from staff_bot_v2.nodes.check_permission import can_see_sensitive
@@ -64,7 +63,7 @@ class AgentStep(BaseModel):
     text: str | None = Field(description="reply only: what to tell the person, in Mexican Spanish, short, plain text (a question must be ONE short question). Null otherwise.")
 
 
-_TYPES = interpreter.SYSTEM_PROMPT.split("Document types:", 1)[1].split("Rules:", 1)[0].strip()
+_TYPES = prompts.DOCUMENT_TYPES
 
 SYSTEM_PROMPT = f"""You help a salesperson at a Mexican travel agency over WhatsApp with ONE thing: handing them a file that was saved for one of their operations (a sale or a quote). Messages are usually short,
 informal Spanish. You work in steps: at each step you call exactly ONE tool and you see its result before the next step.
