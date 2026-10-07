@@ -333,6 +333,11 @@ def main() -> int:
         other_month.wait_for(timeout=15000)
         label_color = other_month.evaluate("e => getComputedStyle(e).color")
         check(other_month.inner_text().strip() == "Otro mes…" and label_color != "rgb(255, 255, 255)", "«Otro mes…» is readable on the summary", f"{other_month.inner_text()!r} {label_color}")
+        other_month.click()
+        page.get_by_role("option").first.click()
+        page.wait_for_timeout(500)
+        look = page.get_by_label("Otro mes").evaluate("e => { const c = getComputedStyle(e); return [c.backgroundColor, c.color] }")
+        check(look[0] in ("rgba(0, 0, 0, 0)", "transparent", "rgb(255, 255, 255)") and look[1] != "rgb(255, 255, 255)", "a chosen month keeps a plain background and dark letters, like the other buttons", str(look))
         page.screenshot(path=os.path.join(shots, "ui_summary.png"))
         print("screenshot:", os.path.join(shots, "ui_summary.png"))
 
