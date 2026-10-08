@@ -141,13 +141,21 @@ export function BarList({
   );
 }
 
-/** Una barra partida en tramos, y debajo cuánto es cada uno. Los tramos en cero no se dibujan. */
-export function CategoryBar({ tramos }: { tramos: { etiqueta: string; valor: number; color: string }[] }) {
+/** Una barra partida en tramos, y debajo cuánto es cada uno. Los tramos en cero no se dibujan. `formato` da el texto de cada valor (por omisión, el número). */
+export function CategoryBar({
+  tramos,
+  formato = String,
+  vacio = "Aún no hay operaciones cerradas para comparar.",
+}: {
+  tramos: { etiqueta: string; valor: number; color: string }[];
+  formato?: (n: number) => string;
+  vacio?: string;
+}) {
   const total = tramos.reduce((s, t) => s + t.valor, 0);
-  if (!total) return <SinDatos texto="Aún no hay operaciones cerradas para comparar." className="py-6" />;
+  if (!total) return <SinDatos texto={vacio} className="py-6" />;
   return (
     <div>
-      <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full" role="img" aria-label={tramos.map((t) => `${t.etiqueta}: ${t.valor}`).join(", ")}>
+      <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full" role="img" aria-label={tramos.map((t) => `${t.etiqueta}: ${formato(t.valor)}`).join(", ")}>
         {tramos.filter((t) => t.valor > 0).map((t) => (
           <div key={t.etiqueta} className={cx("h-full transition-all", t.color)} style={{ width: `${(t.valor / total) * 100}%` }} />
         ))}
@@ -157,10 +165,86 @@ export function CategoryBar({ tramos }: { tramos: { etiqueta: string; valor: num
           <div key={t.etiqueta} className="flex items-center gap-2">
             <span className={cx("inline-block size-2 rounded-full", t.color)} />
             <dt className="text-gray-600 dark:text-gray-400">{t.etiqueta}</dt>
-            <dd className="font-medium tabular-nums text-gray-900 dark:text-gray-50">{t.valor}</dd>
+            <dd className="font-medium tabular-nums text-gray-900 dark:text-gray-50">{formato(t.valor)}</dd>
           </div>
         ))}
       </dl>
+    </div>
+  );
+}
+
+/** Un embudo: cada paso es una barra centrada, más angosta que la anterior, y dice qué parte del paso previo llegó hasta ahí. Sin datos en el primer paso no dibuja nada. */
+export function Embudo({ pasos }: { pasos: { etiqueta: string; valor: number }[] }) {
+  const primero = pasos[0]?.valor ?? 0;
+  if (!primero) return <SinDatos texto="Aún no hay cotizaciones para medir." className="py-8" />;
+  return (
+    <ol className="space-y-2">
+      {pasos.map((p, i) => {
+        const ancho = Math.max((p.valor / primero) * 100, 6);
+        const previo = i > 0 ? pasos[i - 1].valor : 0;
+        return (
+          <li key={p.etiqueta}>
+            <div className="mb-1 flex items-baseline justify-between text-sm">
+              <span className="text-gray-600 dark:text-gray-400">{p.etiqueta}</span>
+              <span className="tabular-nums text-gray-900 dark:text-gray-50">
+                {p.valor}
+                {i > 0 && previo > 0 && <span className="ml-1.5 text-gray-500">{Math.round((p.valor / previo) * 100)}%</span>}
+              </span>
+            </div>
+            <div className="flex justify-center">
+              <div className="h-7 rounded-md bg-rose-500 transition-all" style={{ width: `${ancho}%`, opacity: 1 - i * 0.28 }} />
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Los viajes que salen, uno por renglón, sobre un eje de semanas que se ajusta al más lejano. `dias` es cuántos faltan (0 = hoy); `nota` va junto a la fecha (la comisión, por ejemplo). */
+export function LineaDeSalidas({ salidas }: { salidas: { id: number; nombre: string; destino: string; dias: number; fecha: string; nota?: string }[] }) {
+  const lejano = Math.max(...salidas.map((s) => s.dias), 0);
+  const paso = Math.max(7, Math.ceil(lejano / 4 / 7) * 7);
+  const rango = paso * 4;
+  const marcas = [0, 1, 2, 3, 4].map((i) => i * paso);
+  const hoy = new Date();
+  const etiqueta = (d: number) => {
+    if (d === 0) return "hoy";
+    const f = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + d);
+    return f.toLocaleDateString("es-MX", { day: "numeric", month: "short" }).replace(".", "");
+  };
+  return (
+    <div className="text-sm">
+      <div className="grid grid-cols-[9rem_1fr] gap-x-3 sm:grid-cols-[15rem_1fr]">
+        <div />
+        <div className="relative h-5 text-xs text-gray-400">
+          {marcas.map((d, i) => (
+            <span key={d} className={cx("absolute whitespace-nowrap", i === 0 ? "" : i === 4 ? "-translate-x-full" : "-translate-x-1/2")} style={{ left: `${(d / rango) * 100}%` }}>{etiqueta(d)}</span>
+          ))}
+        </div>
+        {salidas.map((s) => {
+          const x = Math.min(Math.max((s.dias / rango) * 100, 0), 100);
+          return (
+            <div key={s.id} className="contents">
+              <div className="py-2 leading-tight text-gray-900 dark:text-gray-50">
+                <span className="block truncate text-xs sm:text-sm">{s.nombre}</span>
+                <span className="block truncate text-xs text-gray-500">{s.destino}</span>
+              </div>
+              <div className="relative border-t border-gray-100 dark:border-gray-800">
+                {marcas.map((d) => (
+                  <span key={d} className="absolute inset-y-0 border-l border-gray-100 dark:border-gray-800" style={{ left: `${(d / rango) * 100}%` }} />
+                ))}
+                <span className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500 ring-4 ring-rose-100 dark:ring-rose-500/20" style={{ left: `${x}%` }} />
+                <span className={cx("absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-xs text-gray-500", x > 60 ? "-translate-x-full pr-4" : "pl-4")} style={{ left: `${x}%` }}>
+                  {s.fecha}
+                  {s.nota && <span className="ml-1.5 tabular-nums text-gray-900 dark:text-gray-50">{s.nota}</span>}
+                </span>
+                <span className="invisible block py-4">.</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -32,6 +32,9 @@ import { Encabezado, Fondo, SinDatos, Tarjeta, Vacio } from "@/components/tremor
 const carga = () => <div className="h-56 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" />;
 const AreaChart = dynamic(() => import("@/components/tremor/charts").then((m) => m.AreaChart), { ssr: false, loading: carga });
 const BarList = dynamic(() => import("@/components/tremor/charts").then((m) => m.BarList), { ssr: false, loading: carga });
+const CategoryBar = dynamic(() => import("@/components/tremor/charts").then((m) => m.CategoryBar), { ssr: false, loading: () => <div className="h-10 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" /> });
+const Embudo = dynamic(() => import("@/components/tremor/charts").then((m) => m.Embudo), { ssr: false, loading: carga });
+const LineaDeSalidas = dynamic(() => import("@/components/tremor/charts").then((m) => m.LineaDeSalidas), { ssr: false, loading: carga });
 import {
   Table,
   TableBody,
@@ -93,12 +96,13 @@ interface Resumen {
   viajes: Viaje[];
   comisiones: Comision[];
   conversion: string;
+  porEstatus: Record<string, number>;
   porLiquidar: PorLiquidar[];
   porSalir: PorSalir[];
 }
 
 const VACIO: Resumen = {
-  viajes: [], comisiones: [], conversion: "—", porLiquidar: [], porSalir: [],
+  viajes: [], comisiones: [], conversion: "—", porEstatus: {}, porLiquidar: [], porSalir: [],
 };
 
 const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
@@ -122,6 +126,7 @@ async function cargarResumen(): Promise<Resumen> {
     viajes: v,
     comisiones: c,
     conversion: cerradas ? `${Math.round((n("vendida") / cerradas) * 100)}%` : "—",
+    porEstatus: { vendida: n("vendida"), cotizada: n("cotizada"), perdida: n("perdida"), cancelada: n("cancelada") },
     porLiquidar: p?.por_liquidar ?? [],
     porSalir: p?.por_salir ?? [],
   };
@@ -149,7 +154,7 @@ export default function ResumenPage() {
     if (restringido) router.replace("/dashboard/viajes");
   }, [restringido, router]);
   const { datos, cargando } = useDatos(cargarResumen, VACIO);
-  const { viajes, comisiones, conversion, porLiquidar, porSalir } = datos;
+  const { viajes, comisiones, conversion, porEstatus, porLiquidar, porSalir } = datos;
 
   const [periodo, setPeriodo] = useState<Periodo>("este-mes");
   const hoy = new Date();
@@ -212,6 +217,38 @@ export default function ResumenPage() {
       return acc;
     }, {})
   ).map(([nombre, valor]) => ({ nombre, valor })).sort((a, b) => b.valor - a.valor).slice(0, 5);
+
+  // El embudo: todo lo que se cotizó, lo que ya se cerró (de un modo o de otro) y lo que se vendió.
+  const cotizadasEnTotal = Object.values(porEstatus).reduce((s, n) => s + n, 0);
+  const cerradasEnTotal = cotizadasEnTotal - (porEstatus.cotizada ?? 0);
+  const embudo = [
+    { etiqueta: "Cotizaciones", valor: cotizadasEnTotal },
+    { etiqueta: "Ya cerradas", valor: cerradasEnTotal },
+    { etiqueta: "Vendidas", valor: porEstatus.vendida ?? 0 },
+  ];
+
+  // Antigüedad de saldos, en pesos: lo que está en pesos, tal cual; lo demás al tipo de cambio de hoy, y sin tipo de cambio cuenta cero (como en las gráficas de arriba).
+  const saldo = (v: PorLiquidar) => {
+    const falta = Math.max((v.precio_venta || 0) - (v.abonado || 0), 0);
+    return v.moneda === "MXN" ? falta : falta * (v.tipo_cambio_hoy ?? 0);
+  };
+  const diasPara = (iso: string) => {
+    const t = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+    const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+    return Math.round((new Date(y, (m || 1) - 1, d || 1).getTime() - t.getTime()) / 86400000);
+  };
+  const saldos = { vencido: 0, semana: 0, mes: 0, despues: 0 };
+  for (const v of porLiquidar) {
+    const d = diasPara(v.fecha_limite_pago);
+    saldos[d < 0 ? "vencido" : d <= 7 ? "semana" : d <= 30 ? "mes" : "despues"] += saldo(v);
+  }
+  const salidas = porSalir
+    .map((v) => ({
+      id: v.id, nombre: v.cliente_nombre, destino: v.destino, dias: Math.max(diasPara(v.fecha_ida), 0), fecha: fecha(v.fecha_ida),
+      nota: v.comision ? dinero(v.comision, v.moneda_comision ?? v.moneda) : undefined,
+    }))
+    .sort((a, b) => a.dias - b.dias)
+    .slice(0, 8);
 
   return (
     <PageTransition>
@@ -276,7 +313,19 @@ export default function ResumenPage() {
               septiembre" se mira una vez al mes, "a dos les falta dinero y
               vencen el viernes" se mira a diario. */}
           {porLiquidar.length > 0 && (
-            <Seccion titulo="Por liquidar">
+            <Seccion titulo="Por liquidar" nota="saldos en pesos, por fecha límite">
+              <div className="mb-4">
+                <CategoryBar
+                  formato={pesos}
+                  vacio="No hay saldos por cobrar."
+                  tramos={[
+                    { etiqueta: "Vencido", valor: saldos.vencido, color: "bg-rose-500" },
+                    { etiqueta: "Esta semana", valor: saldos.semana, color: "bg-amber-400" },
+                    { etiqueta: "Este mes", valor: saldos.mes, color: "bg-sky-400" },
+                    { etiqueta: "Después", valor: saldos.despues, color: "bg-gray-300 dark:bg-gray-700" },
+                  ]}
+                />
+              </div>
               <TableRoot>
                 <Table>
                   <caption className="sr-only">
@@ -328,44 +377,7 @@ export default function ResumenPage() {
 
           {porSalir.length > 0 && (
             <Seccion titulo="Por salir" nota={`${lineasDeDinero(comisionPorSalir).join(" + ")} de comisión`}>
-              <TableRoot>
-                <Table>
-                  <caption className="sr-only">
-                    Viajes vendidos que todavía no salen
-                  </caption>
-                  <TableHead>
-                    <TableRow>
-                      <TableHeaderCell>Cliente</TableHeaderCell>
-                      <TableHeaderCell className="hidden md:table-cell">
-                        Destino
-                      </TableHeaderCell>
-                      <TableHeaderCell className="hidden text-right md:table-cell">
-                        Comisión
-                      </TableHeaderCell>
-                      <TableHeaderCell className="text-right">Sale</TableHeaderCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {porSalir.slice(0, 8).map((v) => (
-                      <TableRow key={v.id}>
-                        <TableCell className="font-medium text-gray-900 dark:text-gray-50">
-                          {v.cliente_nombre}
-                        </TableCell>
-                        <TableCell className="hidden md:table-cell">{v.destino}</TableCell>
-                        <TableCell className="hidden text-right tabular-nums md:table-cell">
-                          {dinero(v.comision, v.moneda_comision ?? v.moneda)}
-                        </TableCell>
-                        <TableCell className="text-right text-gray-500">
-                          {fecha(v.fecha_ida)}{" "}
-                          <span className="text-gray-400">
-                            · {cuando(v.fecha_ida).texto}
-                          </span>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableRoot>
+              <LineaDeSalidas salidas={salidas} />
             </Seccion>
           )}
 
@@ -385,8 +397,11 @@ export default function ResumenPage() {
             )}
           </Seccion>
 
-          <div className="grid gap-8 lg:grid-cols-2">
-            <Seccion titulo="Comisión por proveedor" nota="solo ventas en pesos">
+          <div className="grid gap-8 md:grid-cols-2 xl:grid-cols-3">
+            <Seccion titulo="Del cotizar al vender">
+              <Embudo pasos={embudo} />
+            </Seccion>
+            <Seccion titulo="Comisión por proveedor" nota="en pesos">
               {porProveedor.length > 0 ? (
                 <BarList items={porProveedor} formato={pesos} />
               ) : (

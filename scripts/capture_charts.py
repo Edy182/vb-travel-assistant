@@ -99,6 +99,7 @@ def main() -> int:
     conn = prepare_test_database(dsn)
     tenant, owner = provision.create_franchise(conn, franchise=FRANCHISE, email=EMAIL, password=PASSWORD, owner="Dueña Demo", whatsapp="+52 55 5500 2222")
     conn.commit()
+    ops = []
     for offset, client, destination, supplier, price, commission in DEMO:
         op = quote(conn, tenant, owner, client, destination, kind="sale", price=str(price), commission=str(commission), supplier_name=supplier)
         year, month = month_of(offset)
@@ -106,7 +107,22 @@ def main() -> int:
             sold = date(year, month, 12)
             cur.execute("UPDATE operations SET sale_date = %s, quote_date = %s, departure_date = %s, return_date = %s WHERE id = %s",
                         (sold, date(year, month, 3), sold + timedelta(days=60), sold + timedelta(days=67), op))
+        ops.append(op)
         conn.commit()
+    # The most recent nine sales still owe money (due dates from overdue to next month) and leave over the next two months, as in a live franchise;
+    # the older ones are settled and have already travelled.
+    today = date.today()
+    recent = ops[-9:]
+    for op, due, leaves in zip(recent, (-9, 2, 6, 13, 20, 27, 41, 55, 70), (3, 9, 16, 24, 31, 40, 52, 58, 75)):
+        with conn.cursor() as cur:
+            cur.execute("UPDATE operations SET payment_due_date = %s, departure_date = %s, return_date = %s WHERE id = %s",
+                        (today + timedelta(days=due), today + timedelta(days=leaves), today + timedelta(days=leaves + 7), op))
+    # The older sales are paid in full; the recent ones have paid a 30 % deposit.
+    with conn.cursor() as cur:
+        for n, (op, row) in enumerate(zip(ops, DEMO)):
+            paid = row[4] * (0.3 if op in recent else 1)
+            cur.execute("INSERT INTO payments (tenant_id, operation_id, amount, currency, date, recorded_by) VALUES (%s, %s, %s, 'MXN', %s, %s)", (tenant, op, paid, today - timedelta(days=5), owner))
+    conn.commit()
     for i, status in enumerate(["active", "active", "active", "lost", "lost"]):    # quotes: three open and two lost, for the conversion bar
         quote(conn, tenant, owner, f"Cotizacion Demo {i}", "Cancún", status=status)
     print(f"seeded: franchise {tenant}, {len(DEMO)} invented sales and 5 quotes")
