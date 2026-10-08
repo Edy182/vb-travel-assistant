@@ -76,6 +76,14 @@ def test_a_session_made_by_ANOTHER_app_with_the_same_secret_is_read(panel):
     assert panel.get("/api/crm/ventas").status_code == 200 and len(panel.get("/api/crm/ventas").json["ventas"]) == 1
 
 
+def test_the_session_cookie_is_httponly_samesite_and_secure_only_where_the_panel_is_reached_through_https(conn, tmp_path, monkeypatch):
+    """Document 42: HttpOnly and SameSite=Lax always; Secure when `PANEL_COOKIE_SECURE=1` (production), off by default so development over http keeps working."""
+    off = Panel(conn, tmp_path).app.config
+    assert off["SESSION_COOKIE_HTTPONLY"] is True and off["SESSION_COOKIE_SAMESITE"] == "Lax" and off["SESSION_COOKIE_SECURE"] is False
+    monkeypatch.setenv("PANEL_COOKIE_SECURE", "1")
+    assert Panel(conn, tmp_path).app.config["SESSION_COOKIE_SECURE"] is True
+
+
 def test_a_session_signed_with_another_secret_is_not_believed(panel):
     forged = Flask("forger")
     forged.secret_key = "someone-elses-secret"

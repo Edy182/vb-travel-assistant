@@ -1,0 +1,158 @@
+# -*- coding: utf-8 -*-
+"""Failure alerts to the administrator (document 43; the design is document 05 section 12 and document 20 section 6, built 2026-10-08).
+
+Until now a failure left a trace, a dead-letter entry and a short message to the person, and NOBODY was told: it was noticed by reading the chat. This tells the administrator (Edgar), in
+Slack, when:
+  - a turn fails with an unexpected error (`unexpected_failure`), or 3 do within 10 minutes of a franchise (`repeated_failures`, the one to act on);
+  - a message reaches the dead-letter queue and needs manual review (`dead_letter`);
+  - Anthropic rejects calls because of ITS spend cap (`provider_cap`: the bot answers «no disponible» in EVERY franchise);
+  - a franchise reaches its own daily or monthly AI budget (`budget_exceeded`).
+
+Three rules that do not bend:
+  1. **No client data ever leaves in an alert.** Franchise name, kind, the exception's CLASS and where it happened (file, line, function). Never the exception's message (it can carry a name, an amount
+     or a SQL value), never what the person wrote.
+  2. **An alert never breaks a turn.** Every failure to send is logged and swallowed, and the send has a short timeout.
+  3. **The same alert is not repeated** inside its quiet period (30 minutes for failures, 6 hours for Anthropic's cap, 12 hours for a franchise's budget), so a crash loop is one message, not a hundred.
+
+Deviation from the design, declared: document 05 says «alert if it happens while writing, or if 3 happen in 10 minutes». The code cannot tell whether a failure happened while writing, so EVERY unexpected
+failure alerts (deduplicated); with the current volume that is the safer side, and it can be narrowed when there is data on what failures look like.
+
+The sender is a Slack incoming webhook (`ALERT_WEBHOOK_URL`): it does not depend on WhatsApp, which is exactly what may be down when an alert matters. Without the variable the alerts are off and the
+service says so at start. The in-memory state (quiet periods, the window of failures) is per process, which is fine for the one worker that runs turns (document 26)."""
+from __future__ import annotations
+
+import logging
+import os
+import time
+import traceback
+from collections import defaultdict, deque
+from typing import Callable, Protocol
+
+import requests
+
+log = logging.getLogger(__name__)
+
+WINDOW_SECONDS = 600
+BURST = 3
+QUIET_SECONDS = {"unexpected_failure": 1800, "repeated_failures": 1800, "dead_letter": 1800, "provider_cap": 6 * 3600, "budget_exceeded": 12 * 3600}
+
+
+class Sender(Protocol):
+    def send(self, text: str) -> None: ...
+
+
+class SlackWebhook:
+    """Posts `{"text": ...}` to a Slack incoming webhook."""
+
+    def __init__(self, url: str, timeout: float = 5.0):
+        self._url, self._timeout = url, timeout
+
+    def send(self, text: str) -> None:
+        response = requests.post(self._url, json={"text": text}, timeout=self._timeout)
+        if response.status_code != 200:
+            raise RuntimeError(f"Slack answered HTTP {response.status_code}")
+
+
+def where(error: BaseException) -> str:
+    """Where it happened, with no values: the deepest frame of OUR code (`nodes/payment_tools.py:123 in record_payment`), else the exception's own last frame."""
+    frames = traceback.extract_tb(error.__traceback__)
+    ours = [f for f in frames if "staff_bot_v2" in f.filename.replace("\\", "/") and "/tests/" not in f.filename.replace("\\", "/")]
+    frame = (ours or frames or [None])[-1]
+    if frame is None:
+        return "?"
+    name = frame.filename.replace("\\", "/").split("staff_bot_v2/")[-1]
+    return f"{name}:{frame.lineno} in {frame.name}"
+
+
+class Alerts:
+    def __init__(self, sender: Sender, clock: Callable[[], float] = time.monotonic):
+        self._sender, self._clock = sender, clock
+        self._last: dict[tuple, float] = {}
+        self._failures: dict[int | None, deque[float]] = defaultdict(deque)
+
+    def _quiet(self, key: tuple, kind: str) -> bool:
+        """True (and nothing is recorded) when the same alert went out recently; otherwise records it as sent now."""
+        now = self._clock()
+        sent = self._last.get(key)
+        if sent is not None and now - sent < QUIET_SECONDS[kind]:
+            return True
+        self._last[key] = now
+        return False
+
+    def notify(self, kind: str, *, franchise: str, tenant_id: int | None = None, error: BaseException | None = None, scope: str = "") -> bool:
+        """Sends the alert unless it is inside its quiet period. Returns whether it was sent. Never raises."""
+        try:
+            if kind == "unexpected_failure":
+                now = self._clock()
+                window = self._failures[tenant_id]
+                window.append(now)
+                while window and now - window[0] > WINDOW_SECONDS:
+                    window.popleft()
+                if len(window) >= BURST:
+                    kind = "repeated_failures"
+            text = self._text(kind, franchise, error, scope, len(self._failures[tenant_id]) if tenant_id in self._failures else 0)
+            key = (kind, tenant_id if kind != "provider_cap" else None, type(error).__name__ if kind == "unexpected_failure" else scope)
+            if self._quiet(key, kind):
+                return False
+            self._sender.send(text)
+            return True
+        except Exception:  # noqa: BLE001 - an alert must never break a turn
+            log.exception("alert %s not sent", kind)
+            return False
+
+    @staticmethod
+    def _text(kind: str, franchise: str, error: BaseException | None, scope: str, count: int) -> str:
+        if kind == "unexpected_failure":
+            return (f"⚠️ *Fallo inesperado del bot* · {franchise}\nTipo: `{type(error).__name__}` en `{where(error)}`\n"
+                    "La persona recibió la respuesta corta de error y el mensaje quedó en la cola para reintento.")
+        if kind == "repeated_failures":
+            return (f"🚨 *{count} fallos del bot en {WINDOW_SECONDS // 60} minutos* · {franchise}\nÚltimo: `{type(error).__name__}` en `{where(error)}`\n"
+                    "Esto ya no es un tropiezo aislado: hay que mirarlo.")
+        if kind == "dead_letter":
+            return (f"📥 *Un mensaje pasó a revisión manual* · {franchise}\nNo se perdió: sigue en la cola (`inbox`, `failed_at`). Se agotaron los reintentos y la persona no tuvo respuesta completa.")
+        if kind == "provider_cap":
+            return ("🛑 *Anthropic rechazó llamadas por su tope de gasto*\nEl bot contesta «no disponible» en TODAS las franquicias hasta que se suba el tope o llegue el día 1 del mes.")
+        if kind == "budget_exceeded":
+            return f"💸 *{franchise} llegó a su presupuesto {scope or ''} de IA*\nEl bot le contesta «no disponible» hasta que se renueve; no afecta a las demás franquicias."
+        raise ValueError(kind)
+
+
+_alerts: Alerts | None = None
+
+
+def configure(alerts: Alerts | None) -> None:
+    """Called once by the service at start (and by tests). `None` turns the alerts off."""
+    global _alerts
+    _alerts = alerts
+
+
+def from_env(env=None) -> Alerts | None:
+    """An `Alerts` over the Slack webhook of `ALERT_WEBHOOK_URL`, or None if it is not set (alerts off). A URL that is not https is refused: an alert is never sent in the clear."""
+    url = ((env if env is not None else os.environ).get("ALERT_WEBHOOK_URL") or "").strip()
+    if not url:
+        return None
+    if not url.startswith("https://"):
+        log.warning("ALERT_WEBHOOK_URL is not an https address: alerts stay off")
+        return None
+    return Alerts(SlackWebhook(url))
+
+
+def franchise_name(conn, tenant_id: int | None) -> str:
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT name FROM tenants WHERE id = %s", (tenant_id,))
+            row = cur.fetchone()
+        return row[0] if row else f"franquicia #{tenant_id}"
+    except Exception:  # noqa: BLE001 - the connection may be in a failed transaction: the alert still goes, with the number
+        return f"franquicia #{tenant_id}"
+
+
+def notify(kind: str, conn, tenant_id: int | None, *, error: BaseException | None = None, scope: str = "") -> None:
+    """The call the rest of the code makes. A no-op while the alerts are off; never raises."""
+    alerts = _alerts
+    if alerts is None:
+        return
+    try:
+        alerts.notify(kind, franchise=franchise_name(conn, tenant_id), tenant_id=tenant_id, error=error, scope=scope)
+    except Exception:  # noqa: BLE001
+        log.exception("alert %s not sent", kind)

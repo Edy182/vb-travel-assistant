@@ -27,7 +27,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
-from staff_bot_v2 import llm, prompts
+from staff_bot_v2 import alerts, llm, prompts
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -119,12 +119,14 @@ def check_budget(conn, tenant_id: int) -> None:
     if daily_budget is not None:
         spent = spend_today(conn, tenant_id)
         if spent >= float(daily_budget):
+            alerts.notify("budget_exceeded", conn, tenant_id, scope="diario")
             raise BudgetExceeded(
                 f"daily cap reached for tenant {tenant_id}: ${spent:.4f} >= ${daily_budget}"
             )
     if monthly_budget is not None:
         spent = spend_this_month(conn, tenant_id)
         if spent >= float(monthly_budget):
+            alerts.notify("budget_exceeded", conn, tenant_id, scope="mensual")
             raise BudgetExceeded(
                 f"monthly cap reached for tenant {tenant_id}: ${spent:.4f} >= ${monthly_budget}"
             )
@@ -173,6 +175,7 @@ def call_model_with_spend(
         )
     except Exception as e:
         if _is_provider_cap(adapter.provider, e):
+            alerts.notify("provider_cap", conn, tenant_id)
             raise ProviderCapError(adapter.provider, e) from e
         raise
     log_call(conn, tenant_id, node, result, salesperson_id=salesperson_id, prompt_version=prompts.version_of(system))

@@ -30,6 +30,8 @@ from typing import Callable, Optional
 import psycopg
 from psycopg.types.json import Jsonb
 
+from staff_bot_v2 import alerts
+
 log = logging.getLogger(__name__)
 
 TEXT_WINDOW_SECONDS = 4  # same values the current bot already proved out (app.py)
@@ -193,6 +195,8 @@ def requeue_stale_claims(conn, lease_seconds: int = LEASE_SECONDS, max_attempts:
             RETURNING i.tenant_id, i.vendedor_id, i.failed_at IS NOT NULL
         """, {"lease": lease_seconds, "max": max_attempts})
         rows = cur.fetchall()
+        for tenant in sorted({tenant for tenant, _, dead in rows if dead}):
+            alerts.notify("dead_letter", conn, tenant)
         requeued = sorted({(tenant, person) for tenant, person, dead in rows if not dead})
         for tenant, person in requeued:
             cur.execute(
@@ -207,9 +211,9 @@ def requeue_stale_claims(conn, lease_seconds: int = LEASE_SECONDS, max_attempts:
     return requeued
 
 
-def mark_failed(conn, message_id: int, error: str, max_attempts: int = MAX_ATTEMPTS) -> None:
+def mark_failed(conn, message_id: int, error: str, max_attempts: int = MAX_ATTEMPTS) -> bool:
     """Dead-letter queue: adds one attempt and, past `max_attempts`, sets
-    `failed_at` for manual review (it doesn't disappear, document 05)."""
+    `failed_at` for manual review (it doesn't disappear, document 05). Returns whether this attempt sent the message to manual review."""
     with conn.cursor() as cur:
         cur.execute("""
             UPDATE inbox
@@ -217,8 +221,11 @@ def mark_failed(conn, message_id: int, error: str, max_attempts: int = MAX_ATTEM
                 error = %s,
                 failed_at = CASE WHEN attempts + 1 >= %s THEN now() ELSE failed_at END
             WHERE id = %s
+            RETURNING failed_at IS NOT NULL
         """, (error, max_attempts, message_id))
+        row = cur.fetchone()
     conn.commit()
+    return bool(row and row[0])
 
 
 def _seconds_until_next_expiry(conn, cap_seconds: int) -> float:

@@ -8,7 +8,7 @@ import os
 import pytest
 from pydantic import BaseModel
 
-from staff_bot_v2 import spend, llm
+from staff_bot_v2 import alerts, llm, spend
 
 DSN = os.environ.get("STAFF_BOT_DEV_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DSN, reason="STAFF_BOT_DEV_DATABASE_URL not configured")
@@ -135,6 +135,39 @@ def test_call_model_with_spend_reraises_as_provider_cap_error(conn, tenant_id):
         spend.call_model_with_spend(conn, tenant_id, "test_node", _AdapterThatRejectsForCap(),
                                      system="s", user="u", schema=_TestResponse)
     assert exc_info.value.original is real_error
+
+
+def test_the_provider_cap_and_a_franchise_budget_alert_the_administrator(conn, tenant_id):
+    """Document 43: Anthropic's cap (every franchise stops) and a franchise's own budget each raise one alert, without the provider's message."""
+    import anthropic
+    import httpx2
+    sent = []
+    alerts.configure(alerts.Alerts(type("Sender", (), {"send": lambda self, text: sent.append(text)})()))
+    try:
+        request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+        capped = anthropic.BadRequestError("You have reached your specified workspace API usage limits.", response=httpx2.Response(400, request=request), body=None)
+
+        class Rejects(_FakeAdapter):
+            provider = "anthropic"
+
+            def call(self, **kwargs):
+                raise capped
+
+        with pytest.raises(spend.ProviderCapError):
+            spend.call_model_with_spend(conn, tenant_id, "test_node", Rejects(), system="s", user="u", schema=_TestResponse)
+        with conn.cursor() as cur:
+            cur.execute("UPDATE tenants SET presupuesto_diario_usd = 0.0001, presupuesto_mensual_usd = NULL WHERE id = %s", (tenant_id,))
+        conn.commit()
+        spend.log_call(conn, tenant_id, "n", llm.CallResult(output=_TestResponse(number=1), provider="anthropic", model="m", input_tokens=10, output_tokens=10, cost_usd=0.01, latency_seconds=0.01, attempts=1), salesperson_id=None)
+        with pytest.raises(spend.BudgetExceeded):
+            spend.check_budget(conn, tenant_id)
+        assert len(sent) == 2 and "Anthropic" in sent[0] and "presupuesto diario" in sent[1]
+        assert "workspace" not in sent[0]
+    finally:
+        alerts.configure(None)
+        with conn.cursor() as cur:
+            cur.execute("UPDATE tenants SET presupuesto_diario_usd = NULL WHERE id = %s", (tenant_id,))
+        conn.commit()
 
 
 def test_a_provider_cap_error_is_not_retried(conn, tenant_id):

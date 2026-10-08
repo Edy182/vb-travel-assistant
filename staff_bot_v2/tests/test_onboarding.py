@@ -20,6 +20,16 @@ def fresh():
     return {"franchise": f"Bumeran Polaris {token}", "email": f"agencia-{token}@example.test", "owner": "Socia Prueba", "whatsapp": "57" + "".join(random.choice("0123456789") for _ in range(8)), "slug": f"polaris-{token}"}
 
 
+def test_a_franchise_is_born_with_a_ceiling_on_its_ai_spend(conn):
+    """A NULL budget is no cap: a franchise of a third party (or a loop) could spend without limit and, with Anthropic's own cap reached, stop the bot for everyone (document 42)."""
+    tenant, _ = provision.create_franchise(conn, password=PASSWORD, **fresh())
+    with conn.cursor() as cur:
+        cur.execute("SELECT presupuesto_diario_usd, presupuesto_mensual_usd FROM tenants WHERE id = %s", (tenant,))
+        daily, monthly = cur.fetchone()
+    assert float(daily) == provision.DEFAULT_DAILY_BUDGET_USD and float(monthly) == provision.DEFAULT_MONTHLY_BUDGET_USD
+    assert 0 < daily < monthly
+
+
 def test_a_franchise_is_born_without_a_login_and_its_owner_has_one_and_the_bot_recognizes_them(conn):
     data = fresh()
     tenant, owner = provision.create_franchise(conn, password=PASSWORD, **data)
