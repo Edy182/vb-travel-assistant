@@ -145,3 +145,28 @@ def test_the_slack_sender_posts_the_text_and_treats_anything_but_200_as_a_failur
 
 def test_where_points_at_our_code_not_at_a_library():
     assert "test_alerts.py" in where(failure())
+
+
+def test_three_failed_voice_notes_in_ten_minutes_alert_and_one_or_two_do_not(rig):
+    alert, outbox, clock = rig
+    for _ in range(2):
+        assert not alert.notify("voice_failure", franchise="Polaris", tenant_id=1, error=failure(), scope="the provider did not answer: ReadTimeout")
+        clock.after(30)
+    assert alert.notify("voice_failure", franchise="Polaris", tenant_id=1, error=failure(), scope="the provider did not answer: ReadTimeout")
+    assert "3 notas de voz" in outbox.texts[0] and "ReadTimeout" in outbox.texts[0] and "Polaris" in outbox.texts[0]
+
+
+def test_a_rejected_voice_key_alerts_at_once_for_every_franchise_and_only_every_six_hours(rig):
+    alert, outbox, clock = rig
+    assert alert.notify("voice_failure", franchise="Polaris", tenant_id=1, error=failure(), scope="the provider answered HTTP 401", urgent=True)
+    assert not alert.notify("voice_failure", franchise="Otra", tenant_id=2, error=failure(), scope="the provider answered HTTP 401", urgent=True)
+    assert "NINGUNA franquicia" in outbox.texts[0]
+    clock.after(6 * 3600 + 1)
+    assert alert.notify("voice_failure", franchise="Polaris", tenant_id=1, error=failure(), scope="the provider answered HTTP 403", urgent=True)
+
+
+def test_a_web_error_says_the_route_the_class_and_the_place_and_nothing_of_the_request(rig):
+    alert, outbox, _ = rig
+    assert alert.notify("web_error", franchise="Polaris", tenant_id=1, error=failure("Julián Rivas 5512345678"), scope="PATCH /api/crm/ventas/<int:operation_id>")
+    [text] = outbox.texts
+    assert "PATCH /api/crm/ventas/<int:operation_id>" in text and "ValueError" in text and "Julián" not in text and "5512345678" not in text

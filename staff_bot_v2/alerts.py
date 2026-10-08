@@ -34,7 +34,8 @@ log = logging.getLogger(__name__)
 
 WINDOW_SECONDS = 600
 BURST = 3
-QUIET_SECONDS = {"unexpected_failure": 1800, "repeated_failures": 1800, "dead_letter": 1800, "provider_cap": 6 * 3600, "budget_exceeded": 12 * 3600}
+QUIET_SECONDS = {"unexpected_failure": 1800, "repeated_failures": 1800, "dead_letter": 1800, "provider_cap": 6 * 3600, "budget_exceeded": 12 * 3600,
+                 "web_error": 1800, "voice_failures": 1800, "voice_key": 6 * 3600}
 
 
 class Sender(Protocol):
@@ -65,10 +66,11 @@ def where(error: BaseException) -> str:
 
 
 class Alerts:
-    def __init__(self, sender: Sender, clock: Callable[[], float] = time.monotonic):
-        self._sender, self._clock = sender, clock
+    def __init__(self, sender: Sender, clock: Callable[[], float] = time.monotonic, on_send_failure: Callable[[], None] | None = None):
+        self._sender, self._clock, self._on_send_failure = sender, clock, on_send_failure
         self._last: dict[tuple, float] = {}
         self._failures: dict[int | None, deque[float]] = defaultdict(deque)
+        self._voice: dict[int | None, deque[float]] = defaultdict(deque)
 
     def _quiet(self, key: tuple, kind: str) -> bool:
         """True (and nothing is recorded) when the same alert went out recently; otherwise records it as sent now."""
@@ -79,9 +81,21 @@ class Alerts:
         self._last[key] = now
         return False
 
-    def notify(self, kind: str, *, franchise: str, tenant_id: int | None = None, error: BaseException | None = None, scope: str = "") -> bool:
-        """Sends the alert unless it is inside its quiet period. Returns whether it was sent. Never raises."""
+    def notify(self, kind: str, *, franchise: str, tenant_id: int | None = None, error: BaseException | None = None, scope: str = "", urgent: bool = False) -> bool:
+        """Sends the alert unless it is inside its quiet period. Returns whether it was sent. Never raises. `scope` is a short text that WE wrote (a route, «HTTP 429»), never an exception's message."""
         try:
+            if kind == "voice_failure":
+                now = self._clock()
+                window = self._voice[tenant_id]
+                window.append(now)
+                while window and now - window[0] > WINDOW_SECONDS:
+                    window.popleft()
+                if urgent:
+                    kind = "voice_key"
+                elif len(window) >= BURST:
+                    kind = "voice_failures"
+                else:
+                    return False                                       # one or two failed notes are the network; three in ten minutes are a problem
             if kind == "unexpected_failure":
                 now = self._clock()
                 window = self._failures[tenant_id]
@@ -90,14 +104,20 @@ class Alerts:
                     window.popleft()
                 if len(window) >= BURST:
                     kind = "repeated_failures"
-            text = self._text(kind, franchise, error, scope, len(self._failures[tenant_id]) if tenant_id in self._failures else 0)
-            key = (kind, tenant_id if kind != "provider_cap" else None, type(error).__name__ if kind == "unexpected_failure" else scope)
+            count = len(self._voice[tenant_id]) if kind.startswith("voice") else (len(self._failures[tenant_id]) if tenant_id in self._failures else 0)
+            text = self._text(kind, franchise, error, scope, count)
+            key = (kind, None if kind in ("provider_cap", "voice_key") else tenant_id, type(error).__name__ if kind == "unexpected_failure" else scope)
             if self._quiet(key, kind):
                 return False
             self._sender.send(text)
             return True
         except Exception:  # noqa: BLE001 - an alert must never break a turn
             log.exception("alert %s not sent", kind)
+            if self._on_send_failure is not None:
+                try:
+                    self._on_send_failure()                            # the delivery itself failed: report it through the heartbeat's own channels (document 43)
+                except Exception:  # noqa: BLE001
+                    log.exception("could not report the failed alert delivery")
             return False
 
     @staticmethod
@@ -112,6 +132,15 @@ class Alerts:
             return (f"📥 *Un mensaje pasó a revisión manual* · {franchise}\nNo se perdió: sigue en la cola (`inbox`, `failed_at`). Se agotaron los reintentos y la persona no tuvo respuesta completa.")
         if kind == "provider_cap":
             return ("🛑 *Anthropic rechazó llamadas por su tope de gasto*\nEl bot contesta «no disponible» en TODAS las franquicias hasta que se suba el tope o llegue el día 1 del mes.")
+        if kind == "web_error":
+            return (f"🌐 *Error 500 en el panel o el webhook* · {franchise}\nRuta: `{scope}`\nTipo: `{type(error).__name__}` en `{where(error)}`\n"
+                    "Quien lo pidió vio un error; el servidor sigue arriba.")
+        if kind == "voice_failures":
+            return (f"🎙️ *{count} notas de voz sin transcribir en {WINDOW_SECONDS // 60} minutos* · {franchise}\nÚltimo motivo: {scope or 'desconocido'}.\n"
+                    "Las personas recibieron «no pude entender el audio»; el texto sigue funcionando.")
+        if kind == "voice_key":
+            return (f"🔑 *Gemini rechazó la llave de las notas de voz* ({scope or 'HTTP 401/403'})\nLas notas de voz no funcionan en NINGUNA franquicia hasta que se corrija `GEMINI_API_KEY` "
+                    "(revocada, sin saldo o sin permiso).")
         if kind == "budget_exceeded":
             return f"💸 *{franchise} llegó a su presupuesto {scope or ''} de IA*\nEl bot le contesta «no disponible» hasta que se renueve; no afecta a las demás franquicias."
         raise ValueError(kind)
@@ -126,7 +155,7 @@ def configure(alerts: Alerts | None) -> None:
     _alerts = alerts
 
 
-def from_env(env=None) -> Alerts | None:
+def from_env(env=None, on_send_failure: Callable[[], None] | None = None) -> Alerts | None:
     """An `Alerts` over the Slack webhook of `ALERT_WEBHOOK_URL`, or None if it is not set (alerts off). A URL that is not https is refused: an alert is never sent in the clear."""
     url = ((env if env is not None else os.environ).get("ALERT_WEBHOOK_URL") or "").strip()
     if not url:
@@ -134,7 +163,7 @@ def from_env(env=None) -> Alerts | None:
     if not url.startswith("https://"):
         log.warning("ALERT_WEBHOOK_URL is not an https address: alerts stay off")
         return None
-    return Alerts(SlackWebhook(url))
+    return Alerts(SlackWebhook(url), on_send_failure=on_send_failure)
 
 
 def franchise_name(conn, tenant_id: int | None) -> str:
@@ -147,12 +176,13 @@ def franchise_name(conn, tenant_id: int | None) -> str:
         return f"franquicia #{tenant_id}"
 
 
-def notify(kind: str, conn, tenant_id: int | None, *, error: BaseException | None = None, scope: str = "") -> None:
+def notify(kind: str, conn, tenant_id: int | None, *, error: BaseException | None = None, scope: str = "", urgent: bool = False) -> None:
     """The call the rest of the code makes. A no-op while the alerts are off; never raises."""
     alerts = _alerts
     if alerts is None:
         return
     try:
-        alerts.notify(kind, franchise=franchise_name(conn, tenant_id), tenant_id=tenant_id, error=error, scope=scope)
+        name = franchise_name(conn, tenant_id) if tenant_id is not None else "sin sesión"
+        alerts.notify(kind, franchise=name, tenant_id=tenant_id, error=error, scope=scope, urgent=urgent)
     except Exception:  # noqa: BLE001
         log.exception("alert %s not sent", kind)

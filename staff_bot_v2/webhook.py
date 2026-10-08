@@ -43,9 +43,9 @@ import os
 import re
 from urllib.parse import quote
 
-from flask import Flask, Response, abort, g, request
+from flask import Flask, Response, abort, g, request, session
 
-from staff_bot_v2 import chat_upload, download_links, inbound, outbound
+from staff_bot_v2 import alerts, chat_upload, download_links, inbound, outbound
 from staff_bot_v2.respond import lookup_destination
 from staff_bot_v2.storage import ObjectNotFound, StorageError, safe_name
 
@@ -237,6 +237,18 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
             log.info("upload page: %s -> %s device=%s%s", request.method, response.status_code, device_of(request.headers.get("User-Agent", "")),
                      f" bytes={request.content_length} ext={g.get('upload_extension', '-')}" if request.method == "POST" else "")   # the route notes the extension; the body is NOT parsed here (a too-large one would raise again)
         return response
+
+    @app.errorhandler(Exception)
+    def unexpected(error):
+        """An exception nobody handled: the person who asked gets the default 500 and the administrator an alert with the route, the class and the place (document 43), never the data of the request.
+        A 404, a 413 or any other HTTP error is an answer, not a failure: it goes through untouched."""
+        from werkzeug.exceptions import HTTPException, InternalServerError
+        if isinstance(error, HTTPException):
+            return error
+        log.exception("unhandled error in %s %s", request.method, request.path)
+        rule = request.url_rule.rule if request.url_rule else "?"
+        alerts.notify("web_error", None, session.get("tenant_id"), error=error, scope=f"{request.method} {rule}")
+        return InternalServerError()
 
     @app.errorhandler(413)
     def too_large(_error):

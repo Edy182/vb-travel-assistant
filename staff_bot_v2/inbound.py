@@ -30,7 +30,7 @@ from typing import Callable, Optional
 import psycopg
 from psycopg.types.json import Jsonb
 
-from staff_bot_v2 import alerts
+from staff_bot_v2 import alerts, heartbeat
 
 log = logging.getLogger(__name__)
 
@@ -312,6 +312,7 @@ def listen_and_claim(
                     # doesn't matter how many arrived, any one of them
                     # triggers the same sweep via `claim_expired_bursts` below.
                     next(listen_conn.notifies(timeout=wait), None)
+                    heartbeat.touch()                                  # the loop is alive: the external monitor is told so (document 43)
 
                     if stop is not None and stop.is_set():
                         return
