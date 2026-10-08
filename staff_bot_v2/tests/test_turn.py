@@ -417,16 +417,28 @@ def test_a_web_link_is_handed_over_as_it_is_and_nothing_of_ours_is_signed(scene)
 
 
 def test_send_document_refuses_a_row_of_another_franchise_even_under_this_franchises_operation(conn, tmp_path):
-    """The foreign key doesn't tie a document's tenant to its operation's tenant, so the query must."""
-    from staff_bot_v2 import documents_flow
+    """Two walls: the composite foreign key (document 42) now stops the row from existing, and the query still refuses it by itself. This test takes the key away for a moment to prove the second wall
+    does not depend on the first."""
+    from staff_bot_v2 import documents_flow, schema
     mine, theirs = Scene(conn, tmp_path / "a"), Scene(conn, tmp_path / "b")
     op = mine.operation()
-    stray = make_document(conn, theirs.tenant, op, "itinerary")
     with conn.cursor() as cur:
-        cur.execute("UPDATE documents SET mime = 'application/pdf', size_bytes = 10 WHERE id = %s", (stray,))
+        cur.execute("ALTER TABLE documents DROP CONSTRAINT IF EXISTS fk_tenant_documents_operation_id")
     conn.commit()
-    result = documents_flow.send_document(conn, mine.person_state(), op, stray, has_more=False, base_url=BASE)
-    assert result["result"]["type"] == "not_found"
+    try:
+        stray = make_document(conn, theirs.tenant, op, "itinerary")
+        with conn.cursor() as cur:
+            cur.execute("UPDATE documents SET mime = 'application/pdf', size_bytes = 10 WHERE id = %s", (stray,))
+        conn.commit()
+        result = documents_flow.send_document(conn, mine.person_state(), op, stray, has_more=False, base_url=BASE)
+        assert result["result"]["type"] == "not_found"
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM documents WHERE id = %s", (stray,))
+        conn.commit()
+    finally:
+        conn.rollback()
+        schema.migrate(conn)          # the key comes back (and validates: the stray row is gone)
+        conn.commit()
 
 
 def test_a_question_that_closed_between_reading_and_answering_says_so(scene, monkeypatch):

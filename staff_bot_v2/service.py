@@ -282,6 +282,7 @@ def main(argv: list[str]) -> int:
                            "would end up in the shell history)")
     copy.add_argument("--owner-whatsapp", action="append", default=[],
                       help="a salesperson to mark as owner of their franchise (repeat for each one)")
+    commands.add_parser("check-references", help="read-only: list the rows that point at a row of ANOTHER franchise (the composite keys of document 42 cannot be validated while there are any)")
     commands.add_parser("create-content", help="create (or find) the 3 Twilio quick-reply templates that make real WhatsApp buttons, and print the "
                                                "value of TWILIO_CONTENT_SIDS (needs TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN)")
     samples = commands.add_parser("seed-samples", help="add three invented quotes to the franchise of an existing salesperson "
@@ -296,6 +297,19 @@ def main(argv: list[str]) -> int:
             conn.commit()
         print("schema up to date")
         return 0
+    if args.command == "check-references":
+        from staff_bot_v2 import schema
+        with psycopg.connect(database_url()) as conn:
+            violations = schema.tenant_reference_violations(conn)
+            with conn.cursor() as cur:
+                cur.execute("SELECT conname FROM pg_constraint WHERE conname LIKE 'fk_tenant_%' AND NOT convalidated ORDER BY 1")
+                pending = [row[0] for row in cur.fetchall()]
+        for child, column, count in violations:
+            print(f"{child}.{column}: {count} row(s) point at another franchise")
+        for name in pending:
+            print(f"not validated yet: {name}")
+        print("references: every one is consistent" if not violations and not pending else f"{len(violations)} reference(s) with bad rows, {len(pending)} key(s) not validated")
+        return 1 if violations else 0
     if args.command == "create-content":
         env = require_env("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN")
         print(json.dumps(twilio_content.create_templates(env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"])))

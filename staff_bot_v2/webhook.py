@@ -63,17 +63,33 @@ def digits(number: str) -> str:
     return re.sub(r"\D", "", number or "")
 
 
+def canonical_number(number: str) -> tuple[str, str] | None:
+    """What identifies a phone: `("MX", ten digits)` for a Mexican number written any way (`+52 1 55...`, `52 55...`, the ten digits alone), `("OTHER", all its digits)` for any other country's.
+    Matching on the last ten digits alone (what this did until 2026-10-08) lets a foreign number whose last ten digits equal a salesperson's be taken for that salesperson (a US area code
+    that is also a Mexican lada), and with it into their franchise: identity is the whole number, country included (document 42)."""
+    d = digits(number)
+    if len(d) < 10:
+        return None
+    if len(d) == 10:
+        return ("MX", d)
+    if len(d) == 12 and d.startswith("52"):
+        return ("MX", d[2:])
+    if len(d) == 13 and d.startswith("521"):
+        return ("MX", d[3:])
+    return ("OTHER", d)
+
+
 def find_salesperson(conn, from_number: str) -> tuple[int, int] | None:
     """(tenant_id, salesperson_id) for the sender, or None if the number matches nobody or more than one person."""
-    tail = digits(from_number)[-10:]
-    if len(tail) < 10:
+    who = canonical_number(from_number)
+    if who is None:
         return None
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT tenant_id, id FROM vendedores "
+            "SELECT tenant_id, id, whatsapp FROM vendedores "
             "WHERE right(regexp_replace(whatsapp, '\\D', '', 'g'), 10) = %s AND activo",
-            (tail,))
-        rows = cur.fetchall()
+            (digits(from_number)[-10:],))
+        rows = [(tenant, person) for tenant, person, stored in cur.fetchall() if canonical_number(stored) == who]
     return rows[0] if len(rows) == 1 else None
 
 
