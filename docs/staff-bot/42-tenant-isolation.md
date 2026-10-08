@@ -4,7 +4,7 @@
 
 ## 1. How isolation works today
 
-1. **Who writes.** Twilio signs every request and a request without a valid signature is refused with 403 before anything is read (`webhook.py`, tests in `test_webhook.py`). The franchise comes from the sender's phone matched to a person (last ten digits); no match, or the same number in two franchises, means ignored and logged, never guessed (document 33).
+1. **Who writes.** Twilio signs every request and a request without a valid signature is refused with 403 before anything is read (`webhook.py`, tests in `test_webhook.py`). The franchise comes from the sender's WHOLE phone number matched to a person: a Mexican number written any way (`+52 1`, `52`, ten digits) matches on its ten digits, any other country's only on all its digits; no match, or the same number in two franchises, means ignored and logged, never guessed (document 33). Until 2026-10-08 only the last ten digits were compared, so a foreign number with the same last ten digits (a US area code that is also a Mexican lada) would have been taken for that salesperson.
 2. **The franchise never comes from the model.** `tenant_id` and `salesperson_id` come from the session; the model cannot name them (documents 20 and 24).
 3. **A first wall in the code:** every SQL statement on a franchise table names `tenant_id`. Until now nothing enforced it; `test_tenant_isolation.py` now fails when a new statement lacks it.
 4. **A second wall in the database, for the query tools only:** the reads of the query subgraph run as a `NOLOGIN NOBYPASSRLS` role with row-level security on `app.tenant_id`, set per transaction (`schema._create_reader_role`, `query_tools.as_reader`). Everything else (writes, the panel, the webhook, notices) relies on the first wall alone, because the application's role owns the tables and bypasses row security (document 19, adjustment 4).
@@ -43,10 +43,20 @@
 
 **Tests added** (`staff_bot_v2/tests/test_tenant_isolation.py`): the static scan (a new statement without the franchise fails, and so does an exception that no longer applies), the reader-role check, and the two-franchise matrix. The whole fast suite passed (2939).
 
+## 3b. Second round (2026-10-08, before the first franchise of a third party on Monday 2026-10-12)
+
+1. **Composite foreign keys, done.** Every reference between franchise tables (`payments.operation_id` -> `operations.id` and 35 more, plus `outbox.operation_id`, which had no key at all) now also carries the franchise: `FOREIGN KEY (tenant_id, column) REFERENCES parent (tenant_id, id)`. The database itself refuses a row that points at another franchise, whatever the code does (the two defects of section 3 would have been impossible). Design choices:
+   - Added `NOT VALID` first (it protects every new row without scanning the old ones) and then validated; **if an old row already crosses, the validation fails, it is logged, and the service still boots** (the key keeps protecting new rows). A migration that can stop a boot is not acceptable for a service that must answer on Monday.
+   - `service check-references` is read-only and lists the rows that cross and the keys not yet validated.
+   - `tests/test_tenant_references.py` compares the list with the database's own foreign keys (a new reference fails there until it is listed), checks that the database refuses the crossings, and that a boot over old crossing rows does not stop.
+   - Rollback: `ALTER TABLE <child> DROP CONSTRAINT fk_tenant_<child>_<column>` for each key (the unique indexes `ux_<table>_tenant_id` are harmless and can stay). The plain foreign keys were never touched.
+2. **Identity by the whole number**, section 1.
+3. **`DEBUG_TOKEN` is still set on `staff-bot-web`.** `/debug/conversation` shows messages across franchises to whoever holds the token. It was meant to be removed after testing. With a third party's clients' messages in the database it should go (the panel's Monitor, behind a login, does the same for administrators). Decision for Edgar: remove it before Monday.
+
 ## 4. What is still open (decisions for Edgar)
 
 1. **The application's role bypasses row security.** Practice says tenant requests should not use such a role. Moving every write and read to a role under row security means setting `app.tenant_id` on every transaction of every code path: a large change with its own risk. Proposal: not now, because the first wall is explicit, complete as far as the scan can tell, and guarded by tests; do it before franchises of other people with real data are onboarded in numbers (trigger proposed: 5 franchises that are not Edgar's and Gisela's). Cost: several days and a regression run of the whole suite.
-2. **Composite foreign keys** `(tenant_id, operation_id)` would make the database itself refuse a row that points at another franchise (the defects above would have been impossible). It is a migration of production: it needs Edgar's explicit OK and a rollback plan. Not done.
+2. ~~Composite foreign keys~~ Done, section 3b; it applies at the next boot of the services, which is a production schema change and needs Edgar's explicit OK.
 3. **No external review.** A person who is not the author should attack the bot (a prompt that tries to name another franchise, forged button payloads, a number registered in two franchises) before the first franchise of another owner. Not done.
 4. **Third-party processing.** Messages and client data reach Twilio, Anthropic and Google (voice). That is a legal item (privacy notice, processing terms), already on the backlog, not a code one.
 5. **One WhatsApp number for all franchises** is a single point of failure for availability, not for isolation (document 22).

@@ -126,6 +126,20 @@ def test_the_same_number_in_two_franchises_is_ignored_never_guessed(conn, site):
     assert site.inbox() == [] and find_salesperson(conn, site.number) is None
 
 
+@pytest.mark.parametrize("foreign", ["whatsapp:+15598760001", "+445598760001", "whatsapp:+525598760001999"])
+def test_a_number_of_another_country_with_the_same_last_ten_digits_is_not_that_person(conn, foreign):
+    """Identity is the whole number: a US or UK number whose last ten digits are a Mexican salesperson's must not be taken for them (document 42)."""
+    tenant = make_tenant(conn)
+    person = make_salesperson(conn, tenant, whatsapp="+52 1 55 9876 0001")
+    try:
+        assert find_salesperson(conn, "whatsapp:+5215598760001") == (tenant, person)      # the real one still matches
+        assert find_salesperson(conn, foreign) is None
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE vendedores SET whatsapp = NULL WHERE id = %s", (person,))
+        conn.commit()
+
+
 @pytest.mark.parametrize("written", ["whatsapp:+5215598760001", "+5215598760001", "5598760001", "+52 1 55 9876 0001"])
 def test_a_number_matches_however_it_is_written(conn, written):
     tenant = make_tenant(conn)

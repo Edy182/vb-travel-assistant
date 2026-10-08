@@ -51,6 +51,7 @@ def migrate(conn) -> None:
         _create_conversation_and_control(cur)
         _create_spend(cur)
         _create_reader_role(cur)
+        _add_tenant_references(cur)
 
 
 def _create_directory(cur) -> None:
@@ -674,3 +675,98 @@ def _create_reader_role(cur) -> None:
         cur.execute("ROLLBACK TO SAVEPOINT reader_role")
         import logging
         logging.getLogger(__name__).warning("reader role not created (%s): query reads fall back to a read-only transaction", error)
+
+
+# ---- the franchise travels with every reference (2026-10-08, document 42) ----
+# Every row that points at another row of a franchise table (`payments.operation_id` -> `operations.id`) also carries its own `tenant_id`, and until now the database did not check that both are the
+# same franchise: a tool handed another franchise's id could store the pointer and read the other row back through a join (two such defects were found by the isolation audit). The composite
+# foreign key `(tenant_id, column) -> parent (tenant_id, id)` makes the database itself refuse it. A NULL reference is not checked (the default MATCH SIMPLE), as before. The plain foreign keys stay.
+# `tests/test_tenant_references.py` compares this list with the database's own foreign keys, so a new reference between franchise tables fails there until it is listed.
+TENANT_REFERENCES = (  # (child table, column, parent table)
+    ("documents", "draft_id", "drafts"),
+    ("notifications", "draft_id", "drafts"),
+    ("pending_questions", "draft_id", "drafts"),
+    ("proposals", "draft_id", "drafts"),
+    ("operations", "client_id", "clients"),
+    ("documents", "operation_id", "operations"),
+    ("drafts", "operation_id", "operations"),
+    ("drafts", "resulting_operation_id", "operations"),
+    ("flights", "operation_id", "operations"),
+    ("notifications", "operation_id", "operations"),
+    ("outbox", "operation_id", "operations"),
+    ("passengers", "operation_id", "operations"),
+    ("payments", "operation_id", "operations"),
+    ("pending_questions", "operation_id", "operations"),
+    ("services", "operation_id", "operations"),
+    ("documents", "payment_id", "payments"),
+    ("payments", "corrects_payment_id", "payments"),
+    ("history", "proposal_id", "proposals"),
+    ("operations", "contact_id", "supplier_contacts"),
+    ("operations", "supplier_id", "suppliers"),
+    ("services", "supplier_id", "suppliers"),
+    ("supplier_contacts", "supplier_id", "suppliers"),
+    ("documents", "uploaded_by", "vendedores"),
+    ("drafts", "vendedor_id", "vendedores"),
+    ("gasto_llm", "vendedor_id", "vendedores"),
+    ("history", "vendedor_id", "vendedores"),
+    ("inbox", "vendedor_id", "vendedores"),
+    ("llm_traces", "vendedor_id", "vendedores"),
+    ("notifications", "vendedor_id", "vendedores"),
+    ("operations", "vendedor_id", "vendedores"),
+    ("outbox", "vendedor_id", "vendedores"),
+    ("payments", "recorded_by", "vendedores"),
+    ("pending_bursts", "vendedor_id", "vendedores"),
+    ("pending_questions", "vendedor_id", "vendedores"),
+    ("proposals", "vendedor_id", "vendedores"),
+    ("traza", "vendedor_id", "vendedores"),
+)
+
+
+def _add_tenant_references(cur) -> None:
+    """Idempotent and it NEVER stops the service from booting. Each key is added NOT VALID (it protects every row written from now on without scanning the old ones) and then validated; if an old row
+    already points at another franchise the validation fails, is logged, and the key keeps protecting new rows; `service check-references` lists what to fix. A missing table or column is logged and skipped."""
+    import logging
+    log = logging.getLogger(__name__)
+    for parent in sorted({p for _, _, p in TENANT_REFERENCES}):
+        cur.execute("SAVEPOINT tenant_reference")
+        try:
+            cur.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS ux_{parent}_tenant_id ON {parent} (tenant_id, id)")
+            cur.execute("RELEASE SAVEPOINT tenant_reference")
+        except Exception as error:  # noqa: BLE001
+            cur.execute("ROLLBACK TO SAVEPOINT tenant_reference")
+            log.warning("unique index (tenant_id, id) on %s not created (%s)", parent, error)
+    for child, column, parent in TENANT_REFERENCES:
+        name = f"fk_tenant_{child}_{column}"
+        cur.execute("SAVEPOINT tenant_reference")
+        try:
+            cur.execute("SELECT convalidated FROM pg_constraint WHERE conname = %s AND conrelid = %s::regclass", (name, child))
+            found = cur.fetchone()
+            if found is None:
+                cur.execute(f"ALTER TABLE {child} ADD CONSTRAINT {name} FOREIGN KEY (tenant_id, {column}) REFERENCES {parent} (tenant_id, id) NOT VALID")
+            cur.execute("RELEASE SAVEPOINT tenant_reference")
+        except Exception as error:  # noqa: BLE001 - never block the boot
+            cur.execute("ROLLBACK TO SAVEPOINT tenant_reference")
+            log.warning("composite key %s not created (%s)", name, error)
+            continue
+        if found is not None and found[0]:
+            continue                                                    # already validated on an earlier boot
+        cur.execute("SAVEPOINT tenant_reference")
+        try:
+            cur.execute(f"ALTER TABLE {child} VALIDATE CONSTRAINT {name}")
+            cur.execute("RELEASE SAVEPOINT tenant_reference")
+        except Exception as error:  # noqa: BLE001 - the key stays and protects new rows; the old ones must be fixed by hand
+            cur.execute("ROLLBACK TO SAVEPOINT tenant_reference")
+            log.warning("composite key %s exists but old rows do not satisfy it (%s): run `service check-references`", name, error)
+
+
+def tenant_reference_violations(conn) -> list[tuple[str, str, int]]:
+    """(child, column, how many rows) for every reference whose two rows belong to different franchises. Read-only; empty means the composite keys can all be validated."""
+    found = []
+    with conn.cursor() as cur:
+        for child, column, parent in TENANT_REFERENCES:
+            cur.execute(f"SELECT count(*) FROM {child} c JOIN {parent} p ON p.id = c.{column} WHERE p.tenant_id <> c.tenant_id")
+            count = cur.fetchone()[0]
+            if count:
+                found.append((child, column, count))
+    conn.rollback()
+    return found
