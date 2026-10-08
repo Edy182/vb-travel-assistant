@@ -44,6 +44,7 @@ taxonomy, the graph, each subgraph and shared piece, the data model, the contrac
 | 32 | `32-message-count.md` | Counts inbound/outbound messages and Twilio's charge per franchise, alongside `llm_spend` |
 | 42 | `42-tenant-isolation.md` | Isolation between franchises: how it works, comparison with OWASP/PostgreSQL/AWS practice, the audit of 2026-10-08 (two defects fixed) and what is still open |
 | 43 | `43-failure-alerts.md` | Failure alerts to the administrator in Slack: when they go out, what they never carry, and what they do not cover |
+| 44 | `44-permissions-per-person.md` | Three switches per staff member (see all, see commissions, see sensitive documents), enforced in the bot and the panel and set from the Equipo screen |
 
 `staff_bot_v2/` holds the code (slice 0 plumbing and, from slice 1, `documents.py` and `nodes/`): `contracts.py`, `schema.py`, `inbound.py`, `outbound.py`,
 `llm.py`, `spend.py`, `message_cost.py`, `dev.py` (local test databases) and its tests in

@@ -17,8 +17,8 @@ from staff_bot_v2.tests.test_register_flow import conn  # noqa: F401
 TODAY = date(2026, 9, 29)
 
 
-def user_of(tenant, person, *, owner=False):
-    return {"tenant_id": tenant, "salesperson_id": person, "name": "x", "role": "owner" if owner else "salesperson", "timezone": "America/Mexico_City"}
+def user_of(tenant, person, *, owner=False, **granted):
+    return {"tenant_id": tenant, "salesperson_id": person, "name": "x", "role": "owner" if owner else "salesperson", "timezone": "America/Mexico_City", "permissions": granted}
 
 
 @pytest.fixture()
@@ -59,11 +59,11 @@ def test_a_list_shows_at_most_five_and_says_the_total(conn, who):
     assert (found["total"], found["shown"], len(found["operations"])) == (7, 5, 5)
 
 
-def test_everyone_sees_every_sale_of_the_franchise_but_a_commission_only_to_its_owner_and_the_franchise_owner(conn, who):
+def test_whoever_may_see_all_sees_every_sale_of_the_franchise_but_a_commission_only_to_its_owner_and_the_franchise_owner(conn, who):
     tenant, me, colleague = who
     mine = quote(conn, tenant, me, "Norma Beltrán Ríos", "Los Cabos", kind="sale", commission="3000")
     theirs = quote(conn, tenant, colleague, "Pedro Luna Soto", "Oaxaca", kind="sale", commission="4500")
-    as_me = {op["client"]: op for op in search_operations(conn, user_of(tenant, me))["operations"]}
+    as_me = {op["client"]: op for op in search_operations(conn, user_of(tenant, me, see_all=True))["operations"]}
     assert as_me["Norma Beltrán Ríos"]["commission"] == "3000.00"
     assert as_me["Pedro Luna Soto"]["commission"].startswith("(") and "4500" not in as_me["Pedro Luna Soto"]["commission"]
     assert as_me["Pedro Luna Soto"]["destination"] == "Oaxaca"                                    # the sale itself is visible to everyone
@@ -378,7 +378,7 @@ def test_a_figure_that_comes_from_one_operation_hands_over_its_id_and_from_two_o
     with conn.cursor() as cur:
         cur.execute("UPDATE operations SET sale_date = '2026-09-10', departure_date = '2026-10-10', return_date = '2026-10-15' WHERE id = %s", (a,))
     conn.commit()
-    mine = user_of(tenant, me)
+    mine = user_of(tenant, me, see_all=True)
     for metric in ("commissions", "sales_by_period", "payments_due", "upcoming_trips"):
         assert aggregate_summary(conn, mine, metric, date_from=None, date_to=None, today=TODAY)["focus_id"] == a, metric
     b = quote(conn, tenant, colleague, "Pedro Luna Soto", "Oaxaca", kind="sale", price="20000", commission="4500", due=date(2026, 10, 6))

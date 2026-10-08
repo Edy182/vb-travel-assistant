@@ -127,6 +127,10 @@ def main() -> int:
     conn.commit()
     for i, status in enumerate(["active", "active", "active", "lost", "lost"]):    # quotes: three open and two lost, for the conversion bar
         quote(conn, tenant, owner, f"Cotizacion Demo {i}", "Cancún", status=status)
+    with conn.cursor() as cur:    # two staff members for the team screen: the permission switches show on them (an owner shows «Todo»)
+        for name, number, switches in (("Vendedora Demo", "+52 55 5500 3333", (True, False, False)), ("Vendedor Demo Dos", "+52 55 5500 4444", (False, False, False))):
+            cur.execute("INSERT INTO vendedores (tenant_id, nombre, whatsapp, can_see_all, can_see_commissions, can_see_sensitive_documents) VALUES (%s, %s, %s, %s, %s, %s)", (tenant, name, number, *switches))
+    conn.commit()
     print(f"seeded: franchise {tenant}, {len(DEMO)} invented sales and 5 quotes")
 
     from staff_bot_v2 import download_links

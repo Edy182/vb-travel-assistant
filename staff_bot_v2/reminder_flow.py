@@ -29,6 +29,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from staff_bot_v2 import permissions
 from staff_bot_v2 import confirm, llm, reminder_agent, spend, wording
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import conversation_of
@@ -218,7 +219,7 @@ def create_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
     if said:
         return said
     when, moved_from = got
-    found = find_operations(conn, user["tenant_id"], intent.operation_ref or "", text=text) if intent.operation_ref or folio_in(text) else []
+    found = find_operations(conn, user["tenant_id"], intent.operation_ref or "", text=text, only_person=permissions.only_person(user)) if intent.operation_ref or folio_in(text) else []
     if len(found) > 1:
         return _which_sale(conn, user, intent, text, when, moved_from, found)
     one = found[0] if found else None
@@ -346,7 +347,7 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
         when, moved = parse_iso(subject["when"]), parse_iso(subject.get("moved_from"))
         if chosen["value"] == "none":
             return _proposal(conn, user, intent, subject["text"], when, moved, None, None)
-        picked = next((m for m in find_operations(conn, user["tenant_id"], intent.operation_ref or "") if str(m.id) == chosen["value"]), None)
+        picked = next((m for m in find_operations(conn, user["tenant_id"], intent.operation_ref or "", only_person=permissions.only_person(user)) if str(m.id) == chosen["value"]), None)
         if picked is None:
             return _not_done("esa venta ya no está. Dime otra vez el recordatorio.")
         return _proposal(conn, user, intent, subject["text"], when, moved, picked.id, wording.describe_operation(picked.client, picked.destination, picked.status).strip())

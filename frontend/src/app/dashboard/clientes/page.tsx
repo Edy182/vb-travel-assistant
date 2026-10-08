@@ -16,8 +16,9 @@
 
 import { getClientes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
+import { useSesion } from "@/hooks/useSesion";
 import { PageTransition } from "@/components/page-transition";
-import { Encabezado, Fondo } from "@/components/tremor/shell";
+import { Encabezado, Fondo, SinPermiso } from "@/components/tremor/shell";
 import { DataTable } from "@/components/tabla/DataTable";
 import {
   columnasClientes,
@@ -25,8 +26,11 @@ import {
 } from "@/components/tabla/columnas-clientes";
 
 export default function ClientesPage() {
+  const { permisos } = useSesion();
   const { datos: clientes, cargando } = useDatos<Cliente[]>(getClientes, []);
   const repetidos = clientes.filter((c) => c.vendidos > 1).length;
+
+  if (!permisos.ver_todo) return <SinPermiso titulo="Clientes" />;
 
   return (
     <PageTransition>

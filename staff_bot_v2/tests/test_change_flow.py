@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+from staff_bot_v2.tests._factories import grant_permissions
 from staff_bot_v2 import spend
 from staff_bot_v2.contracts import AnswersPending as AP
 from staff_bot_v2.nodes.change_tools import FIELDS, load_operation
@@ -252,6 +253,7 @@ def test_an_incoherent_change_is_refused(scene):
 def test_someone_elses_operation_cannot_be_changed_unless_you_are_the_franchise_owner(scene):
     colleague = make_salesperson(scene.conn, scene.tenant)
     a = quote(scene.conn, scene.tenant, colleague, "Pedro Luna Soto", "Oaxaca", kind="sale")
+    grant_permissions(scene.conn, scene.person, see_all=True)         # without it the colleague's sale is not even found (document 44)
     scene.model.will(routes(5, "Pedro"), reading(item("hotel", "Riu", "Riu")))
     assert "solo quien registró esa operación o el dueño" in text_of(scene.say("el hotel de Pedro es Riu")) and values(scene, a, "hotel") == ("",)
     scene.model.will(routes(5, "Pedro"), reading(item("hotel", "Riu", "Riu")))
@@ -491,6 +493,7 @@ def test_the_payments_are_mentioned_and_only_recorded_no_refund_is_computed(scen
 def test_someone_elses_operation_cannot_be_cancelled_unless_you_are_the_franchise_owner(scene):
     colleague = make_salesperson(scene.conn, scene.tenant)
     a = quote(scene.conn, scene.tenant, colleague, "Pedro Luna Soto", "Oaxaca", kind="sale")
+    grant_permissions(scene.conn, scene.person, see_all=True)         # without it the colleague's sale is not even found (document 44)
     scene.model.will(routes(6, "Pedro"))
     assert "Eso solo lo puede hacer el dueño de esa operación o de la franquicia" in text_of(scene.say("cancela la de Pedro")) and values(scene, a, "status") == ("active",)
     scene.model.will(routes(6, "Pedro"), reason(reason="Otro"))

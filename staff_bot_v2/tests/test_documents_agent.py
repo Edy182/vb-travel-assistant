@@ -3,6 +3,7 @@
 that is measured with the real model in `evals/staff_v2/conversations_real.py --agent`."""
 import pytest
 
+from staff_bot_v2.tests._factories import grant_permissions
 from staff_bot_v2 import documents_agent as agent
 from staff_bot_v2.contracts import DocumentType as DT
 from staff_bot_v2.documents_agent import AgentStep
@@ -84,6 +85,7 @@ def test_permission_still_lives_in_code_a_passport_is_refused_to_a_non_owner(on,
     with talking.conn.cursor() as cur:
         cur.execute("UPDATE operations SET vendedor_id = %s WHERE id = %s", (other, operation))
     talking.conn.commit()
+    grant_permissions(talking.conn, talking.person, see_all=True)     # may see the colleague's trip (document 44); the passport is still not theirs to ask for
     talking.model.will(route(8), step("send_document", operation_number=1, document_type=DT.PASSPORT))
     [(kind, body)] = talking.say("el pasaporte de Julián")
     assert "/d/" not in body["body"] and "solo lo puede hacer" in body["body"].lower()

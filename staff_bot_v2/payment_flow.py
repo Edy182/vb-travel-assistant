@@ -26,6 +26,7 @@ import dataclasses
 from datetime import date
 from decimal import Decimal
 
+from staff_bot_v2 import permissions
 from staff_bot_v2 import confirm, llm, payment_agent, spend, wording
 from staff_bot_v2.contracts import DocumentType, ResultType, State, User
 from staff_bot_v2.documents import MAX_FILE_BYTES, compute_fingerprint, validate_file
@@ -86,7 +87,7 @@ def pay_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, refer
     tenant_id = user["tenant_id"]
     folio = folio_in(reference) or folio_in(text)             # "folio 3" names one operation, even when the router gave no reference (document 36)
     if reference or folio:
-        matches = find_operations(conn, tenant_id, reference or "", text=text)
+        matches = find_operations(conn, tenant_id, reference or "", text=text, only_person=permissions.only_person(user))
         if not matches:
             return _say(ResultType.NOT_FOUND, folio=folio)
         active = [m for m in matches if m.type == "sale" and m.status == "active"]
@@ -96,7 +97,7 @@ def pay_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, *, refer
         return sale_step(conn, adapter, user, chosen.id, text, today=today, storage=storage, proof=proof, agent_adapter=agent_adapter)
     if focus:
         return sale_step(conn, adapter, user, focus[0], text, today=today, storage=storage, proof=proof, agent_adapter=agent_adapter)
-    latest = recent_sales(conn, tenant_id)
+    latest = recent_sales(conn, tenant_id, only_person=permissions.only_person(user))
     return _ask_which_sale(conn, user, latest, text, proof, storage) if latest else _say(ResultType.NOT_FOUND)
 
 

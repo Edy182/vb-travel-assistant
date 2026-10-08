@@ -22,7 +22,8 @@ interface Sesion {
   staff_activos: number;
   es_dueno: boolean;
   ver_como: { id: number; nombre: string } | null;
-  restringido: boolean;   // staff: el panel solo le muestra sus propios viajes
+  restringido: boolean;   // staff: el panel solo le muestra sus propios viajes, salvo lo que el dueño le permita
+  permisos: { ver_todo: boolean; ver_comisiones: boolean; ver_documentos_sensibles: boolean };
 }
 
 export function useSesion() {
@@ -34,6 +35,7 @@ export function useSesion() {
     es_dueno: false,
     ver_como: null,
     restringido: false,
+    permisos: { ver_todo: true, ver_comisiones: true, ver_documentos_sensibles: true },   // sin parpadeo para el dueño; el servidor dice lo real
   });
 
   useEffect(() => {
@@ -46,6 +48,11 @@ export function useSesion() {
           es_dueno: Boolean(s?.es_dueno),
           ver_como: s?.ver_como ?? null,
           restringido: Boolean(s?.restringido),
+          permisos: {
+            ver_todo: s?.permisos?.ver_todo ?? !s?.restringido,
+            ver_comisiones: s?.permisos?.ver_comisiones ?? !s?.restringido,
+            ver_documentos_sensibles: s?.permisos?.ver_documentos_sensibles ?? !s?.restringido,
+          },
         })
       )
       .catch(() => {});

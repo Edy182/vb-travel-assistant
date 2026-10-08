@@ -62,6 +62,14 @@ export default function EquipoPage() {
     recargar();
   }
 
+  // Lo que cada persona puede ver, además de lo suyo. Cada interruptor se guarda al tocarlo; el servidor lo aplica en la siguiente pregunta de esa persona (no hay nada que esperar).
+  async function cambiarPermiso(persona: Persona, clave: keyof Persona["permisos"], valor: boolean) {
+    setError("");
+    const respuesta = await cambiarPersona(persona.id, { permisos: { [clave]: valor } });
+    if (!respuesta.ok) setError(respuesta.error);
+    recargar();
+  }
+
   async function cambiarRol(persona: Persona) {
     setError("");
     const haceDueno = !persona.es_dueno;
@@ -87,6 +95,9 @@ export default function EquipoPage() {
       <Fondo>
         <Encabezado titulo="Equipo" detalle={cargando ? "Cargando…" : `${equipo.filter((p) => p.activo).length} ${equipo.filter((p) => p.activo).length === 1 ? "activo" : "activos"}`} />
         <div className="mt-6 space-y-6 lg:mt-10">
+          <p className="text-sm text-gray-500">
+            Sin ningún permiso marcado, cada persona ve solo lo que ella misma registró, en el panel y en el bot. Marca lo que quieras que vea de todos.
+          </p>
           {!esAdmin && (
             <p className="text-sm text-gray-500">
               Para agregar a una persona, reactivarla o hacer dueño a alguien, solicítalo al administrador de la plataforma.
@@ -139,6 +150,7 @@ export default function EquipoPage() {
                     <TableHeaderCell>Nombre</TableHeaderCell>
                     <TableHeaderCell>WhatsApp</TableHeaderCell>
                     <TableHeaderCell className="hidden md:table-cell">Panel</TableHeaderCell>
+                    <TableHeaderCell>Puede ver</TableHeaderCell>
                     <TableHeaderCell>Estado</TableHeaderCell>
                     <TableHeaderCell className="text-right">Acción</TableHeaderCell>
                   </TableRow>
@@ -151,6 +163,32 @@ export default function EquipoPage() {
                       </TableCell>
                       <TableCell>{p.whatsapp || "—"}</TableCell>
                       <TableCell className="hidden md:table-cell">{p.acceso_panel ? p.email : p.email ? `${p.email} · sin contraseña` : "Sin acceso"}</TableCell>
+                      <TableCell>
+                        {p.es_dueno ? (
+                          <span className="text-sm text-gray-500">Todo</span>
+                        ) : (
+                          <div className={`flex flex-col gap-1 text-sm ${verComo ? "pointer-events-none opacity-60" : ""}`}>
+                            {(
+                              [
+                                ["ver_todo", "Todos los viajes y clientes"],
+                                ["ver_comisiones", "Comisiones de todos"],
+                                ["ver_documentos_sensibles", "Pasaportes e INE de todos"],
+                              ] as const
+                            ).map(([clave, texto]) => (
+                              <label key={clave} className="flex items-center gap-2 whitespace-nowrap">
+                                <input
+                                  type="checkbox"
+                                  className="size-4 accent-rose-500"
+                                  checked={p.permisos[clave]}
+                                  disabled={!p.activo}
+                                  onChange={(e) => cambiarPermiso(p, clave, e.target.checked)}
+                                />
+                                {texto}
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                      </TableCell>
                       <TableCell>{p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}</TableCell>
                       <TableCell className="text-right">
                         {/* «Ver como» es solo lectura: el administrador mira el equipo de otra franquicia y no tiene acciones aquí (el servidor las rechazaría). */}

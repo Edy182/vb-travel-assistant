@@ -147,12 +147,12 @@ function mesDe(fecha: Date) {
 }
 
 export default function ResumenPage() {
-  const { restringido } = useSesion();
+  const { restringido, permisos } = useSesion();
   const router = useRouter();
-  // El staff no ve el resumen de la franquicia: lo que le toca son sus viajes.
+  // El staff sin permiso de «ver todo» no ve el resumen de la franquicia: lo que le toca son sus viajes.
   useEffect(() => {
-    if (restringido) router.replace("/dashboard/viajes");
-  }, [restringido, router]);
+    if (restringido && !permisos.ver_todo) router.replace("/dashboard/viajes");
+  }, [restringido, permisos.ver_todo, router]);
   const { datos, cargando } = useDatos(cargarResumen, VACIO);
   const { viajes, comisiones, porLiquidar, porSalir } = datos;
 
@@ -346,7 +346,9 @@ export default function ResumenPage() {
           </div>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado), sumarEstimado(delPeriodo, (c) => c.vendido_mxn_exacto))} pie={pie} cambio={cambioDe(ahora.vendido, antes.vendido)} />
-            <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} cambio={cambioDe(ahora.comision, antes.comision)} />
+            {permisos.ver_comisiones && (
+              <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} cambio={cambioDe(ahora.comision, antes.comision)} />
+            )}
             <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} cambio={cambioDe(ahora.viajes, antes.viajes)} />
             <Tarjeta etiqueta="Conversión" valor={conversion} pie={cerradasEnTotal ? `${porEstatus.vendida ?? 0} de ${cerradasEnTotal} cerradas` : `${abiertas} sin cerrar`} anillo={cerradasEnTotal ? ((porEstatus.vendida ?? 0) / cerradasEnTotal) * 100 : undefined} />
           </div>
@@ -419,7 +421,7 @@ export default function ResumenPage() {
           )}
 
           {porSalir.length > 0 && (
-            <Seccion titulo="Por salir" nota={`${lineasDeDinero(comisionPorSalir).join(" + ")} de comisión`}>
+            <Seccion titulo="Por salir" nota={permisos.ver_comisiones ? `${lineasDeDinero(comisionPorSalir).join(" + ")} de comisión` : undefined}>
               <LineaDeSalidas salidas={salidas} />
             </Seccion>
           )}
@@ -444,13 +446,15 @@ export default function ResumenPage() {
             <Seccion titulo="Del cotizar al vender" nota={pie}>
               <Embudo pasos={embudo} />
             </Seccion>
-            <Seccion titulo="Comisión por proveedor" nota="en pesos">
+            {permisos.ver_comisiones && (
+              <Seccion titulo="Comisión por proveedor" nota="en pesos">
               {porProveedor.length > 0 ? (
                 <BarList items={porProveedor} formato={pesos} />
               ) : (
                 <SinDatos texto="Aún no hay ventas con proveedor y comisión." className="py-8" />
               )}
             </Seccion>
+            )}
             <Seccion titulo="Destinos más vendidos">
               {porDestino.length > 0 ? (
                 <BarList items={porDestino} formato={(n) => `${n} ${n === 1 ? "viaje" : "viajes"}`} />

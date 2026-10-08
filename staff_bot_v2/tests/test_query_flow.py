@@ -6,6 +6,7 @@ from datetime import date
 
 import pytest
 
+from staff_bot_v2.tests._factories import grant_permissions
 from staff_bot_v2 import spend
 from staff_bot_v2.nodes import answer_general as general
 from staff_bot_v2.nodes.compose_answer import AnswerText, compose_answer, render
@@ -222,6 +223,7 @@ def test_asking_about_one_operation_that_does_not_exist_says_so_without_calling_
 def test_someone_elses_commission_is_hidden_from_the_model_and_said_to_be_hidden(scene):
     colleague = make_salesperson(scene.conn, scene.tenant)
     quote(scene.conn, scene.tenant, colleague, "Pedro Luna Soto", "Oaxaca", kind="sale", commission="4500")
+    grant_permissions(scene.conn, scene.person, see_all=True)         # may see the colleague's sale, not its commission (document 44)
     scene.model.will(route(4), plan(one_operation=True, client="Pedro Luna"), said("La comisión de esa venta solo la ve quien la registró o el dueño."))
     scene.say("cuánta comisión tiene Pedro Luna")
     assert "4500" not in scene.model.shown[2] and "solo la ve quien registró" in scene.model.shown[2]

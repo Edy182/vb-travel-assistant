@@ -16,7 +16,7 @@ import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
-import { Encabezado, Fondo, Tarjeta } from "@/components/tremor/shell";
+import { Encabezado, Fondo, Tarjeta, SinPermiso } from "@/components/tremor/shell";
 import { DataTable } from "@/components/tabla/DataTable";
 import {
   Select,
@@ -33,6 +33,7 @@ import {
 const TODOS = "__todos__";
 
 export default function ComisionesPage() {
+  const { permisos } = useSesion();
   const { datos: respuesta, cargando } = useDatos<{ filas: Comision[]; sinComision: number }>(getComisionesConAviso, { filas: [], sinComision: 0 });
   const filas = respuesta.filas;
   const { hayEquipo } = useSesion();
@@ -61,6 +62,8 @@ export default function ComisionesPage() {
   const comisionMes = sumarPorMoneda(delMes, (f) => f.comision, (f) => f.moneda_comision);
   const vendidoMes = sumarPorMoneda(delMes, (f) => f.vendido, (f) => f.moneda);
   const viajesMes = delMes.reduce((s, f) => s + (f.viajes || 0), 0);
+
+  if (!permisos.ver_comisiones) return <SinPermiso titulo="Comisiones" />;
 
   return (
     <PageTransition>

@@ -84,15 +84,17 @@ class OperationRecord:
 
 def list_candidate_operations(
     conn, tenant_id: int, message_text: str, *,
-    limit: int = MAX_OPERATIONS, only_active: bool = False,
+    limit: int = MAX_OPERATIONS, only_active: bool = False, only_person: int | None = None,
 ) -> list[OpenOperation]:
     """Up to `limit` operations of the tenant, ordered as described in the
     module docstring. The message is only compared, never executed: it goes to
-    the database as a query parameter. A message that names a folio ("este PDF es del folio 3") has ONE candidate: that operation of the franchise, or none if there is no such folio."""
+    the database as a query parameter. A message that names a folio ("este PDF es del folio 3") has ONE candidate: that operation of the franchise, or none if there is no such folio.
+    `only_person`: only the operations that person registered (a staff member without `see_all`, document 44); a folio of somebody else's is then no candidate either."""
     folio = folio_in(message_text)
     if folio is not None:
         with conn.cursor() as cur:
-            cur.execute("SELECT o.id, c.name, o.destination FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %s AND o.folio_number = %s", (tenant_id, folio))
+            cur.execute("SELECT o.id, c.name, o.destination FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %s AND o.folio_number = %s "
+                        "AND (%s::int IS NULL OR o.vendedor_id = %s)", (tenant_id, folio, only_person, only_person))
             return [OpenOperation(id=row[0], client=row[1], destination=row[2]) for row in cur.fetchall()]
     with conn.cursor() as cur:
         cur.execute(
@@ -107,19 +109,20 @@ def list_candidate_operations(
             ) m
             WHERE o.tenant_id = %(tenant_id)s
               AND (NOT %(only_active)s OR o.status = 'active')
+              AND (%(only)s::int IS NULL OR o.vendedor_id = %(only)s)
             ORDER BY (m.score >= %(threshold)s) DESC,
                      CASE WHEN m.score >= %(threshold)s THEN m.score END DESC NULLS LAST,
                      (o.status = 'active') DESC,
                      o.updated_at DESC, o.id DESC
             LIMIT %(limit)s
             """,
-            {"message": message_text, "tenant_id": tenant_id, "only_active": only_active,
+            {"message": message_text, "tenant_id": tenant_id, "only_active": only_active, "only": only_person,
              "threshold": MATCH_THRESHOLD, "limit": limit},
         )
         return [OpenOperation(id=row[0], client=row[1], destination=row[2]) for row in cur.fetchall()]
 
 
-def named_operations(conn, tenant_id: int, message_text: str, *, limit: int = 3) -> list[int]:
+def named_operations(conn, tenant_id: int, message_text: str, *, limit: int = 3, only_person: int | None = None) -> list[int]:
     """The ids of the operations whose client or destination the message NAMES (the same word similarity and `MATCH_THRESHOLD` as `list_candidate_operations`, but ONLY the ones that reach it), best match
     first. The router is shown them next to the latest operations, so «lo de Javier» finds Javier's sale however old it is."""
     if not (message_text or "").strip():
@@ -135,11 +138,11 @@ def named_operations(conn, tenant_id: int, message_text: str, *, limit: int = 3)
                 FROM unnest(regexp_split_to_array(unaccent(lower(c.name || ' ' || o.destination)), '\\s+')) AS w
                 WHERE length(w) >= 3
             ) m
-            WHERE o.tenant_id = %(tenant_id)s AND o.status = 'active' AND m.score >= %(threshold)s
+            WHERE o.tenant_id = %(tenant_id)s AND o.status = 'active' AND m.score >= %(threshold)s AND (%(only)s::int IS NULL OR o.vendedor_id = %(only)s)
             ORDER BY m.score DESC, o.updated_at DESC, o.id DESC
             LIMIT %(limit)s
             """,
-            {"message": message_text, "tenant_id": tenant_id, "threshold": MATCH_THRESHOLD, "limit": limit})
+            {"message": message_text, "tenant_id": tenant_id, "threshold": MATCH_THRESHOLD, "limit": limit, "only": only_person})
         ids = [row[0] for row in cur.fetchall()]
     conn.commit()
     return ids

@@ -9,6 +9,7 @@ import os
 
 import pytest
 
+from staff_bot_v2.tests._factories import grant_permissions
 from staff_bot_v2 import download_links, llm, spend
 from staff_bot_v2.contracts import AnswersPending as AP
 from staff_bot_v2.contracts import DocumentType as DT
@@ -81,8 +82,13 @@ class Scene:
         self.role = "owner" if owner else "salesperson"
 
     def person_state(self, person=None, role=None):
-        return {"tenant_id": self.tenant, "salesperson_id": person or self.person, "name": "x",
-                "role": role or self.role, "timezone": "America/Mexico_City"}
+        from staff_bot_v2 import permissions
+        who = person or self.person
+        with self.conn.cursor() as cur:
+            granted = permissions.load(cur, self.tenant, who)      # what the owner let this person see, as the database has it (a test turns one on with `grant_permissions`)
+        self.conn.commit()
+        return {"tenant_id": self.tenant, "salesperson_id": who, "name": "x",
+                "role": role or self.role, "timezone": "America/Mexico_City", "permissions": granted}
 
     def say(self, text="", *, button=None, files=(), person=None, role=None) -> list[tuple[str, dict]]:
         """One turn. Returns the messages this turn added to the outbox, as (type, body)."""
@@ -169,6 +175,7 @@ def test_someone_else_asking_for_a_passport_is_refused_and_nothing_is_recorded(s
     op = scene.operation()
     scene.document(op, "passport")
     intruder = make_salesperson(scene.conn, scene.tenant)
+    grant_permissions(scene.conn, intruder, see_all=True)         # may see the franchise's trips (document 44); the passport is still not theirs to ask for
     scene.model.will(route(8), InterpretRequestOutput(operation_ref=1, document_type=DT.PASSPORT))
     [(kind, body)] = scene.say("el pasaporte de Julián", person=intruder)
     assert "solo lo puede hacer" in body["body"] and "http" not in body["body"]

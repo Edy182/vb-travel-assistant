@@ -33,6 +33,15 @@ def make_salesperson(conn, tenant_id: int, *, owner: bool = False, whatsapp: str
     return salesperson_id
 
 
+def grant_permissions(conn, salesperson_id: int, **switches) -> None:
+    """Turn on (or off) what a person may see: `see_all`, `see_commissions`, `see_sensitive_documents` (staff_bot_v2/permissions.py, document 44)."""
+    columns = {"see_all": "can_see_all", "see_commissions": "can_see_commissions", "see_sensitive_documents": "can_see_sensitive_documents"}
+    with conn.cursor() as cur:
+        for name, value in switches.items():
+            cur.execute(f"UPDATE vendedores SET {columns[name]} = %s WHERE id = %s", (value, salesperson_id))
+    conn.commit()
+
+
 def make_operation(conn, tenant_id: int, client: str, destination: str, *,
                    salesperson_id: int | None = None, status: str = "active") -> int:
     """A quote (a sale would need commission, supplier and due date). Quotes

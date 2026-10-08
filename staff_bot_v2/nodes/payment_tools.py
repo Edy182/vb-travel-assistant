@@ -95,16 +95,16 @@ def money(value) -> Decimal:
     return Decimal(value).quantize(CENT)
 
 
-def find_operations(conn, tenant_id: int, reference: str, *, limit: int = MAX_OPTIONS, text: str = "") -> list[OperationMatch]:
+def find_operations(conn, tenant_id: int, reference: str, *, limit: int = MAX_OPTIONS, text: str = "", only_person: int | None = None) -> list[OperationMatch]:
     """Operations of the franchise (any type, any status: a quote or a cancelled sale is FOUND and then refused with its own reason, PAG-05) whose client or destination has a word like
     EVERY word of `reference` (same similarity and threshold as `find_operation`), active sales first, then the most recently touched. Words that name no one ("la venta de") are not
     required to match, and a reference made only of them finds nothing. **A folio ("folio 3", in the reference or in the message `text`) names ONE operation of the franchise, exactly**: it
-    is that one or nothing, never the similar ones (document 36)."""
+    is that one or nothing, never the similar ones (document 36). `only_person`: only that person's operations (document 44)."""
     folio = folio_in(reference) or folio_in(text)
     if folio is not None:
         with conn.cursor() as cur:
-            cur.execute("SELECT o.id, o.folio_number, c.name, o.destination, o.type, o.status FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %s AND o.folio_number = %s",
-                        (tenant_id, folio))
+            cur.execute("SELECT o.id, o.folio_number, c.name, o.destination, o.type, o.status FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %s AND o.folio_number = %s "
+                        "AND (%s::int IS NULL OR o.vendedor_id = %s)", (tenant_id, folio, only_person, only_person))
             rows = cur.fetchall()
         conn.commit()
         return [OperationMatch(*row) for row in rows]
@@ -122,32 +122,34 @@ def find_operations(conn, tenant_id: int, reference: str, *, limit: int = MAX_OP
                                      WHERE length(w) >= 3), 0) AS best
                     FROM unnest(regexp_split_to_array(unaccent(lower(%(reference)s)), '\\s+')) AS r WHERE length(r) >= 3) per_word
             ) m
-            WHERE o.tenant_id = %(tenant)s AND m.score >= %(threshold)s
+            WHERE o.tenant_id = %(tenant)s AND m.score >= %(threshold)s AND (%(only)s::int IS NULL OR o.vendedor_id = %(only)s)
             ORDER BY (o.type = 'sale' AND o.status = 'active') DESC, m.score DESC, o.updated_at DESC, o.id DESC
             LIMIT %(limit)s
-            """, {"reference": reference, "tenant": tenant_id, "threshold": MATCH_THRESHOLD, "limit": limit})
+            """, {"reference": reference, "tenant": tenant_id, "threshold": MATCH_THRESHOLD, "limit": limit, "only": only_person})
         rows = cur.fetchall()
     conn.commit()
     return [OperationMatch(*row) for row in rows]
 
 
-def recent_sales(conn, tenant_id: int, *, limit: int = MAX_OPTIONS) -> list[OperationMatch]:
+def recent_sales(conn, tenant_id: int, *, limit: int = MAX_OPTIONS, only_person: int | None = None) -> list[OperationMatch]:
     """The franchise's active sales, most recently touched first: what the person picks from when they said no name at all."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT o.id, o.folio_number, c.name, o.destination, o.type, o.status FROM operations o JOIN clients c ON c.id = o.client_id "
-            "WHERE o.tenant_id = %s AND o.type = 'sale' AND o.status = 'active' ORDER BY o.updated_at DESC, o.id DESC LIMIT %s", (tenant_id, limit))
+            "WHERE o.tenant_id = %s AND o.type = 'sale' AND o.status = 'active' AND (%s::int IS NULL OR o.vendedor_id = %s) ORDER BY o.updated_at DESC, o.id DESC LIMIT %s",
+            (tenant_id, only_person, only_person, limit))
         rows = cur.fetchall()
     conn.commit()
     return [OperationMatch(*row) for row in rows]
 
 
-def recent_operations(conn, tenant_id: int, *, limit: int = MAX_OPTIONS) -> list[OperationMatch]:
+def recent_operations(conn, tenant_id: int, *, limit: int = MAX_OPTIONS, only_person: int | None = None) -> list[OperationMatch]:
     """The franchise's OPEN operations (sales and quotes), most recently touched first: what the person picks from when a change or a cancellation names nobody."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT o.id, o.folio_number, c.name, o.destination, o.type, o.status FROM operations o JOIN clients c ON c.id = o.client_id "
-            "WHERE o.tenant_id = %s AND o.status = 'active' ORDER BY o.updated_at DESC, o.id DESC LIMIT %s", (tenant_id, limit))
+            "WHERE o.tenant_id = %s AND o.status = 'active' AND (%s::int IS NULL OR o.vendedor_id = %s) ORDER BY o.updated_at DESC, o.id DESC LIMIT %s",
+            (tenant_id, only_person, only_person, limit))
         rows = cur.fetchall()
     conn.commit()
     return [OperationMatch(*row) for row in rows]

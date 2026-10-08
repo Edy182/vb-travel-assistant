@@ -27,6 +27,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from staff_bot_v2 import permissions
 from staff_bot_v2 import cancel_agent, change_agent, confirm, llm, spend, wording
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import in_focus, with_focus
@@ -115,7 +116,7 @@ def pick_operation(conn, user: User, reference: str | None, focus: tuple[int, st
     tenant_id = user["tenant_id"]
     folio = folio_in(reference) or folio_in(text)             # "folio 3" names one operation, even when the router gave no reference (document 36)
     if reference or folio:
-        matches = find_operations(conn, tenant_id, reference or "", text=text)
+        matches = find_operations(conn, tenant_id, reference or "", text=text, only_person=permissions.only_person(user))
         if not matches:
             return None, _say(ResultType.NOT_FOUND, folio=folio)
         active = [m for m in matches if m.status == "active"]
@@ -123,7 +124,7 @@ def pick_operation(conn, user: User, reference: str | None, focus: tuple[int, st
         return (chosen.id, None) if chosen else (None, _ask_which(conn, user, matches, text, path))
     if focus:
         return focus[0], None
-    latest = recent_operations(conn, tenant_id)
+    latest = recent_operations(conn, tenant_id, only_person=permissions.only_person(user))
     return (None, _ask_which(conn, user, latest, text, path)) if latest else (None, _say(ResultType.NOT_FOUND))
 
 
