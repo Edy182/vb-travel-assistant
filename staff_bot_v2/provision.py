@@ -98,6 +98,13 @@ def _check_new_email_and_number(cur, email: str, number: str | None, *, but_pers
             raise ProvisionError(f"the number {number} already belongs to another person")
 
 
+# A franchise is born with a ceiling on its AI spend (2026-10-08, document 42): a NULL budget means no cap, so a franchise of a third party (or a loop) could spend without limit and, once Anthropic's own cap
+# is reached, stop the bot for everyone. Measured cost is about $13-20 a month per franchise (document 40): these leave room (about 5x a normal day, 2-3x a normal month). Proposed by Claude, to be
+# confirmed by Edgar; a franchise that needs more is raised in `tenants.presupuesto_*_usd`. When one is reached the bot answers «no disponible» to that franchise only, and the administrator is alerted (document 43).
+DEFAULT_DAILY_BUDGET_USD = 3
+DEFAULT_MONTHLY_BUDGET_USD = 40
+
+
 def create_franchise(conn, *, franchise: str, email: str, password: str, owner: str, whatsapp: str, slug: str | None = None) -> tuple[int, int]:
     """A franchise and its owner (2026-10-06: the old app is retired, so this is how a franchise is born). The FRANCHISE has no login (it is a container of data: its email is a placeholder and its password cannot match anything);
     the OWNER is a person with that WhatsApp, `es_dueno`, and `email` + `password` to enter the panel. Returns (tenant_id, owner_id). Only inserts; a repeated slug, email or number is refused."""
@@ -122,7 +129,8 @@ def create_franchise(conn, *, franchise: str, email: str, password: str, owner: 
         if cur.fetchone():
             raise ProvisionError(f"the slug {slug!r} is already in use: pass another with --slug")
         _check_new_email_and_number(cur, email, number)
-        cur.execute("INSERT INTO tenants (slug, name, email, password_hash) VALUES (%s, %s, %s, '!') RETURNING id", (slug, name, f"{slug}@franquicia.invalid"))
+        cur.execute("INSERT INTO tenants (slug, name, email, password_hash, presupuesto_diario_usd, presupuesto_mensual_usd) VALUES (%s, %s, %s, '!', %s, %s) RETURNING id",
+                    (slug, name, f"{slug}@franquicia.invalid", DEFAULT_DAILY_BUDGET_USD, DEFAULT_MONTHLY_BUDGET_USD))
         (tenant_id,) = cur.fetchone()
         cur.execute("INSERT INTO vendedores (tenant_id, nombre, whatsapp, email, password_hash, es_dueno) VALUES (%s, %s, %s, %s, %s, TRUE) RETURNING id",
                     (tenant_id, owner_name, number, email, generate_password_hash(password)))

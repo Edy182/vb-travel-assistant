@@ -53,6 +53,18 @@
 2. **Identity by the whole number**, section 1.
 3. **`DEBUG_TOKEN` is still set on `staff-bot-web`.** `/debug/conversation` shows messages across franchises to whoever holds the token. It was meant to be removed after testing. With a third party's clients' messages in the database it should go (the panel's Monitor, behind a login, does the same for administrators). Decision for Edgar: remove it before Monday.
 
+## 3c. Attack pass by the author (2026-10-08)
+
+What was tried or reviewed, by what a third party's staff or an outsider could do. It is the author attacking his own work: it does not replace a person who is not the author (section 4).
+
+**Held (reviewed or covered by a test):** a request without Twilio's valid signature (403 before anything is stored); a signed request replayed (idempotent by the message id); the number of one franchise's person written by another franchise (ignored); a foreign number with a Mexican person's last ten digits (section 3b); the matrix of section 3 (ids of another franchise through forty tools); the panel without a session (401 on every route), a session signed with another secret, a staff member calling owner routes, an owner calling platform-administrator routes; a forged or expired download link (404/410 that does not say whether the document exists); links the bot is asked to open (an allowlist of hosts, document 35, never "any URL"); login (a lock after repeated failures, scrypt hashes, the same work when the email is unknown, at least 8 characters); request sizes (1 MB for the webhook, 25 MB for a chat export); a form-encoded or text request against a JSON route (the routes read JSON only, so a cross-site form cannot change anything).
+
+**Found and fixed:**
+1. **The session cookie never had `SameSite`.** The code used `setdefault`, but Flask already has the key (as `None`), so the line did nothing; found by the test written to prove it. Assigned now. `Secure` is added when `PANEL_COOKIE_SECURE=1` (production), off by default so development over http and the tests keep working.
+2. **A franchise was born with no AI spend cap** (`NULL` means no cap): a third party's staff, or a loop, could spend without limit and, with Anthropic's own cap reached, stop the bot for everyone. `create_franchise` now sets a daily and a monthly budget (`provision.DEFAULT_DAILY_BUDGET_USD` = 3, `DEFAULT_MONTHLY_BUDGET_USD` = 40, proposed by Claude against a measured $13-20 a month: about 5x a normal day), changeable per franchise in `tenants.presupuesto_*_usd`. Franchises that already exist keep what they have. Reaching the budget answers «no disponible» to that franchise only and alerts the administrator (document 43).
+
+**Not testable without spending, and why it matters less than it looks:** whether a model can be talked into something by the text of a file, a link or a voice note. A model manipulated that way still cannot reach another franchise (the franchise is not its to name, section 1), cannot write without the person tapping Confirmar, and its spend is capped per franchise (above).
+
 ## 4. What is still open (decisions for Edgar)
 
 1. **The application's role bypasses row security.** Practice says tenant requests should not use such a role. Moving every write and read to a role under row security means setting `app.tenant_id` on every transaction of every code path: a large change with its own risk. Proposal: not now, because the first wall is explicit, complete as far as the scan can tell, and guarded by tests; do it before franchises of other people with real data are onboarded in numbers (trigger proposed: 5 franchises that are not Edgar's and Gisela's). Cost: several days and a regression run of the whole suite.

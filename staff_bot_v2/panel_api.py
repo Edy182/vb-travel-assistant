@@ -20,6 +20,7 @@ Nothing in this file imports `langgraph` or `langchain`.
 from __future__ import annotations
 
 import mimetypes
+import os
 import re
 from collections import defaultdict
 from datetime import date, datetime
@@ -430,7 +431,13 @@ def staff_person() -> int | None:
 def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     """Adds the routes to the web app. `db()` gives the request's connection. `secret` is the old app's session secret: with it, this app reads the sessions that app creates."""
     app.secret_key = secret
-    app.config.setdefault("SESSION_COOKIE_SAMESITE", "Lax")
+    # `setdefault` did nothing here: Flask already has the key (as None), so the cookie went out WITHOUT SameSite until the test of 2026-10-08 caught it (document 42). Assigned now, unless something set it on purpose.
+    if not app.config.get("SESSION_COOKIE_SAMESITE"):
+        app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    # The cookie only travels over https when PANEL_COOKIE_SECURE=1 (set in production, where the browser always reaches the panel through https; off by default so local development over http and the tests
+    # keep working). HttpOnly is Flask's default.
+    if os.environ.get("PANEL_COOKIE_SECURE") == "1":
+        app.config["SESSION_COOKIE_SECURE"] = True
 
     def needs_session(view):
         @wraps(view)
