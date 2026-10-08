@@ -68,3 +68,6 @@ respaldo_*/
 
 # Screenshot written by scripts/check_panel_documents.py
 panel_check_pdf_tab.png
+
+# voice test recordings: a person's voice, never committed (document 41)
+evals/voice/audios/
