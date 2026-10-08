@@ -1368,6 +1368,17 @@ def chg_a_plain_field_is_applied_and_reported_without_asking(scene):
     return ("ok", "") if row_of(scene, operation_id, "hotel")[0] == "Riu Palace" else ("WRONG", f"hotel {row_of(scene, operation_id, 'hotel')}")
 
 
+def chg_the_date_of_a_sale_said_with_no_year_is_never_put_in_the_future(scene):
+    """Real chat, 2026-10-07: «cambia la fecha de venta de Javier Duarte al 6 de enero» (said in October) became 6 ene 2027 and the sale left «este año». A sale is already done: the latest such day."""
+    from datetime import date
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
+    sent = scene.say("cambia la fecha de venta de Norma al 6 de enero")
+    if has_buttons(sent):
+        scene.say(button=proposal_button(sent, "ok"))
+    saved = row_of(scene, operation_id, "sale_date")[0]
+    return ("ok", "") if saved is not None and saved <= date.today() and (saved.month, saved.day) == (1, 6) else ("WRONG", f"{text_of(sent)[:160]} | sale_date {saved}")
+
+
 def chg_a_price_asks_with_before_and_after_and_confirms(scene):
     from decimal import Decimal
     operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")

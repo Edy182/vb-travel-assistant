@@ -32,7 +32,7 @@ from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import in_focus, with_focus
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
-from staff_bot_v2.nodes.change_tools import (FIELDS, Change, ChangeConflict, OperationForChange, apply_changes, cancel_operation, can_change, is_risky, load_operation, parse_value,
+from staff_bot_v2.nodes.change_tools import (FIELDS, Change, ChangeConflict, OperationForChange, apply_changes, cancel_operation, can_change, is_risky, load_operation, parse_value, settle_year,
                                              payments_of, reactivate_operation, record_cancel_intent, record_intent, refusal, text_of)
 from staff_bot_v2.nodes.interpret_change import ChangeItem, check_items, interpret_change
 from staff_bot_v2.nodes.interpret_reason import CheckedReason, interpret_reason
@@ -178,6 +178,7 @@ def change_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: in
             return _ask_data(conn, user, operation, text, ask, changes=changes, pending=pending, rest=rest, scope=scope)
     else:
         changes = _parse(known)
+    changes = settle_year(operation, changes, text)
     why = refusal(operation, changes, salesperson_id=person, is_owner=user["role"] == "owner")
     if why:
         return _not_done(why, operation.id)
