@@ -93,7 +93,7 @@ export function Tarjeta({
   // De qué se compone el total en pesos (lo exacto y lo estimado): se ve al
   // pasar el cursor sobre ese total.
   desglose?: string;
-  // Cuánto cambió contra el periodo anterior (en %) y contra qué se midió (sale al pasar el cursor). Sin periodo anterior con datos, no se pasa.
+  // Cuánto cambió contra el periodo anterior (en %) y contra qué se midió (sale al pasar el cursor). Sin datos en el periodo anterior o en el actual, no se pasa.
   cambio?: { pct: number; contra: string };
   // De 0 a 100: un anillo junto al número (la conversión, por ejemplo).
   anillo?: number;

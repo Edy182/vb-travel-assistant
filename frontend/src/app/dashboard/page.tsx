@@ -212,7 +212,7 @@ export default function ResumenPage() {
   };
   const ahora = totalDe(ventana.desde, ventana.hasta);
   const antes = totalDe(ventana.ad, ventana.ah);
-  const cambioDe = (a: number, b: number) => (b > 0 ? { pct: ((a - b) / b) * 100, contra: ventana.contra } : undefined);
+  const cambioDe = (a: number, b: number) => (a > 0 && b > 0 ? { pct: ((a - b) / b) * 100, contra: ventana.contra } : undefined);
 
   const ultimos = viajes.slice(0, 8);
   const abiertas = viajes.filter((v) => v.estatus === "cotizada").length;
