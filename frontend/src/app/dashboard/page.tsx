@@ -56,6 +56,9 @@ interface Viaje {
   proveedor?: string;
   comision?: number | null;
   moneda_comision?: string;
+  fecha_cierre?: string | null;
+  tipo_cambio?: number | null;
+  tipo_cambio_comision?: number | null;
 }
 
 interface PorLiquidar {
@@ -178,6 +181,38 @@ export default function ResumenPage() {
   const nombrePeriodo = otroMes
     ? mes(otroMes)
     : periodo === "este-mes" ? mes(esteMes) : periodo === "mes-pasado" ? mes(mesPasado) : String(hoy.getFullYear());
+
+  // El cambio contra el periodo anterior, medido de la lista de ventas (no de las filas por mes) para poder comparar el mes en curso
+  // contra el MISMO tramo del mes pasado y no contra el mes completo. Los dos lados salen de la misma lista, en pesos al tipo de
+  // cambio del día de la venta; sin tipo de cambio, una venta en otra moneda cuenta cero. La lista trae las últimas 500 operaciones.
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const hastaDia = (anio: number, mesBase: number, dia: number) => iso(new Date(anio, mesBase, Math.min(dia, new Date(anio, mesBase + 1, 0).getDate())));
+  const [anioP, mesP] = otroMes ? otroMes.split("-").map(Number) : [0, 0];
+  const ventana = (() => {
+    const hoyIso = iso(hoy);
+    if (periodo === "este-mes") {
+      return { desde: iso(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), hasta: hoyIso, ad: iso(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)), ah: hastaDia(hoy.getFullYear(), hoy.getMonth() - 1, hoy.getDate()), contra: "Contra los mismos días del mes pasado" };
+    }
+    if (periodo === "este-anio") {
+      return { desde: `${hoy.getFullYear()}-01-01`, hasta: hoyIso, ad: `${hoy.getFullYear() - 1}-01-01`, ah: hastaDia(hoy.getFullYear() - 1, hoy.getMonth(), hoy.getDate()), contra: "Contra los mismos días del año pasado" };
+    }
+    const base = periodo === "mes-pasado" ? new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1) : new Date(anioP, mesP - 1, 1);
+    return {
+      desde: iso(base), hasta: iso(new Date(base.getFullYear(), base.getMonth() + 1, 0)),
+      ad: iso(new Date(base.getFullYear(), base.getMonth() - 1, 1)), ah: iso(new Date(base.getFullYear(), base.getMonth(), 0)), contra: "Contra el mes anterior",
+    };
+  })();
+  const totalDe = (desde: string, hasta: string) => {
+    const filas = viajes.filter((v) => v.estatus === "vendida" && v.fecha_cierre && v.fecha_cierre.slice(0, 10) >= desde && v.fecha_cierre.slice(0, 10) <= hasta);
+    return {
+      vendido: filas.reduce((t, v) => t + (v.moneda === "MXN" ? v.precio_venta ?? 0 : (v.precio_venta ?? 0) * (v.tipo_cambio ?? 0)), 0),
+      comision: filas.reduce((t, v) => t + ((v.moneda_comision ?? v.moneda) === "MXN" ? v.comision ?? 0 : (v.comision ?? 0) * (v.tipo_cambio_comision ?? 0)), 0),
+      viajes: filas.length,
+    };
+  };
+  const ahora = totalDe(ventana.desde, ventana.hasta);
+  const antes = totalDe(ventana.ad, ventana.ah);
+  const cambioDe = (a: number, b: number) => (b > 0 ? { pct: ((a - b) / b) * 100, contra: ventana.contra } : undefined);
 
   const ultimos = viajes.slice(0, 8);
   const abiertas = viajes.filter((v) => v.estatus === "cotizada").length;
@@ -302,10 +337,10 @@ export default function ResumenPage() {
             )}
           </div>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado), sumarEstimado(delPeriodo, (c) => c.vendido_mxn_exacto))} pie={pie} serie={ultimos6.map((p) => p.vendido)} />
-            <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} serie={ultimos6.map((p) => p.comision)} />
-            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} serie={ultimos6.map((p) => p.viajes)} />
-            <Tarjeta etiqueta="Conversión" valor={conversion} pie={`${abiertas} sin cerrar`} />
+            <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado), sumarEstimado(delPeriodo, (c) => c.vendido_mxn_exacto))} pie={pie} serie={ultimos6.map((p) => p.vendido)} cambio={cambioDe(ahora.vendido, antes.vendido)} />
+            <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} serie={ultimos6.map((p) => p.comision)} cambio={cambioDe(ahora.comision, antes.comision)} />
+            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} serie={ultimos6.map((p) => p.viajes)} cambio={cambioDe(ahora.viajes, antes.viajes)} />
+            <Tarjeta etiqueta="Conversión" valor={conversion} pie={cerradasEnTotal ? `${porEstatus.vendida ?? 0} de ${cerradasEnTotal} cerradas` : `${abiertas} sin cerrar`} anillo={cerradasEnTotal ? ((porEstatus.vendida ?? 0) / cerradasEnTotal) * 100 : undefined} />
           </div>
 
           {/* Lo que hay que atender. Va arriba de todo lo demás porque es la

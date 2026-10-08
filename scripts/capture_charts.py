@@ -69,6 +69,8 @@ DEMO = [
     (8, "Cliente Demo Trece", "Cancún", "Mayoreo Sol", 41000, 3400), (9, "Cliente Demo Catorce", "Los Cabos", "Viajes Aurora", 58000, 4900), (9, "Cliente Demo Quince", "Oaxaca", "Travel Inn", 19500, 1600),
     (10, "Cliente Demo Dieciséis", "Cancún", "Mayoreo Sol", 63000, 5300), (11, "Cliente Demo Diecisiete", "Japón", "Viajes Aurora", 112000, 9900),
 ]
+# The year before, 30 % smaller and with other names, so the cards have a previous period to be compared with.
+DEMO = [(o - 12, c.replace("Demo", "Previo"), d, sup, int(pr * 0.7), int(co * 0.7)) for o, c, d, sup, pr, co in DEMO] + DEMO
 FIRST_MONTH = (2025, 11)
 
 
@@ -104,9 +106,9 @@ def main() -> int:
         op = quote(conn, tenant, owner, client, destination, kind="sale", price=str(price), commission=str(commission), supplier_name=supplier)
         year, month = month_of(offset)
         with conn.cursor() as cur:
-            sold = date(year, month, 12)
+            sold = date(year, month, 5)   # day 5: the current month's sale is not in the future
             cur.execute("UPDATE operations SET sale_date = %s, quote_date = %s, departure_date = %s, return_date = %s WHERE id = %s",
-                        (sold, date(year, month, 3), sold + timedelta(days=60), sold + timedelta(days=67), op))
+                        (sold, date(year, month, 2), sold + timedelta(days=60), sold + timedelta(days=67), op))
         ops.append(op)
         conn.commit()
     # The most recent nine sales still owe money (due dates from overdue to next month) and leave over the next two months, as in a live franchise;
