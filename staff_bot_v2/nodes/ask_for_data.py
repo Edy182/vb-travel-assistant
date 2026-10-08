@@ -402,6 +402,9 @@ def save_pending_question(conn, tenant_id: int, salesperson_id: int, kind: Quest
     then an INSERT, safe because the worker is ONE process on purpose (Dockerfile); with several workers a unique index on (person, key, content) would be needed (the sources use one), which asks a
     migration of production."""
     import psycopg.types.json as pj
+    from staff_bot_v2.tenancy import require_own_operation
+    with conn.cursor() as cur:
+        require_own_operation(cur, tenant_id, operation_id)
     key = turn_key(conn, tenant_id, salesperson_id)
     body = {"kind": kind.value, "subject": subject}
     data = pj.Jsonb({**body, "turn": key} if key is not None else body)

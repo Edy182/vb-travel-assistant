@@ -128,7 +128,7 @@ def usage_count(conn, tenant_id: int, *, supplier_id: int | None = None, contact
 def _insert_contacts(cur, tenant_id: int, salesperson_id: int, supplier_id: int, contacts: list[NewContact], saved: Saved, proposal_id: int | None = None) -> None:
     for contact in contacts:
         if contact.phone:   # the same phone twice on one supplier is the same person: said, not duplicated
-            cur.execute("SELECT 1 FROM supplier_contacts WHERE supplier_id = %s AND phone_e164 = %s AND deleted_at IS NULL", (supplier_id, contact.phone))
+            cur.execute("SELECT 1 FROM supplier_contacts WHERE tenant_id = %s AND supplier_id = %s AND phone_e164 = %s AND deleted_at IS NULL", (tenant_id, supplier_id, contact.phone))
             if cur.fetchone():
                 saved.skipped.append(contact.name)
                 continue
