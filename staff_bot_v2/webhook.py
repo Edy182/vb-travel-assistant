@@ -22,7 +22,7 @@ worker process (`service.py`), which claims the burst this file stored.
   file is `{"url", "mime", "name"}`. WhatsApp puts a document's name in `Body`, so a body that looks like a file name is
   the name (the old bot did the same); otherwise it is made from the type. A message with several files becomes
   several inbox rows (`<sid>`, `<sid>:1`, ...), the text on the first.
-- **Voice notes** aren't transcribed yet (slice 8): they get one honest sentence back instead of silence.
+- **Voice notes** (document 41) are stored as they come (`source = 'audio'`, the media in `attachment`); the worker transcribes them before the graph (`voice.py`), because Twilio waits 15 seconds for the webhook.
 - **Downloads (`/d/<token>`)**: the token carries the document, the franchise and its own expiry, all signed
   (`download_links.py`); the file is read from the franchise's own folder of the bucket. Served with the stored type,
   `nosniff` and `no-store`; PDFs and images inline (so the browser shows them: a panel bug once hid a PDF behind a
@@ -55,7 +55,6 @@ MAX_FILES_PER_MESSAGE = 10
 MAX_DEBUG_MESSAGES = 100
 BUTTON_WINDOW_SECONDS = 1  # a tap alone is not the start of a burst worth waiting for
 EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>'
-AUDIO_NOT_UNDERSTOOD = "Todavía no entiendo audios. Escríbeme el mensaje o mándame el archivo."
 INLINE_TYPES = ("application/pdf", "image/jpeg", "image/png", "image/webp")
 NAME_LOOKS_LIKE_A_FILE = re.compile(r"^[^\n/\\]{1,120}\.[A-Za-z0-9]{2,5}$")
 
@@ -142,8 +141,9 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
 
         if not sid or not (body or media or button_id):
             return _empty()
-        if any(mime.startswith("audio/") for _, mime in media):
-            _say_no_audio(conn, tenant_id, salesperson_id, sid)
+        if any(mime.startswith("audio/") for _, mime in media):   # a voice note (document 41): stored as it came; the worker downloads it, transcribes it and drops it, before the graph
+            url, mime = next((u, m) for u, m in media if m.startswith("audio/"))
+            inbound.receive_message(conn, tenant_id, salesperson_id, sid, "", source="audio", attachment={"url": url, "mime": mime, "name": "audio"}, window_seconds=inbound.TEXT_WINDOW_SECONDS)
             return _empty()
         if button_id:
             inbound.receive_message(
@@ -323,6 +323,3 @@ def _empty() -> Response:
     return Response(EMPTY_TWIML, mimetype="text/xml")
 
 
-def _say_no_audio(conn, tenant_id: int, salesperson_id: int, sid: str) -> None:
-    outbound.enqueue_message(conn, tenant_id, salesperson_id, lookup_destination(conn, tenant_id, salesperson_id), "text",
-                             {"type": "text", "body": AUDIO_NOT_UNDERSTOOD}, idempotency_key=f"{sid}:audio")

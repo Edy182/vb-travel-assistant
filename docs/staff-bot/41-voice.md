@@ -53,3 +53,13 @@ Answering with a voice note, phone calls, several speakers, languages other than
 2. `transcribe_audio` with the `Transcriber` interface, the format conversion if the winner needs it, the cost in `llm_traces`.
 3. The entrance in the worker before the graph, the echo and the low-confidence reply; tests with recorded fixtures; scenarios with the real provider.
 4. The documents (05, 06, 33) updated, and the spend of each step said before it is run.
+
+## Built (2026-10-07)
+
+`staff_bot_v2/voice.py`; the webhook stores a voice note as it came (`source = 'audio'`, the media in `attachment`, no refusal any more); `runner.run_turn` turns the voice notes of a burst into text BEFORE the graph (`voice.prepare`) and says first «Entendí: «…»» for each one that was heard, or the reason it was not. `GeminiTranscriber` (Gemini 2.5 Flash, no thinking, the key in a header) is the first provider behind the `Transcriber` interface; the audio is downloaded, transcribed and dropped; the transcript becomes the text of the inbox row; every call is logged in `llm_traces` (`transcribe_audio`) after the franchise's budget is checked. **Voice is on only when `GEMINI_API_KEY` is set in the worker**; without it a voice note is answered «Todavía no entiendo audios» as before.
+
+Failures, each with its own message: no speech, a part marked `[inaudible]` (the person is asked to repeat), a note above 300 KB (about two minutes), a provider error or timeout, a download that fails, a spent budget. A burst of text and a failed note goes on with the text.
+
+**Tested without the real provider:** 14 tests (`tests/test_voice.py`) with a fake transcriber and a fake HTTP answer, the webhook test and the full suite (2922). **Tested with the real provider before this build:** the nine notes (`evals/voice/compare_providers.py`: every name, amount and date right). **NOT tested with the real provider after the build:** the free tier's quota ran out (HTTP 429), so `voice.py` itself, the `[inaudible]` marker and the silence answer have not heard a real audio yet: that needs the paid key.
+
+**To switch it on:** a Gemini API key with billing on, set only in the WORKER (`railway variables --service staff-bot-worker --set GEMINI_API_KEY=...`, typed by Edgar: the key is not pasted in the chat), after checking that the paid tier's data terms do not use the audio to improve Google's products and naming the provider in each franchise's privacy notice.

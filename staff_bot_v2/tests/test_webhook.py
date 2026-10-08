@@ -12,7 +12,7 @@ from staff_bot_v2 import download_links, inbound
 from staff_bot_v2.storage import LocalDiskStorage
 from staff_bot_v2.tests._factories import make_document, make_operation, make_salesperson, make_tenant
 from staff_bot_v2.tests.test_turn import PDF
-from staff_bot_v2.webhook import AUDIO_NOT_UNDERSTOOD, attachment_name, create_app, digits, find_salesperson
+from staff_bot_v2.webhook import attachment_name, create_app, digits, find_salesperson
 
 DSN = os.environ.get("STAFF_BOT_DEV_DATABASE_URL")
 TOKEN = "twilio-test-auth-token"
@@ -177,14 +177,17 @@ def test_several_files_become_several_messages_with_the_caption_on_the_first(sit
     assert [(sid, text) for sid, text, _, _ in site.inbox()] == [("SMmulti", "los vouchers"), ("SMmulti:1", "")]
 
 
-def test_a_voice_note_stores_nothing_and_gets_one_honest_sentence_back(site):
+def test_a_voice_note_is_stored_as_audio_for_the_worker_to_transcribe_and_a_retry_adds_nothing(site):
     site.post({"NumMedia": "1", "MediaUrl0": "https://api.twilio.com/m/v", "MediaContentType0": "audio/ogg"},
               MessageSid="SMaudio")
     site.post({"NumMedia": "1", "MediaUrl0": "https://api.twilio.com/m/v", "MediaContentType0": "audio/ogg"},
               MessageSid="SMaudio")  # a retry
-    assert site.inbox() == []
-    [(kind, body)] = site.outbox()
-    assert kind == "text" and body["body"] == AUDIO_NOT_UNDERSTOOD
+    [(sid, text, attachment, _)] = site.inbox()
+    assert (sid, text) == ("SMaudio", "") and attachment == {"url": "https://api.twilio.com/m/v", "mime": "audio/ogg", "name": "audio"}
+    with site.conn.cursor() as cur:
+        cur.execute("SELECT source FROM inbox WHERE tenant_id = %s", (site.tenant,))
+        assert cur.fetchall() == [("audio",)]
+    assert site.outbox() == []          # the answer comes from the worker, after the transcription
 
 
 def test_an_empty_message_stores_nothing(site):
