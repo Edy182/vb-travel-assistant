@@ -1,0 +1,156 @@
+# -*- coding: utf-8 -*-
+"""Voice notes (document 41): the transcription before the graph, what is said back, and every failure with its own message. A fake transcriber and a fake provider: no real audio, no real model."""
+import pytest
+
+from staff_bot_v2 import llm, runner, spend, voice
+from staff_bot_v2.tests.test_register_flow import conn  # noqa: F401
+from staff_bot_v2.tests.test_runner import World, text_of, world  # noqa: F401
+from staff_bot_v2.tests.test_turn import route  # noqa: F401
+
+AUDIO = {"url": "https://api.twilio.com/m/voice", "mime": "audio/ogg", "name": "audio"}
+
+
+class Voice:
+    """A fake transcriber: says what it is told, counts what it was asked."""
+    provider, model = "google", "gemini-2.5-flash"
+
+    def __init__(self, *texts, cost=0.0009):
+        self.texts, self.cost, self.calls = list(texts), cost, 0
+
+    def transcribe(self, audio, mime):
+        self.calls += 1
+        item = self.texts.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return voice.Heard(item, 700, 30, self.cost, 0.4)
+
+
+def note(text="", **kw):
+    return {"text": text, "source": "audio", "attachment": AUDIO, **kw}
+
+
+def say(world, *messages, transcriber):
+    world.files[AUDIO["url"]] = kw_bytes(messages)
+    before = len(world.outbox())
+    batch = world.burst(*messages)
+    assert runner.run_turn(world.conn, world.graph, world.tenant, world.person, batch, fetch=world.fetch, staging_root=str(world.stage), transcriber=transcriber) == "ok"
+    return world.outbox()[before:]
+
+
+def kw_bytes(messages):
+    return b"OggS" + b"x" * 2000
+
+
+# ---- what a transcription is allowed to say ----
+
+def test_a_transcription_goes_on_only_when_it_is_whole_and_the_rest_says_why():
+    assert voice.classify("  Norma abonó quince mil  pesos ayer. ").text == "Norma abonó quince mil pesos ayer."
+    assert voice.classify("[sin voz]").say == voice.NOT_HEARD and voice.classify("").say == voice.NOT_HEARD
+    assert voice.classify("Norma abonó [inaudible] pesos").say.startswith("No alcancé a oír bien una parte") and "[inaudible]" in voice.classify("Norma abonó [inaudible] pesos").say
+
+
+def test_the_price_of_a_note_counts_the_audio_at_the_audio_price():
+    assert llm._cost_usd("google", "gemini-2.5-flash", 640, 30) == pytest.approx((640 * 1.0 + 30 * 2.5) / 1_000_000)
+
+
+# ---- the provider ----
+
+class Answer:
+    def __init__(self, status, payload=None):
+        self.status_code, self._payload = status, payload or {}
+
+    def json(self):
+        return self._payload
+
+
+def test_gemini_gets_the_audio_without_thinking_with_the_key_in_a_header_and_returns_the_text_and_its_cost(monkeypatch):
+    seen = {}
+
+    def post(url, headers=None, json=None, timeout=None):
+        seen.update(url=url, headers=headers, body=json)
+        return Answer(200, {"candidates": [{"content": {"parts": [{"text": "Cuánto debe Norma."}]}}], "usageMetadata": {"promptTokenCount": 700, "candidatesTokenCount": 6}})
+
+    monkeypatch.setattr(voice.requests, "post", post)
+    heard = voice.GeminiTranscriber("k-secret").transcribe(b"audio", "audio/ogg")
+    assert heard.text == "Cuánto debe Norma." and heard.cost_usd == pytest.approx((700 * 1.0 + 6 * 2.5) / 1_000_000)
+    assert "k-secret" not in seen["url"] and seen["headers"]["x-goog-api-key"] == "k-secret"          # a URL is logged, a header is not
+    assert seen["body"]["generationConfig"]["thinkingConfig"]["thinkingBudget"] == 0
+    assert seen["body"]["contents"][0]["parts"][1]["inline_data"]["mime_type"] == "audio/ogg"
+
+
+def test_the_provider_is_asked_again_once_when_it_is_busy_and_a_second_failure_is_an_error(monkeypatch):
+    monkeypatch.setattr(voice.time, "sleep", lambda _s: None)
+    answers = [Answer(429), Answer(200, {"candidates": [{"content": {"parts": [{"text": "ok"}]}}], "usageMetadata": {}})]
+    monkeypatch.setattr(voice.requests, "post", lambda *a, **k: answers.pop(0))
+    assert voice.GeminiTranscriber("k").transcribe(b"a", "audio/ogg").text == "ok"
+    monkeypatch.setattr(voice.requests, "post", lambda *a, **k: Answer(500))
+    with pytest.raises(voice.TranscriptionError):
+        voice.GeminiTranscriber("k").transcribe(b"a", "audio/ogg")
+
+
+def test_voice_is_on_only_when_the_key_is_there():
+    assert voice.from_env({}) is None and voice.from_env({"GEMINI_API_KEY": " "}) is None
+    assert voice.from_env({"GEMINI_API_KEY": "k"}).model == voice.GEMINI_MODEL
+
+
+# ---- the turn ----
+
+def test_a_voice_note_is_heard_said_back_and_attended_as_text_marked_audio(world):
+    sent = say(world, note(), transcriber=Voice("Hola"))
+    assert text_of(sent).startswith("Entendí: «Hola»") and "soy Voyage" in text_of(sent)              # what was understood first, then the answer of the graph
+    assert world.rows("SELECT text FROM inbox WHERE tenant_id = %s ORDER BY id DESC LIMIT 1") == [("Hola",)]          # the transcript is the message's text; the audio is not kept
+    assert world.rows("SELECT node, provider FROM llm_traces WHERE tenant_id = %s AND node = 'transcribe_audio'") == [("transcribe_audio", "google")]
+
+
+def test_the_graph_receives_the_transcript_as_text_marked_audio(world):
+    batch = world.burst(note())
+    world.files[AUDIO["url"]] = kw_bytes(None)
+    kept, said = voice.prepare(world.conn, runner.load_user(world.conn, world.tenant, world.person), batch, world.fetch, Voice("Cuánto debe Norma"))
+    built = runner.build_input(kept, world.fetch, str(world.stage))
+    assert (built["text"], built["channel_source"], "files" not in built) == ("Cuánto debe Norma", "audio", True) and said == ["Entendí: «Cuánto debe Norma»"]
+
+
+def test_a_note_that_is_not_understood_says_why_and_never_reaches_the_graph(world):
+    sent = say(world, note(), transcriber=Voice("[sin voz]"))
+    assert text_of(sent) == voice.NOT_HEARD and world.model.calls == 0
+    sent = say(world, note(), transcriber=Voice("Norma abonó [inaudible] pesos"))
+    assert "No alcancé a oír bien" in text_of(sent) and world.model.calls == 0
+
+
+def test_a_failed_provider_a_long_note_and_no_voice_each_have_their_own_message(world):
+    assert text_of(say(world, note(), transcriber=Voice(voice.TranscriptionError("down")))) == voice.FAILED
+    asked = Voice("no se usa")
+    world.files[AUDIO["url"]] = b"x" * (voice.MAX_AUDIO_BYTES + 1)
+    batch = world.burst(note())
+    assert runner.run_turn(world.conn, world.graph, world.tenant, world.person, batch, fetch=world.fetch, staging_root=str(world.stage), transcriber=asked) == "ok"
+    assert text_of(world.outbox()[-1:]) == voice.TOO_LONG and asked.calls == 0                       # too long: not even sent to the provider
+    assert text_of(say(world, note(), transcriber=None)) == voice.AUDIO_NOT_UNDERSTOOD               # voice off: the old honest sentence
+
+
+def test_a_note_whose_download_fails_is_a_failed_note_not_a_failed_turn(world):
+    batch = world.burst(note())
+    sent_before = len(world.outbox())
+    assert runner.run_turn(world.conn, world.graph, world.tenant, world.person, batch, fetch=lambda a: (_ for _ in ()).throw(OSError("gone")),
+                           staging_root=str(world.stage), transcriber=Voice("no se usa")) == "ok"
+    assert text_of(world.outbox()[sent_before:]) == voice.FAILED
+
+
+def test_a_spent_budget_is_said_and_the_provider_is_not_called(world, monkeypatch):
+    monkeypatch.setattr(spend, "check_budget", lambda conn, tenant: (_ for _ in ()).throw(spend.BudgetExceeded("daily cap")))
+    asked = Voice("no se usa")
+    assert text_of(say(world, note(), transcriber=asked)) == voice.UNAVAILABLE and asked.calls == 0
+
+
+def test_a_burst_with_a_text_and_a_failed_note_goes_on_with_the_text(world):
+    sent = say(world, "Hola", note(), transcriber=Voice("[sin voz]"))
+    assert voice.NOT_HEARD in text_of(sent) and "soy Voyage" in text_of(sent)
+
+
+def test_a_replayed_burst_says_the_same_things_once(world):
+    batch = world.burst(note())
+    world.files[AUDIO["url"]] = kw_bytes(None)
+    run = lambda: runner.run_turn(world.conn, world.graph, world.tenant, world.person, batch, fetch=world.fetch, staging_root=str(world.stage), transcriber=Voice("[sin voz]"))
+    run()
+    first = len(world.outbox())
+    run()
+    assert len(world.outbox()) == first            # the outbox keys of the turn: nothing is sent twice

@@ -44,7 +44,7 @@ import shutil
 import tempfile
 from typing import Callable
 
-from staff_bot_v2 import inbound, wording
+from staff_bot_v2 import inbound, voice, wording
 from staff_bot_v2.contracts import Result, ResultType, Role
 from staff_bot_v2.respond import lookup_destination, write_outbox
 from staff_bot_v2.storage import safe_name
@@ -121,12 +121,20 @@ def _fail(conn, user: dict, batch: list[dict], error: Exception) -> None:
 
 
 def run_turn(conn, graph, tenant_id: int, salesperson_id: int, batch: list[dict], *, fetch: Fetch,
-             staging_root: str | None = None) -> str:
+             staging_root: str | None = None, transcriber=None) -> str:
     """Runs one turn for one claimed burst. Returns "ok" or "failed"; only a bug in the failure path
     itself propagates."""
     user = load_user(conn, tenant_id, salesperson_id)
     staging_dir = tempfile.mkdtemp(prefix="turn-", dir=staging_root)
     try:
+        if any(voice.is_voice(message) for message in batch):   # document 41: the voice notes become text BEFORE the graph, and the person is told what was understood (or why not)
+            key = turn_key(batch)
+            batch, said = voice.prepare(conn, user, batch, fetch, transcriber)
+            if said:
+                destination = lookup_destination(conn, tenant_id, salesperson_id)
+                write_outbox(conn, tenant_id, salesperson_id, destination, [m for line in said for m in wording.text_messages(line)], f"{key}:voice")
+            if not batch:
+                return "ok"
         state = {"user": user, "input": build_input(batch, fetch, staging_dir),
                  "control": {"trace_id": turn_key(batch), "errors": [], "retries": 0}}
         graph.invoke(state, config={"configurable": {"thread_id": f"{tenant_id}:{salesperson_id}"}})
@@ -138,7 +146,7 @@ def run_turn(conn, graph, tenant_id: int, salesperson_id: int, batch: list[dict]
         shutil.rmtree(staging_dir, ignore_errors=True)
 
 
-def make_process_batch(get_conn, graph, *, fetch: Fetch, staging_root: str | None = None, between_turns=None):
+def make_process_batch(get_conn, graph, *, fetch: Fetch, staging_root: str | None = None, between_turns=None, transcriber=None):
     """The `process_batch` that `inbound.listen_and_claim` calls for every claimed burst. `between_turns`, if given, runs BEFORE each turn in the same thread (so
     never while a turn writes): housekeeping such as pruning checkpoints. It must not break a turn, so a failure in it is logged and the turn goes on."""
 
@@ -148,6 +156,6 @@ def make_process_batch(get_conn, graph, *, fetch: Fetch, staging_root: str | Non
                 between_turns()
             except Exception:
                 log.exception("housekeeping between turns failed; the turn goes on")
-        run_turn(get_conn(), graph, tenant_id, salesperson_id, batch, fetch=fetch, staging_root=staging_root)
+        run_turn(get_conn(), graph, tenant_id, salesperson_id, batch, fetch=fetch, staging_root=staging_root, transcriber=transcriber)
 
     return process_batch
