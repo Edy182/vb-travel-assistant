@@ -36,7 +36,10 @@ log = logging.getLogger(__name__)
 MAX_AUDIO_BYTES = 300_000    # about two minutes of a WhatsApp voice note (Opus, ~2.5 KB a second): a longer one is not a voice note to the bot but a recording
 NO_SPEECH = "[sin voz]"
 INAUDIBLE = "[inaudible]"
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-3.1-flash-lite"   # 2026-10-07: gemini-2.5-flash, the first one measured, is "no longer available to new users" (HTTP 404 with a key of a new project); the cheapest current one
+# gave the same result as the newest on the nine notes (documents 41): price and speed decide
+# AUDIO input and output price per million tokens, from the pricing page of 2026-10-07 (`llm.USD_PRICE_PER_MILLION` holds the TEXT prices, which a transcription barely uses)
+AUDIO_PRICES = {"gemini-3.1-flash-lite": (0.50, 1.50), "gemini-3.8-flash": (3.00, 12.00), "gemini-2.5-flash": (1.00, 2.50)}
 
 AUDIO_NOT_UNDERSTOOD = "Todavía no entiendo audios. Escríbeme el mensaje o mándame el archivo."
 TOO_LONG = "Ese audio es muy largo. Mándame audios de hasta dos minutos, o escríbeme el mensaje."
@@ -107,7 +110,8 @@ class GeminiTranscriber:
             raise TranscriptionError("the provider's answer had no text") from error
         usage = payload.get("usageMetadata", {})
         prompt, output = int(usage.get("promptTokenCount", 0)), int(usage.get("candidatesTokenCount", 0)) + int(usage.get("thoughtsTokenCount", 0))
-        return Heard(text, prompt, output, llm._cost_usd(self.provider, self.model, prompt, output), time.perf_counter() - started)
+        price_in, price_out = AUDIO_PRICES.get(self.model, AUDIO_PRICES[GEMINI_MODEL])   # an unknown model is priced like the default: the log can be wrong, the call is not stopped
+        return Heard(text, prompt, output, (prompt * price_in + output * price_out) / 1_000_000, time.perf_counter() - started)
 
 
 def from_env(env=None) -> Transcriber | None:
