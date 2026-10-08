@@ -31,6 +31,7 @@ from staff_bot_v2.contracts import ClosureReason
 from staff_bot_v2.nodes.write_operation import find_or_create_supplier
 from staff_bot_v2.nodes.resolve_supplier import normalize_supplier_name
 from staff_bot_v2.operation_data import CURRENCIES, Kind, OperationData, clean_name, has_last_name, pesos_only, problems
+from staff_bot_v2.summaries import format_date
 from staff_bot_v2.wording import closed_word
 
 MAX_TEXT = 200
@@ -96,6 +97,7 @@ class OperationForChange:
     destination: str
     values: dict            # field key -> its parsed value now
     other_operations: int   # how many OTHER operations the same client has (CMB-07)
+    today: date | None = None   # today in the franchise's own time zone, from the database: a sale or a quote cannot be dated after it (document 39)
 
     @property
     def currency(self) -> str:
@@ -191,19 +193,20 @@ _LOAD = """
     SELECT o.id, o.folio_number, o.type, o.status, o.vendedor_id, o.version, o.client_id, c.name, c.phone_e164, o.destination, o.departure_city, o.hotel, o.hotel_category,
            o.booking_number, o.notes, o.departure_date, o.return_date, o.payment_due_date, o.quoted_price, o.sale_price, o.currency, o.commission, o.commission_currency, o.supplier_name,
            o.adults, o.children, o.quote_date, o.sale_date, o.closure_reason,
-           (SELECT count(*) FROM operations x WHERE x.client_id = o.client_id AND x.id <> o.id AND x.tenant_id = o.tenant_id)
+           (SELECT count(*) FROM operations x WHERE x.client_id = o.client_id AND x.id <> o.id AND x.tenant_id = o.tenant_id),
+           (SELECT (now() AT TIME ZONE t.zona_horaria)::date FROM tenants t WHERE t.id = o.tenant_id)
     FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.id = %s AND o.tenant_id = %s"""
 
 
 def _row_to_operation(row) -> OperationForChange:
     (op_id, folio, kind, status, owner, version, client_id, client, phone, destination, city, hotel, category, booking, notes, departure, back, due, quoted, sold_price, currency,
-     commission, commission_currency, supplier, adults, children, quote_date, sale_date, reason, others) = row
+     commission, commission_currency, supplier, adults, children, quote_date, sale_date, reason, others, today) = row
     sale = kind == "sale"
     values = {"client_name": client, "client_phone": phone, "destination": destination or None, "departure_city": city or None, "hotel": hotel or None,
               "hotel_category": category or None, "booking_number": booking or None, "notes": notes or None, "departure_date": departure, "return_date": back,
               "payment_due_date": due, "price": sold_price if sale else quoted, "currency": currency, "commission": commission, "commission_currency": commission_currency, "supplier": supplier or None,
               "adults": adults or None, "children": children or None, "operation_date": sale_date if sale else quote_date, "closure_reason": reason}
-    return OperationForChange(op_id, folio, kind, status, owner, version, client_id, client, destination, values, others)
+    return OperationForChange(op_id, folio, kind, status, owner, version, client_id, client, destination, values, others, today)
 
 
 def load_operation(conn, tenant_id: int, operation_id: int) -> OperationForChange | None:
@@ -226,6 +229,26 @@ PROBLEM_TEXT = {"return_before_departure": "la fecha de regreso quedaría antes 
                 "count_negative": "ese número no puede ser negativo"}
 
 
+def settle_year(operation: OperationForChange, changes: list[Change], said: str) -> list[Change]:
+    """«El 6 de enero» for the date of a sale or a quote, said with no year, is the latest such day that is NOT in the future: a sale already happened, and the readers resolve a day with no year to the NEXT
+    one (right for a departure, wrong here). Real chat, 2026-10-07: it became 6 ene 2027 and the sale left «este año». Only one year back, and only when the person did not say a year: a date farther in the
+    future, or one said with its year, is left to `refusal`."""
+    if operation.today is None or re.search(r"\b(19|20)\d{2}\b", said or ""):
+        return changes
+    settled = []
+    for change in changes:
+        value = change.value
+        if change.field == "operation_date" and isinstance(value, date) and value > operation.today:
+            try:
+                earlier = value.replace(year=value.year - 1)
+            except ValueError:    # 29 of February
+                earlier = value.replace(year=value.year - 1, day=28)
+            if earlier <= operation.today:
+                change = Change(change.field, earlier)
+        settled.append(change)
+    return settled
+
+
 def refusal(operation: OperationForChange, changes: list[Change], *, salesperson_id: int, is_owner: bool) -> str | None:
     """Why these changes cannot be made, in the person's words, or None. Everything but the model's reading is checked here (document 08, `validate_change`)."""
     if not can_change(operation.owner_id, salesperson_id=salesperson_id, is_owner=is_owner):
@@ -245,6 +268,9 @@ def refusal(operation: OperationForChange, changes: list[Change], *, salesperson
         seen.add(change.field)
         if change.value is None and operation.type in spec.required_in:
             return f"{spec.label[0].upper() + spec.label[1:]} es obligatorio y no se puede dejar vacío: dime el nuevo valor."
+        if change.field == "operation_date" and change.value is not None and operation.today is not None and change.value > operation.today:
+            return (f"la fecha de {'una venta' if operation.type == 'sale' else 'una cotización'} no puede ser futura ({format_date(change.value)}). "
+                    "Dime el día que fue, con su año si no es de este año.")
         if change.field == "currency" and operation.type != "sale":
             return "la moneda solo se cambia en una venta."
         if change.field == "currency" and pesos_only() and change.value not in (None, "MXN"):

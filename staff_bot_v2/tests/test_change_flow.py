@@ -666,3 +666,44 @@ def test_a_reference_the_router_returned_with_the_words_la_venta_de_still_finds_
     assert "El precio: de $50,000 MXN a $52,000 MXN" in text_of(scene.say("el precio de la venta de Norma es 52 mil"))
     scene.model.will(routes(6, reference="la venta de Norma"), reason("cancel", "Desistió"))
     assert "cancelar la venta" in text_of(scene.say("cancela la venta de Norma, ya no quiso")).lower()
+
+
+# ---- a sale cannot be dated in the future (real chat, 2026-10-07: «6 de enero» became 6 ene 2027 and the sale left «este año») ----
+
+def test_a_future_date_of_sale_or_quote_is_refused_by_the_one_check_every_path_goes_through(scene):
+    from datetime import date, timedelta
+    from staff_bot_v2.nodes.change_tools import Change, refusal
+    operation = load_operation(scene.conn, scene.tenant, sale(scene))
+    assert operation.today is not None
+    tomorrow = operation.today + timedelta(days=1)
+    why = refusal(operation, [Change("operation_date", tomorrow)], salesperson_id=scene.person, is_owner=True)
+    assert why and "no puede ser futura" in why
+    assert refusal(operation, [Change("operation_date", operation.today)], salesperson_id=scene.person, is_owner=True) is None            # today is fine
+    assert refusal(operation, [Change("operation_date", date(2026, 1, 6))], salesperson_id=scene.person, is_owner=True) is None
+
+
+def test_a_day_and_month_with_no_year_for_the_date_of_a_sale_is_the_latest_one_that_is_not_in_the_future(scene):
+    """The reading resolved «6 de <a month that has not come yet>» to the NEXT such day (a future year); a sale already happened, so it is this year's: the latest one that is not in the future."""
+    from datetime import date
+    operation_id = sale(scene)
+    today = load_operation(scene.conn, scene.tenant, operation_id).today
+    months = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
+    month = today.month % 12 + 1                                 # a month that has not come yet this year (January, if it is December)
+    next_one = date(today.year + (1 if month == 1 else 0), month, 6)
+    said = f"6 de {months[month - 1]}"
+    scene.model.will(routes(5), reading(item("operation_date", said, next_one.isoformat())))
+    sent = scene.say(f"cambia la fecha de venta de Norma al {said}")
+    assert "no puede ser futura" not in text_of(sent) and "No lo hice" not in text_of(sent)
+    button = next(b["id"] for _, body in sent for b in (body.get("buttons") or []) if b["id"].endswith(":ok")) if any(body.get("buttons") for _, body in sent) else None
+    if button:
+        scene.say(button=button)
+    saved = values(scene, operation_id, "sale_date")[0]
+    assert saved is not None and saved <= today and (saved.month, saved.day) == (month, 6) and saved.year == next_one.year - 1
+
+
+def test_a_date_said_with_a_future_year_is_refused_not_moved(scene):
+    operation_id = sale(scene)
+    before = values(scene, operation_id, "sale_date")[0]
+    scene.model.will(routes(5), reading(item("operation_date", "6 de enero de 2099", "2099-01-06")))
+    sent = scene.say("cambia la fecha de venta de Norma al 6 de enero de 2099")
+    assert "no puede ser futura" in text_of(sent) and values(scene, operation_id, "sale_date")[0] == before
