@@ -49,8 +49,8 @@ def test_a_transcription_goes_on_only_when_it_is_whole_and_the_rest_says_why():
     assert voice.classify("Norma abonó [inaudible] pesos").say.startswith("No alcancé a oír bien una parte") and "[inaudible]" in voice.classify("Norma abonó [inaudible] pesos").say
 
 
-def test_the_price_of_a_note_counts_the_audio_at_the_audio_price():
-    assert llm._cost_usd("google", "gemini-2.5-flash", 640, 30) == pytest.approx((640 * 1.0 + 30 * 2.5) / 1_000_000)
+def test_the_models_audio_prices_are_the_ones_of_the_pricing_page():
+    assert voice.AUDIO_PRICES["gemini-3.1-flash-lite"] == (0.50, 1.50) and voice.AUDIO_PRICES["gemini-3.8-flash"] == (3.00, 12.00)
 
 
 # ---- the provider ----
@@ -72,7 +72,7 @@ def test_gemini_gets_the_audio_without_thinking_with_the_key_in_a_header_and_ret
 
     monkeypatch.setattr(voice.requests, "post", post)
     heard = voice.GeminiTranscriber("k-secret").transcribe(b"audio", "audio/ogg")
-    assert heard.text == "Cuánto debe Norma." and heard.cost_usd == pytest.approx((700 * 1.0 + 6 * 2.5) / 1_000_000)
+    assert heard.text == "Cuánto debe Norma." and heard.cost_usd == pytest.approx((700 * 0.50 + 6 * 1.50) / 1_000_000)
     assert "k-secret" not in seen["url"] and seen["headers"]["x-goog-api-key"] == "k-secret"          # a URL is logged, a header is not
     assert seen["body"]["generationConfig"]["thinkingConfig"]["thinkingBudget"] == 0
     assert seen["body"]["contents"][0]["parts"][1]["inline_data"]["mime_type"] == "audio/ogg"

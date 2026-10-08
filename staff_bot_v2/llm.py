@@ -73,7 +73,6 @@ USD_PRICE_PER_MILLION: dict[tuple[str, str], tuple[float, float]] = {
     ("anthropic", "claude-sonnet-5-5"): (2.00, 10.00),  # verified 2026-09-28, platform.claude.com/docs/en/about-claude/pricing
     ("openai", "gpt-5-nano"): (0.05, 0.40),
     ("google", "gemini-3.1-flash-lite"): (0.25, 1.50),
-    ("google", "gemini-2.5-flash"): (1.00, 2.50),   # the AUDIO input price (voice notes, document 41); its text input is $0.30, which a transcription barely uses
 }
 
 
