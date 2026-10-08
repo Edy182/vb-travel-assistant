@@ -142,10 +142,10 @@ export default function ReportesPage() {
                 <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">Cómo se reparten tus operaciones</h2>
                 <CategoryBar
                   tramos={[
-                    { etiqueta: "Vendidas", valor: vendidas, color: "bg-emerald-500" },
-                    { etiqueta: "Abiertas", valor: cotizadas, color: "bg-gray-300 dark:bg-gray-600" },
-                    { etiqueta: "Perdidas", valor: perdidas, color: "bg-rose-500" },
-                    { etiqueta: "Canceladas", valor: canceladas, color: "bg-amber-500" },
+                    { etiqueta: "Vendidas", valor: vendidas, color: "bg-indigo-600" },
+                    { etiqueta: "Abiertas", valor: cotizadas, color: "bg-sky-300 dark:bg-sky-500" },
+                    { etiqueta: "Perdidas", valor: perdidas, color: "bg-rose-400" },
+                    { etiqueta: "Canceladas", valor: canceladas, color: "bg-gray-400" },
                   ]}
                 />
               </section>

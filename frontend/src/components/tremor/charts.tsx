@@ -2,15 +2,15 @@
 
 /**
  * Las gráficas del panel, en el lenguaje de Tremor (las mismas piezas que ofrece:
- * AreaChart, SparkChart, BarList y CategoryBar) sobre `recharts`.
+ * AreaChart, BarList y CategoryBar) sobre `recharts`.
  *
- * Son cuatro piezas chicas y no la librería entera a propósito: `@tremor/react`
+ * Son piezas chicas y no la librería entera a propósito: `@tremor/react`
  * trae su propio Tailwind v3 y este panel usa el v4; las que importan aquí son
  * unas cien líneas cada una y heredan el color de la marca (rosa) y los grises
  * de los demás componentes, no los suyos.
  *
  * Reglas que se repiten en todas: nunca se inventan datos (si no hay para
- * dibujar, `SinDatos` lo dice), el color rosa es lo principal y el gris lo demás,
+ * dibujar, `SinDatos` lo dice), el índigo es lo principal y el gris lo demás,
  * y los números salen con el mismo formato de dinero del resto del panel.
  */
 
@@ -19,7 +19,7 @@ import { Area, AreaChart as GraficaArea, CartesianGrid, ResponsiveContainer, Too
 import { SinDatos } from "@/components/tremor/shell";
 import { cx } from "@/lib/tremor";
 
-export const COLORES = { principal: "#e11d48", secundario: "#94a3b8", bueno: "#10b981" } as const;
+export const COLORES = { principal: "#4f46e5", secundario: "#94a3b8", bueno: "#10b981" } as const;
 
 type Punto = Record<string, string | number | null>;
 
@@ -89,29 +89,6 @@ export function AreaChart({
   );
 }
 
-/** La miniatura de una tarjeta: una línea con relleno, sin ejes ni texto. Con menos de dos puntos no dibuja nada. */
-export function Spark({ serie, className }: { serie: number[]; className?: string }) {
-  const id = useId().replace(/:/g, "");
-  if (serie.length < 2) return null;
-  const data = serie.map((v, i) => ({ i, v }));
-  return (
-    <div className={cx("h-10 w-24", className)} aria-hidden>
-      <ResponsiveContainer width="100%" height="100%">
-        <GraficaArea data={data} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
-          <defs>
-            <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={COLORES.principal} stopOpacity={0.3} />
-              <stop offset="100%" stopColor={COLORES.principal} stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <YAxis hide domain={["dataMin", "dataMax"]} />
-          <Area type="monotone" dataKey="v" stroke={COLORES.principal} strokeWidth={1.75} fill={`url(#${id})`} dot={false} isAnimationActive={false} />
-        </GraficaArea>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
 /** Un ranking: la barra más larga es la mayor y las demás se miden contra ella. */
 export function BarList({
   items,
@@ -128,7 +105,7 @@ export function BarList({
       {items.map((item) => (
         <li key={item.nombre} className="flex items-center justify-between gap-4">
           <div className="relative flex min-w-0 flex-1 items-center">
-            <div className="absolute inset-y-0 left-0 rounded bg-rose-100 dark:bg-rose-500/20" style={{ width: `${Math.max((item.valor / mayor) * 100, 2)}%` }} />
+            <div className="absolute inset-y-0 left-0 rounded bg-indigo-100 dark:bg-indigo-500/20" style={{ width: `${Math.max((item.valor / mayor) * 100, 2)}%` }} />
             <span className="relative truncate px-2 py-1.5 text-sm text-gray-900 dark:text-gray-50">{item.nombre}</span>
           </div>
           <span className="shrink-0 text-sm tabular-nums text-gray-900 dark:text-gray-50">
@@ -192,7 +169,7 @@ export function Embudo({ pasos }: { pasos: { etiqueta: string; valor: number }[]
               </span>
             </div>
             <div className="flex justify-center">
-              <div className="h-7 rounded-md bg-rose-500 transition-all" style={{ width: `${ancho}%`, opacity: 1 - i * 0.28 }} />
+              <div className="h-7 rounded-md bg-indigo-600 transition-all" style={{ width: `${ancho}%`, opacity: 1 - i * 0.28 }} />
             </div>
           </li>
         );
@@ -234,7 +211,7 @@ export function LineaDeSalidas({ salidas }: { salidas: { id: number; nombre: str
                 {marcas.map((d) => (
                   <span key={d} className="absolute inset-y-0 border-l border-gray-100 dark:border-gray-800" style={{ left: `${(d / rango) * 100}%` }} />
                 ))}
-                <span className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500 ring-4 ring-rose-100 dark:ring-rose-500/20" style={{ left: `${x}%` }} />
+                <span className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-600 ring-4 ring-indigo-100 dark:ring-indigo-500/20" style={{ left: `${x}%` }} />
                 <span className={cx("absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-xs text-gray-500", x > 60 ? "-translate-x-full pr-4" : "pl-4")} style={{ left: `${x}%` }}>
                   {s.fecha}
                   {s.nota && <span className="ml-1.5 tabular-nums text-gray-900 dark:text-gray-50">{s.nota}</span>}
