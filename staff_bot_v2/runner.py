@@ -44,7 +44,7 @@ import shutil
 import tempfile
 from typing import Callable
 
-from staff_bot_v2 import inbound, voice, wording
+from staff_bot_v2 import alerts, inbound, voice, wording
 from staff_bot_v2.contracts import Result, ResultType, Role
 from staff_bot_v2.respond import lookup_destination, write_outbox
 from staff_bot_v2.storage import safe_name
@@ -113,8 +113,12 @@ def _fail(conn, user: dict, batch: list[dict], error: Exception) -> None:
     log.exception("turn failed for salesperson %s of tenant %s (first message %s)",
                   user["salesperson_id"], user["tenant_id"], turn_key(batch))
     conn.rollback()  # a database error inside the turn leaves the connection in a failed transaction
+    in_manual_review = False
     for message in batch:
-        inbound.mark_failed(conn, message["id"], f"{type(error).__name__}: {error}"[:500])
+        in_manual_review |= inbound.mark_failed(conn, message["id"], f"{type(error).__name__}: {error}"[:500])
+    alerts.notify("unexpected_failure", conn, user["tenant_id"], error=error)     # the class and the place, never the message (document 43)
+    if in_manual_review:
+        alerts.notify("dead_letter", conn, user["tenant_id"])
     brief = wording.result_messages(Result(type=ResultType.NOT_AVAILABLE))
     destination = lookup_destination(conn, user["tenant_id"], user["salesperson_id"])
     write_outbox(conn, user["tenant_id"], user["salesperson_id"], destination, brief, f"{turn_key(batch)}:error")

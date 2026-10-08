@@ -244,6 +244,10 @@ def run_worker(stop: threading.Event | None = None) -> None:
         from staff_bot_v2 import voice
         transcriber = voice.from_env()   # the whole environment: `env` above holds only the variables the worker REQUIRES, and voice is optional
         log.info("voice notes: %s", f"on ({transcriber.model})" if transcriber else "off (GEMINI_API_KEY is not set: a voice note is answered that audios are not understood yet)")
+        from staff_bot_v2 import alerts
+        alerter = alerts.from_env()
+        alerts.configure(alerter)
+        log.info("failure alerts: %s", "on (Slack)" if alerter else "off (ALERT_WEBHOOK_URL is not set: a failure is only in the log and the dead-letter queue)")
         inbound.listen_and_claim(dsn, make_process_batch(get_conn, graph, fetch=fetch, between_turns=pruner.maybe, transcriber=transcriber), stop=stop)
 
 

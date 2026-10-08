@@ -195,6 +195,47 @@ def test_a_message_that_keeps_failing_goes_to_manual_review_after_three_attempts
     assert failed_at is not None
 
 
+@pytest.fixture()
+def slack():
+    """The failure alerts, switched on with a sender that only remembers (document 43); switched off again afterwards."""
+    from staff_bot_v2 import alerts
+    sent = []
+    alerts.configure(alerts.Alerts(type("Sender", (), {"send": lambda self, text: sent.append(text)})()))
+    yield sent
+    alerts.configure(None)
+
+
+def test_an_unexpected_failure_alerts_the_administrator_with_the_franchise_and_never_what_the_person_wrote(world, slack):
+    world.model.will(RuntimeError("boom"))
+    assert world.run(world.burst("hola, cancela la de Julián Rivas")) == "failed"
+    [text] = slack
+    assert "RuntimeError" in text and ".py:" in text
+    assert "Julián" not in text and "cancela" not in text and "boom" not in text
+
+
+def test_a_message_that_reaches_manual_review_alerts_once_more(world, slack):
+    batch = world.burst("hola, cancela la de Julián")
+    for _ in range(3):
+        world.model.will(RuntimeError("boom"))
+        assert world.run(batch) == "failed"
+    assert any("revisión manual" in text for text in slack)
+
+
+def test_a_sender_that_is_down_changes_nothing_in_the_turn_or_in_what_the_person_receives(world):
+    from staff_bot_v2 import alerts
+
+    class Down:
+        def send(self, text):
+            raise ConnectionError("Slack is down")
+    alerts.configure(alerts.Alerts(Down()))
+    try:
+        world.model.will(RuntimeError("boom"))
+        assert world.run(world.burst("hola, cancela la de Julián")) == "failed"
+        assert "Algo falló" in text_of(world.outbox())          # the brief message to the person is still written
+    finally:
+        alerts.configure(None)
+
+
 def test_a_failure_answers_once_even_if_the_same_burst_is_run_again(world):
     batch = world.burst("hola, cancela la de Julián")
     for _ in range(2):
