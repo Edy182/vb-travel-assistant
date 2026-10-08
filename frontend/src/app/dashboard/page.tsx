@@ -15,7 +15,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
 } from "@remixicon/react";
 import { RiArrowRightLine } from "@remixicon/react";
@@ -98,14 +98,12 @@ interface Comision {
 interface Resumen {
   viajes: Viaje[];
   comisiones: Comision[];
-  conversion: string;
-  porEstatus: Record<string, number>;
   porLiquidar: PorLiquidar[];
   porSalir: PorSalir[];
 }
 
 const VACIO: Resumen = {
-  viajes: [], comisiones: [], conversion: "—", porEstatus: {}, porLiquidar: [], porSalir: [],
+  viajes: [], comisiones: [], porLiquidar: [], porSalir: [],
 };
 
 const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
@@ -115,24 +113,23 @@ const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
   cancelada: "error",
 };
 
-/** Las cuatro llamadas que arma esta pantalla, en una sola promesa. */
+/** Las llamadas que arma esta pantalla, en una sola promesa. La conversión y el embudo se piden aparte porque dependen del periodo elegido. */
 async function cargarResumen(): Promise<Resumen> {
-  const [v, c, r, p] = await Promise.all([
-    getVentas(), getComisiones(), getReportes(), getProximos(),
-  ]);
-  const porEstatus = r?.por_estatus ?? [];
-  const n = (e: string) =>
-    porEstatus.find((x: { estatus: string }) => x.estatus === e)?.n ?? 0;
-  // La conversión es de lo CERRADO (vendido, perdido o cancelado): lo que sigue abierto no cuenta hasta que se cierre.
-  const cerradas = n("vendida") + n("perdida") + n("cancelada");
+  const [v, c, p] = await Promise.all([getVentas(), getComisiones(), getProximos()]);
   return {
     viajes: v,
     comisiones: c,
-    conversion: cerradas ? `${Math.round((n("vendida") / cerradas) * 100)}%` : "—",
-    porEstatus: { vendida: n("vendida"), cotizada: n("cotizada"), perdida: n("perdida"), cancelada: n("cancelada") },
     porLiquidar: p?.por_liquidar ?? [],
     porSalir: p?.por_salir ?? [],
   };
+}
+
+/** Las operaciones del periodo por estatus (vendida, cotizada, perdida, cancelada). */
+async function cargarEstatus(desde: string, hasta: string): Promise<Record<string, number>> {
+  const r = await getReportes({ desde, hasta });
+  const cuentas: Record<string, number> = {};
+  for (const x of r?.por_estatus ?? []) cuentas[x.estatus] = x.n;
+  return cuentas;
 }
 
 // El periodo de las tarjetas lo elige quien mira; por omisión, el mes en curso
@@ -157,7 +154,7 @@ export default function ResumenPage() {
     if (restringido) router.replace("/dashboard/viajes");
   }, [restringido, router]);
   const { datos, cargando } = useDatos(cargarResumen, VACIO);
-  const { viajes, comisiones, conversion, porEstatus, porLiquidar, porSalir } = datos;
+  const { viajes, comisiones, porLiquidar, porSalir } = datos;
 
   const [periodo, setPeriodo] = useState<Periodo>("este-mes");
   const hoy = new Date();
@@ -210,6 +207,18 @@ export default function ResumenPage() {
       viajes: filas.length,
     };
   };
+  // La conversión y el embudo son del MISMO periodo que las tarjetas: se piden al servidor con las fechas de la ventana.
+  const { datos: porEstatus, recargar: recargarEstatus } = useDatos<Record<string, number>>(() => cargarEstatus(ventana.desde, ventana.hasta), {});
+  const primeraCarga = useRef(true);
+  useEffect(() => {
+    if (primeraCarga.current) {
+      primeraCarga.current = false;
+      return;
+    }
+    recargarEstatus();
+  }, [ventana.desde, ventana.hasta, recargarEstatus]);
+  const cerradas = (porEstatus.vendida ?? 0) + (porEstatus.perdida ?? 0) + (porEstatus.cancelada ?? 0);   // la conversión es de lo CERRADO: lo abierto no cuenta hasta que se cierre
+  const conversion = cerradas ? `${Math.round(((porEstatus.vendida ?? 0) / cerradas) * 100)}%` : "—";
   const ahora = totalDe(ventana.desde, ventana.hasta);
   const antes = totalDe(ventana.ad, ventana.ah);
   const cambioDe = (a: number, b: number) => (a > 0 && b > 0 ? { pct: ((a - b) / b) * 100, contra: ventana.contra } : undefined);
@@ -254,7 +263,7 @@ export default function ResumenPage() {
 
   // El embudo: todo lo que se cotizó, lo que ya se cerró (de un modo o de otro) y lo que se vendió.
   const cotizadasEnTotal = Object.values(porEstatus).reduce((s, n) => s + n, 0);
-  const cerradasEnTotal = cotizadasEnTotal - (porEstatus.cotizada ?? 0);
+  const cerradasEnTotal = cerradas;
   const embudo = [
     { etiqueta: "Cotizaciones", valor: cotizadasEnTotal },
     { etiqueta: "Ya cerradas", valor: cerradasEnTotal },
@@ -432,7 +441,7 @@ export default function ResumenPage() {
           </Seccion>
 
           <div className="grid gap-8 md:grid-cols-2 xl:grid-cols-3">
-            <Seccion titulo="Del cotizar al vender">
+            <Seccion titulo="Del cotizar al vender" nota={pie}>
               <Embudo pasos={embudo} />
             </Seccion>
             <Seccion titulo="Comisión por proveedor" nota="en pesos">

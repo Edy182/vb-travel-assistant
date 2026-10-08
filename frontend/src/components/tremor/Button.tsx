@@ -129,7 +129,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
               aria-hidden="true"
             />
             <span className="sr-only">
-              {loadingText ? loadingText : "Loading"}
+              {loadingText ? loadingText : "Cargando"}
             </span>
             {loadingText ? loadingText : children}
           </span>

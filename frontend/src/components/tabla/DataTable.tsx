@@ -33,23 +33,17 @@ interface DataTableProps<TData> {
 
 export function DataTable<TData>({ columns, data }: DataTableProps<TData>) {
   const pageSize = 20
-  const [rowSelection, setRowSelection] = React.useState({})
   const table = useReactTable({
     data,
     columns,
-    state: {
-      rowSelection,
-    },
     initialState: {
       pagination: {
         pageIndex: 0,
         pageSize: pageSize,
       },
     },
-    enableRowSelection: true,
     getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
-    onRowSelectionChange: setRowSelection,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
   })
@@ -89,20 +83,14 @@ export function DataTable<TData>({ columns, data }: DataTableProps<TData>) {
                     key={row.id}
                     className="group select-none hover:bg-gray-50 hover:dark:bg-gray-900"
                   >
-                    {row.getVisibleCells().map((cell, index) => (
+                    {row.getVisibleCells().map((cell) => (
                       <TableCell
                         key={cell.id}
                         className={cx(
-                          row.getIsSelected()
-                            ? "bg-gray-50 dark:bg-gray-900"
-                            : "",
                           "relative whitespace-nowrap text-gray-700 first:w-10 dark:text-gray-300",
                           cell.column.columnDef.meta?.className,
                         )}
                       >
-                        {index === 0 && row.getIsSelected() && (
-                          <div className="absolute inset-y-0 left-0 w-0.5 bg-rose-500 dark:bg-rose-500" />
-                        )}
                         {flexRender(
                           cell.column.columnDef.cell,
                           cell.getContext(),
@@ -117,7 +105,7 @@ export function DataTable<TData>({ columns, data }: DataTableProps<TData>) {
                     colSpan={columns.length}
                     className="h-24 text-center"
                   >
-                    No results.
+                    Sin resultados.
                   </TableCell>
                 </TableRow>
               )}

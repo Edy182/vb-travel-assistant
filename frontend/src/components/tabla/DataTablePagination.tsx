@@ -58,11 +58,10 @@ export function DataTablePagination<TData>({
   return (
     <div className="flex items-center justify-between">
       <div className="text-sm tabular-nums text-gray-500">
-        {table.getFilteredSelectedRowModel().rows.length} de {totalRows}{" "}
-        seleccionados
+        {totalRows} registro{totalRows !== 1 ? "s" : ""}
       </div>
       <div className="flex items-center gap-x-6 lg:gap-x-8">
-        <p className="hidden text-sm tabular-nums text-gray-500 sm:block">
+        <p className={cx("hidden text-sm tabular-nums text-gray-500", totalRows > 0 && "sm:block")}>
           Mostrando{" "}
           <span className="font-medium text-gray-900 dark:text-gray-50">
             {firstRowIndex}-{lastRowIndex}
@@ -78,10 +77,7 @@ export function DataTablePagination<TData>({
               key={index}
               variant="secondary"
               className={cx(button.mobileView, "p-1.5")}
-              onClick={() => {
-                button.onClick()
-                table.resetRowSelection()
-              }}
+              onClick={button.onClick}
               disabled={button.disabled}
             >
               <span className="sr-only">{button.srText}</span>
