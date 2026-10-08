@@ -1,0 +1,153 @@
+"""Screenshots of the panel's charts, over DEMO data in a disposable database (never production).
+
+    STAFF_BOT_DEV_DATABASE_URL=postgresql://postgres:<password>@localhost:55433/postgres python scripts/capture_charts.py <folder for the screenshots>
+
+Why it exists: a chart cannot be judged from its code or from three real operations (it would look empty). This seeds a throwaway database `panel_charts_demo` with a
+franchise and a year of INVENTED sales (made-up names, amounts and suppliers: nothing of any real client), starts the staff bot's web app (port 5089) and the panel
+(port 3189, `next start` over the build in `frontend/.next`: run `npx next build` first) and takes the pictures a person would see. Like `check_panel_edit.py` it refuses to
+go on unless the panel says it is talking to the local test franchise.
+"""
+import atexit
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from datetime import date, timedelta
+
+import psycopg
+import requests
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, ROOT)
+
+ADMIN_DSN = os.environ.get("STAFF_BOT_DEV_DATABASE_URL")
+DB_NAME = "panel_charts_demo"
+FLASK, NEXT = "http://localhost:5089", "http://localhost:3189"
+EMAIL, PASSWORD, FRANCHISE = "owner@charts-demo.test", "charts-demo-password", "Demo Charts"
+
+processes = []
+temp_dir = tempfile.mkdtemp(prefix="panel_charts_demo_")
+
+
+def stop_all():
+    for proc in processes:
+        if proc.poll() is None:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+    try:
+        admin = psycopg.connect(ADMIN_DSN, autocommit=True)
+        admin.execute(f"DROP DATABASE IF EXISTS {DB_NAME} WITH (FORCE)")
+        admin.close()
+    except Exception:
+        pass
+    shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+atexit.register(stop_all)
+
+
+def wait_for(url, seconds, what):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        try:
+            urllib.request.urlopen(url, timeout=5)
+            return
+        except Exception:
+            time.sleep(1.0)
+    raise SystemExit(f"{what} did not come up at {url}")
+
+
+# A year of invented sales: (month offset from the first month, client, destination, supplier, price, commission)
+DEMO = [
+    (0, "Cliente Demo Uno", "Cancún", "Mayoreo Sol", 38000, 3100), (1, "Cliente Demo Dos", "Los Cabos", "Viajes Aurora", 52000, 4400), (1, "Cliente Demo Tres", "Cancún", "Mayoreo Sol", 29000, 2300),
+    (2, "Cliente Demo Cuatro", "Punta Cana", "Hoteldo", 61000, 5200), (3, "Cliente Demo Cinco", "Oaxaca", "Travel Inn", 18000, 1500), (3, "Cliente Demo Seis", "Cancún", "Mayoreo Sol", 44000, 3600),
+    (4, "Cliente Demo Siete", "Japón", "Viajes Aurora", 98000, 8800), (5, "Cliente Demo Ocho", "Los Cabos", "Mayoreo Sol", 47000, 3900), (5, "Cliente Demo Nueve", "Mérida", "Travel Inn", 21000, 1700),
+    (6, "Cliente Demo Diez", "Cancún", "Hoteldo", 56000, 4700), (7, "Cliente Demo Once", "Punta Cana", "Mayoreo Sol", 69000, 5800), (7, "Cliente Demo Doce", "Tulum", "Xiinbal", 33000, 2700),
+    (8, "Cliente Demo Trece", "Cancún", "Mayoreo Sol", 41000, 3400), (9, "Cliente Demo Catorce", "Los Cabos", "Viajes Aurora", 58000, 4900), (9, "Cliente Demo Quince", "Oaxaca", "Travel Inn", 19500, 1600),
+    (10, "Cliente Demo Dieciséis", "Cancún", "Mayoreo Sol", 63000, 5300), (11, "Cliente Demo Diecisiete", "Japón", "Viajes Aurora", 112000, 9900),
+]
+FIRST_MONTH = (2025, 11)
+
+
+def month_of(offset):
+    year, month = FIRST_MONTH[0] + (FIRST_MONTH[1] - 1 + offset) // 12, (FIRST_MONTH[1] - 1 + offset) % 12 + 1
+    return year, month
+
+
+def main() -> int:
+    if not ADMIN_DSN:
+        raise SystemExit("needs STAFF_BOT_DEV_DATABASE_URL (a disposable Postgres)")
+    if len(sys.argv) < 2:
+        raise SystemExit("usage: capture_charts.py <folder for the screenshots>")
+    out = os.path.abspath(sys.argv[1])
+    os.makedirs(out, exist_ok=True)
+    if not os.path.isdir(os.path.join(ROOT, "frontend", ".next")):
+        raise SystemExit("run `npx next build` in frontend/ first")
+    dsn = ADMIN_DSN.rsplit("/", 1)[0] + "/" + DB_NAME
+    admin = psycopg.connect(ADMIN_DSN, autocommit=True)
+    admin.execute(f"DROP DATABASE IF EXISTS {DB_NAME} WITH (FORCE)")
+    admin.execute(f"CREATE DATABASE {DB_NAME}")
+    admin.close()
+    from staff_bot_v2 import provision
+    from staff_bot_v2.dev import prepare_test_database
+    from staff_bot_v2.storage import LocalDiskStorage
+    from staff_bot_v2.tests.test_convert_quote import quote
+    from staff_bot_v2.webhook import create_app
+    conn = prepare_test_database(dsn)
+    tenant, owner = provision.create_franchise(conn, franchise=FRANCHISE, email=EMAIL, password=PASSWORD, owner="Dueña Demo", whatsapp="+52 55 5500 2222")
+    conn.commit()
+    for offset, client, destination, supplier, price, commission in DEMO:
+        op = quote(conn, tenant, owner, client, destination, kind="sale", price=str(price), commission=str(commission), supplier_name=supplier)
+        year, month = month_of(offset)
+        with conn.cursor() as cur:
+            sold = date(year, month, 12)
+            cur.execute("UPDATE operations SET sale_date = %s, quote_date = %s, departure_date = %s, return_date = %s WHERE id = %s",
+                        (sold, date(year, month, 3), sold + timedelta(days=60), sold + timedelta(days=67), op))
+        conn.commit()
+    for i, status in enumerate(["active", "active", "active", "lost", "lost"]):    # quotes: three open and two lost, for the conversion bar
+        quote(conn, tenant, owner, f"Cotizacion Demo {i}", "Cancún", status=status)
+    print(f"seeded: franchise {tenant}, {len(DEMO)} invented sales and 5 quotes")
+
+    from staff_bot_v2 import download_links
+    os.environ[download_links.SECRET_ENV] = "c" * 32
+    app = create_app(get_conn=lambda: psycopg.connect(dsn), storage=LocalDiskStorage(os.path.join(temp_dir, "bucket")), auth_token="charts-demo", public_base_url="https://charts-demo.example.test",
+                     close_connections=True, panel_secret="charts-demo-session-secret")
+    threading.Thread(target=lambda: app.run(host="127.0.0.1", port=5089, use_reloader=False), daemon=True).start()
+    wait_for(FLASK + "/health", 30, "the staff bot's web app")
+    env = dict(os.environ, FLASK_URL="http://localhost:5999", STAFF_BOT_URL=FLASK, PANEL_AUTH="staffbot")
+    processes.append(subprocess.Popen("npx next start --port 3189", cwd=os.path.join(ROOT, "frontend"), env=env, shell=True,
+                                      stdout=open(os.path.join(temp_dir, "next.log"), "w"), stderr=subprocess.STDOUT))
+    wait_for(NEXT + "/login", 90, "the panel")
+    login = requests.post(f"{FLASK}/login", json={"email": EMAIL, "password": PASSWORD})
+    cookies = [{"name": k, "value": v, "domain": "localhost", "path": "/"} for k, v in login.cookies.get_dict().items()]
+
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        for scheme, width in (("light", 1360), ("movil", 390)):   # the panel has no dark mode (nothing sets `.dark`): desktop and phone
+            ctx = browser.new_context(viewport={"width": width, "height": 900})
+            ctx.add_cookies(cookies)
+            page = ctx.new_page()
+            who = page.request.get(NEXT + "/api/auth/check").json()
+            if FRANCHISE not in str(who):
+                raise SystemExit(f"the panel is not talking to the local demo franchise: {who}")
+            for path, name in (("/dashboard", "resumen"), ("/dashboard/reportes", "reportes")):
+                page.goto(NEXT + path)
+                page.wait_for_timeout(500)
+                if path == "/dashboard":
+                    page.get_by_role("button", name="Este año").click()
+                page.wait_for_selector("svg.recharts-surface", timeout=30000) if path == "/dashboard" else page.wait_for_timeout(1500)
+                page.wait_for_timeout(1500)   # the animation of the charts
+                shot = os.path.join(out, f"{name}_{scheme}.png")
+                page.screenshot(path=shot, full_page=True)
+                print("screenshot:", shot)
+            ctx.close()
+        browser.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

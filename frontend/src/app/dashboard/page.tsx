@@ -12,6 +12,7 @@
  * para repetir lo que ya se sabe calcular es deuda desde el primer día.
  */
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -25,7 +26,12 @@ import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, s
 import { PageTransition } from "@/components/page-transition";
 import { Badge } from "@/components/tremor/Badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/tremor/Select";
-import { Encabezado, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
+import { Encabezado, Fondo, SinDatos, Tarjeta, Vacio } from "@/components/tremor/shell";
+
+// Las gráficas cargan aparte (arrastran `recharts`): la portada abre con sus tarjetas y tablas, y las gráficas llegan después.
+const carga = () => <div className="h-56 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" />;
+const AreaChart = dynamic(() => import("@/components/tremor/charts").then((m) => m.AreaChart), { ssr: false, loading: carga });
+const BarList = dynamic(() => import("@/components/tremor/charts").then((m) => m.BarList), { ssr: false, loading: carga });
 import {
   Table,
   TableBody,
@@ -44,6 +50,9 @@ interface Viaje {
   precio_venta: number | null;
   moneda: string;
   estatus: string;
+  proveedor?: string;
+  comision?: number | null;
+  moneda_comision?: string;
 }
 
 interface PorLiquidar {
@@ -173,6 +182,37 @@ export default function ResumenPage() {
   // sistema no sabe cuál de las dos fue, así que da el número y ya.
   const comisionPorSalir = sumarPorMoneda(porSalir, (v) => v.comision, (v) => v.moneda_comision ?? v.moneda);
 
+  // Las gráficas se arman con lo que ya trae la pantalla (las filas por mes de Comisiones y la lista de viajes):
+  // ningún endpoint nuevo. En pesos: lo que está en pesos, tal cual, y lo demás con su estimado; sin estimado cuenta cero.
+  const meses12 = Array.from({ length: 12 }, (_, i) => mesDe(new Date(hoy.getFullYear(), hoy.getMonth() - 11 + i, 1)));
+  const serieMes = meses12.map((m) => {
+    const filas = comisiones.filter((c) => c.mes === m);
+    return {
+      mes: mes(m).split(" ")[0].slice(0, 3),
+      vendido: filas.reduce((s, c) => s + (c.moneda === "MXN" ? c.vendido : c.vendido_mxn_estimado ?? 0), 0),
+      comision: filas.reduce((s, c) => s + ((c.moneda_comision ?? c.moneda) === "MXN" ? c.comision : c.comision_mxn_estimado ?? 0), 0),
+      viajes: filas.reduce((s, c) => s + (c.viajes || 0), 0),
+    };
+  });
+  const mesesConVentas = serieMes.filter((p) => p.vendido > 0).length;
+  const ultimos6 = serieMes.slice(-6);
+  const vendidas = viajes.filter((v) => v.estatus === "vendida");
+  const pesos = (n: number) => dinero(n, "MXN");
+  const porProveedor = Object.entries(
+    vendidas.reduce<Record<string, number>>((acc, v) => {
+      const nombre = (v.proveedor || "").trim();
+      if (!nombre || /^sin dato$/i.test(nombre) || !v.comision || (v.moneda_comision ?? v.moneda) !== "MXN") return acc;
+      acc[nombre] = (acc[nombre] ?? 0) + v.comision;
+      return acc;
+    }, {})
+  ).map(([nombre, valor]) => ({ nombre, valor })).sort((a, b) => b.valor - a.valor).slice(0, 5);
+  const porDestino = Object.entries(
+    vendidas.reduce<Record<string, number>>((acc, v) => {
+      if (v.destino) acc[v.destino] = (acc[v.destino] ?? 0) + 1;
+      return acc;
+    }, {})
+  ).map(([nombre, valor]) => ({ nombre, valor })).sort((a, b) => b.valor - a.valor).slice(0, 5);
+
   return (
     <PageTransition>
       <Fondo>
@@ -225,9 +265,9 @@ export default function ResumenPage() {
             )}
           </div>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado), sumarEstimado(delPeriodo, (c) => c.vendido_mxn_exacto))} pie={pie} />
-            <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} />
-            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} />
+            <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado), sumarEstimado(delPeriodo, (c) => c.vendido_mxn_exacto))} pie={pie} serie={ultimos6.map((p) => p.vendido)} />
+            <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} serie={ultimos6.map((p) => p.comision)} />
+            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} serie={ultimos6.map((p) => p.viajes)} />
             <Tarjeta etiqueta="Conversión" valor={conversion} pie={`${abiertas} sin cerrar`} />
           </div>
 
@@ -328,6 +368,39 @@ export default function ResumenPage() {
               </TableRoot>
             </Seccion>
           )}
+
+          <Seccion titulo="Ventas por mes" nota="últimos 12 meses, en pesos">
+            {mesesConVentas >= 2 ? (
+              <AreaChart
+                data={serieMes}
+                indice="mes"
+                series={[
+                  { clave: "vendido", nombre: "Vendido" },
+                  { clave: "comision", nombre: "Comisión", color: "#94a3b8" },
+                ]}
+                formato={pesos}
+              />
+            ) : (
+              <SinDatos texto={cargando ? "Cargando…" : "Cuando haya ventas en dos meses distintos, aquí se dibuja cómo van."} />
+            )}
+          </Seccion>
+
+          <div className="grid gap-8 lg:grid-cols-2">
+            <Seccion titulo="Comisión por proveedor" nota="solo ventas en pesos">
+              {porProveedor.length > 0 ? (
+                <BarList items={porProveedor} formato={pesos} />
+              ) : (
+                <SinDatos texto="Aún no hay ventas con proveedor y comisión." className="py-8" />
+              )}
+            </Seccion>
+            <Seccion titulo="Destinos más vendidos">
+              {porDestino.length > 0 ? (
+                <BarList items={porDestino} formato={(n) => `${n} ${n === 1 ? "viaje" : "viajes"}`} />
+              ) : (
+                <SinDatos texto="Aún no hay viajes vendidos." className="py-8" />
+              )}
+            </Seccion>
+          </div>
 
           <Seccion
             titulo="Últimos movimientos"
