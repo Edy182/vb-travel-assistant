@@ -180,6 +180,10 @@ def make_web_app():
     configure_web_logging()
     env = require_env("TWILIO_AUTH_TOKEN", "PUBLIC_BASE_URL")
     dsn = database_url()
+    from staff_bot_v2 import alerts
+    alerter = alerts.from_env()
+    alerts.configure(alerter)                                           # unhandled errors of the panel and the webhook (document 43)
+    log.info("failure alerts (web): %s", "on (Slack)" if alerter else "off (ALERT_WEBHOOK_URL is not set)")
     return create_app(get_conn=lambda: psycopg.connect(dsn), storage=storage_module.from_env(),
                       auth_token=env["TWILIO_AUTH_TOKEN"], public_base_url=env["PUBLIC_BASE_URL"],
                       close_connections=True, debug_token=os.environ.get("DEBUG_TOKEN", ""), panel_secret=os.environ.get("PANEL_SESSION_SECRET", ""), rates_fetch=rates.fetch_from_api,
@@ -244,10 +248,14 @@ def run_worker(stop: threading.Event | None = None) -> None:
         from staff_bot_v2 import voice
         transcriber = voice.from_env()   # the whole environment: `env` above holds only the variables the worker REQUIRES, and voice is optional
         log.info("voice notes: %s", f"on ({transcriber.model})" if transcriber else "off (GEMINI_API_KEY is not set: a voice note is answered that audios are not understood yet)")
-        from staff_bot_v2 import alerts
-        alerter = alerts.from_env()
+        from staff_bot_v2 import alerts, heartbeat
+        beat = heartbeat.from_env()
+        alerter = alerts.from_env(on_send_failure=beat.fail if beat else None)
         alerts.configure(alerter)
         log.info("failure alerts: %s", "on (Slack)" if alerter else "off (ALERT_WEBHOOK_URL is not set: a failure is only in the log and the dead-letter queue)")
+        if beat:
+            threading.Thread(target=heartbeat.run_forever, args=(beat, stop), name="heartbeat", daemon=True).start()
+        log.info("heartbeat: %s", "on (an external monitor is pinged every 5 minutes while the loop is alive)" if beat else "off (HEARTBEAT_URL is not set: nobody is told if this process dies or hangs)")
         inbound.listen_and_claim(dsn, make_process_batch(get_conn, graph, fetch=fetch, between_turns=pruner.maybe, transcriber=transcriber), stop=stop)
 
 

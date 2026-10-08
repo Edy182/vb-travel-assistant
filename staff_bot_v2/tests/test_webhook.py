@@ -114,6 +114,23 @@ def test_a_retry_from_twilio_with_the_same_sid_stores_one_message(site):
     assert len(site.inbox()) == 1
 
 
+def test_an_unhandled_error_is_a_500_for_the_person_and_an_alert_without_the_request_for_the_administrator(site, monkeypatch):
+    """Document 43: the route, the class and the place go to the administrator; never what was in the request. An HTTP error such as a 404 is an answer, not a failure."""
+    from staff_bot_v2 import alerts, inbound
+    sent = []
+    alerts.configure(alerts.Alerts(type("Sender", (), {"send": lambda self, text: sent.append(text)})()))
+    try:
+        monkeypatch.setattr(inbound, "receive_message", lambda *a, **k: (_ for _ in ()).throw(ValueError("Julián Rivas pagó 48,000")))
+        assert site.post({"Body": "hola"}).status_code == 500
+        [text] = sent
+        assert "POST /webhook/whatsapp" in text and "ValueError" in text and "Julián" not in text and "48,000" not in text
+        sent.clear()
+        assert site.client.get("/ruta-que-no-existe").status_code == 404
+        assert sent == []
+    finally:
+        alerts.configure(None)
+
+
 def test_a_number_that_is_nobody_is_ignored_and_stores_nothing(site):
     assert site.post({"Body": "Hola"}, From="whatsapp:+5215599990000").status_code == 200
     assert site.inbox() == []

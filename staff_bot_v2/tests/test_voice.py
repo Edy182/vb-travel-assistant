@@ -2,7 +2,7 @@
 """Voice notes (document 41): the transcription before the graph, what is said back, and every failure with its own message. A fake transcriber and a fake provider: no real audio, no real model."""
 import pytest
 
-from staff_bot_v2 import llm, runner, spend, voice
+from staff_bot_v2 import alerts, llm, runner, spend, voice
 from staff_bot_v2.tests.test_register_flow import conn  # noqa: F401
 from staff_bot_v2.tests.test_runner import World, text_of, world  # noqa: F401
 from staff_bot_v2.tests.test_turn import route  # noqa: F401
@@ -168,6 +168,21 @@ def test_a_failed_provider_a_long_note_and_no_voice_each_have_their_own_message(
     assert runner.run_turn(world.conn, world.graph, world.tenant, world.person, batch, fetch=world.fetch, staging_root=str(world.stage), transcriber=asked) == "ok"
     assert text_of(world.outbox()[-1:]) == voice.TOO_LONG and asked.calls == 0                       # too long: not even sent to the provider
     assert text_of(say(world, note(), transcriber=None)) == voice.AUDIO_NOT_UNDERSTOOD               # voice off: the old honest sentence
+
+
+def test_failed_notes_alert_the_administrator_after_three_and_a_rejected_key_at_once(world):
+    sent = []
+    alerts.configure(alerts.Alerts(type("Sender", (), {"send": lambda self, text: sent.append(text)})()))
+    try:
+        for _ in range(2):
+            say(world, note(), transcriber=Voice(voice.TranscriptionError("the provider did not answer: ReadTimeout")))
+        assert sent == []                                                          # one or two are the network
+        say(world, note(), transcriber=Voice(voice.TranscriptionError("the provider did not answer: ReadTimeout")))
+        assert len(sent) == 1 and "3 notas de voz" in sent[0]
+        say(world, note(), transcriber=Voice(voice.TranscriptionError("the provider answered HTTP 401")))
+        assert len(sent) == 2 and "rechazó la llave" in sent[1]
+    finally:
+        alerts.configure(None)
 
 
 def test_a_note_whose_download_fails_is_a_failed_note_not_a_failed_turn(world):

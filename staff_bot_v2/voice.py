@@ -31,7 +31,7 @@ from typing import Callable, Protocol
 import requests
 from pydantic import BaseModel
 
-from staff_bot_v2 import llm, spend
+from staff_bot_v2 import alerts, llm, spend
 
 log = logging.getLogger(__name__)
 
@@ -183,6 +183,8 @@ def listen(conn, user: dict, audio: bytes, mime: str, transcriber: Transcriber |
         heard = transcriber.transcribe(audio, mime, expected_terms(conn, user["tenant_id"]))
     except TranscriptionError as error:
         log.warning("voice: the transcription failed (%s)", error)
+        reason = str(error)       # our own text («the provider answered HTTP 429»): no client data in it
+        alerts.notify("voice_failure", conn, user["tenant_id"], error=error, scope=reason[:80], urgent=("HTTP 401" in reason or "HTTP 403" in reason))
         return Outcome(say=FAILED)
     spend.log_call(conn, user["tenant_id"], "transcribe_audio",
                    llm.CallResult(output=Transcript(text=heard.text), provider=transcriber.provider, model=transcriber.model, input_tokens=heard.input_tokens,
