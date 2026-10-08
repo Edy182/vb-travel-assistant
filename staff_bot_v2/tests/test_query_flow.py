@@ -22,7 +22,7 @@ TODAY = date(2026, 9, 29)
 
 def plan(**kw) -> QueryPlan:
     base = dict(tool="search_operations", one_operation=False, whole_record=False, client=None, destination=None, operation_type=None, status=None, folio_number=None, booking_number=None,
-                date_field=None, date_from=None, date_to=None, metric=None, whose=None, supplier=None, person=None, document_type=None)
+                date_field=None, date_from=None, date_to=None, metric=None, whose=None, supplier=None, person=None, document_type=None, all_time=False)
     return QueryPlan(**{**base, **kw})
 
 
@@ -456,3 +456,19 @@ def test_after_a_figure_that_comes_from_several_sales_the_same_question_asks_whi
     talking.model.will(route(4), plan(one_operation=True))
     [(kind, body)] = talking.say("de qué vendedor es")
     assert "¿De cuál hablas?" in body["body"]
+
+
+def test_all_time_is_kept_only_for_a_total_with_no_period_and_a_period_said_wins():
+    assert check_plan(plan(tool="aggregate_summary", metric="commissions", all_time=True)).all_time is True
+    assert check_plan(plan(tool="aggregate_summary", metric="commissions", all_time=True, date_from="2026-01-01", date_to="2026-12-31")).all_time is False
+    assert check_plan(plan(tool="aggregate_summary", metric="commissions")).all_time is False
+    assert check_plan(plan(tool="search_operations", all_time=True)).all_time is False      # only the totals have a history to add up
+
+
+def test_a_question_for_all_the_time_reaches_the_tool_with_no_dates_and_the_answer_rules_say_what_to_write(scene):
+    sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000", commission="3000")
+    scene.model.will(route(4), plan(tool="aggregate_summary", metric="commissions", all_time=True), said("En total llevas $3,000 MXN de comisión."))
+    [(kind, body)] = scene.say("cuánto llevo de comisión en todo el tiempo")
+    assert body["body"] == "En total llevas $3,000 MXN de comisión." and '"all_time": true' in scene.model.shown[2]
+    from staff_bot_v2.nodes.compose_answer import ANSWER_RULES
+    assert "all_time" in ANSWER_RULES and "never a range of dates" in ANSWER_RULES

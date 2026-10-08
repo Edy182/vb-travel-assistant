@@ -216,7 +216,12 @@ def _only_operation(cur, from_where: str, params: dict) -> int | None:
     return ids[0][0] if len(ids) == 1 else None
 
 
-def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, date_to: date | None, today: date, whose: str | None = None) -> dict:
+# A period with no bounds, for the metrics that make sense over the whole history; for the other two (what is owed, what travels soon) «all time» means what it already means.
+EVERYTHING = (date(1900, 1, 1), date(2999, 12, 31))
+ALL_TIME_METRICS = ("commissions", "sales_by_period", "conversion")
+
+
+def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, date_to: date | None, today: date, whose: str | None = None, all_time: bool = False) -> dict:
     """One of the five figures of document 20, section 4, for a period. Defaults when the person named none: this month (commissions, conversion, sales), the next 30 days
     (upcoming trips) and EVERYTHING still owed, overdue first (payments due: "what payments are pending" means all of it, not only what falls in the next days; a period narrows
     it). The period actually used travels in the result so the answer can say it."""
@@ -224,13 +229,16 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
         raise ValueError(f"unknown metric {metric!r}")
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     month_from, month_to = month_bounds(today)
+    all_time = all_time and metric in ALL_TIME_METRICS and not (date_from or date_to)
     if metric == "upcoming_trips":
         date_from, date_to = date_from or today, date_to or today + timedelta(days=DEFAULT_WINDOW_DAYS)
     elif metric == "payments_due":
         pass  # no bounds by default: what is overdue is due, and what is not yet due is still owed
+    elif all_time:
+        date_from, date_to = EVERYTHING          # the whole history (document 07, 2026-10-08): a question for «todo el tiempo» used to fall back to this month and answer for it
     else:
         date_from, date_to = date_from or month_from, date_to or month_to
-    period = {"from": _day(date_from), "to": _day(date_to)}
+    period = {"all_time": True} if all_time and metric in ALL_TIME_METRICS else {"from": _day(date_from), "to": _day(date_to)}
     out: dict = {"tool": "aggregate_summary", "metric": metric, "period": period}
     params = {"tenant": tenant_id, "from": date_from, "to": date_to, "person": person, "limit": MAX_ROWS}
     with as_reader(conn, tenant_id) as reader, reader.cursor() as cur:
