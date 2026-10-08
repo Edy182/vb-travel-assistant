@@ -10,14 +10,10 @@
  * con otro — que es exactamente lo que había antes de Tremor.
  */
 
-import dynamic from "next/dynamic";
 import { useSyncExternalStore } from "react";
 import { Card } from "@/components/tremor/Card";
 import { RiArrowRightDownLine, RiArrowRightUpLine } from "@remixicon/react";
 import { cx } from "@/lib/tremor";
-
-// La miniatura carga aparte (arrastra `recharts`): la tarjeta se ve de inmediato y la línea aparece después.
-const Spark = dynamic(() => import("@/components/tremor/charts").then((m) => m.Spark), { ssr: false, loading: () => null });
 
 // Ver los totales en pesos es una preferencia de quien mira, no de una
 // tarjeta: se guarda en el navegador y vale para todas las tarjetas y todas las
@@ -84,7 +80,6 @@ export function Tarjeta({
   valor,
   pie,
   desglose,
-  serie,
   cambio,
   anillo,
 }: {
@@ -98,8 +93,6 @@ export function Tarjeta({
   // De qué se compone el total en pesos (lo exacto y lo estimado): se ve al
   // pasar el cursor sobre ese total.
   desglose?: string;
-  // Los últimos meses de ese número, para la miniatura. Con menos de dos puntos no se dibuja.
-  serie?: number[];
   // Cuánto cambió contra el periodo anterior (en %) y contra qué se midió (sale al pasar el cursor). Sin periodo anterior con datos, no se pasa.
   cambio?: { pct: number; contra: string };
   // De 0 a 100: un anillo junto al número (la conversión, por ejemplo).
@@ -154,7 +147,6 @@ export function Tarjeta({
          </div>
          {anillo !== undefined ? <Anillo pct={anillo} /> : null}
          </div>
-         {serie && serie.length >= 2 ? <Spark serie={serie} className="mt-3 h-10 w-full" /> : null}
         </dd>
       </Card>
       {estimado ? (
@@ -304,7 +296,7 @@ function Anillo({ pct }: { pct: number }) {
   return (
     <svg viewBox="0 0 44 44" className="size-11 shrink-0 -rotate-90" aria-hidden>
       <circle cx="22" cy="22" r={radio} fill="none" strokeWidth="5" className="stroke-gray-100 dark:stroke-gray-800" />
-      <circle cx="22" cy="22" r={radio} fill="none" strokeWidth="5" strokeLinecap="round" className="stroke-rose-500" strokeDasharray={`${lleno} ${largo}`} />
+      <circle cx="22" cy="22" r={radio} fill="none" strokeWidth="5" strokeLinecap="round" className="stroke-indigo-600" strokeDasharray={`${lleno} ${largo}`} />
     </svg>
   );
 }
