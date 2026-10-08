@@ -15,11 +15,15 @@
  * meterlo en la división hace que los dedazos se vean como ventas caídas.
  */
 
+import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { getReportes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { lineasConEstimado, mes, montosDe } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
+
+// La barra carga aparte (comparte módulo con `recharts`): la pantalla abre con sus números y la barra llega después.
+const CategoryBar = dynamic(() => import("@/components/tremor/charts").then((m) => m.CategoryBar), { ssr: false, loading: () => <div className="h-14 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" /> });
 import { Encabezado, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
 import {
   Select,
@@ -133,6 +137,18 @@ export default function ReportesPage() {
                 <Tarjeta etiqueta="Perdidas" valor={String(perdidas)} pie={`cotizaciones · ${porcentaje(perdidas, total)}`} />
                 <Tarjeta etiqueta="Canceladas" valor={String(canceladas)} pie={`ventas · ${porcentaje(canceladas, total)}`} />
               </div>
+
+              <section>
+                <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">Cómo se reparten tus operaciones</h2>
+                <CategoryBar
+                  tramos={[
+                    { etiqueta: "Vendidas", valor: vendidas, color: "bg-emerald-500" },
+                    { etiqueta: "Abiertas", valor: cotizadas, color: "bg-gray-300 dark:bg-gray-600" },
+                    { etiqueta: "Perdidas", valor: perdidas, color: "bg-rose-500" },
+                    { etiqueta: "Canceladas", valor: canceladas, color: "bg-amber-500" },
+                  ]}
+                />
+              </section>
 
               <section>
                 <div className="mb-3 flex items-center justify-between">

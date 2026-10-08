@@ -12,6 +12,7 @@
  * para repetir lo que ya se sabe calcular es deuda desde el primer día.
  */
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -25,7 +26,15 @@ import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, s
 import { PageTransition } from "@/components/page-transition";
 import { Badge } from "@/components/tremor/Badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/tremor/Select";
-import { Encabezado, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
+import { Encabezado, Fondo, SinDatos, Tarjeta, Vacio } from "@/components/tremor/shell";
+
+// Las gráficas cargan aparte (arrastran `recharts`): la portada abre con sus tarjetas y tablas, y las gráficas llegan después.
+const carga = () => <div className="h-56 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" />;
+const AreaChart = dynamic(() => import("@/components/tremor/charts").then((m) => m.AreaChart), { ssr: false, loading: carga });
+const BarList = dynamic(() => import("@/components/tremor/charts").then((m) => m.BarList), { ssr: false, loading: carga });
+const CategoryBar = dynamic(() => import("@/components/tremor/charts").then((m) => m.CategoryBar), { ssr: false, loading: () => <div className="h-10 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" /> });
+const Embudo = dynamic(() => import("@/components/tremor/charts").then((m) => m.Embudo), { ssr: false, loading: carga });
+const LineaDeSalidas = dynamic(() => import("@/components/tremor/charts").then((m) => m.LineaDeSalidas), { ssr: false, loading: carga });
 import {
   Table,
   TableBody,
@@ -44,6 +53,12 @@ interface Viaje {
   precio_venta: number | null;
   moneda: string;
   estatus: string;
+  proveedor?: string;
+  comision?: number | null;
+  moneda_comision?: string;
+  fecha_cierre?: string | null;
+  tipo_cambio?: number | null;
+  tipo_cambio_comision?: number | null;
 }
 
 interface PorLiquidar {
@@ -84,12 +99,13 @@ interface Resumen {
   viajes: Viaje[];
   comisiones: Comision[];
   conversion: string;
+  porEstatus: Record<string, number>;
   porLiquidar: PorLiquidar[];
   porSalir: PorSalir[];
 }
 
 const VACIO: Resumen = {
-  viajes: [], comisiones: [], conversion: "—", porLiquidar: [], porSalir: [],
+  viajes: [], comisiones: [], conversion: "—", porEstatus: {}, porLiquidar: [], porSalir: [],
 };
 
 const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
@@ -113,6 +129,7 @@ async function cargarResumen(): Promise<Resumen> {
     viajes: v,
     comisiones: c,
     conversion: cerradas ? `${Math.round((n("vendida") / cerradas) * 100)}%` : "—",
+    porEstatus: { vendida: n("vendida"), cotizada: n("cotizada"), perdida: n("perdida"), cancelada: n("cancelada") },
     porLiquidar: p?.por_liquidar ?? [],
     porSalir: p?.por_salir ?? [],
   };
@@ -140,7 +157,7 @@ export default function ResumenPage() {
     if (restringido) router.replace("/dashboard/viajes");
   }, [restringido, router]);
   const { datos, cargando } = useDatos(cargarResumen, VACIO);
-  const { viajes, comisiones, conversion, porLiquidar, porSalir } = datos;
+  const { viajes, comisiones, conversion, porEstatus, porLiquidar, porSalir } = datos;
 
   const [periodo, setPeriodo] = useState<Periodo>("este-mes");
   const hoy = new Date();
@@ -165,6 +182,38 @@ export default function ResumenPage() {
     ? mes(otroMes)
     : periodo === "este-mes" ? mes(esteMes) : periodo === "mes-pasado" ? mes(mesPasado) : String(hoy.getFullYear());
 
+  // El cambio contra el periodo anterior, medido de la lista de ventas (no de las filas por mes) para poder comparar el mes en curso
+  // contra el MISMO tramo del mes pasado y no contra el mes completo. Los dos lados salen de la misma lista, en pesos al tipo de
+  // cambio del día de la venta; sin tipo de cambio, una venta en otra moneda cuenta cero. La lista trae las últimas 500 operaciones.
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const hastaDia = (anio: number, mesBase: number, dia: number) => iso(new Date(anio, mesBase, Math.min(dia, new Date(anio, mesBase + 1, 0).getDate())));
+  const [anioP, mesP] = otroMes ? otroMes.split("-").map(Number) : [0, 0];
+  const ventana = (() => {
+    const hoyIso = iso(hoy);
+    if (periodo === "este-mes") {
+      return { desde: iso(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), hasta: hoyIso, ad: iso(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)), ah: hastaDia(hoy.getFullYear(), hoy.getMonth() - 1, hoy.getDate()), contra: "Contra los mismos días del mes pasado" };
+    }
+    if (periodo === "este-anio") {
+      return { desde: `${hoy.getFullYear()}-01-01`, hasta: hoyIso, ad: `${hoy.getFullYear() - 1}-01-01`, ah: hastaDia(hoy.getFullYear() - 1, hoy.getMonth(), hoy.getDate()), contra: "Contra los mismos días del año pasado" };
+    }
+    const base = periodo === "mes-pasado" ? new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1) : new Date(anioP, mesP - 1, 1);
+    return {
+      desde: iso(base), hasta: iso(new Date(base.getFullYear(), base.getMonth() + 1, 0)),
+      ad: iso(new Date(base.getFullYear(), base.getMonth() - 1, 1)), ah: iso(new Date(base.getFullYear(), base.getMonth(), 0)), contra: "Contra el mes anterior",
+    };
+  })();
+  const totalDe = (desde: string, hasta: string) => {
+    const filas = viajes.filter((v) => v.estatus === "vendida" && v.fecha_cierre && v.fecha_cierre.slice(0, 10) >= desde && v.fecha_cierre.slice(0, 10) <= hasta);
+    return {
+      vendido: filas.reduce((t, v) => t + (v.moneda === "MXN" ? v.precio_venta ?? 0 : (v.precio_venta ?? 0) * (v.tipo_cambio ?? 0)), 0),
+      comision: filas.reduce((t, v) => t + ((v.moneda_comision ?? v.moneda) === "MXN" ? v.comision ?? 0 : (v.comision ?? 0) * (v.tipo_cambio_comision ?? 0)), 0),
+      viajes: filas.length,
+    };
+  };
+  const ahora = totalDe(ventana.desde, ventana.hasta);
+  const antes = totalDe(ventana.ad, ventana.ah);
+  const cambioDe = (a: number, b: number) => (b > 0 ? { pct: ((a - b) / b) * 100, contra: ventana.contra } : undefined);
+
   const ultimos = viajes.slice(0, 8);
   const abiertas = viajes.filter((v) => v.estatus === "cotizada").length;
   // La comisión de lo que todavía no sale. No se dice si está cobrada o no:
@@ -172,6 +221,69 @@ export default function ResumenPage() {
   // dinero ya está en la cuenta; si le pagó directo al mayorista, no. El
   // sistema no sabe cuál de las dos fue, así que da el número y ya.
   const comisionPorSalir = sumarPorMoneda(porSalir, (v) => v.comision, (v) => v.moneda_comision ?? v.moneda);
+
+  // Las gráficas se arman con lo que ya trae la pantalla (las filas por mes de Comisiones y la lista de viajes):
+  // ningún endpoint nuevo. En pesos: lo que está en pesos, tal cual, y lo demás con su estimado; sin estimado cuenta cero.
+  const meses12 = Array.from({ length: 12 }, (_, i) => mesDe(new Date(hoy.getFullYear(), hoy.getMonth() - 11 + i, 1)));
+  const serieMes = meses12.map((m) => {
+    const filas = comisiones.filter((c) => c.mes === m);
+    return {
+      mes: mes(m).split(" ")[0].slice(0, 3),
+      vendido: filas.reduce((s, c) => s + (c.moneda === "MXN" ? c.vendido : c.vendido_mxn_estimado ?? 0), 0),
+      comision: filas.reduce((s, c) => s + ((c.moneda_comision ?? c.moneda) === "MXN" ? c.comision : c.comision_mxn_estimado ?? 0), 0),
+      viajes: filas.reduce((s, c) => s + (c.viajes || 0), 0),
+    };
+  });
+  const mesesConVentas = serieMes.filter((p) => p.vendido > 0).length;
+  const ultimos6 = serieMes.slice(-6);
+  const vendidas = viajes.filter((v) => v.estatus === "vendida");
+  const pesos = (n: number) => dinero(n, "MXN");
+  const porProveedor = Object.entries(
+    vendidas.reduce<Record<string, number>>((acc, v) => {
+      const nombre = (v.proveedor || "").trim();
+      if (!nombre || /^sin dato$/i.test(nombre) || !v.comision || (v.moneda_comision ?? v.moneda) !== "MXN") return acc;
+      acc[nombre] = (acc[nombre] ?? 0) + v.comision;
+      return acc;
+    }, {})
+  ).map(([nombre, valor]) => ({ nombre, valor })).sort((a, b) => b.valor - a.valor).slice(0, 5);
+  const porDestino = Object.entries(
+    vendidas.reduce<Record<string, number>>((acc, v) => {
+      if (v.destino) acc[v.destino] = (acc[v.destino] ?? 0) + 1;
+      return acc;
+    }, {})
+  ).map(([nombre, valor]) => ({ nombre, valor })).sort((a, b) => b.valor - a.valor).slice(0, 5);
+
+  // El embudo: todo lo que se cotizó, lo que ya se cerró (de un modo o de otro) y lo que se vendió.
+  const cotizadasEnTotal = Object.values(porEstatus).reduce((s, n) => s + n, 0);
+  const cerradasEnTotal = cotizadasEnTotal - (porEstatus.cotizada ?? 0);
+  const embudo = [
+    { etiqueta: "Cotizaciones", valor: cotizadasEnTotal },
+    { etiqueta: "Ya cerradas", valor: cerradasEnTotal },
+    { etiqueta: "Vendidas", valor: porEstatus.vendida ?? 0 },
+  ];
+
+  // Antigüedad de saldos, en pesos: lo que está en pesos, tal cual; lo demás al tipo de cambio de hoy, y sin tipo de cambio cuenta cero (como en las gráficas de arriba).
+  const saldo = (v: PorLiquidar) => {
+    const falta = Math.max((v.precio_venta || 0) - (v.abonado || 0), 0);
+    return v.moneda === "MXN" ? falta : falta * (v.tipo_cambio_hoy ?? 0);
+  };
+  const diasPara = (iso: string) => {
+    const t = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+    const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+    return Math.round((new Date(y, (m || 1) - 1, d || 1).getTime() - t.getTime()) / 86400000);
+  };
+  const saldos = { vencido: 0, semana: 0, mes: 0, despues: 0 };
+  for (const v of porLiquidar) {
+    const d = diasPara(v.fecha_limite_pago);
+    saldos[d < 0 ? "vencido" : d <= 7 ? "semana" : d <= 30 ? "mes" : "despues"] += saldo(v);
+  }
+  const salidas = porSalir
+    .map((v) => ({
+      id: v.id, nombre: v.cliente_nombre, destino: v.destino, dias: Math.max(diasPara(v.fecha_ida), 0), fecha: fecha(v.fecha_ida),
+      nota: v.comision ? dinero(v.comision, v.moneda_comision ?? v.moneda) : undefined,
+    }))
+    .sort((a, b) => a.dias - b.dias)
+    .slice(0, 8);
 
   return (
     <PageTransition>
@@ -225,10 +337,10 @@ export default function ResumenPage() {
             )}
           </div>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado), sumarEstimado(delPeriodo, (c) => c.vendido_mxn_exacto))} pie={pie} />
-            <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} />
-            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} />
-            <Tarjeta etiqueta="Conversión" valor={conversion} pie={`${abiertas} sin cerrar`} />
+            <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado), sumarEstimado(delPeriodo, (c) => c.vendido_mxn_exacto))} pie={pie} serie={ultimos6.map((p) => p.vendido)} cambio={cambioDe(ahora.vendido, antes.vendido)} />
+            <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} serie={ultimos6.map((p) => p.comision)} cambio={cambioDe(ahora.comision, antes.comision)} />
+            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} serie={ultimos6.map((p) => p.viajes)} cambio={cambioDe(ahora.viajes, antes.viajes)} />
+            <Tarjeta etiqueta="Conversión" valor={conversion} pie={cerradasEnTotal ? `${porEstatus.vendida ?? 0} de ${cerradasEnTotal} cerradas` : `${abiertas} sin cerrar`} anillo={cerradasEnTotal ? ((porEstatus.vendida ?? 0) / cerradasEnTotal) * 100 : undefined} />
           </div>
 
           {/* Lo que hay que atender. Va arriba de todo lo demás porque es la
@@ -236,7 +348,19 @@ export default function ResumenPage() {
               septiembre" se mira una vez al mes, "a dos les falta dinero y
               vencen el viernes" se mira a diario. */}
           {porLiquidar.length > 0 && (
-            <Seccion titulo="Por liquidar">
+            <Seccion titulo="Por liquidar" nota="saldos en pesos, por fecha límite">
+              <div className="mb-4">
+                <CategoryBar
+                  formato={pesos}
+                  vacio="No hay saldos por cobrar."
+                  tramos={[
+                    { etiqueta: "Vencido", valor: saldos.vencido, color: "bg-rose-500" },
+                    { etiqueta: "Esta semana", valor: saldos.semana, color: "bg-amber-400" },
+                    { etiqueta: "Este mes", valor: saldos.mes, color: "bg-sky-400" },
+                    { etiqueta: "Después", valor: saldos.despues, color: "bg-gray-300 dark:bg-gray-700" },
+                  ]}
+                />
+              </div>
               <TableRoot>
                 <Table>
                   <caption className="sr-only">
@@ -288,46 +412,45 @@ export default function ResumenPage() {
 
           {porSalir.length > 0 && (
             <Seccion titulo="Por salir" nota={`${lineasDeDinero(comisionPorSalir).join(" + ")} de comisión`}>
-              <TableRoot>
-                <Table>
-                  <caption className="sr-only">
-                    Viajes vendidos que todavía no salen
-                  </caption>
-                  <TableHead>
-                    <TableRow>
-                      <TableHeaderCell>Cliente</TableHeaderCell>
-                      <TableHeaderCell className="hidden md:table-cell">
-                        Destino
-                      </TableHeaderCell>
-                      <TableHeaderCell className="hidden text-right md:table-cell">
-                        Comisión
-                      </TableHeaderCell>
-                      <TableHeaderCell className="text-right">Sale</TableHeaderCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {porSalir.slice(0, 8).map((v) => (
-                      <TableRow key={v.id}>
-                        <TableCell className="font-medium text-gray-900 dark:text-gray-50">
-                          {v.cliente_nombre}
-                        </TableCell>
-                        <TableCell className="hidden md:table-cell">{v.destino}</TableCell>
-                        <TableCell className="hidden text-right tabular-nums md:table-cell">
-                          {dinero(v.comision, v.moneda_comision ?? v.moneda)}
-                        </TableCell>
-                        <TableCell className="text-right text-gray-500">
-                          {fecha(v.fecha_ida)}{" "}
-                          <span className="text-gray-400">
-                            · {cuando(v.fecha_ida).texto}
-                          </span>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableRoot>
+              <LineaDeSalidas salidas={salidas} />
             </Seccion>
           )}
+
+          <Seccion titulo="Ventas por mes" nota="últimos 12 meses, en pesos">
+            {mesesConVentas >= 2 ? (
+              <AreaChart
+                data={serieMes}
+                indice="mes"
+                series={[
+                  { clave: "vendido", nombre: "Vendido" },
+                  { clave: "comision", nombre: "Comisión", color: "#94a3b8" },
+                ]}
+                formato={pesos}
+              />
+            ) : (
+              <SinDatos texto={cargando ? "Cargando…" : "Cuando haya ventas en dos meses distintos, aquí se dibuja cómo van."} />
+            )}
+          </Seccion>
+
+          <div className="grid gap-8 md:grid-cols-2 xl:grid-cols-3">
+            <Seccion titulo="Del cotizar al vender">
+              <Embudo pasos={embudo} />
+            </Seccion>
+            <Seccion titulo="Comisión por proveedor" nota="en pesos">
+              {porProveedor.length > 0 ? (
+                <BarList items={porProveedor} formato={pesos} />
+              ) : (
+                <SinDatos texto="Aún no hay ventas con proveedor y comisión." className="py-8" />
+              )}
+            </Seccion>
+            <Seccion titulo="Destinos más vendidos">
+              {porDestino.length > 0 ? (
+                <BarList items={porDestino} formato={(n) => `${n} ${n === 1 ? "viaje" : "viajes"}`} />
+              ) : (
+                <SinDatos texto="Aún no hay viajes vendidos." className="py-8" />
+              )}
+            </Seccion>
+          </div>
 
           <Seccion
             titulo="Últimos movimientos"

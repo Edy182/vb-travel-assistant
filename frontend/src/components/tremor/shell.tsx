@@ -10,8 +10,14 @@
  * con otro — que es exactamente lo que había antes de Tremor.
  */
 
+import dynamic from "next/dynamic";
 import { useSyncExternalStore } from "react";
 import { Card } from "@/components/tremor/Card";
+import { RiArrowRightDownLine, RiArrowRightUpLine } from "@remixicon/react";
+import { cx } from "@/lib/tremor";
+
+// La miniatura carga aparte (arrastra `recharts`): la tarjeta se ve de inmediato y la línea aparece después.
+const Spark = dynamic(() => import("@/components/tremor/charts").then((m) => m.Spark), { ssr: false, loading: () => null });
 
 // Ver los totales en pesos es una preferencia de quien mira, no de una
 // tarjeta: se guarda en el navegador y vale para todas las tarjetas y todas las
@@ -78,6 +84,9 @@ export function Tarjeta({
   valor,
   pie,
   desglose,
+  serie,
+  cambio,
+  anillo,
 }: {
   etiqueta: string;
   // Una lista cuando el total tiene más de una moneda: un renglón por moneda,
@@ -89,6 +98,12 @@ export function Tarjeta({
   // De qué se compone el total en pesos (lo exacto y lo estimado): se ve al
   // pasar el cursor sobre ese total.
   desglose?: string;
+  // Los últimos meses de ese número, para la miniatura. Con menos de dos puntos no se dibuja.
+  serie?: number[];
+  // Cuánto cambió contra el periodo anterior (en %) y contra qué se midió (sale al pasar el cursor). Sin periodo anterior con datos, no se pasa.
+  cambio?: { pct: number; contra: string };
+  // De 0 a 100: un anillo junto al número (la conversión, por ejemplo).
+  anillo?: number;
 }) {
   const enPesos = useSyncExternalStore(suscribirPesos, leerPesos, () => false);
   const lineas = Array.isArray(valor) ? valor : [valor];
@@ -106,10 +121,13 @@ export function Tarjeta({
   return (
     <div className="group relative">
       <Card>
-        <dt className="text-sm font-bold text-gray-900 dark:text-gray-50">
+        <dt className="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-gray-50">
           {etiqueta}
+          {cambio ? <Cambio {...cambio} /> : null}
         </dt>
-        <dd className="mt-2 flex items-baseline gap-2">
+        <dd className="mt-2">
+         <div className={cx("flex items-center justify-between gap-3", anillo === undefined && "block")}>
+         <div className="flex flex-wrap items-baseline gap-x-2">
           <div className="flex flex-col">
             {mostrados.map((linea) => (
               <span
@@ -133,6 +151,10 @@ export function Tarjeta({
             ))}
           </div>
           {pie ? <span className="text-sm text-gray-500">{pie}</span> : null}
+         </div>
+         {anillo !== undefined ? <Anillo pct={anillo} /> : null}
+         </div>
+         {serie && serie.length >= 2 ? <Spark serie={serie} className="mt-3 h-10 w-full" /> : null}
         </dd>
       </Card>
       {estimado ? (
@@ -154,6 +176,14 @@ export function Tarjeta({
           <span className={verPesos ? "font-semibold text-gray-900 dark:text-gray-50" : ""}>MXN</span>
         </button>
       ) : null}
+    </div>
+  );
+}
+
+export function SinDatos({ texto, className }: { texto: string; className?: string }) {
+  return (
+    <div className={cx("flex items-center justify-center rounded-md border border-dashed border-gray-200 px-4 py-10 text-center text-sm text-gray-500 dark:border-gray-800 dark:text-gray-500", className)}>
+      {texto}
     </div>
   );
 }
@@ -241,5 +271,40 @@ export function Fondo({ children }: { children: React.ReactNode }) {
     >
       <div className="relative">{children}</div>
     </div>
+  );
+}
+
+/** La etiqueta de cambio de una tarjeta: verde si subió, roja si bajó, gris si quedó igual. */
+function Cambio({ pct, contra }: { pct: number; contra: string }) {
+  const redondo = Math.round(pct);
+  const sube = redondo > 0;
+  const baja = redondo < 0;
+  return (
+    <span
+      title={contra}
+      className={cx(
+        "inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs font-medium tabular-nums",
+        sube && "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400",
+        baja && "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400",
+        !sube && !baja && "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
+      )}
+    >
+      {sube ? <RiArrowRightUpLine className="size-3" aria-hidden /> : baja ? <RiArrowRightDownLine className="size-3" aria-hidden /> : null}
+      {sube ? "+" : ""}
+      {redondo}%
+    </span>
+  );
+}
+
+/** Un anillo de 0 a 100, sin librería: dos círculos y un trazo. */
+function Anillo({ pct }: { pct: number }) {
+  const radio = 17;
+  const largo = 2 * Math.PI * radio;
+  const lleno = (Math.min(Math.max(pct, 0), 100) / 100) * largo;
+  return (
+    <svg viewBox="0 0 44 44" className="size-11 shrink-0 -rotate-90" aria-hidden>
+      <circle cx="22" cy="22" r={radio} fill="none" strokeWidth="5" className="stroke-gray-100 dark:stroke-gray-800" />
+      <circle cx="22" cy="22" r={radio} fill="none" strokeWidth="5" strokeLinecap="round" className="stroke-rose-500" strokeDasharray={`${lleno} ${largo}`} />
+    </svg>
   );
 }
