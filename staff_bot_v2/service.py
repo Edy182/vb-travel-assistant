@@ -242,7 +242,7 @@ def run_worker(stop: threading.Event | None = None) -> None:
         pruner = Pruner(get_conn, prune=make_maintenance(store, delete_proofs=maintenance.proof_cleanup_enabled(os.environ)))
         log.info("orphan payment proof cleanup: %s", "deleting" if maintenance.proof_cleanup_enabled(os.environ) else "dry run (PROOF_CLEANUP is not 'delete')")
         from staff_bot_v2 import voice
-        transcriber = voice.from_env(env)
+        transcriber = voice.from_env()   # the whole environment: `env` above holds only the variables the worker REQUIRES, and voice is optional
         log.info("voice notes: %s", f"on ({transcriber.model})" if transcriber else "off (GEMINI_API_KEY is not set: a voice note is answered that audios are not understood yet)")
         inbound.listen_and_claim(dsn, make_process_batch(get_conn, graph, fetch=fetch, between_turns=pruner.maybe, transcriber=transcriber), stop=stop)
 

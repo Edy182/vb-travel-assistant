@@ -154,3 +154,12 @@ def test_a_replayed_burst_says_the_same_things_once(world):
     first = len(world.outbox())
     run()
     assert len(world.outbox()) == first            # the outbox keys of the turn: nothing is sent twice
+
+
+def test_the_service_reads_the_optional_key_from_the_whole_environment_not_from_the_required_ones(monkeypatch):
+    """Found 2026-10-07 on the first real start: the worker passed `voice.from_env` the dictionary of the variables it REQUIRES, which never holds an optional key, so voice stayed off with the key set."""
+    import inspect
+    from staff_bot_v2 import service
+    monkeypatch.setenv("GEMINI_API_KEY", "k-test")
+    assert voice.from_env().model == voice.GEMINI_MODEL
+    assert "voice.from_env()" in inspect.getsource(service) and "voice.from_env(env)" not in inspect.getsource(service)
