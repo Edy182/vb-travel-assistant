@@ -10,9 +10,11 @@ What it does, and why (document 41):
 - **The audio is not kept.** It is downloaded, transcribed and dropped; the transcript is stored in the inbox as the text of that message (it is what «the person's previous messages» read).
 - **The provider is behind `Transcriber`**: one small interface, one implementation per provider (`GeminiTranscriber`), chosen by which key is present. Changing the provider touches only this file and the one line of the service.
   Gemini 2.5 Flash was the first measured (9 notes of one voice, every name, amount and date right; `evals/voice/compare_providers.py`).
-- **No confidence score from this provider**, so the gate of document 06 («low confidence: ask to repeat») is made of what the design already had: the model that transcribes writes `[inaudible]` for a
-  part it did not hear and the person is asked to repeat; and for EVERY voice note the first message says what was understood («Entendí: «...»»), the only check a query has (a write is also confirmed with its
-  summary). No names of the franchise are sent as hints: they did not improve a single note in the test and they are personal data going to a third party.
+- **No confidence score from this provider, and no prompt** (the transcription model takes none), so the gate of document 06 («low confidence: ask to repeat») is made of what remains: an EMPTY text is «no escuché nada»,
+  and for EVERY voice note the first message says what was understood («Entendí: «...»»), the only check a query has (a write is also confirmed with its
+  summary). The recogniser gets a SHORT list of the names it is likely to hear (document 41, «The first real start»): the franchise's own recent clients, its suppliers and the destinations of its operations,
+  built at every note FROM ITS OWN DATABASE (nothing to set up per franchise, nothing of another franchise): the practice for proper names is contextual biasing with a lean list
+  of likely terms, not a long one (an over-long list makes the recogniser hear the names where they are not). Measured: names 8/10 without the list, 10/10 with it.
 - **Every failure has its own message** and nothing doubtful reaches the router: a note too long, with no speech, partly inaudible, that the provider could not read, or that arrives when voice is off.
 - **The spend is logged** like a model call (`llm_traces`, node `transcribe_audio`) and the franchise's budget is checked first.
 
@@ -36,10 +38,12 @@ log = logging.getLogger(__name__)
 MAX_AUDIO_BYTES = 300_000    # about two minutes of a WhatsApp voice note (Opus, ~2.5 KB a second): a longer one is not a voice note to the bot but a recording
 NO_SPEECH = "[sin voz]"
 INAUDIBLE = "[inaudible]"
-GEMINI_MODEL = "gemini-3.1-flash-lite"   # 2026-10-07: gemini-2.5-flash, the first one measured, is "no longer available to new users" (HTTP 404 with a key of a new project); the cheapest current one
-# gave the same result as the newest on the nine notes (documents 41): price and speed decide
-# AUDIO input and output price per million tokens, from the pricing page of 2026-10-07 (`llm.USD_PRICE_PER_MILLION` holds the TEXT prices, which a transcription barely uses)
-AUDIO_PRICES = {"gemini-3.1-flash-lite": (0.50, 1.50), "gemini-3.8-flash": (3.00, 12.00), "gemini-2.5-flash": (1.00, 2.50)}
+RETRY_SECONDS = 8
+GEMINI_MODEL = "gemini-3.5-transcribe"   # Google's model made only to transcribe (2026-10-08): it takes a vocabulary list of its own; the general models (gemini-3.1-flash-lite, the first choice) have to be told the names in a prompt
+LANGUAGE = "es-419"                      # Latin American Spanish: the page of the model lists es-419 and es-US, not es-MX
+MAX_TERMS = 100                          # "up to 1,000 terms, best results with up to 100" (the page of the model); a lean list also keeps the names from being heard where they are not
+# Price per million tokens of AUDIO input and of text output, from the pricing page of 2026-10-08 (`llm.USD_PRICE_PER_MILLION` holds text prices): about $0.005 a minute in all
+AUDIO_PRICES = {"gemini-3.5-transcribe": (2.00, 12.00), "gemini-3.1-flash-lite": (0.50, 1.50)}
 
 AUDIO_NOT_UNDERSTOOD = "Todavía no entiendo audios. Escríbeme el mensaje o mándame el archivo."
 TOO_LONG = "Ese audio es muy largo. Mándame audios de hasta dos minutos, o escríbeme el mensaje."
@@ -48,11 +52,6 @@ PARTLY_INAUDIBLE = "No alcancé a oír bien una parte de ese audio: «{heard}».
 FAILED = "No pude escuchar ese audio. Escríbeme el mensaje, por favor."
 UNAVAILABLE = "Algo falló de mi lado. Intenta de nuevo en un momento."
 HEARD = "Entendí: «{text}»"
-
-INSTRUCTION = ("Transcribe literalmente, en español de México, esta nota de voz de una agente de viajes a su asistente. Escribe exactamente lo que dice, sin resumir, sin corregir y sin agregar nada. "
-               f"Escribe los montos y las fechas como se dicen. Si una parte no se entiende, escribe {INAUDIBLE} en su lugar y no la adivines. Si no hay voz, responde exactamente {NO_SPEECH}. "
-               "Responde SOLO con la transcripción.")
-
 
 class Transcript(BaseModel):
     text: str
@@ -71,7 +70,7 @@ class Transcriber(Protocol):
     provider: str
     model: str
 
-    def transcribe(self, audio: bytes, mime: str) -> Heard: ...
+    def transcribe(self, audio: bytes, mime: str, terms: list[str] | None = None) -> Heard: ...
 
 
 class TranscriptionError(Exception):
@@ -79,39 +78,73 @@ class TranscriptionError(Exception):
 
 
 class GeminiTranscriber:
+    """`gemini-3.5-transcribe` through the Interactions endpoint: the audio, the language and the list of expected terms (`custom_vocabulary`); verbatim, no prompt. The answer is read from
+    `steps` (the `model_output` ones): the text of each part. The cost comes from the tokens it reports (audio in, text out) at `AUDIO_PRICES`."""
     provider, model = "google", GEMINI_MODEL
 
     def __init__(self, api_key: str, model: str = GEMINI_MODEL, timeout: float = 60.0, retries: int = 1):
         self._key, self.model, self._timeout, self._retries = api_key, model, timeout, retries
 
-    def transcribe(self, audio: bytes, mime: str) -> Heard:
+    def transcribe(self, audio: bytes, mime: str, terms: list[str] | None = None) -> Heard:
         import base64
-        body = {"contents": [{"parts": [{"text": INSTRUCTION}, {"inline_data": {"mime_type": mime or "audio/ogg", "data": base64.b64encode(audio).decode("ascii")}}]}],
-                "generationConfig": {"temperature": 0, "thinkingConfig": {"thinkingBudget": 0}}}   # no thinking: a transcription needs none, and thinking tokens are billed as output
+        config = {"language_codes": [LANGUAGE], "mode": {"type": "verbatim"}}
+        if terms:
+            config["custom_vocabulary"] = terms[:MAX_TERMS]
+        body = {"model": self.model, "input": [{"type": "audio", "data": base64.b64encode(audio).decode("ascii"), "mime_type": mime or "audio/ogg"}],
+                "generation_config": {"transcription_config": config}}
         started = time.perf_counter()
         response = None
         for attempt in range(self._retries + 1):
             try:
-                response = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent", headers={"x-goog-api-key": self._key}, json=body, timeout=self._timeout)
+                response = requests.post("https://generativelanguage.googleapis.com/v1beta/interactions", headers={"x-goog-api-key": self._key}, json=body, timeout=self._timeout)
             except requests.RequestException as error:
                 if attempt == self._retries:
                     raise TranscriptionError(f"the provider did not answer: {type(error).__name__}") from error
                 continue
             if response.status_code in (429, 500, 502, 503, 504) and attempt < self._retries:
-                time.sleep(2)
+                time.sleep(RETRY_SECONDS)   # the model allows 10 requests a minute at the first billing tier: a busy minute is worth a wait
                 continue
             break
         if response is None or response.status_code != 200:
             raise TranscriptionError(f"the provider answered HTTP {getattr(response, 'status_code', '?')}")
         payload = response.json()
-        try:
-            text = "".join(part.get("text", "") for part in payload["candidates"][0]["content"]["parts"]).strip()
-        except (KeyError, IndexError, TypeError) as error:
-            raise TranscriptionError("the provider's answer had no text") from error
-        usage = payload.get("usageMetadata", {})
-        prompt, output = int(usage.get("promptTokenCount", 0)), int(usage.get("candidatesTokenCount", 0)) + int(usage.get("thoughtsTokenCount", 0))
+        parts = []
+        for step in payload.get("steps") or []:
+            if step.get("type") == "model_output":
+                content = step.get("content")
+                parts += [part["text"] for part in (content if isinstance(content, list) else [content]) if isinstance(part, dict) and part.get("text")]
+        if not parts and payload.get("status") != "completed":
+            raise TranscriptionError("the provider's answer had no text")
+        usage = payload.get("usage") or {}
+        detail = (usage.get("model_invocation_token_counts") or [{}])[0]
+        audio_tokens = sum(int(t.get("tokens", 0)) for t in (detail.get("prompt_tokens_details") or []) if t.get("modality") == "audio") or int(usage.get("total_input_tokens", 0))
+        text_tokens = sum(int(t.get("tokens", 0)) for t in (detail.get("candidates_tokens_details") or [])) or int(usage.get("total_output_tokens", 0))
         price_in, price_out = AUDIO_PRICES.get(self.model, AUDIO_PRICES[GEMINI_MODEL])   # an unknown model is priced like the default: the log can be wrong, the call is not stopped
-        return Heard(text, prompt, output, (prompt * price_in + output * price_out) / 1_000_000, time.perf_counter() - started)
+        return Heard(" ".join(parts).strip(), audio_tokens, text_tokens, (audio_tokens * price_in + text_tokens * price_out) / 1_000_000, time.perf_counter() - started)
+
+
+def expected_terms(conn, tenant_id: int, limit: int = MAX_TERMS) -> list[str]:
+    """The names the recogniser is likely to hear in a note of THIS franchise, built from its own database at every note (nothing to set up per franchise, nothing of another one): the clients of
+    its most recently touched operations first, then its suppliers, then the destinations of its operations. Without repeats, at most `limit`. A short list of likely terms beats a long one
+    (document 41): the client list of a big franchise is cut to its latest."""
+    terms: list[str] = []
+
+    def add(rows):
+        for (value,) in rows:
+            name = " ".join((value or "").split())
+            if name and name.lower() not in {t.lower() for t in terms} and len(terms) < limit:
+                terms.append(name)
+
+    with conn.cursor() as cur:
+        cur.execute("SELECT c.name FROM clients c JOIN operations o ON o.client_id = c.id WHERE c.tenant_id = %s AND o.tenant_id = %s GROUP BY c.name ORDER BY MAX(o.updated_at) DESC LIMIT %s",
+                    (tenant_id, tenant_id, limit))
+        add(cur.fetchall())
+        cur.execute("SELECT name FROM suppliers WHERE tenant_id = %s AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT %s", (tenant_id, limit))
+        add(cur.fetchall())
+        cur.execute("SELECT destination FROM operations WHERE tenant_id = %s AND destination <> '' GROUP BY destination ORDER BY MAX(updated_at) DESC LIMIT %s", (tenant_id, limit))
+        add(cur.fetchall())
+    conn.commit()
+    return terms
 
 
 def from_env(env=None) -> Transcriber | None:
@@ -147,7 +180,7 @@ def listen(conn, user: dict, audio: bytes, mime: str, transcriber: Transcriber |
         return Outcome(say=TOO_LONG)
     spend.check_budget(conn, user["tenant_id"])
     try:
-        heard = transcriber.transcribe(audio, mime)
+        heard = transcriber.transcribe(audio, mime, expected_terms(conn, user["tenant_id"]))
     except TranscriptionError as error:
         log.warning("voice: the transcription failed (%s)", error)
         return Outcome(say=FAILED)
@@ -194,4 +227,4 @@ def prepare(conn, user: dict, batch: list[dict], fetch: Callable[[dict], bytes],
     return kept, say
 
 
-__all__ = ["AUDIO_NOT_UNDERSTOOD", "GeminiTranscriber", "Heard", "Outcome", "Transcriber", "TranscriptionError", "classify", "from_env", "is_voice", "listen", "prepare"]
+__all__ = ["AUDIO_NOT_UNDERSTOOD", "GeminiTranscriber", "Heard", "Outcome", "Transcriber", "TranscriptionError", "classify", "expected_terms", "from_env", "is_voice", "listen", "prepare"]

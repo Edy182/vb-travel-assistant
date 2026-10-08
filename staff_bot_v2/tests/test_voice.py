@@ -17,8 +17,9 @@ class Voice:
     def __init__(self, *texts, cost=0.0009):
         self.texts, self.cost, self.calls = list(texts), cost, 0
 
-    def transcribe(self, audio, mime):
+    def transcribe(self, audio, mime, terms=None):
         self.calls += 1
+        self.terms = terms
         item = self.texts.pop(0)
         if isinstance(item, Exception):
             raise item
@@ -50,7 +51,7 @@ def test_a_transcription_goes_on_only_when_it_is_whole_and_the_rest_says_why():
 
 
 def test_the_models_audio_prices_are_the_ones_of_the_pricing_page():
-    assert voice.AUDIO_PRICES["gemini-3.1-flash-lite"] == (0.50, 1.50) and voice.AUDIO_PRICES["gemini-3.8-flash"] == (3.00, 12.00)
+    assert voice.AUDIO_PRICES["gemini-3.5-transcribe"] == (2.00, 12.00) and voice.AUDIO_PRICES["gemini-3.1-flash-lite"] == (0.50, 1.50)
 
 
 # ---- the provider ----
@@ -63,29 +64,71 @@ class Answer:
         return self._payload
 
 
-def test_gemini_gets_the_audio_without_thinking_with_the_key_in_a_header_and_returns_the_text_and_its_cost(monkeypatch):
+def test_gemini_gets_the_audio_the_language_and_the_terms_with_the_key_in_a_header_and_returns_the_text_and_its_cost(monkeypatch):
     seen = {}
+    reply = {"status": "completed", "steps": [{"type": "model_output", "content": [{"type": "text", "text": "Cuánto debe Norma."}]}],
+             "usage": {"total_input_tokens": 304, "model_invocation_token_counts": [{"prompt_tokens_details": [{"modality": "text", "tokens": 411}, {"modality": "audio", "tokens": 300}],
+                                                                                    "candidates_tokens_details": [{"modality": "text", "tokens": 6}]}]}}
 
     def post(url, headers=None, json=None, timeout=None):
         seen.update(url=url, headers=headers, body=json)
-        return Answer(200, {"candidates": [{"content": {"parts": [{"text": "Cuánto debe Norma."}]}}], "usageMetadata": {"promptTokenCount": 700, "candidatesTokenCount": 6}})
+        return Answer(200, reply)
 
     monkeypatch.setattr(voice.requests, "post", post)
-    heard = voice.GeminiTranscriber("k-secret").transcribe(b"audio", "audio/ogg")
-    assert heard.text == "Cuánto debe Norma." and heard.cost_usd == pytest.approx((700 * 0.50 + 6 * 1.50) / 1_000_000)
-    assert "k-secret" not in seen["url"] and seen["headers"]["x-goog-api-key"] == "k-secret"          # a URL is logged, a header is not
-    assert seen["body"]["generationConfig"]["thinkingConfig"]["thinkingBudget"] == 0
-    assert seen["body"]["contents"][0]["parts"][1]["inline_data"]["mime_type"] == "audio/ogg"
+    heard = voice.GeminiTranscriber("k-secret").transcribe(b"audio", "audio/ogg", ["Valerie Bala Duarte", "Mayoreo Sol"])
+    assert heard.text == "Cuánto debe Norma." and heard.cost_usd == pytest.approx((300 * 2.00 + 6 * 12.00) / 1_000_000)        # the audio tokens, not the instruction's
+    assert seen["url"].endswith("/v1beta/interactions") and "k-secret" not in seen["url"] and seen["headers"]["x-goog-api-key"] == "k-secret"          # a URL is logged, a header is not
+    config = seen["body"]["generation_config"]["transcription_config"]
+    assert seen["body"]["model"] == "gemini-3.5-transcribe" and config["language_codes"] == ["es-419"] and config["custom_vocabulary"] == ["Valerie Bala Duarte", "Mayoreo Sol"]
+    assert seen["body"]["input"][0]["type"] == "audio" and seen["body"]["input"][0]["mime_type"] == "audio/ogg"
+
+
+def test_no_terms_means_no_vocabulary_and_never_more_than_the_limit(monkeypatch):
+    bodies = []
+    monkeypatch.setattr(voice.requests, "post", lambda url, headers=None, json=None, timeout=None: bodies.append(json) or Answer(200, {"status": "completed", "steps": [{"type": "model_output", "content": [{"text": "hola"}]}]}))
+    voice.GeminiTranscriber("k").transcribe(b"a", "audio/ogg")
+    voice.GeminiTranscriber("k").transcribe(b"a", "audio/ogg", [f"Nombre {i}" for i in range(voice.MAX_TERMS + 50)])
+    assert "custom_vocabulary" not in bodies[0]["generation_config"]["transcription_config"]
+    assert len(bodies[1]["generation_config"]["transcription_config"]["custom_vocabulary"]) == voice.MAX_TERMS
 
 
 def test_the_provider_is_asked_again_once_when_it_is_busy_and_a_second_failure_is_an_error(monkeypatch):
     monkeypatch.setattr(voice.time, "sleep", lambda _s: None)
-    answers = [Answer(429), Answer(200, {"candidates": [{"content": {"parts": [{"text": "ok"}]}}], "usageMetadata": {}})]
+    good = Answer(200, {"status": "completed", "steps": [{"type": "model_output", "content": [{"text": "ok"}]}]})
+    answers = [Answer(429), good]
     monkeypatch.setattr(voice.requests, "post", lambda *a, **k: answers.pop(0))
     assert voice.GeminiTranscriber("k").transcribe(b"a", "audio/ogg").text == "ok"
     monkeypatch.setattr(voice.requests, "post", lambda *a, **k: Answer(500))
     with pytest.raises(voice.TranscriptionError):
         voice.GeminiTranscriber("k").transcribe(b"a", "audio/ogg")
+
+
+def test_the_expected_terms_are_the_franchises_own_latest_clients_suppliers_and_destinations_without_repeats(world):
+    from staff_bot_v2.tests._factories import make_operation, make_salesperson, make_tenant
+    first = make_operation(world.conn, world.tenant, "Valerie Bala Duarte", "Cancún", salesperson_id=world.person)
+    second = make_operation(world.conn, world.tenant, "Javier Zaragoza Burgos", "Punta Cana", salesperson_id=world.person)
+    make_operation(world.conn, world.tenant, "Ana Duarte", "Cancún", salesperson_id=world.person)        # another client to the same destination: the destination once
+    with world.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET updated_at = now() - interval '30 days' WHERE id = %s", (first,))
+        cur.execute("INSERT INTO suppliers (tenant_id, name, normalized_name) VALUES (%s, 'Mayoreo Sol', 'mayoreo sol')", (world.tenant,))
+        cur.execute("INSERT INTO suppliers (tenant_id, name, normalized_name, deleted_at) VALUES (%s, 'Proveedor Borrado', 'proveedor borrado', now())", (world.tenant,))
+    world.conn.commit()
+    other = make_tenant(world.conn)
+    make_operation(world.conn, other, "Cliente Ajeno Ajeno", "Roma", salesperson_id=make_salesperson(world.conn, other))
+    terms = voice.expected_terms(world.conn, world.tenant)
+    assert terms.count("Valerie Bala Duarte") == 1 and terms.count("Cancún") == 1 and "Ana Duarte" in terms
+    assert {"Javier Zaragoza Burgos", "Mayoreo Sol", "Punta Cana"} <= set(terms)
+    assert "Cliente Ajeno Ajeno" not in terms and "Roma" not in terms and "Proveedor Borrado" not in terms          # nothing of another franchise, nothing deleted
+    assert len(voice.expected_terms(world.conn, world.tenant, limit=2)) == 2
+    assert second and terms.index("Javier Zaragoza Burgos") < terms.index("Valerie Bala Duarte")                      # the most recently touched client first
+
+
+def test_the_terms_of_the_franchise_reach_the_provider_when_a_note_is_heard(world):
+    from staff_bot_v2.tests._factories import make_operation
+    make_operation(world.conn, world.tenant, "Valerie Bala Duarte", "Cancún", salesperson_id=world.person)
+    asked = Voice("Hola")
+    say(world, note(), transcriber=asked)
+    assert "Valerie Bala Duarte" in asked.terms
 
 
 def test_voice_is_on_only_when_the_key_is_there():
