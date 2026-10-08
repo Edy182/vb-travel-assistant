@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
+from staff_bot_v2.tenancy import require_own_operation
+
 ALIVE = ("pending", "claimed", "sent")
 MAX_LISTED = 5
 MAX_TEXT = 200
@@ -48,7 +50,7 @@ def _history(cur, tenant_id: int, salesperson_id: int, entity_id: int, action: s
 
 
 SELECT = ("SELECT n.id, n.text, n.expires_local, n.timezone, n.status, n.operation_id, c.name, o.destination FROM notifications n "
-          "LEFT JOIN operations o ON o.id = n.operation_id LEFT JOIN clients c ON c.id = o.client_id ")
+          "LEFT JOIN operations o ON o.id = n.operation_id AND o.tenant_id = n.tenant_id LEFT JOIN clients c ON c.id = o.client_id AND c.tenant_id = o.tenant_id ")
 
 
 def create_reminder(conn, tenant_id: int, salesperson_id: int, text: str, when: datetime, tz_name: str, *, operation_id: int | None = None, idempotency_key: str | None = None,
@@ -62,6 +64,7 @@ def create_reminder(conn, tenant_id: int, salesperson_id: int, text: str, when: 
                 if same:
                     conn.commit()
                     return ReminderRow(*same), True
+            require_own_operation(cur, tenant_id, operation_id)
             cur.execute("INSERT INTO notifications (tenant_id, vendedor_id, type, text, operation_id, expires_at, expires_local, timezone, idempotency_key) "
                         "VALUES (%s, %s, 'requested_reminder', %s, %s, %s, %s, %s, %s) RETURNING id",
                         (tenant_id, salesperson_id, text[:MAX_TEXT], operation_id, to_utc(when, tz_name), when, tz_name, idempotency_key))

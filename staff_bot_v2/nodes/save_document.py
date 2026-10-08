@@ -59,9 +59,9 @@ def normalize_link(url: str) -> str:
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, parts.query, ""))
 
 
-def _status_of(conn, document_id: int) -> str:
+def _status_of(conn, tenant_id: int, document_id: int) -> str:
     with conn.cursor() as cur:
-        cur.execute("SELECT status FROM documents WHERE id = %s", (document_id,))
+        cur.execute("SELECT status FROM documents WHERE id = %s AND tenant_id = %s", (document_id, tenant_id))
         return cur.fetchone()[0]
 
 
@@ -103,7 +103,7 @@ def save_document(
     # 2. already have it? then store nothing
     existing = check_duplicate(conn, tenant_id, operation_id, fingerprint)
     if existing is not None:
-        return SavedDocument(existing, True, _status_of(conn, existing))
+        return SavedDocument(existing, True, _status_of(conn, tenant_id, existing))
 
     # 3. the file goes to the bucket
     key = make_key(tenant_id, file_name) if content is not None else None
@@ -134,7 +134,7 @@ def save_document(
             existing = check_duplicate(conn, tenant_id, operation_id, fingerprint)
             if existing is None:  # a conflict that isn't "same file": don't pretend it is
                 raise RuntimeError("insert conflicted but no duplicate document was found")
-            return SavedDocument(existing, True, _status_of(conn, existing))
+            return SavedDocument(existing, True, _status_of(conn, tenant_id, existing))
         conn.commit()
     except Exception:
         conn.rollback()

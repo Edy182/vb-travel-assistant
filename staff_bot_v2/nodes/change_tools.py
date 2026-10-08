@@ -380,7 +380,7 @@ def apply_changes(conn, tenant_id: int, salesperson_id: int, is_owner: bool, *, 
             for item in applied:
                 cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, before, after, proposal_id, status) VALUES (%s, %s, 'operation', %s, 'changed', %s, %s, %s, %s, 'ok')",
                             (tenant_id, salesperson_id, operation_id, item.field, text_of(item.field, item.before), text_of(item.field, item.after), proposal_id))
-            cur.execute("SELECT c.name FROM clients c JOIN operations o ON o.client_id = c.id WHERE o.id = %s", (operation_id,))
+            cur.execute("SELECT c.name FROM clients c JOIN operations o ON o.client_id = c.id AND o.tenant_id = c.tenant_id WHERE o.id = %s AND o.tenant_id = %s", (operation_id, tenant_id))
             client = cur.fetchone()[0]
             destination = next((str(a.after) for a in applied if a.field == "destination"), operation.destination)
             result = ChangeWritten(operation_id, operation.folio, client, destination, operation.type, operation.currency, tuple(applied), operation.version + 1)

@@ -181,7 +181,7 @@ def confirm(conn, tenant_id: int, salesperson_id: int, proposal_id: int,
                 conn.rollback()
                 return ConfirmResult(Outcome.DISCARDED, reason=(result or {}).get("conflict"))
             if status == "expired" or expired:
-                cur.execute("UPDATE proposals SET status = 'expired' WHERE id = %s", (pid,))
+                cur.execute("UPDATE proposals SET status = 'expired' WHERE id = %s AND tenant_id = %s", (pid, tenant_id))
                 conn.commit()
                 return ConfirmResult(Outcome.EXPIRED)
             try:
@@ -193,8 +193,8 @@ def confirm(conn, tenant_id: int, salesperson_id: int, proposal_id: int,
                                   (Jsonb({"conflict": str(conflict)}), pid, tenant_id))
                 conn.commit()
                 return ConfirmResult(Outcome.CONFLICT, reason=str(conflict), say=conflict.say)
-            cur.execute("UPDATE proposals SET status = 'executed', result = %s, executed_at = now() WHERE id = %s",
-                        (Jsonb(written), pid))
+            cur.execute("UPDATE proposals SET status = 'executed', result = %s, executed_at = now() WHERE id = %s AND tenant_id = %s",
+                        (Jsonb(written), pid, tenant_id))
         conn.commit()
         return ConfirmResult(Outcome.EXECUTED, written)
     except Exception:
@@ -215,11 +215,11 @@ def discard(conn, tenant_id: int, salesperson_id: int, proposal_id: int) -> Conf
                 conn.rollback()
                 return ConfirmResult(Outcome.ALREADY_EXECUTED, result)
             if status == "pending" and not expired:
-                cur.execute("UPDATE proposals SET status = 'discarded' WHERE id = %s", (pid,))
+                cur.execute("UPDATE proposals SET status = 'discarded' WHERE id = %s AND tenant_id = %s", (pid, tenant_id))
                 conn.commit()
                 return ConfirmResult(Outcome.DISCARDED)
             if status == "pending":  # expired: say so instead of pretending it was live
-                cur.execute("UPDATE proposals SET status = 'expired' WHERE id = %s", (pid,))
+                cur.execute("UPDATE proposals SET status = 'expired' WHERE id = %s AND tenant_id = %s", (pid, tenant_id))
                 conn.commit()
                 return ConfirmResult(Outcome.EXPIRED)
             conn.rollback()

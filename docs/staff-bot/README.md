@@ -42,6 +42,7 @@ taxonomy, the graph, each subgraph and shared piece, the data model, the contrac
 | 30 | `30-llm-spend.md` | Per-call trace, daily/monthly caps per franchise, Anthropic cap errors identified |
 | 31 | `31-langsmith-off.md` | Clients always wrapped with LangSmith, `LANGSMITH_TRACING` decides; a real compatibility bug found and patched |
 | 32 | `32-message-count.md` | Counts inbound/outbound messages and Twilio's charge per franchise, alongside `llm_spend` |
+| 42 | `42-tenant-isolation.md` | Isolation between franchises: how it works, comparison with OWASP/PostgreSQL/AWS practice, the audit of 2026-10-08 (two defects fixed) and what is still open |
 
 `staff_bot_v2/` holds the code (slice 0 plumbing and, from slice 1, `documents.py` and `nodes/`): `contracts.py`, `schema.py`, `inbound.py`, `outbound.py`,
 `llm.py`, `spend.py`, `message_cost.py`, `dev.py` (local test databases) and its tests in
