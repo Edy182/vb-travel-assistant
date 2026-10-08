@@ -16,7 +16,7 @@
  */
 
 import dynamic from "next/dynamic";
-import { useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getReportes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { lineasConEstimado, mes, montosDe } from "@/components/panel";
@@ -75,20 +75,24 @@ const PERIODOS = [
 ];
 
 export default function ReportesPage() {
-  const { datos, cargando } = useDatos<Reportes>(
-    () => getReportes().then((d) => ({ ...VACIO, ...d })),
+  const [periodo, setPeriodo] = useState("12");
+  const { datos, cargando, recargar } = useDatos<Reportes>(
+    () => getReportes({ meses: periodo === TODO ? undefined : Number(periodo) }).then((d) => ({ ...VACIO, ...d })),
     VACIO
   );
 
-  const [periodo, setPeriodo] = useState("12");
-
-  // El corte por mes se recorta al periodo; el desglose por estatus y los
-  // motivos vienen del servidor sin fecha, así que no se tocan — decirlo es
-  // más honesto que fingir que filtran.
-  const porMes = useMemo(() => {
-    if (periodo === TODO) return datos.por_mes;
-    return datos.por_mes.slice(0, Number(periodo));
-  }, [datos.por_mes, periodo]);
+  // El periodo vale para TODA la pantalla (tarjetas, barra, meses y motivos): el servidor corta cada número
+  // a los últimos N meses del calendario. Al cambiarlo se vuelve a pedir; mientras llega se queda lo anterior.
+  const primera = useRef(true);
+  useEffect(() => {
+    if (primera.current) {
+      primera.current = false;
+      return;
+    }
+    recargar();
+  }, [periodo, recargar]);
+  const porMes = datos.por_mes;
+  const etiquetaPeriodo = PERIODOS.find((p) => p.valor === periodo)?.etiqueta ?? "";
 
   const cuenta = (e: string) =>
     datos.por_estatus.find((x) => x.estatus === e)?.n ?? 0;
@@ -110,16 +114,31 @@ export default function ReportesPage() {
         <Encabezado
           titulo="Reportes"
           detalle={
-            cargando ? "Cargando…" : `${total} viaje${total !== 1 ? "s" : ""} en total`
+            cargando ? "Cargando…" : `${total} viaje${total !== 1 ? "s" : ""} · ${etiquetaPeriodo.toLowerCase()}`
           }
         />
 
         <div className="mt-6 space-y-8 lg:mt-10">
+          <div className="flex justify-end">
+            <Select value={periodo} onValueChange={setPeriodo}>
+              <SelectTrigger aria-label="Periodo" className="w-44 py-1.5">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end">
+                {PERIODOS.map((p) => (
+                  <SelectItem key={p.valor} value={p.valor}>
+                    {p.etiqueta}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           {!cargando && total === 0 && (
             <div>
               <Vacio
-                texto="Todavía no hay nada que reportar."
-                pie="Los números aparecen cuando se registren viajes desde WhatsApp."
+                texto={periodo === TODO ? "Todavía no hay nada que reportar." : "No hay operaciones en este periodo."}
+                pie={periodo === TODO ? "Los números aparecen cuando se registren viajes desde WhatsApp." : "Elige otro periodo para ver más."}
               />
             </div>
           )}
@@ -134,8 +153,8 @@ export default function ReportesPage() {
                 />
                 <Tarjeta etiqueta="Vendido" valor={vendido} pie={`${vendidas} venta${vendidas !== 1 ? "s" : ""}`} />
                 <Tarjeta etiqueta="Abiertas" valor={String(cotizadas)} pie="sin cerrar" />
-                <Tarjeta etiqueta="Perdidas" valor={String(perdidas)} pie={`cotizaciones · ${porcentaje(perdidas, total)}`} />
-                <Tarjeta etiqueta="Canceladas" valor={String(canceladas)} pie={`ventas · ${porcentaje(canceladas, total)}`} />
+                <Tarjeta etiqueta="Perdidas" valor={String(perdidas)} pie={`cotizaciones · ${porcentaje(perdidas, total)} del total`} />
+                <Tarjeta etiqueta="Canceladas" valor={String(canceladas)} pie={`ventas · ${porcentaje(canceladas, total)} del total`} />
               </div>
 
               <section>
@@ -151,23 +170,9 @@ export default function ReportesPage() {
               </section>
 
               <section>
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-base font-semibold text-gray-900 dark:text-gray-50">
-                    Por mes
-                  </h2>
-                  <Select value={periodo} onValueChange={setPeriodo}>
-                    <SelectTrigger className="w-44 py-1.5">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent align="end">
-                      {PERIODOS.map((p) => (
-                        <SelectItem key={p.valor} value={p.valor}>
-                          {p.etiqueta}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">
+                  Por mes
+                </h2>
                 <div>
                   <TableRoot>
                     <Table>

@@ -111,29 +111,47 @@ def _commission_rows(conn, tenant_id: int, months: int = 12) -> list[dict]:
         return _rows(cur)
 
 
-def _report_rows(conn, tenant_id: int) -> dict:
-    """How many were quoted, how many closed and why they fell. What was closed as a data-entry error is in none of the three counts and is returned apart."""
+BOOKED_DAY = "COALESCE(o.sale_date, o.quote_date, o.created_at::date)"
+REPORT_MONTHS = (3, 6, 12)
+
+
+def _since(months: int | None = None, start: date | None = None, end: date | None = None) -> tuple[str, tuple]:
+    """The filter of the report by the booking day of the operation: the last `months` CALENDAR months (this one and the ones before it), or an explicit range `start`..`end` (either end may be missing); nothing, no
+    filter (all the history). The same filter goes to EVERY number of the screen: before, only the table by month was cut and the cards, the bar and the reasons stayed whole."""
+    clause, args = "", []
+    if months:
+        clause, args = f" AND {BOOKED_DAY} >= (date_trunc('month', CURRENT_DATE) - make_interval(months => %s))::date", [months - 1]
+    if start:
+        clause, args = clause + f" AND {BOOKED_DAY} >= %s", [*args, start]
+    if end:
+        clause, args = clause + f" AND {BOOKED_DAY} <= %s", [*args, end]
+    return clause, tuple(args)
+
+
+def _report_rows(conn, tenant_id: int, months: int | None = None, start: date | None = None, end: date | None = None) -> dict:
+    """How many were quoted, how many closed and why they fell. What was closed as a data-entry error is in none of the three counts and is returned apart. `months` or `start`..`end`: only that period."""
+    since, since_args = _since(months, start, end)
     with conn.cursor() as cur:
         cur.execute(f"""
             SELECT {ESTATUS} AS estatus, count(*) AS n
-            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s
-            GROUP BY 1""", (tenant_id, MOTIVO_ERROR_CAPTURA))
+            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s{since}
+            GROUP BY 1""", (tenant_id, MOTIVO_ERROR_CAPTURA, *since_args))
         by_status = _rows(cur)
         cur.execute(f"""
             SELECT {ESTATUS} AS estatus, o.currency AS moneda, COALESCE(sum(COALESCE(o.sale_price, o.quoted_price)), 0) AS monto
-            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s
-            GROUP BY 1, 2""", (tenant_id, MOTIVO_ERROR_CAPTURA))
+            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s{since}
+            GROUP BY 1, 2""", (tenant_id, MOTIVO_ERROR_CAPTURA, *since_args))
         amounts: dict[str, dict[str, float]] = {}
         for row in _rows(cur):   # an amount is never added across currencies: each status carries one total per currency
             amounts.setdefault(row["estatus"], {})[row["moneda"]] = row["monto"]
         for row in by_status:
             row["monto_por_moneda"] = amounts.get(row["estatus"], {})
-        cur.execute("""
+        cur.execute(f"""
             SELECT COALESCE(NULLIF(o.closure_reason, ''), 'Sin motivo') AS motivo, count(*) AS n
-            FROM operations o WHERE o.tenant_id = %s AND o.status IN ('cancelled', 'lost') AND o.closure_reason IS DISTINCT FROM %s
-            GROUP BY 1 ORDER BY n DESC""", (tenant_id, MOTIVO_ERROR_CAPTURA))
+            FROM operations o WHERE o.tenant_id = %s AND o.status IN ('cancelled', 'lost') AND o.closure_reason IS DISTINCT FROM %s{since}
+            GROUP BY 1 ORDER BY n DESC""", (tenant_id, MOTIVO_ERROR_CAPTURA, *since_args))
         reasons = _rows(cur)
-        cur.execute("SELECT count(*) FROM operations WHERE tenant_id = %s AND closure_reason = %s", (tenant_id, MOTIVO_ERROR_CAPTURA))
+        cur.execute(f"SELECT count(*) FROM operations o WHERE o.tenant_id = %s AND o.closure_reason = %s{since}", (tenant_id, MOTIVO_ERROR_CAPTURA, *since_args))
         entry_errors = cur.fetchone()[0]
         cur.execute(f"""
             SELECT to_char(date_trunc('month', COALESCE(o.sale_date, o.quote_date, o.created_at::date)), 'YYYY-MM') AS mes,
@@ -141,8 +159,8 @@ def _report_rows(conn, tenant_id: int) -> dict:
                    count(*) FILTER (WHERE {ESTATUS} = 'cotizada') AS cotizadas,
                    count(*) FILTER (WHERE {ESTATUS} = 'perdida') AS perdidas,
                    count(*) FILTER (WHERE {ESTATUS} = 'cancelada') AS canceladas
-            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s
-            GROUP BY 1 ORDER BY 1 DESC LIMIT 12""", (tenant_id, MOTIVO_ERROR_CAPTURA))
+            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s{since}
+            GROUP BY 1 ORDER BY 1 DESC LIMIT 60""", (tenant_id, MOTIVO_ERROR_CAPTURA, *since_args))
         by_month = _rows(cur)
     return {"por_estatus": by_status, "motivos": reasons, "por_mes": by_month, "errores_captura": entry_errors}
 
@@ -169,6 +187,14 @@ def _upcoming_rows(conn, tenant_id: int, days: int = 30) -> dict:
 
 
 # ---- the estimated equivalent in pesos (Edgar, 2026-10-04): next to every amount in another currency, marked as an estimate by the panel ----
+
+def _iso_day(value: str | None) -> date | None:
+    """A date from the query string (YYYY-MM-DD); an invalid one is no filter, never an error."""
+    try:
+        return date.fromisoformat(value) if value else None
+    except ValueError:
+        return None
+
 
 def _day(value) -> date | None:
     return date.fromisoformat(str(value)[:10]) if value else None
@@ -299,12 +325,13 @@ def clients(conn, tenant_id: int, limit: int = MAX_CLIENTS, rates: Rates | None 
     return rows
 
 
-def report(conn, tenant_id: int, rates: Rates | None = None) -> dict:
-    data = _report_rows(conn, tenant_id)
+def report(conn, tenant_id: int, rates: Rates | None = None, months: int | None = None, start: date | None = None, end: date | None = None) -> dict:
+    data = _report_rows(conn, tenant_id, months, start, end)
+    since, since_args = _since(months, start, end)
     with conn.cursor() as cur:
         cur.execute(f"""
-            SELECT {ESTATUS}, o.currency, COALESCE(o.sale_price, o.quoted_price), COALESCE(o.sale_date, o.quote_date, o.created_at::date), o.id
-            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s""", (tenant_id, MOTIVO_ERROR_CAPTURA))
+            SELECT {ESTATUS}, o.currency, COALESCE(o.sale_price, o.quoted_price), {BOOKED_DAY}, o.id
+            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s{since}""", (tenant_id, MOTIVO_ERROR_CAPTURA, *since_args))
         ops = cur.fetchall()
     real = _real_pesos(conn, tenant_id)
     for row in data["por_estatus"]:
@@ -446,7 +473,9 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     @needs_session
     @owners_only
     def crm_report(tenant_id):
-        return jsonify(report(db(), tenant_id, rates=Rates(db(), rates_fetch)))
+        months = request.args.get("meses", type=int)   # 3, 6 or 12: the last N calendar months
+        start, end = (_iso_day(request.args.get("desde")), _iso_day(request.args.get("hasta")))   # or an explicit range; anything else (or nothing) is all the history
+        return jsonify(report(db(), tenant_id, rates=Rates(db(), rates_fetch), months=months if months in REPORT_MONTHS else None, start=start, end=end))
 
     @app.get("/api/crm/proximos")
     @needs_session

@@ -216,6 +216,61 @@ def test_the_report_leaves_out_a_data_entry_error_and_returns_it_apart(panel):
     assert sum(m["vendidas"] + m["cotizadas"] + m["perdidas"] + m["canceladas"] for m in data["por_mes"]) == 3
 
 
+def _months_ago(n: int):
+    from datetime import date
+    today = date.today()
+    index = today.year * 12 + today.month - 1 - n
+    return date(index // 12, index % 12 + 1, 10)
+
+
+def _dated_report_panel(panel):
+    """A sale this month, one 2 months ago, one 5 months ago, one 14 months ago, and a lost quote (with its reason) 14 months ago."""
+    for months_ago, name in ((0, "Ahora"), (2, "Hace dos"), (5, "Hace cinco"), (14, "Hace catorce")):
+        op = sale(panel, name, "A", price="1000")
+        with panel.conn.cursor() as cur:
+            cur.execute("UPDATE operations SET sale_date = %s, quote_date = %s WHERE id = %s", (_months_ago(months_ago), _months_ago(months_ago), op))
+    old_lost = quote(panel.conn, panel.tenant, panel.person, "Perdida vieja", "B", status="lost")
+    with panel.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET quote_date = %s, closure_reason = 'Mejor precio afuera' WHERE id = %s", (_months_ago(14), old_lost))
+    panel.conn.commit()
+
+
+def test_the_report_period_cuts_every_number_of_the_screen_not_only_the_table_by_month(panel):
+    _dated_report_panel(panel)
+    everything = panel.login().get("/api/crm/reportes").json
+    assert {r["estatus"]: r["n"] for r in everything["por_estatus"]} == {"vendida": 4, "perdida": 1} and everything["motivos"] == [{"motivo": "Mejor precio afuera", "n": 1}]
+    for months, sold in ((3, 2), (6, 3), (12, 3)):          # the last N CALENDAR months: this one and the ones before it
+        data = panel.get(f"/api/crm/reportes?meses={months}").json
+        assert {r["estatus"]: r["n"] for r in data["por_estatus"]} == {"vendida": sold}, months
+        assert data["motivos"] == [] and sum(m["vendidas"] for m in data["por_mes"]) == sold, months
+        [row] = [r for r in data["por_estatus"] if r["estatus"] == "vendida"]
+        assert row["monto_por_moneda"] == {"MXN": 1000.0 * sold}, months      # the amounts are cut with the counts
+
+
+def test_the_report_period_counts_months_of_the_calendar_not_months_with_data(panel):
+    _dated_report_panel(panel)         # nothing was booked 1, 3 or 4 months ago: the last 3 months are still this one and the 2 before it, not the 3 months that have data
+    months = [m["mes"] for m in panel.login().get("/api/crm/reportes?meses=3").json["por_mes"]]
+    assert months == [_months_ago(0).strftime("%Y-%m"), _months_ago(2).strftime("%Y-%m")]
+
+
+def test_the_report_takes_an_explicit_range_of_dates(panel):
+    _dated_report_panel(panel)
+    start, end = _months_ago(5).isoformat(), _months_ago(2).isoformat()      # the 10th of both months: the two sales at the ends are in
+    data = panel.login().get(f"/api/crm/reportes?desde={start}&hasta={end}").json
+    assert {r["estatus"]: r["n"] for r in data["por_estatus"]} == {"vendida": 2} and data["motivos"] == []
+    only_from = panel.get(f"/api/crm/reportes?desde={_months_ago(5).isoformat()}").json
+    assert {r["estatus"]: r["n"] for r in only_from["por_estatus"]} == {"vendida": 3}
+    broken = panel.get("/api/crm/reportes?desde=ayer&hasta=").json
+    assert sum(r["n"] for r in broken["por_estatus"]) == 5                  # an invalid date is no filter, not an error
+
+
+def test_an_unknown_report_period_is_the_whole_history(panel):
+    _dated_report_panel(panel)
+    for value in ("meses=7", "meses=abc", "meses=0"):
+        data = panel.login().get(f"/api/crm/reportes?{value}").json
+        assert sum(r["n"] for r in data["por_estatus"]) == 5, value
+
+
 # ---- proximos ----
 
 def test_upcoming_lists_payments_that_fall_due_and_still_owe_and_trips_that_have_not_left(panel):

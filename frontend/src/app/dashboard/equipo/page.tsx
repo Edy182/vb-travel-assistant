@@ -85,7 +85,7 @@ export default function EquipoPage() {
   return (
     <PageTransition>
       <Fondo>
-        <Encabezado titulo="Equipo" detalle={cargando ? "Cargando…" : `${equipo.filter((p) => p.activo).length} activos`} />
+        <Encabezado titulo="Equipo" detalle={cargando ? "Cargando…" : `${equipo.filter((p) => p.activo).length} ${equipo.filter((p) => p.activo).length === 1 ? "activo" : "activos"}`} />
         <div className="mt-6 space-y-6 lg:mt-10">
           {!esAdmin && (
             <p className="text-sm text-gray-500">

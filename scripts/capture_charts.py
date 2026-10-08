@@ -82,7 +82,7 @@ def month_of(offset):
 def main() -> int:
     if not ADMIN_DSN:
         raise SystemExit("needs STAFF_BOT_DEV_DATABASE_URL (a disposable Postgres)")
-    if len(sys.argv) < 2:
+    if len(sys.argv) < 2 or sys.argv[1].startswith("--"):
         raise SystemExit("usage: capture_charts.py <folder for the screenshots>")
     out = os.path.abspath(sys.argv[1])
     os.makedirs(out, exist_ok=True)
@@ -152,7 +152,10 @@ def main() -> int:
             who = page.request.get(NEXT + "/api/auth/check").json()
             if FRANCHISE not in str(who):
                 raise SystemExit(f"the panel is not talking to the local demo franchise: {who}")
-            for path, name in (("/dashboard", "resumen"), ("/dashboard/reportes", "reportes")):
+            pages = [("/dashboard", "resumen"), ("/dashboard/reportes", "reportes")]
+            if "--todas" in sys.argv:   # every screen of the panel, to review them one by one
+                pages += [("/dashboard/viajes", "viajes"), ("/dashboard/clientes", "clientes"), ("/dashboard/comisiones", "comisiones"), ("/dashboard/equipo", "equipo"), ("/dashboard/cuenta", "cuenta")]
+            for path, name in pages:
                 page.goto(NEXT + path)
                 page.wait_for_timeout(500)
                 if path == "/dashboard":
@@ -162,6 +165,15 @@ def main() -> int:
                 shot = os.path.join(out, f"{name}_{scheme}.png")
                 page.screenshot(path=shot, full_page=True)
                 print("screenshot:", shot)
+                if path == "/dashboard":   # the period also moves the conversion and the funnel
+                    page.get_by_role("button", name="Mes pasado").click()
+                    page.wait_for_timeout(1500)
+                    page.screenshot(path=os.path.join(out, f"{name}_mespasado_{scheme}.png"), full_page=False)
+                if path == "/dashboard/reportes":   # the period filter: the last 3 months
+                    page.get_by_role("combobox", name="Periodo").click()
+                    page.get_by_role("option", name="Últimos 3 meses").click()
+                    page.wait_for_timeout(1500)
+                    page.screenshot(path=os.path.join(out, f"{name}_3meses_{scheme}.png"), full_page=True)
             ctx.close()
         browser.close()
     return 0
