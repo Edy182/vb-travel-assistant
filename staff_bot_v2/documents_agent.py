@@ -28,6 +28,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from staff_bot_v2 import permissions
 from staff_bot_v2 import llm, prompts, spend
 from staff_bot_v2.contracts import DocumentType, ResultType, User
 from staff_bot_v2.documents_flow import (DRAFT_PREFIX, FLOW, _ask_after_saving_pending, _ask_which_operation_to_send, _operation_options, _say, _saved, deliver_step,
@@ -117,7 +118,7 @@ def _inventory(conn, user: User, operation_id: int) -> str:
 def agent_send_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, base_url: str, conversation: Conversation | None = None) -> dict:
     """The request, as a loop. Returns the same kind of update `documents_flow.send_step` does."""
     tenant_id = user["tenant_id"]
-    operations: list[OpenOperation] = focus_first(list_candidate_operations(conn, tenant_id, text), conversation)
+    operations: list[OpenOperation] = focus_first(list_candidate_operations(conn, tenant_id, text, only_person=permissions.only_person(user)), conversation)
     trace: list[str] = []
     for round_number in range(1, MAX_ROUNDS + 1):
         prompt = (f"Operations (numbered):\n{format_operations(operations)}\n\n{conversation_text(conversation)}Message: {json.dumps(text, ensure_ascii=False)}"
@@ -145,7 +146,7 @@ def agent_send_step(conn, adapter: llm.ProviderAdapter, user: User, text: str, b
             trace.append(f"Step {round_number}: list_documents({number}) -> {json.dumps(result, ensure_ascii=False)}")
             continue
         words = " ".join((step.words or "").split())[:200]
-        operations = focus_first(list_candidate_operations(conn, tenant_id, words), conversation) if words else operations
+        operations = focus_first(list_candidate_operations(conn, tenant_id, words, only_person=permissions.only_person(user)), conversation) if words else operations
         trace.append(f"Step {round_number}: find_operations({json.dumps(words, ensure_ascii=False)}) -> the numbered list is now:\n{format_operations(operations)}")
     return _say(ResultType.UNCLEAR)   # out of steps: ask the person, never guess
 
@@ -215,7 +216,7 @@ def agent_save_step(conn, storage, adapter: llm.ProviderAdapter, user: User, tex
     (`attach_pending_document`, or `keep_for_draft` when the owner is a sale being registered); `ask` opens the stored question with buttons, and its options include the drafts."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     saved = save_document(conn, storage, tenant_id, operation_id=None, doc_type=DocumentType.OTHER, file_name=file["name"], uploaded_by=person, content=content, mime=mime)
-    candidates = focus_first(list_candidate_operations(conn, tenant_id, f"{text} {file['name']}"), conversation)
+    candidates = focus_first(list_candidate_operations(conn, tenant_id, f"{text} {file['name']}", only_person=permissions.only_person(user)), conversation)
     options = [*draft_options(conn, tenant_id, person), *_operation_options(conn, tenant_id, candidates)]
     trace: list[str] = []
     for round_number in range(1, MAX_OWNER_ROUNDS + 1):

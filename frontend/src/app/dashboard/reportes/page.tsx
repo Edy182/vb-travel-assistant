@@ -19,12 +19,13 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { getReportes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
+import { useSesion } from "@/hooks/useSesion";
 import { lineasConEstimado, mes, montosDe } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 
 // La barra carga aparte (comparte módulo con `recharts`): la pantalla abre con sus números y la barra llega después.
 const CategoryBar = dynamic(() => import("@/components/tremor/charts").then((m) => m.CategoryBar), { ssr: false, loading: () => <div className="h-14 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" /> });
-import { Encabezado, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
+import { Encabezado, Fondo, Tarjeta, Vacio, SinPermiso } from "@/components/tremor/shell";
 import {
   Select,
   SelectContent,
@@ -75,6 +76,7 @@ const PERIODOS = [
 ];
 
 export default function ReportesPage() {
+  const { permisos } = useSesion();
   const [periodo, setPeriodo] = useState("12");
   const { datos, cargando, recargar } = useDatos<Reportes>(
     () => getReportes({ meses: periodo === TODO ? undefined : Number(periodo) }).then((d) => ({ ...VACIO, ...d })),
@@ -107,6 +109,8 @@ export default function ReportesPage() {
   const conversion = porcentaje(vendidas, vendidas + perdidas + canceladas);
   const filaVendida = datos.por_estatus.find((x) => x.estatus === "vendida");
   const vendido = lineasConEstimado(montosDe(filaVendida?.monto_por_moneda), filaVendida?.monto_mxn_estimado);
+
+  if (!permisos.ver_todo) return <SinPermiso titulo="Reportes" />;
 
   return (
     <PageTransition>

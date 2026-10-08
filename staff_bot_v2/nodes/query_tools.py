@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
+from staff_bot_v2 import permissions
 from staff_bot_v2.contracts import Role, User
 from staff_bot_v2.nodes.find_operation import MATCH_THRESHOLD
 from staff_bot_v2.schema import READER_ROLE
@@ -80,7 +81,7 @@ def _day(value) -> str | None:
 
 
 def _can_see_commission(user: User, owner_id: int | None) -> bool:
-    return user["role"] == Role.OWNER or owner_id == user["salesperson_id"]
+    return permissions.has(user, permissions.SEE_COMMISSIONS) or owner_id == user["salesperson_id"]      # the owner has it always; a person, the commissions of their own operations or all if the owner allowed it
 
 
 # ---- search_operations ----
@@ -124,6 +125,9 @@ def search_operations(conn, user: User, *, client: str | None = None, destinatio
     list) pins the search to that record. Every filter is optional and only ever a bound parameter."""
     tenant_id = user["tenant_id"]
     where, params = ["o.tenant_id = %(tenant)s"], {"tenant": tenant_id, "threshold": MATCH_THRESHOLD, "limit": MAX_ROWS}
+    if permissions.only_person(user) is not None:        # without `see_all` a person reads only the operations they registered (document 44)
+        where.append("o.vendedor_id = %(only)s")
+        params["only"] = user["salesperson_id"]
     score = "0::numeric"
     if operation_id is not None:
         where.append("o.id = %(operation_id)s")
@@ -241,15 +245,17 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
     period = {"all_time": True} if all_time and metric in ALL_TIME_METRICS else {"from": _day(date_from), "to": _day(date_to)}
     out: dict = {"tool": "aggregate_summary", "metric": metric, "period": period}
     params = {"tenant": tenant_id, "from": date_from, "to": date_to, "person": person, "limit": MAX_ROWS}
+    mine_only = permissions.only_person(user) is not None       # no `see_all`: every figure below is of THEIR operations only (document 44)
+    own = " AND o.vendedor_id = %(person)s" if mine_only else ""
     with as_reader(conn, tenant_id) as reader, reader.cursor() as cur:
         if metric == "sales_by_period":
-            cur.execute("SELECT currency, sum(sale_price), count(*) FROM operations WHERE tenant_id = %(tenant)s AND type = 'sale' AND status = 'active' "
-                        "AND sale_date BETWEEN %(from)s AND %(to)s GROUP BY currency ORDER BY currency", params)
+            cur.execute("SELECT currency, sum(sale_price), count(*) FROM operations o WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' "
+                        f"AND o.sale_date BETWEEN %(from)s AND %(to)s{own} GROUP BY currency ORDER BY currency", params)
             out["sales"] = _by_currency(cur.fetchall())
             out["focus_id"] = _only_operation(cur, "FROM operations o WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' "
-                                                   "AND o.sale_date BETWEEN %(from)s AND %(to)s", params)
-            cur.execute("SELECT count(*) FROM operations WHERE tenant_id = %(tenant)s AND type = 'sale' AND status = 'cancelled' "
-                        "AND sale_date BETWEEN %(from)s AND %(to)s", params)
+                                                   f"AND o.sale_date BETWEEN %(from)s AND %(to)s{own}", params)
+            cur.execute("SELECT count(*) FROM operations o WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'cancelled' "
+                        f"AND o.sale_date BETWEEN %(from)s AND %(to)s{own}", params)
             out["cancelled_sales"] = cur.fetchone()[0]
         elif metric == "commissions":
             # "how much do I have" is the asker's OWN commission, for everyone including the owner; the owner also gets the franchise's (CST-05), kept apart so a question about
@@ -257,8 +263,9 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
             base = ("FROM operations o WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' AND o.sale_date BETWEEN %(from)s AND %(to)s")
             cur.execute(f"SELECT COALESCE(o.commission_currency, o.currency) AS cur, sum(o.commission), count(*) {base} AND o.vendedor_id = %(person)s GROUP BY 1 ORDER BY 1", params)
             out["yours"] = _by_currency(cur.fetchall())
-            out["focus_id"] = _only_operation(cur, base + ("" if user["role"] == Role.OWNER and whose == "franchise" else " AND o.vendedor_id = %(person)s"), params)
-            if user["role"] == Role.OWNER:
+            all_commissions = permissions.has(user, permissions.SEE_COMMISSIONS)       # the owner, or a person the owner let see them
+            out["focus_id"] = _only_operation(cur, base + ("" if all_commissions and whose == "franchise" else " AND o.vendedor_id = %(person)s"), params)
+            if all_commissions:
                 cur.execute(f"SELECT COALESCE(o.commission_currency, o.currency) AS cur, sum(o.commission), count(*) {base} GROUP BY 1 ORDER BY 1", params)
                 franchise = _by_currency(cur.fetchall())
                 # The owner's franchise total is said only when it adds something: they ASKED about the franchise (`whose`), or it differs from their own.
@@ -273,7 +280,7 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
         elif metric == "payments_due":
             base = ("FROM operations o JOIN clients c ON c.id = o.client_id CROSS JOIN LATERAL (SELECT COALESCE(sum(p.amount), 0) AS paid FROM active_payments p "
                     "WHERE p.operation_id = o.id) pd WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' AND o.sale_price > pd.paid "
-                    "AND (%(to)s::date IS NULL OR o.payment_due_date <= %(to)s)")
+                    f"AND (%(to)s::date IS NULL OR o.payment_due_date <= %(to)s){own}")
             cur.execute(f"SELECT o.currency, sum(o.sale_price - pd.paid), count(*) {base} GROUP BY o.currency ORDER BY o.currency", params)
             out["owed"] = _by_currency(cur.fetchall())
             cur.execute(f"SELECT o.folio_number, c.name, o.destination, o.payment_due_date, o.currency, o.sale_price - pd.paid {base} ORDER BY o.payment_due_date NULLS LAST, o.id "
@@ -284,7 +291,7 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
             out["focus_id"] = _only_operation(cur, base, params)
         elif metric == "upcoming_trips":
             base = ("FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %(tenant)s AND o.type = 'sale' AND o.status = 'active' "
-                    "AND o.departure_date BETWEEN %(from)s AND %(to)s")
+                    f"AND o.departure_date BETWEEN %(from)s AND %(to)s{own}")
             cur.execute(f"SELECT o.folio_number, c.name, o.destination, o.departure_date, o.return_date {base} ORDER BY o.departure_date, o.id LIMIT %(limit)s", params)
             out["operations"] = [{"folio": folio, "client": client, "destination": destination, "departure_date": _day(departs), "return_date": _day(back)}
                                  for folio, client, destination, departs, back in cur.fetchall()]
@@ -293,7 +300,7 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
             out["focus_id"] = _only_operation(cur, base, params)
         else:  # conversion: of the operations that started as a quote in the period and are CLOSED (a sale or lost), how many are sales; the open ones stay out until they close (the usual win rate, 2026-10-06)
             cur.execute("SELECT count(*), count(*) FILTER (WHERE type = 'sale'), count(*) FILTER (WHERE type = 'quote' AND status = 'active'), "
-                        "count(*) FILTER (WHERE type = 'quote' AND status = 'lost') FROM operations WHERE tenant_id = %(tenant)s AND quote_date BETWEEN %(from)s AND %(to)s",
+                        "count(*) FILTER (WHERE type = 'quote' AND status = 'lost') FROM operations o WHERE o.tenant_id = %(tenant)s AND o.quote_date BETWEEN %(from)s AND %(to)s" + own,
                         params)
             quoted, converted, still_open, lost = cur.fetchone()
             out.update({"quotes_made": quoted, "converted": converted, "still_open": still_open, "lost": lost,

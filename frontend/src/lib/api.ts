@@ -119,6 +119,8 @@ export interface Persona {
   es_dueno: boolean;
   activo: boolean;
   acceso_panel: boolean;
+  // Lo que el dueño le dejó ver, además de lo suyo. Un dueño lo tiene todo siempre.
+  permisos: { ver_todo: boolean; ver_comisiones: boolean; ver_documentos_sensibles: boolean };
 }
 
 export async function getEquipo(): Promise<Persona[]> {

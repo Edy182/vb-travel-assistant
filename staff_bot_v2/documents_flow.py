@@ -32,6 +32,7 @@ Uses `langgraph` (the graph) and our own adapter for the model (no LangChain).
 """
 from __future__ import annotations
 
+from staff_bot_v2 import permissions
 from staff_bot_v2 import download_links, drafts, llm, register_flow, spend, wording
 from staff_bot_v2.contracts import DocumentType, Result, ResultType, State, User
 from staff_bot_v2.focus import conversation_of, with_focus
@@ -193,7 +194,7 @@ def send_step(conn, adapter, user: User, text: str, base_url: str, conversation:
     """`conversation`: what was just said (document 20, sheet 6). «sí, el itinerario» names no one: the operation in focus goes first in the list and the model is told it is the one being talked about.
     If the person names someone, the name wins (the prompt says so); the code still checks the number against the list shown."""
     tenant_id = user["tenant_id"]
-    candidates = focus_first(list_candidate_operations(conn, tenant_id, text), conversation)
+    candidates = focus_first(list_candidate_operations(conn, tenant_id, text, only_person=permissions.only_person(user)), conversation)
     try:
         request = interpret_document_request(conn, tenant_id, adapter, message_text=text, operations=candidates,
                                              salesperson_id=user["salesperson_id"], conversation=conversation)
@@ -251,7 +252,7 @@ def save_step(conn, storage, adapter, user: User, text: str, files: list[dict], 
     if documents_agent.save_enabled():
         return documents_agent.agent_save_step(conn, storage, agent_adapter or adapter, user, text, file, content, check.mime, conversation, reader)
 
-    candidates = list_candidate_operations(conn, tenant_id, f"{text} {file['name']}")
+    candidates = list_candidate_operations(conn, tenant_id, f"{text} {file['name']}", only_person=permissions.only_person(user))
     try:
         found = classify_file(conn, tenant_id, adapter, message_text=text, file_name=file["name"],
                               operations=candidates, salesperson_id=person)
@@ -301,7 +302,7 @@ def answer(conn, storage, user: User, outcome: AnswerOutcome, base_url: str, rea
             current = DocumentType(chosen)
             set_pending_document_type(conn, tenant_id, document_id, current, changed_by=person)
             if subject.get("operation_id") is None:
-                candidates = list_candidate_operations(conn, tenant_id, subject.get("file_name", ""))
+                candidates = list_candidate_operations(conn, tenant_id, subject.get("file_name", ""), only_person=permissions.only_person(user))
                 return _ask_after_saving_pending(conn, user, document_id, subject["file_name"], current, None, candidates)
             operation_id = int(subject["operation_id"])
         elif kind == QuestionKind.WHICH_OPERATION:

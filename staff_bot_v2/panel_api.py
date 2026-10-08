@@ -23,12 +23,14 @@ import mimetypes
 import os
 import re
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from functools import wraps
 
 from flask import Response, jsonify, redirect, request, session
 
+from staff_bot_v2 import permissions
 from staff_bot_v2.nodes.change_tools import load_operation
 from staff_bot_v2.panel_edit import EditProblem, close, edit_operation, edit_view, reactivate
 from staff_bot_v2.rates import Rates
@@ -60,7 +62,7 @@ def _sales_rows(conn, tenant_id: int, limit: int = MAX_SALES, person: int | None
     was made: 2026-10-06). The panel groups and filters by it."""
     with conn.cursor() as cur:
         cur.execute(f"""
-            SELECT o.id, o.folio_number AS folio, c.name AS cliente_nombre, COALESCE(c.phone_e164, '') AS cliente_telefono, COALESCE(v.nombre, '') AS vendedor_nombre,
+            SELECT o.id, o.folio_number AS folio, c.name AS cliente_nombre, COALESCE(c.phone_e164, '') AS cliente_telefono, COALESCE(v.nombre, '') AS vendedor_nombre, o.vendedor_id AS vendedor_id,
                    o.destination AS destino, COALESCE(o.hotel, '') AS hotel, o.departure_date AS fecha_ida, o.return_date AS fecha_vuelta,
                    COALESCE(o.sale_price, o.quoted_price) AS precio_venta, o.cost AS costo, o.commission AS comision, COALESCE(o.commission_currency, o.currency) AS moneda_comision, o.currency AS moneda,
                    COALESCE(o.supplier_name, '') AS proveedor, COALESCE(o.booking_number, '') AS numero_reserva, {ESTATUS} AS estatus, COALESCE(o.notes, '') AS notas,
@@ -179,7 +181,7 @@ def _upcoming_rows(conn, tenant_id: int, days: int = 30) -> dict:
         to_settle = _rows(cur)
         cur.execute("""
             SELECT o.id, o.folio_number AS folio, c.name AS cliente_nombre, o.destination AS destino, o.departure_date AS fecha_ida, o.sale_price AS precio_venta,
-                   o.commission AS comision, COALESCE(o.commission_currency, o.currency) AS moneda_comision, o.currency AS moneda
+                   o.commission AS comision, COALESCE(o.commission_currency, o.currency) AS moneda_comision, o.currency AS moneda, o.vendedor_id AS vendedor_id
             FROM operations o JOIN clients c ON c.id = o.client_id AND c.tenant_id = o.tenant_id
             WHERE o.tenant_id = %s AND o.type = 'sale' AND o.status = 'active' AND o.departure_date IS NOT NULL AND o.departure_date >= CURRENT_DATE
             ORDER BY o.departure_date""", (tenant_id,))
@@ -340,13 +342,15 @@ def report(conn, tenant_id: int, rates: Rates | None = None, months: int | None 
     return data
 
 
-def documents_of(conn, tenant_id: int, operation_id: int, person: int | None = None) -> list[dict]:
+def documents_of(conn, tenant_id: int, operation_id: int, person: int | None = None, *, sensitive_viewer: int | None = None) -> list[dict]:
+    """`person`: only the documents of that person's operations. `sensitive_viewer`: the ID documents and passports are listed only for the operations that person registered (document 44, DOC-14); None lists them all."""
     with conn.cursor() as cur:
         cur.execute("""
             SELECT d.id, d.type, d.file_name, d.created_at FROM documents d
             WHERE d.operation_id = %s AND d.tenant_id = %s AND d.status = 'attached'
               AND (%s::int IS NULL OR EXISTS (SELECT 1 FROM operations o WHERE o.id = d.operation_id AND o.tenant_id = d.tenant_id AND o.vendedor_id = %s))
-            ORDER BY d.created_at DESC""", (operation_id, tenant_id, person, person))
+              AND (%s::int IS NULL OR NOT d.sensitive OR EXISTS (SELECT 1 FROM operations o WHERE o.id = d.operation_id AND o.tenant_id = d.tenant_id AND o.vendedor_id = %s))
+            ORDER BY d.created_at DESC""", (operation_id, tenant_id, person, person, sensitive_viewer, sensitive_viewer))
         return [{"id": i, "tipo": TIPO.get(kind, "otro"), "nombre_archivo": name, "created_at": _jsonable(created), "descarga": f"/api/crm/documentos/{i}"} for i, kind, name, created in cur.fetchall()]
 
 
@@ -428,6 +432,49 @@ def staff_person() -> int | None:
     return session.get("vendedor_id") or -1
 
 
+@dataclass(frozen=True)
+class Access:
+    """What the person behind this panel session may see (document 44). `person` is the id of a RESTRICTED staff member (None for an owner, the franchise's own door, an administrator viewing another franchise: they
+    see everything). The three switches are read from the database on every request, never kept in the session, so taking one away takes effect at once."""
+    person: int | None
+    see_all: bool = True
+    see_commissions: bool = True
+    see_sensitive_documents: bool = True
+
+    @property
+    def only_person(self) -> int | None:
+        """The salesperson whose operations are all this session may list, or None."""
+        return None if self.see_all else self.person
+
+    @property
+    def sensitive_viewer(self) -> int | None:
+        return None if self.see_sensitive_documents else self.person
+
+
+def access(conn, tenant_id: int) -> Access:
+    person = staff_person()
+    if person is None:
+        return Access(None)
+    with conn.cursor() as cur:
+        granted = permissions.load(cur, tenant_id, person)
+    conn.rollback()
+    return Access(person, granted[permissions.SEE_ALL], granted[permissions.SEE_COMMISSIONS], granted[permissions.SEE_SENSITIVE_DOCUMENTS])
+
+
+def mask_commissions(rows: list[dict], who: Access) -> list[dict]:
+    """A person without `see_commissions` sees the commission, the cost and the margin of THEIR operations only; on the others' the values are removed (not just hidden by the screen) and `comision_oculta` says why."""
+    if who.see_commissions or who.person is None:
+        return rows
+    for row in rows:
+        if row.get("vendedor_id") != who.person:
+            for key in ("comision", "moneda_comision", "costo", "tipo_cambio_comision"):
+                if key in row:
+                    row[key] = None
+            row["falta_comision"] = False
+            row["comision_oculta"] = True
+    return rows
+
+
 def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     """Adds the routes to the web app. `db()` gives the request's connection. `secret` is the old app's session secret: with it, this app reads the sessions that app creates."""
     app.secret_key = secret
@@ -459,26 +506,56 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
             return view(*args, **kwargs)
         return guarded
 
+    NOT_ALLOWED_ERROR = "No tienes permiso para ver esto. Pídeselo al dueño de la franquicia."
+
+    def needs_all(view):
+        """The franchise-level screens (clients, reports, what is due): an owner, or a staff member the owner let see everything (`see_all`)."""
+        @wraps(view)
+        def guarded(tenant_id, *args, **kwargs):
+            if not access(db(), tenant_id).see_all:
+                return jsonify({"error": NOT_ALLOWED_ERROR}), 403
+            return view(tenant_id, *args, **kwargs)
+        return guarded
+
+    def needs_commissions(view):
+        """The commissions screen: an owner, or a staff member the owner let see the franchise's commissions (`see_commissions`)."""
+        @wraps(view)
+        def guarded(tenant_id, *args, **kwargs):
+            if not access(db(), tenant_id).see_commissions:
+                return jsonify({"error": NOT_ALLOWED_ERROR}), 403
+            return view(tenant_id, *args, **kwargs)
+        return guarded
+
     @app.get("/api/crm/ventas")
     @needs_session
     def crm_sales(tenant_id):
-        return jsonify({"ventas": sales(db(), tenant_id, rates=Rates(db(), rates_fetch), person=staff_person())})
+        who = access(db(), tenant_id)
+        return jsonify({"ventas": mask_commissions(sales(db(), tenant_id, rates=Rates(db(), rates_fetch), person=who.only_person), who)})
 
     @app.get("/api/crm/clientes")
     @needs_session
-    @owners_only
+    @needs_all
     def crm_clients(tenant_id):
         return jsonify({"clientes": clients(db(), tenant_id, rates=Rates(db(), rates_fetch))})
 
     @app.get("/api/crm/comisiones")
     @needs_session
-    @owners_only
     def crm_commissions(tenant_id):
-        return jsonify({"comisiones": commissions(db(), tenant_id, rates=Rates(db(), rates_fetch)), "ventas_sin_comision": sales_without_commission(db(), tenant_id)})
+        """What the franchise sold and earned by month and person. The Summary reads its sales and trips from here, so a person who may see everything (`see_all`) gets the rows too, with the commission amounts
+        zeroed when they may not see the franchise's commissions (`see_commissions`); a person with neither gets nothing."""
+        who = access(db(), tenant_id)
+        if not (who.see_all or who.see_commissions):
+            return jsonify({"error": NOT_ALLOWED_ERROR}), 403
+        rows = commissions(db(), tenant_id, rates=Rates(db(), rates_fetch))
+        if not who.see_commissions:
+            for row in rows:
+                row["comision"], row["comision_mxn_estimado"] = 0, 0
+            return jsonify({"comisiones": rows, "ventas_sin_comision": 0, "comisiones_ocultas": True})
+        return jsonify({"comisiones": rows, "ventas_sin_comision": sales_without_commission(db(), tenant_id)})
 
     @app.get("/api/crm/reportes")
     @needs_session
-    @owners_only
+    @needs_all
     def crm_report(tenant_id):
         months = request.args.get("meses", type=int)   # 3, 6 or 12: the last N calendar months
         start, end = (_iso_day(request.args.get("desde")), _iso_day(request.args.get("hasta")))   # or an explicit range; anything else (or nothing) is all the history
@@ -486,21 +563,27 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
 
     @app.get("/api/crm/proximos")
     @needs_session
-    @owners_only
+    @needs_all
     def crm_upcoming(tenant_id):
-        return jsonify(upcoming(db(), tenant_id, rates=Rates(db(), rates_fetch)))
+        who = access(db(), tenant_id)
+        data = upcoming(db(), tenant_id, rates=Rates(db(), rates_fetch))
+        data["por_salir"] = mask_commissions(data["por_salir"], who)
+        return jsonify(data)
 
     @app.get("/api/crm/ventas/<int:operation_id>/documentos")
     @needs_session
     def crm_documents(tenant_id, operation_id):
-        return jsonify({"documentos": documents_of(db(), tenant_id, operation_id, staff_person())})
+        who = access(db(), tenant_id)
+        return jsonify({"documentos": documents_of(db(), tenant_id, operation_id, who.only_person, sensitive_viewer=who.sensitive_viewer)})
 
     def _document(conn, tenant_id: int, document_id: int):
-        person = staff_person()
+        who = access(conn, tenant_id)
+        person, viewer = who.only_person, who.sensitive_viewer
         with conn.cursor() as cur:
             cur.execute("SELECT d.id, d.file_name, d.mime, d.url, d.storage_key FROM documents d WHERE d.id = %s AND d.tenant_id = %s AND d.status = 'attached' "
-                        "AND (%s::int IS NULL OR EXISTS (SELECT 1 FROM operations o WHERE o.id = d.operation_id AND o.tenant_id = d.tenant_id AND o.vendedor_id = %s))",
-                        (document_id, tenant_id, person, person))
+                        "AND (%s::int IS NULL OR EXISTS (SELECT 1 FROM operations o WHERE o.id = d.operation_id AND o.tenant_id = d.tenant_id AND o.vendedor_id = %s)) "
+                        "AND (%s::int IS NULL OR NOT d.sensitive OR EXISTS (SELECT 1 FROM operations o WHERE o.id = d.operation_id AND o.tenant_id = d.tenant_id AND o.vendedor_id = %s))",
+                        (document_id, tenant_id, person, person, viewer, viewer))
             return cur.fetchone()
 
     @app.get("/api/crm/documentos/<int:document_id>")

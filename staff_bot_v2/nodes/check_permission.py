@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from staff_bot_v2 import permissions
 from staff_bot_v2.contracts import DocumentType, Role, User
 from staff_bot_v2.nodes.find_operation import OperationRecord
 
@@ -36,8 +37,8 @@ class Permission:
 
 
 def can_see_sensitive(user: User, operation: OperationRecord) -> bool:
-    """The franchise's owner, or the person who owns this operation."""
-    return user["role"] == Role.OWNER or user["salesperson_id"] == operation.salesperson_id
+    """The franchise's owner, the person who owns this operation, or a person the owner allowed to see the sensitive documents of every operation (document 44)."""
+    return permissions.has(user, permissions.SEE_SENSITIVE_DOCUMENTS) or user["salesperson_id"] == operation.salesperson_id
 
 
 def check_permission(user: User, operation: OperationRecord, document_type: DocumentType | None) -> Permission:

@@ -52,6 +52,7 @@ def migrate(conn) -> None:
         _create_spend(cur)
         _create_reader_role(cur)
         _add_tenant_references(cur)
+        _add_person_permissions(cur)
 
 
 def _create_directory(cur) -> None:
@@ -675,6 +676,14 @@ def _create_reader_role(cur) -> None:
         cur.execute("ROLLBACK TO SAVEPOINT reader_role")
         import logging
         logging.getLogger(__name__).warning("reader role not created (%s): query reads fall back to a read-only transaction", error)
+
+
+# ---- what each person may see (2026-10-08, document 44) ----
+
+def _add_person_permissions(cur) -> None:
+    """Three switches per person, all OFF unless the franchise owner turns them on (`staff_bot_v2/permissions.py`). The table `vendedores` comes from `db.py`; only columns are added here."""
+    for column in ("can_see_all", "can_see_commissions", "can_see_sensitive_documents"):
+        cur.execute(f"ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS {column} BOOLEAN NOT NULL DEFAULT FALSE")
 
 
 # ---- the franchise travels with every reference (2026-10-08, document 42) ----

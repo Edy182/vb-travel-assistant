@@ -8,6 +8,7 @@ from decimal import Decimal
 
 import pytest
 
+from staff_bot_v2.tests._factories import grant_permissions
 from staff_bot_v2.contracts import AnswersPending as AP
 from staff_bot_v2.nodes.classify_request import ClassifyRequestOutput
 from staff_bot_v2.nodes.convert_operation import (ConversionConflict, can_convert, convert_quote, find_convertible_quotes, load_quote)
@@ -441,6 +442,7 @@ def test_a_sale_or_a_lost_quote_is_not_offered(scene):
 def test_someone_elses_quote_is_said_apart_and_the_franchise_owner_may_convert_it(scene):
     colleague = make_salesperson(scene.conn, scene.tenant)
     operation_id = quote(scene.conn, scene.tenant, colleague)
+    grant_permissions(scene.conn, scene.person, see_all=True)         # without it the colleague's quote is not even found (document 44)
     scene.model.will(accepted("Julián"))
     said = scene.say("Julián aceptó")
     assert "Eso solo lo puede hacer" in bodies(said)[0] and "dueño de la franquicia" in bodies(said)[0]

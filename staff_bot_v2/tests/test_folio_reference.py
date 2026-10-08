@@ -8,6 +8,7 @@ from datetime import date
 
 import pytest
 
+from staff_bot_v2.tests._factories import grant_permissions
 from staff_bot_v2 import wording
 from staff_bot_v2.contracts import AnswersPending as AP
 from staff_bot_v2.contracts import Result, ResultType
@@ -147,6 +148,7 @@ def test_a_bare_number_is_not_a_folio_the_person_is_asked_which(scene):
 def test_the_folio_does_not_skip_who_may_cancel_it(scene):
     colleague = make_salesperson(scene.conn, scene.tenant)
     theirs = with_folio(scene, quote(scene.conn, scene.tenant, colleague, "Pedro Luna Soto", "Oaxaca", kind="sale"), 7008)
+    grant_permissions(scene.conn, scene.person, see_all=True)         # without it the colleague's folio is not found either (document 44)
     scene.model.will(routes(6, None))
     assert "Eso solo lo puede hacer el dueño de esa operación o de la franquicia" in text_of(scene.say("cancela el folio 7008")) and values(scene, theirs, "status") == ("active",)
     scene.model.will(routes(6, None), reason(reason="Otro"))

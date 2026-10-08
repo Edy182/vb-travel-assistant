@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+from staff_bot_v2.tests._factories import grant_permissions
 from staff_bot_v2 import spend
 from staff_bot_v2.contracts import AnswersPending as AP
 from staff_bot_v2.nodes.classify_request import ClassifyRequestOutput
@@ -225,9 +226,12 @@ def test_a_cancelled_sale_accepts_no_payments(scene):
 
 
 def test_any_salesperson_of_the_franchise_logs_a_payment_on_a_colleagues_sale(scene):
-    """Decided by Edgar (2026-09-30)."""
+    """Decided by Edgar (2026-09-30). Since the permissions of document 44 «any salesperson» means any who may see the franchise's trips (`see_all`): without it the colleague's sale is not found."""
     colleague = make_salesperson(scene.conn, scene.tenant)
     a = quote(scene.conn, scene.tenant, colleague, "Pedro Luna Soto", "Oaxaca", kind="sale")
+    scene.model.will(route9(reference="Pedro"))
+    assert "No encontré esa venta" in text_of(scene.say("Pedro abonó 10 mil")) and len(rows(scene.conn, a)) == 0      # no switch: not found, nothing written
+    grant_permissions(scene.conn, scene.person, see_all=True)
     scene.model.will(route9(reference="Pedro"), ten_thousand())
     sent = scene.say("Pedro abonó 10 mil")
     scene.say(button=proposal_button(sent, "ok"))

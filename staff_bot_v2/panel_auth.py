@@ -26,7 +26,7 @@ from functools import wraps
 from flask import jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from staff_bot_v2.panel_api import READ_ONLY_ERROR, effective_tenant, staff_person
+from staff_bot_v2.panel_api import READ_ONLY_ERROR, access, effective_tenant, staff_person
 
 MAX_FAILS = 5
 LOCK_SECONDS = 300
@@ -115,10 +115,12 @@ def register(app, *, db) -> None:
         with db().cursor() as cur:
             cur.execute("SELECT count(*) FROM vendedores WHERE tenant_id = %s AND activo", (tenant,))
             (active,) = cur.fetchone()
+        mine = access(db(), tenant)                   # read from the database on every call: a switch the owner just changed is seen at once
         return jsonify({"authenticated": True, "tenant_id": session["tenant_id"], "tenant_name": session.get("tenant_name", ""), "is_admin": bool(session.get("is_admin")),
                         "bot_clientes_activo": False, "staff_activos": active, "es_dueno": bool(session.get("es_dueno")), "vendedor_nombre": session.get("vendedor_nombre", ""),
                         "ver_como": {"id": tenant, "nombre": session.get("ver_como_nombre", "")} if viewing else None,
-                        "restringido": staff_person() is not None})   # staff: the panel shows only their own trips
+                        "restringido": staff_person() is not None,   # staff: the panel shows only their own trips unless the owner allowed more
+                        "permisos": {"ver_todo": mine.see_all, "ver_comisiones": mine.see_commissions, "ver_documentos_sensibles": mine.see_sensitive_documents}})
 
     # ---- the team ----
 
@@ -138,9 +140,11 @@ def register(app, *, db) -> None:
         return guarded
 
     def member(row) -> dict:
-        return {"id": row[0], "nombre": row[1], "whatsapp": row[2] or "", "email": row[3] or "", "es_dueno": bool(row[4]), "activo": bool(row[5]), "acceso_panel": bool(row[6])}
+        return {"id": row[0], "nombre": row[1], "whatsapp": row[2] or "", "email": row[3] or "", "es_dueno": bool(row[4]), "activo": bool(row[5]), "acceso_panel": bool(row[6]),
+                "permisos": {"ver_todo": bool(row[7]) or bool(row[4]), "ver_comisiones": bool(row[8]) or bool(row[4]), "ver_documentos_sensibles": bool(row[9]) or bool(row[4])}}   # an owner has all three
 
-    columns = "id, nombre, whatsapp, email, es_dueno, activo, (password_hash IS NOT NULL)"
+    columns = "id, nombre, whatsapp, email, es_dueno, activo, (password_hash IS NOT NULL), can_see_all, can_see_commissions, can_see_sensitive_documents"
+    PERMISSION_KEYS = {"ver_todo": "can_see_all", "ver_comisiones": "can_see_commissions", "ver_documentos_sensibles": "can_see_sensitive_documents"}
 
     def taken(cur, number: str, *, but: int | None = None) -> bool:
         """Another ACTIVE person, of any franchise, with that number (its last ten digits): the bot would ignore both."""
@@ -236,6 +240,15 @@ def register(app, *, db) -> None:
                     return jsonify({"error": "Ese número ya está activo con otra persona."}), 409
                 sets.append("activo = %s")
                 params.append(bool(body["activo"]))
+            if "permisos" in body:
+                given = body["permisos"]
+                if not isinstance(given, dict) or not given or any(key not in PERMISSION_KEYS or not isinstance(value, bool) for key, value in given.items()):
+                    return jsonify({"error": "Dato no válido."}), 400
+                if is_owner:
+                    return jsonify({"error": "Un dueño ya ve todo: no se le configura."}), 409
+                for key, value in given.items():
+                    sets.append(f"{PERMISSION_KEYS[key]} = %s")
+                    params.append(value)
             if "nombre" in body:
                 name = " ".join(str(body["nombre"] or "").split())
                 if len(name) < 2 or len(name) > 80:

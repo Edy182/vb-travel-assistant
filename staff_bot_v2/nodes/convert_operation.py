@@ -64,16 +64,18 @@ def can_convert(owner_id: int | None, *, salesperson_id: int, is_owner: bool) ->
     return is_owner or owner_id == salesperson_id
 
 
-def find_convertible_quotes(conn, tenant_id: int, reference: str, *, limit: int = MAX_QUOTES_OFFERED, text: str = "") -> list[QuoteMatch]:
+def find_convertible_quotes(conn, tenant_id: int, reference: str, *, limit: int = MAX_QUOTES_OFFERED, text: str = "", only_person: int | None = None) -> list[QuoteMatch]:
     """The ACTIVE quotes of the franchise whose client or destination has a word like EVERY word of `reference` (same similarity and threshold as `find_operation`), best first.
     Every word, not one: "Marisol Ortega" must not pick Marisol Ruiz's quote, because here the quote changes type. No filling up with "the most recent" either: a conversion must be
     about a quote the person named. Words that name no one ("la cotización de") are not required to match, and a reference made only of them finds nothing. **A folio ("folio 3", in the
-    reference or in the message `text`) names ONE quote of the franchise, exactly**: that open quote or nothing (a folio that is already a sale or lost is not offered; document 36)."""
+    reference or in the message `text`) names ONE quote of the franchise, exactly**: that open quote or nothing (a folio that is already a sale or lost is not offered; document 36).
+    `only_person`: only that person's quotes (document 44)."""
     folio = folio_in(reference) or folio_in(text)
     if folio is not None:
         with conn.cursor() as cur:
             cur.execute("SELECT o.id, c.name, o.destination, o.vendedor_id, v.nombre FROM operations o JOIN clients c ON c.id = o.client_id LEFT JOIN vendedores v ON v.id = o.vendedor_id "
-                        "WHERE o.tenant_id = %s AND o.folio_number = %s AND o.type = 'quote' AND o.status = 'active'", (tenant_id, folio))
+                        "WHERE o.tenant_id = %s AND o.folio_number = %s AND o.type = 'quote' AND o.status = 'active' AND (%s::int IS NULL OR o.vendedor_id = %s)",
+                        (tenant_id, folio, only_person, only_person))
             rows = cur.fetchall()
         conn.commit()
         return [QuoteMatch(*row) for row in rows]
@@ -97,10 +99,10 @@ def find_convertible_quotes(conn, tenant_id: int, reference: str, *, limit: int 
                     WHERE length(r) >= 3
                 ) per_word
             ) m
-            WHERE o.tenant_id = %(tenant)s AND o.type = 'quote' AND o.status = 'active' AND m.score >= %(threshold)s
+            WHERE o.tenant_id = %(tenant)s AND o.type = 'quote' AND o.status = 'active' AND m.score >= %(threshold)s AND (%(only)s::int IS NULL OR o.vendedor_id = %(only)s)
             ORDER BY m.score DESC, o.updated_at DESC, o.id DESC
             LIMIT %(limit)s
-            """, {"reference": reference, "tenant": tenant_id, "threshold": MATCH_THRESHOLD, "limit": limit})
+            """, {"reference": reference, "tenant": tenant_id, "threshold": MATCH_THRESHOLD, "limit": limit, "only": only_person})
         rows = cur.fetchall()
     conn.commit()
     return [QuoteMatch(*row) for row in rows]

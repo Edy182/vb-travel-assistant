@@ -70,9 +70,10 @@ the bot does on its own. Agreed with Edgar; the details of each point are being 
 - Query (request 4), four kinds: about a sale or quote, search or list, about a
   document's content, and aggregate. Rules: with more than one match the bot asks which one by
   showing two or three data points; if the data doesn't exist it says "I don't have that data" and offers to ask for it, never
-  inventing it; lists show at most 5 and offer to see more; everyone sees all the tenant's sales
-  and only edits their own, but each person's commissions are only seen by them and the owner
-  sees them all.
+  inventing it; lists show at most 5 and offer to see more; a person sees the operations they registered
+  and only edits their own, and each person's commissions are only seen by them and the owner sees them all.
+  **Changed 2026-10-08 (Edgar, document 44):** this used to say «everyone sees all the tenant's sales». Now a staff member sees only their own
+  operations unless the franchise owner turns on «see all», and sees the franchise's commissions only if the owner turns on «see commissions».
 
 - Sale date (and quote date): it's the day it was made, not the day it was entered. The bot
   proposes it (the document's if it has one; otherwise, today) and shows it inside the confirmation summary

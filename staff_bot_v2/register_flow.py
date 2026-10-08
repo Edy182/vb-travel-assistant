@@ -31,6 +31,7 @@ import tempfile
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from staff_bot_v2 import permissions
 from staff_bot_v2 import chat_upload, confirm, download_links, drafts, links, llm, register_agent, registration, spend, wording
 from staff_bot_v2.contracts import DocumentType, Result, ResultType, State, User
 from staff_bot_v2.documents import MAX_FILE_BYTES, validate_file
@@ -890,7 +891,7 @@ def convert_step(conn, adapter, user: User, text: str, reference: str | None, *,
         if status != "open":
             return _not_done(QUOTE_NOT_OPEN)
         return advance(conn, user, draft.id, draft.data, draft.doubts, today=today)
-    found = find_convertible_quotes(conn, tenant_id, reference or text, text=text)
+    found = find_convertible_quotes(conn, tenant_id, reference or text, text=text, only_person=permissions.only_person(user))
     if not found and focus and load_quote(conn, tenant_id, focus[0]) is not None:   # nothing named, and the one in focus is an open quote
         return with_focus(start_conversion(conn, adapter, user, focus[0], text, today=today, turn_key=turn_key), focus[0])
     if not found:

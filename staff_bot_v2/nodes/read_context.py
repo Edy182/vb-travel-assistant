@@ -33,6 +33,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 
+from staff_bot_v2 import permissions
 from staff_bot_v2.confirm import open_proposal
 from staff_bot_v2.nodes.ask_for_data import CAPTURE_WINDOW_HOURS, ONE_SHOT_CAPTURE_MINUTES, SHORT_CAPTURE_HOURS, Option, QuestionKind, build_question
 from staff_bot_v2.nodes.classify_request import MAX_DRAFTS_SHOWN, MAX_RECENT_OPERATIONS, RouterContext
@@ -190,19 +191,20 @@ def _money(amount, currency: str) -> str:
     return f"{text[:-3] if text.endswith('.00') else text} {currency}"
 
 
-def _recent_operations(conn, tenant_id: int, message_text: str = "") -> tuple[str, ...]:
+def _recent_operations(conn, tenant_id: int, message_text: str = "", only_person: int | None = None) -> tuple[str, ...]:
     """The franchise's latest active sales and quotes, one line each: «Javier Duarte Carmona, Japón: venta 15,988 USD, pagado 15,988 USD». What was PAID is what tells «lo de Javier fue en pesos»
-    (a payment) from «cámbiale la moneda» (a change of the sale). Read-only; scoped to the franchise like every other search."""
-    named = named_operations(conn, tenant_id, message_text)
+    (a payment) from «cámbiale la moneda» (a change of the sale). Read-only; scoped to the franchise like every other search, and to `only_person` when the person may not see the franchise's (document 44:
+    what the router is shown is what the person may see)."""
+    named = named_operations(conn, tenant_id, message_text, only_person=only_person)
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT o.id, c.name, o.destination, o.type, COALESCE(o.sale_price, o.quoted_price), o.currency,
                    COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0)
             FROM operations o JOIN clients c ON c.id = o.client_id AND c.tenant_id = o.tenant_id
-            WHERE o.tenant_id = %s AND o.status = 'active' AND (o.id = ANY(%s) OR o.id IN (
-                SELECT x.id FROM operations x WHERE x.tenant_id = %s AND x.status = 'active' ORDER BY x.updated_at DESC, x.id DESC LIMIT %s))
-            """, (tenant_id, named, tenant_id, MAX_RECENT_OPERATIONS))
+            WHERE o.tenant_id = %s AND o.status = 'active' AND (%s::int IS NULL OR o.vendedor_id = %s) AND (o.id = ANY(%s) OR o.id IN (
+                SELECT x.id FROM operations x WHERE x.tenant_id = %s AND x.status = 'active' AND (%s::int IS NULL OR x.vendedor_id = %s) ORDER BY x.updated_at DESC, x.id DESC LIMIT %s))
+            """, (tenant_id, only_person, only_person, named, tenant_id, only_person, only_person, MAX_RECENT_OPERATIONS))
         rows = {row[0]: row[1:] for row in cur.fetchall()}
     conn.commit()
     lines = []
@@ -235,13 +237,15 @@ def read_context(
     questions = pending_questions(conn, tenant_id, salesperson_id)
     pending = questions[0] if questions else None
     last_bot, earlier_bot = _recent_bot_lines(conn, tenant_id, salesperson_id, pending)
+    with conn.cursor() as cur:
+        only_person = permissions.visible_scope(cur, tenant_id, salesperson_id)
     router_context = RouterContext(
         pending_question=pending.text if pending else None,
         last_bot=last_bot,
         earlier_bot=earlier_bot,
         previous_user=_previous_user_messages(conn, tenant_id, salesperson_id) if last_bot or pending else (),   # only inside a conversation: with nothing recent said, nothing is "previous"
         open_drafts=_open_drafts(conn, tenant_id, salesperson_id, summarize_draft),
-        recent_operations=_recent_operations(conn, tenant_id, message_text),
+        recent_operations=_recent_operations(conn, tenant_id, message_text, only_person),
         channel_source=channel_source,
         file_names=tuple(file_names),
     )

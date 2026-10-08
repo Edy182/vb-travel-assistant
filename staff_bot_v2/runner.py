@@ -44,7 +44,7 @@ import shutil
 import tempfile
 from typing import Callable
 
-from staff_bot_v2 import alerts, inbound, voice, wording
+from staff_bot_v2 import alerts, inbound, permissions, voice, wording
 from staff_bot_v2.contracts import Result, ResultType, Role
 from staff_bot_v2.respond import lookup_destination, write_outbox
 from staff_bot_v2.storage import safe_name
@@ -65,8 +65,10 @@ def load_user(conn, tenant_id: int, salesperson_id: int) -> dict:
     if row is None:
         raise ValueError(f"salesperson {salesperson_id} does not belong to tenant {tenant_id}")
     name, is_owner, timezone = row
+    with conn.cursor() as cur:
+        granted = permissions.load(cur, tenant_id, salesperson_id)
     return {"tenant_id": tenant_id, "salesperson_id": salesperson_id, "name": name,
-            "role": (Role.OWNER if is_owner else Role.SALESPERSON).value, "timezone": timezone}
+            "role": (Role.OWNER if is_owner else Role.SALESPERSON).value, "timezone": timezone, "permissions": granted}
 
 
 def turn_key(batch: list[dict]) -> str:

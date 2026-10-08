@@ -146,6 +146,7 @@ class User(TypedDict):
     name: str
     role: Role
     timezone: str
+    permissions: NotRequired[dict[str, bool]]   # what the franchise owner let this person see (staff_bot_v2/permissions.py); absent = none of it
 
 
 class PendingQuestion(TypedDict):

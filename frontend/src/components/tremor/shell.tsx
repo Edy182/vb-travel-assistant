@@ -266,6 +266,15 @@ export function Fondo({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** La pantalla de quien no tiene permiso para esta página (lo decide el dueño en Equipo). */
+export function SinPermiso({ titulo }: { titulo: string }) {
+  return (
+    <Fondo>
+      <Encabezado titulo={titulo} detalle="Tu cuenta no tiene permiso para ver esta página. Pídeselo al dueño de la franquicia." />
+    </Fondo>
+  );
+}
+
 /** La etiqueta de cambio de una tarjeta: verde si subió, roja si bajó, gris si quedó igual. */
 function Cambio({ pct, contra }: { pct: number; contra: string }) {
   const redondo = Math.round(pct);
