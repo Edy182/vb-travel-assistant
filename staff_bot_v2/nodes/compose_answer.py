@@ -39,6 +39,7 @@ ANSWER_RULES = """- Every amount, count and date you write must be copied from t
 - A field that is null or missing was not recorded: say you don't have it registered, and don't guess. If nothing matches, say you don't have that data.
 - A commission shown in parentheses is hidden from this person: say only whoever registered that sale and the franchise owner can see it. Never reveal or estimate it; it is a permission of the franchise, not a style.
 - If "total" is larger than "shown", say how many there are in total and that you show the first ones, and suggest narrowing by client, destination or dates. Never list more than were given.
+- When "period" says "all_time" the figures are the TOTAL of the whole history: say it is the total, in all, and never a range of dates. Never talk about how the data is fetched or about what "the query" brings: if the RESULTS do not cover what was asked, say which period they do cover.
 - For a balance or what is owed, use the "balance" and "owed" values as given. For a period, say the period from the RESULTS only when it has dates; when its "from" and "to" are null there is no period: say nothing about a period.
 - "yours" is the commission of the person asking; "franchise" (only present for the owner) is everyone's. When they ask how much they have, answer with "yours" first and mention "franchise" only as extra; never tell them you cannot separate theirs. When "franchise" is absent, do not mention the franchise's total at all.
 - Copy phone numbers and folio numbers exactly. Never mention internal ids.

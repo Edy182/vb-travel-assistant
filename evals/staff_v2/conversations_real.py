@@ -1004,6 +1004,17 @@ def seed_sale(scene, client, destination, *, owner=None, **kw):
     return operation_id
 
 
+def query_commission_for_all_the_time_adds_every_year_and_says_it_is_the_total(scene):
+    """Real chat, 2026-10-08: «¿Cuánto llevo de comisión en todo el tiempo?» was answered for October only, with «la consulta solo trae ese periodo»."""
+    seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", commission="3000")
+    old = seed_sale(scene, "Marisol Ruiz", "Cancún", commission="2000")
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET sale_date = '2025-03-01' WHERE id = %s", (old,))
+    scene.conn.commit()
+    text = text_of(scene.say("cuánto llevo de comisión en todo el tiempo"))
+    return ("ok", "") if "5,000" in text and "consulta" not in text.lower() and "ojalá" not in text.lower() else ("WRONG", text[:300])
+
+
 def query_commission_this_month_is_the_figure_of_the_tools(scene):
     seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", commission="3000")
     text = text_of(scene.say("cuánto llevo de comisión este mes"))

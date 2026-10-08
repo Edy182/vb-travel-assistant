@@ -59,7 +59,7 @@ def _options(results: dict) -> list[Option]:
 
 def _run_plan(conn, user: User, plan: CheckedPlan, *, today) -> dict:
     if plan.tool == "aggregate_summary":
-        return aggregate_summary(conn, user, plan.metric, date_from=plan.date_from, date_to=plan.date_to, today=today, whose=plan.whose)
+        return aggregate_summary(conn, user, plan.metric, date_from=plan.date_from, date_to=plan.date_to, today=today, whose=plan.whose, all_time=plan.all_time)
     if plan.tool == "look_up_supplier":
         return look_up_supplier(conn, user, supplier=plan.supplier, person=plan.person)
     return search_operations(conn, user, client=plan.client, destination=plan.destination, type=plan.operation_type, status=plan.status,

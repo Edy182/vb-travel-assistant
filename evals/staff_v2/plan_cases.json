@@ -548,6 +548,74 @@
     "whole_record": false
    },
    "note": "what no tool gives"
+  },
+  {
+   "id": "t01",
+   "origin": "real",
+   "message": "¿Cuánto llevo de comisión en todo el tiempo?",
+   "context": {},
+   "expected": {
+    "tool": "aggregate_summary",
+    "one_operation": false,
+    "whole_record": false,
+    "all_time": true,
+    "metric": "commissions"
+   },
+   "note": "real chat 2026-10-08: it answered for October"
+  },
+  {
+   "id": "t02",
+   "origin": "written",
+   "message": "cuánto he vendido en total desde que empecé",
+   "context": {},
+   "expected": {
+    "tool": "aggregate_summary",
+    "one_operation": false,
+    "whole_record": false,
+    "all_time": true,
+    "metric": "sales_by_period"
+   }
+  },
+  {
+   "id": "t03",
+   "origin": "written",
+   "message": "cuántas cotizaciones se me han vuelto venta en toda mi historia",
+   "context": {},
+   "expected": {
+    "tool": "aggregate_summary",
+    "one_operation": false,
+    "whole_record": false,
+    "all_time": true,
+    "metric": "conversion"
+   }
+  },
+  {
+   "id": "t04",
+   "origin": "written",
+   "message": "cuánto llevo de comisión este año",
+   "context": {},
+   "expected": {
+    "tool": "aggregate_summary",
+    "one_operation": false,
+    "whole_record": false,
+    "all_time": false,
+    "metric": "commissions"
+   },
+   "note": "a period: dates, not all time"
+  },
+  {
+   "id": "t05",
+   "origin": "written",
+   "message": "cuánto llevo de comisión",
+   "context": {},
+   "expected": {
+    "tool": "aggregate_summary",
+    "one_operation": false,
+    "whole_record": false,
+    "all_time": false,
+    "metric": "commissions"
+   },
+   "note": "no period said: this month"
   }
  ]
 }

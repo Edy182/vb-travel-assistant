@@ -52,6 +52,7 @@ class QueryPlan(BaseModel):
     whose: Literal["mine", "franchise"] | None = Field(
         description="commissions only: franchise if the question is about the whole franchise or everyone's commission ('how much does the agency have', 'all commissions'); mine "
                     "if it is about the asker's own ('how much do I have'); null otherwise.")
+    all_time: bool = Field(description="aggregate_summary only: true if the person asks for the whole history, with no period (in all, in total, since the start, all time), so that no month is assumed for them; false when a period is said or none is meant (then this month is used). Never true when a period is given.")
     supplier: str | None = Field(description="look_up_supplier only: the supplier's name as said, or null.")
     person: str | None = Field(description="look_up_supplier only: the contact person's name as said, or null.")
     document_type: DocumentType | None = Field(description="read_document only: the kind of document the question is about (itinerary, quote, voucher, payment_proof, other) if the question names it, else null. Never id_document or passport: those are not read.")
@@ -77,6 +78,7 @@ class CheckedPlan:
     supplier: str | None = None
     person: str | None = None
     document_type: str | None = None
+    all_time: bool = False
 
 
 SYSTEM_PROMPT = f"""<role>
@@ -91,7 +93,7 @@ You are given today's date and weekday, the message and, when there is some, the
 The tools, by what the person wants to get back:
 - search_operations: sales or quotes themselves, one or a list. one_operation is true when the question is about ONE particular trip and asks for something of it (a time, an amount, a hotel, who sold it, whether it is paid); false for a list or a count. Asking to SEE what the person has is a list too: they want to read the operations, not a total.
   whole_record is true, with one_operation, when the person asks for the operation ITSELF, all of its data or its details in general, with no particular fact. A message that only points at ONE trip, by its client or its destination, and asks nothing specific about it (to be told about it, to see it) asks for the whole record, and one_operation is true; false when they ask for one thing, a list, a count or a figure.
-- aggregate_summary: a FIGURE for a period, an amount or a count the person asks HOW MUCH or HOW MANY of. metric is one of commissions, payments_due, upcoming_trips, conversion, sales_by_period, and is used only for those totals, never to show the operations themselves.
+- aggregate_summary: a FIGURE for a period, an amount or a count the person asks HOW MUCH or HOW MANY of. metric is one of commissions, payments_due, upcoming_trips, conversion, sales_by_period, and is used only for those totals, never to show the operations themselves. A question about the whole history (a total with no period, in all, since the beginning) sets all_time to true and gives no dates; a question with a period gives its dates, and one with neither means this month.
 - look_up_supplier: the directory of suppliers and their contacts.
 - read_document: what a stored document of a sale or quote SAYS (a date, a hotel, a flight, an amount written in the file itself), as opposed to the data the agency registered. client, destination, folio and document_type identify which document.
 - unsupported: any other question about the data that none of these tools gives.
@@ -162,7 +164,8 @@ def check_plan(plan: QueryPlan) -> CheckedPlan:
         date_from, date_to = date_to, date_from
     if plan.tool == "aggregate_summary":
         metric = plan.metric if plan.metric in METRICS else None
-        return CheckedPlan("aggregate_summary" if metric else "unsupported", metric=metric, whose=plan.whose if metric == "commissions" else None, date_from=date_from, date_to=date_to)
+        return CheckedPlan("aggregate_summary" if metric else "unsupported", metric=metric, whose=plan.whose if metric == "commissions" else None, date_from=date_from, date_to=date_to,
+                           all_time=bool(plan.all_time) and not (date_from or date_to))     # a period said wins over «all time»: the model proposes, the code decides
     if plan.tool == "look_up_supplier":
         supplier, person = _text(plan.supplier), _text(plan.person)
         return CheckedPlan("look_up_supplier", supplier=supplier, person=person)   # with no name it is the directory itself ("qué proveedores tengo"): the tool lists the first few and says how many there are

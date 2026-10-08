@@ -405,3 +405,29 @@ def test_the_detail_of_a_sale_dated_by_its_month_says_the_month_and_not_a_day(co
     assert op["booked_on_is_month"] is True
     text = render_detail(op)
     assert "Fecha de venta: ago 2026" in text and "1 ago" not in text
+
+
+# ---- «todo el tiempo» (2026-10-08): the whole history, not this month ----
+
+def test_all_time_adds_every_sale_of_the_history_and_says_so_while_no_period_means_this_month(conn):
+    from datetime import date
+    from staff_bot_v2.tests._factories import make_salesperson, make_tenant
+    from staff_bot_v2.tests.test_convert_quote import quote
+    tenant = make_tenant(conn)
+    person = make_salesperson(conn, tenant, owner=True)
+    user = {"tenant_id": tenant, "salesperson_id": person, "role": "owner", "name": "x", "timezone": "America/Mexico_City"}
+    old = quote(conn, tenant, person, "Cliente Antiguo", "Roma", kind="sale", price="40000", commission="2000")
+    recent = quote(conn, tenant, person, "Cliente Reciente", "Cancún", kind="sale", price="50000", commission="3000")
+    set_dates(conn, old, sale_date=date(2024, 3, 1))
+    set_dates(conn, recent, sale_date=date(2026, 9, 10))
+    today = date(2026, 9, 29)
+    mine = lambda result: {row["currency"]: row["total"] for row in result["yours"]}
+    assert mine(aggregate_summary(conn, user, "commissions", date_from=None, date_to=None, today=today, all_time=True)) == {"MXN": "5000.00"}
+    this_month = aggregate_summary(conn, user, "commissions", date_from=None, date_to=None, today=today)
+    assert mine(this_month) == {"MXN": "3000.00"} and this_month["period"]["from"] == "2026-09-01"
+    all_time = aggregate_summary(conn, user, "commissions", date_from=None, date_to=None, today=today, all_time=True)
+    assert all_time["period"] == {"all_time": True}
+    assert aggregate_summary(conn, user, "sales_by_period", date_from=None, date_to=None, today=today, all_time=True)["sales"][0]["total"] == "90000.00"
+    named = aggregate_summary(conn, user, "commissions", date_from=date(2026, 1, 1), date_to=date(2026, 12, 31), today=today, all_time=True)
+    assert mine(named) == {"MXN": "3000.00"} and named["period"] != {"all_time": True}              # a period that was said wins
+    assert aggregate_summary(conn, user, "payments_due", date_from=None, date_to=None, today=today, all_time=True)["period"] != {"all_time": True}   # what is owed is already everything
