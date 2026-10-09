@@ -179,6 +179,12 @@ def main() -> int:
                     page.get_by_role("button", name="Mes pasado").click()
                     page.wait_for_timeout(1500)
                     page.screenshot(path=os.path.join(out, f"{name}_mespasado_{scheme}.png"), full_page=False)
+                    if "--fondo" in sys.argv:   # the photo behind the Resumen: it must stay put while scrolling and change by itself after 30 s
+                        page.mouse.wheel(0, 1300)
+                        page.wait_for_timeout(800)
+                        page.screenshot(path=os.path.join(out, f"{name}_fondo_scroll_{scheme}.png"), full_page=False)
+                        page.wait_for_timeout(33000)
+                        page.screenshot(path=os.path.join(out, f"{name}_fondo_despues_{scheme}.png"), full_page=False)
                 if path == "/dashboard/reportes":   # the period filter: the last 3 months
                     page.get_by_role("combobox", name="Periodo").click()
                     page.get_by_role("option", name="Últimos 3 meses").click()
