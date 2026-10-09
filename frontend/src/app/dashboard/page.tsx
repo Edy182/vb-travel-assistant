@@ -21,6 +21,7 @@ import {
 import { RiArrowRightLine } from "@remixicon/react";
 import { getReportes, getComisiones, getVentas, getProximos } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
+import { paleta } from "@/lib/paleta";
 import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
@@ -364,10 +365,10 @@ export default function ResumenPage() {
                   formato={pesos}
                   vacio="No hay saldos por cobrar."
                   tramos={[
-                    { etiqueta: "Vencido", valor: saldos.vencido, color: "bg-rose-500" },
-                    { etiqueta: "Esta semana", valor: saldos.semana, color: "bg-amber-400" },
-                    { etiqueta: "Este mes", valor: saldos.mes, color: "bg-indigo-500" },
-                    { etiqueta: "Después", valor: saldos.despues, color: "bg-gray-300 dark:bg-gray-700" },
+                    { etiqueta: "Vencido", valor: saldos.vencido, color: paleta.saldos.vencido },
+                    { etiqueta: "Esta semana", valor: saldos.semana, color: paleta.saldos.semana },
+                    { etiqueta: "Este mes", valor: saldos.mes, color: paleta.saldos.mes },
+                    { etiqueta: "Después", valor: saldos.despues, color: paleta.saldos.despues },
                   ]}
                 />
               </div>
@@ -433,7 +434,7 @@ export default function ResumenPage() {
                 indice="mes"
                 series={[
                   { clave: "vendido", nombre: "Vendido" },
-                  { clave: "comision", nombre: "Comisión", color: "#94a3b8" },
+                  { clave: "comision", nombre: "Comisión", color: paleta.hex.secundario },
                 ]}
                 formato={pesos}
               />

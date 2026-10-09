@@ -17,9 +17,10 @@
 import { useId } from "react";
 import { Area, AreaChart as GraficaArea, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { SinDatos } from "@/components/tremor/shell";
+import { paleta } from "@/lib/paleta";
 import { cx } from "@/lib/tremor";
 
-export const COLORES = { principal: "#4f46e5", secundario: "#94a3b8", bueno: "#10b981" } as const;
+export const COLORES = { principal: paleta.hex.principal, secundario: paleta.hex.secundario, bueno: "#10b981" } as const;
 
 type Punto = Record<string, string | number | null>;
 
@@ -105,7 +106,7 @@ export function BarList({
       {items.map((item) => (
         <li key={item.nombre} className="flex items-center justify-between gap-4">
           <div className="relative flex min-w-0 flex-1 items-center">
-            <div className="absolute inset-y-0 left-0 rounded bg-indigo-100 dark:bg-indigo-500/20" style={{ width: `${Math.max((item.valor / mayor) * 100, 2)}%` }} />
+            <div className={cx("absolute inset-y-0 left-0 rounded", paleta.barraSuave)} style={{ width: `${Math.max((item.valor / mayor) * 100, 2)}%` }} />
             <span className="relative truncate px-2 py-1.5 text-sm text-gray-900 dark:text-gray-50">{item.nombre}</span>
           </div>
           <span className="shrink-0 text-sm tabular-nums text-gray-900 dark:text-gray-50">
@@ -169,7 +170,7 @@ export function Embudo({ pasos }: { pasos: { etiqueta: string; valor: number }[]
               </span>
             </div>
             <div className="flex justify-center">
-              <div className="h-7 rounded-md bg-indigo-600 transition-all" style={{ width: `${ancho}%`, opacity: 1 - i * 0.28 }} />
+              <div className={cx("h-7 rounded-md transition-all", paleta.embudo)} style={{ width: `${ancho}%`, opacity: 1 - i * 0.28 }} />
             </div>
           </li>
         );
@@ -211,7 +212,7 @@ export function LineaDeSalidas({ salidas }: { salidas: { id: number; nombre: str
                 {marcas.map((d) => (
                   <span key={d} className="absolute inset-y-0 border-l border-gray-100 dark:border-gray-800" style={{ left: `${(d / rango) * 100}%` }} />
                 ))}
-                <span className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-600 ring-4 ring-indigo-100 dark:ring-indigo-500/20" style={{ left: `${x}%` }} />
+                <span className={cx("absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full", paleta.punto)} style={{ left: `${x}%` }} />
                 <span className={cx("absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-xs text-gray-500", x > 60 ? "-translate-x-full pr-4" : "pl-4")} style={{ left: `${x}%` }}>
                   {s.fecha}
                   {s.nota && <span className="ml-1.5 tabular-nums text-gray-900 dark:text-gray-50">{s.nota}</span>}
