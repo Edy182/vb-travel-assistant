@@ -53,8 +53,41 @@ export const PALETAS: Record<string, Paleta> = {
     saldos: { vencido: "bg-red-600", semana: "bg-amber-400", mes: "bg-violet-400", despues: "bg-slate-300 dark:bg-slate-700" },
     tramos: { vendidas: "bg-pink-600", abiertas: "bg-violet-300 dark:bg-violet-400/60", perdidas: "bg-slate-500", canceladas: "bg-slate-300" },    // lo perdido en gris azulado: no se confunde con lo vendido, que también es rosa
   },
+  // Verde azulado de mar: sereno y de viaje, con grises para lo secundario.
+  mar: {
+    nombre: "Mar",
+    hex: { principal: "#0d9488", secundario: "#94a3b8" },
+    barraSuave: "bg-teal-100 dark:bg-teal-500/20",
+    embudo: "bg-teal-600",
+    punto: "bg-teal-600 ring-4 ring-teal-100 dark:ring-teal-500/20",
+    anillo: "stroke-teal-600",
+    saldos: { vencido: "bg-red-600", semana: "bg-amber-400", mes: "bg-teal-400", despues: "bg-slate-300 dark:bg-slate-700" },
+    tramos: { vendidas: "bg-teal-600", abiertas: "bg-teal-200 dark:bg-teal-400/50", perdidas: "bg-slate-500", canceladas: "bg-slate-300" },
+  },
+  // Azul marino con celeste: sobrio y confiable, de banca y seguros más que de turismo.
+  marino: {
+    nombre: "Marino",
+    hex: { principal: "#1d4ed8", secundario: "#38bdf8" },
+    barraSuave: "bg-blue-100 dark:bg-blue-500/20",
+    embudo: "bg-blue-700",
+    punto: "bg-blue-700 ring-4 ring-blue-100 dark:ring-blue-500/20",
+    anillo: "stroke-blue-700",
+    saldos: { vencido: "bg-red-600", semana: "bg-amber-400", mes: "bg-blue-400", despues: "bg-slate-300 dark:bg-slate-700" },
+    tramos: { vendidas: "bg-blue-700", abiertas: "bg-sky-300 dark:bg-sky-500/60", perdidas: "bg-slate-500", canceladas: "bg-slate-300" },
+  },
+  // Grafito: casi monocromo y editorial; el rosa de la marca queda solo como acento (la segunda serie, lo perdido).
+  grafito: {
+    nombre: "Grafito",
+    hex: { principal: "#334155", secundario: "#fb7185" },
+    barraSuave: "bg-slate-200 dark:bg-slate-500/30",
+    embudo: "bg-slate-700",
+    punto: "bg-slate-700 ring-4 ring-slate-200 dark:ring-slate-500/30",
+    anillo: "stroke-slate-700",
+    saldos: { vencido: "bg-red-600", semana: "bg-amber-400", mes: "bg-slate-500", despues: "bg-slate-300 dark:bg-slate-700" },
+    tramos: { vendidas: "bg-slate-700", abiertas: "bg-slate-300", perdidas: "bg-rose-400", canceladas: "bg-slate-200" },
+  },
 };
 
 // Se elige al compilar (`NEXT_PUBLIC_PALETA=rosa-teal npm run build`); sin variable, la ACTIVA.
-export const ACTIVA = "rosa-ciruela";   // elegida por Edgar (2026-10-08) entre las tres propuestas
+export const ACTIVA = "marino";   // elegida por Edgar (2026-10-08) entre mar, marino y grafito
 export const paleta: Paleta = PALETAS[process.env.NEXT_PUBLIC_PALETA ?? ACTIVA] ?? PALETAS[ACTIVA];
