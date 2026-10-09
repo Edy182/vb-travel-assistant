@@ -256,11 +256,12 @@ export const GRIS_NEUTRO = {
  */
 export const SISTEMA = { ...ESCALA_REAL, ...GRIS_NEUTRO } as React.CSSProperties;
 
-export function Fondo({ children }: { children: React.ReactNode }) {
+// `transparente`: sin el blanco de fondo, para la pantalla que pone una foto detrás (el Resumen).
+export function Fondo({ children, transparente = false }: { children: React.ReactNode; transparente?: boolean }) {
   return (
     <div
       style={GRIS_NEUTRO}
-      className="relative min-h-screen bg-white p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7 dark:bg-gray-950"
+      className={cx("relative min-h-screen p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7", !transparente && "bg-white dark:bg-gray-950")}
     >
       <div className="relative">{children}</div>
     </div>

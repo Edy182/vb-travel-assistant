@@ -1,18 +1,17 @@
 "use client";
 
 /**
- * La franja de arriba del Resumen: la foto del día, el saludo y el número del periodo, grande.
+ * La franja de arriba del Resumen: el saludo y el número del periodo, grande, sobre la foto que cubre toda la pantalla (`foto-de-fondo.tsx`).
  *
- * Se carga con `ssr: false` (como las gráficas) a propósito: el saludo y la foto dependen de la fecha y la hora de quien mira, y el servidor
- * tiene otra (UTC). Renderizarla en el servidor daría una pantalla que cambia al hidratarse.
+ * Se carga con `ssr: false` (como las gráficas) a propósito: el saludo depende de la hora de quien mira, y el servidor tiene otra (UTC).
+ * Renderizarla en el servidor daría una pantalla que cambia al hidratarse.
  *
  * El número viene ya armado por la pantalla (un renglón por moneda, nunca sumadas): aquí solo se muestra. El primer renglón va grande;
  * si la franquicia vendió en otra moneda, esos renglones van debajo, más chicos.
  */
 
-import Image from "next/image";
 import { RiArrowRightDownLine, RiArrowRightUpLine } from "@remixicon/react";
-import { atmosferaDe, saludoDe } from "@/lib/atmosferas";
+import { saludoDe } from "@/lib/atmosferas";
 
 export default function Franja({
   nombre,
@@ -30,16 +29,13 @@ export default function Franja({
   cargando: boolean;
 }) {
   const hoy = new Date();
-  const atmosfera = atmosferaDe(hoy);
   const primero = nombre.trim().split(/\s+/)[0];
   const redondo = cambio ? Math.round(cambio.pct) : 0;
   const Flecha = redondo < 0 ? RiArrowRightDownLine : RiArrowRightUpLine;
 
   return (
-    <header className="relative h-[340px] w-full overflow-hidden sm:h-[400px]" style={{ background: atmosfera.respaldo }}>
-      <Image src={atmosfera.imagen} alt="" fill sizes="100vw" loading="eager" className="object-cover" />
-      <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/25 to-black/50" />
-      <div className="relative mx-auto flex h-full max-w-7xl flex-col items-center justify-center px-4 text-center sm:px-6">
+    <header className="relative h-[260px] w-full sm:h-[320px]">
+      <div className="mx-auto flex h-full max-w-7xl flex-col items-center justify-center px-4 text-center sm:px-6">
         <p className="text-xs font-medium uppercase tracking-[0.25em] text-white/80">
           {[franquicia, periodo].filter(Boolean).join(" · ")}
         </p>
