@@ -51,11 +51,11 @@ export function AreaChart({
               </linearGradient>
             ))}
           </defs>
-          <CartesianGrid vertical={false} stroke="currentColor" className="text-gray-200 dark:text-gray-800" />
-          <XAxis dataKey={indice} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#6b7280" }} padding={{ left: 8, right: 8 }} />
-          <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#6b7280" }} width={56} tickFormatter={(n: number) => (n >= 1000 ? `${Math.round(n / 1000)} mil` : String(n))} />
+          <CartesianGrid vertical={false} stroke="currentColor" className="text-gray-200 dark:text-white/15" />
+          <XAxis dataKey={indice} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#b4bac5" }} padding={{ left: 8, right: 8 }} />
+          <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#b4bac5" }} width={56} tickFormatter={(n: number) => (n >= 1000 ? `${Math.round(n / 1000)} mil` : String(n))} />
           <Tooltip
-            cursor={{ stroke: "#d1d5db", strokeDasharray: "4 4" }}
+            cursor={{ stroke: "#b4bac5", strokeDasharray: "4 4" }}
             content={({ active, payload, label }) =>
               active && payload?.length ? (
                 <div className="rounded-md border border-gray-200 bg-white px-3 py-2 text-sm shadow-md dark:border-gray-800 dark:bg-gray-950">

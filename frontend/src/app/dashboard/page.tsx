@@ -24,11 +24,11 @@ import { useDatos } from "@/hooks/useDatos";
 import { paleta } from "@/lib/paleta";
 import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
-import { Franja, FotoDeFondo } from "@/components/franja-cargable";
+import { Franja } from "@/components/franja-cargable";
 import { PageTransition } from "@/components/page-transition";
 import { Badge } from "@/components/tremor/Badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/tremor/Select";
-import { Fondo, SinDatos, Tarjeta, Vacio } from "@/components/tremor/shell";
+import { CRISTAL, Fondo, SinDatos, Tarjeta, Vacio } from "@/components/tremor/shell";
 
 // Las gráficas cargan aparte (arrastran `recharts`): la portada abre con sus tarjetas y tablas, y las gráficas llegan después.
 const carga = () => <div className="h-56 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" />;
@@ -297,8 +297,7 @@ export default function ResumenPage() {
 
   return (
     <PageTransition>
-      <FotoDeFondo />
-      <Fondo transparente>
+      <Fondo>
         <Franja nombre={nombre} franquicia={franquicia} periodo={nombrePeriodo} lineas={lineasDeDinero(vendidoMes)} cambio={cambioDe(ahora.vendido, antes.vendido)} cargando={cargando} />
         <div className="space-y-6">
           <div
@@ -528,9 +527,9 @@ function Seccion({
   enlace?: { href: string; texto: string };
   children: React.ReactNode;
 }) {
-  // Cada bloque va en su tarjeta blanca: la foto de atrás cambia, y lo que se lee no puede depender de ella.
+  // Cada bloque va en su tarjeta de vidrio oscuro: la foto de atrás cambia, y lo que se lee no puede depender de ella.
   return (
-    <section className="rounded-xl bg-white/95 p-5 shadow-sm ring-1 ring-black/5 backdrop-blur-md">
+    <section className={CRISTAL}>
       <div className="mb-3 flex items-baseline justify-between">
         <h2 className="text-base font-semibold text-gray-900 dark:text-gray-50">
           {titulo}

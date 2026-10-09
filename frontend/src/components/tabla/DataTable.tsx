@@ -81,7 +81,7 @@ export function DataTable<TData>({ columns, data }: DataTableProps<TData>) {
                 table.getRowModel().rows.map((row) => (
                   <TableRow
                     key={row.id}
-                    className="group select-none hover:bg-gray-50 hover:dark:bg-gray-900"
+                    className="group select-none hover:bg-gray-50 hover:dark:bg-white/10"
                   >
                     {row.getVisibleCells().map((cell) => (
                       <TableCell

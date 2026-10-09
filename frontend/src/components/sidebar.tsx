@@ -105,7 +105,7 @@ export function Sidebar({
       />
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex flex-col border-r border-gray-200 bg-white",
+          "fixed inset-y-0 left-0 z-50 flex flex-col border-r border-white/10 bg-black/40 backdrop-blur-xl",
           "transition-[transform,width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]",
           "md:translate-x-0",
           // Mobile: full 260px; Desktop: 260 or 68 depending on collapsed
@@ -128,7 +128,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onToggleCollapsed}
-              className="hidden h-8 w-8 items-center justify-center rounded-lg text-[#666] transition-colors hover:bg-black/[0.04] md:flex"
+              className="hidden h-8 w-8 items-center justify-center rounded-lg text-white/70 transition-colors hover:bg-white/10 md:flex"
               aria-label="Contraer menú"
               title="Contraer menú"
             >
@@ -137,7 +137,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onMobileClose}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#666] hover:bg-black/[0.04] md:hidden"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-white/70 hover:bg-white/10 md:hidden"
               aria-label="Cerrar menú"
             >
               <X className="h-4 w-4" />
@@ -149,7 +149,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onToggleCollapsed}
-              className="hidden h-9 w-9 items-center justify-center rounded-lg text-[#666] transition-colors hover:bg-black/[0.04] md:flex"
+              className="hidden h-9 w-9 items-center justify-center rounded-lg text-white/70 transition-colors hover:bg-white/10 md:flex"
               aria-label="Expandir menú"
               title="Expandir menú"
             >
@@ -188,7 +188,7 @@ export function Sidebar({
                       title={narrow ? item.label : undefined}
                       className={cn(
                         "group flex items-center gap-x-2.5 rounded-md p-2 text-sm font-medium transition",
-                        "hover:bg-gray-200/50 dark:hover:bg-gray-900",
+                        "hover:bg-gray-200/50 dark:hover:bg-white/10",
                         narrow ? "md:justify-center" : "",
                         // El template marca lo activo solo con el color del
                         // texto. En la práctica no se ve: a un vistazo no
@@ -218,7 +218,7 @@ export function Sidebar({
         {/* La puerta a lo nuestro. Va abajo, separada y solo para admin: es
             otro panel, no otra sección de éste. Un franquiciatario no tiene
             por qué enterarse de que existe. */}
-        <div className={cn("border-t border-black/[0.04] py-3", narrow ? "md:px-2" : "px-3")}>
+        <div className={cn("border-t border-white/10 py-3", narrow ? "md:px-2" : "px-3")}>
           {esAdmin && (
             <Link
               href="/dashboard/admin"
@@ -228,8 +228,8 @@ export function Sidebar({
               className={cn(
                 "flex h-9 items-center rounded-lg text-[14px] font-medium transition-colors duration-200",
                 pathname.startsWith("/dashboard/admin")
-                  ? "text-[#0a0a0a]"
-                  : "text-[#aaa] hover:text-[#666]",
+                  ? "text-white"
+                  : "text-white/60 hover:text-white",
                 narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
               )}
             >
@@ -244,7 +244,7 @@ export function Sidebar({
             aria-current={pathname.startsWith("/dashboard/cuenta") ? "page" : undefined}
             className={cn(
               "flex h-9 items-center rounded-lg text-[14px] font-medium transition-colors duration-200",
-              pathname.startsWith("/dashboard/cuenta") ? "text-[#0a0a0a]" : "text-[#aaa] hover:text-[#666]",
+              pathname.startsWith("/dashboard/cuenta") ? "text-white" : "text-white/60 hover:text-white",
               narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
             )}
           >
@@ -255,7 +255,7 @@ export function Sidebar({
             href="/logout"
             title={narrow ? "Cerrar sesión" : undefined}
             className={cn(
-              "flex h-9 items-center rounded-lg text-[14px] font-medium text-[#aaa] transition-colors duration-200 hover:text-[#666]",
+              "flex h-9 items-center rounded-lg text-[14px] font-medium text-white/60 transition-colors duration-200 hover:text-white",
               narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
             )}
           >

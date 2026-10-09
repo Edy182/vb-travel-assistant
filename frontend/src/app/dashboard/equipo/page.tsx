@@ -16,7 +16,7 @@ import { cambiarPersona, getEquipo, type Persona } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
 import { PageTransition } from "@/components/page-transition";
-import { Encabezado, Fondo, Vacio } from "@/components/tremor/shell";
+import { CRISTAL, Encabezado, Fondo, Vacio } from "@/components/tremor/shell";
 import { Button } from "@/components/tremor/Button";
 import { Input } from "@/components/tremor/Input";
 import { SugerirContrasena } from "@/components/sugerir-contrasena";
@@ -94,7 +94,7 @@ export default function EquipoPage() {
     <PageTransition>
       <Fondo>
         <Encabezado titulo="Equipo" detalle={cargando ? "Cargando…" : `${equipo.filter((p) => p.activo).length} ${equipo.filter((p) => p.activo).length === 1 ? "activo" : "activos"}`} />
-        <div className="mt-6 space-y-6 lg:mt-10">
+        <div className={`mt-6 space-y-6 lg:mt-10 ${CRISTAL}`}>
           <p className="text-sm text-gray-500">
             Sin ningún permiso marcado, cada persona ve solo lo que ella misma registró, en el panel y en el bot. Marca lo que quieras que vea de todos.
           </p>

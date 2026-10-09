@@ -16,7 +16,7 @@ import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
-import { Encabezado, Fondo, Tarjeta, SinPermiso } from "@/components/tremor/shell";
+import { CRISTAL, Encabezado, Fondo, Tarjeta, SinPermiso } from "@/components/tremor/shell";
 import { DataTable } from "@/components/tabla/DataTable";
 import {
   Select,
@@ -121,7 +121,9 @@ export default function ComisionesPage() {
               <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={mes(mesActual)} />
             </div>
           )}
-          <DataTable data={visibles} columns={columnas} />
+          <div className={CRISTAL}>
+            <DataTable data={visibles} columns={columnas} />
+          </div>
         </div>
       </Fondo>
     </PageTransition>

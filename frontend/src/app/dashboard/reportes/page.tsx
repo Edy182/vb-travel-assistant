@@ -26,7 +26,7 @@ import { PageTransition } from "@/components/page-transition";
 
 // La barra carga aparte (comparte módulo con `recharts`): la pantalla abre con sus números y la barra llega después.
 const CategoryBar = dynamic(() => import("@/components/tremor/charts").then((m) => m.CategoryBar), { ssr: false, loading: () => <div className="h-14 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" /> });
-import { Encabezado, Fondo, Tarjeta, Vacio, SinPermiso } from "@/components/tremor/shell";
+import { CRISTAL, Encabezado, Fondo, Tarjeta, Vacio, SinPermiso } from "@/components/tremor/shell";
 import {
   Select,
   SelectContent,
@@ -162,7 +162,7 @@ export default function ReportesPage() {
                 <Tarjeta etiqueta="Canceladas" valor={String(canceladas)} pie={`ventas · ${porcentaje(canceladas, total)} del total`} />
               </div>
 
-              <section>
+              <section className={CRISTAL}>
                 <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">Cómo se reparten tus operaciones</h2>
                 <CategoryBar
                   tramos={[
@@ -174,7 +174,7 @@ export default function ReportesPage() {
                 />
               </section>
 
-              <section>
+              <section className={CRISTAL}>
                 <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">
                   Por mes
                 </h2>
@@ -224,7 +224,7 @@ export default function ReportesPage() {
                 </div>
               </section>
 
-              <section>
+              <section className={CRISTAL}>
                 <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">
                   Motivo de pérdida o cancelación
                 </h2>

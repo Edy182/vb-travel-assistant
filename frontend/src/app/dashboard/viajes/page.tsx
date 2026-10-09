@@ -21,7 +21,7 @@ import { useSesion } from "@/hooks/useSesion";
 import { useDatos } from "@/hooks/useDatos";
 import { conEstimado, cuando, dinero, Equivalente, fecha, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
-import { Encabezado, Fondo, Tarjeta } from "@/components/tremor/shell";
+import { CRISTAL, Encabezado, Fondo, Tarjeta } from "@/components/tremor/shell";
 import { Badge } from "@/components/tremor/Badge";
 import { Button } from "@/components/tremor/Button";
 import { Input } from "@/components/tremor/Input";
@@ -173,7 +173,7 @@ export default function ViajesPage() {
             </div>
           )}
 
-          <section aria-label="Viajes">
+          <section aria-label="Viajes" className={CRISTAL}>
             <div className="flex flex-col justify-between gap-2 py-4 sm:flex-row sm:items-center">
               <Input
                 type="search"
@@ -259,7 +259,7 @@ export default function ViajesPage() {
                         <TableHeaderCell
                           scope="colgroup"
                           colSpan={columnas}
-                          className="bg-gray-50 py-2 dark:bg-gray-900"
+                          className="bg-gray-50 py-2 dark:bg-white/[0.06]"
                         >
                           {mes(clave) || "Sin fecha"}
                           <span className="ml-2 font-medium text-gray-600 dark:text-gray-400">
@@ -277,7 +277,7 @@ export default function ViajesPage() {
                               setElegido(v);
                               setAbierto(true);
                             }}
-                            className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900"
+                            className="cursor-pointer hover:bg-gray-50 dark:hover:bg-white/10"
                           >
                             <TableCell className="font-medium text-gray-900 dark:text-gray-50">
                               {v.cliente_nombre}

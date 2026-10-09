@@ -9,9 +9,10 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   return (
-    <>
+    // El panel entero va en vidrio oscuro sobre una foto: `dark` activa las variantes oscuras de los componentes (ver `dashboard-shell.tsx`).
+    <div className="dark">
       <DashboardShell>{children}</DashboardShell>
       <Toaster position="top-right" />
-    </>
+    </div>
   );
 }

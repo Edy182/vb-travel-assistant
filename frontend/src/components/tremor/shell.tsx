@@ -237,8 +237,8 @@ export const GRIS_NEUTRO = {
   "--color-gray-100": "#f3f4f6",
   "--color-gray-200": "#e5e7eb",
   "--color-gray-300": "#d1d5db",
-  "--color-gray-400": "#9ca3af",
-  "--color-gray-500": "#6b7280",
+  "--color-gray-400": "#b4bac5",   // más claros que los de Tailwind: los textos grises van sobre vidrio oscuro, no sobre blanco
+  "--color-gray-500": "#a0a8b4",
   "--color-gray-600": "#4b5563",
   "--color-gray-700": "#374151",
   "--color-gray-800": "#1f2937",
@@ -256,13 +256,13 @@ export const GRIS_NEUTRO = {
  */
 export const SISTEMA = { ...ESCALA_REAL, ...GRIS_NEUTRO } as React.CSSProperties;
 
-// `transparente`: sin el blanco de fondo, para la pantalla que pone una foto detrás (el Resumen).
-export function Fondo({ children, transparente = false }: { children: React.ReactNode; transparente?: boolean }) {
+// Sin color de fondo: detrás va la foto del panel (`foto-de-fondo.tsx`, puesta una vez en `dashboard-shell.tsx`).
+/** La superficie de vidrio oscuro donde van las tablas y los formularios: lo que se lee no depende de la foto de atrás. */
+export const CRISTAL = "rounded-xl bg-black/35 p-5 ring-1 ring-white/15 backdrop-blur-xl";
+
+export function Fondo({ children }: { children: React.ReactNode }) {
   return (
-    <div
-      style={GRIS_NEUTRO}
-      className={cx("relative min-h-screen p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7", !transparente && "bg-white dark:bg-gray-950")}
-    >
+    <div style={GRIS_NEUTRO} className="relative min-h-screen p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7">
       <div className="relative">{children}</div>
     </div>
   );

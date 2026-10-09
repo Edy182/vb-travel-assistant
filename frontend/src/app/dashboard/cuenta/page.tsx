@@ -11,7 +11,7 @@
 import { useState } from "react";
 import { cambiarMiContrasena } from "@/lib/api";
 import { PageTransition } from "@/components/page-transition";
-import { Encabezado, Fondo } from "@/components/tremor/shell";
+import { CRISTAL, Encabezado, Fondo } from "@/components/tremor/shell";
 import { Button } from "@/components/tremor/Button";
 import { Input } from "@/components/tremor/Input";
 
@@ -46,7 +46,7 @@ export default function CuentaPage() {
     <PageTransition>
       <Fondo>
         <Encabezado titulo="Mi contraseña" detalle="Actualiza tu contraseña de acceso." />
-        <form onSubmit={guardar} className="mt-6 grid max-w-md grid-cols-1 gap-4 lg:mt-10">
+        <form onSubmit={guardar} className={`mt-6 grid max-w-md grid-cols-1 gap-4 lg:mt-10 ${CRISTAL}`}>
           <label className="text-sm">
             Contraseña actual
             <Input
