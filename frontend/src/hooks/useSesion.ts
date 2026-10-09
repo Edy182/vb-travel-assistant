@@ -22,6 +22,8 @@ interface Sesion {
   staff_activos: number;
   es_dueno: boolean;
   ver_como: { id: number; nombre: string } | null;
+  nombre: string;         // quien entró (vacío si entró con la puerta de la franquicia)
+  franquicia: string;
   restringido: boolean;   // staff: el panel solo le muestra sus propios viajes, salvo lo que el dueño le permita
   permisos: { ver_todo: boolean; ver_comisiones: boolean; ver_documentos_sensibles: boolean };
 }
@@ -34,6 +36,8 @@ export function useSesion() {
     staff_activos: 1,
     es_dueno: false,
     ver_como: null,
+    nombre: "",
+    franquicia: "",
     restringido: false,
     permisos: { ver_todo: true, ver_comisiones: true, ver_documentos_sensibles: true },   // sin parpadeo para el dueño; el servidor dice lo real
   });
@@ -47,6 +51,8 @@ export function useSesion() {
           staff_activos: Number(s?.staff_activos ?? 1),
           es_dueno: Boolean(s?.es_dueno),
           ver_como: s?.ver_como ?? null,
+          nombre: String(s?.vendedor_nombre ?? ""),
+          franquicia: String(s?.tenant_name ?? ""),
           restringido: Boolean(s?.restringido),
           permisos: {
             ver_todo: s?.permisos?.ver_todo ?? !s?.restringido,

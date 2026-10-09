@@ -24,10 +24,11 @@ import { useDatos } from "@/hooks/useDatos";
 import { paleta } from "@/lib/paleta";
 import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
+import { Franja } from "@/components/franja-cargable";
 import { PageTransition } from "@/components/page-transition";
 import { Badge } from "@/components/tremor/Badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/tremor/Select";
-import { Encabezado, Fondo, SinDatos, Tarjeta, Vacio } from "@/components/tremor/shell";
+import { Fondo, SinDatos, Tarjeta, Vacio } from "@/components/tremor/shell";
 
 // Las gráficas cargan aparte (arrastran `recharts`): la portada abre con sus tarjetas y tablas, y las gráficas llegan después.
 const carga = () => <div className="h-56 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" />;
@@ -148,7 +149,7 @@ function mesDe(fecha: Date) {
 }
 
 export default function ResumenPage() {
-  const { restringido, permisos } = useSesion();
+  const { restringido, permisos, nombre, franquicia } = useSesion();
   const router = useRouter();
   // El staff sin permiso de «ver todo» no ve el resumen de la franquicia: lo que le toca son sus viajes.
   useEffect(() => {
@@ -296,13 +297,9 @@ export default function ResumenPage() {
 
   return (
     <PageTransition>
+      <Franja nombre={nombre} franquicia={franquicia} periodo={nombrePeriodo} lineas={lineasDeDinero(vendidoMes)} cambio={cambioDe(ahora.vendido, antes.vendido)} cargando={cargando} />
       <Fondo>
-        <Encabezado
-          titulo="Resumen"
-          detalle={cargando ? "Cargando…" : nombrePeriodo}
-        />
-
-        <div className="mt-6 space-y-8 lg:mt-10">
+        <div className="space-y-8">
           <div
             role="group"
             aria-label="Periodo"
