@@ -131,6 +131,12 @@ def main() -> int:
         for name, number, switches in (("Vendedora Demo", "+52 55 5500 3333", (True, False, False)), ("Vendedor Demo Dos", "+52 55 5500 4444", (False, False, False))):
             cur.execute("INSERT INTO vendedores (tenant_id, nombre, whatsapp, can_see_all, can_see_commissions, can_see_sensitive_documents) VALUES (%s, %s, %s, %s, %s, %s)", (tenant, name, number, *switches))
     conn.commit()
+    from werkzeug.security import generate_password_hash
+    with conn.cursor() as cur:    # a staff member with NO switch turned on and a panel login, to see what the panel shows them (three trips of their own)
+        cur.execute("UPDATE vendedores SET email = 'vendedor@charts-demo.test', password_hash = %s WHERE nombre = 'Vendedor Demo Dos' AND tenant_id = %s RETURNING id", (generate_password_hash("staff-demo-password"), tenant))
+        (staff_id,) = cur.fetchone()
+        cur.execute("UPDATE operations SET vendedor_id = %s WHERE id = ANY(%s)", (staff_id, ops[-3:]))
+    conn.commit()
     print(f"seeded: franchise {tenant}, {len(DEMO)} invented sales and 5 quotes")
 
     from staff_bot_v2 import download_links
@@ -178,6 +184,19 @@ def main() -> int:
                     page.get_by_role("option", name="Últimos 3 meses").click()
                     page.wait_for_timeout(1500)
                     page.screenshot(path=os.path.join(out, f"{name}_3meses_{scheme}.png"), full_page=True)
+            ctx.close()
+        if "--todas" in sys.argv:    # what a staff member without switches sees (desktop only)
+            staff_login = requests.post(f"{FLASK}/login", json={"email": "vendedor@charts-demo.test", "password": "staff-demo-password"})
+            staff_cookies = [{"name": k, "value": v, "domain": "localhost", "path": "/"} for k, v in staff_login.cookies.get_dict().items()]
+            ctx = browser.new_context(viewport={"width": 1360, "height": 900})
+            ctx.add_cookies(staff_cookies)
+            page = ctx.new_page()
+            for path, name in (("/dashboard/viajes", "staff_viajes"), ("/dashboard/clientes", "staff_clientes")):
+                page.goto(NEXT + path)
+                page.wait_for_timeout(2500)
+                shot = os.path.join(out, f"{name}_light.png")
+                page.screenshot(path=shot, full_page=False)
+                print("screenshot:", shot)
             ctx.close()
         browser.close()
     return 0

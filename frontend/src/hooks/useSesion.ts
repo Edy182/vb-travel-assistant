@@ -58,5 +58,6 @@ export function useSesion() {
       .catch(() => {});
   }, []);
 
-  return { ...sesion, hayEquipo: sesion.staff_activos > 1 };
+  // El filtro y la columna de «staff» solo tienen sentido si la persona ve a más de uno: quien solo ve lo suyo (sin «ver todo») no los necesita.
+  return { ...sesion, hayEquipo: sesion.staff_activos > 1 && (!sesion.restringido || sesion.permisos.ver_todo) };
 }
