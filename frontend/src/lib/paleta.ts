@@ -1,0 +1,60 @@
+/**
+ * Los colores de los visuales del panel (gráficas, barras, embudo, anillo, línea de salidas), en un solo lugar.
+ *
+ * Cambiar de paleta es cambiar `ACTIVA`: ninguna pantalla tiene un color de gráfica escrito a mano. Quedan fuera a propósito los
+ * colores que SIGNIFICAN algo y no son decoración (verde de «vendida», rojo de un vencido, ámbar de «esta semana»): una alerta
+ * no cambia de color con la paleta.
+ *
+ * Las clases de Tailwind van completas y literales (no armadas con texto) para que el compilador las encuentre.
+ */
+
+export interface Paleta {
+  nombre: string;
+  hex: { principal: string; secundario: string };   // las líneas y áreas (recharts pide un color, no una clase)
+  barraSuave: string;                               // el fondo de las barras de un ranking
+  embudo: string;                                   // la barra del embudo (cada paso es más tenue)
+  punto: string;                                    // el punto de una salida en la línea de tiempo
+  anillo: string;                                   // el trazo del anillo de conversión
+  saldos: { vencido: string; semana: string; mes: string; despues: string };
+  tramos: { vendidas: string; abiertas: string; perdidas: string; canceladas: string };
+}
+
+export const PALETAS: Record<string, Paleta> = {
+  // La rosa de la marca, en un tono más suave que el rojo del menú, con grises azulados para lo secundario.
+  rosa: {
+    nombre: "Rosa",
+    hex: { principal: "#f43f5e", secundario: "#94a3b8" },
+    barraSuave: "bg-rose-100 dark:bg-rose-500/20",
+    embudo: "bg-rose-500",
+    punto: "bg-rose-500 ring-4 ring-rose-100 dark:ring-rose-500/20",
+    anillo: "stroke-rose-500",
+    saldos: { vencido: "bg-red-600", semana: "bg-amber-400", mes: "bg-rose-400", despues: "bg-slate-300 dark:bg-slate-700" },
+    tramos: { vendidas: "bg-rose-500", abiertas: "bg-rose-200 dark:bg-rose-400/50", perdidas: "bg-slate-500", canceladas: "bg-slate-300" },
+  },
+  // Rosa con verde azulado, su complementario: la rosa lidera y el verde azulado contesta (la comisión, lo vendido).
+  "rosa-teal": {
+    nombre: "Rosa y verde azulado",
+    hex: { principal: "#f43f5e", secundario: "#14b8a6" },
+    barraSuave: "bg-rose-100 dark:bg-rose-500/20",
+    embudo: "bg-rose-500",
+    punto: "bg-rose-500 ring-4 ring-rose-100 dark:ring-rose-500/20",
+    anillo: "stroke-rose-500",
+    saldos: { vencido: "bg-red-600", semana: "bg-amber-400", mes: "bg-teal-400", despues: "bg-slate-300 dark:bg-slate-700" },
+    tramos: { vendidas: "bg-teal-500", abiertas: "bg-rose-300 dark:bg-rose-400/60", perdidas: "bg-rose-500", canceladas: "bg-slate-400" },
+  },
+  // Rosa con ciruela (rosa mexicano y violeta, vecinos en el círculo de color): la más cálida y «de viaje de lujo».
+  "rosa-ciruela": {
+    nombre: "Rosa y ciruela",
+    hex: { principal: "#db2777", secundario: "#8b5cf6" },
+    barraSuave: "bg-pink-100 dark:bg-pink-500/20",
+    embudo: "bg-pink-600",
+    punto: "bg-pink-600 ring-4 ring-pink-100 dark:ring-pink-500/20",
+    anillo: "stroke-pink-600",
+    saldos: { vencido: "bg-red-600", semana: "bg-amber-400", mes: "bg-violet-400", despues: "bg-slate-300 dark:bg-slate-700" },
+    tramos: { vendidas: "bg-pink-600", abiertas: "bg-violet-300 dark:bg-violet-400/60", perdidas: "bg-slate-500", canceladas: "bg-slate-300" },    // lo perdido en gris azulado: no se confunde con lo vendido, que también es rosa
+  },
+};
+
+// Se elige al compilar (`NEXT_PUBLIC_PALETA=rosa-teal npm run build`); sin variable, la ACTIVA.
+export const ACTIVA = "rosa-ciruela";   // elegida por Edgar (2026-10-08) entre las tres propuestas
+export const paleta: Paleta = PALETAS[process.env.NEXT_PUBLIC_PALETA ?? ACTIVA] ?? PALETAS[ACTIVA];

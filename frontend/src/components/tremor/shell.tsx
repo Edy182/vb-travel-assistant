@@ -13,6 +13,7 @@
 import { useSyncExternalStore } from "react";
 import { Card } from "@/components/tremor/Card";
 import { RiArrowRightDownLine, RiArrowRightUpLine } from "@remixicon/react";
+import { paleta } from "@/lib/paleta";
 import { cx } from "@/lib/tremor";
 
 // Ver los totales en pesos es una preferencia de quien mira, no de una
@@ -305,7 +306,7 @@ function Anillo({ pct }: { pct: number }) {
   return (
     <svg viewBox="0 0 44 44" className="size-11 shrink-0 -rotate-90" aria-hidden>
       <circle cx="22" cy="22" r={radio} fill="none" strokeWidth="5" className="stroke-gray-100 dark:stroke-gray-800" />
-      <circle cx="22" cy="22" r={radio} fill="none" strokeWidth="5" strokeLinecap="round" className="stroke-indigo-600" strokeDasharray={`${lleno} ${largo}`} />
+      <circle cx="22" cy="22" r={radio} fill="none" strokeWidth="5" strokeLinecap="round" className={paleta.anillo} strokeDasharray={`${lleno} ${largo}`} />
     </svg>
   );
 }
