@@ -26,7 +26,7 @@ const selectTriggerStyles = [
     // base
     "group/trigger flex w-full select-none items-center justify-between gap-2 truncate rounded-md border px-3 py-2 shadow-sm outline-none transition sm:text-sm",
     // border color
-    "border-gray-300 dark:border-gray-800",
+    "border-gray-300 dark:border-white/20",
     // text color
     "text-gray-900 dark:text-gray-50",
     // placeholder
@@ -34,7 +34,7 @@ const selectTriggerStyles = [
     // background color
     "bg-white dark:bg-gray-950",
     // hover
-    "hover:bg-gray-50 hover:dark:bg-gray-950/50",
+    "hover:bg-gray-50 hover:dark:bg-white/15",
     // disabled
     "data-[disabled]:bg-gray-100 data-[disabled]:text-gray-400",
     "data-[disabled]:dark:border-gray-700 data-[disabled]:dark:bg-gray-800 data-[disabled]:dark:text-gray-500",

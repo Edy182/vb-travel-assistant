@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Menu } from "lucide-react";
+import { FotoDeFondo } from "@/components/franja-cargable";
 import { Sidebar } from "@/components/sidebar";
 import { VoyageWordmark } from "@/components/logo";
 import { SISTEMA } from "@/components/tremor/shell";
@@ -30,6 +31,13 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     } catch {}
   }, []);
 
+  // Los menús y diálogos de Radix se pintan en el `body`, fuera de `.dark` del layout: la clase también va en la raíz del documento mientras el
+  // panel está abierto (y se quita al salir, para que el login y las páginas legales sigan claros).
+  useEffect(() => {
+    document.documentElement.classList.add("dark");
+    return () => document.documentElement.classList.remove("dark");
+  }, []);
+
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
       const next = !prev;
@@ -45,6 +53,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     // que envuelve el contenido pero NO el menú — por eso el sidebar salía
     // con letra de 8.75px. Envolviendo el panel entero, nada se queda fuera.
     <div style={SISTEMA} className="relative flex min-h-screen">
+      <FotoDeFondo />
       <Sidebar
         mobileOpen={mobileOpen}
         onMobileClose={() => setMobileOpen(false)}
@@ -54,13 +63,13 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile-only top bar with hamburger + brand. */}
       <div
-        className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 border-b border-white/60 bg-white/85 px-4 backdrop-blur-2xl md:hidden"
+        className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 border-b border-white/10 bg-black/40 px-4 backdrop-blur-2xl md:hidden"
         style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.03)" }}
       >
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="flex h-10 w-10 items-center justify-center rounded-lg text-[#444] transition-colors hover:bg-black/[0.04] active:bg-black/[0.06]"
+          className="flex h-10 w-10 items-center justify-center rounded-lg text-white/80 transition-colors hover:bg-white/10 active:bg-white/15"
           aria-label="Abrir menú de navegación"
           aria-expanded={mobileOpen}
           aria-controls="dashboard-sidebar"
@@ -72,7 +81,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
       <main
         className={
-          "flex-1 pt-14 transition-[margin] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] md:pt-0 " +
+          "relative z-10 min-w-0 flex-1 pt-14 transition-[margin] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] md:pt-0 " +
           (collapsed ? "md:ml-[68px]" : "md:ml-[260px]")
         }
         role="main"

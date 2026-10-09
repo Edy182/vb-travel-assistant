@@ -173,6 +173,7 @@ def main() -> int:
                 page.wait_for_selector("svg.recharts-surface", timeout=30000) if path == "/dashboard" else page.wait_for_timeout(1500)
                 page.wait_for_timeout(1500)   # the animation of the charts
                 shot = os.path.join(out, f"{name}_{scheme}.png")
+                page.screenshot(path=os.path.join(out, f"{name}_vista_{scheme}.png"), full_page=False)   # what the window shows (the photo behind is fixed: a full-page capture shows it only at the top)
                 page.screenshot(path=shot, full_page=True)
                 print("screenshot:", shot)
                 if path == "/dashboard":   # the period also moves the conversion and the funnel
@@ -183,8 +184,9 @@ def main() -> int:
                         page.mouse.wheel(0, 1300)
                         page.wait_for_timeout(800)
                         page.screenshot(path=os.path.join(out, f"{name}_fondo_scroll_{scheme}.png"), full_page=False)
-                        page.wait_for_timeout(33000)
-                        page.screenshot(path=os.path.join(out, f"{name}_fondo_despues_{scheme}.png"), full_page=False)
+                        for vuelta in (1, 2, 3):   # three changes: every photo of the rotation must have shown up
+                            page.wait_for_timeout(32000)
+                            page.screenshot(path=os.path.join(out, f"{name}_fondo_despues{vuelta}_{scheme}.png"), full_page=False)
                 if path == "/dashboard/reportes":   # the period filter: the last 3 months
                     page.get_by_role("combobox", name="Periodo").click()
                     page.get_by_role("option", name="Últimos 3 meses").click()

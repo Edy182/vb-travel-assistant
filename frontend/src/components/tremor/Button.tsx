@@ -33,13 +33,13 @@ const buttonVariants = tv({
       ],
       secondary: [
         // border
-        "border-gray-300 dark:border-gray-800",
+        "border-gray-300 dark:border-white/20",
         // text color
         "text-gray-900 dark:text-gray-50",
         // background color
-        "bg-white dark:bg-gray-950",
+        "bg-white dark:bg-white/10",
         //hover color
-        "hover:bg-gray-50 dark:hover:bg-gray-900/60",
+        "hover:bg-gray-50 dark:hover:bg-white/15",
         // disabled
         "disabled:text-gray-400",
         "disabled:dark:text-gray-600",
@@ -52,9 +52,9 @@ const buttonVariants = tv({
         // text color
         "text-gray-900 dark:text-gray-50",
         // background color
-        "bg-gray-200 dark:bg-gray-900",
+        "bg-gray-200 dark:bg-white/10",
         // hover color
-        "hover:bg-gray-300/70 dark:hover:bg-gray-800/80",
+        "hover:bg-gray-300/70 dark:hover:bg-white/15",
         // disabled
         "disabled:bg-gray-100 disabled:text-gray-400",
         "disabled:dark:bg-gray-800 disabled:dark:text-gray-600",
@@ -67,7 +67,7 @@ const buttonVariants = tv({
         // text color
         "text-gray-900 dark:text-gray-50",
         // hover color
-        "bg-transparent hover:bg-gray-100 dark:hover:bg-gray-800/80",
+        "bg-transparent hover:bg-gray-100 dark:hover:bg-white/10",
         // disabled
         "disabled:text-gray-400",
         "disabled:dark:text-gray-600",

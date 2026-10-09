@@ -57,7 +57,7 @@ export function VoyageWordmark({ className = "" }: { className?: string }) {
   return (
     <div className={`flex items-center gap-2.5 ${wrapperCls}`}>
       <VoyageLogo size={22} />
-      <span className="text-[16px] font-bold tracking-[-0.03em] text-[#0a0a0a]">
+      <span className="text-[16px] font-bold tracking-[-0.03em] text-[#0a0a0a] dark:text-white">
         voyage
       </span>
     </div>
