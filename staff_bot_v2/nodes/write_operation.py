@@ -5,6 +5,8 @@ quote or sale. No model. Rules REG-01/02 (only complete data is written), REG-07
 - `find_or_create_client`: by phone if the material gives one (the database's unique key on (franchise, phone) settles a race),
   otherwise by the exact name (accents and case ignored) ONLY if exactly one client has it; two clients with the same name, or none,
   creates a new one. Merging two different people because they share a name is the worse mistake, so on doubt it creates.
+- `similar_clients` (register agent, 2026-10-10): the existing clients of the franchise whose name is SIMILAR (not the one that `find_or_create_client` would link) to a name about to be registered, so the person is asked whether it is
+  the same one before a duplicate is created. It only lists: nothing is linked or merged here. `write_operation` accepts a `client_id` the person confirmed and checks it belongs to the franchise.
 - `find_repeat`: the same client (by phone, or by that exact name), the same destination and the same departure date, among
   operations that are still alive (REG-07). It only INFORMS: warning once is the confirmation piece's job.
 - **Nothing the person said is thrown away**: a quote that mentions a commission, a supplier or a payment date keeps them (the
@@ -88,6 +90,65 @@ def find_or_create_client(cur, tenant_id: int, name: str, phone: str | None) -> 
     return cur.fetchone()[0], False
 
 
+SIMILAR_CLIENT_THRESHOLD = 0.45   # pg_trgm similarity of the names; OUR starting point, no source. Measured on pairs (2026-10-10): «Valeria bala» ~ «Valerie Bala Duarte» 0.50, «Juan Perez» ~ «Juan Perez Lopez» 0.69, «Pedro Sanchez» ~ «Pablo Sanchez» 0.47 (asked: one tap to say no), «Ana Garcia» ~ «Juan Garcia» 0.44 and «Edgar Duarte» ~ «Valerie Bala Duarte» 0.27 (not asked). Replace it with what real corrections say.
+MAX_SIMILAR_CLIENTS = 3
+
+
+@dataclass(frozen=True)
+class ClientCandidate:
+    id: int
+    name: str
+    operations: int
+    last_destination: str
+
+
+def similar_clients(conn, tenant_id: int, name: str, phone: str | None, *, only_person: int | None = None) -> list[ClientCandidate]:
+    """Existing clients with a name similar to `name`, most similar first, or [] when there is nothing to ask: the phone already names one (it links by phone), the exact name names exactly one
+    (it links by name), or two clients already share the exact name (that is a cleaning for the owner, not a question for each registration). `only_person` (document 44): a person who may see only their own
+    operations is offered only the clients they have operations with, and the counts and the last destination are THEIRS: another person's client is never named to them."""
+    name = clean_name(name)
+    if not name:
+        return []
+    with conn.cursor() as cur:
+        if phone:
+            cur.execute("SELECT 1 FROM clients WHERE tenant_id = %s AND phone_e164 = %s", (tenant_id, phone))
+            if cur.fetchone():
+                return []
+        cur.execute("SELECT count(*) FROM clients WHERE tenant_id = %s AND unaccent(lower(name)) = unaccent(lower(%s))", (tenant_id, name))
+        if cur.fetchone()[0] >= 1:
+            return []
+        cur.execute(
+            """
+            SELECT c.id, c.name,
+                   (SELECT count(*) FROM operations o WHERE o.client_id = c.id AND o.tenant_id = c.tenant_id AND (%(p)s::int IS NULL OR o.vendedor_id = %(p)s)),
+                   COALESCE((SELECT o.destination FROM operations o WHERE o.client_id = c.id AND o.tenant_id = c.tenant_id AND (%(p)s::int IS NULL OR o.vendedor_id = %(p)s) ORDER BY o.id DESC LIMIT 1), '')
+            FROM clients c
+            WHERE c.tenant_id = %(t)s AND similarity(unaccent(lower(c.name)), unaccent(lower(%(n)s))) >= %(threshold)s
+              AND (%(p)s::int IS NULL OR EXISTS (SELECT 1 FROM operations x WHERE x.client_id = c.id AND x.tenant_id = c.tenant_id AND x.vendedor_id = %(p)s))
+            ORDER BY similarity(unaccent(lower(c.name)), unaccent(lower(%(n)s))) DESC, c.id
+            LIMIT %(limit)s
+            """,
+            {"t": tenant_id, "n": name, "threshold": SIMILAR_CLIENT_THRESHOLD, "limit": MAX_SIMILAR_CLIENTS, "p": only_person})
+        return [ClientCandidate(*row) for row in cur.fetchall()]
+
+
+def clients_by_id(conn, tenant_id: int, ids: list[int], *, only_person: int | None = None) -> list[ClientCandidate]:
+    """The clients of the franchise with these ids, in the order given (an id that is not the franchise's, or is gone, is left out): a stored question carries ids and the answer is read against what is there now.
+    `only_person`: the counts and the last destination are that person's own (document 44)."""
+    if not ids:
+        return []
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT c.id, c.name,
+                   (SELECT count(*) FROM operations o WHERE o.client_id = c.id AND o.tenant_id = c.tenant_id AND (%(p)s::int IS NULL OR o.vendedor_id = %(p)s)),
+                   COALESCE((SELECT o.destination FROM operations o WHERE o.client_id = c.id AND o.tenant_id = c.tenant_id AND (%(p)s::int IS NULL OR o.vendedor_id = %(p)s) ORDER BY o.id DESC LIMIT 1), '')
+            FROM clients c WHERE c.tenant_id = %(t)s AND c.id = ANY(%(ids)s)
+            """, {"t": tenant_id, "ids": ids, "p": only_person})
+        found = {row[0]: ClientCandidate(*row) for row in cur.fetchall()}
+    return [found[i] for i in ids if i in found]
+
+
 def find_repeat(conn, tenant_id: int, *, client_name: str, client_phone: str | None, destination: str | None,
                 departure_date: date | None) -> RepeatOperation | None:
     """An alive operation of the same client to the same place on the same date (REG-07), or None. Needs all three:
@@ -155,7 +216,13 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
                 supplier_id = find_or_create_supplier(cur, tenant_id, salesperson_id, data.supplier_name, proposal_id)
             elif is_sale and not (closed_history(data, today) and "supplier" in data.unknown_fields):
                 raise NotReadyError("a sale needs a supplier")   # `missing` already says it; this keeps the write from relying on it
-            client_id, created_client = find_or_create_client(cur, tenant_id, data.primary_passenger, data.client_phone)
+            if data.client_id is not None:  # a client the person confirmed is the one: the foreign key does not tie it to the franchise, this does
+                cur.execute("SELECT 1 FROM clients WHERE id = %s AND tenant_id = %s", (data.client_id, tenant_id))
+                if cur.fetchone() is None:
+                    raise NotReadyError(f"client {data.client_id} is not a client of this franchise")
+                client_id, created_client = data.client_id, False
+            else:
+                client_id, created_client = find_or_create_client(cur, tenant_id, data.primary_passenger, data.client_phone)
             cur.execute(
                 """
                 INSERT INTO operations (

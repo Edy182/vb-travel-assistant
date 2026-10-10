@@ -74,6 +74,22 @@ def resolve_supplier(conn, tenant_id: int, name: str | None) -> SupplierMatch:
     return SupplierMatch(Outcome.NONE)
 
 
+MAX_DIRECTORY_FOR_THE_AGENT = 40   # OUR limit (no source): a franchise with more suppliers shows the 40 it uses most; the rest is still found by the exact and similar match of `resolve_supplier`
+
+
+def directory_by_use(conn, tenant_id: int, limit: int = MAX_DIRECTORY_FOR_THE_AGENT) -> list[tuple[int, str]]:
+    """`(id, name)` of the franchise's active suppliers, the ones with more operations first (then by name): what the register agent chooses among. Most used first because it is what people mean most often."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT s.id, s.name FROM suppliers s
+            WHERE s.tenant_id = %s AND s.deleted_at IS NULL
+            ORDER BY (SELECT count(*) FROM operations o WHERE o.supplier_id = s.id AND o.tenant_id = s.tenant_id) DESC, s.name
+            LIMIT %s
+            """, (tenant_id, limit))
+        return [(row[0], row[1]) for row in cur.fetchall()]
+
+
 def list_suppliers(conn, tenant_id: int, limit: int = 10) -> tuple[Candidate, ...]:
     """The franchise's active suppliers, alphabetical, for when the person has to pick one and none was recognised."""
     with conn.cursor() as cur:

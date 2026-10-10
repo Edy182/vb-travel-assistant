@@ -86,6 +86,7 @@ class OperationData:
     operation_date: date | None = None        # the day a QUOTE was made or a SALE was closed (the day the client said yes): always asked, never assumed (REG-21, 2026-10-06)
     unknown_fields: tuple[str, ...] = ()      # «commission» and/or «supplier»: the person does not remember them. Only honored for a sale already settled whose trip already happened (`closed_history`): it is saved without them (2026-10-05)
     operation_date_precision: str | None = None   # None = a real day. "month" = only the month is known: `operation_date` is the first of it. "unknown" = the person said they do not remember: it is NOT a date, the bot asks for at least the month (REG-21)
+    client_id: int | None = None              # an EXISTING client the person confirmed is the one (register agent, 2026-10-10): the write uses it instead of looking the client up by phone or exact name, and checks it belongs to the franchise
 
     def with_(self, **changes) -> "OperationData":
         return replace(self, **changes)

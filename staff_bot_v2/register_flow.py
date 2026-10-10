@@ -46,7 +46,8 @@ from staff_bot_v2.nodes.prepare_material import ID_NOTE, ModelFile, prepare_mate
 from staff_bot_v2.nodes.transcribe_document import transcribe_documents
 from staff_bot_v2.nodes.convert_operation import can_convert, find_convertible_quotes, load_quote
 from staff_bot_v2.nodes.resolve_supplier import Outcome as SupplierOutcome
-from staff_bot_v2.nodes.resolve_supplier import resolve_supplier
+from staff_bot_v2.nodes.resolve_supplier import directory_by_use, resolve_supplier
+from staff_bot_v2.nodes.write_operation import clients_by_id, similar_clients
 from staff_bot_v2.operation_data import (
     CURRENCIES, QUOTE_REQUIRED, SALE_EXTRA, Field, Kind, OperationData, clean_name, closed_history, clear_stale_unknown_date, has_last_name, missing, problems,
 )
@@ -166,6 +167,86 @@ def _ask_field(conn, user: User, draft_id: int, data: OperationData, field: Fiel
     return {"output": messages}
 
 
+def _decide_supplier_reply(conn, adapter, user: User, draft, text: str, today: date, question: str | None) -> dict | None:
+    """The reply to «¿con qué proveedor es?», read by the register agent against the franchise's directory (flag on): the entry it means, a new name, «no me acuerdo» or one more question. None when it said nothing usable or the
+    model failed: the caller keeps what it always did (the text as typed). A second unclear answer is not asked a third time by the agent: the plain question comes back."""
+    data, doubts, draft_id = draft.data, dict(draft.doubts), draft.id
+    forgettable = closed_history(data, today)
+    try:
+        decision = register_agent.decide_supplier(conn, user["tenant_id"], adapter, reply=text, directory=directory_by_use(conn, user["tenant_id"]), forgettable=forgettable, question=question,
+                                                  salesperson_id=user["salesperson_id"])
+    except llm.InvalidOutputError:
+        return None
+    if decision is None:
+        return None
+    if decision.kind == "choose":
+        return advance(conn, user, draft_id, data.with_(supplier_id=decision.supplier_id, supplier_name=decision.name), _without(doubts, "supplier"), today=today)
+    if decision.kind == "new":
+        return advance(conn, user, draft_id, data.with_(supplier_id=None, supplier_name=decision.name), _without(doubts, "supplier"), today=today)
+    if decision.kind == "forgot":
+        return advance(conn, user, draft_id, data.with_(unknown_fields=(*data.unknown_fields, "supplier")), doubts, today=today)
+    if question:   # it already asked once and the answer is still not a supplier: the plain question, with a note
+        return _ask_field(conn, user, draft_id, data, Field.SUPPLIER, note="No pude ubicar el proveedor. Dime solo su nombre.", forgettable=forgettable)
+    return _ask_field(conn, user, draft_id, data, Field.SUPPLIER, agent_question=decision.text, forgettable=forgettable)
+
+
+def _operations_phrase(c) -> str:
+    return f"{c.operations} operación" + ("" if c.operations == 1 else "es") + (f", la última a {c.last_destination}" if c.last_destination else "")
+
+
+def _ask_if_same_client(conn, user: User, draft_id: int, data: OperationData, doubts: dict) -> dict | None:
+    """Before a NEW registration is proposed: when the name is similar to the name of a client the franchise already has (and no phone or exact name would link it), ask whether it is the same person, once per name. Only with the register agent on:
+    the person's words are read by it. Returns the question as a state update, or None when there is nothing to ask."""
+    if not register_agent.enabled() or not data.primary_passenger or data.client_id is not None:
+        return None
+    if doubts.get("client_checked") == afd.normalize(data.primary_passenger):
+        return None
+    candidates = similar_clients(conn, user["tenant_id"], data.primary_passenger, data.client_phone, only_person=permissions.only_person(user))   # a person who sees only their own is offered only their own clients (document 44)
+    return _ask_client(conn, user, draft_id, data, candidates) if candidates else None
+
+
+def _ask_client(conn, user: User, draft_id: int, data: OperationData, candidates, *, ask_text: str | None = None) -> dict:
+    """«Ya tengo a X (n operaciones). ¿Es la misma persona?» with buttons (a tap is the shortcut) that also takes typed words (`free_text_ok`: the agent reads them). The text is written by the code; `ask_text` is the agent's own
+    question when the person's answer did not say."""
+    typed = data.primary_passenger or ""
+    if len(candidates) == 1:
+        c = candidates[0]
+        ask = ask_text or f"Ya tengo a «{c.name}» ({_operations_phrase(c)}). ¿«{typed}» es la misma persona?"
+        options = [Option(f"c:{c.id}", "Sí, es la misma"), Option("new", "No, es otra persona")]
+    else:
+        ask = ask_text or f"Ya tengo clientes con un nombre parecido a «{typed}». ¿Es alguno de ellos?"
+        options = [Option(f"c:{c.id}", c.name, _operations_phrase(c)) for c in candidates] + [Option("new", "Es otra persona")]
+    subject = {"flow": FLOW, "purpose": "client_match", "field": Field.PRIMARY_PASSENGER.value, "fields": [Field.PRIMARY_PASSENGER.value], "draft_id": draft_id, "operation_kind": data.kind.value,
+               "have": _describe(data), "note": None, "ask": ask, "typed": typed, "candidates": [c.id for c in candidates], "free_text_ok": True, "conversion": False}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.COMPLETE_DRAFT, subject, options, draft_id=draft_id)
+    return {"output": messages}
+
+
+def _answer_client_match(conn, adapter, user: User, draft, subject: dict, chosen: dict, today: date) -> dict:
+    """The answer to «¿es la misma persona?»: a tap (the id comes from the buttons WE stored) or words (read by the agent against the candidates as they are NOW). «Sí» attaches the registration to the existing client
+    (`client_id` and its name); «No» keeps the name as it was and does not ask again for it; an unclear answer is asked once more, in the agent's words."""
+    data, doubts = draft.data, dict(draft.doubts)
+    tenant = user["tenant_id"]
+    candidates = clients_by_id(conn, tenant, [int(i) for i in subject.get("candidates", [])], only_person=permissions.only_person(user))
+    typed = subject.get("typed") or data.primary_passenger or ""
+    if "value" in chosen:
+        if chosen["value"] == "new":
+            return advance(conn, user, draft.id, data, {**doubts, "client_checked": afd.normalize(data.primary_passenger or "")}, today=today)
+        picked = [c for c in candidates if f"c:{c.id}" == chosen["value"]]
+        if not picked:   # the client is gone: nothing to attach to, the registration goes on as a new one
+            return advance(conn, user, draft.id, data, {**doubts, "client_checked": afd.normalize(data.primary_passenger or "")}, today=today)
+        return advance(conn, user, draft.id, data.with_(client_id=picked[0].id, primary_passenger=picked[0].name), {**doubts, "client_checked": afd.normalize(picked[0].name)}, today=today)
+    try:
+        decision = register_agent.decide_client(conn, tenant, adapter, reply=chosen["text"], typed_name=typed, candidates=candidates, question=subject.get("ask"), salesperson_id=user["salesperson_id"]) if candidates else None
+    except llm.InvalidOutputError:
+        decision = None
+    if decision is not None and decision.kind == "use":
+        return advance(conn, user, draft.id, data.with_(client_id=decision.client_id, primary_passenger=decision.name), {**doubts, "client_checked": afd.normalize(decision.name)}, today=today)
+    if decision is not None and decision.kind == "new" or not candidates:
+        return advance(conn, user, draft.id, data, {**doubts, "client_checked": afd.normalize(data.primary_passenger or "")}, today=today)
+    return _ask_client(conn, user, draft.id, data, candidates, ask_text=(decision.text if decision is not None else None))
+
+
 def _ask_if_settled(conn, user: User, draft_id: int, data: OperationData) -> dict:
     """A sale of a trip that already happened: is it already paid? Two buttons (Edgar, 2026-10-05). «Sí» marks it paid (`paid_in_full`): the due date is not asked, the commission and the supplier may be «sin dato», and the payment of the
     whole price is written with the sale; «No» goes on as any sale."""
@@ -259,6 +340,8 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
     missing, propose the registration. Returns a state update."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     month_only = False
+    if data.client_id is not None and doubts.get("client_checked") != afd.normalize(data.primary_passenger or ""):   # the name was corrected after the person confirmed an existing client: that confirmation was about the other name
+        data = data.with_(client_id=None)
     data, doubts = _adopt_supplier(conn, tenant_id, data, doubts)
     data = clear_stale_unknown_date(data)   # «no me acuerdo» is only a mark while there is no date: a day or a month that arrives replaces it
     data, asked, note, notices = _settle_problems(data)  # REG-11: a wrong value is never kept nor guessed
@@ -284,6 +367,8 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
     if asked is None:
         operation_id = drafts.draft_operation_id(conn, tenant_id, person, draft_id)
         if operation_id is None:
+            if (same := _ask_if_same_client(conn, user, draft_id, data, doubts)) is not None:   # a similar client exists: ask before a duplicate is created (register agent, flag on)
+                return same
             _, messages = registration.propose_registration(conn, tenant_id, person, data, today=today, doubts=doubts, draft_id=draft_id)
         else:  # the draft converts a quote: the proposal holds the quote's VERSION as it is now, and the write is refused if it moved
             quote = load_quote(conn, tenant_id, operation_id)
@@ -492,6 +577,8 @@ def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, toda
         if not clean_name(text) or len(text) > MAX_NAME_CHARS:
             return _ask_field(conn, user, draft_id, data, field, note="No pude leer el destino.")
         return advance(conn, user, draft_id, data.with_(destination=clean_name(text)), _without(doubts, "destination"), today=today)
+    if field == Field.SUPPLIER and register_agent.enabled() and (settled := _decide_supplier_reply(conn, adapter, user, draft, text, today, question)) is not None:   # the agent reads it against the directory (flag on)
+        return settled
     if field == Field.SUPPLIER and closed_history(data, today):   # read, not taken as typed: it may be «no me acuerdo»
         said = read_material(conn, user["tenant_id"], adapter, material=f"Proveedor: {text}", kind=data.kind, today=today, salesperson_id=user["salesperson_id"], question=question)
         if clean_name(said.data.supplier_name):
@@ -794,6 +881,8 @@ def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date, st
             return advance(conn, user, draft.id, data.with_(commission_currency=chosen["value"]), doubts, today=today)
         if kind == QuestionKind.WHICH_CURRENCY:
             return advance(conn, user, draft.id, data.with_(currency=chosen["value"]), _without(doubts, "currency"), today=today)
+        if kind == QuestionKind.COMPLETE_DRAFT and subject.get("purpose") == "client_match":
+            return _answer_client_match(conn, adapter, user, draft, subject, chosen, today)
         if kind == QuestionKind.COMPLETE_DRAFT:
             return _fill_fields(conn, adapter, user, draft, _fields_of(subject), chosen["text"], today, subject.get("agent_question"))
         if kind == QuestionKind.FIX_WHAT:
