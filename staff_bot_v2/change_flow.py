@@ -28,25 +28,27 @@ from datetime import date
 from decimal import Decimal
 
 from staff_bot_v2 import permissions
-from staff_bot_v2 import cancel_agent, change_agent, confirm, llm, spend, wording
+from staff_bot_v2 import cancel_agent, change_agent, confirm, llm, register_agent, spend, wording
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import in_focus, with_focus
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
 from staff_bot_v2.nodes.change_tools import (FIELDS, Change, ChangeConflict, OperationForChange, apply_changes, cancel_operation, can_change, is_risky, load_operation, parse_value, settle_year,
-                                             payments_of, reactivate_operation, record_cancel_intent, record_intent, refusal, text_of)
+                                             move_operation_to_client, payments_of, reactivate_operation, record_cancel_intent, record_intent, record_move_intent, refusal, text_of)
 from staff_bot_v2.nodes.interpret_change import ChangeItem, check_items, interpret_change
 from staff_bot_v2.nodes.interpret_reason import CheckedReason, interpret_reason
 from staff_bot_v2.nodes.find_operation import folio_in
 from staff_bot_v2.nodes.payment_tools import find_operations, recent_operations
-from staff_bot_v2.summaries import cancel_summary, change_summary, format_date, format_money, reactivate_summary
+from staff_bot_v2.nodes.write_operation import candidates_for_move
+from staff_bot_v2.summaries import cancel_summary, change_summary, format_date, format_money, move_client_summary, reactivate_summary
 
 FLOW = "change"
 CHANGE_REQUEST, CANCEL_REQUEST = 5, 6
 ACTION_CHANGE = "change_operation"
 ACTION_CANCEL = "cancel_operation"
 ACTION_REACTIVATE = "reactivate_operation"
-ACTIONS = (ACTION_CHANGE, ACTION_CANCEL, ACTION_REACTIVATE)
+ACTION_MOVE_CLIENT = "move_client"   # an operation saved under one client is attached to ANOTHER existing client (document 06, 2026-10-10)
+ACTIONS = (ACTION_CHANGE, ACTION_CANCEL, ACTION_REACTIVATE, ACTION_MOVE_CLIENT)
 NO_PERMISSION_WHO = "el dueño de esa operación o de la franquicia"
 WHAT_CAN_BE_CHANGED = ("Puedo cambiar el precio, la comisión, las fechas, el destino, el hotel, el nombre o el teléfono del cliente, el proveedor, la moneda y otros datos de la operación. "
                        "Dime cuál y el valor nuevo, por ejemplo «el precio es 52,000».")
@@ -167,6 +169,8 @@ def change_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: in
             return _say(ResultType.UNCLEAR)   # never guess a change
         if answer is None:
             if checked.unclear:
+                if (moved := _maybe_move_to_client(conn, agent_adapter or adapter, user, operation, text)) is not None:   # the fixed reading found nothing: is it «attach it to the client that already exists»? (register agent, flag on)
+                    return moved
                 if checked.say:   # the change agent's own words: it is not a change, or it cannot tell which one (nothing is written)
                     return with_focus(_say(ResultType.GENERAL_ANSWER, text=checked.say), operation.id)
                 return _not_done(WHAT_CAN_BE_CHANGED, operation.id)
@@ -301,6 +305,40 @@ def start_cancel(conn, user: User, operation_id: int) -> dict:
     return _ask_reason(conn, user, operation, "")
 
 
+def _maybe_move_to_client(conn, adapter: llm.ProviderAdapter, user: User, operation: OperationForChange, text: str) -> dict | None:
+    """«Adjúntala al cliente que ya existe»: the message the fixed reading could not use is read by the register agent against the clients that could be the one (`candidates_for_move`, built from the database and limited to
+    what this person may see), and a clear request becomes a proposal to move the operation, confirmed like every change. None when the flag is off, there is nobody to move it to, or it is not that: the caller keeps
+    its fixed note. A model failure is None too. A question of the agent is said as plain text and the operation stays in focus, so the answer finds it again."""
+    if not register_agent.enabled() or not operation.open:
+        return None
+    if not can_change(operation.owner_id, salesperson_id=user["salesperson_id"], is_owner=user["role"] == "owner"):
+        return None
+    candidates = candidates_for_move(conn, user["tenant_id"], text, operation.client_id, operation.client, only_person=permissions.only_person(user))
+    if not candidates:
+        return None
+    try:
+        decision = register_agent.decide_move(conn, user["tenant_id"], adapter, message=text, operation=f"{'sale' if operation.type == 'sale' else 'quote'} of «{operation.client}» to {operation.destination} (folio {operation.folio})",
+                                              candidates=candidates, salesperson_id=user["salesperson_id"])
+    except llm.InvalidOutputError:
+        return None
+    if decision is None:
+        return None
+    if decision.kind == "ask":
+        return with_focus(_say(ResultType.GENERAL_ANSWER, text=decision.text), operation.id)
+    return _propose_move(conn, user, operation, decision.client_id, decision.name, decision.operations, text)
+
+
+def _propose_move(conn, user: User, operation: OperationForChange, client_id: int, client_name: str, client_operations: int, text: str) -> dict:
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    data = {"operation_id": operation.id, "client_id": client_id, "client": client_name, "source_text": text[-500:]}
+    proposal = confirm.create_proposal(conn, tenant_id, person, ACTION_MOVE_CLIENT, data, version_read=operation.version,
+                                       before={"operation_id": operation.id, "version": operation.version, "client_id": operation.client_id, "client": operation.client})
+    record_move_intent(conn, tenant_id, person, operation.id, client_name, proposal.id)
+    summary = move_client_summary(kind=operation.type, client=operation.client, destination=operation.destination, folio=operation.folio, to_client=client_name, to_operations=client_operations,
+                                  alone=operation.other_operations == 0)
+    return _ask(confirm.proposal_messages(proposal.id, summary), operation.id)
+
+
 def _propose_reactivate(conn, user: User, operation: OperationForChange, text: str) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     reason = operation.values.get("closure_reason")
@@ -335,6 +373,11 @@ def change_executor(tenant_id: int, salesperson_id: int, *, is_owner: bool):
                 was = {"cancelled": "cancelada", "lost": "perdida"}.get(back.previous_status, back.previous_status)
                 return {"change": True, "operation_id": back.operation_id, "kind": back.type, "client": back.client, "destination": back.destination, "folio": back.folio,
                         "changes": [{"label": "el estado", "before": was, "after": "activa"}]}   # said as a change of state: no new wording
+            if proposal.action == ACTION_MOVE_CLIENT:
+                moved = move_operation_to_client(conn, tenant_id, salesperson_id, is_owner, operation_id=int(data["operation_id"]), client_id=int(data["client_id"]),
+                                                 version_read=proposal.version_read, proposal_id=proposal.id, commit=False)
+                return {"change": True, "operation_id": moved.operation_id, "kind": moved.type, "client": moved.client_after, "destination": moved.destination, "folio": moved.folio,
+                        "changes": [{"label": "el cliente", "before": moved.client_before, "after": moved.client_after}]}   # said as a change of a data: no new wording
             if proposal.action == ACTION_CANCEL:
                 cancelled = cancel_operation(conn, tenant_id, salesperson_id, is_owner, operation_id=int(data["operation_id"]), reason=data["reason"], detail=data.get("detail"),
                                              version_read=proposal.version_read, proposal_id=proposal.id, commit=False)
@@ -365,6 +408,8 @@ def correct_proposal(conn, user: User, proposal: confirm.Proposal) -> dict:
     text = proposal.data.get("source_text", "")
     if proposal.action == ACTION_REACTIVATE:   # nothing in a reactivation can be corrected: it is set aside and nothing is written
         return _say(ResultType.GENERAL_ANSWER, text="Va, no la reactivo. Si quieres otra cosa dime qué necesitas.")
+    if proposal.action == ACTION_MOVE_CLIENT:   # nothing in a move can be corrected: it is set aside and nothing is written
+        return with_focus(_say(ResultType.GENERAL_ANSWER, text="Va, no la paso. Si quieres otra cosa dime qué necesitas."), operation_id)
     if proposal.action == ACTION_CANCEL:
         operation = load_operation(conn, tenant_id, operation_id)
         if operation is None:

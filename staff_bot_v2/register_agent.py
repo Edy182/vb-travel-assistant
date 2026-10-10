@@ -358,3 +358,73 @@ def decide_client(conn, tenant_id: int, adapter, *, reply: str, typed_name: str,
         return ClientDecision("new")
     text = " ".join((step.text or "").split())[:MAX_TEXT_CHARS]
     return ClientDecision("ask", text=text) if text else None
+
+
+# ---- moving a SAVED operation to another existing client ----
+
+class MoveStep(BaseModel):
+    tool: Literal["move", "ask", "none"] = Field(description="The ONE tool to call. move: the message clearly asks to attach THIS operation to one of the existing clients of the list. ask: they want to move it but it is not clear which. none: it is not a request to move it to an existing client.")
+    number: int | None = Field(default=None, description="move only: the NUMBER of the client in the list. Null with the other tools.")
+    text: str | None = Field(default=None, description="ask only: ONE short question in Mexican Spanish, plain text. Null with the other tools.")
+
+
+MOVE_PROMPT = f"""<role>
+A salesperson at a Mexican travel agency wrote a message about a quote or a sale that is already saved. The bot's fixed reader could not use it as a change of one of the operation's data. You decide whether they are asking to ATTACH this operation to a client the franchise already has (because it was saved under a spelling of the name that created a second client), calling exactly ONE tool.
+</role>
+
+<inputs>
+You are given the operation (its type, its client, its destination and folio), the numbered list of the existing clients that could be the one they mean (each with how many operations it has and the destination of the last one) and the person's message.
+</inputs>
+
+<definitions>
+Tools:
+- move(number): the message clearly asks to attach, move or consider this operation as belonging to that existing client of the list, in any words («adjúntala al cliente que ya existe», «es el mismo cliente que…», «pásala a Valerie Bala Duarte», «júntala con la otra»). Give its number.
+- ask(text): they want it attached to an existing client but it could be two of the list, or the message does not say which: ONE short question in Mexican Spanish.
+- none(): it is not that: renaming the client, changing a price or a date, or anything else. Nothing is done.
+</definitions>
+
+<rules>
+- Use only numbers of the list. Renaming («cámbiale el nombre a…», «considérala como Valerie») is NOT moving: none.
+- When in doubt between move and none, none. When in doubt between two clients of the list, ask.
+- Speak as a colleague, without internal words (list, number, tool).
+</rules>
+
+<examples>
+<example>
+The operation is under «Valeria bala», the list has «1. Valerie Bala Duarte (1 operaciones, la última a Cancún)» and the message says «debes adjuntarla en el mismo cliente que ya existe, Valerie Bala Duarte»: move(1).
+</example>
+<example>
+The message says «ponle Valerie al nombre»: none.
+</example>
+<example>
+The list has two clients with similar names and the message says «es el mismo cliente de antes»: ask which of the two.
+</example>
+</examples>
+
+{prompts.untrusted("decide whether they ask to attach it to an existing client")}"""
+
+
+@dataclass(frozen=True)
+class MoveDecision:
+    kind: Literal["move", "ask"]
+    client_id: int | None = None
+    name: str | None = None
+    operations: int = 0
+    text: str | None = None
+
+
+def decide_move(conn, tenant_id: int, adapter, *, message: str, operation: str, candidates: list[ClientCandidate], salesperson_id: int | None = None) -> MoveDecision | None:
+    """Whether the message asks to attach the saved operation to one of `candidates` (a list the code built from the database; the model chooses a POSITION in it), and which; or one more question. None when it is not
+    that or it said nothing usable: the caller keeps what it always did. Raises `llm.InvalidOutputError` if the model cannot fill the schema twice."""
+    listed = "\n".join(f"{i}. {c.name} ({c.operations} operaciones{', la última a ' + c.last_destination if c.last_destination else ''})" for i, c in enumerate(candidates, start=1))
+    user = f"Operation: {operation}\nExisting clients that could be the one:\n{listed}\nMessage: {json.dumps(message, ensure_ascii=False)}"
+    step = spend.call_model_with_spend(conn, tenant_id, NODE, adapter, system=MOVE_PROMPT, user=user, schema=MoveStep, salesperson_id=salesperson_id, max_tokens=MAX_OUTPUT_TOKENS).output
+    if step.tool == "move":
+        if step.number is not None and 1 <= step.number <= len(candidates):
+            chosen = candidates[step.number - 1]
+            return MoveDecision("move", client_id=chosen.id, name=chosen.name, operations=chosen.operations)
+        return None
+    if step.tool == "ask":
+        text = " ".join((step.text or "").split())[:MAX_TEXT_CHARS]
+        return MoveDecision("ask", text=text) if text else None
+    return None

@@ -2953,6 +2953,60 @@ def register_lists_gisela_s_chat_end_to_end(scene):
     return ("ok", "") if rows == [(VALERIE, hotel_do)] and len(clients_of(scene)) == 6 else ("WRONG", f"{rows} / clients {clients_of(scene)}")
 
 
+# --- moving a SAVED operation to another existing client (document 06; 2026-10-10, Edgar's chat). Run with `--register-agent --only register_lists_move` ---
+
+def a_case_of_two_clients(scene):
+    """«Valerie Bala Duarte» already has a quote; the new one was saved under «Valeria bala». Returns (the new operation, the existing client's id)."""
+    existing = scene.operation(VALERIE, "Cancún")
+    new = scene.operation("Valeria bala", "Vancouver")
+    client = scene.rows("SELECT client_id FROM operations WHERE tenant_id = %s AND id = " + str(int(existing)))[0][0]
+    return new, client
+
+
+def client_of_operation(scene, operation_id):
+    return scene.rows("SELECT client_id FROM operations WHERE tenant_id = %s AND id = " + str(int(operation_id)))[0][0]
+
+
+def tap(sent, label):
+    return option_button(sent, label)
+
+
+def register_lists_move_edgar_s_message_attaches_the_operation_to_the_existing_client(scene):
+    """Edgar's chat of 2026-10-09: «Debes adjuntarla en el mismo cliente que ya existe en el sistema que se llama Valerie Bala Duarte» got «No estoy seguro». With the agent it is a proposal to move the operation, and only the tap moves it."""
+    new, existing_client = a_case_of_two_clients(scene)
+    sent = scene.say("Debes adjuntarla en el mismo cliente que ya existe en el sistema que se llama Valerie Bala Duarte.")
+    if "varias" in text_of(sent) and tap(sent, "Valeria") is not None:   # the message names the other client too: the bot asks WHICH operation first (the existing behavior), and the person taps the new one
+        sent = scene.say(button=tap(sent, "Valeria"))
+    if not has_buttons(sent) or "pasar" not in text_of(sent) or VALERIE not in text_of(sent):
+        return "OTHER", text_of(sent)[:300]
+    if client_of_operation(scene, new) == existing_client:
+        return "WRONG", "moved before the tap"
+    scene.say(button=proposal_button(sent, "ok"))
+    return ("ok", "") if client_of_operation(scene, new) == existing_client else ("WRONG", f"client {client_of_operation(scene, new)} instead of {existing_client}")
+
+
+def register_lists_move_other_ways_of_saying_it(scene):
+    new, existing_client = a_case_of_two_clients(scene)
+    sent = scene.say("la cotización de Valeria bala es del mismo cliente que Valerie Bala Duarte, júntalas")
+    if "varias" in text_of(sent) and tap(sent, "Valeria") is not None:
+        sent = scene.say(button=tap(sent, "Valeria"))
+    if not has_buttons(sent) or VALERIE not in text_of(sent):
+        return "OTHER", text_of(sent)[:300]
+    scene.say(button=proposal_button(sent, "ok"))
+    return ("ok", "") if client_of_operation(scene, new) == existing_client else ("WRONG", "not moved")
+
+
+def register_lists_move_a_rename_is_not_a_move(scene):
+    """The first message of Edgar's chat («considérala como Valerie bala») is a RENAME: it must keep being one, never a move to «Valerie Bala Duarte»."""
+    new, existing_client = a_case_of_two_clients(scene)
+    sent = scene.say("la cotización de Valeria bala ponle el nombre Valerie bala")
+    if "varias" in text_of(sent) and tap(sent, "Valeria") is not None:
+        sent = scene.say(button=tap(sent, "Valeria"))
+    if client_of_operation(scene, new) == existing_client or "pasar" in text_of(sent):
+        return "WRONG", text_of(sent)[:300]
+    return ("ok", "") if "Valerie bala" in text_of(sent) else ("OTHER", text_of(sent)[:300])
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 
