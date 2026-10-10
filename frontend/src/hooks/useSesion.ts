@@ -51,8 +51,10 @@ export function useSesion() {
           staff_activos: Number(s?.staff_activos ?? 1),
           es_dueno: Boolean(s?.es_dueno),
           ver_como: s?.ver_como ?? null,
-          nombre: String(s?.vendedor_nombre ?? ""),
-          franquicia: String(s?.tenant_name ?? ""),
+          // Al ver como otra franquicia, la sesión sigue siendo la de quien entró (el admin): su nombre no es el de la persona de esa franquicia,
+          // así que el saludo no lleva nombre, y la franquicia es la que se está viendo.
+          nombre: s?.ver_como ? "" : String(s?.vendedor_nombre ?? ""),
+          franquicia: String(s?.ver_como?.nombre || s?.tenant_name || ""),
           restringido: Boolean(s?.restringido),
           permisos: {
             ver_todo: s?.permisos?.ver_todo ?? !s?.restringido,
