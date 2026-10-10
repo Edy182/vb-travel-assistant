@@ -37,6 +37,34 @@ QUERIES = [
 PAGES = 2
 MAX_LUMINANCE = 0.46          # 0 = black, 1 = white: the heuristic that stands in for "white text will be readable"; measured on the thumbnail
 MIN_WIDTH = 4000
+EXCLUDED = {
+    "DDhET-updco",
+    "ONdJJPStDJY",
+    "e5sp18O40yA",
+    "fu8cGhFH7R0",
+    "efm0EirfOBQ",
+    "htxSFh0Pxas",
+    "iIqAm41Z-6s",
+    "l7M7_tuqrZI",
+    "uILhNE1VcwA",
+    "pzlucLptJMs",
+    "wF2JJU-A-to",
+    "wedFZeU2JFU",
+    "z88oEUH4Z1I",
+    "-lM3L469FLk",
+    "3B8WUlNGRkI",
+    "3Lwdjy1YuxM",
+    "4BjRH993RtE",
+    "4FRwye7SAiI",
+    "CTIwWCnTL2M",
+    "FzURx0rFhUk",
+    "HY6n735Cu8o",
+    "PCuuOOTo14g",
+    "QCrxbHR1TVg",
+    "RtVpWYvjpOY",
+    "iZKH93ndG0U",
+    "jKZ2iUsaqXk",
+}   # photos Edgar looked at and did not want (scripts/photo_gallery.py)
 MIN_VIVID_SHARE = 0.12        # the hue of a photo counts only if at least this share of its pixels is colorful; fog and night come out without one
 PEOPLE_OR_SIGNS = re.compile(r"\b(man|men|woman|women|person|people|girl|boy|couple|child|kid|crowd|hiker|tourist|sign|text|billboard|logo|flag)\b", re.I)
 
@@ -82,7 +110,7 @@ def main() -> int:
             time.sleep(0.3)
     if QUERIES and candidates:
         json.dump(candidates, open(CACHE, "w", encoding="utf-8"))
-    candidates = [c for c in candidates if c.get("width", 0) >= MIN_WIDTH]
+    candidates = [c for c in candidates if c.get("width", 0) >= MIN_WIDTH and c["id"] not in EXCLUDED]
     print("candidates:", len(candidates))
 
     def measure(item):
