@@ -30,6 +30,19 @@ const TRAMOS = {
 };
 
 export const PALETAS: Record<string, Paleta> = {
+  // La paleta de la foto del día: todo lo que no significa nada por sí mismo toma el acento (`lib/acento.ts`, variables de CSS `--acento*`); lo perdido, el tono
+  // opuesto, que contrasta con él; y lo que significa algo (vencido en rojo, esta semana en ámbar) no se mueve. Las líneas de las gráficas leen el acento con
+  // `useAcento()` (recharts pide un color, no una clase), así que `hex` queda sin uso aquí.
+  acento: {
+    nombre: "Acento de la foto",
+    hex: { principal: "var(--acento-texto)", secundario: "var(--acento-2)" },
+    barraSuave: "bg-[color-mix(in_oklab,var(--acento)_24%,transparent)]",
+    embudo: "bg-[var(--acento)]",
+    punto: "bg-[var(--acento)] ring-4 ring-[color-mix(in_oklab,var(--acento)_28%,transparent)]",
+    anillo: "stroke-[color:var(--acento-texto)]",
+    saldos: { vencido: "bg-red-600", semana: "bg-amber-400", mes: "bg-[var(--acento)]", despues: "bg-slate-300 dark:bg-slate-700" },
+    tramos: { vendidas: "bg-[var(--acento)]", abiertas: "bg-[color-mix(in_oklab,var(--acento)_42%,white)]", perdidas: "bg-[var(--acento-contraste)]", canceladas: "bg-slate-400 dark:bg-slate-500" },
+  },
   // La rosa de la marca, en un tono más suave que el rojo del menú, con grises azulados para lo secundario.
   rosa: {
     nombre: "Rosa",
@@ -99,5 +112,5 @@ export const PALETAS: Record<string, Paleta> = {
 };
 
 // Se elige al compilar (`NEXT_PUBLIC_PALETA=rosa-teal npm run build`); sin variable, la ACTIVA.
-export const ACTIVA = "marino";   // elegida por Edgar (2026-10-08) entre mar, marino y grafito
+export const ACTIVA = "acento";   // Edgar (2026-10-10): el logo y los visuales siguen el color de la foto del día
 export const paleta: Paleta = PALETAS[process.env.NEXT_PUBLIC_PALETA ?? ACTIVA] ?? PALETAS[ACTIVA];

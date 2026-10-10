@@ -143,7 +143,7 @@ export function MonitorStaff() {
             )}
           >
             <div className="flex items-center gap-4 px-5 py-4">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--acento)_16%,transparent)] text-[var(--acento-texto)]">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--acento)_16%,transparent)] text-[color:var(--acento-texto)]">
                 <Bot className="h-4 w-4" strokeWidth={1.5} />
               </div>
               <div className="min-w-0 flex-1">
@@ -169,7 +169,7 @@ export function MonitorStaff() {
               <div className="space-y-1.5 border-t border-black/[0.03] px-5 py-3">
                 {c.vista_previa.map((m, mi) => (
                   <div key={mi} className="flex gap-2 text-[13px]">
-                    <span className={cn("shrink-0 font-semibold", m.role === "user" ? "text-[var(--acento-texto)]" : "text-gray-500")}>
+                    <span className={cn("shrink-0 font-semibold", m.role === "user" ? "text-[color:var(--acento-texto)]" : "text-gray-500")}>
                       {m.role === "user" ? c.nombre.split(" ")[0] + ":" : "Bot:"}
                     </span>
                     <span className="truncate text-gray-700 dark:text-gray-300">{m.content}</span>

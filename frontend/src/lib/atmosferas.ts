@@ -2,10 +2,11 @@
  * Las fotos que van detrás del panel: una lista larga de paisajes (`public/atmosferas.json`, armada por `scripts/build_atmospheres.py` desde
  * Unsplash) y tres fotos propias que valen de respaldo si la lista no carga.
  *
- * La lista guarda enlaces, no archivos: las fotos se piden a la red de Unsplash, como sus términos piden, y la pantalla muestra el crédito
- * del fotógrafo. El orden se baraja con la fecha local de quien mira como semilla: cada día es otro orden, pero siempre el mismo ese día (no se
- * elige al azar al recargar), y a las nueve de la noche en México no pasa al del día siguiente por la hora del servidor. Mientras la pantalla
- * está abierta, pasa a la siguiente foto cada `INTERVALO_MS`.
+ * Una foto por día: la lista se baraja UNA vez con una semilla fija y el día (la fecha local de quien mira, no la del servidor) elige el renglón
+ * que le toca. Así cada día es otra foto, ninguna se repite hasta recorrer toda la lista, y todo el día —y todas las pantallas, y todas las pestañas— muestran
+ * la misma. Quitar fotos de la lista corre el orden, pero nada más.
+ *
+ * La lista guarda enlaces, no archivos: la foto se pide a la red de Unsplash, como sus términos piden, y la pantalla muestra el crédito del fotógrafo.
  */
 
 export interface Foto {
@@ -17,9 +18,6 @@ export interface Foto {
   enlace?: string;     // el perfil del fotógrafo en Unsplash
   tono?: number | null; // el tono dominante (0-359) de lo colorido de la foto; sin tono si es niebla o noche: de ahí sale el acento
 }
-
-/** Cada cuánto cambia la foto mientras la pantalla está abierta. */
-export const INTERVALO_MS = 5_000;
 
 export const RESPALDO: Foto[] = [
   { id: "cumbre", src: "/atmosferas/cumbre.jpg", color: "#7a4636", tono: 25 },
@@ -58,18 +56,12 @@ export async function cargarFotos(): Promise<Foto[]> {
 }
 
 /**
- * La dirección de una foto al tamaño de esta pantalla (sus píxeles reales, con tope de 2560 por lado): Unsplash recorta y comprime en su
- * servidor, así que no se manda ni un píxel de más y no se ve borrosa en una pantalla grande. `crop=entropy` recorta por lo más interesante
- * de la foto y no por el centro.
+ * La dirección de una foto a la resolución real de esta pantalla (con tope de 3840 por lado) y calidad 90: Unsplash recorta y comprime en su servidor, así
+ * que no se manda un píxel de más y no se ve borrosa ni en una pantalla grande. `crop=entropy` recorta por lo más interesante de la foto y no por el centro.
  */
 export function srcDe(foto: Foto, ancho: number, alto: number): string {
   if (!foto.raw) return foto.src;
-  return `${foto.raw}${foto.raw.includes("?") ? "&" : "?"}w=${ancho}&h=${alto}&q=80&auto=format&fit=crop&crop=entropy`;
-}
-
-/** La foto que toca ahora según el reloj: cada recarga cae en otro punto de la lista, y dos pestañas abiertas muestran la misma. */
-export function posicionDelReloj(total: number): number {
-  return Math.floor(Date.now() / INTERVALO_MS) % total;
+  return `${foto.raw}${foto.raw.includes("?") ? "&" : "?"}w=${ancho}&h=${alto}&q=90&auto=format&fit=crop&crop=entropy`;
 }
 
 /** El número del día de quien mira (su fecha local). */
@@ -77,12 +69,12 @@ function numeroDeDia(dia: Date): number {
   return Math.floor(Date.UTC(dia.getFullYear(), dia.getMonth(), dia.getDate()) / 86400000);
 }
 
-/** Baraja con una semilla (mulberry32): el mismo día da siempre el mismo orden. */
-export function ordenDelDia<T>(lista: T[], dia: Date): T[] {
-  let semilla = numeroDeDia(dia) >>> 0;
+/** Baraja con una semilla (mulberry32): la misma semilla da siempre el mismo orden. */
+function barajar<T>(lista: T[], semilla: number): T[] {
+  let estado = semilla >>> 0;
   const azar = () => {
-    semilla = (semilla + 0x6d2b79f5) >>> 0;
-    let t = semilla;
+    estado = (estado + 0x6d2b79f5) >>> 0;
+    let t = estado;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
@@ -93,6 +85,13 @@ export function ordenDelDia<T>(lista: T[], dia: Date): T[] {
     [copia[i], copia[j]] = [copia[j], copia[i]];
   }
   return copia;
+}
+
+const SEMILLA_DEL_ORDEN = 20261009;   // fija: cambiarla es cambiar el orden de todas las fotos
+
+/** La foto de un día. */
+export function fotoDelDia(fotos: Foto[], dia: Date): Foto {
+  return barajar(fotos, SEMILLA_DEL_ORDEN)[numeroDeDia(dia) % fotos.length];
 }
 
 /** El saludo según la hora de quien mira. */

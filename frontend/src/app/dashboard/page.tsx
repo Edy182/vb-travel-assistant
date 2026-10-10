@@ -431,7 +431,7 @@ export default function ResumenPage() {
                 indice="mes"
                 series={[
                   { clave: "vendido", nombre: "Vendido" },
-                  { clave: "comision", nombre: "Comisión", color: paleta.hex.secundario },
+                  { clave: "comision", nombre: "Comisión" },
                 ]}
                 formato={pesos}
               />
@@ -538,7 +538,7 @@ function Seccion({
         {enlace ? (
           <Link
             href={enlace.href}
-            className="flex items-center gap-1 text-sm text-[var(--acento-texto)] transition-opacity hover:opacity-70"
+            className="flex items-center gap-1 text-sm text-[color:var(--acento-texto)] transition-opacity hover:opacity-70"
           >
             {enlace.texto} <RiArrowRightLine className="size-4" />
           </Link>

@@ -141,7 +141,7 @@ export default function ChatStaffPage() {
                 </div>
                 {esPersona && (
                   <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--acento)_16%,transparent)]">
-                    <User className="h-3.5 w-3.5 text-[var(--acento-texto)]" strokeWidth={1.5} />
+                    <User className="h-3.5 w-3.5 text-[color:var(--acento-texto)]" strokeWidth={1.5} />
                   </div>
                 )}
               </div>
