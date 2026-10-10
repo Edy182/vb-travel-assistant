@@ -21,7 +21,7 @@ interface Sesion {
   bot_clientes_activo: boolean;
   staff_activos: number;
   es_dueno: boolean;
-  ver_como: { id: number; nombre: string } | null;
+  ver_como: { id: number; nombre: string; dueno?: string } | null;
   nombre: string;         // quien entró (vacío si entró con la puerta de la franquicia)
   franquicia: string;
   restringido: boolean;   // staff: el panel solo le muestra sus propios viajes, salvo lo que el dueño le permita
@@ -51,9 +51,9 @@ export function useSesion() {
           staff_activos: Number(s?.staff_activos ?? 1),
           es_dueno: Boolean(s?.es_dueno),
           ver_como: s?.ver_como ?? null,
-          // Al ver como otra franquicia, la sesión sigue siendo la de quien entró (el admin): su nombre no es el de la persona de esa franquicia,
-          // así que el saludo no lleva nombre, y la franquicia es la que se está viendo.
-          nombre: s?.ver_como ? "" : String(s?.vendedor_nombre ?? ""),
+          // Al ver como otra franquicia, la sesión sigue siendo la de quien entró (el admin): su nombre no es el de la persona de esa franquicia.
+          // El saludo lleva el de su dueño (lo manda el servidor), y la franquicia es la que se está viendo.
+          nombre: s?.ver_como ? String(s.ver_como.dueno ?? "") : String(s?.vendedor_nombre ?? ""),
           franquicia: String(s?.ver_como?.nombre || s?.tenant_name || ""),
           restringido: Boolean(s?.restringido),
           permisos: {
