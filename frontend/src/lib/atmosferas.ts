@@ -17,7 +17,7 @@ export interface Foto {
 }
 
 /** Cada cuánto cambia la foto mientras la pantalla está abierta. */
-export const INTERVALO_MS = 30_000;
+export const INTERVALO_MS = 10_000;
 
 export const RESPALDO: Foto[] = [
   { id: "cumbre", src: "/atmosferas/cumbre.jpg", color: "#7a4636" },
