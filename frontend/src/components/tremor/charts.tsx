@@ -17,10 +17,9 @@
 import { useId } from "react";
 import { Area, AreaChart as GraficaArea, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { SinDatos } from "@/components/tremor/shell";
+import { useAcento } from "@/lib/acento";
 import { paleta } from "@/lib/paleta";
 import { cx } from "@/lib/tremor";
-
-export const COLORES = { principal: paleta.hex.principal, secundario: paleta.hex.secundario, bueno: "#10b981" } as const;
 
 type Punto = Record<string, string | number | null>;
 
@@ -39,6 +38,8 @@ export function AreaChart({
   alto?: number;
 }) {
   const id = useId().replace(/:/g, "");
+  const acento = useAcento();   // la línea principal es el acento del día; la segunda, su tono vecino
+  const COLORES = { principal: acento.texto, secundario: acento.segundo };
   return (
     <div style={{ height: alto }} className="w-full">
       <ResponsiveContainer width="100%" height="100%">

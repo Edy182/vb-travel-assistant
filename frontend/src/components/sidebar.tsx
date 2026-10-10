@@ -125,7 +125,7 @@ export function Sidebar({
             show only a centered toggle. On mobile + desktop-expanded,
             show the normal brand + bell + (mobile-only) close button. */}
         <div className={cn("flex h-16 items-center px-4", narrow ? "md:justify-center md:px-2" : "justify-between px-6")}>
-          <VoyageWordmark className={cn("text-rose-600", narrow && "md:hidden")} />
+          <VoyageWordmark className={cn("text-[color:var(--acento-texto)]", narrow && "md:hidden")} />
           <div className={cn("flex items-center gap-1", narrow && "md:hidden")}>
             {/* Desktop collapse toggle — lives next to the bell when
                 expanded. Hidden on mobile (mobile uses the X button). */}
@@ -205,7 +205,7 @@ export function Sidebar({
                         // se distingue de un vistazo; el sombreado solo, sin
                         // color en la letra, se sentía apagado.
                         isActive
-                          ? "bg-[color-mix(in_oklab,var(--acento)_16%,transparent)] text-[var(--acento-texto)]"
+                          ? "bg-[color-mix(in_oklab,var(--acento)_16%,transparent)] text-[color:var(--acento-texto)]"
                           : "text-gray-700 dark:text-gray-300"
                       )}
                     >

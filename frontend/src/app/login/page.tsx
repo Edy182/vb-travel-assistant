@@ -55,7 +55,7 @@ export default function Login() {
       <FotoDeFondo />
       <div style={SISTEMA} className="relative z-10 flex min-h-dvh items-center justify-center p-4 sm:p-6">
       <div className="cristal-fuerte flex w-full flex-col items-center rounded-2xl p-6 sm:max-w-md sm:p-10">
-        <VoyageWordmark className="scale-125 text-rose-600" />
+        <VoyageWordmark className="scale-125 text-[color:var(--acento-texto)]" />
 
         <div className="mt-8 flex flex-col items-center text-center">
           <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-50">

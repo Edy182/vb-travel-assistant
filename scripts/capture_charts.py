@@ -218,6 +218,21 @@ def main() -> int:
             login_page.screenshot(path=os.path.join(out, f"login_{scheme}.png"), full_page=False)
             anon.close()
             ctx.close()
+        if "--dias" in sys.argv:    # the photo (and the accent that follows it) of the next days: the clock of the page is moved forward
+            for k in range(1, 7):
+                ctx = browser.new_context(viewport={"width": 1360, "height": 900})
+                ctx.add_cookies(cookies)
+                if "--claro" in sys.argv:
+                    ctx.add_init_script("window.localStorage.setItem('voyage.vidrio', 'claro')")
+                ctx.add_init_script("""(() => { const off = %d * 86400000, D = Date;
+                    window.Date = class extends D { constructor(...a) { if (a.length === 0) super(D.now() + off); else super(...a); } static now() { return D.now() + off; } }; })()""" % k)
+                page = ctx.new_page()
+                page.goto(NEXT + "/dashboard")
+                page.wait_for_selector("svg.recharts-surface", timeout=30000)
+                page.wait_for_timeout(3500)
+                page.screenshot(path=os.path.join(out, f"resumen_dia{k}.png"), full_page=False)
+                print("screenshot:", f"resumen_dia{k}")
+                ctx.close()
         if "--todas" in sys.argv:    # what a staff member without switches sees (desktop only)
             staff_login = requests.post(f"{FLASK}/login", json={"email": "vendedor@charts-demo.test", "password": "staff-demo-password"})
             staff_cookies = [{"name": k, "value": v, "domain": "localhost", "path": "/"} for k, v in staff_login.cookies.get_dict().items()]

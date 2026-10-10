@@ -1,13 +1,21 @@
 /**
- * El acento del panel (botones, menú activo, enlaces) sale del tono dominante de la foto que se ve: cambia con ella, con el mismo cruce suave.
- * Lo único que NO cambia es lo que significa algo: el logo, los colores de las gráficas y los de estado (vendida, vencido, esta semana).
+ * El acento del panel sale del tono dominante de la foto del día y lo gobierna todo lo que es «de la marca» en pantalla: el logo, los botones, el menú
+ * activo, el periodo elegido, los enlaces y los colores de las gráficas. Lo único que NO sigue a la foto es lo que significa algo por sí mismo: los
+ * colores de estado (vendida en verde, vencido en rojo, esta semana en ámbar).
  *
- * Se calcula en pesos y se publica como dos variables de CSS en la raíz del documento:
- *   --acento        el relleno (un botón, el periodo elegido): lleva texto blanco, así que se oscurece hasta que el contraste con blanco sea ≥ 4.5;
- *   --acento-texto  el color de un texto o ícono sobre el vidrio: oscuro sobre vidrio claro, claro sobre vidrio oscuro, con contraste ≥ 5 y ≥ 7.
+ * Se calcula aquí y se publica de dos maneras:
+ *   · variables de CSS en la raíz (`--acento`, `--acento-texto`, `--acento-2`, `--acento-contraste`), que usan las clases de Tailwind y el logo;
+ *   · `useAcento()`, para lo que necesita el color como valor (las gráficas de recharts).
+ *
+ * Los cuatro colores:
+ *   relleno     un botón, el periodo elegido: lleva texto blanco, así que se oscurece hasta que el contraste con blanco sea ≥ 4.5;
+ *   texto       un texto, un ícono, el logo o una línea de gráfica sobre el vidrio: oscuro sobre vidrio claro, claro sobre vidrio oscuro (contraste ≥ 5 y ≥ 7);
+ *   segundo     la segunda serie de una gráfica: el tono vecino (+40°), para que dos series se distingan sin salirse de la foto;
+ *   contraste   el tono opuesto (+180°): lo que debe resaltar contra el acento (lo perdido en la barra de Reportes).
  * Una foto sin color (niebla, noche) no tiene tono: ahí el acento es el rosa de la marca. El tono lo mide `scripts/build_atmospheres.py`.
  */
 
+import { useSyncExternalStore } from "react";
 import type { Tema } from "@/lib/tema";
 
 const TONO_DE_LA_MARCA = 347;   // el rosa de Voyage
@@ -39,8 +47,15 @@ const FONDO_OSCURO: Rgb = [10, 12, 18];
 
 const css = ([r, g, b]: Rgb) => `rgb(${r} ${g} ${b})`;
 
-/** Los dos colores del acento para un tono (0-359, o sin tono) y un vidrio. */
-export function acentoDe(tono: number | null | undefined, tema: Tema) {
+export interface Acento {
+  relleno: string;
+  texto: string;
+  segundo: string;
+  contraste: string;
+}
+
+/** Los colores del acento para un tono (0-359, o sin tono) y un vidrio. */
+export function acentoDe(tono: number | null | undefined, tema: Tema): Acento {
   const h = tono ?? TONO_DE_LA_MARCA;
   const s = tono == null ? 0.78 : 0.66;
 
@@ -64,19 +79,47 @@ export function acentoDe(tono: number | null | undefined, tema: Tema) {
       texto = hslARgb(h, s, lt);
     }
   }
-  return { relleno: css(relleno), texto: css(texto) };
+  return {
+    relleno: css(relleno),
+    texto: css(texto),
+    segundo: css(hslARgb((h + 40) % 360, s * 0.85, lt)),
+    contraste: css(hslARgb((h + 180) % 360, 0.7, tema === "oscuro" ? 0.62 : 0.5)),
+  };
+}
+
+// ---- lo que se publica ----
+
+const DEFECTO: Acento = acentoDe(null, "oscuro");
+let actual: Acento = DEFECTO;
+const oyentes = new Set<() => void>();
+
+function suscribir(avisar: () => void) {
+  oyentes.add(avisar);
+  return () => {
+    oyentes.delete(avisar);
+  };
+}
+
+/** El acento de ahora, como valores (para las gráficas); se actualiza cuando cambia la foto o el vidrio. */
+export function useAcento(): Acento {
+  return useSyncExternalStore(suscribir, () => actual, () => DEFECTO);
 }
 
 export function aplicarAcento(tono: number | null | undefined, tema: Tema) {
-  const { relleno, texto } = acentoDe(tono, tema);
+  const nuevo = acentoDe(tono, tema);
   const raiz = document.documentElement.style;
-  raiz.setProperty("--acento", relleno);
-  raiz.setProperty("--acento-texto", texto);
+  raiz.setProperty("--acento", nuevo.relleno);
+  raiz.setProperty("--acento-texto", nuevo.texto);
+  raiz.setProperty("--acento-2", nuevo.segundo);
+  raiz.setProperty("--acento-contraste", nuevo.contraste);
+  actual = nuevo;
+  oyentes.forEach((avisar) => avisar());
 }
 
 /** Al salir del panel, la raíz vuelve al acento de la marca (el de `globals.css`). */
 export function quitarAcento() {
   const raiz = document.documentElement.style;
-  raiz.removeProperty("--acento");
-  raiz.removeProperty("--acento-texto");
+  for (const nombre of ["--acento", "--acento-texto", "--acento-2", "--acento-contraste"]) raiz.removeProperty(nombre);
+  actual = DEFECTO;
+  oyentes.forEach((avisar) => avisar());
 }
