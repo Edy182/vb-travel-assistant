@@ -32,7 +32,7 @@ const selectTriggerStyles = [
     // placeholder
     "data-[placeholder]:text-gray-500 data-[placeholder]:dark:text-gray-500",
     // background color
-    "bg-white dark:bg-gray-950",
+    "bg-white/70 dark:bg-white/10",
     // hover
     "hover:bg-gray-50 hover:dark:bg-white/15",
     // disabled
@@ -140,11 +140,9 @@ const SelectContent = React.forwardRef<
           // heights
           "max-h-[--radix-select-content-available-height]",
           // background color
-          "bg-white dark:bg-gray-950",
+          "cristal-fuerte",
           // text color
           "text-gray-900 dark:text-gray-50",
-          // border color
-          "border-gray-200 dark:border-gray-800",
           // transition
           "will-change-[transform,opacity]",
           // "data-[state=open]:animate-slideDownAndFade",

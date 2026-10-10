@@ -60,7 +60,7 @@ export function Encabezado({
       <h1 className="text-lg font-semibold text-gray-900 sm:text-xl dark:text-gray-50">
         {titulo}
       </h1>
-      <p className="mt-1 text-sm text-gray-500 dark:text-gray-500">{detalle}</p>
+      <p className="mt-1 text-sm text-gray-700 dark:text-gray-500">{detalle}</p>
     </div>
   );
 }
@@ -237,8 +237,6 @@ export const GRIS_NEUTRO = {
   "--color-gray-100": "#f3f4f6",
   "--color-gray-200": "#e5e7eb",
   "--color-gray-300": "#d1d5db",
-  "--color-gray-400": "#b4bac5",   // más claros que los de Tailwind: los textos grises van sobre vidrio oscuro, no sobre blanco
-  "--color-gray-500": "#a0a8b4",
   "--color-gray-600": "#4b5563",
   "--color-gray-700": "#374151",
   "--color-gray-800": "#1f2937",
@@ -258,7 +256,7 @@ export const SISTEMA = { ...ESCALA_REAL, ...GRIS_NEUTRO } as React.CSSProperties
 
 // Sin color de fondo: detrás va la foto del panel (`foto-de-fondo.tsx`, puesta una vez en `dashboard-shell.tsx`).
 /** La superficie de vidrio oscuro donde van las tablas y los formularios: lo que se lee no depende de la foto de atrás. */
-export const CRISTAL = "rounded-xl bg-black/35 p-5 ring-1 ring-white/15 backdrop-blur-xl";
+export const CRISTAL = "cristal rounded-xl p-5";
 
 export function Fondo({ children }: { children: React.ReactNode }) {
   return (

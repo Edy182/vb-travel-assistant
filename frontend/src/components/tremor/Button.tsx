@@ -37,7 +37,7 @@ const buttonVariants = tv({
         // text color
         "text-gray-900 dark:text-gray-50",
         // background color
-        "bg-white dark:bg-white/10",
+        "bg-white/70 dark:bg-white/10",
         //hover color
         "hover:bg-gray-50 dark:hover:bg-white/15",
         // disabled

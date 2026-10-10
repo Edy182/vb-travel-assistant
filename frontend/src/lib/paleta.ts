@@ -67,13 +67,13 @@ export const PALETAS: Record<string, Paleta> = {
   // Azul marino con celeste: sobrio y confiable, de banca y seguros más que de turismo.
   marino: {
     nombre: "Marino",
-    hex: { principal: "#1d4ed8", secundario: "#38bdf8" },
+    hex: { principal: "#3b82f6", secundario: "#38bdf8" },    // un tono más claro que el azul marino de antes: se lee igual sobre vidrio claro y oscuro
     barraSuave: "bg-blue-100 dark:bg-blue-500/20",
-    embudo: "bg-blue-700",
-    punto: "bg-blue-700 ring-4 ring-blue-100 dark:ring-blue-500/20",
-    anillo: "stroke-blue-700",
+    embudo: "bg-blue-500",
+    punto: "bg-blue-500 ring-4 ring-blue-100 dark:ring-blue-500/20",
+    anillo: "stroke-blue-500",
     saldos: { vencido: "bg-red-600", semana: "bg-amber-400", mes: "bg-blue-400", despues: "bg-slate-300 dark:bg-slate-700" },
-    tramos: { vendidas: "bg-blue-700", abiertas: "bg-sky-300 dark:bg-sky-500/60", perdidas: "bg-slate-500", canceladas: "bg-slate-300" },
+    tramos: { vendidas: "bg-blue-500", abiertas: "bg-sky-300 dark:bg-sky-500/60", perdidas: "bg-slate-500", canceladas: "bg-slate-300" },
   },
   // Grafito: casi monocromo y editorial; el rosa de la marca queda solo como acento (la segunda serie, lo perdido).
   grafito: {

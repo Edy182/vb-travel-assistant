@@ -31,13 +31,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     } catch {}
   }, []);
 
-  // Los menús y diálogos de Radix se pintan en el `body`, fuera de `.dark` del layout: la clase también va en la raíz del documento mientras el
-  // panel está abierto (y se quita al salir, para que el login y las páginas legales sigan claros).
-  useEffect(() => {
-    document.documentElement.classList.add("dark");
-    return () => document.documentElement.classList.remove("dark");
-  }, []);
-
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
       const next = !prev;
@@ -63,13 +56,13 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile-only top bar with hamburger + brand. */}
       <div
-        className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 border-b border-white/10 bg-black/40 px-4 backdrop-blur-2xl md:hidden"
+        className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 cristal rounded-none border-x-0 border-t-0 px-4 md:hidden"
         style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.03)" }}
       >
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="flex h-10 w-10 items-center justify-center rounded-lg text-white/80 transition-colors hover:bg-white/10 active:bg-white/15"
+          className="flex h-10 w-10 items-center justify-center rounded-lg text-gray-700 transition-colors hover:bg-black/5 active:bg-black/10 dark:text-white/80 dark:hover:bg-white/10 dark:active:bg-white/15"
           aria-label="Abrir menú de navegación"
           aria-expanded={mobileOpen}
           aria-controls="dashboard-sidebar"

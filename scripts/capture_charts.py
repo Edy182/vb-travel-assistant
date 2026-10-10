@@ -158,6 +158,8 @@ def main() -> int:
         for scheme, width in (("light", 1360), ("movil", 390)):   # the panel has no dark mode (nothing sets `.dark`): desktop and phone
             ctx = browser.new_context(viewport={"width": width, "height": 900})
             ctx.add_cookies(cookies)
+            if "--claro" in sys.argv:   # the light glass (the preference is kept in the browser)
+                ctx.add_init_script("window.localStorage.setItem('voyage.vidrio', 'claro')")
             page = ctx.new_page()
             who = page.request.get(NEXT + "/api/auth/check").json()
             if FRANCHISE not in str(who):
@@ -187,6 +189,10 @@ def main() -> int:
                         for vuelta in (1, 2, 3):   # three changes: every photo of the rotation must have shown up
                             page.wait_for_timeout(32000)
                             page.screenshot(path=os.path.join(out, f"{name}_fondo_despues{vuelta}_{scheme}.png"), full_page=False)
+                if path == "/dashboard/viajes":   # the trip drawer floats over everything: it must be glass too
+                    page.locator("tr.cursor-pointer").first.click()
+                    page.wait_for_timeout(1200)
+                    page.screenshot(path=os.path.join(out, f"{name}_cajon_{scheme}.png"), full_page=False)
                 if path == "/dashboard/reportes":   # the period filter: the last 3 months
                     page.get_by_role("combobox", name="Periodo").click()
                     page.get_by_role("option", name="Últimos 3 meses").click()

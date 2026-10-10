@@ -75,11 +75,9 @@ const DropdownMenuSubMenuContent = React.forwardRef<
         // heights
         "max-h-[var(--radix-popper-available-height)]",
         // background color
-        "bg-white dark:bg-gray-950",
+        "cristal-fuerte",
         // text color
         "text-gray-900 dark:text-gray-50",
-        // border color
-        "border-gray-200 dark:border-gray-800",
         // transition
         "will-change-[transform,opacity]",
         // "data-[state=open]:animate-slideDownAndFade",
@@ -119,11 +117,9 @@ const DropdownMenuContent = React.forwardRef<
           // heights
           "max-h-[var(--radix-popper-available-height)]",
           // background color
-          "bg-white dark:bg-gray-950",
+          "cristal-fuerte",
           // text color
           "text-gray-900 dark:text-gray-50",
-          // border color
-          "border-gray-200 dark:border-gray-800",
           // transition
           "will-change-[transform,opacity]",
           "data-[state=closed]:animate-hide",

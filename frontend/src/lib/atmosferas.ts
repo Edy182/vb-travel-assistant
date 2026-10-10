@@ -10,14 +10,15 @@
 
 export interface Foto {
   id: string;
-  src: string;
+  src: string;           // la dirección tal cual (las tres de respaldo)
+  raw?: string;         // la dirección de Unsplash sin tamaño: el tamaño lo pide `srcDe`, según la pantalla
   color: string;       // el color dominante: se ve mientras la foto carga
   autor?: string;
   enlace?: string;     // el perfil del fotógrafo en Unsplash
 }
 
 /** Cada cuánto cambia la foto mientras la pantalla está abierta. */
-export const INTERVALO_MS = 10_000;
+export const INTERVALO_MS = 5_000;
 
 export const RESPALDO: Foto[] = [
   { id: "cumbre", src: "/atmosferas/cumbre.jpg", color: "#7a4636" },
@@ -42,7 +43,8 @@ export async function cargarFotos(): Promise<Foto[]> {
     if (!Array.isArray(lista) || !lista.length) return RESPALDO;
     return lista.map((f) => ({
       id: f.i,
-      src: `${f.u}${f.u.includes("?") ? "&" : "?"}w=1920&q=75&auto=format&fit=crop`,
+      src: "",
+      raw: f.u,
       color: f.c,
       autor: f.a,
       enlace: f.l,
@@ -50,6 +52,21 @@ export async function cargarFotos(): Promise<Foto[]> {
   } catch {
     return RESPALDO;
   }
+}
+
+/**
+ * La dirección de una foto al tamaño de esta pantalla (sus píxeles reales, con tope de 2560 por lado): Unsplash recorta y comprime en su
+ * servidor, así que no se manda ni un píxel de más y no se ve borrosa en una pantalla grande. `crop=entropy` recorta por lo más interesante
+ * de la foto y no por el centro.
+ */
+export function srcDe(foto: Foto, ancho: number, alto: number): string {
+  if (!foto.raw) return foto.src;
+  return `${foto.raw}${foto.raw.includes("?") ? "&" : "?"}w=${ancho}&h=${alto}&q=80&auto=format&fit=crop&crop=entropy`;
+}
+
+/** La foto que toca ahora según el reloj: cada recarga cae en otro punto de la lista, y dos pestañas abiertas muestran la misma. */
+export function posicionDelReloj(total: number): number {
+  return Math.floor(Date.now() / INTERVALO_MS) % total;
 }
 
 /** El número del día de quien mira (su fecha local). */
