@@ -77,10 +77,10 @@ export function MonitorStaff() {
   const antes = chats.reduce((suma, c) => suma + c.fallos_antes, 0);
 
   return (
-    <div className="space-y-3 p-4 md:p-8" aria-busy={cargando}>
+    <div className="mt-6 space-y-3 cristal rounded-xl p-4 md:p-5" aria-busy={cargando}>
       {!cargando && !error && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[13px] text-[#888]">
+          <p className="text-[13px] text-gray-600 dark:text-gray-400">
             {chats.length} persona{chats.length !== 1 ? "s" : ""} · {total} fallo{total !== 1 ? "s" : ""} del bot
             {desde ? ` desde ${hace(desde)}` : " en total"}
             {desde && antes > 0 ? ` (${antes} antes del conteo)` : ""}
@@ -89,7 +89,7 @@ export function MonitorStaff() {
             <button
               type="button"
               onClick={() => contarDesde(null)}
-              className="flex h-7 items-center rounded-full border border-black/[0.08] bg-white px-3 text-[12px] font-semibold text-[#666] transition-colors hover:bg-[#f7f7f7]"
+              className="flex h-7 items-center cristal rounded-full px-3 text-[12px] font-semibold text-gray-700 transition-colors hover:brightness-110 dark:text-gray-300"
               title="Volver a contar todos los fallos"
             >
               Contar todo
@@ -98,7 +98,7 @@ export function MonitorStaff() {
             <button
               type="button"
               onClick={() => contarDesde(new Date().toISOString())}
-              className="flex h-7 items-center rounded-full border border-black/[0.08] bg-white px-3 text-[12px] font-semibold text-[#666] transition-colors hover:bg-[#f7f7f7]"
+              className="flex h-7 items-center cristal rounded-full px-3 text-[12px] font-semibold text-gray-700 transition-colors hover:brightness-110 dark:text-gray-300"
               title="Pone el número de fallos en cero desde este momento. No borra nada: el chat sigue mostrando todo."
             >
               Contar desde ahora
@@ -118,13 +118,13 @@ export function MonitorStaff() {
       )}
 
       {error && (
-        <div className="flex items-center gap-3 rounded-lg border border-amber-300/60 bg-amber-50/50 px-5 py-4 text-[14px] text-amber-700">
+        <div className="flex items-center gap-3 rounded-lg border border-amber-300/60 bg-amber-50/50 px-5 py-4 text-[14px] text-amber-700 dark:text-amber-300">
           <ShieldAlert className="h-4 w-4 shrink-0" /> {error}
         </div>
       )}
 
       {!cargando && !error && chats.length === 0 && (
-        <p className="py-24 text-center text-[14px] text-[#999]">Nadie ha hablado con el Staff Bot todavía.</p>
+        <p className="py-24 text-center text-[14px] text-gray-500">Nadie ha hablado con el Staff Bot todavía.</p>
       )}
 
       {chats.map((c, i) => (
@@ -138,28 +138,28 @@ export function MonitorStaff() {
             href={`/dashboard/monitor/staff/${c.tenant_id}/${c.vendedor_id}`}
             aria-label={`Abrir la conversación de ${c.nombre} (${c.franquicia}) con el Staff Bot, ${c.mensajes} mensajes`}
             className={cn(
-              "block rounded-lg border bg-white transition-colors",
-              c.fallos > 0 ? "border-amber-300/60 hover:border-amber-400" : "border-[#e5e7eb] hover:border-[#635bff]/30",
+              "cristal block rounded-lg transition-colors",
+              c.fallos > 0 ? "border-amber-300/60 hover:border-amber-400" : "hover:brightness-110",
             )}
           >
             <div className="flex items-center gap-4 px-5 py-4">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#635bff]/10 text-[#635bff]">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--acento)_16%,transparent)] text-[var(--acento-texto)]">
                 <Bot className="h-4 w-4" strokeWidth={1.5} />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-[15px] font-semibold text-[#0a0a0a]">{c.nombre}</p>
-                  <span className="rounded-full bg-black/[0.04] px-2 py-0.5 text-[10px] font-semibold text-[#666]">{c.franquicia}</span>
+                  <p className="text-[15px] font-semibold text-gray-900 dark:text-gray-50">{c.nombre}</p>
+                  <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[10px] font-semibold text-gray-700 dark:bg-white/10 dark:text-gray-300">{c.franquicia}</span>
                   {c.fallos > 0 && (
-                    <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-600">
+                    <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
                       {c.fallos} fallo{c.fallos !== 1 ? "s" : ""}
                     </span>
                   )}
                   {c.fallos_antes > 0 && (
-                    <span className="text-[10px] text-[#aaa]">{c.fallos_antes} antes del conteo</span>
+                    <span className="text-[10px] text-gray-500">{c.fallos_antes} antes del conteo</span>
                   )}
                 </div>
-                <p className="text-[13px] text-[#999]">
+                <p className="text-[13px] text-gray-500">
                   {c.mensajes} mensajes ({c.mensajes_persona} de la persona) · {c.whatsapp_fin ? `···${c.whatsapp_fin}` : "sin número"} · {hace(c.ultimo)}
                 </p>
               </div>
@@ -169,10 +169,10 @@ export function MonitorStaff() {
               <div className="space-y-1.5 border-t border-black/[0.03] px-5 py-3">
                 {c.vista_previa.map((m, mi) => (
                   <div key={mi} className="flex gap-2 text-[13px]">
-                    <span className={cn("shrink-0 font-semibold", m.role === "user" ? "text-[#635bff]" : "text-[#999]")}>
+                    <span className={cn("shrink-0 font-semibold", m.role === "user" ? "text-[var(--acento-texto)]" : "text-gray-500")}>
                       {m.role === "user" ? c.nombre.split(" ")[0] + ":" : "Bot:"}
                     </span>
-                    <span className="truncate text-[#666]">{m.content}</span>
+                    <span className="truncate text-gray-700 dark:text-gray-300">{m.content}</span>
                   </div>
                 ))}
               </div>

@@ -143,7 +143,7 @@ export default function EquipoPage() {
             <Vacio texto="Todavía no hay nadie en el equipo." />
           ) : (
             <TableRoot>
-              <Table>
+              <Table className="tabla-tarjetas">
                 <caption className="sr-only">Personas de la franquicia</caption>
                 <TableHead>
                   <TableRow>
@@ -161,9 +161,9 @@ export default function EquipoPage() {
                       <TableCell>
                         {p.nombre} {p.es_dueno && <Badge variant="neutral">Dueño</Badge>}
                       </TableCell>
-                      <TableCell>{p.whatsapp || "—"}</TableCell>
-                      <TableCell className="hidden md:table-cell">{p.acceso_panel ? p.email : p.email ? `${p.email} · sin contraseña` : "Sin acceso"}</TableCell>
-                      <TableCell>
+                      <TableCell data-label="WhatsApp">{p.whatsapp || "—"}</TableCell>
+                      <TableCell data-label="Panel" className="hidden md:table-cell">{p.acceso_panel ? p.email : p.email ? `${p.email} · sin contraseña` : "Sin acceso"}</TableCell>
+                      <TableCell data-label="Puede ver">
                         {p.es_dueno ? (
                           <span className="text-sm text-gray-500">Todo</span>
                         ) : (
@@ -189,10 +189,10 @@ export default function EquipoPage() {
                           </div>
                         )}
                       </TableCell>
-                      <TableCell>{p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}</TableCell>
-                      <TableCell className="text-right">
+                      <TableCell data-label="Estado">{p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}</TableCell>
+                      <TableCell data-label="Acción" className="text-right">
                         {/* «Ver como» es solo lectura: el administrador mira el equipo de otra franquicia y no tiene acciones aquí (el servidor las rechazaría). */}
-                        <div className={`flex justify-end gap-2 ${verComo ? "hidden" : ""}`}>
+                        <div className={`flex flex-wrap justify-end gap-2 ${verComo ? "hidden" : ""}`}>
                           {p.activo && (
                             <Button variant="secondary" onClick={() => abrirClave(p)}>
                               Contraseña

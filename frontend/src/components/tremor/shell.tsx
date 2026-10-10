@@ -57,10 +57,10 @@ export function Encabezado({
 }) {
   return (
     <div>
-      <h1 className="text-lg font-semibold text-gray-900 sm:text-xl dark:text-gray-50">
+      <h1 className="text-lg font-semibold text-gray-900 [text-shadow:0_0_10px_rgba(255,255,255,0.85)] sm:text-xl dark:text-gray-50 dark:[text-shadow:0_1px_8px_rgba(0,0,0,0.55)]">
         {titulo}
       </h1>
-      <p className="mt-1 text-sm text-gray-700 dark:text-gray-500">{detalle}</p>
+      <p className="mt-1 text-sm text-gray-700 [text-shadow:0_0_10px_rgba(255,255,255,0.85)] dark:text-gray-400 dark:[text-shadow:0_1px_8px_rgba(0,0,0,0.55)]">{detalle}</p>
     </div>
   );
 }
@@ -260,7 +260,7 @@ export const CRISTAL = "cristal rounded-xl p-5";
 
 export function Fondo({ children }: { children: React.ReactNode }) {
   return (
-    <div style={GRIS_NEUTRO} className="relative min-h-screen p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7">
+    <div style={GRIS_NEUTRO} className="relative min-h-screen p-4 pb-12 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7">
       <div className="relative">{children}</div>
     </div>
   );
