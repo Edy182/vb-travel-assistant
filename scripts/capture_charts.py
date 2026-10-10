@@ -198,6 +198,12 @@ def main() -> int:
                     page.get_by_role("option", name="Últimos 3 meses").click()
                     page.wait_for_timeout(1500)
                     page.screenshot(path=os.path.join(out, f"{name}_3meses_{scheme}.png"), full_page=True)
+            anon = browser.new_context(viewport={"width": width, "height": 900})   # the login: no session, so it shows the photo background too
+            login_page = anon.new_page()
+            login_page.goto(NEXT + "/login")
+            login_page.wait_for_timeout(3000)
+            login_page.screenshot(path=os.path.join(out, f"login_{scheme}.png"), full_page=False)
+            anon.close()
             ctx.close()
         if "--todas" in sys.argv:    # what a staff member without switches sees (desktop only)
             staff_login = requests.post(f"{FLASK}/login", json={"email": "vendedor@charts-demo.test", "password": "staff-demo-password"})

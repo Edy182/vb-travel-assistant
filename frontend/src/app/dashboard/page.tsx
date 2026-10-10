@@ -313,7 +313,7 @@ export default function ResumenPage() {
                 aria-pressed={periodo === p.id}
                 className={`rounded px-3 py-1 ${
                   periodo === p.id
-                    ? "bg-gray-900 text-white dark:bg-gray-50 dark:text-gray-900"
+                    ? "bg-[var(--acento)] text-white"
                     : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50"
                 }`}
               >
@@ -538,7 +538,7 @@ function Seccion({
         {enlace ? (
           <Link
             href={enlace.href}
-            className="flex items-center gap-1 text-sm text-rose-600 transition-opacity hover:opacity-70 dark:text-rose-500"
+            className="flex items-center gap-1 text-sm text-[var(--acento-texto)] transition-opacity hover:opacity-70"
           >
             {enlace.texto} <RiArrowRightLine className="size-4" />
           </Link>

@@ -22,11 +22,11 @@ const buttonVariants = tv({
         // border
         "border-transparent",
         // text color
-        "text-white dark:text-gray-900",
-        // background color
-        "bg-gray-900 dark:bg-gray-50",
+        "text-white",
+        // background color: el acento del panel, que sigue a la foto (`lib/acento.ts`)
+        "bg-[var(--acento)]",
         // hover color
-        "hover:bg-gray-800 dark:hover:bg-gray-200",
+        "hover:brightness-110",
         // disabled
         "disabled:bg-gray-100 disabled:text-gray-400",
         "disabled:dark:bg-gray-800 disabled:dark:text-gray-600",
