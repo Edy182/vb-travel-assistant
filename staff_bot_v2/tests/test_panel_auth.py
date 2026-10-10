@@ -328,6 +328,9 @@ def test_only_the_platform_administrator_can_start_viewing_another_franchise(pan
 
 def test_while_viewing_the_panel_answers_about_the_other_franchise_and_stopping_brings_back_your_own(panel):
     other, client = other_franchise_with_a_sale(panel)
+    with panel.conn.cursor() as cur:
+        cur.execute("UPDATE vendedores SET es_dueno = TRUE, nombre = 'Adriana Pérez' WHERE tenant_id = %s", (other,))   # the page greets the owner of the franchise being viewed
+    panel.conn.commit()
     as_platform_admin(panel)
     assert client not in str(panel.client.get("/api/crm/ventas").get_json())            # your own franchise does not have it
     started = panel.client.post("/api/crm/ver-como", json={"franquicia": other})
@@ -335,7 +338,7 @@ def test_while_viewing_the_panel_answers_about_the_other_franchise_and_stopping_
     assert client in str(panel.client.get("/api/crm/ventas").get_json())                # now it answers about hers
     assert client in str(panel.client.get("/api/crm/clientes").get_json())
     check = panel.client.get("/api/auth/check").get_json()
-    assert check["ver_como"] == {"id": other, "nombre": "Franquicia de la socia"} and check["tenant_id"] == panel.tenant
+    assert check["ver_como"] == {"id": other, "nombre": "Franquicia de la socia", "dueno": "Adriana Pérez"} and check["tenant_id"] == panel.tenant
     assert panel.client.delete("/api/crm/ver-como").status_code == 200
     assert client not in str(panel.client.get("/api/crm/ventas").get_json()) and panel.client.get("/api/auth/check").get_json()["ver_como"] is None
 

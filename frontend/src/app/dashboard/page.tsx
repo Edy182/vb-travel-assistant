@@ -441,7 +441,7 @@ export default function ResumenPage() {
           </Seccion>
 
           <div className="grid gap-8 md:grid-cols-2 xl:grid-cols-3">
-            <Seccion titulo="Del cotizar al vender" nota={pie}>
+            <Seccion titulo="Embudo de ventas" nota={pie}>
               <Embudo pasos={embudo} />
             </Seccion>
             {permisos.ver_comisiones && (

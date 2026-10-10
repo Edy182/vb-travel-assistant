@@ -112,13 +112,18 @@ def register(app, *, db) -> None:
         if not session.get("authenticated") or not session.get("tenant_id"):
             return jsonify({"authenticated": False}), 401
         tenant, viewing = effective_tenant()
+        owner = ""
         with db().cursor() as cur:
             cur.execute("SELECT count(*) FROM vendedores WHERE tenant_id = %s AND activo", (tenant,))
             (active,) = cur.fetchone()
+            if viewing:   # the session is still the administrator's: the greeting of the page needs the name of the person of the franchise being viewed
+                cur.execute("SELECT nombre FROM vendedores WHERE tenant_id = %s AND es_dueno AND activo ORDER BY id LIMIT 1", (tenant,))
+                row = cur.fetchone()
+                owner = row[0] if row else ""
         mine = access(db(), tenant)                   # read from the database on every call: a switch the owner just changed is seen at once
         return jsonify({"authenticated": True, "tenant_id": session["tenant_id"], "tenant_name": session.get("tenant_name", ""), "is_admin": bool(session.get("is_admin")),
                         "bot_clientes_activo": False, "staff_activos": active, "es_dueno": bool(session.get("es_dueno")), "vendedor_nombre": session.get("vendedor_nombre", ""),
-                        "ver_como": {"id": tenant, "nombre": session.get("ver_como_nombre", "")} if viewing else None,
+                        "ver_como": {"id": tenant, "nombre": session.get("ver_como_nombre", ""), "dueno": owner} if viewing else None,
                         "restringido": staff_person() is not None,   # staff: the panel shows only their own trips unless the owner allowed more
                         "permisos": {"ver_todo": mine.see_all, "ver_comisiones": mine.see_commissions, "ver_documentos_sensibles": mine.see_sensitive_documents}})
 
