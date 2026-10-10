@@ -149,6 +149,34 @@ def clients_by_id(conn, tenant_id: int, ids: list[int], *, only_person: int | No
     return [found[i] for i in ids if i in found]
 
 
+MAX_MOVE_CANDIDATES = 6
+
+
+def candidates_for_move(conn, tenant_id: int, text: str, current_client_id: int, current_name: str, *, only_person: int | None = None) -> list[ClientCandidate]:
+    """The existing clients an operation might be moved to (document 06, «The register agent chooses among the franchise's own lists»): those whose name is similar to the operation's own client's name (the same person
+    written another way) or whose name appears in the person's message (`word_similarity`: the name inside the text). The operation's own client is never offered. Most likely first. `only_person` (document 44): a person
+    who sees only their own is offered only the clients they have operations with, counted by their own operations."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, name, operations, last_destination FROM (
+              SELECT c.id, c.name,
+                     (SELECT count(*) FROM operations o WHERE o.client_id = c.id AND o.tenant_id = c.tenant_id AND (%(p)s::int IS NULL OR o.vendedor_id = %(p)s)) AS operations,
+                     COALESCE((SELECT o.destination FROM operations o WHERE o.client_id = c.id AND o.tenant_id = c.tenant_id AND (%(p)s::int IS NULL OR o.vendedor_id = %(p)s) ORDER BY o.id DESC LIMIT 1), '') AS last_destination,
+                     GREATEST(similarity(unaccent(lower(c.name)), unaccent(lower(%(cur)s))), word_similarity(unaccent(lower(c.name)), unaccent(lower(%(text)s)))) AS score
+              FROM clients c
+              WHERE c.tenant_id = %(t)s AND c.id <> %(cid)s
+                AND (%(p)s::int IS NULL OR EXISTS (SELECT 1 FROM operations x WHERE x.client_id = c.id AND x.tenant_id = c.tenant_id AND x.vendedor_id = %(p)s))
+            ) ranked
+            WHERE score >= %(threshold)s
+            ORDER BY score DESC, id
+            LIMIT %(limit)s
+            """,
+            {"t": tenant_id, "cid": current_client_id, "cur": clean_name(current_name), "text": " ".join((text or "").split())[:500], "p": only_person,
+             "threshold": SIMILAR_CLIENT_THRESHOLD, "limit": MAX_MOVE_CANDIDATES})
+        return [ClientCandidate(*row) for row in cur.fetchall()]
+
+
 def find_repeat(conn, tenant_id: int, *, client_name: str, client_phone: str | None, destination: str | None,
                 departure_date: date | None) -> RepeatOperation | None:
     """An alive operation of the same client to the same place on the same date (REG-07), or None. Needs all three:

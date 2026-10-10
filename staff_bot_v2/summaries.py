@@ -213,6 +213,20 @@ def supplier_delete_summary(*, supplier: str, contact: str | None, contacts: int
     return text
 
 
+def move_client_summary(*, kind: str, client: str, destination: str, folio: int | None, to_client: str, to_operations: int, alone: bool) -> str:
+    """The summary of moving an operation to another existing client: both names and what the other client already has, and when the first one is left with nothing."""
+    what = "la venta" if kind == "sale" else "la cotización"
+    has = f"tiene {to_operations} operación" + ("" if to_operations == 1 else "es")
+    lines = [f"Esto entendí: pasar {what} a otro cliente que ya tienes:", f"• {_where(client, destination, folio)}", f"• Cliente: «{client}» → «{to_client}» ({has})"]
+    if alone:
+        lines.append(f"• «{client}» se queda sin operaciones y se borra.")
+    lines.append("¿La paso así?")
+    text = "\n".join(lines)
+    if len(text) > MAX_SUMMARY_CHARS:
+        raise ValueError(f"the summary has {len(text)} characters; the limit is {MAX_SUMMARY_CHARS}")
+    return text
+
+
 def reactivate_summary(*, kind: str, client: str, destination: str, folio: int | None, previous_status: str, reason: str | None) -> str:
     """The summary of a reactivation (CAN-05): what comes back, why it had been closed, and the one thing that does not come back."""
     what = "la venta" if kind == "sale" else "la cotización"

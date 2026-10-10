@@ -493,6 +493,65 @@ def reactivate_operation(conn, tenant_id: int, salesperson_id: int, is_owner: bo
     return result
 
 
+@dataclass(frozen=True)
+class Moved:
+    operation_id: int
+    folio: int | None
+    type: str
+    destination: str
+    client_before: str
+    client_after: str
+    client_id: int
+    client_deleted: bool   # the client it was moved from had no operation left and was deleted
+
+
+def move_operation_to_client(conn, tenant_id: int, salesperson_id: int, is_owner: bool, *, operation_id: int, client_id: int, version_read: int | None = None, proposal_id: int | None = None,
+                             commit: bool = True) -> Moved:
+    """Attaches an OPEN operation to ANOTHER client of the franchise (document 06, 2026-10-10: «Valeria bala» registered as a second client next to «Valerie Bala Duarte»). Same guarantees as every write: the row locked, the
+    version compared, the client checked against the franchise HERE (the foreign key does not tie it to the franchise), each person moves their own and the owner anyone's, the history with the before and the after. Nothing
+    is deleted but the client it was moved from when it had only this one operation (Edgar, 2026-10-10: it is the duplicate), with its name, phone and email left in the history; the passengers of the operation
+    are the trip's people and are not touched."""
+    try:
+        with conn.cursor() as cur:
+            operation = _lock(cur, tenant_id, operation_id, version_read)
+            if not can_change(operation.owner_id, salesperson_id=salesperson_id, is_owner=is_owner):
+                raise ChangeConflict("eso lo cambia el dueño de la operación o de la franquicia")
+            if not operation.open:
+                raise ChangeConflict("esa operación ya está cerrada: no se cambia de cliente")
+            cur.execute("SELECT name FROM clients WHERE id = %s AND tenant_id = %s", (client_id, tenant_id))
+            row = cur.fetchone()
+            if row is None:
+                raise ChangeConflict("ese cliente ya no existe")
+            if client_id == operation.client_id:
+                raise ChangeConflict("esa operación ya es de ese cliente")
+            cur.execute("UPDATE operations SET client_id = %s, version = version + 1, updated_at = now() WHERE id = %s AND tenant_id = %s", (client_id, operation_id, tenant_id))
+            cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, before, after, proposal_id, status) VALUES (%s, %s, 'operation', %s, 'changed', 'client', %s, %s, %s, 'ok')",
+                        (tenant_id, salesperson_id, operation_id, operation.client, row[0], proposal_id))
+            cur.execute("SELECT count(*) FROM operations WHERE client_id = %s AND tenant_id = %s", (operation.client_id, tenant_id))
+            deleted = cur.fetchone()[0] == 0   # the client it leaves has nothing left (closed operations count): it is the duplicate, and it goes (Edgar, 2026-10-10)
+            if deleted:
+                cur.execute("DELETE FROM clients WHERE id = %s AND tenant_id = %s RETURNING name, phone_e164, email", (operation.client_id, tenant_id))
+                for field, before in zip(("name", "phone", "email"), cur.fetchone()):   # what it had stays in the history, so the deletion can be undone by hand
+                    if before:
+                        cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, before, proposal_id, status) VALUES (%s, %s, 'client', %s, 'deleted', %s, %s, %s, 'ok')",
+                                    (tenant_id, salesperson_id, operation.client_id, field, before, proposal_id))
+            result = Moved(operation_id, operation.folio, operation.type, operation.destination, operation.client, row[0], client_id, deleted)
+        if commit:
+            conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return result
+
+
+def record_move_intent(conn, tenant_id: int, salesperson_id: int, operation_id: int, client_name: str, proposal_id: int | None = None) -> None:
+    """The intent before the write (document 08, decision 3): who asked to move which operation to which client."""
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, after, proposal_id, status) VALUES (%s, %s, 'operation', %s, 'move_intent', 'client', %s, %s, 'intent')",
+                    (tenant_id, salesperson_id, operation_id, client_name, proposal_id))
+    conn.commit()
+
+
 def record_cancel_intent(conn, tenant_id: int, salesperson_id: int, operation_id: int, reason: str, proposal_id: int | None = None) -> None:
     with conn.cursor() as cur:
         cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, after, proposal_id, status) VALUES (%s, %s, 'operation', %s, 'cancel_intent', 'closure_reason', %s, %s, 'intent')",
