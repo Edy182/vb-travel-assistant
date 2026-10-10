@@ -52,7 +52,7 @@ export function DataTable<TData>({ columns, data }: DataTableProps<TData>) {
     <>
       <div className="space-y-3">
         <div className="relative overflow-hidden overflow-x-auto">
-          <Table>
+          <Table className="tabla-tarjetas">
             <TableHead>
               {table.getHeaderGroups().map((headerGroup) => (
                 <TableRow
@@ -86,6 +86,7 @@ export function DataTable<TData>({ columns, data }: DataTableProps<TData>) {
                     {row.getVisibleCells().map((cell) => (
                       <TableCell
                         key={cell.id}
+                        data-label={typeof cell.column.columnDef.header === "string" ? cell.column.columnDef.header : cell.column.columnDef.meta?.displayName}
                         className={cx(
                           "relative whitespace-nowrap text-gray-700 first:w-10 dark:text-gray-300",
                           cell.column.columnDef.meta?.className,

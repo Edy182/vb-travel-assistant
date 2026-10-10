@@ -114,15 +114,15 @@ export default function FotoDeFondo() {
         <div
           className={cx(
             "absolute inset-0 bg-gradient-to-b",
-            tema === "oscuro" ? "from-black/45 via-black/35 to-black/55" : "from-white/55 via-white/45 to-white/65"
+            tema === "oscuro" ? "from-black/50 via-black/40 to-black/60" : "from-white/55 via-white/45 to-white/65"
           )}
         />
       </div>
       {enPantalla.autor ? (
         <p
           className={cx(
-            "fixed bottom-2 right-3 z-20 text-[11px]",
-            tema === "oscuro" ? "text-white/60 [text-shadow:0_1px_3px_rgba(0,0,0,0.6)]" : "text-gray-700"
+            "fixed bottom-2 right-3 z-20 text-[11px] max-md:rounded-md max-md:px-2 max-md:py-0.5",   // en el celular va en una pastilla: si no, se pierde sobre el contenido
+            tema === "oscuro" ? "text-white/70 [text-shadow:0_1px_3px_rgba(0,0,0,0.6)] max-md:bg-black/75 max-md:backdrop-blur-sm" : "text-gray-800 max-md:bg-white/85 max-md:backdrop-blur-sm"
           )}
         >
           Foto:{" "}

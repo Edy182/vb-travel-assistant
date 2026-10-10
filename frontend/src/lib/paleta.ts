@@ -19,13 +19,13 @@ export interface Paleta {
   tramos: { vendidas: string; abiertas: string; perdidas: string; canceladas: string };
 }
 
-// Cómo se reparten las operaciones (la barra de Reportes). Son colores con significado, los mismos de las etiquetas de estado de las tablas, y por
-// eso no cambian con la paleta: verde lo vendido, ámbar lo que sigue abierto, rojo lo perdido y gris lo cancelado. Cuatro tonos que no se confunden
-// entre sí, y que se distinguen también sin ver el color (verde y rojo se separan por claridad al estar el ámbar entre los dos).
+// Cómo se reparten las operaciones (la barra de Reportes): cuatro tonos que contrastan entre sí. Azul lo vendido (el de la paleta de los visuales), celeste
+// claro lo que sigue abierto (misma familia, más claro: va camino a vendida), rosa lo perdido (contrasta con el azul y no es ni verde ni rojo ni naranja
+// de una bandera) y gris lo cancelado. Sin verde ni rojo juntos: parecían la bandera de México.
 const TRAMOS = {
-  vendidas: "bg-emerald-500",
-  abiertas: "bg-amber-400",
-  perdidas: "bg-red-500",
+  vendidas: "bg-blue-500",
+  abiertas: "bg-sky-300 dark:bg-sky-400",
+  perdidas: "bg-rose-400",
   canceladas: "bg-slate-400 dark:bg-slate-500",
 };
 

@@ -303,7 +303,7 @@ export default function ResumenPage() {
           <div
             role="group"
             aria-label="Periodo"
-            className="cristal inline-flex rounded-lg p-0.5 text-sm"
+            className="cristal inline-flex max-w-full overflow-x-auto rounded-lg p-0.5 text-sm"
           >
             {PERIODOS.map((p) => (
               <button
@@ -311,7 +311,7 @@ export default function ResumenPage() {
                 type="button"
                 onClick={() => setPeriodo(p.id)}
                 aria-pressed={periodo === p.id}
-                className={`rounded px-3 py-1 ${
+                className={`shrink-0 whitespace-nowrap rounded px-2.5 py-1 sm:px-3 ${
                   periodo === p.id
                     ? "bg-[var(--acento)] text-white"
                     : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50"
@@ -324,7 +324,7 @@ export default function ResumenPage() {
               <Select value={otroMes} onValueChange={(m) => m && setPeriodo(`mes:${m}`)}>
                 <SelectTrigger
                   aria-label="Otro mes"
-                  className={`w-36 rounded border-0 bg-transparent px-3 py-1 shadow-none hover:bg-transparent ${
+                  className={`w-32 rounded border-0 bg-transparent px-2.5 py-1 shadow-none hover:bg-transparent sm:w-36 sm:px-3 ${
                     otroMes
                       ? "font-medium text-gray-900 dark:text-gray-50"
                       : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50"

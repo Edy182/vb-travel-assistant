@@ -19,7 +19,7 @@ import { agregarPersona, crearFranquicia, getFranquicias, restablecerDueno, verC
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
 import { PageTransition } from "@/components/page-transition";
-import { Encabezado, Fondo, Vacio } from "@/components/tremor/shell";
+import { CRISTAL, Encabezado, Fondo, Vacio } from "@/components/tremor/shell";
 import { Button } from "@/components/tremor/Button";
 import { Input } from "@/components/tremor/Input";
 import { SugerirContrasena } from "@/components/sugerir-contrasena";
@@ -142,9 +142,9 @@ export default function AdminPage() {
     <PageTransition>
       <Fondo>
         <Encabezado titulo="Administración" detalle={cargando ? "Cargando…" : `${franquicias.length} franquicia${franquicias.length !== 1 ? "s" : ""}`} />
-        <div className="mt-6 space-y-6 lg:mt-10">
+        <div className={`mt-6 space-y-6 lg:mt-10 ${CRISTAL}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Link href="/dashboard/monitor" className="text-sm text-gray-600 underline hover:text-gray-900">
+            <Link href="/dashboard/monitor" className="text-sm text-gray-700 underline hover:text-gray-900 dark:text-gray-300 dark:hover:text-white">
               Monitor del Staff Bot
             </Link>
             <Button onClick={() => setAbierto(!abierto)}>{abierto ? "Cancelar" : "Nueva franquicia"}</Button>
@@ -244,7 +244,7 @@ export default function AdminPage() {
                     <label className="text-sm">
                       ¿De quién?
                       <select
-                        className="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-800 dark:bg-gray-950"
+                        className="mt-1 w-full rounded-md border border-gray-300 bg-white/70 px-3 py-2 text-sm dark:border-white/20 dark:bg-white/10"
                         value={duenoElegido ?? ""}
                         onChange={(e) => elegirDueno(Number(e.target.value))}
                       >
@@ -283,7 +283,7 @@ export default function AdminPage() {
           )}
 
           {error && (
-            <p role="alert" className="text-sm text-red-600">
+            <p role="alert" className="text-sm text-red-600 dark:text-red-400">
               {error}
             </p>
           )}
@@ -292,7 +292,7 @@ export default function AdminPage() {
             <Vacio texto="Todavía no hay franquicias." />
           ) : (
             <TableRoot>
-              <Table>
+              <Table className="tabla-tarjetas">
                 <caption className="sr-only">Franquicias de la plataforma</caption>
                 <TableHead>
                   <TableRow>
@@ -307,14 +307,14 @@ export default function AdminPage() {
                   {franquicias.map((f) => (
                     <TableRow key={f.id}>
                       <TableCell>{f.nombre}</TableCell>
-                      <TableCell className="hidden md:table-cell">{f.slug}</TableCell>
-                      <TableCell className="hidden md:table-cell">
+                      <TableCell data-label="Identificador" className="hidden md:table-cell">{f.slug}</TableCell>
+                      <TableCell data-label="Dueños" className="hidden md:table-cell">
                         {f.lista_duenos.length === 0
                           ? "—"
                           : f.lista_duenos.map((d) => `${d.nombre}${d.acceso_panel ? "" : " · sin acceso al panel"}`).join(", ")}
                       </TableCell>
-                      <TableCell className="text-right">{f.personas}</TableCell>
-                      <TableCell className="text-right">
+                      <TableCell data-label="Personas" className="text-right">{f.personas}</TableCell>
+                      <TableCell data-label="Tablero" className="text-right">
                         <div className="flex flex-wrap justify-end gap-2">
                           <Button variant="secondary" onClick={() => abrirPersona(f)}>
                             Agregar persona

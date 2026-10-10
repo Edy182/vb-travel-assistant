@@ -77,24 +77,24 @@ export default function ChatStaffPage() {
 
   return (
     <PageTransition>
-      <div className="min-h-screen bg-[#f7f7f7]">
-        <div className="sticky top-14 z-30 border-b border-[#eee] bg-white px-4 py-4 md:top-0 md:px-8">
+      <div className="min-h-screen">
+        <div className="cristal sticky top-14 z-30 rounded-none border-x-0 border-t-0 px-4 py-4 md:top-0 md:px-8">
           <div className="flex items-center gap-3">
             <Link
               href="/dashboard/monitor"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#888] transition-colors hover:bg-[#f7f7f7]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-black/5 dark:text-gray-400 dark:hover:bg-white/10"
               aria-label="Volver al monitor"
             >
               <ArrowLeft className="h-4 w-4" />
             </Link>
             <div className="min-w-0 flex-1">
-              <h1 className="truncate text-[18px] font-bold tracking-[-0.03em] text-[#0a0a0a]">{chat ? chat.nombre : "Staff Bot"}</h1>
-              <p className="text-[13px] text-[#888]">
+              <h1 className="truncate text-[18px] font-bold tracking-[-0.03em] text-gray-900 dark:text-gray-50">{chat ? chat.nombre : "Staff Bot"}</h1>
+              <p className="text-[13px] text-gray-600 dark:text-gray-400">
                 {chat ? `${chat.franquicia} · ${chat.mensajes.length} mensajes` : "Cargando…"}
               </p>
             </div>
             {fallos > 0 && (
-              <span className="flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-1 text-[12px] font-semibold text-amber-600">
+              <span className="flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-[12px] font-semibold text-amber-700 dark:text-amber-300">
                 <TriangleAlert className="h-3.5 w-3.5" /> {fallos} fallo{fallos !== 1 ? "s" : ""}
               </span>
             )}
@@ -102,14 +102,14 @@ export default function ChatStaffPage() {
         </div>
 
         <div className="mx-auto max-w-2xl space-y-3 p-4 md:p-8">
-          {error && <p className="py-24 text-center text-[14px] text-[#999]">{error}</p>}
+          {error && <p className="py-24 text-center text-[14px] text-gray-500">{error}</p>}
 
           {chat?.mensajes.map((m, i) => {
             const esPersona = m.role === "user";
             return (
               <div key={i} className={cn("flex gap-2", esPersona ? "justify-end" : "justify-start")}>
                 {!esPersona && (
-                  <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0a0a0a]">
+                  <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gray-900 dark:bg-white/20">
                     <Bot className="h-3.5 w-3.5 text-white" strokeWidth={1.5} />
                   </div>
                 )}
@@ -118,10 +118,10 @@ export default function ChatStaffPage() {
                     className={cn(
                       "whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-[14px] leading-relaxed",
                       esPersona
-                        ? "rounded-br-md bg-[#635bff] text-white"
+                        ? "rounded-br-md bg-[var(--acento)] text-white"
                         : m.fallo
-                          ? cn("rounded-bl-md border border-amber-300/70 bg-amber-50 text-[#0a0a0a]", anterior(m) && "opacity-50")
-                          : "rounded-bl-md border border-[#e5e7eb] bg-white text-[#0a0a0a]",
+                          ? cn("rounded-bl-md border border-amber-300/70 bg-amber-50 text-gray-900", anterior(m) && "opacity-50")
+                          : "cristal rounded-bl-md text-gray-900 dark:text-gray-50",
                     )}
                   >
                     {m.content}
@@ -129,19 +129,19 @@ export default function ChatStaffPage() {
                   {m.botones.length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {m.botones.map((b, bi) => (
-                        <span key={bi} className="rounded-full border border-[#e5e7eb] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#666]">
+                        <span key={bi} className="cristal rounded-full px-2.5 py-0.5 text-[11px] font-medium text-gray-700 dark:text-gray-300">
                           {b}
                         </span>
                       ))}
                     </div>
                   )}
-                  <p className={cn("mt-1 text-[11px] text-[#aaa]", esPersona ? "text-right" : "text-left")} title={hora(m.at)}>
+                  <p className={cn("mt-1 text-[11px] text-gray-500", esPersona ? "text-right" : "text-left")} title={hora(m.at)}>
                     {hora(m.at)} · {hace(m.at)}{m.fallo && anterior(m) ? " · fallo antes del conteo" : ""}
                   </p>
                 </div>
                 {esPersona && (
-                  <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#635bff]/10">
-                    <User className="h-3.5 w-3.5 text-[#635bff]" strokeWidth={1.5} />
+                  <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--acento)_16%,transparent)]">
+                    <User className="h-3.5 w-3.5 text-[var(--acento-texto)]" strokeWidth={1.5} />
                   </div>
                 )}
               </div>

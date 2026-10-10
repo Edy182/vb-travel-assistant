@@ -316,3 +316,62 @@
 .dark {
   --acento-texto: #fb7185;
 }
+
+
+/* En el celular una tabla se vuelve una lista de tarjetas: cada fila es una tarjeta, la primera celda (el nombre) va arriba y las demás son pares
+   «etiqueta · valor» (la etiqueta sale de `data-label`). El encabezado se oculta a la vista pero sigue ahí para los lectores de pantalla. */
+@media (max-width: 767px) {
+  .tabla-tarjetas thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .tabla-tarjetas,
+  .tabla-tarjetas tbody {
+    display: block;
+    width: 100%;
+  }
+  .tabla-tarjetas tr {
+    display: block;
+    padding: 10px 0;
+    border-bottom: 1px solid rgb(128 128 128 / 0.25);
+  }
+  .tabla-tarjetas th {
+    display: block;
+    width: 100%;
+  }
+  .tabla-tarjetas td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    padding: 3px 0;
+    border: 0;
+    font-size: 14px;
+    text-align: right;
+    white-space: normal;
+  }
+  .tabla-tarjetas td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-size: 12px;
+    text-align: left;
+    color: var(--color-gray-500);
+  }
+  .tabla-tarjetas td:not([data-label])::before,
+  .tabla-tarjetas td[data-label=""]::before {
+    content: none;
+  }
+  .tabla-tarjetas td:first-child {
+    justify-content: flex-start;
+    font-size: 15px;
+    font-weight: 600;
+    text-align: left;
+  }
+  .tabla-tarjetas td:first-child::before {
+    content: none;
+  }
+}

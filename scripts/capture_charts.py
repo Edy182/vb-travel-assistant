@@ -101,6 +101,11 @@ def main() -> int:
     conn = prepare_test_database(dsn)
     tenant, owner = provision.create_franchise(conn, franchise=FRANCHISE, email=EMAIL, password=PASSWORD, owner="Dueña Demo", whatsapp="+52 55 5500 2222")
     conn.commit()
+    if "--admin" in sys.argv:   # the platform administrator's screens (Administración, Monitor): the demo door becomes an administrator
+        with conn.cursor() as cur:
+            cur.execute("UPDATE tenants SET is_admin = TRUE WHERE id = %s", (tenant,))
+            cur.execute("UPDATE vendedores SET es_plataforma = TRUE WHERE tenant_id = %s AND es_dueno", (tenant,))
+        conn.commit()
     ops = []
     for offset, client, destination, supplier, price, commission in DEMO:
         op = quote(conn, tenant, owner, client, destination, kind="sale", price=str(price), commission=str(commission), supplier_name=supplier)
@@ -165,6 +170,8 @@ def main() -> int:
             if FRANCHISE not in str(who):
                 raise SystemExit(f"the panel is not talking to the local demo franchise: {who}")
             pages = [("/dashboard", "resumen"), ("/dashboard/reportes", "reportes")]
+            if "--admin" in sys.argv:   # the internal screens
+                pages += [("/dashboard/admin", "admin"), ("/dashboard/monitor", "monitor")]
             if "--todas" in sys.argv:   # every screen of the panel, to review them one by one
                 pages += [("/dashboard/viajes", "viajes"), ("/dashboard/clientes", "clientes"), ("/dashboard/comisiones", "comisiones"), ("/dashboard/equipo", "equipo"), ("/dashboard/cuenta", "cuenta")]
             for path, name in pages:
@@ -189,6 +196,12 @@ def main() -> int:
                         for vuelta in (1, 2, 3):   # three changes: every photo of the rotation must have shown up
                             page.wait_for_timeout(32000)
                             page.screenshot(path=os.path.join(out, f"{name}_fondo_despues{vuelta}_{scheme}.png"), full_page=False)
+                if path == "/dashboard" and scheme == "movil":   # the phone's menu (the hamburger opens the sidebar as a drawer)
+                    page.get_by_role("button", name="Abrir menú de navegación").click()
+                    page.wait_for_timeout(900)
+                    page.screenshot(path=os.path.join(out, f"{name}_menu_{scheme}.png"), full_page=False)
+                    page.get_by_role("button", name="Cerrar menú").click()
+                    page.wait_for_timeout(500)
                 if path == "/dashboard/viajes":   # the trip drawer floats over everything: it must be glass too
                     page.locator("tr.cursor-pointer").first.click()
                     page.wait_for_timeout(1200)

@@ -180,7 +180,7 @@ export default function ReportesPage() {
                 </h2>
                 <div>
                   <TableRoot>
-                    <Table>
+                    <Table className="tabla-tarjetas">
                       <caption className="sr-only">Viajes por mes y estatus</caption>
                       <TableHead>
                         <TableRow>
@@ -200,19 +200,19 @@ export default function ReportesPage() {
                               <TableCell className="text-gray-900 dark:text-gray-50">
                                 {mes(m.mes)}
                               </TableCell>
-                              <TableCell className="text-right tabular-nums text-emerald-700 dark:text-emerald-500">
+                              <TableCell data-label="Vendidas" className="text-right tabular-nums text-emerald-700 dark:text-emerald-500">
                                 {m.vendidas}
                               </TableCell>
-                              <TableCell className="text-right tabular-nums text-amber-700 dark:text-amber-500">
+                              <TableCell data-label="Abiertas" className="text-right tabular-nums text-amber-700 dark:text-amber-500">
                                 {m.cotizadas}
                               </TableCell>
-                              <TableCell className="text-right tabular-nums text-red-700 dark:text-red-500">
+                              <TableCell data-label="Perdidas" className="text-right tabular-nums text-red-700 dark:text-red-500">
                                 {m.perdidas}
                               </TableCell>
-                              <TableCell className="text-right tabular-nums text-red-700 dark:text-red-500">
+                              <TableCell data-label="Canceladas" className="text-right tabular-nums text-red-700 dark:text-red-500">
                                 {m.canceladas}
                               </TableCell>
-                              <TableCell className="text-right tabular-nums">
+                              <TableCell data-label="Conversión" className="text-right tabular-nums">
                                 {porcentaje(m.vendidas, cerradas)}
                               </TableCell>
                             </TableRow>
@@ -233,7 +233,7 @@ export default function ReportesPage() {
                     <Vacio texto="Nada perdido ni cancelado todavía." />
                   ) : (
                     <TableRoot>
-                      <Table>
+                      <Table className="tabla-tarjetas">
                         <caption className="sr-only">Motivos de pérdida o cancelación</caption>
                         <TableHead>
                           <TableRow>
@@ -250,8 +250,8 @@ export default function ReportesPage() {
                               <TableCell className="text-gray-900 dark:text-gray-50">
                                 {m.motivo}
                               </TableCell>
-                              <TableCell className="text-right tabular-nums">{m.n}</TableCell>
-                              <TableCell className="hidden text-right tabular-nums text-gray-500 md:table-cell">
+                              <TableCell data-label="Viajes" className="text-right tabular-nums">{m.n}</TableCell>
+                              <TableCell data-label="Del total perdido o cancelado" className="hidden text-right tabular-nums text-gray-500 md:table-cell">
                                 {porcentaje(m.n, perdidas + canceladas)}
                               </TableCell>
                             </TableRow>

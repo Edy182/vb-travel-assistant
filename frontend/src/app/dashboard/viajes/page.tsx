@@ -236,7 +236,7 @@ export default function ViajesPage() {
             </div>
 
             <TableRoot className="border-t border-gray-200 dark:border-gray-800">
-              <Table>
+              <Table className="tabla-tarjetas">
                 <caption className="sr-only">
                   Viajes de la franquicia, agrupados por mes de reserva
                 </caption>
@@ -290,7 +290,7 @@ export default function ViajesPage() {
                                 <span className="block text-xs font-normal text-amber-600">Falta proveedor</span>
                               ) : null}
                             </TableCell>
-                            <TableCell>
+                            <TableCell data-label="Destino">
                               {v.destino}
                               {v.hotel ? (
                                 <span className="block text-xs text-gray-400">
@@ -298,18 +298,18 @@ export default function ViajesPage() {
                                 </span>
                               ) : null}
                             </TableCell>
-                            <TableCell>{fecha(v.fecha_ida) || "—"}</TableCell>
-                            <TableCell className="text-right tabular-nums text-gray-900 dark:text-gray-50">
+                            <TableCell data-label="Salida">{fecha(v.fecha_ida) || "—"}</TableCell>
+                            <TableCell data-label="Precio" className="text-right tabular-nums text-gray-900 dark:text-gray-50">
                               {dinero(v.precio_venta, v.moneda)}
                             </TableCell>
-                            <TableCell className="text-right tabular-nums">
+                            <TableCell data-label="Comisión" className="text-right tabular-nums">
                               {v.falta_comision ? (
                                 <span className="text-xs font-normal text-amber-600">Falta comisión</span>
                               ) : (
                                 dinero(v.comision, v.moneda_comision ?? v.moneda)
                               )}
                             </TableCell>
-                            <TableCell className="text-right">
+                            <TableCell data-label="Saldo" className="text-right">
                               {!seSigueElPago(v) ? (
                                 <span className="text-gray-300">—</span>
                               ) : falta <= 0 ? (
@@ -340,7 +340,7 @@ export default function ViajesPage() {
                               )}
                             </TableCell>
                             {hayEquipo && (
-                              <TableCell>
+                              <TableCell data-label="Staff">
                                 <span
                                   className={cx(
                                     colorDe(iniciales(v.vendedor_nombre)),
@@ -352,7 +352,7 @@ export default function ViajesPage() {
                                 </span>
                               </TableCell>
                             )}
-                            <TableCell>
+                            <TableCell data-label="Estatus">
                               <Badge
                                 variant={VARIANTE[v.estatus] || "neutral"}
                                 className="rounded-full"
