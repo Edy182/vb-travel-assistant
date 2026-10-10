@@ -219,7 +219,7 @@ def move_client_summary(*, kind: str, client: str, destination: str, folio: int 
     has = f"tiene {to_operations} operación" + ("" if to_operations == 1 else "es")
     lines = [f"Esto entendí: pasar {what} a otro cliente que ya tienes:", f"• {_where(client, destination, folio)}", f"• Cliente: «{client}» → «{to_client}» ({has})"]
     if alone:
-        lines.append(f"• «{client}» se queda sin operaciones (no se borra).")
+        lines.append(f"• «{client}» se queda sin operaciones y se borra.")
     lines.append("¿La paso así?")
     text = "\n".join(lines)
     if len(text) > MAX_SUMMARY_CHARS:

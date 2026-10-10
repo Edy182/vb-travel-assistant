@@ -34,6 +34,10 @@ def client_of(scene, operation_id):
     return scene.rows("SELECT client_id FROM operations WHERE tenant_id = %s AND id = " + str(int(operation_id)))[0][0]
 
 
+def history_of_client(scene, client_id):
+    return scene.rows("SELECT action, field, before FROM history WHERE tenant_id = %s AND entity = 'client' AND entity_id = " + str(int(client_id)) + " ORDER BY id")
+
+
 def say_it(scene, text=MESSAGE):
     """Says it; if the message names the other client the bot first asks WHICH operation it is about (it matches the words of the text too): the person taps the new one."""
     sent = scene.say(text)
@@ -58,14 +62,15 @@ def test_a_clear_request_becomes_a_proposal_and_only_the_tap_moves_it(on, scene)
     body = text_of(proposed)
     shown = scene.model.shown[-1]
     assert "1. Valerie Bala Duarte (1 operaciones, la última a Cancún)" in shown and MESSAGE in shown
-    assert f"«{TYPED}» → «{EXISTING}»" in body and "tiene 1 operación" in body and f"«{TYPED}» se queda sin operaciones" in body
+    assert f"«{TYPED}» → «{EXISTING}»" in body and "tiene 1 operación" in body and f"«{TYPED}» se queda sin operaciones y se borra" in body
     assert client_of(scene, new) == new_client                                                       # nothing is written before the tap
     done = scene.say(button=proposal_button(proposed, "ok"))
     assert client_of(scene, new) == existing_client and "Hecho" in text_of(done) and EXISTING in text_of(done)
     assert [(a, f, b, c) for a, f, b, c, _ in history(scene, new) if a in ("changed",)] == [("changed", "client", TYPED, EXISTING)]
     assert any(row[0] == "move_intent" for row in history(scene, new))
-    assert scene.rows("SELECT count(*) FROM operations WHERE tenant_id = %s AND client_id = " + str(new_client))[0][0] == 0      # the first client stays, with nothing; nothing is deleted
-    assert scene.rows("SELECT count(*) FROM clients WHERE tenant_id = %s")[0][0] == 2
+    assert scene.rows("SELECT count(*) FROM clients WHERE tenant_id = %s AND id = " + str(new_client))[0][0] == 0                # the duplicate it leaves empty is deleted (Edgar, 2026-10-10)
+    assert scene.rows("SELECT count(*) FROM clients WHERE tenant_id = %s")[0][0] == 1
+    assert [row[0] for row in history_of_client(scene, new_client)] == ["deleted"]                                              # and its name stays in the history
 
 
 def test_descartar_moves_nothing(on, scene):
@@ -140,7 +145,16 @@ def test_the_write_refuses_a_stale_version_a_closed_operation_a_foreign_client_a
         move_operation_to_client(scene.conn, scene.tenant, stranger, False, operation_id=new, client_id=existing_client, version_read=op.version)
     assert client_of(scene, new) == new_client                                                       # none of the five wrote anything
     moved = move_operation_to_client(scene.conn, scene.tenant, scene.person, False, operation_id=new, client_id=existing_client, version_read=op.version)
-    assert moved.client_before == TYPED and moved.client_after == EXISTING and moved.left_without_operations
+    assert moved.client_before == TYPED and moved.client_after == EXISTING and moved.client_deleted
+
+
+def test_a_client_that_still_has_another_operation_is_not_deleted(scene):
+    new, existing_client, new_client = the_case(scene)
+    quote(scene.conn, scene.tenant, scene.person, TYPED, "Tulum")                                       # another quote under the same typed name: that is ANOTHER client row, so give the first one a second operation
+    scene.conn.cursor().execute("UPDATE operations SET client_id = %s WHERE tenant_id = %s AND id = (SELECT max(id) FROM operations WHERE tenant_id = %s)", (new_client, scene.tenant, scene.tenant))
+    scene.conn.commit()
+    moved = move_operation_to_client(scene.conn, scene.tenant, scene.person, False, operation_id=new, client_id=existing_client)
+    assert not moved.client_deleted and scene.rows("SELECT count(*) FROM clients WHERE tenant_id = %s AND id = " + str(new_client))[0][0] == 1
 
 
 def test_candidates_are_the_similar_names_and_the_names_in_the_message_never_the_operations_own_client(scene):
