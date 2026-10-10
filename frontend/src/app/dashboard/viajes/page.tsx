@@ -259,7 +259,7 @@ export default function ViajesPage() {
                         <TableHeaderCell
                           scope="colgroup"
                           colSpan={columnas}
-                          className="bg-gray-50 py-2 dark:bg-white/[0.06]"
+                          className="bg-black/[0.04] py-2 dark:bg-white/[0.06]"
                         >
                           {mes(clave) || "Sin fecha"}
                           <span className="ml-2 font-medium text-gray-600 dark:text-gray-400">

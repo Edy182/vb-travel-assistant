@@ -303,7 +303,7 @@ export default function ResumenPage() {
           <div
             role="group"
             aria-label="Periodo"
-            className="inline-flex rounded-md border border-gray-200 bg-white p-0.5 text-sm dark:border-gray-800 dark:bg-gray-950"
+            className="cristal inline-flex rounded-lg p-0.5 text-sm"
           >
             {PERIODOS.map((p) => (
               <button

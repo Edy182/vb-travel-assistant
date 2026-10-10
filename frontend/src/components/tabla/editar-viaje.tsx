@@ -24,7 +24,7 @@ import { Input } from "@/components/tremor/Input";
 
 const FORMULARIO = "editar-viaje";
 const CAMPO =
-  "mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-800 dark:bg-gray-950";
+  "mt-1 w-full rounded-md border border-gray-300 bg-white/70 px-3 py-2 text-sm dark:border-white/20 dark:bg-white/10";
 const MONEDAS = ["MXN", "USD", "EUR"];
 // Los textos van a lo ancho (el cajón es angosto y un nombre no cabe en media columna); fechas, montos y cantidades van de a dos.
 const ANCHO = new Set(["name", "phone", "text", "supplier"]);
