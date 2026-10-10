@@ -2968,7 +2968,12 @@ def client_of_operation(scene, operation_id):
 
 
 def tap(sent, label):
-    return option_button(sent, label)
+    """The id of the button OR list row (the «which one» question is a list) whose label starts with `label`."""
+    for _, body in sent:
+        for option in [*(body.get("buttons") or []), *(body.get("rows") or [])]:
+            if (option.get("label") or option.get("title") or "").startswith(label):
+                return option["id"]
+    return None
 
 
 def register_lists_move_edgar_s_message_attaches_the_operation_to_the_existing_client(scene):
