@@ -160,7 +160,7 @@ export function Tarjeta({
               ? "Volver a ver cada moneda como se registró"
               : "Ver los totales en pesos (queda así en todas las pantallas)"
           }
-          className={`absolute right-3 top-3 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-500 transition-opacity hover:text-gray-900 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-400 ${
+          className={`absolute right-3 top-3 rounded border border-gray-200 bg-white/70 px-1.5 py-0.5 text-xs text-gray-500 transition-opacity hover:text-gray-900 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 dark:border-white/20 dark:bg-white/10 dark:text-gray-400 ${
             verPesos ? "opacity-100" : "opacity-0"
           }`}
         >
