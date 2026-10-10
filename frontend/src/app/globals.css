@@ -295,3 +295,24 @@
   --color-gray-500: #a0a8b4;
   --grafica-texto: #b4bac5;
 }
+
+
+/* El acento (botones, menú activo, enlaces) cambia con la foto (ver `lib/acento.ts`). Se registran como colores para que el cambio se anime. */
+@property --acento {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e11d48;
+}
+@property --acento-texto {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #be123c;
+}
+:root {
+  --acento: #e11d48;
+  --acento-texto: #be123c;
+  transition: --acento 1.5s ease, --acento-texto 1.5s ease;
+}
+.dark {
+  --acento-texto: #fb7185;
+}

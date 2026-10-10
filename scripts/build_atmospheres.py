@@ -37,7 +37,24 @@ QUERIES = [
 PAGES = 2
 MAX_LUMINANCE = 0.46          # 0 = black, 1 = white: the heuristic that stands in for "white text will be readable"; measured on the thumbnail
 MIN_WIDTH = 4000
+MIN_VIVID_SHARE = 0.12        # the hue of a photo counts only if at least this share of its pixels is colorful; fog and night come out without one
 PEOPLE_OR_SIGNS = re.compile(r"\b(man|men|woman|women|person|people|girl|boy|couple|child|kid|crowd|hiker|tourist|sign|text|billboard|logo|flag)\b", re.I)
+
+
+def dominant_hue(picture):
+    """The hue (0-359) of the most colorful part of the photo, or None when it has none (fog, night, black and white). The panel derives its accent from it."""
+    hsv = picture.convert("HSV").resize((64, 64))
+    buckets = [0.0] * 36
+    colorful = 0
+    data = list(hsv.getdata())
+    for h, s, v in data:
+        if s > 80 and v > 70:      # 0-255 scales: saturated and not too dark
+            buckets[int(h / 256 * 36) % 36] += s * v
+            colorful += 1
+    if colorful / len(data) < MIN_VIVID_SHARE:
+        return None
+    best = max(range(36), key=lambda i: buckets[i])
+    return best * 10 + 5
 
 
 def main() -> int:
@@ -78,13 +95,14 @@ def main() -> int:
             return None
         if thumb.status_code != 200:
             return None
-        gray = Image.open(io.BytesIO(thumb.content)).convert("L")
-        pixels = list(gray.getdata())
+        picture = Image.open(io.BytesIO(thumb.content)).convert("RGB")
+        pixels = list(picture.convert("L").getdata())
         luminance = sum(pixels) / len(pixels) / 255
         if luminance > MAX_LUMINANCE:
             return None
+        hue = dominant_hue(picture)
         raw = item["urls"]["raw"].split("&w=")[0].split("?w=")[0]   # keeps the `ixid` Unsplash asks to keep; the size is added by the panel
-        return {"i": item["id"], "u": raw, "a": item["user"]["name"], "l": item["user"]["links"]["html"], "c": item.get("color") or "#1f2937", "b": round(luminance, 2), "k": item.get("likes", 0)}
+        return {"i": item["id"], "u": raw, "a": item["user"]["name"], "l": item["user"]["links"]["html"], "c": item.get("color") or "#1f2937", "b": round(luminance, 2), "k": item.get("likes", 0), "h": hue}
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         photos = [p for p in pool.map(measure, candidates) if p]

@@ -15,15 +15,16 @@ export interface Foto {
   color: string;       // el color dominante: se ve mientras la foto carga
   autor?: string;
   enlace?: string;     // el perfil del fotógrafo en Unsplash
+  tono?: number | null; // el tono dominante (0-359) de lo colorido de la foto; sin tono si es niebla o noche: de ahí sale el acento
 }
 
 /** Cada cuánto cambia la foto mientras la pantalla está abierta. */
 export const INTERVALO_MS = 5_000;
 
 export const RESPALDO: Foto[] = [
-  { id: "cumbre", src: "/atmosferas/cumbre.jpg", color: "#7a4636" },
-  { id: "costa", src: "/atmosferas/costa.jpg", color: "#9a4a36" },
-  { id: "bosque", src: "/atmosferas/bosque.jpg", color: "#3a4a42" },
+  { id: "cumbre", src: "/atmosferas/cumbre.jpg", color: "#7a4636", tono: 25 },
+  { id: "costa", src: "/atmosferas/costa.jpg", color: "#9a4a36", tono: 30 },
+  { id: "bosque", src: "/atmosferas/bosque.jpg", color: "#3a4a42", tono: null },
 ];
 
 interface FotoEnLista {
@@ -32,6 +33,7 @@ interface FotoEnLista {
   a: string;           // el fotógrafo
   l: string;           // su perfil
   c: string;
+  h?: number | null;   // el tono dominante
 }
 
 /** La lista de `atmosferas.json`; si no carga o viene vacía, las tres de respaldo. */
@@ -48,6 +50,7 @@ export async function cargarFotos(): Promise<Foto[]> {
       color: f.c,
       autor: f.a,
       enlace: f.l,
+      tono: f.h ?? null,
     }));
   } catch {
     return RESPALDO;

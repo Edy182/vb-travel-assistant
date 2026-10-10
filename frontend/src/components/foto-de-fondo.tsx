@@ -12,12 +12,15 @@
  * Dónde empieza: la lista se baraja con la fecha (un orden distinto cada día) y se entra a ella por el reloj, no por el principio: cada
  * recarga cae en otro punto y no se ven siempre las mismas primeras fotos. Las fotos se piden al tamaño de esta pantalla (`srcDe`).
  *
+ * También publica el acento (botones, menú activo) según el tono de la foto que se ve: `lib/acento.ts`.
+ *
  * Se carga con `ssr: false`: el orden depende de la fecha de quien mira. Los créditos del fotógrafo van abajo a la derecha: los términos de
  * Unsplash piden mostrarlos. El velo de encima cambia con el vidrio: oscuro para el vidrio oscuro, blanco lechoso para el claro.
  */
 
 import { useEffect, useRef, useState } from "react";
 import { INTERVALO_MS, RESPALDO, cargarFotos, ordenDelDia, posicionDelReloj, srcDe, type Foto } from "@/lib/atmosferas";
+import { aplicarAcento, quitarAcento } from "@/lib/acento";
 import { useTema } from "@/lib/tema";
 import { cx } from "@/lib/tremor";
 
@@ -86,6 +89,13 @@ export default function FotoDeFondo() {
   };
 
   const enPantalla = casillas[visible];
+
+  // El acento sigue a la foto que se ve (y al vidrio); al salir del panel vuelve el rosa de la marca.
+  useEffect(() => {
+    aplicarAcento(enPantalla.tono, tema);
+  }, [enPantalla, tema]);
+  useEffect(() => quitarAcento, []);
+
   return (
     <>
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden" style={{ background: enPantalla.color }}>
