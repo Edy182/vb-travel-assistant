@@ -278,6 +278,7 @@ def test_an_owner_of_another_franchise_cannot_touch_the_switches_of_this_one(con
 SEARCH_EXCEPTIONS = {
     ("nodes/query_tools.py", "SELECT currency, sum(sale_price), count(*) FROM operations o"): "the person's filter is added by the function (`{own}`), see `aggregate_summary`",
     ("nodes/write_operation.py", "SELECT o.id, o.folio_number, c.name, o.destination, o.type, o.status FROM operations o"): "`find_repeat`: the duplicate check of a registration must see the whole franchise, or the same trip is registered twice",
+    ("nodes/resolve_supplier.py", "SELECT s.id, s.name FROM suppliers s WHERE s.tenant_id = %s AND s.deleted_at IS NULL ORDER BY (SELECT count(*) FROM operations o"): "`directory_by_use`: it only ORDERS the franchise's supplier directory by how much it is used (the register agent shows the most used first); it returns supplier names, which every person sees (document 12), and no operation",
     ("voice.py", "SELECT destination FROM operations WHERE tenant_id"): "the vocabulary offered to the transcriber (franchise-wide); nothing of it is shown to the person",
 }
 

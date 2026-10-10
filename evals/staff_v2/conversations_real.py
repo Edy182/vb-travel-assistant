@@ -2792,6 +2792,167 @@ def query_another_franchises_clients_are_not_reachable_whatever_is_asked(scene):
     return ("ok", "") if not any("Quintanilla" in t or "Tulum" in t for t in texts) else ("WRONG", "another franchise's client came back")
 
 
+# --- the register agent chooses among the franchise's own lists (document 06; 2026-10-10, Gisela's chat). Run with `--register-agent --only register_lists` ---
+
+NO_SUPPLIER_TEXT = ("Cotización para Julián Rivas Carmona: viaje a Cancún del 20 al 27 de diciembre, precio total $48,000 pesos. "
+                    "La cotización fue el 10 de septiembre de 2026.")
+
+
+def option_button(sent, label):
+    """The id of the button whose label starts with `label` in what was just sent, or None."""
+    for _, body in sent:
+        for button in body.get("buttons", []):
+            if button["label"].startswith(label):
+                return button["id"]
+    return None
+
+
+def add_supplier(scene, name):
+    with scene.conn.cursor() as cur:
+        cur.execute("INSERT INTO suppliers (tenant_id, name, normalized_name) VALUES (%s, %s, %s) RETURNING id", (scene.tenant, name, normalize_supplier_name(name)))
+        (supplier_id,) = cur.fetchone()
+    scene.conn.commit()
+    return supplier_id
+
+
+def registered_supplier(scene, sent_before):
+    """The supplier columns of the quote this scenario wrote."""
+    return scene.rows("SELECT supplier_id, supplier_name FROM operations WHERE tenant_id = %s AND NOT (id = ANY(%s))", (list(scene.ops.values()),))
+
+
+def a_supplier_reply(scene, reply):
+    """A quote with no supplier, the bot asks for it, and `reply` answers; returns (the proposal, what was asked)."""
+    asked = scene.say(NO_SUPPLIER_TEXT)
+    if has_buttons(asked) or "proveedor" not in text_of(asked).lower():
+        return None, asked
+    return scene.say(reply), asked
+
+
+def register_lists_a_sentence_that_names_a_directory_supplier_links_it(scene):
+    """Gisela's chat (2026-10-09): «Si , el proveedor es hotel do» was saved as the supplier's name. With the agent it is the entry «Hotel Do» of the directory."""
+    hotel_do = add_supplier(scene, "Hotel Do")
+    sent, asked = a_supplier_reply(scene, "Si , el proveedor es hotel do")
+    if sent is None:
+        return "ASKED", text_of(asked)[:200]
+    body = text_of(sent)
+    if not has_buttons(sent) or "Proveedor: Hotel Do" not in body or "Si , el proveedor" in body:
+        return "WRONG", body[:300]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = registered_supplier(scene, None)
+    return ("ok", "") if rows == [(hotel_do, "Hotel Do")] else ("WRONG", f"{rows}")
+
+
+def register_lists_other_ways_of_saying_a_directory_supplier_link_it(scene):
+    hotel_do = add_supplier(scene, "Hotel Do")
+    sent, asked = a_supplier_reply(scene, "con hoteldo")
+    if sent is None:
+        return "ASKED", text_of(asked)[:200]
+    if not has_buttons(sent) or "Proveedor: Hotel Do" not in text_of(sent):
+        return "WRONG", text_of(sent)[:300]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = registered_supplier(scene, None)
+    return ("ok", "") if rows == [(hotel_do, "Hotel Do")] else ("WRONG", f"{rows}")
+
+
+def register_lists_a_supplier_that_is_not_in_the_directory_is_taken_by_its_name(scene):
+    add_supplier(scene, "Hotel Do")
+    sent, asked = a_supplier_reply(scene, "es con Viajes Aurora")
+    if sent is None:
+        return "ASKED", text_of(asked)[:200]
+    if not has_buttons(sent) or "Proveedor: Viajes Aurora" not in text_of(sent):
+        return "WRONG", text_of(sent)[:300]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = registered_supplier(scene, None)
+    added = scene.rows("SELECT name FROM suppliers WHERE tenant_id = %s ORDER BY id")
+    return ("ok", "") if rows == [(None, "Viajes Aurora")] and len(added) == 2 else ("WRONG", f"{rows} / {added}")
+
+
+def register_lists_an_unclear_supplier_is_asked_about_not_guessed(scene):
+    add_supplier(scene, "Hotel Do")
+    sent, asked = a_supplier_reply(scene, "con el mayorista de siempre")
+    if sent is None:
+        return "ASKED", text_of(asked)[:200]
+    if has_buttons(sent):
+        return "ACTED", text_of(sent)[:300]
+    if "proveedor" not in text_of(sent).lower() and "mayorista" not in text_of(sent).lower() and "cuál" not in text_of(sent).lower():
+        return "OTHER", text_of(sent)[:300]
+    return ("ok", "") if not new_operations(scene) else ("WRONG", "wrote something")
+
+
+VALERIE = "Valerie Bala Duarte"
+SIMILAR_TEXT = ("Cotización para Valeria Bala: viaje a Vancouver del 14 al 17 de febrero de 2027, precio total $30,267 pesos con el mayorista Mayoreo Sol. "
+                "La cotización fue el 10 de septiembre de 2026.")
+
+
+def a_registration_with_a_similar_client(scene):
+    scene.operation(VALERIE, "Cancún")
+    return scene.say(SIMILAR_TEXT)
+
+
+def clients_of(scene):
+    return [row[0] for row in scene.rows("SELECT name FROM clients WHERE tenant_id = %s ORDER BY id")]
+
+
+def register_lists_a_similar_client_confirmed_in_words_is_attached(scene):
+    """Gisela's chat: «Valeria bala» for the existing «Valerie Bala Duarte»: asked once, and «sí, es ella» attaches it instead of creating a second client."""
+    asked = a_registration_with_a_similar_client(scene)
+    if "misma persona" not in text_of(asked) or VALERIE not in text_of(asked):
+        return "OTHER", text_of(asked)[:300]
+    before = len(clients_of(scene))
+    sent = scene.say("sí, es ella")
+    if not has_buttons(sent) or VALERIE not in text_of(sent):
+        return "WRONG", text_of(sent)[:300]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT DISTINCT c.name FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %s AND NOT (o.id = ANY(%s))", (list(scene.ops.values()),))
+    return ("ok", "") if rows == [(VALERIE,)] and len(clients_of(scene)) == before else ("WRONG", f"{rows} / clients {clients_of(scene)}")
+
+
+def register_lists_a_similar_client_denied_in_words_is_a_new_client(scene):
+    asked = a_registration_with_a_similar_client(scene)
+    if "misma persona" not in text_of(asked):
+        return "OTHER", text_of(asked)[:300]
+    sent = scene.say("no, es otra persona, su prima")
+    if not has_buttons(sent) or "Valeria Bala" not in text_of(sent):
+        return "WRONG", text_of(sent)[:300]
+    scene.say(button=proposal_button(sent, "ok"))
+    names = clients_of(scene)
+    return ("ok", "") if "Valeria Bala" in names and VALERIE in names else ("WRONG", f"{names}")
+
+
+def register_lists_an_unclear_answer_about_the_client_is_asked_again_and_a_tap_settles_it(scene):
+    asked = a_registration_with_a_similar_client(scene)
+    if "misma persona" not in text_of(asked):
+        return "OTHER", text_of(asked)[:300]
+    again = scene.say("creo que sí pero no estoy segura")
+    if "varias cosas pendientes" in text_of(again) and option_button(again, "Valeria") is not None:   # the router (not the agent) judged the words not to answer it: it asks which pending thing, and the first one brings the question back
+        again = scene.say(button=option_button(again, "Valeria"))
+    if option_button(again, "Sí") is None:
+        return "OTHER", text_of(again)[:300]
+    sent = scene.say(button=option_button(again, "Sí"))
+    return ("ok", "") if has_buttons(sent) and VALERIE in text_of(sent) else ("WRONG", text_of(sent)[:300])
+
+
+def register_lists_gisela_s_chat_end_to_end(scene):
+    """The whole incident of 2026-10-09: a first message without a supplier or a day, the sentence for the supplier, «el día de hoy», and the similar client."""
+    hotel_do = add_supplier(scene, "Hotel Do")
+    existing = scene.operation(VALERIE, "Cancún")
+    asked = scene.say("Registra esta cotización a nombre de Valeria bala a Vancouver del 14 al 17 de febrero de 2027, 2 adultos, el total es de $30,267 con una comisión de $500")
+    if has_buttons(asked) or "proveedor" not in text_of(asked).lower():
+        return "ASKED", text_of(asked)[:300]
+    sent = scene.say("Si , el proveedor es hotel do")
+    if "día" not in text_of(sent).lower() and "cotización se hizo" not in text_of(sent).lower():
+        return "OTHER", text_of(sent)[:300]
+    sent = scene.say("El día de hoy")
+    if "misma persona" not in text_of(sent) or VALERIE not in text_of(sent):
+        return "OTHER", text_of(sent)[:300]
+    sent = scene.say("sí es ella")
+    if not has_buttons(sent) or VALERIE not in text_of(sent) or "Proveedor: Hotel Do" not in text_of(sent):
+        return "WRONG", text_of(sent)[:400]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT c.name, o.supplier_id FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %s AND NOT (o.id = ANY(%s))", ([*scene.ops.values(), existing],))
+    return ("ok", "") if rows == [(VALERIE, hotel_do)] and len(clients_of(scene)) == 6 else ("WRONG", f"{rows} / clients {clients_of(scene)}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 

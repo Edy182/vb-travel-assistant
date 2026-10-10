@@ -209,6 +209,8 @@ def _combined(fields: list[str]) -> str:
 
 
 def _first_line(kind: QuestionKind, subject: dict) -> str:
+    if kind == QuestionKind.COMPLETE_DRAFT and subject.get("purpose") == "client_match":   # «Ya tengo a… ¿es la misma persona?»: the code writes it (the model reads the answer, not the question)
+        return subject["ask"]
     if kind == QuestionKind.COMPLETE_DRAFT:
         fields = subject.get("fields") or [subject["field"]]
         ask = subject.get("agent_question") or (_date_question(subject) if fields == [DataField.OPERATION_DATE.value] else FIELD_QUESTION[fields[0]] if len(fields) == 1 else _combined(fields))   # the register agent wrote its own question (document 06)
@@ -527,6 +529,8 @@ def answer_question(conn, tenant_id: int, salesperson_id: int, question_id: int,
     if options:
         chosen = match_option(reply, options, question_id)
         answer = chosen.__dict__ if chosen else None
+        if chosen is None and subject.get("free_text_ok") and not reply.button_id and reply.text.strip():
+            answer = {"text": reply.text.strip()}   # a question with buttons that ALSO takes words (the client question): a tap is a shortcut, typed words go to the model that reads them
     else:
         answer = {"text": reply.text.strip()} if reply.text.strip() else None
     if answer is not None:
