@@ -5,8 +5,9 @@
 The key (Unsplash "Access Key") is read from `.secrets/unsplash_key.txt`, which git ignores; it is never printed or written anywhere else. The
 demo tier allows 50 API requests an hour: this makes about 40 (the thumbnails come from the image CDN and do not count).
 
-What it keeps: landscape photos, dark enough for white text (mean luminance of the thumbnail below `MAX_LUMINANCE`), without people or signs in
-their description. The list stores links, not files (a thousand photos would weigh ~300 MB): the panel loads them from Unsplash's CDN, as their
+What it keeps: landscape photos of at least `MIN_WIDTH` pixels (so they stay sharp on a large screen), dark enough for white text (mean luminance of
+the thumbnail below `MAX_LUMINANCE`), without people or signs in their description; of those, the most liked ones (a stand-in for quality).
+The search results are cached in `.secrets/unsplash_candidates.json`, so changing a filter does not spend API requests. The list stores links, not files (a thousand photos would weigh ~300 MB): the panel loads them from Unsplash's CDN, as their
 terms ask, and shows the photographer's credit. Run it again whenever the list should be renewed; the result is deterministic for the same
 search results.
 """
@@ -16,6 +17,7 @@ import os
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 from PIL import Image
@@ -23,6 +25,7 @@ from PIL import Image
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 KEY_FILE = os.path.join(ROOT, ".secrets", "unsplash_key.txt")
 OUT = os.path.join(ROOT, "frontend", "public", "atmosferas.json")
+CACHE = os.path.join(ROOT, ".secrets", "unsplash_candidates.json")
 
 # Travel-flavoured searches, with some of Mexico (the franchises' public).
 QUERIES = [
@@ -33,7 +36,7 @@ QUERIES = [
 ]
 PAGES = 2
 MAX_LUMINANCE = 0.46          # 0 = black, 1 = white: the heuristic that stands in for "white text will be readable"; measured on the thumbnail
-MIN_WIDTH = 3000
+MIN_WIDTH = 4000
 PEOPLE_OR_SIGNS = re.compile(r"\b(man|men|woman|women|person|people|girl|boy|couple|child|kid|crowd|hiker|tourist|sign|text|billboard|logo|flag)\b", re.I)
 
 
@@ -42,6 +45,9 @@ def main() -> int:
     key = open(KEY_FILE, encoding="utf-8-sig").read().strip()
     headers = {"Authorization": f"Client-ID {key}", "Accept-Version": "v1"}
     seen, candidates = set(), []
+    if os.path.exists(CACHE):
+        candidates = json.load(open(CACHE, encoding="utf-8"))
+        QUERIES.clear()   # nothing to ask: the cache is the answer
     for query in QUERIES:
         for page in range(1, PAGES + 1):
             r = requests.get("https://api.unsplash.com/search/photos", headers=headers, timeout=30,
@@ -52,30 +58,41 @@ def main() -> int:
                     break
                 continue
             for item in r.json().get("results", []):
-                if item["id"] in seen or item.get("width", 0) < MIN_WIDTH:
+                if item["id"] in seen:
                     continue
                 seen.add(item["id"])
                 candidates.append(item)
             time.sleep(0.3)
+    if QUERIES and candidates:
+        json.dump(candidates, open(CACHE, "w", encoding="utf-8"))
+    candidates = [c for c in candidates if c.get("width", 0) >= MIN_WIDTH]
     print("candidates:", len(candidates))
 
-    photos = []
-    for item in candidates:
+    def measure(item):
         description = " ".join(filter(None, [item.get("alt_description"), item.get("description")]))
         if PEOPLE_OR_SIGNS.search(description):
-            continue
-        thumb = requests.get(item["urls"]["small"], timeout=30)
+            return None
+        try:
+            thumb = requests.get(item["urls"]["small"], timeout=30)
+        except requests.RequestException:
+            return None
         if thumb.status_code != 200:
-            continue
+            return None
         gray = Image.open(io.BytesIO(thumb.content)).convert("L")
         pixels = list(gray.getdata())
         luminance = sum(pixels) / len(pixels) / 255
         if luminance > MAX_LUMINANCE:
-            continue
+            return None
         raw = item["urls"]["raw"].split("&w=")[0].split("?w=")[0]   # keeps the `ixid` Unsplash asks to keep; the size is added by the panel
-        photos.append({"i": item["id"], "u": raw, "a": item["user"]["name"], "l": item["user"]["links"]["html"], "c": item.get("color") or "#1f2937", "b": round(luminance, 2)})
-    photos.sort(key=lambda p: p["b"])     # the darkest first, so a short list keeps the most readable ones
+        return {"i": item["id"], "u": raw, "a": item["user"]["name"], "l": item["user"]["links"]["html"], "c": item.get("color") or "#1f2937", "b": round(luminance, 2), "k": item.get("likes", 0)}
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        photos = [p for p in pool.map(measure, candidates) if p]
+    print("dark enough and without people:", len(photos))
+    photos.sort(key=lambda p: -p["k"])    # the most liked first: among the readable ones, the ones other people found best
     photos = photos[:keep]
+    for p in photos:
+        del p["k"]
     photos.sort(key=lambda p: p["i"])     # a stable order for the file
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump(photos, f, ensure_ascii=False, separators=(",", ":"))

@@ -254,3 +254,44 @@
     background-position: 0% 50%;
   }
 }
+
+/* El vidrio del panel, definido UNA vez: desenfoque fuerte con más saturación (el color de la foto pasa, pero no se lee a través), un filo
+   claro de 1px y un brillo en el borde de arriba, y una sombra suave que lo despega del fondo. `.cristal` es el de las tarjetas y tablas;
+   `.cristal-fuerte` es más opaco, para lo que flota encima de todo (cajón, diálogos, menús) y debe leerse sin importar qué haya detrás.
+   Va en `@layer components` para que las utilidades de Tailwind (`rounded-*`, `border-y-0`…) puedan ajustarlo. */
+@layer components {
+  .cristal {
+    background: rgba(255, 255, 255, 0.62);
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    -webkit-backdrop-filter: blur(24px) saturate(1.6);
+    backdrop-filter: blur(24px) saturate(1.6);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 8px 32px rgba(15, 23, 42, 0.14);
+  }
+  .cristal-fuerte {
+    background: rgba(255, 255, 255, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    -webkit-backdrop-filter: blur(32px) saturate(1.6);
+    backdrop-filter: blur(32px) saturate(1.6);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 16px 48px rgba(15, 23, 42, 0.22);
+  }
+  .dark .cristal {
+    background: rgba(10, 12, 18, 0.42);
+    border-color: rgba(255, 255, 255, 0.2);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 32px rgba(0, 0, 0, 0.35);
+  }
+  .dark .cristal-fuerte {
+    background: rgba(10, 12, 18, 0.78);
+    border-color: rgba(255, 255, 255, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 16px 48px rgba(0, 0, 0, 0.5);
+  }
+}
+
+/* Los textos grises y los ejes de las gráficas, según el vidrio: sobre vidrio oscuro van más claros que los de Tailwind. */
+:root {
+  --grafica-texto: #475569;
+}
+.dark {
+  --color-gray-400: #b4bac5;
+  --color-gray-500: #a0a8b4;
+  --grafica-texto: #b4bac5;
+}

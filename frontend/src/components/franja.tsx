@@ -36,40 +36,39 @@ export default function Franja({
   return (
     <header className="relative h-[260px] w-full sm:h-[320px]">
       <div className="mx-auto flex h-full max-w-7xl flex-col items-center justify-center px-4 text-center sm:px-6">
-        <p className="text-xs font-medium uppercase tracking-[0.25em] text-white/80">
+        <p className="text-xs font-medium uppercase tracking-[0.25em] text-gray-700 dark:text-white/80">
           {[franquicia, periodo].filter(Boolean).join(" · ")}
         </p>
-        <h1 className="mt-3 text-2xl font-light text-white sm:text-3xl" style={{ textShadow: "0 1px 12px rgba(0,0,0,0.35)" }}>
+        <h1 className="mt-3 text-2xl font-light text-gray-900 sm:text-3xl dark:text-white dark:[text-shadow:0_1px_12px_rgba(0,0,0,0.35)]">
           {primero ? `${saludoDe(hoy)}, ${primero}` : saludoDe(hoy)}
         </h1>
-        <p className="mt-6 text-xs font-medium uppercase tracking-[0.25em] text-white/80">Ventas · {periodo}</p>
+        <p className="mt-6 text-xs font-medium uppercase tracking-[0.25em] text-gray-700 dark:text-white/80">Ventas · {periodo}</p>
         {cargando ? (
-          <div className="mt-2 h-14 w-64 animate-pulse rounded-md bg-white/20 sm:h-16" />
+          <div className="mt-2 h-14 w-64 animate-pulse rounded-md bg-black/10 sm:h-16 dark:bg-white/20" />
         ) : lineas.length ? (
           <div className="mt-2 flex flex-col items-center">
             {lineas.map((linea, i) => (
               <p
                 key={linea}
-                className={`font-semibold tabular-nums tracking-tight text-white ${i === 0 ? "text-5xl sm:text-7xl" : "mt-1 text-2xl sm:text-3xl"}`}
-                style={{ textShadow: "0 2px 24px rgba(0,0,0,0.45)" }}
+                className={`font-semibold tabular-nums tracking-tight text-gray-900 dark:text-white dark:[text-shadow:0_2px_24px_rgba(0,0,0,0.45)] ${i === 0 ? "text-5xl sm:text-7xl" : "mt-1 text-2xl sm:text-3xl"}`}
               >
                 {linea}
               </p>
             ))}
           </div>
         ) : (
-          <p className="mt-2 text-5xl font-semibold text-white sm:text-7xl" style={{ textShadow: "0 2px 24px rgba(0,0,0,0.45)" }}>
+          <p className="mt-2 text-5xl font-semibold text-gray-900 sm:text-7xl dark:text-white dark:[text-shadow:0_2px_24px_rgba(0,0,0,0.45)]">
             —
           </p>
         )}
         {!cargando && cambio ? (
-          <span className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-4 py-1.5 text-sm font-medium text-white backdrop-blur-md">
+          <span className="cristal mt-5 inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium text-gray-900 dark:text-white">
             <Flecha className="size-4" aria-hidden="true" />
             {redondo > 0 ? "+" : ""}
             {redondo}% · {cambio.contra.charAt(0).toLowerCase() + cambio.contra.slice(1)}
           </span>
         ) : null}
-        {!cargando && !lineas.length ? <p className="mt-5 text-sm text-white/80">Todavía no hay ventas en este periodo.</p> : null}
+        {!cargando && !lineas.length ? <p className="mt-5 text-sm text-gray-700 dark:text-white/80">Todavía no hay ventas en este periodo.</p> : null}
       </div>
     </header>
   );
