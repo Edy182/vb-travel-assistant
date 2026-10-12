@@ -93,7 +93,19 @@ function colorDe(ini: string) {
 }
 
 export default function ViajesPage() {
-  const { datos: viajes, cargando, recargar } = useDatos<Viaje[]>(getVentas, []);
+  const { datos: sueltos, cargando, recargar } = useDatos<Viaje[]>(getVentas, []);
+  // Las cotizaciones de un mismo viaje (opciones) se marcan: cada fila sabe cuántas tiene su viaje y cuáles son las otras.
+  const viajes = useMemo(() => {
+    const porViaje = new Map<number, Viaje[]>();
+    for (const v of sueltos) {
+      if (v.grupo_viaje == null) continue;
+      porViaje.set(v.grupo_viaje, [...(porViaje.get(v.grupo_viaje) ?? []), v]);
+    }
+    return sueltos.map((v) => {
+      const grupo = v.grupo_viaje == null ? [] : porViaje.get(v.grupo_viaje) ?? [];
+      return grupo.length > 1 ? { ...v, opciones: grupo.length, hermanas: grupo.filter((o) => o.id !== v.id) } : v;
+    });
+  }, [sueltos]);
   const { hayEquipo } = useSesion();
   const [busqueda, setBusqueda] = useState("");
   const [staff, setStaff] = useState(TODOS);
@@ -386,7 +398,7 @@ export default function ViajesPage() {
           </section>
         </div>
 
-        <CajonViaje viaje={elegido} abierto={abierto} onCambio={setAbierto} onGuardado={recargar} />
+        <CajonViaje viaje={elegido} abierto={abierto} onCambio={setAbierto} onGuardado={recargar} onElegirOtra={setElegido} />
       </Fondo>
     </PageTransition>
   );

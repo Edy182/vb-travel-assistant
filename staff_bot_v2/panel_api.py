@@ -73,7 +73,8 @@ def _sales_rows(conn, tenant_id: int, limit: int = MAX_SALES, person: int | None
                    o.created_at, COALESCE(o.sale_date, o.quote_date) AS fecha_cierre, o.sale_date_precision AS precision_fecha, {PAID} AS abonado, o.payment_due_date AS fecha_limite_pago, COALESCE(o.closure_reason, '') AS motivo_cancelacion,
                    (o.type = 'sale' AND o.status = 'active' AND o.commission IS NULL) AS falta_comision,
                    (o.type = 'sale' AND o.status = 'active' AND o.supplier_id IS NULL AND COALESCE(o.supplier_name, '') = '') AS falta_proveedor,
-                   (COALESCE(o.closure_reason, '') = '{ALTERNATIVE_CHOSEN_REASON}' OR {alternatives.HIDDEN_ALTERNATIVE}) AS opcion_oculta
+                   (COALESCE(o.closure_reason, '') = '{ALTERNATIVE_CHOSEN_REASON}' OR {alternatives.HIDDEN_ALTERNATIVE}) AS opcion_oculta,
+                   COALESCE(o.alternative_of, o.id) AS grupo_viaje
             FROM operations o
             JOIN clients c ON c.id = o.client_id AND c.tenant_id = o.tenant_id
             LEFT JOIN vendedores v ON v.id = o.vendedor_id AND v.tenant_id = o.tenant_id

@@ -46,6 +46,9 @@ export interface Viaje {
   fecha_limite_pago: string | null;
   motivo_cancelacion?: string;
   opcion_oculta?: boolean;   // otra opción del mismo viaje: los reportes cuentan el viaje una vez
+  grupo_viaje?: number;      // el viaje al que pertenece: la primera cotización; las opciones de un mismo viaje lo comparten
+  opciones?: number;         // cuántas cotizaciones tiene su viaje (solo si son más de una); lo arma la pantalla
+  hermanas?: Viaje[];        // las otras cotizaciones de su viaje; lo arma la pantalla
   precision_fecha?: string;   // «month» si de la fecha de venta o de cotización solo se sabe el mes
   falta_comision?: boolean;   // una venta activa guardada «sin dato» en la comisión
   falta_proveedor?: boolean;  // ídem en el proveedor
@@ -90,6 +93,11 @@ export function columnasViajes({ hayEquipo }: { hayEquipo: boolean }) {
       cell: ({ row }) => (
         <div>
           <span>{row.original.destino}</span>
+          {row.original.opciones ? (
+            <span className="ml-1.5 whitespace-nowrap rounded-full border border-gray-300 px-1.5 py-0.5 text-[11px] text-gray-500 dark:border-gray-700 dark:text-gray-400">
+              {row.original.opciones} opciones
+            </span>
+          ) : null}
           {row.original.hotel ? (
             <span className="block text-xs text-gray-400">{row.original.hotel}</span>
           ) : null}
