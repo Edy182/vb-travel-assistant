@@ -282,6 +282,8 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         return "Tengo varias ventas o cotizaciones que podrían ser. ¿De cuál hablas?"
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "sale":   # the sale a reminder is about (REC-04): the question carries its own words
         return subject["ask"]
+    if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "quote_kind":   # a quote file nobody owns: new quote or the document of one that exists (QUOTE_ALTERNATIVES)
+        return f"Me llegó {subject.get('file_name', 'el archivo')}. ¿Es una cotización nueva para registrar, o es el documento de una que ya tienes?"
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "send":
         return f"¿De cuál operación quieres {subject.get('type_label') or 'el documento'}?"
     if kind == QuestionKind.WHICH_OPERATION:
