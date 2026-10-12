@@ -3023,7 +3023,7 @@ def a_quote_pdf_of_valerie(scene, file_name="Cotizacion boletos.pdf"):
     pdf.set_font("Helvetica", size=11)
     pdf.add_page()
     pdf.multi_cell(0, 6, "Cotización de boletos de avión\nCliente: Valerie Bala Duarte\nDestino: Vancouver, Canadá\nSalida: 20 de diciembre de 2026\nRegreso: 27 de diciembre de 2026\nViajan 2 adultos\n"
-                         "Precio total: $62,000 MXN\nProveedor: Aeromar Viajes\nFecha de la cotización: 10 de octubre de 2026")
+                         "Precio total: $62,000 MXN\nProveedor: Aeromar Viajes\nFecha de la cotización: 10 de septiembre de 2026")
     return existing, scene.say("", files=[(file_name, "application/pdf", bytes(pdf.output()))]), before
 
 
@@ -3059,6 +3059,50 @@ def register_alt_a_quote_pdf_that_is_the_document_of_one_that_exists_is_attached
     saved = scene.say(button=owner)
     attached = scene.rows("SELECT operation_id FROM documents WHERE tenant_id = %s AND status = 'attached'")
     return ("ok", "") if operation_count(scene) == before and attached == [(existing,)] else ("WRONG", f"{operation_count(scene)} operations, {attached}: {text_of(saved)[:200]}")
+
+
+def register_alt_a_typed_quote_for_the_same_trip_asks_and_links_the_option(scene):
+    """The same question with the quote WRITTEN in the chat (not a file): Valerie already has an open quote to Vancouver; a second one, another supplier and price, is asked about, the tap links it, the summary says so."""
+    existing = scene.operation(VALERIE, "Vancouver")   # NOTE: the harness clock is 2026-09-29, so a date after that is in the future for the bot
+    before = operation_count(scene)
+    sent = scene.say("Cotización para Valerie Bala Duarte a Vancouver, sale el 20 de diciembre de 2026 y regresa el 27 de diciembre de 2026. La cotización fue el 10 de septiembre de 2026. "
+                     "Viajan 2 adultos. Precio total $62,000 MXN. Mayorista: Aeromar Viajes.")
+    if option_button(sent, "Sí, mismo viaje") is None:
+        return "OTHER", text_of(sent)[:300]
+    if operation_count(scene) != before:
+        return "WRONG", "wrote before the answer"
+    sent = scene.say(button=option_button(sent, "Sí, mismo viaje"))
+    if "otra opción del mismo viaje" not in text_of(sent) or not has_buttons(sent):
+        return "OTHER", text_of(sent)[:300]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT id, alternative_of FROM operations WHERE tenant_id = %s ORDER BY id")
+    return ("ok", "") if len(rows) == before + 1 and rows[-1][1] == existing else ("WRONG", f"{rows}")
+
+
+def register_alt_converting_one_option_closes_the_others_and_says_so_before(scene):
+    """Two open options of Valerie's trip (the second points to the first). The person says she accepted: the bot asks which one, the summary says the other option will be closed, and the tap converts one and closes the other
+    as «Eligió otra opción» (not a lost sale)."""
+    from staff_bot_v2.tests.test_convert_quote import quote
+    root = quote(scene.conn, scene.tenant, scene.person, VALERIE, "Vancouver", supplier_name="Mayoreo Sol", price="48000")      # real-looking quotes: dates, a price and a supplier
+    option = quote(scene.conn, scene.tenant, scene.person, VALERIE, "Vancouver", supplier_name="Aeromar Viajes", price="62000")
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET client_id = (SELECT client_id FROM operations WHERE id = %s), alternative_of = %s WHERE id = %s", (root, root, option))
+    scene.conn.commit()
+    sent = scene.say("Valerie aceptó hoy en 62 mil en total, en pesos, mi comisión es de 3 mil y paga antes del 30 de noviembre")
+    if "cuál convierto" in text_of(sent).lower():   # two quotes of the same client and place: which one is asked first
+        options = [o for _, body in sent for o in [*(body.get("buttons") or []), *(body.get("rows") or [])]]
+        lines = [line for line in text_of(sent).splitlines() if line[:1].isdigit() and ". " in line[:4]]   # «1. Valerie… · Aeromar Viajes»: the supplier tells the two options of the trip apart
+        wanted = [i for i, line in enumerate(lines) if "Aeromar" in line]
+        if len(wanted) != 1 or len(options) != len(lines):
+            return "OTHER", f"the options do not tell the supplier apart: {text_of(sent)[:300]}"
+        sent = scene.say(button=options[wanted[0]]["id"])
+    if "se cierran las otras opciones del viaje" not in text_of(sent) or not has_buttons(sent):
+        return "OTHER", text_of(sent)[:400]
+    scene.say(button=proposal_button(sent, "ok"))
+    states = scene.rows("SELECT id, type, status, closure_reason FROM operations WHERE tenant_id = %s ORDER BY id")
+    sold = [r for r in states if r[1] == "sale"]
+    closed = [r for r in states if r[2] == "lost" and r[3] == "Eligió otra opción"]
+    return ("ok", "") if len(sold) == 1 and len(closed) == 1 and sold[0][0] != closed[0][0] else ("WRONG", f"{states}")
 
 
 SCENARIOS = [v for k, v in sorted(globals().items())

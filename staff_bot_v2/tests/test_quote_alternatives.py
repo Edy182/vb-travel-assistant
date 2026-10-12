@@ -297,3 +297,17 @@ def test_the_summary_says_it_is_another_option_and_what_a_conversion_closes():
     converting = summaries.operation_summary(data_for().with_(kind=Kind.SALE, commission=Decimal("1"), payment_due_date=date(2026, 11, 20)), today=TODAY,
                                              conversion={"folio_number": 9, "quoted_price": None, "closing": [7, 8], "staying": [10]})
     assert "se cierran las otras opciones del viaje (folios 7 y 8)" in converting and "Quedan abiertas folio 10: son de otra persona." in converting
+
+
+def test_the_question_which_quote_to_convert_tells_two_options_of_one_trip_apart_by_folio_and_supplier(conn):
+    from staff_bot_v2.nodes.convert_operation import find_convertible_quotes
+    from staff_bot_v2.register_flow import ask_which_quote
+    tenant = make_tenant(conn)
+    person = make_salesperson(conn, tenant)
+    root, option = a_trip_with_two_options(conn, tenant, person)
+    found = find_convertible_quotes(conn, tenant, "Julián Rivas")
+    assert {q.id for q in found} == {root, option} and all(q.folio_number for q in found)
+    user = {"tenant_id": tenant, "salesperson_id": person, "name": "x", "role": "salesperson", "timezone": "America/Mexico_City", "permissions": {}}
+    sent = ask_which_quote(conn, user, found, "Julián aceptó")["output"]
+    shown = str(sent)
+    assert "folio" in shown and "Mayoreo Sol" in shown and "Otro Mayorista" in shown            # the two rows are not identical any more

@@ -1003,7 +1003,7 @@ def start_conversion(conn, adapter, user: User, quote_id: int, text: str, *, tod
 
 
 def ask_which_quote(conn, user: User, quotes, text: str) -> dict:
-    options = [Option(str(q.id), q.client, q.destination) for q in quotes]
+    options = [Option(str(q.id), q.client, f"{q.destination}{f' · folio {q.folio_number}' if q.folio_number else ''}{f' · {q.supplier_name}' if q.supplier_name else ''}") for q in quotes]   # the folio and the supplier tell apart the options of one trip
     subject = {"flow": FLOW, "purpose": "convert", "text": text[:MAX_CARRIED_TEXT]}  # what came with the request waits for the choice
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_OPERATION, subject, options)
     return {"output": messages}

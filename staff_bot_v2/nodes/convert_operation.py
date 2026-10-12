@@ -40,6 +40,8 @@ class QuoteMatch:
     destination: str
     owner_id: int | None
     owner_name: str | None
+    folio_number: int | None = None   # what tells apart two open quotes of the same client and place (options of one trip): the question «¿cuál convierto?» shows it
+    supplier_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -73,7 +75,7 @@ def find_convertible_quotes(conn, tenant_id: int, reference: str, *, limit: int 
     folio = folio_in(reference) or folio_in(text)
     if folio is not None:
         with conn.cursor() as cur:
-            cur.execute("SELECT o.id, c.name, o.destination, o.vendedor_id, v.nombre FROM operations o JOIN clients c ON c.id = o.client_id LEFT JOIN vendedores v ON v.id = o.vendedor_id "
+            cur.execute("SELECT o.id, c.name, o.destination, o.vendedor_id, v.nombre, o.folio_number, COALESCE(o.supplier_name, '') FROM operations o JOIN clients c ON c.id = o.client_id LEFT JOIN vendedores v ON v.id = o.vendedor_id "
                         "WHERE o.tenant_id = %s AND o.folio_number = %s AND o.type = 'quote' AND o.status = 'active' AND (%s::int IS NULL OR o.vendedor_id = %s)",
                         (tenant_id, folio, only_person, only_person))
             rows = cur.fetchall()
@@ -85,7 +87,7 @@ def find_convertible_quotes(conn, tenant_id: int, reference: str, *, limit: int 
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT o.id, c.name, o.destination, o.vendedor_id, v.nombre
+            SELECT o.id, c.name, o.destination, o.vendedor_id, v.nombre, o.folio_number, COALESCE(o.supplier_name, '')
             FROM operations o
             JOIN clients c ON c.id = o.client_id
             LEFT JOIN vendedores v ON v.id = o.vendedor_id
