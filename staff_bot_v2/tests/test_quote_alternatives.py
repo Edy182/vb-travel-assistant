@@ -255,6 +255,9 @@ def test_the_trips_list_marks_the_options_the_reports_hide(panel):
     root, option = a_trip_with_two_options(panel.conn, panel.tenant, panel.person)
     rows = {r["id"]: r for r in panel.login().get("/api/crm/ventas").json["ventas"]}
     assert rows[root]["opcion_oculta"] is True and rows[option]["opcion_oculta"] is False             # the latest option is the one that counts
+    alone = quote(panel.conn, panel.tenant, panel.person, "Sin Opciones Hoy", "Tulum")
+    rows = {r["id"]: r for r in panel.login().get("/api/crm/ventas").json["ventas"]}
+    assert rows[root]["grupo_viaje"] == rows[option]["grupo_viaje"] == root and rows[alone]["grupo_viaje"] == alone   # the options share the trip; a quote alone is its own
 
 
 def test_the_conversion_rate_counts_a_trip_once(on, conn):
