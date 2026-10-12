@@ -17,7 +17,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from staff_bot_v2 import confirm, drafts, summaries
+from staff_bot_v2 import alternatives, confirm, drafts, summaries
 from staff_bot_v2.contracts import ButtonsMessage
 from staff_bot_v2.nodes.convert_operation import ConversionConflict, QuoteToConvert, convert_quote
 from staff_bot_v2.nodes.write_operation import NotReadyError, find_repeat, write_operation
@@ -32,25 +32,27 @@ def propose_registration(conn, tenant_id: int, salesperson_id: int, data: Operat
                          doubts: dict | None = None, draft_id: int | None = None) -> tuple[confirm.Proposal, list[ButtonsMessage]]:
     if not ready_to_confirm(data, today):
         raise ValueError("only complete, valid data is proposed: ask for what is missing first (`operation_data.missing`)")
-    repeat = find_repeat(conn, tenant_id, client_name=data.primary_passenger, client_phone=data.client_phone,
-                         destination=data.destination, departure_date=data.departure_date)
+    repeat = None if data.alternative_of is not None else find_repeat(   # the person already said it is another option of that trip: the repeat warning would say the same thing twice
+        conn, tenant_id, client_name=data.primary_passenger, client_phone=data.client_phone, destination=data.destination, departure_date=data.departure_date)
+    option_of = None if data.alternative_of is None else {"folio_number": alternatives.folio_of(conn, tenant_id, data.alternative_of)}
     proposal = confirm.create_proposal(conn, tenant_id, salesperson_id, ACTION, data.to_dict(), draft_id=draft_id)
     summary = summaries.operation_summary(
-        data, today=today, doubts=doubts, repeat=None if repeat is None else {
+        data, today=today, doubts=doubts, alternative=option_of, repeat=None if repeat is None else {
             "client": repeat.client, "destination": repeat.destination, "folio_number": repeat.folio_number, "kind": repeat.kind})
     return proposal, confirm.proposal_messages(proposal.id, summary)
 
 
 def propose_conversion(conn, tenant_id: int, salesperson_id: int, data: OperationData, *, quote: QuoteToConvert, today: date,
-                       doubts: dict | None = None, draft_id: int | None = None) -> tuple[confirm.Proposal, list[ButtonsMessage]]:
+                       doubts: dict | None = None, draft_id: int | None = None, is_owner: bool = False) -> tuple[confirm.Proposal, list[ButtonsMessage]]:
     """The proposal to convert `quote` into the sale `data` describes. It holds the VERSION the quote has now and what it will change (`before`): the write is refused if
     the quote moved in between (document 14, decision 5). No repeat warning: the "repeat" would be the quote itself."""
     if not ready_to_confirm(data, today):
         raise ValueError("only complete, valid data is proposed: ask for what is missing first (`operation_data.missing`)")
     proposal = confirm.create_proposal(conn, tenant_id, salesperson_id, ACTION_CONVERT, data.to_dict(), version_read=quote.version, before=quote.snapshot, draft_id=draft_id)
     quoted = quote.snapshot.get("quoted_price")
+    closing, staying = alternatives.other_options(conn, tenant_id, quote.id, salesperson_id, is_owner) if alternatives.enabled() else ([], [])   # the other options of the trip, closed by this conversion (QUOTE_ALTERNATIVES)
     summary = summaries.operation_summary(data, today=today, doubts=doubts, conversion={
-        "folio_number": quote.folio_number, "quoted_price": None if quoted is None else Decimal(quoted)})
+        "folio_number": quote.folio_number, "quoted_price": None if quoted is None else Decimal(quoted), "closing": closing, "staying": staying})
     return proposal, confirm.proposal_messages(proposal.id, summary)
 
 
@@ -68,9 +70,13 @@ def registration_executor(tenant_id: int, salesperson_id: int, *, today: date, i
                 raise confirm.ConflictError(str(error), say="No pude convertirla: solo quien la registró o el dueño de la franquicia puede hacerlo.") from error
             if proposal.draft_id is not None:
                 drafts.close_draft(conn, tenant_id, salesperson_id, proposal.draft_id, "confirmed", operation_id=done.operation_id, commit=False)
+            closed, kept = [], []
+            if alternatives.enabled():   # the other options of the trip are closed in the SAME transaction (QUOTE_ALTERNATIVES)
+                with conn.cursor() as cur:
+                    closed, kept = alternatives.close_other_options(cur, tenant_id, salesperson_id, is_owner, chosen_id=done.operation_id, chosen_folio=done.folio_number, proposal_id=proposal.id)
             paid = _record_settlement(conn, tenant_id, salesperson_id, data, done.operation_id, proposal.id, today)
             return {"operation_id": done.operation_id, "folio_number": done.folio_number, "kind": "sale", "converted": True,
-                    "client": done.client, "destination": done.destination, "paid": paid}
+                    "client": done.client, "destination": done.destination, "paid": paid, "closed_options": closed, "kept_options": kept}
         try:
             data = OperationData.from_dict(proposal.data)
             written = write_operation(conn, tenant_id, salesperson_id, data, today=today, proposal_id=proposal.id, commit=False)

@@ -25,8 +25,8 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
-from staff_bot_v2 import permissions
-from staff_bot_v2.contracts import Role, User
+from staff_bot_v2 import alternatives, permissions
+from staff_bot_v2.contracts import ALTERNATIVE_CHOSEN_REASON, Role, User
 from staff_bot_v2.nodes.find_operation import MATCH_THRESHOLD
 from staff_bot_v2.schema import READER_ROLE
 
@@ -300,7 +300,8 @@ def aggregate_summary(conn, user: User, metric: str, *, date_from: date | None, 
             out["focus_id"] = _only_operation(cur, base, params)
         else:  # conversion: of the operations that started as a quote in the period and are CLOSED (a sale or lost), how many are sales; the open ones stay out until they close (the usual win rate, 2026-10-06)
             cur.execute("SELECT count(*), count(*) FILTER (WHERE type = 'sale'), count(*) FILTER (WHERE type = 'quote' AND status = 'active'), "
-                        "count(*) FILTER (WHERE type = 'quote' AND status = 'lost') FROM operations o WHERE o.tenant_id = %(tenant)s AND o.quote_date BETWEEN %(from)s AND %(to)s" + own,
+                        "count(*) FILTER (WHERE type = 'quote' AND status = 'lost') FROM operations o WHERE o.tenant_id = %(tenant)s AND o.quote_date BETWEEN %(from)s AND %(to)s "
+                        "AND COALESCE(o.closure_reason, '') <> '" + ALTERNATIVE_CHOSEN_REASON + "' AND NOT " + alternatives.HIDDEN_ALTERNATIVE + own,   # a trip with several options counts once (document 06)
                         params)
             quoted, converted, still_open, lost = cur.fetchone()
             out.update({"quotes_made": quoted, "converted": converted, "still_open": still_open, "lost": lost,

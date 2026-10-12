@@ -251,13 +251,20 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
                 client_id, created_client = data.client_id, False
             else:
                 client_id, created_client = find_or_create_client(cur, tenant_id, data.primary_passenger, data.client_phone)
+            alternative_of = None
+            if data.alternative_of is not None and not is_sale:   # another option of a trip: the ROOT of its group (the foreign key does not tie it to the franchise, this does)
+                cur.execute("SELECT COALESCE(alternative_of, id) FROM operations WHERE id = %s AND tenant_id = %s", (data.alternative_of, tenant_id))
+                row = cur.fetchone()
+                if row is None:
+                    raise NotReadyError(f"operation {data.alternative_of} is not an operation of this franchise")
+                alternative_of = row[0]
             cur.execute(
                 """
                 INSERT INTO operations (
                     tenant_id, folio_number, type, client_id, vendedor_id, destination, departure_city, hotel, hotel_category,
                     quote_date, sale_date, departure_date, return_date, payment_due_date, adults, children, children_ages,
-                    quoted_price, sale_price, commission, commission_currency, currency, supplier_id, supplier_name, booking_number, notes, sale_date_precision, settled_on_registration)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    quoted_price, sale_price, commission, commission_currency, currency, supplier_id, supplier_name, booking_number, notes, sale_date_precision, settled_on_registration, alternative_of)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (tenant_id, folio, data.kind.value, client_id, salesperson_id, clean_name(data.destination) or "",
@@ -266,8 +273,11 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
                  data.payment_due_date, data.adults or 0, data.children or 0, list(data.children_ages),
                  None if is_sale else data.price, data.price if is_sale else None, data.commission, data.commission_currency,
                  data.currency or "MXN", supplier_id, data.supplier_name or "",
-                 data.booking_number or "", data.notes or "", "month" if data.operation_date_precision == "month" else "day", settled))
+                 data.booking_number or "", data.notes or "", "month" if data.operation_date_precision == "month" else "day", settled, alternative_of))
             (operation_id,) = cur.fetchone()
+            if data.alternative_answer in ("alternative", "separate"):   # what the person decided stays on record (the base to measure the rule with)
+                cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, after, proposal_id, status) VALUES (%s, %s, 'operation', %s, 'alternative_answer', 'alternative_of', %s, %s, 'ok')",
+                            (tenant_id, salesperson_id, operation_id, data.alternative_answer, proposal_id))
             cur.execute("INSERT INTO passengers (tenant_id, operation_id, name, type, is_primary) VALUES (%s, %s, %s, 'adult', TRUE)",
                         (tenant_id, operation_id, clean_name(data.primary_passenger)))
             for extra in data.extra_passengers:
