@@ -58,8 +58,13 @@ def _travellers(data: OperationData) -> str | None:
     return ", ".join(parts) or None
 
 
-def operation_summary(data: OperationData, *, today: date, repeat: dict | None = None, doubts: dict | None = None, conversion: dict | None = None) -> str:
-    """`repeat` is what `find_repeat` found (`client`, `destination`, `folio_number`, `kind`, `departure`): shown once, as a warning.
+def _folios(folios: list[int]) -> str:
+    return "folio " + str(folios[0]) if len(folios) == 1 else "folios " + ", ".join(str(f) for f in folios[:-1]) + " y " + str(folios[-1])
+
+
+def operation_summary(data: OperationData, *, today: date, repeat: dict | None = None, doubts: dict | None = None, conversion: dict | None = None, alternative: dict | None = None) -> str:
+    """`repeat` is what `find_repeat` found (`client`, `destination`, `folio_number`, `kind`, `departure`): shown once, as a warning. `alternative` (`folio_number` of the root quote): the person said this quote is another OPTION of
+    that trip. A conversion carries `closing` and `staying` (the folios of the other options of the trip that this conversion closes, and the ones that belong to someone else and stay open).
     `doubts` are the fields `read_material` was unsure of (REG-10): each such row is marked, and a line says to check them."""
     doubts = doubts or {}
     is_sale = data.kind == Kind.SALE
@@ -100,6 +105,13 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
         folio = f" (folio {repeat['folio_number']})" if repeat.get("folio_number") else ""
         lines.append(f"Ojo: ya hay {what} de {_cut(repeat.get('client'), CAPS['name'])} a "
                      f"{_cut(repeat.get('destination'), CAPS['place'])} con esa salida{folio}.")
+    if alternative:
+        of = f" del folio {alternative['folio_number']}" if alternative.get("folio_number") else ""
+        lines.append(f"Se guarda como otra opción del mismo viaje{of}.")
+    if conversion and conversion.get("closing"):
+        lines.append(f"Al convertirla se cierran las otras opciones del viaje ({_folios(conversion['closing'])}): se eligió esta.")
+    if conversion and conversion.get("staying"):
+        lines.append(f"Quedan abiertas {_folios(conversion['staying'])}: son de otra persona.")
     lines.append("¿La convierto así?" if conversion else "¿La registro así?")
     text = "\n".join(lines)
     if len(text) > MAX_SUMMARY_CHARS:  # cannot happen with the caps; if it does it is a bug to see, not to hide

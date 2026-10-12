@@ -210,6 +210,20 @@ def _create_core(cur) -> None:
             END IF;
         END $$
     """)
+    # 2026-10-12 (Edgar): quotes that are options of the same trip (document 06). The first quote is the root of the group; the others point to it. Nothing writes it unless QUOTE_ALTERNATIVES is on. The new closure reason is
+    # written only by the system when an option is chosen (the constraint is replaced once; the definition tells whether it already has it).
+    cur.execute("ALTER TABLE operations ADD COLUMN IF NOT EXISTS alternative_of INTEGER REFERENCES operations(id)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_operations_alternative_of ON operations (alternative_of) WHERE alternative_of IS NOT NULL")
+    cur.execute("""
+        DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'operations_closure_reason_check' AND conrelid = 'operations'::regclass
+                       AND pg_get_constraintdef(oid) NOT LIKE '%Eligió otra opción%') THEN
+                ALTER TABLE operations DROP CONSTRAINT operations_closure_reason_check;
+                ALTER TABLE operations ADD CONSTRAINT operations_closure_reason_check CHECK (closure_reason IN (
+                    'Desistió', 'Sin respuesta', 'Sin disponibilidad', 'Falta de pago', 'Mejor precio afuera', 'Pospuesto', 'Error de captura', 'Compró por su cuenta', 'Eligió otra opción', 'Otro'));
+            END IF;
+        END $$
+    """)
     # 2026-10-05 (Edgar): a sale of a trip that already happened may know only the MONTH it was sold. The date is kept as the first day of that month (a date column always has a day, and every report that filters
     # by range keeps working: the sale falls inside its month) and this says it is not a real day. The practice: a full date plus a precision column, shown by its precision (document 06).
     cur.execute("ALTER TABLE operations ADD COLUMN IF NOT EXISTS sale_date_precision TEXT NOT NULL DEFAULT 'day' CHECK (sale_date_precision IN ('day', 'month'))")

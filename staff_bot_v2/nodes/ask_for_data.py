@@ -209,7 +209,7 @@ def _combined(fields: list[str]) -> str:
 
 
 def _first_line(kind: QuestionKind, subject: dict) -> str:
-    if kind == QuestionKind.COMPLETE_DRAFT and subject.get("purpose") == "client_match":   # «Ya tengo a… ¿es la misma persona?»: the code writes it (the model reads the answer, not the question)
+    if kind == QuestionKind.COMPLETE_DRAFT and subject.get("purpose") in ("client_match", "alternative"):   # «Ya tengo a… ¿es la misma persona?» and «¿otra opción del mismo viaje?»: the code writes them (the model reads the answer, not the question)
         return subject["ask"]
     if kind == QuestionKind.COMPLETE_DRAFT:
         fields = subject.get("fields") or [subject["field"]]

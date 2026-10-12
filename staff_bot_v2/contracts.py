@@ -78,6 +78,11 @@ class ClosureReason(StrEnum):
     OTHER = "Otro"
 
 
+# 2026-10-12 (Edgar): when one option of a trip is converted into a sale, the other open options of that trip are closed with this reason. It is NOT a member of `ClosureReason` on purpose: the person and the model
+# can never choose it (it is not in the lists they are offered), only `alternatives.close_other_options` writes it, and the reports leave it out (it is not a lost sale: the trip was won).
+ALTERNATIVE_CHOSEN_REASON = "Eligió otra opción"
+
+
 class AnswersPending(StrEnum):
     """What `classify_request` decides about whether the message answers the
     question the bot left pending (document 13)."""

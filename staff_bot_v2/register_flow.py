@@ -32,7 +32,7 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from staff_bot_v2 import permissions
-from staff_bot_v2 import chat_upload, confirm, download_links, drafts, links, llm, register_agent, registration, spend, wording
+from staff_bot_v2 import alternatives, chat_upload, confirm, download_links, drafts, links, llm, register_agent, registration, spend, summaries, wording
 from staff_bot_v2.contracts import DocumentType, Result, ResultType, State, User
 from staff_bot_v2.documents import MAX_FILE_BYTES, validate_file
 from staff_bot_v2.nodes.save_document import save_document
@@ -247,6 +247,41 @@ def _answer_client_match(conn, adapter, user: User, draft, subject: dict, chosen
     return _ask_client(conn, user, draft.id, data, candidates, ask_text=(decision.text if decision is not None else None))
 
 
+def _alternative_key(data: OperationData) -> str:
+    """What the answer to «¿otra opción o viaje aparte?» was about: the client and the destination. If either changes, the answer no longer applies."""
+    return f"{afd.normalize(data.primary_passenger or '')}|{afd.normalize(data.destination or '')}"
+
+
+def _ask_if_alternative(conn, user: User, draft_id: int, data: OperationData, doubts: dict) -> dict | None:
+    """Before a NEW QUOTE is proposed: when the same client already has an open quote to the same destination (any date: the dates may have changed), ask whether the new one is ANOTHER OPTION of that trip or a trip of its own, once
+    per client and destination. The person decides (nothing is linked on a guess); the question and its two buttons are written by the code, no model reads or decides anything (QUOTE_ALTERNATIVES, document 06, 2026-10-12)."""
+    if not alternatives.enabled() or data.kind != Kind.QUOTE or doubts.get("alternative_checked") == _alternative_key(data):
+        return None
+    found = alternatives.find_alternatives(conn, user["tenant_id"], data, only_person=permissions.only_person(user))   # a person who sees only their own is offered only their own quotes (document 44)
+    if not found:
+        return None
+    first = found[0]
+    when = f" con salida el {summaries.format_date(first.departure_date)}" if first.departure_date else ""
+    folio = f" (folio {first.folio_number})" if first.folio_number else ""
+    ask = f"Ya tienes una cotización de {first.client} a {first.destination}{when}{folio}. ¿La nueva es otra opción del mismo viaje, o un viaje aparte?"
+    options = [Option("alt", "Otra opción"), Option("apart", "Viaje aparte")]   # the button label is cut at 20 characters: the question says the rest
+    subject = {"flow": FLOW, "purpose": "alternative", "field": Field.DESTINATION.value, "fields": [Field.DESTINATION.value], "draft_id": draft_id, "operation_kind": data.kind.value,
+               "have": _describe(data), "note": None, "ask": ask, "group_id": first.group_id, "free_text_ok": False, "conversion": False}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.COMPLETE_DRAFT, subject, options, draft_id=draft_id)
+    return {"output": messages}
+
+
+def _answer_alternative(conn, user: User, draft, subject: dict, chosen: dict, today: date) -> dict:
+    """The tap on «Otra opción del mismo viaje» (the quote points to the root of that trip) or «Es un viaje aparte» (it stands alone). Either way the answer is remembered, so the question is not asked again for this client and destination,
+    and it is written to the history with the operation."""
+    data, doubts = draft.data, {**draft.doubts, "alternative_checked": _alternative_key(draft.data)}
+    if chosen.get("value") == "alt":
+        data = data.with_(alternative_of=int(subject["group_id"]), alternative_answer="alternative")
+    else:
+        data = data.with_(alternative_of=None, alternative_answer="separate")
+    return advance(conn, user, draft.id, data, doubts, today=today)
+
+
 def _ask_if_settled(conn, user: User, draft_id: int, data: OperationData) -> dict:
     """A sale of a trip that already happened: is it already paid? Two buttons (Edgar, 2026-10-05). «Sí» marks it paid (`paid_in_full`): the due date is not asked, the commission and the supplier may be «sin dato», and the payment of the
     whole price is written with the sale; «No» goes on as any sale."""
@@ -342,6 +377,8 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
     month_only = False
     if data.client_id is not None and doubts.get("client_checked") != afd.normalize(data.primary_passenger or ""):   # the name was corrected after the person confirmed an existing client: that confirmation was about the other name
         data = data.with_(client_id=None)
+    if (data.alternative_of is not None or data.alternative_answer) and doubts.get("alternative_checked") != _alternative_key(data):   # the client or the destination was corrected after the answer: it was about something else
+        data = data.with_(alternative_of=None, alternative_answer=None)
     data, doubts = _adopt_supplier(conn, tenant_id, data, doubts)
     data = clear_stale_unknown_date(data)   # «no me acuerdo» is only a mark while there is no date: a day or a month that arrives replaces it
     data, asked, note, notices = _settle_problems(data)  # REG-11: a wrong value is never kept nor guessed
@@ -369,12 +406,14 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
         if operation_id is None:
             if (same := _ask_if_same_client(conn, user, draft_id, data, doubts)) is not None:   # a similar client exists: ask before a duplicate is created (register agent, flag on)
                 return same
+            if (option := _ask_if_alternative(conn, user, draft_id, data, doubts)) is not None:   # the client already has an open quote to that destination: another option of the trip, or a trip of its own? (QUOTE_ALTERNATIVES)
+                return option
             _, messages = registration.propose_registration(conn, tenant_id, person, data, today=today, doubts=doubts, draft_id=draft_id)
         else:  # the draft converts a quote: the proposal holds the quote's VERSION as it is now, and the write is refused if it moved
             quote = load_quote(conn, tenant_id, operation_id)
             if quote is None:
                 return _not_done(QUOTE_NOT_OPEN)
-            _, messages = registration.propose_conversion(conn, tenant_id, person, data, quote=quote, today=today, doubts=doubts, draft_id=draft_id)
+            _, messages = registration.propose_conversion(conn, tenant_id, person, data, quote=quote, today=today, doubts=doubts, draft_id=draft_id, is_owner=user["role"] == "owner")
         update = {"output": [m.model_dump() for m in messages]}
     elif asked == Field.CURRENCY:
         update = _ask_currency(conn, user, draft_id, data, note=note)
@@ -883,6 +922,8 @@ def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date, st
             return advance(conn, user, draft.id, data.with_(currency=chosen["value"]), _without(doubts, "currency"), today=today)
         if kind == QuestionKind.COMPLETE_DRAFT and subject.get("purpose") == "client_match":
             return _answer_client_match(conn, adapter, user, draft, subject, chosen, today)
+        if kind == QuestionKind.COMPLETE_DRAFT and subject.get("purpose") == "alternative":
+            return _answer_alternative(conn, user, draft, subject, chosen, today)
         if kind == QuestionKind.COMPLETE_DRAFT:
             return _fill_fields(conn, adapter, user, draft, _fields_of(subject), chosen["text"], today, subject.get("agent_question"))
         if kind == QuestionKind.FIX_WHAT:
@@ -996,7 +1037,8 @@ def convert_step(conn, adapter, user: User, text: str, reference: str | None, *,
 # --- the proposal: Confirmar / Corregir / Descartar ---
 
 def _converted(data: dict, *, already: bool) -> dict:
-    return _say(ResultType.CONVERTED, folio_number=data["folio_number"], client=data.get("client"), destination=data.get("destination"), already=already, paid=data.get("paid"))
+    return _say(ResultType.CONVERTED, folio_number=data["folio_number"], client=data.get("client"), destination=data.get("destination"), already=already, paid=data.get("paid"),
+                closed_options=data.get("closed_options") or [], kept_options=data.get("kept_options") or [])
 
 
 def _done(result: dict, *, already: bool) -> dict:

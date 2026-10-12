@@ -16,7 +16,7 @@ single asterisk (`*so*`).
 The data each result carries (its "contract"; whoever returns the result must
 fill exactly this):
 - registered         {kind: "quote"|"sale", folio_number, client, destination, departure_date=None, return_date=None (ISO), already=False}
-- converted          {folio_number, client, destination, already=False}
+- converted          {folio_number, client, destination, already=False, paid=None, closed_options=[], kept_options=[]}   (the folios of the other options of the trip that were closed / left open)
 - payment_logged     {client, destination, amount, currency, balance (negative = credit), already=False, proof_saved=False}
 - changed            {kind, client, destination, changes: [{label, before, after}] (shown values), already=False}
 - cancelled          {kind, client, destination, reason, payments_count, payments_total, currency, already=False}
@@ -262,6 +262,10 @@ MAX_PENDING_SHOWN = 700
 UPLOAD_HINT = "Si tienes un chat exportado de WhatsApp, escribe *chat* o *export* y te mando el enlace para subirlo."
 
 
+def _options(folios: list) -> str:
+    return "folio " + str(folios[0]) if len(folios) == 1 else "folios " + ", ".join(str(f) for f in folios[:-1]) + " y " + str(folios[-1])
+
+
 def _settled_line(data: dict) -> str:
     """A sale said to be already paid is registered WITH its payment of the whole price (Edgar, 2026-10-05): the confirmation says so, there is no second question."""
     paid = data.get("paid")
@@ -275,7 +279,12 @@ def result_messages(result: Result) -> list[OutputMessage]:
         where = describe_operation(data.get("client") or "", data.get("destination") or "")
         if data.get("already"):
             return _text(f"Esa cotización de {where} ya era venta (folio {data['folio_number']}). No la convertí otra vez.")
-        return _text(f"Listo, la cotización de {where} ya es una venta, folio {data['folio_number']}.{_settled_line(data)}")
+        options = ""
+        if data.get("closed_options"):
+            options += f" Cerré como no elegidas las otras opciones del viaje ({_options(data['closed_options'])})."
+        if data.get("kept_options"):
+            options += f" Dejé abiertas {_options(data['kept_options'])}: son de otra persona."
+        return _text(f"Listo, la cotización de {where} ya es una venta, folio {data['folio_number']}.{_settled_line(data)}{options}")
     if kind == ResultType.REGISTERED:
         what = "la venta" if data["kind"] == "sale" else "la cotización"
         where = describe_operation(data.get("client") or "", data.get("destination") or "")

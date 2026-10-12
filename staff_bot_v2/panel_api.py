@@ -30,7 +30,8 @@ from functools import wraps
 
 from flask import Response, jsonify, redirect, request, session
 
-from staff_bot_v2 import permissions
+from staff_bot_v2 import alternatives, permissions
+from staff_bot_v2.contracts import ALTERNATIVE_CHOSEN_REASON
 from staff_bot_v2.nodes.change_tools import load_operation
 from staff_bot_v2.panel_edit import EditProblem, close, edit_operation, edit_view, reactivate
 from staff_bot_v2.rates import Rates
@@ -38,6 +39,9 @@ from staff_bot_v2.rates import Rates
 ESTATUS = ("CASE WHEN o.type = 'sale' AND o.status = 'active' THEN 'vendida' WHEN o.type = 'quote' AND o.status = 'active' THEN 'cotizada' "
            "WHEN o.type = 'quote' THEN 'perdida' ELSE 'cancelada' END")   # 2026-10-06: a quote that was not sold is «perdida», a sale that fell through is «cancelada» (it used to be one word for both)
 MOTIVO_ERROR_CAPTURA = "Error de captura"
+MOTIVO_OPCION_ELEGIDA = ALTERNATIVE_CHOSEN_REASON   # 2026-10-12: the options of a trip that were not chosen are not lost sales: out of the reports like «Error de captura»
+# What the reports leave out: the two reasons above, and every open quote of a trip except its latest (a trip with several options counts ONCE: document 06, «Alternatives of one trip»). Two `%s`: the two reasons.
+FUERA_DE_REPORTES = "COALESCE(o.closure_reason, '') NOT IN (%s, %s) AND NOT " + alternatives.HIDDEN_ALTERNATIVE
 PAID = "COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0)"
 TIPO = {"itinerary": "itinerario", "quote": "cotizacion", "voucher": "voucher", "payment_proof": "comprobante", "id_document": "identificacion", "passport": "pasaporte", "other": "otro"}
 MAX_SALES = 500
@@ -68,7 +72,8 @@ def _sales_rows(conn, tenant_id: int, limit: int = MAX_SALES, person: int | None
                    COALESCE(o.supplier_name, '') AS proveedor, COALESCE(o.booking_number, '') AS numero_reserva, {ESTATUS} AS estatus, COALESCE(o.notes, '') AS notas,
                    o.created_at, COALESCE(o.sale_date, o.quote_date) AS fecha_cierre, o.sale_date_precision AS precision_fecha, {PAID} AS abonado, o.payment_due_date AS fecha_limite_pago, COALESCE(o.closure_reason, '') AS motivo_cancelacion,
                    (o.type = 'sale' AND o.status = 'active' AND o.commission IS NULL) AS falta_comision,
-                   (o.type = 'sale' AND o.status = 'active' AND o.supplier_id IS NULL AND COALESCE(o.supplier_name, '') = '') AS falta_proveedor
+                   (o.type = 'sale' AND o.status = 'active' AND o.supplier_id IS NULL AND COALESCE(o.supplier_name, '') = '') AS falta_proveedor,
+                   (COALESCE(o.closure_reason, '') = '{ALTERNATIVE_CHOSEN_REASON}' OR {alternatives.HIDDEN_ALTERNATIVE}) AS opcion_oculta
             FROM operations o
             JOIN clients c ON c.id = o.client_id AND c.tenant_id = o.tenant_id
             LEFT JOIN vendedores v ON v.id = o.vendedor_id AND v.tenant_id = o.tenant_id
@@ -137,13 +142,13 @@ def _report_rows(conn, tenant_id: int, months: int | None = None, start: date | 
     with conn.cursor() as cur:
         cur.execute(f"""
             SELECT {ESTATUS} AS estatus, count(*) AS n
-            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s{since}
-            GROUP BY 1""", (tenant_id, MOTIVO_ERROR_CAPTURA, *since_args))
+            FROM operations o WHERE o.tenant_id = %s AND {FUERA_DE_REPORTES}{since}
+            GROUP BY 1""", (tenant_id, MOTIVO_ERROR_CAPTURA, MOTIVO_OPCION_ELEGIDA, *since_args))
         by_status = _rows(cur)
         cur.execute(f"""
             SELECT {ESTATUS} AS estatus, o.currency AS moneda, COALESCE(sum(COALESCE(o.sale_price, o.quoted_price)), 0) AS monto
-            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s{since}
-            GROUP BY 1, 2""", (tenant_id, MOTIVO_ERROR_CAPTURA, *since_args))
+            FROM operations o WHERE o.tenant_id = %s AND {FUERA_DE_REPORTES}{since}
+            GROUP BY 1, 2""", (tenant_id, MOTIVO_ERROR_CAPTURA, MOTIVO_OPCION_ELEGIDA, *since_args))
         amounts: dict[str, dict[str, float]] = {}
         for row in _rows(cur):   # an amount is never added across currencies: each status carries one total per currency
             amounts.setdefault(row["estatus"], {})[row["moneda"]] = row["monto"]
@@ -151,8 +156,8 @@ def _report_rows(conn, tenant_id: int, months: int | None = None, start: date | 
             row["monto_por_moneda"] = amounts.get(row["estatus"], {})
         cur.execute(f"""
             SELECT COALESCE(NULLIF(o.closure_reason, ''), 'Sin motivo') AS motivo, count(*) AS n
-            FROM operations o WHERE o.tenant_id = %s AND o.status IN ('cancelled', 'lost') AND o.closure_reason IS DISTINCT FROM %s{since}
-            GROUP BY 1 ORDER BY n DESC""", (tenant_id, MOTIVO_ERROR_CAPTURA, *since_args))
+            FROM operations o WHERE o.tenant_id = %s AND o.status IN ('cancelled', 'lost') AND {FUERA_DE_REPORTES}{since}
+            GROUP BY 1 ORDER BY n DESC""", (tenant_id, MOTIVO_ERROR_CAPTURA, MOTIVO_OPCION_ELEGIDA, *since_args))
         reasons = _rows(cur)
         cur.execute(f"SELECT count(*) FROM operations o WHERE o.tenant_id = %s AND o.closure_reason = %s{since}", (tenant_id, MOTIVO_ERROR_CAPTURA, *since_args))
         entry_errors = cur.fetchone()[0]
@@ -162,8 +167,8 @@ def _report_rows(conn, tenant_id: int, months: int | None = None, start: date | 
                    count(*) FILTER (WHERE {ESTATUS} = 'cotizada') AS cotizadas,
                    count(*) FILTER (WHERE {ESTATUS} = 'perdida') AS perdidas,
                    count(*) FILTER (WHERE {ESTATUS} = 'cancelada') AS canceladas
-            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s{since}
-            GROUP BY 1 ORDER BY 1 DESC LIMIT 60""", (tenant_id, MOTIVO_ERROR_CAPTURA, *since_args))
+            FROM operations o WHERE o.tenant_id = %s AND {FUERA_DE_REPORTES}{since}
+            GROUP BY 1 ORDER BY 1 DESC LIMIT 60""", (tenant_id, MOTIVO_ERROR_CAPTURA, MOTIVO_OPCION_ELEGIDA, *since_args))
         by_month = _rows(cur)
     return {"por_estatus": by_status, "motivos": reasons, "por_mes": by_month, "errores_captura": entry_errors}
 
@@ -334,7 +339,7 @@ def report(conn, tenant_id: int, rates: Rates | None = None, months: int | None 
     with conn.cursor() as cur:
         cur.execute(f"""
             SELECT {ESTATUS}, o.currency, COALESCE(o.sale_price, o.quoted_price), {BOOKED_DAY}, o.id
-            FROM operations o WHERE o.tenant_id = %s AND o.closure_reason IS DISTINCT FROM %s{since}""", (tenant_id, MOTIVO_ERROR_CAPTURA, *since_args))
+            FROM operations o WHERE o.tenant_id = %s AND {FUERA_DE_REPORTES}{since}""", (tenant_id, MOTIVO_ERROR_CAPTURA, MOTIVO_OPCION_ELEGIDA, *since_args))
         ops = cur.fetchall()
     real = _real_pesos(conn, tenant_id)
     for row in data["por_estatus"]:

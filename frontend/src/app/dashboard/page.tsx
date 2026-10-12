@@ -61,6 +61,7 @@ interface Viaje {
   fecha_cierre?: string | null;
   tipo_cambio?: number | null;
   tipo_cambio_comision?: number | null;
+  opcion_oculta?: boolean;   // otra opción del mismo viaje que no cuenta aparte
 }
 
 interface PorLiquidar {
@@ -226,7 +227,7 @@ export default function ResumenPage() {
   const cambioDe = (a: number, b: number) => (a > 0 && b > 0 ? { pct: ((a - b) / b) * 100, contra: ventana.contra } : undefined);
 
   const ultimos = viajes.slice(0, 8);
-  const abiertas = viajes.filter((v) => v.estatus === "cotizada").length;
+  const abiertas = viajes.filter((v) => v.estatus === "cotizada" && !v.opcion_oculta).length;   // un viaje con varias opciones abiertas cuenta una vez
   // La comisión de lo que todavía no sale. No se dice si está cobrada o no:
   // depende de a quién le pagó el cliente. Si depositó a la agencia, el
   // dinero ya está en la cuenta; si le pagó directo al mayorista, no. El
