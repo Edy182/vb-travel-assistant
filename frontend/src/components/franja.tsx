@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * La franja de arriba del Resumen: la foto del día, el saludo y el número del periodo, grande.
+ * La franja de arriba del Resumen: la foto del día (una por día, de la lista de 174 en `public/atmosferas.json`), el saludo y el número del periodo, grande.
  *
  * Se carga con `ssr: false` (como las gráficas) a propósito: el saludo y la foto dependen de la fecha y la hora de quien mira, y el servidor
  * tiene otra (UTC). Renderizarla en el servidor daría una pantalla que cambia al hidratarse.
@@ -10,9 +10,19 @@
  * si la franquicia vendió en otra moneda, esos renglones van debajo, más chicos.
  */
 
-import Image from "next/image";
+import { useEffect, useState } from "react";
 import { RiArrowRightDownLine, RiArrowRightUpLine } from "@remixicon/react";
-import { atmosferaDe, saludoDe } from "@/lib/atmosferas";
+import { RESPALDO, cargarFotos, fotoDelDia, saludoDe, srcDe, type Foto } from "@/lib/atmosferas";
+
+const ALTO_DE_LA_FRANJA = 400;
+const TOPE_PIXELES = 3840;
+
+/** Los píxeles reales de esta franja (hasta densidad 3, con tope por lado): ni uno de menos, para que se vea nítida. */
+function medidas() {
+  const densidad = Math.min(window.devicePixelRatio || 1, 3);
+  const ancho = Math.min(Math.round(window.innerWidth * densidad), TOPE_PIXELES);
+  return { ancho, alto: Math.round(ALTO_DE_LA_FRANJA * densidad) };
+}
 
 export default function Franja({
   nombre,
@@ -30,14 +40,37 @@ export default function Franja({
   cargando: boolean;
 }) {
   const hoy = new Date();
-  const atmosfera = atmosferaDe(hoy);
+  const [medida] = useState(medidas);
+  const [foto, setFoto] = useState<Foto>(() => fotoDelDia(RESPALDO, new Date()));
+  const [cargada, setCargada] = useState(false);
+
+  // La lista larga, cuando llega, elige la foto de hoy (una por día, siempre la misma ese día); si no carga, vale una de las tres propias.
+  useEffect(() => {
+    let vivo = true;
+    cargarFotos().then((fotos) => {
+      if (!vivo || fotos === RESPALDO) return;
+      setFoto(fotoDelDia(fotos, new Date()));
+      setCargada(false);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, []);
   const primero = nombre.trim().split(/\s+/)[0];
   const redondo = cambio ? Math.round(cambio.pct) : 0;
   const Flecha = redondo < 0 ? RiArrowRightDownLine : RiArrowRightUpLine;
 
   return (
-    <header className="relative h-[340px] w-full overflow-hidden sm:h-[400px]" style={{ background: atmosfera.respaldo }}>
-      <Image src={atmosfera.imagen} alt="" fill sizes="100vw" loading="eager" className="object-cover" />
+    <header className="relative h-[340px] w-full overflow-hidden sm:h-[400px]" style={{ background: foto.color }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        key={foto.id}
+        src={srcDe(foto, medida.ancho, medida.alto)}
+        alt=""
+        decoding="async"
+        onLoad={() => setCargada(true)}
+        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-[1200ms] ease-out motion-reduce:transition-none ${cargada ? "opacity-100" : "opacity-0"}`}
+      />
       <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/25 to-black/50" />
       <div className="relative mx-auto flex h-full max-w-7xl flex-col items-center justify-center px-4 text-center sm:px-6">
         <p className="text-xs font-medium uppercase tracking-[0.25em] text-white/80">
@@ -75,6 +108,18 @@ export default function Franja({
         ) : null}
         {!cargando && !lineas.length ? <p className="mt-5 text-sm text-white/80">Todavía no hay ventas en este periodo.</p> : null}
       </div>
+      {foto.autor ? (
+        <p className="absolute bottom-2 right-3 z-10 rounded-md bg-black/40 px-2 py-0.5 text-[11px] text-white/80 backdrop-blur-sm">
+          Foto:{" "}
+          <a href={`${foto.enlace}?utm_source=voyage&utm_medium=referral`} target="_blank" rel="noopener noreferrer" className="underline hover:text-white">
+            {foto.autor}
+          </a>{" "}
+          ·{" "}
+          <a href="https://unsplash.com/?utm_source=voyage&utm_medium=referral" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">
+            Unsplash
+          </a>
+        </p>
+      ) : null}
     </header>
   );
 }
