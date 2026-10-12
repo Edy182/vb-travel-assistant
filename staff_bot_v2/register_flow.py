@@ -263,8 +263,8 @@ def _ask_if_alternative(conn, user: User, draft_id: int, data: OperationData, do
     first = found[0]
     when = f" con salida el {summaries.format_date(first.departure_date)}" if first.departure_date else ""
     folio = f" (folio {first.folio_number})" if first.folio_number else ""
-    ask = f"Ya tienes una cotización de {first.client} a {first.destination}{when}{folio}. ¿La nueva es otra opción del mismo viaje, o un viaje aparte?"
-    options = [Option("alt", "Otra opción"), Option("apart", "Viaje aparte")]   # the button label is cut at 20 characters: the question says the rest
+    ask = f"Ya tienes una cotización de {first.client} a {first.destination}{when}{folio}. ¿La nueva es para ese mismo viaje, como otra opción más, o es otro viaje distinto?"
+    options = [Option("alt", "Sí, mismo viaje"), Option("apart", "No, otro viaje")]   # a yes/no to the question (Edgar, 2026-10-12: «otra opción» and «viaje aparte» did not explain themselves); a label is cut at 20 characters
     subject = {"flow": FLOW, "purpose": "alternative", "field": Field.DESTINATION.value, "fields": [Field.DESTINATION.value], "draft_id": draft_id, "operation_kind": data.kind.value,
                "have": _describe(data), "note": None, "ask": ask, "group_id": first.group_id, "free_text_ok": False, "conversion": False}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.COMPLETE_DRAFT, subject, options, draft_id=draft_id)
