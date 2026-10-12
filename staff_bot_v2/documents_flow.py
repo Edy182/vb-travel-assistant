@@ -218,9 +218,12 @@ def _saved(conn, tenant_id: int, doc_type: DocumentType, operation_id: int, alre
 
 
 def _ask_after_saving_pending(conn, user: User, document_id: int, file_name: str, doc_type: DocumentType | None,
-                              operation_id: int | None, candidates) -> dict:
-    """The file is stored waiting for its owner; ask for what is missing (the type first)."""
+                              operation_id: int | None, candidates, *, ask_kind: bool = True) -> dict:
+    """The file is stored waiting for its owner; ask for what is missing (the type first). **Both ways of saving end here** (the fixed one and the documents agent, which is ON in production): a QUOTE nobody owns gets the question
+    «¿cotización nueva o documento de una que ya tienes?» first (QUOTE_ALTERNATIVES). `ask_kind=False` when that question was just answered «de una que ya tengo»."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    if ask_kind and alternatives.enabled() and doc_type == DocumentType.QUOTE and operation_id is None and _pending_type(conn, tenant_id, document_id) is not None:
+        return _ask_quote_kind(conn, user, document_id, file_name)
     subject = {"flow": FLOW, "purpose": "save", "document_id": document_id, "file_name": file_name,
                "operation_id": operation_id}
     from staff_bot_v2 import documents_agent   # EXPERIMENT, off unless DOCUMENTS_SAVE_AGENT=1
@@ -265,7 +268,7 @@ def _answer_quote_kind(conn, storage, user: User, subject: dict, chosen: str, re
         draft = drafts.create_draft(conn, tenant_id, person, OperationData(kind=Kind.QUOTE))
         return keep_for_draft(conn, user, document_id, draft.id, current, reader)
     candidates = list_candidate_operations(conn, tenant_id, subject.get("file_name", ""), only_person=permissions.only_person(user))
-    return _ask_after_saving_pending(conn, user, document_id, subject["file_name"], current, None, candidates)
+    return _ask_after_saving_pending(conn, user, document_id, subject["file_name"], current, None, candidates, ask_kind=False)
 
 
 def save_step(conn, storage, adapter, user: User, text: str, files: list[dict], conversation: Conversation | None = None, agent_adapter: llm.ProviderAdapter | None = None, reader=None) -> dict:
@@ -299,8 +302,6 @@ def save_step(conn, storage, adapter, user: User, text: str, files: list[dict], 
 
     saved = save_document(conn, storage, tenant_id, operation_id=None, doc_type=doc_type or DocumentType.OTHER,
                           file_name=file["name"], uploaded_by=person, content=content, mime=check.mime)
-    if alternatives.enabled() and doc_type == DocumentType.QUOTE and operation_id is None and saved.status == "pending":   # a quote nobody owns: new quote, or the document of one that exists?
-        return _ask_quote_kind(conn, user, saved.id, file["name"])
     return _ask_after_saving_pending(conn, user, saved.id, file["name"], doc_type, operation_id, focus_first(candidates, conversation))
 
 

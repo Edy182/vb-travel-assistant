@@ -70,3 +70,25 @@ def test_a_quote_file_that_already_has_an_owner_is_not_asked_and_neither_is_anot
     scene.model.will(route(7), file_says(DT.VOUCHER, None))
     voucher = scene.say("", files=[("voucher.pdf", "application/pdf", PDF)])
     assert "cotización nueva para registrar" not in bodies(voucher)[0] and "¿De quién es este archivo?" in bodies(voucher)[0]
+
+
+def test_with_the_documents_agent_on_as_in_production_the_question_is_asked_too(on, scene, monkeypatch):
+    """Edgar's chat of 2026-10-12 17:35: the question did not appear because production runs the documents agent (DOCUMENTS_SAVE_AGENT=1), which saves the file and asks whose it is by its own path. The question now lives where
+    both ways end."""
+    from staff_bot_v2 import documents_agent
+    monkeypatch.setenv(documents_agent.SAVE_ENV_FLAG, "1")
+    scene.operation("Marisol Ruiz", "Cancún")
+    scene.model.will(route(7), documents_agent.OwnerStep(tool="ask", target_number=None, document_type=DT.QUOTE, text=None))
+    sent = scene.say("", files=[("Cotizacion boletos.pdf", "application/pdf", PDF)])
+    assert "cotización nueva para registrar, o es el documento de una que ya tienes" in bodies(sent)[0]
+    asked = scene.say(button=button(sent, "De una que ya tengo"))
+    assert "¿De quién es este archivo?" in bodies(asked)[0] and "cotización nueva para registrar" not in bodies(asked)[0]   # no loop after the answer
+
+
+def test_a_file_whose_kind_the_person_names_as_quote_is_asked_the_same_way(on, scene):
+    scene.operation("Marisol Ruiz", "Cancún")
+    scene.model.will(route(7), file_says(None, None, doubt=True))
+    sent = scene.say("mira esto", files=[("scan001.pdf", "application/pdf", PDF)])
+    assert "¿Qué tipo de documento es scan001.pdf?" in bodies(sent)[0]
+    asked = scene.say("cotización")                                                      # the type, typed: matched by label, no model
+    assert "cotización nueva para registrar, o es el documento de una que ya tienes" in bodies(asked)[0]
