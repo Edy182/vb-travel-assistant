@@ -93,11 +93,6 @@ export function columnasViajes({ hayEquipo }: { hayEquipo: boolean }) {
       cell: ({ row }) => (
         <div>
           <span>{row.original.destino}</span>
-          {row.original.opciones ? (
-            <span className="ml-1.5 whitespace-nowrap rounded-full border border-gray-300 px-1.5 py-0.5 text-[11px] text-gray-500 dark:border-gray-700 dark:text-gray-400">
-              {row.original.opciones} opciones
-            </span>
-          ) : null}
           {row.original.hotel ? (
             <span className="block text-xs text-gray-400">{row.original.hotel}</span>
           ) : null}
