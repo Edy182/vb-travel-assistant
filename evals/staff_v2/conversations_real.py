@@ -3012,6 +3012,55 @@ def register_lists_move_a_rename_is_not_a_move(scene):
     return ("ok", "") if "Valerie bala" in text_of(sent) else ("OTHER", text_of(sent)[:300])
 
 
+# --- a quote file nobody owns: new quote or the document of one that exists (document 06, «Alternatives of one trip»; 2026-10-12, Edgar's chat). Run with `--alternatives --only register_alt` ---
+
+def a_quote_pdf_of_valerie(scene, file_name="Cotizacion boletos.pdf"):
+    """Valerie already has an open quote to Vancouver; a PDF with ANOTHER quote for the same trip (another supplier and price) arrives with no text, named like Edgar's. Returns (the existing quote's id, what the bot said, how many operations there were before the file).""" 
+    from fpdf import FPDF
+    existing = scene.operation(VALERIE, "Vancouver")
+    before = operation_count(scene)
+    pdf = FPDF()
+    pdf.set_font("Helvetica", size=11)
+    pdf.add_page()
+    pdf.multi_cell(0, 6, "Cotización de boletos de avión\nCliente: Valerie Bala Duarte\nDestino: Vancouver, Canadá\nSalida: 20 de diciembre de 2026\nRegreso: 27 de diciembre de 2026\nViajan 2 adultos\n"
+                         "Precio total: $62,000 MXN\nProveedor: Aeromar Viajes\nFecha de la cotización: 10 de octubre de 2026")
+    return existing, scene.say("", files=[(file_name, "application/pdf", bytes(pdf.output()))]), before
+
+
+def register_alt_a_quote_pdf_asks_new_or_document_and_a_new_one_becomes_another_option_of_the_trip(scene):
+    existing, sent, before = a_quote_pdf_of_valerie(scene)
+    if option_button(sent, "Cotización nueva") is None:
+        return "OTHER", text_of(sent)[:300]
+    if operation_count(scene) != before:
+        return "WRONG", "wrote something before the answer"
+    sent = scene.say(button=option_button(sent, "Cotización nueva"))
+    for _ in range(4):   # what the file does not say is asked; the question about the trip comes before the summary
+        if "mismo viaje" in text_of(sent) and option_button(sent, "Sí, mismo viaje") is not None:
+            sent = scene.say(button=option_button(sent, "Sí, mismo viaje"))
+            break
+        if has_buttons(sent) and proposal_button(sent, "ok") is not None:
+            return "OTHER", "the summary came before the question about the trip: " + text_of(sent)[:300]
+        sent = scene.say("hoy")
+    if "otra opción del mismo viaje" not in text_of(sent) or not has_buttons(sent):
+        return "OTHER", text_of(sent)[:300]
+    scene.say(button=proposal_button(sent, "ok"))
+    rows = scene.rows("SELECT id, alternative_of FROM operations WHERE tenant_id = %s ORDER BY id")
+    return ("ok", "") if len(rows) == before + 1 and rows[-1][1] == existing else ("WRONG", f"{rows}")
+
+
+def register_alt_a_quote_pdf_that_is_the_document_of_one_that_exists_is_attached_and_nothing_is_registered(scene):
+    existing, sent, before = a_quote_pdf_of_valerie(scene)
+    if option_button(sent, "De una que ya tengo") is None:
+        return "OTHER", text_of(sent)[:300]
+    asked = scene.say(button=option_button(sent, "De una que ya tengo"))
+    owner = tap(asked, "Valerie")
+    if owner is None:
+        return "OTHER", text_of(asked)[:300]
+    saved = scene.say(button=owner)
+    attached = scene.rows("SELECT operation_id FROM documents WHERE tenant_id = %s AND status = 'attached'")
+    return ("ok", "") if operation_count(scene) == before and attached == [(existing,)] else ("WRONG", f"{operation_count(scene)} operations, {attached}: {text_of(saved)[:200]}")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 
@@ -3029,6 +3078,7 @@ def main():
     ap.add_argument("--cancel-agent", action="store_true", help="EXPERIMENT: read the cancel path with the cancel agent (CANCEL_AGENT=1)")
     ap.add_argument("--supplier-agent", action="store_true", help="EXPERIMENT: read the suppliers path with the supplier agent (SUPPLIER_AGENT=1)")
     ap.add_argument("--register-agent", action="store_true", help="EXPERIMENT: the register agent answers what the fixed reading cannot use (REGISTER_AGENT=1)")
+    ap.add_argument("--alternatives", action="store_true", help="quotes that are options of the same trip, and the question about a quote file nobody owns (QUOTE_ALTERNATIVES=1)")
     ap.add_argument("--change-agent", action="store_true", help="EXPERIMENT: read the change path (request 5) with the change agent (CHANGE_AGENT=1)")
     ap.add_argument("--change-agent-model", default=None, help="with --change-agent: its model (default: the document nodes' own, Haiku)")
     ap.add_argument("--agent-model", default=None, help="with --agent: the model of the agent's loop (default: the document nodes' own, Haiku)")
@@ -3061,6 +3111,8 @@ def main():
         os.environ["SUPPLIER_AGENT"] = "1"
     if args.register_agent:
         os.environ["REGISTER_AGENT"] = "1"
+    if args.alternatives:
+        os.environ["QUOTE_ALTERNATIVES"] = "1"
     if args.change_agent:
         os.environ["CHANGE_AGENT"] = "1"
         if args.change_agent_model:

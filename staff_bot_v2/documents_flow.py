@@ -33,7 +33,8 @@ Uses `langgraph` (the graph) and our own adapter for the model (no LangChain).
 from __future__ import annotations
 
 from staff_bot_v2 import permissions
-from staff_bot_v2 import download_links, drafts, llm, register_flow, spend, wording
+from staff_bot_v2 import alternatives, download_links, drafts, llm, register_flow, spend, wording
+from staff_bot_v2.operation_data import Kind, OperationData
 from staff_bot_v2.contracts import DocumentType, Result, ResultType, State, User
 from staff_bot_v2.focus import conversation_of, with_focus
 from staff_bot_v2.nodes.common import Conversation, focus_first
@@ -236,6 +237,37 @@ def _ask_after_saving_pending(conn, user: User, document_id: int, file_name: str
     return _ask(messages)
 
 
+QUOTE_KIND_NEW, QUOTE_KIND_OLD = "new", "old"
+
+
+def _ask_quote_kind(conn, user: User, document_id: int, file_name: str) -> dict:
+    """A QUOTE file that nobody gave an owner to: is it a NEW quote to register, or the document of one the person already has? Asked once, with two buttons, before «¿de quién es?» (QUOTE_ALTERNATIVES, document 06,
+    2026-10-12: a bare «Cotizacion boletos.pdf» for a trip already quoted was saved as a document of the old quote, and it was a new option). The code asks; no model decides which it is."""
+    subject = {"flow": FLOW, "purpose": "quote_kind", "document_id": document_id, "file_name": file_name, "operation_id": None}
+    options = [Option(QUOTE_KIND_NEW, "Cotización nueva"), Option(QUOTE_KIND_OLD, "De una que ya tengo")]
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_OPERATION, subject, options)
+    return _ask(messages)
+
+
+def _answer_quote_kind(conn, storage, user: User, subject: dict, chosen: str, reader) -> dict:
+    """«Cotización nueva»: a quote draft is opened and the file is read into it like any file sent for a draft (`keep_for_draft` and `register_flow.read_kept_file_into_draft`), so the normal registration goes on (the missing
+    data, the question about another option of the same trip, the summary to confirm). «De una que ya tengo»: the old path, whose owner is asked. The answer is kept in the history."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    document_id = int(subject["document_id"])
+    current = _pending_type(conn, tenant_id, document_id)
+    if current is None:  # attached or deleted meanwhile
+        return _say(ResultType.NOT_DONE, reason="ese archivo ya no está esperando dueño.")
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, after, status) VALUES (%s, %s, 'document', %s, 'quote_kind_answer', 'kind', %s, 'ok')",
+                    (tenant_id, person, document_id, QUOTE_KIND_NEW if chosen == QUOTE_KIND_NEW else QUOTE_KIND_OLD))
+    conn.commit()
+    if chosen == QUOTE_KIND_NEW:
+        draft = drafts.create_draft(conn, tenant_id, person, OperationData(kind=Kind.QUOTE))
+        return keep_for_draft(conn, user, document_id, draft.id, current, reader)
+    candidates = list_candidate_operations(conn, tenant_id, subject.get("file_name", ""), only_person=permissions.only_person(user))
+    return _ask_after_saving_pending(conn, user, document_id, subject["file_name"], current, None, candidates)
+
+
 def save_step(conn, storage, adapter, user: User, text: str, files: list[dict], conversation: Conversation | None = None, agent_adapter: llm.ProviderAdapter | None = None, reader=None) -> dict:
     """`conversation` only orders the question "¿de quién es?": the operation in focus is offered FIRST, never assumed. Who owns a file is never inferred from the focus (a document saved under the
     wrong client is worse than one more question; document 09, DOC-04), so `classify_file` does not get it."""
@@ -267,6 +299,8 @@ def save_step(conn, storage, adapter, user: User, text: str, files: list[dict], 
 
     saved = save_document(conn, storage, tenant_id, operation_id=None, doc_type=doc_type or DocumentType.OTHER,
                           file_name=file["name"], uploaded_by=person, content=content, mime=check.mime)
+    if alternatives.enabled() and doc_type == DocumentType.QUOTE and operation_id is None and saved.status == "pending":   # a quote nobody owns: new quote, or the document of one that exists?
+        return _ask_quote_kind(conn, user, saved.id, file["name"])
     return _ask_after_saving_pending(conn, user, saved.id, file["name"], doc_type, operation_id, focus_first(candidates, conversation))
 
 
@@ -292,6 +326,9 @@ def answer(conn, storage, user: User, outcome: AnswerOutcome, base_url: str, rea
             return deliver_step(conn, user, int(chosen), wanted, base_url)
         if kind == QuestionKind.WHICH_DOCUMENT:
             return send_document(conn, user, int(subject["operation_id"]), int(chosen), has_more=False, base_url=base_url)
+
+    if subject.get("purpose") == "quote_kind":
+        return _answer_quote_kind(conn, storage, user, subject, str(chosen), reader)
 
     if subject.get("purpose") == "save":
         document_id = int(subject["document_id"])

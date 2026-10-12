@@ -87,6 +87,8 @@ def test_the_same_client_and_destination_is_found_whatever_the_date_and_a_plain_
     assert [(a.operation_id, a.group_id) for a in found] == [(first, first)]                          # the dates changed: still found
     assert [a.operation_id for a in alternatives.find_alternatives(conn, tenant, data_for(destination="CANCUN"))] == [first]   # accents and case do not matter
     assert alternatives.find_alternatives(conn, tenant, data_for(destination="Tulum")) == []
+    assert alternatives.find_alternatives(conn, tenant, data_for(destination="Playa del Carmen")) == []                 # another place
+    assert [a.operation_id for a in alternatives.find_alternatives(conn, tenant, data_for(destination="Cancún, Quintana Roo"))] == [first]   # the supplier writes the place more fully: still the same trip
     repeat = quote(conn, tenant, person, CLIENT, "Playa del Carmen", supplier_name="Mayoreo Sol", price="48000")
     assert alternatives.find_alternatives(conn, tenant, data_for(destination="Playa del Carmen")) == [] and repeat   # same date, supplier and price: a repeat (REG-07 warns), not an option
 

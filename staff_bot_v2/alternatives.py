@@ -4,7 +4,7 @@
 A trip with several quotes is a GROUP: the first quote is its root, and every other option points to it (`operations.alternative_of`; the root has none). The group key of any row is
 `COALESCE(alternative_of, id)`. Four pieces, all deterministic (no model reads or decides anything here: the client has already been resolved by the register agent):
 
-1. `find_alternatives`: when a QUOTE is about to be proposed, the open quotes of the same client and the same destination (any date: the person may have changed the dates). A candidate that
+1. `find_alternatives`: when a QUOTE is about to be proposed, the open quotes of the same client and a SIMILAR destination (the same text, or trigram similarity of at least 0.6: «Vancouver» and «Vancouver, Canadá»), any date (the person may have changed the dates). A candidate that
    repeats the new quote in everything (date, supplier and price) is a repeat, not an option: REG-07 warns about it as before.
 2. The question «¿es otra opción del mismo viaje o un viaje aparte?» (register_flow): the PERSON decides. The answer is stored in the history (`alternative_answer`), so the rule can be measured later.
 3. `close_other_options`: when one option is converted into a sale, the open options of its group are closed as «Eligió otra opción» (never a reason the person or the model can pick: it is not a lost sale).
@@ -30,6 +30,7 @@ from staff_bot_v2.operation_data import OperationData, clean_name
 
 ENV_FLAG = "QUOTE_ALTERNATIVES"
 MAX_CANDIDATES = 5
+DESTINATION_SIMILARITY = 0.6   # 2026-10-12: a supplier's PDF says «Vancouver, Canadá» where the chat said «Vancouver» (Edgar's real case, measured with the real model). A HEURISTIC with no measured threshold: the answers of the persons (`alternative_answer`) are what will say if it is right
 
 # An ACTIVE quote that has a newer ACTIVE quote in its group is hidden from the counts and the amounts: the trip counts once (the latest option, like HubSpot's primary quote). `o` is the operations alias of the query.
 HIDDEN_ALTERNATIVE = ("(o.type = 'quote' AND o.status = 'active' AND EXISTS (SELECT 1 FROM operations alt WHERE alt.tenant_id = o.tenant_id AND alt.type = 'quote' AND alt.status = 'active' "
@@ -70,7 +71,9 @@ def find_alternatives(conn, tenant_id: int, data: OperationData, *, only_person:
             SELECT o.id, o.folio_number, c.name, o.destination, o.departure_date, COALESCE(o.supplier_name, ''), o.quoted_price, COALESCE(o.alternative_of, o.id)
             FROM operations o JOIN clients c ON c.id = o.client_id
             WHERE o.tenant_id = %(t)s AND o.type = 'quote' AND o.status = 'active'
-              AND unaccent(lower(o.destination)) = unaccent(lower(%(dest)s))
+              AND (unaccent(lower(o.destination)) = unaccent(lower(%(dest)s))
+                   OR GREATEST(word_similarity(unaccent(lower(%(dest)s)), unaccent(lower(o.destination))),
+                               word_similarity(unaccent(lower(o.destination)), unaccent(lower(%(dest)s)))) >= %(sim)s)
               AND (
                     (%(cid)s::int IS NOT NULL AND o.client_id = %(cid)s)
                  OR (%(phone)s::text IS NOT NULL AND c.phone_e164 = %(phone)s)
@@ -80,7 +83,7 @@ def find_alternatives(conn, tenant_id: int, data: OperationData, *, only_person:
             ORDER BY o.created_at DESC, o.id DESC LIMIT %(limit)s
             """,
             {"t": tenant_id, "dest": clean_name(data.destination), "cid": data.client_id, "phone": data.client_phone, "name": clean_name(data.primary_passenger) or "",
-             "p": only_person, "limit": MAX_CANDIDATES})
+             "p": only_person, "limit": MAX_CANDIDATES, "sim": DESTINATION_SIMILARITY})
         found = [Alternative(*row) for row in cur.fetchall()]
     conn.commit()
     return [c for c in found if not _repeats(c, data)]
