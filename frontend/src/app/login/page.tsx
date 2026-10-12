@@ -21,8 +21,6 @@ import { Input } from "@/components/tremor/Input";
 import { Label } from "@/components/tremor/Label";
 import { VoyageWordmark } from "@/components/logo";
 import { SISTEMA } from "@/components/tremor/shell";
-import { FotoDeFondo } from "@/components/franja-cargable";
-import { TemaPanel } from "@/components/tema-panel";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -51,11 +49,12 @@ export default function Login() {
   }
 
   return (
-    <TemaPanel>
-      <FotoDeFondo />
-      <div style={SISTEMA} className="relative z-10 flex min-h-dvh items-center justify-center p-4 sm:p-6">
-      <div className="cristal-fuerte flex w-full flex-col items-center rounded-2xl p-6 sm:max-w-md sm:p-10">
-        <VoyageWordmark className="scale-125 text-[color:var(--acento-texto)]" />
+    <div
+      style={SISTEMA}
+      className="flex min-h-dvh items-center justify-center bg-[#fbfaf9] p-4 sm:p-6 dark:bg-gray-950"
+    >
+      <div className="flex w-full flex-col items-center sm:max-w-md">
+        <VoyageWordmark className="scale-125 text-rose-600" />
 
         <div className="mt-8 flex flex-col items-center text-center">
           <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-50">
@@ -116,7 +115,6 @@ export default function Login() {
           </p>
         </div>
       </div>
-      </div>
-    </TemaPanel>
+    </div>
   );
 }

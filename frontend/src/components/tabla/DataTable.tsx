@@ -52,7 +52,7 @@ export function DataTable<TData>({ columns, data }: DataTableProps<TData>) {
     <>
       <div className="space-y-3">
         <div className="relative overflow-hidden overflow-x-auto">
-          <Table className="tabla-tarjetas">
+          <Table>
             <TableHead>
               {table.getHeaderGroups().map((headerGroup) => (
                 <TableRow
@@ -81,12 +81,11 @@ export function DataTable<TData>({ columns, data }: DataTableProps<TData>) {
                 table.getRowModel().rows.map((row) => (
                   <TableRow
                     key={row.id}
-                    className="group select-none hover:bg-gray-50 hover:dark:bg-white/10"
+                    className="group select-none hover:bg-gray-50 hover:dark:bg-gray-900"
                   >
                     {row.getVisibleCells().map((cell) => (
                       <TableCell
                         key={cell.id}
-                        data-label={typeof cell.column.columnDef.header === "string" ? cell.column.columnDef.header : cell.column.columnDef.meta?.displayName}
                         className={cx(
                           "relative whitespace-nowrap text-gray-700 first:w-10 dark:text-gray-300",
                           cell.column.columnDef.meta?.className,

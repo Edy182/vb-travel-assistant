@@ -22,7 +22,7 @@ export function LegalPage({
       <header className="border-b border-black/[0.05] bg-white/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-5">
           <Link href="/login" className="text-[#0a0a0a]" aria-label="Volver al inicio">
-            <VoyageWordmark className="text-rose-600" />
+            <VoyageWordmark className="text-[#3b82f6]" />
           </Link>
           <Link
             href="/login"

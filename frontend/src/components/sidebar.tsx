@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
 import { useEffect } from "react";
-import { guardarTema, useTema } from "@/lib/tema";
 import {
   LayoutDashboard,
   Receipt,
@@ -17,8 +16,6 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
-  Moon,
-  Sun,
   type LucideIcon,
 } from "lucide-react";
 import { useSesion } from "@/hooks/useSesion";
@@ -95,7 +92,6 @@ export function Sidebar({
   // Mobile drawer always shows full sidebar; only desktop respects the
   // `collapsed` flag. We gate with a media-query-aware class below.
   const narrow = collapsed;
-  const tema = useTema();
 
   return (
     <>
@@ -109,7 +105,7 @@ export function Sidebar({
       />
       <aside
         className={cn(
-          "cristal fixed inset-y-0 left-0 z-50 flex flex-col rounded-none border-y-0 border-l-0",
+          "fixed inset-y-0 left-0 z-50 flex flex-col border-r border-gray-200 bg-white",
           "transition-[transform,width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]",
           "md:translate-x-0",
           // Mobile: full 260px; Desktop: 260 or 68 depending on collapsed
@@ -125,14 +121,14 @@ export function Sidebar({
             show only a centered toggle. On mobile + desktop-expanded,
             show the normal brand + bell + (mobile-only) close button. */}
         <div className={cn("flex h-16 items-center px-4", narrow ? "md:justify-center md:px-2" : "justify-between px-6")}>
-          <VoyageWordmark className={cn("text-[color:var(--acento-texto)]", narrow && "md:hidden")} />
+          <VoyageWordmark className={cn("text-rose-600", narrow && "md:hidden")} />
           <div className={cn("flex items-center gap-1", narrow && "md:hidden")}>
             {/* Desktop collapse toggle — lives next to the bell when
                 expanded. Hidden on mobile (mobile uses the X button). */}
             <button
               type="button"
               onClick={onToggleCollapsed}
-              className="hidden h-8 w-8 items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-black/5 md:flex dark:text-white/70 dark:hover:bg-white/10"
+              className="hidden h-8 w-8 items-center justify-center rounded-lg text-[#666] transition-colors hover:bg-black/[0.04] md:flex"
               aria-label="Contraer menú"
               title="Contraer menú"
             >
@@ -141,7 +137,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onMobileClose}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-600 hover:bg-black/5 md:hidden dark:text-white/70 dark:hover:bg-white/10"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#666] hover:bg-black/[0.04] md:hidden"
               aria-label="Cerrar menú"
             >
               <X className="h-4 w-4" />
@@ -153,7 +149,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onToggleCollapsed}
-              className="hidden h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-black/5 md:flex dark:text-white/70 dark:hover:bg-white/10"
+              className="hidden h-9 w-9 items-center justify-center rounded-lg text-[#666] transition-colors hover:bg-black/[0.04] md:flex"
               aria-label="Expandir menú"
               title="Expandir menú"
             >
@@ -192,7 +188,7 @@ export function Sidebar({
                       title={narrow ? item.label : undefined}
                       className={cn(
                         "group flex items-center gap-x-2.5 rounded-md p-2 text-sm font-medium transition",
-                        "hover:bg-black/5 dark:hover:bg-white/10",
+                        "hover:bg-gray-200/50 dark:hover:bg-gray-900",
                         narrow ? "md:justify-center" : "",
                         // El template marca lo activo solo con el color del
                         // texto. En la práctica no se ve: a un vistazo no
@@ -205,7 +201,7 @@ export function Sidebar({
                         // se distingue de un vistazo; el sombreado solo, sin
                         // color en la letra, se sentía apagado.
                         isActive
-                          ? "bg-[color-mix(in_oklab,var(--acento)_16%,transparent)] text-[color:var(--acento-texto)]"
+                          ? "bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-500"
                           : "text-gray-700 dark:text-gray-300"
                       )}
                     >
@@ -222,7 +218,7 @@ export function Sidebar({
         {/* La puerta a lo nuestro. Va abajo, separada y solo para admin: es
             otro panel, no otra sección de éste. Un franquiciatario no tiene
             por qué enterarse de que existe. */}
-        <div className={cn("border-t border-black/10 py-3 dark:border-white/10", narrow ? "md:px-2" : "px-3")}>
+        <div className={cn("border-t border-black/[0.04] py-3", narrow ? "md:px-2" : "px-3")}>
           {esAdmin && (
             <Link
               href="/dashboard/admin"
@@ -232,8 +228,8 @@ export function Sidebar({
               className={cn(
                 "flex h-9 items-center rounded-lg text-[14px] font-medium transition-colors duration-200",
                 pathname.startsWith("/dashboard/admin")
-                  ? "text-gray-900 dark:text-white"
-                  : "text-gray-500 hover:text-gray-900 dark:text-white/60 dark:hover:text-white",
+                  ? "text-[#0a0a0a]"
+                  : "text-[#aaa] hover:text-[#666]",
                 narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
               )}
             >
@@ -241,18 +237,6 @@ export function Sidebar({
               <span className={cn(narrow && "md:hidden")}>Administración</span>
             </Link>
           )}
-          <button
-            type="button"
-            onClick={() => guardarTema(tema === "oscuro" ? "claro" : "oscuro")}
-            title={narrow ? (tema === "oscuro" ? "Vidrio claro" : "Vidrio oscuro") : undefined}
-            className={cn(
-              "flex h-9 w-full items-center rounded-lg text-[14px] font-medium text-gray-500 transition-colors duration-200 hover:text-gray-900 dark:text-white/60 dark:hover:text-white",
-              narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
-            )}
-          >
-            {tema === "oscuro" ? <Sun className="h-[16px] w-[16px]" strokeWidth={1.5} /> : <Moon className="h-[16px] w-[16px]" strokeWidth={1.5} />}
-            <span className={cn(narrow && "md:hidden")}>{tema === "oscuro" ? "Vidrio claro" : "Vidrio oscuro"}</span>
-          </button>
           <Link
             href="/dashboard/cuenta"
             onClick={onMobileClose}
@@ -260,7 +244,7 @@ export function Sidebar({
             aria-current={pathname.startsWith("/dashboard/cuenta") ? "page" : undefined}
             className={cn(
               "flex h-9 items-center rounded-lg text-[14px] font-medium transition-colors duration-200",
-              pathname.startsWith("/dashboard/cuenta") ? "text-gray-900 dark:text-white" : "text-gray-500 hover:text-gray-900 dark:text-white/60 dark:hover:text-white",
+              pathname.startsWith("/dashboard/cuenta") ? "text-[#0a0a0a]" : "text-[#aaa] hover:text-[#666]",
               narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
             )}
           >
@@ -271,7 +255,7 @@ export function Sidebar({
             href="/logout"
             title={narrow ? "Cerrar sesión" : undefined}
             className={cn(
-              "flex h-9 items-center rounded-lg text-[14px] font-medium text-gray-500 transition-colors duration-200 hover:text-gray-900 dark:text-white/60 dark:hover:text-white",
+              "flex h-9 items-center rounded-lg text-[14px] font-medium text-[#aaa] transition-colors duration-200 hover:text-[#666]",
               narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
             )}
           >

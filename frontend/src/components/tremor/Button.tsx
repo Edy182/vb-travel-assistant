@@ -22,24 +22,24 @@ const buttonVariants = tv({
         // border
         "border-transparent",
         // text color
-        "text-white",
-        // background color: el acento del panel, que sigue a la foto (`lib/acento.ts`)
-        "bg-[var(--acento)]",
+        "text-white dark:text-gray-900",
+        // background color
+        "bg-gray-900 dark:bg-gray-50",
         // hover color
-        "hover:brightness-110",
+        "hover:bg-gray-800 dark:hover:bg-gray-200",
         // disabled
         "disabled:bg-gray-100 disabled:text-gray-400",
         "disabled:dark:bg-gray-800 disabled:dark:text-gray-600",
       ],
       secondary: [
         // border
-        "border-gray-300 dark:border-white/20",
+        "border-gray-300 dark:border-gray-800",
         // text color
         "text-gray-900 dark:text-gray-50",
         // background color
-        "bg-white/70 dark:bg-white/10",
+        "bg-white dark:bg-gray-950",
         //hover color
-        "hover:bg-gray-50 dark:hover:bg-white/15",
+        "hover:bg-gray-50 dark:hover:bg-gray-900/60",
         // disabled
         "disabled:text-gray-400",
         "disabled:dark:text-gray-600",
@@ -52,9 +52,9 @@ const buttonVariants = tv({
         // text color
         "text-gray-900 dark:text-gray-50",
         // background color
-        "bg-gray-200 dark:bg-white/10",
+        "bg-gray-200 dark:bg-gray-900",
         // hover color
-        "hover:bg-gray-300/70 dark:hover:bg-white/15",
+        "hover:bg-gray-300/70 dark:hover:bg-gray-800/80",
         // disabled
         "disabled:bg-gray-100 disabled:text-gray-400",
         "disabled:dark:bg-gray-800 disabled:dark:text-gray-600",
@@ -67,7 +67,7 @@ const buttonVariants = tv({
         // text color
         "text-gray-900 dark:text-gray-50",
         // hover color
-        "bg-transparent hover:bg-gray-100 dark:hover:bg-white/10",
+        "bg-transparent hover:bg-gray-100 dark:hover:bg-gray-800/80",
         // disabled
         "disabled:text-gray-400",
         "disabled:dark:text-gray-600",
