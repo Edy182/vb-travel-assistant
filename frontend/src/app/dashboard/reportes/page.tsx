@@ -26,7 +26,7 @@ import { PageTransition } from "@/components/page-transition";
 
 // La barra carga aparte (comparte módulo con `recharts`): la pantalla abre con sus números y la barra llega después.
 const CategoryBar = dynamic(() => import("@/components/tremor/charts").then((m) => m.CategoryBar), { ssr: false, loading: () => <div className="h-14 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" /> });
-import { CRISTAL, Encabezado, Fondo, Tarjeta, Vacio, SinPermiso } from "@/components/tremor/shell";
+import { Encabezado, Fondo, Tarjeta, Vacio, SinPermiso } from "@/components/tremor/shell";
 import {
   Select,
   SelectContent,
@@ -162,7 +162,7 @@ export default function ReportesPage() {
                 <Tarjeta etiqueta="Canceladas" valor={String(canceladas)} pie={`ventas · ${porcentaje(canceladas, total)} del total`} />
               </div>
 
-              <section className={CRISTAL}>
+              <section>
                 <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">Cómo se reparten tus operaciones</h2>
                 <CategoryBar
                   tramos={[
@@ -174,13 +174,13 @@ export default function ReportesPage() {
                 />
               </section>
 
-              <section className={CRISTAL}>
+              <section>
                 <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">
                   Por mes
                 </h2>
                 <div>
                   <TableRoot>
-                    <Table className="tabla-tarjetas">
+                    <Table>
                       <caption className="sr-only">Viajes por mes y estatus</caption>
                       <TableHead>
                         <TableRow>
@@ -200,19 +200,19 @@ export default function ReportesPage() {
                               <TableCell className="text-gray-900 dark:text-gray-50">
                                 {mes(m.mes)}
                               </TableCell>
-                              <TableCell data-label="Vendidas" className="text-right tabular-nums text-emerald-700 dark:text-emerald-500">
+                              <TableCell className="text-right tabular-nums text-emerald-700 dark:text-emerald-500">
                                 {m.vendidas}
                               </TableCell>
-                              <TableCell data-label="Abiertas" className="text-right tabular-nums text-amber-700 dark:text-amber-500">
+                              <TableCell className="text-right tabular-nums text-amber-700 dark:text-amber-500">
                                 {m.cotizadas}
                               </TableCell>
-                              <TableCell data-label="Perdidas" className="text-right tabular-nums text-red-700 dark:text-red-500">
+                              <TableCell className="text-right tabular-nums text-red-700 dark:text-red-500">
                                 {m.perdidas}
                               </TableCell>
-                              <TableCell data-label="Canceladas" className="text-right tabular-nums text-red-700 dark:text-red-500">
+                              <TableCell className="text-right tabular-nums text-red-700 dark:text-red-500">
                                 {m.canceladas}
                               </TableCell>
-                              <TableCell data-label="Conversión" className="text-right tabular-nums">
+                              <TableCell className="text-right tabular-nums">
                                 {porcentaje(m.vendidas, cerradas)}
                               </TableCell>
                             </TableRow>
@@ -224,7 +224,7 @@ export default function ReportesPage() {
                 </div>
               </section>
 
-              <section className={CRISTAL}>
+              <section>
                 <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">
                   Motivo de pérdida o cancelación
                 </h2>
@@ -233,7 +233,7 @@ export default function ReportesPage() {
                     <Vacio texto="Nada perdido ni cancelado todavía." />
                   ) : (
                     <TableRoot>
-                      <Table className="tabla-tarjetas">
+                      <Table>
                         <caption className="sr-only">Motivos de pérdida o cancelación</caption>
                         <TableHead>
                           <TableRow>
@@ -250,8 +250,8 @@ export default function ReportesPage() {
                               <TableCell className="text-gray-900 dark:text-gray-50">
                                 {m.motivo}
                               </TableCell>
-                              <TableCell data-label="Viajes" className="text-right tabular-nums">{m.n}</TableCell>
-                              <TableCell data-label="Del total perdido o cancelado" className="hidden text-right tabular-nums text-gray-500 md:table-cell">
+                              <TableCell className="text-right tabular-nums">{m.n}</TableCell>
+                              <TableCell className="hidden text-right tabular-nums text-gray-500 md:table-cell">
                                 {porcentaje(m.n, perdidas + canceladas)}
                               </TableCell>
                             </TableRow>

@@ -16,7 +16,7 @@ import { DrawerBody, DrawerFooter } from "@/components/tremor/Drawer";
 
 const FORMULARIO = "cerrar-viaje";
 const CAMPO =
-  "mt-1 w-full rounded-md border border-gray-300 bg-white/70 px-3 py-2 text-sm dark:border-white/20 dark:bg-white/10";
+  "mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-800 dark:bg-gray-950";
 
 export function CerrarViaje({ ventaId, cliente, onCerrada, onCancelar }: { ventaId: number; cliente: string; onCerrada: () => void; onCancelar: () => void }) {
   const [operacion, setOperacion] = useState<EdicionVenta | null>(null);

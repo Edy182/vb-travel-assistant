@@ -53,11 +53,11 @@ export function VoyageWordmark({ className = "" }: { className?: string }) {
   // since the span has its own explicit text-[#0a0a0a]. This lets callers
   // tint just the mark (e.g. text-[#635bff] for Voyage pink) without
   // recoloring the word. Default mark color is the Voyage pink.
-  const wrapperCls = className || "text-rose-600";
+  const wrapperCls = className || "text-[#3b82f6]";
   return (
     <div className={`flex items-center gap-2.5 ${wrapperCls}`}>
       <VoyageLogo size={22} />
-      <span className="text-[16px] font-bold tracking-[-0.03em] text-[#0a0a0a] dark:text-white">
+      <span className="text-[16px] font-bold tracking-[-0.03em] text-[#0a0a0a]">
         voyage
       </span>
     </div>

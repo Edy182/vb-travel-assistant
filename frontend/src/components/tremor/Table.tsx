@@ -36,7 +36,7 @@ const Table = React.forwardRef<
       // base
       "w-full caption-bottom border-b",
       // border color
-      "border-gray-200 dark:border-white/10",
+      "border-gray-200 dark:border-gray-800",
       className,
     )}
     {...props}
@@ -66,7 +66,7 @@ const TableHeaderCell = React.forwardRef<
       // text color
       "text-gray-900 dark:text-gray-50",
       // border color
-      "border-gray-200 dark:border-white/10",
+      "border-gray-200 dark:border-gray-800",
       className,
     )}
     {...props}
@@ -85,7 +85,7 @@ const TableBody = React.forwardRef<
       // base
       "divide-y",
       // divide color
-      "divide-gray-200 dark:divide-white/10",
+      "divide-gray-200 dark:divide-gray-800",
       className,
     )}
     {...props}
@@ -143,7 +143,7 @@ const TableFoot = React.forwardRef<
         // text color
         "text-gray-900 dark:text-gray-50",
         // border color
-        "border-gray-200 dark:border-white/10",
+        "border-gray-200 dark:border-gray-800",
         className,
       )}
       {...props}

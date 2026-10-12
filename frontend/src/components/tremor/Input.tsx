@@ -9,15 +9,15 @@ import { cx, focusInput, focusRing, hasErrorInput } from "@/lib/tremor"
 const inputStyles = tv({
   base: [
     // base
-    "relative block w-full appearance-none truncate rounded-md border px-2.5 py-1.5 shadow-sm outline-none transition text-base sm:text-sm",
+    "relative block w-full appearance-none truncate rounded-md border px-2.5 py-1.5 shadow-sm outline-none transition sm:text-sm",
     // border color
-    "border-gray-300 dark:border-white/20",
+    "border-gray-300 dark:border-gray-800",
     // text color
     "text-gray-900 dark:text-gray-50",
     // placeholder color
     "placeholder-gray-400 dark:placeholder-gray-500",
     // background color
-    "bg-white/70 dark:bg-white/10",
+    "bg-white dark:bg-gray-950",
     // disabled
     "disabled:border-gray-300 disabled:bg-gray-100 disabled:text-gray-400",
     "disabled:dark:border-gray-700 disabled:dark:bg-gray-800 disabled:dark:text-gray-500",

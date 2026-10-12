@@ -57,10 +57,10 @@ export function Encabezado({
 }) {
   return (
     <div>
-      <h1 className="text-lg font-semibold text-gray-900 [text-shadow:0_0_10px_rgba(255,255,255,0.85)] sm:text-xl dark:text-gray-50 dark:[text-shadow:0_1px_8px_rgba(0,0,0,0.55)]">
+      <h1 className="text-lg font-semibold text-gray-900 sm:text-xl dark:text-gray-50">
         {titulo}
       </h1>
-      <p className="mt-1 text-sm text-gray-700 [text-shadow:0_0_10px_rgba(255,255,255,0.85)] dark:text-gray-400 dark:[text-shadow:0_1px_8px_rgba(0,0,0,0.55)]">{detalle}</p>
+      <p className="mt-1 text-sm text-gray-500 dark:text-gray-500">{detalle}</p>
     </div>
   );
 }
@@ -160,7 +160,7 @@ export function Tarjeta({
               ? "Volver a ver cada moneda como se registró"
               : "Ver los totales en pesos (queda así en todas las pantallas)"
           }
-          className={`absolute right-3 top-3 rounded border border-gray-200 bg-white/70 px-1.5 py-0.5 text-xs text-gray-500 transition-opacity hover:text-gray-900 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 dark:border-white/20 dark:bg-white/10 dark:text-gray-400 ${
+          className={`absolute right-3 top-3 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-500 transition-opacity hover:text-gray-900 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-400 ${
             verPesos ? "opacity-100" : "opacity-0"
           }`}
         >
@@ -237,6 +237,8 @@ export const GRIS_NEUTRO = {
   "--color-gray-100": "#f3f4f6",
   "--color-gray-200": "#e5e7eb",
   "--color-gray-300": "#d1d5db",
+  "--color-gray-400": "#9ca3af",
+  "--color-gray-500": "#6b7280",
   "--color-gray-600": "#4b5563",
   "--color-gray-700": "#374151",
   "--color-gray-800": "#1f2937",
@@ -254,13 +256,12 @@ export const GRIS_NEUTRO = {
  */
 export const SISTEMA = { ...ESCALA_REAL, ...GRIS_NEUTRO } as React.CSSProperties;
 
-// Sin color de fondo: detrás va la foto del panel (`foto-de-fondo.tsx`, puesta una vez en `dashboard-shell.tsx`).
-/** La superficie de vidrio oscuro donde van las tablas y los formularios: lo que se lee no depende de la foto de atrás. */
-export const CRISTAL = "cristal rounded-xl p-5";
-
 export function Fondo({ children }: { children: React.ReactNode }) {
   return (
-    <div style={GRIS_NEUTRO} className="relative min-h-screen p-4 pb-12 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7">
+    <div
+      style={GRIS_NEUTRO}
+      className="relative min-h-screen bg-white p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7 dark:bg-gray-950"
+    >
       <div className="relative">{children}</div>
     </div>
   );

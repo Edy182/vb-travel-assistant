@@ -16,7 +16,7 @@ import { cambiarPersona, getEquipo, type Persona } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
 import { PageTransition } from "@/components/page-transition";
-import { CRISTAL, Encabezado, Fondo, Vacio } from "@/components/tremor/shell";
+import { Encabezado, Fondo, Vacio } from "@/components/tremor/shell";
 import { Button } from "@/components/tremor/Button";
 import { Input } from "@/components/tremor/Input";
 import { SugerirContrasena } from "@/components/sugerir-contrasena";
@@ -94,7 +94,7 @@ export default function EquipoPage() {
     <PageTransition>
       <Fondo>
         <Encabezado titulo="Equipo" detalle={cargando ? "Cargando…" : `${equipo.filter((p) => p.activo).length} ${equipo.filter((p) => p.activo).length === 1 ? "activo" : "activos"}`} />
-        <div className={`mt-6 space-y-6 lg:mt-10 ${CRISTAL}`}>
+        <div className="mt-6 space-y-6 lg:mt-10">
           <p className="text-sm text-gray-500">
             Sin ningún permiso marcado, cada persona ve solo lo que ella misma registró, en el panel y en el bot. Marca lo que quieras que vea de todos.
           </p>
@@ -143,7 +143,7 @@ export default function EquipoPage() {
             <Vacio texto="Todavía no hay nadie en el equipo." />
           ) : (
             <TableRoot>
-              <Table className="tabla-tarjetas">
+              <Table>
                 <caption className="sr-only">Personas de la franquicia</caption>
                 <TableHead>
                   <TableRow>
@@ -161,9 +161,9 @@ export default function EquipoPage() {
                       <TableCell>
                         {p.nombre} {p.es_dueno && <Badge variant="neutral">Dueño</Badge>}
                       </TableCell>
-                      <TableCell data-label="WhatsApp">{p.whatsapp || "—"}</TableCell>
-                      <TableCell data-label="Panel" className="hidden md:table-cell">{p.acceso_panel ? p.email : p.email ? `${p.email} · sin contraseña` : "Sin acceso"}</TableCell>
-                      <TableCell data-label="Puede ver">
+                      <TableCell>{p.whatsapp || "—"}</TableCell>
+                      <TableCell className="hidden md:table-cell">{p.acceso_panel ? p.email : p.email ? `${p.email} · sin contraseña` : "Sin acceso"}</TableCell>
+                      <TableCell>
                         {p.es_dueno ? (
                           <span className="text-sm text-gray-500">Todo</span>
                         ) : (
@@ -189,10 +189,10 @@ export default function EquipoPage() {
                           </div>
                         )}
                       </TableCell>
-                      <TableCell data-label="Estado">{p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}</TableCell>
-                      <TableCell data-label="Acción" className="text-right">
+                      <TableCell>{p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}</TableCell>
+                      <TableCell className="text-right">
                         {/* «Ver como» es solo lectura: el administrador mira el equipo de otra franquicia y no tiene acciones aquí (el servidor las rechazaría). */}
-                        <div className={`flex flex-wrap justify-end gap-2 ${verComo ? "hidden" : ""}`}>
+                        <div className={`flex justify-end gap-2 ${verComo ? "hidden" : ""}`}>
                           {p.activo && (
                             <Button variant="secondary" onClick={() => abrirClave(p)}>
                               Contraseña

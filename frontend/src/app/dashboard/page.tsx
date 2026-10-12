@@ -28,7 +28,7 @@ import { Franja } from "@/components/franja-cargable";
 import { PageTransition } from "@/components/page-transition";
 import { Badge } from "@/components/tremor/Badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/tremor/Select";
-import { CRISTAL, Fondo, SinDatos, Tarjeta, Vacio } from "@/components/tremor/shell";
+import { Fondo, SinDatos, Tarjeta, Vacio } from "@/components/tremor/shell";
 
 // Las gráficas cargan aparte (arrastran `recharts`): la portada abre con sus tarjetas y tablas, y las gráficas llegan después.
 const carga = () => <div className="h-56 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" />;
@@ -297,13 +297,13 @@ export default function ResumenPage() {
 
   return (
     <PageTransition>
+      <Franja nombre={nombre} franquicia={franquicia} periodo={nombrePeriodo} lineas={lineasDeDinero(vendidoMes)} cambio={cambioDe(ahora.vendido, antes.vendido)} cargando={cargando} />
       <Fondo>
-        <Franja nombre={nombre} franquicia={franquicia} periodo={nombrePeriodo} lineas={lineasDeDinero(vendidoMes)} cambio={cambioDe(ahora.vendido, antes.vendido)} cargando={cargando} />
-        <div className="space-y-6">
+        <div className="space-y-8">
           <div
             role="group"
             aria-label="Periodo"
-            className="cristal inline-flex max-w-full overflow-x-auto rounded-lg p-0.5 text-sm"
+            className="inline-flex rounded-md border border-gray-200 bg-white p-0.5 text-sm dark:border-gray-800 dark:bg-gray-950"
           >
             {PERIODOS.map((p) => (
               <button
@@ -311,9 +311,9 @@ export default function ResumenPage() {
                 type="button"
                 onClick={() => setPeriodo(p.id)}
                 aria-pressed={periodo === p.id}
-                className={`shrink-0 whitespace-nowrap rounded px-2.5 py-1 sm:px-3 ${
+                className={`rounded px-3 py-1 ${
                   periodo === p.id
-                    ? "bg-[var(--acento)] text-white"
+                    ? "bg-gray-900 text-white dark:bg-gray-50 dark:text-gray-900"
                     : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50"
                 }`}
               >
@@ -324,7 +324,7 @@ export default function ResumenPage() {
               <Select value={otroMes} onValueChange={(m) => m && setPeriodo(`mes:${m}`)}>
                 <SelectTrigger
                   aria-label="Otro mes"
-                  className={`w-32 rounded border-0 bg-transparent px-2.5 py-1 shadow-none hover:bg-transparent sm:w-36 sm:px-3 ${
+                  className={`w-36 rounded border-0 bg-transparent px-3 py-1 shadow-none hover:bg-transparent ${
                     otroMes
                       ? "font-medium text-gray-900 dark:text-gray-50"
                       : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50"
@@ -431,7 +431,7 @@ export default function ResumenPage() {
                 indice="mes"
                 series={[
                   { clave: "vendido", nombre: "Vendido" },
-                  { clave: "comision", nombre: "Comisión" },
+                  { clave: "comision", nombre: "Comisión", color: paleta.hex.secundario },
                 ]}
                 formato={pesos}
               />
@@ -527,9 +527,8 @@ function Seccion({
   enlace?: { href: string; texto: string };
   children: React.ReactNode;
 }) {
-  // Cada bloque va en su tarjeta de vidrio oscuro: la foto de atrás cambia, y lo que se lee no puede depender de ella.
   return (
-    <section className={CRISTAL}>
+    <section>
       <div className="mb-3 flex items-baseline justify-between">
         <h2 className="text-base font-semibold text-gray-900 dark:text-gray-50">
           {titulo}
@@ -538,7 +537,7 @@ function Seccion({
         {enlace ? (
           <Link
             href={enlace.href}
-            className="flex items-center gap-1 text-sm text-[color:var(--acento-texto)] transition-opacity hover:opacity-70"
+            className="flex items-center gap-1 text-sm text-rose-600 transition-opacity hover:opacity-70 dark:text-rose-500"
           >
             {enlace.texto} <RiArrowRightLine className="size-4" />
           </Link>

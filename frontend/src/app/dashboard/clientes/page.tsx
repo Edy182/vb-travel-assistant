@@ -18,7 +18,7 @@ import { getClientes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
 import { PageTransition } from "@/components/page-transition";
-import { CRISTAL, Encabezado, Fondo, SinPermiso } from "@/components/tremor/shell";
+import { Encabezado, Fondo, SinPermiso } from "@/components/tremor/shell";
 import { DataTable } from "@/components/tabla/DataTable";
 import {
   columnasClientes,
@@ -44,7 +44,7 @@ export default function ClientesPage() {
                 (repetidos ? ` · ${repetidos} repiten` : "")
           }
         />
-        <div className={`mt-6 lg:mt-10 ${CRISTAL}`}>
+        <div className="mt-6 lg:mt-10">
           <DataTable data={clientes} columns={columnasClientes} />
         </div>
       </Fondo>

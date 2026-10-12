@@ -17,9 +17,10 @@
 import { useId } from "react";
 import { Area, AreaChart as GraficaArea, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { SinDatos } from "@/components/tremor/shell";
-import { useAcento } from "@/lib/acento";
 import { paleta } from "@/lib/paleta";
 import { cx } from "@/lib/tremor";
+
+export const COLORES = { principal: paleta.hex.principal, secundario: paleta.hex.secundario, bueno: "#10b981" } as const;
 
 type Punto = Record<string, string | number | null>;
 
@@ -38,8 +39,6 @@ export function AreaChart({
   alto?: number;
 }) {
   const id = useId().replace(/:/g, "");
-  const acento = useAcento();   // la línea principal es el acento del día; la segunda, su tono vecino
-  const COLORES = { principal: acento.texto, secundario: acento.segundo };
   return (
     <div style={{ height: alto }} className="w-full">
       <ResponsiveContainer width="100%" height="100%">
@@ -52,14 +51,14 @@ export function AreaChart({
               </linearGradient>
             ))}
           </defs>
-          <CartesianGrid vertical={false} stroke="currentColor" className="text-gray-200 dark:text-white/15" />
-          <XAxis dataKey={indice} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "var(--grafica-texto)" }} padding={{ left: 8, right: 8 }} />
-          <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "var(--grafica-texto)" }} width={56} tickFormatter={(n: number) => (n >= 1000 ? `${Math.round(n / 1000)} mil` : String(n))} />
+          <CartesianGrid vertical={false} stroke="currentColor" className="text-gray-200 dark:text-gray-800" />
+          <XAxis dataKey={indice} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#6b7280" }} padding={{ left: 8, right: 8 }} />
+          <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#6b7280" }} width={56} tickFormatter={(n: number) => (n >= 1000 ? `${Math.round(n / 1000)} mil` : String(n))} />
           <Tooltip
-            cursor={{ stroke: "#b4bac5", strokeDasharray: "4 4" }}
+            cursor={{ stroke: "#d1d5db", strokeDasharray: "4 4" }}
             content={({ active, payload, label }) =>
               active && payload?.length ? (
-                <div className="cristal-fuerte rounded-md px-3 py-2 text-sm">
+                <div className="rounded-md border border-gray-200 bg-white px-3 py-2 text-sm shadow-md dark:border-gray-800 dark:bg-gray-950">
                   <p className="font-medium text-gray-900 dark:text-gray-50">{label}</p>
                   {payload.map((p) => (
                     <p key={String(p.dataKey)} className="mt-1 flex items-center gap-2 tabular-nums text-gray-700 dark:text-gray-300">

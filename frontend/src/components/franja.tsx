@@ -1,17 +1,18 @@
 "use client";
 
 /**
- * La franja de arriba del Resumen: el saludo y el número del periodo, grande, sobre la foto que cubre toda la pantalla (`foto-de-fondo.tsx`).
+ * La franja de arriba del Resumen: la foto del día, el saludo y el número del periodo, grande.
  *
- * Se carga con `ssr: false` (como las gráficas) a propósito: el saludo depende de la hora de quien mira, y el servidor tiene otra (UTC).
- * Renderizarla en el servidor daría una pantalla que cambia al hidratarse.
+ * Se carga con `ssr: false` (como las gráficas) a propósito: el saludo y la foto dependen de la fecha y la hora de quien mira, y el servidor
+ * tiene otra (UTC). Renderizarla en el servidor daría una pantalla que cambia al hidratarse.
  *
  * El número viene ya armado por la pantalla (un renglón por moneda, nunca sumadas): aquí solo se muestra. El primer renglón va grande;
  * si la franquicia vendió en otra moneda, esos renglones van debajo, más chicos.
  */
 
+import Image from "next/image";
 import { RiArrowRightDownLine, RiArrowRightUpLine } from "@remixicon/react";
-import { saludoDe } from "@/lib/atmosferas";
+import { atmosferaDe, saludoDe } from "@/lib/atmosferas";
 
 export default function Franja({
   nombre,
@@ -29,46 +30,50 @@ export default function Franja({
   cargando: boolean;
 }) {
   const hoy = new Date();
+  const atmosfera = atmosferaDe(hoy);
   const primero = nombre.trim().split(/\s+/)[0];
   const redondo = cambio ? Math.round(cambio.pct) : 0;
   const Flecha = redondo < 0 ? RiArrowRightDownLine : RiArrowRightUpLine;
 
   return (
-    <header className="relative h-[260px] w-full sm:h-[320px]">
-      <div className="mx-auto flex h-full max-w-7xl flex-col items-center justify-center px-4 text-center sm:px-6">
-        <p className="text-xs font-medium uppercase tracking-[0.25em] text-gray-700 dark:text-white/80">
+    <header className="relative h-[340px] w-full overflow-hidden sm:h-[400px]" style={{ background: atmosfera.respaldo }}>
+      <Image src={atmosfera.imagen} alt="" fill sizes="100vw" loading="eager" className="object-cover" />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/25 to-black/50" />
+      <div className="relative mx-auto flex h-full max-w-7xl flex-col items-center justify-center px-4 text-center sm:px-6">
+        <p className="text-xs font-medium uppercase tracking-[0.25em] text-white/80">
           {[franquicia, periodo].filter(Boolean).join(" · ")}
         </p>
-        <h1 className="mt-3 text-2xl font-light text-gray-900 sm:text-3xl dark:text-white dark:[text-shadow:0_1px_12px_rgba(0,0,0,0.35)]">
+        <h1 className="mt-3 text-2xl font-light text-white sm:text-3xl" style={{ textShadow: "0 1px 12px rgba(0,0,0,0.35)" }}>
           {primero ? `${saludoDe(hoy)}, ${primero}` : saludoDe(hoy)}
         </h1>
-        <p className="mt-6 text-xs font-medium uppercase tracking-[0.25em] text-gray-700 dark:text-white/80">Ventas · {periodo}</p>
+        <p className="mt-6 text-xs font-medium uppercase tracking-[0.25em] text-white/80">Ventas · {periodo}</p>
         {cargando ? (
-          <div className="mt-2 h-14 w-64 animate-pulse rounded-md bg-black/10 sm:h-16 dark:bg-white/20" />
+          <div className="mt-2 h-14 w-64 animate-pulse rounded-md bg-white/20 sm:h-16" />
         ) : lineas.length ? (
           <div className="mt-2 flex flex-col items-center">
             {lineas.map((linea, i) => (
               <p
                 key={linea}
-                className={`font-semibold tabular-nums tracking-tight text-gray-900 dark:text-white dark:[text-shadow:0_2px_24px_rgba(0,0,0,0.45)] ${i === 0 ? "text-5xl sm:text-7xl" : "mt-1 text-2xl sm:text-3xl"}`}
+                className={`font-semibold tabular-nums tracking-tight text-white ${i === 0 ? "text-5xl sm:text-7xl" : "mt-1 text-2xl sm:text-3xl"}`}
+                style={{ textShadow: "0 2px 24px rgba(0,0,0,0.45)" }}
               >
                 {linea}
               </p>
             ))}
           </div>
         ) : (
-          <p className="mt-2 text-5xl font-semibold text-gray-900 sm:text-7xl dark:text-white dark:[text-shadow:0_2px_24px_rgba(0,0,0,0.45)]">
+          <p className="mt-2 text-5xl font-semibold text-white sm:text-7xl" style={{ textShadow: "0 2px 24px rgba(0,0,0,0.45)" }}>
             —
           </p>
         )}
         {!cargando && cambio ? (
-          <span className="cristal mt-5 inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium text-gray-900 dark:text-white">
+          <span className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-4 py-1.5 text-sm font-medium text-white backdrop-blur-md">
             <Flecha className="size-4" aria-hidden="true" />
             {redondo > 0 ? "+" : ""}
             {redondo}% · {cambio.contra.charAt(0).toLowerCase() + cambio.contra.slice(1)}
           </span>
         ) : null}
-        {!cargando && !lineas.length ? <p className="mt-5 text-sm text-gray-700 dark:text-white/80">Todavía no hay ventas en este periodo.</p> : null}
+        {!cargando && !lineas.length ? <p className="mt-5 text-sm text-white/80">Todavía no hay ventas en este periodo.</p> : null}
       </div>
     </header>
   );
