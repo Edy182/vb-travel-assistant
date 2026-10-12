@@ -10,9 +10,9 @@
  * si la franquicia vendió en otra moneda, esos renglones van debajo, más chicos.
  */
 
-import { useEffect, useState } from "react";
-import { RiArrowRightDownLine, RiArrowRightUpLine } from "@remixicon/react";
-import { RESPALDO, cargarFotos, fotoDelDia, saludoDe, srcDe, type Foto } from "@/lib/atmosferas";
+import { useEffect, useRef, useState } from "react";
+import { RiArrowLeftSLine, RiArrowRightDownLine, RiArrowRightSLine, RiArrowRightUpLine } from "@remixicon/react";
+import { RESPALDO, cargarFotos, indiceDelDia, ordenDeFotos, saludoDe, srcDe, type Foto } from "@/lib/atmosferas";
 
 const ALTO_DE_LA_FRANJA = 400;
 const TOPE_PIXELES = 3840;
@@ -41,27 +41,70 @@ export default function Franja({
 }) {
   const hoy = new Date();
   const [medida] = useState(medidas);
-  const [foto, setFoto] = useState<Foto>(() => fotoDelDia(RESPALDO, new Date()));
+  const [orden, setOrden] = useState<Foto[]>(() => ordenDeFotos(RESPALDO));
+  const [desfase, setDesfase] = useState(0);   // cuántas fotos se movió quien mira respecto a la de hoy; al recargar vuelve a la de hoy
   const [cargada, setCargada] = useState(false);
+  const inicio = useRef<{ x: number; y: number } | null>(null);
+  const ultimoGiro = useRef(0);
+  const foto = orden[(((indiceDelDia(orden.length, hoy) + desfase) % orden.length) + orden.length) % orden.length];
+
+  /** Pasa a la siguiente foto (paso 1) o a la anterior (paso -1). */
+  const mover = (paso: number) => {
+    setDesfase((d) => d + paso);
+    setCargada(false);
+  };
 
   // La lista larga, cuando llega, elige la foto de hoy (una por día, siempre la misma ese día); si no carga, vale una de las tres propias.
   useEffect(() => {
     let vivo = true;
     cargarFotos().then((fotos) => {
       if (!vivo || fotos === RESPALDO) return;
-      setFoto(fotoDelDia(fotos, new Date()));
+      setOrden(ordenDeFotos(fotos));
       setCargada(false);
     });
     return () => {
       vivo = false;
     };
   }, []);
+
+  // La siguiente y la anterior se piden de antemano, para que al deslizar ya estén en el caché.
+  useEffect(() => {
+    if (orden.length < 2) return;
+    const base = indiceDelDia(orden.length, new Date()) + desfase;
+    for (const paso of [-1, 1]) {
+      new window.Image().src = srcDe(orden[(((base + paso) % orden.length) + orden.length) % orden.length], medida.ancho, medida.alto);
+    }
+  }, [orden, desfase, medida]);
   const primero = nombre.trim().split(/\s+/)[0];
   const redondo = cambio ? Math.round(cambio.pct) : 0;
   const Flecha = redondo < 0 ? RiArrowRightDownLine : RiArrowRightUpLine;
 
   return (
-    <header className="relative h-[340px] w-full overflow-hidden sm:h-[400px]" style={{ background: foto.color }}>
+    <header
+      className="relative h-[340px] w-full overflow-hidden sm:h-[400px]"
+      style={{ background: foto.color, touchAction: "pan-y", overscrollBehaviorX: "contain" }}
+      // Deslizar con el dedo a la izquierda: la siguiente foto; a la derecha: la anterior. Solo cuenta un gesto claramente horizontal, para no estorbar al scroll de la página.
+      onPointerDown={(e) => {
+        inicio.current = e.pointerType === "mouse" ? null : { x: e.clientX, y: e.clientY };
+      }}
+      onPointerUp={(e) => {
+        const desde = inicio.current;
+        inicio.current = null;
+        if (!desde) return;
+        const dx = e.clientX - desde.x;
+        const dy = e.clientY - desde.y;
+        if (Math.abs(dx) >= 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) mover(dx < 0 ? 1 : -1);
+      }}
+      onPointerCancel={() => {
+        inicio.current = null;
+      }}
+      // El scroll lateral del trackpad (dos dedos); un giro a la vez.
+      onWheel={(e) => {
+        if (Math.abs(e.deltaX) < 30 || Math.abs(e.deltaX) < 1.5 * Math.abs(e.deltaY) || Date.now() - ultimoGiro.current < 700) return;
+        ultimoGiro.current = Date.now();
+        mover(e.deltaX > 0 ? 1 : -1);
+      }}
+    >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         key={foto.id}
@@ -108,6 +151,26 @@ export default function Franja({
         ) : null}
         {!cargando && !lineas.length ? <p className="mt-5 text-sm text-white/80">Todavía no hay ventas en este periodo.</p> : null}
       </div>
+      {orden.length > 1 ? (
+        <>
+          <button
+            type="button"
+            onClick={() => mover(-1)}
+            aria-label="Foto anterior"
+            className="absolute left-3 top-1/2 z-10 hidden size-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/25 text-white/90 backdrop-blur-sm transition-colors hover:bg-black/45 md:flex"
+          >
+            <RiArrowLeftSLine className="size-5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => mover(1)}
+            aria-label="Foto siguiente"
+            className="absolute right-3 top-1/2 z-10 hidden size-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/25 text-white/90 backdrop-blur-sm transition-colors hover:bg-black/45 md:flex"
+          >
+            <RiArrowRightSLine className="size-5" aria-hidden="true" />
+          </button>
+        </>
+      ) : null}
       {foto.autor ? (
         <p className="absolute bottom-2 right-3 z-10 rounded-md bg-black/40 px-2 py-0.5 text-[11px] text-white/80 backdrop-blur-sm">
           Foto:{" "}

@@ -90,9 +90,19 @@ function barajar<T>(lista: T[], semilla: number): T[] {
 
 const SEMILLA_DEL_ORDEN = 20261009;   // fija: cambiarla es cambiar el orden de todas las fotos
 
+/** La lista en el orden fijo en que se muestran las fotos (la misma para todos, siempre). */
+export function ordenDeFotos(fotos: Foto[]): Foto[] {
+  return barajar(fotos, SEMILLA_DEL_ORDEN);
+}
+
+/** El renglón del orden que le toca a un día. */
+export function indiceDelDia(cuantas: number, dia: Date): number {
+  return numeroDeDia(dia) % cuantas;
+}
+
 /** La foto de un día. */
 export function fotoDelDia(fotos: Foto[], dia: Date): Foto {
-  return barajar(fotos, SEMILLA_DEL_ORDEN)[numeroDeDia(dia) % fotos.length];
+  return ordenDeFotos(fotos)[indiceDelDia(fotos.length, dia)];
 }
 
 /** El saludo según la hora de quien mira. */
