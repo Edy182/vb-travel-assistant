@@ -38,6 +38,7 @@ PAGES = 2
 MAX_LUMINANCE = 0.46          # 0 = black, 1 = white: the heuristic that stands in for "white text will be readable"; measured on the thumbnail
 MIN_WIDTH = 4000
 EXCLUDED = {
+    "t7jnSSpS3no",
     "DDhET-updco",
     "ONdJJPStDJY",
     "e5sp18O40yA",
