@@ -121,10 +121,10 @@ def test_off_by_default_nothing_is_asked_and_the_repeat_warning_is_the_old_one(s
 def test_a_new_quote_for_the_same_client_and_destination_is_asked_about_and_the_answer_links_it(on, scene):
     first, asked = a_registration_with_an_existing_quote(scene)
     body = bodies(asked)[0]
-    assert "otra opción del mismo viaje, o un viaje aparte" in body and f"(folio" in body and "20 dic 2026" in body
-    assert [b["label"] for _, m in asked for b in m.get("buttons", [])] == ["Otra opción", "Viaje aparte"]
+    assert "para ese mismo viaje, como otra opción más, o es otro viaje distinto" in body and f"(folio" in body and "20 dic 2026" in body
+    assert [b["label"] for _, m in asked for b in m.get("buttons", [])] == ["Sí, mismo viaje", "No, otro viaje"]
     assert len(operations(scene)) == 1                                                                # nothing was written
-    proposed = scene.say(button=option_button(asked, "Otra opción"))
+    proposed = scene.say(button=option_button(asked, "Sí, mismo viaje"))
     assert "Se guarda como otra opción del mismo viaje" in bodies(proposed)[0] and "Ojo: ya hay" not in bodies(proposed)[0]
     scene.say(button=proposal_button(proposed, "ok"))
     new = ids(scene)[-1]
@@ -134,7 +134,7 @@ def test_a_new_quote_for_the_same_client_and_destination_is_asked_about_and_the_
 
 def test_a_trip_of_its_own_is_registered_alone_and_the_answer_is_kept(on, scene):
     first, asked = a_registration_with_an_existing_quote(scene)
-    proposed = scene.say(button=option_button(asked, "Viaje aparte"))
+    proposed = scene.say(button=option_button(asked, "No, otro viaje"))
     assert "Se guarda como otra opción" not in bodies(proposed)[0] and "Ojo: ya hay una cotización" in bodies(proposed)[0]   # same date: the repeat warning is still there
     scene.say(button=proposal_button(proposed, "ok"))
     new = ids(scene)[-1]
@@ -148,7 +148,7 @@ def test_the_dates_changed_is_still_asked_and_says_the_date_of_the_old_quote(on,
     scene.conn.commit()
     scene.model.will(route(1), reading(**FULL))
     asked = scene.say(MESSAGE)
-    assert "otra opción del mismo viaje" in bodies(asked)[0] and "10 ene 2027" in bodies(asked)[0]
+    assert "ese mismo viaje" in bodies(asked)[0] and "10 ene 2027" in bodies(asked)[0]
 
 
 def test_a_plain_repeat_gets_the_repeat_warning_and_not_the_question(on, scene):
