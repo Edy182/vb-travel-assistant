@@ -3149,6 +3149,43 @@ def rem_for_a_name_that_is_who_to_call_stays_my_own_reminder(scene):
     return ("ok", "") if _notifications_of(scene, scene.person) and not _notifications_of(scene, gisela) else ("WRONG", "wrong person got it")
 
 
+def rem_for_a_name_that_fits_nobody_offers_the_team_and_a_tap_decides(scene):
+    gisela = _a_teammate(scene)
+    _a_teammate(scene, "Ramón Ortega")
+    sent = scene.say("recuérdale a Zoila mañana a las 10 que llame a Valerie", role="owner")
+    if "No encontré a" not in text_of(sent) or not has_buttons(sent):
+        return "OTHER", text_of(sent)[:300]
+    proposed = scene.say(button=option_button(sent, "Gisela Alvarado"), role="owner")
+    if "para Gisela Alvarado" not in text_of(proposed) or _notifications_of(scene, gisela):
+        return "WRONG", text_of(proposed)[:300]
+    scene.say(button=proposal_button(proposed, "ok"), role="owner")
+    rows = _notifications_of(scene, gisela)
+    return ("ok", "") if len(rows) == 1 and rows[0][2] == scene.person else ("WRONG", str(rows))
+
+
+def rem_for_typed_words_are_read_by_the_agent_among_the_team(scene):
+    gisela = _a_teammate(scene)
+    ramon = _a_teammate(scene, "Ramón Ortega")
+    sent = scene.say("recuérdale a Zoila mañana a las 10 que llame a Valerie", role="owner")
+    if "No encontré a" not in text_of(sent):
+        return "OTHER", text_of(sent)[:300]
+    proposed = scene.say("la Gisela de operaciones", role="owner")
+    if "para Gisela Alvarado" not in text_of(proposed):
+        return "WRONG", text_of(proposed)[:300]
+    scene.say(button=proposal_button(proposed, "ok"), role="owner")
+    return ("ok", "") if len(_notifications_of(scene, gisela)) == 1 and not _notifications_of(scene, ramon) else ("WRONG", "wrong person got it")
+
+
+def rem_for_typed_words_that_name_nobody_of_the_team_write_nothing(scene):
+    gisela = _a_teammate(scene)
+    ramon = _a_teammate(scene, "Ramón Ortega")
+    scene.say("recuérdale a Zoila mañana a las 10 que llame a Valerie", role="owner")
+    said = scene.say("Zoraida Pérez", role="owner")
+    if has_buttons(said) and "para " in text_of(said).split(chr(10))[0]:
+        return "WRONG", text_of(said)[:300]
+    return ("ok", "") if not _notifications_of(scene, gisela) and not _notifications_of(scene, ramon) else ("WRONG", "written")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 

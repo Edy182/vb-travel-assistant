@@ -42,7 +42,7 @@ from staff_bot_v2.nodes.duckling import parse_times
 from staff_bot_v2.nodes.interpret_reminder import ReminderIntent, interpret_reminder, merge
 from staff_bot_v2.nodes.find_operation import folio_in
 from staff_bot_v2.nodes.payment_tools import find_operations
-from staff_bot_v2.nodes.reminder_tools import ReminderConflict, ReminderRow, change_text, close_reminder, create_reminder, creator_of, get_reminder, list_reminders, reschedule, team_matches
+from staff_bot_v2.nodes.reminder_tools import ReminderConflict, ReminderRow, change_text, close_reminder, create_reminder, creator_of, get_reminder, list_reminders, reschedule, team_matches, team_member, team_members
 from staff_bot_v2.nodes.resolve_when import DEFAULT_TIME, Outcome, parse_iso, resolve, settle
 from staff_bot_v2.summaries import format_moment, reminder_summary
 
@@ -242,8 +242,8 @@ def _who_is_it_for(conn, user: User, intent: ReminderIntent, text: str) -> tuple
     if user["role"] != "owner":
         return intent, _not_done("solo el dueño de la franquicia puede ponerle recordatorios a otra persona. Si lo quieres para ti, dime qué te recuerdo.")
     found = team_matches(conn, user["tenant_id"], intent.for_person or "")
-    if not found:
-        return intent, _not_done(f"no encontré a «{intent.for_person}» en tu equipo.")
+    if not found:   # a name that fits nobody (a typo, a dictation: «Gisela Alba» for «Gisela Alva»): the team is OFFERED, never just refused; typing the name again also works (an agent reads it, see `answer`)
+        return intent, _offer_team(conn, user, intent, text, f"No encontré a «{intent.for_person}» en tu equipo. ¿Para quién es el recordatorio? Toca un nombre o escríbelo.")
     if len(found) > 1:
         choices = [Option(str(m.id), m.name[:24]) for m in found]
         subject = {"flow": FLOW, "purpose": "person", "path": "create", "text": text, "intent": intent.to_row(), "ask": f"Hay varias personas que se parecen a «{intent.for_person}». ¿Para quién es el recordatorio?"}
@@ -255,6 +255,37 @@ def _who_is_it_for(conn, user: User, intent: ReminderIntent, text: str) -> tuple
     if not member.whatsapp:
         return intent, _not_done(f"{member.name} no tiene número de WhatsApp registrado: no puedo avisarle.")
     return replace(intent, for_person_id=member.id, for_person_name=member.name), None
+
+
+def _offer_team(conn, user: User, intent: ReminderIntent, text: str, ask: str) -> dict:
+    """The people of the team as buttons, with typed words also accepted (`free_text_ok`). Without anyone to offer: the plain «no encontré»."""
+    team = team_members(conn, user["tenant_id"], exclude=user["salesperson_id"])
+    if not team:
+        return _not_done(f"no encontré a «{intent.for_person}» en tu equipo.")
+    subject = {"flow": FLOW, "purpose": "person", "path": "create", "text": text, "intent": intent.to_row(), "free_text_ok": True, "ask": ask}
+    _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_OPERATION, subject, [Option(str(m.id), m.name[:24]) for m in team])
+    return _ask(messages)
+
+
+def _read_typed_person(conn, adapter: llm.ProviderAdapter, user: User, intent: ReminderIntent, subject: dict, words: str, *, now: datetime) -> dict:
+    """The owner TYPED who it is for. Looked for again by spelling first (no model); when that finds nobody, an agent reads the words among the people of the team (the code lists them from the database, the model picks a
+    position or none, the code checks it: the pattern of the client choice). Never guesses: «none» is said, a doubt is asked."""
+    words = " ".join(words.split())[:60]
+    if team_matches(conn, user["tenant_id"], words):
+        return create_step(conn, user, replace(intent, for_person=words, for_person_id=None, for_person_name=None), subject["text"], now=now)
+    team = team_members(conn, user["tenant_id"], exclude=user["salesperson_id"], limit=20)
+    try:
+        decision = reminder_agent.decide_person(conn, user["tenant_id"], adapter, words=words, team=team, question=subject.get("ask"), salesperson_id=user["salesperson_id"]) if team else None
+    except llm.InvalidOutputError:
+        decision = None
+    if decision is not None and decision.kind == "me":
+        return create_step(conn, user, replace(intent, for_person=None), subject["text"], now=now)
+    if decision is not None and decision.kind == "use":
+        member = next(m for m in team if m.id == decision.person_id)
+        return create_step(conn, user, replace(intent, for_person=member.name, for_person_id=member.id, for_person_name=member.name), subject["text"], now=now)
+    if decision is not None and decision.kind == "ask":
+        return _offer_team(conn, user, replace(intent, for_person=words), subject["text"], decision.text)
+    return _not_done(f"no encontré a «{words}» en tu equipo.")
 
 
 def create_step(conn, user: User, intent: ReminderIntent, text: str, *, now: datetime, chosen_when: datetime | None = None) -> dict:
@@ -403,9 +434,15 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
                              reminder_id=subject.get("reminder_id"), agent_adapter=agent_adapter)
     if purpose == "when":
         return route(conn, user, ReminderIntent.from_row(subject["intent"]), subject["text"], now=now, reminder_id=subject.get("reminder_id"), chosen_when=parse_iso(chosen["value"]))
-    if purpose == "person":   # the owner chose who it is for (the id comes from the options WE stored)
+    if purpose == "person":   # the owner chose who it is for (the id comes from the options WE stored) or typed the name again (it is looked for again: the same checks)
         intent = ReminderIntent.from_row(subject["intent"])
-        member = next((m for m in team_matches(conn, user["tenant_id"], intent.for_person or "") if str(m.id) == chosen["value"]), None) if user["role"] == "owner" else None
+        if user["role"] != "owner":
+            return _not_done("solo el dueño de la franquicia puede ponerle recordatorios a otra persona.")
+        if "text" in chosen:
+            return _read_typed_person(conn, adapter, user, intent, subject, chosen["text"], now=now)
+        member = team_member(conn, user["tenant_id"], int(chosen["value"]))
+        if member is not None and member.id == user["salesperson_id"]:
+            return create_step(conn, user, replace(intent, for_person=None), subject["text"], now=now)
         if member is None or not member.whatsapp:
             return _not_done("esa persona ya no está en tu equipo, o no tiene WhatsApp. Dime otra vez el recordatorio.")
         return create_step(conn, user, replace(intent, for_person_id=member.id, for_person_name=member.name), subject["text"], now=now)

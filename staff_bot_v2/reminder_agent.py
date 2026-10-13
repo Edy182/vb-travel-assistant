@@ -14,6 +14,7 @@ Nothing in this file imports `langgraph` or `langchain`.
 """
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from datetime import datetime
@@ -21,7 +22,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from staff_bot_v2 import spend
+from staff_bot_v2 import prompts, spend
 from staff_bot_v2.nodes import interpret_reminder as reader
 from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS, Conversation, known_text
 from staff_bot_v2.nodes.interpret_reminder import ReminderIntent, ReminderReading, check_reading
@@ -110,3 +111,60 @@ def agent_read(conn, tenant_id: int, adapter, *, message_text: str, now: datetim
     step = spend.call_model_with_spend(conn, tenant_id, NODE, adapter, system=SYSTEM_PROMPT, user=reader._user_prompt(message_text, now, tz_name, asked, current, conversation), schema=AgentStep,
                                        salesperson_id=salesperson_id, max_tokens=MAX_OUTPUT_TOKENS * 2).output
     return check_step(step, message_text, action=action, known=known_text(conversation))
+
+
+# ---- the owner typed a name that fits nobody of the team (2026-10-13) ----
+
+class PersonStep(BaseModel):
+    tool: Literal["use", "me", "none", "ask"] = Field(description="The ONE tool to call. use: the words name one person of the list. me: the owner says it is for themselves. none: it names nobody of the list. ask: it could be two of them, or it does not say.")
+    number: int | None = Field(default=None, description="use only: the NUMBER of the person in the list. Null with the other tools.")
+    text: str | None = Field(default=None, description="ask only: ONE short question in Mexican Spanish, plain text. Null with the other tools.")
+
+
+PERSON_PROMPT = f"""<role>
+The owner of a Mexican travel agency asked the bot to set a reminder for someone of their team. The name they said or typed fits no one by spelling, so the bot offered the team and the owner answered in words. You decide who they mean, calling exactly ONE tool.
+</role>
+
+<inputs>
+You are given the numbered list of the people of the team (name only) and the owner's words, which answer the question "¿para quién es el recordatorio?".
+</inputs>
+
+<definitions>
+Tools:
+- use(number): the words name, in any spelling, nickname, dictation slip or shortened form, ONE person of the list. Give its number.
+- me(): the words say the reminder is for the owner themselves («para mí», «yo»).
+- none(): the words name someone who is not in the list.
+- ask(text): the words could be two people of the list, or do not say who: ONE short question in Mexican Spanish.
+</definitions>
+
+<rules>
+- Use only numbers of the list. A misspelled or misheard name («Alba» for «Alva», «Gisela» for «Gizela») is the person it resembles; a different name that merely shares a letter or two is none.
+- When two people fit equally, ask: setting a reminder for the wrong person is worse than asking once more.
+- Speak as a colleague, without internal words (list, number, tool).
+</rules>
+
+{prompts.untrusted("decide who the reminder is for")}"""
+
+
+@dataclass(frozen=True)
+class PersonDecision:
+    kind: Literal["use", "me", "none", "ask"]
+    person_id: int | None = None
+    text: str | None = None
+
+
+def decide_person(conn, tenant_id: int, adapter, *, words: str, team: list, question: str | None = None, salesperson_id: int | None = None) -> PersonDecision | None:
+    """Who the typed words mean among `team` (the code built the list from the database; the model picks a POSITION in it, the same pattern as the client choice of the register agent). None when it said nothing usable.
+    Raises `llm.InvalidOutputError` if the model cannot fill the schema twice."""
+    listed = "\n".join(f"{i}. {m.name}" for i, m in enumerate(team, start=1))
+    asked = f"\nThe bot's question was: {json.dumps(question, ensure_ascii=False)}." if question else ""
+    user = f"People of the team:\n{listed}{asked}\nWords (the answer): {json.dumps(words, ensure_ascii=False)}"
+    step = spend.call_model_with_spend(conn, tenant_id, "reminder_person", adapter, system=PERSON_PROMPT, user=user, schema=PersonStep, salesperson_id=salesperson_id, max_tokens=MAX_OUTPUT_TOKENS).output
+    if step.tool == "use":
+        if step.number is not None and 1 <= step.number <= len(team):
+            return PersonDecision("use", person_id=team[step.number - 1].id)
+        return None
+    if step.tool in ("me", "none"):
+        return PersonDecision(step.tool)
+    text = " ".join((step.text or "").split())[:MAX_TEXT_CHARS]
+    return PersonDecision("ask", text=text) if text else None

@@ -84,6 +84,25 @@ def creator_of(conn, tenant_id: int, reminder_id: int) -> tuple[int, str] | None
     return (row[0], row[1]) if row else None
 
 
+def team_members(conn, tenant_id: int, *, exclude: int | None = None, limit: int = 6) -> list[TeamMember]:
+    """The active people of the franchise WITH a WhatsApp number (the ones a reminder can be set for), by name, except `exclude` (the owner who asks). For offering the team when a name was not found."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, nombre, COALESCE(whatsapp, '') FROM vendedores WHERE tenant_id = %s AND activo AND COALESCE(whatsapp, '') <> '' AND id IS DISTINCT FROM %s ORDER BY nombre LIMIT %s",
+                    (tenant_id, exclude, limit))
+        rows = cur.fetchall()
+    conn.commit()
+    return [TeamMember(*row) for row in rows]
+
+
+def team_member(conn, tenant_id: int, person_id: int) -> TeamMember | None:
+    """One ACTIVE person of THIS franchise by id (a tap's value comes from the options we stored, and is still checked here)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, nombre, COALESCE(whatsapp, '') FROM vendedores WHERE id = %s AND tenant_id = %s AND activo", (person_id, tenant_id))
+        row = cur.fetchone()
+    conn.commit()
+    return TeamMember(*row) if row else None
+
+
 def to_utc(when: datetime, tz_name: str) -> datetime:
     return when.replace(tzinfo=ZoneInfo(tz_name)).astimezone(timezone.utc)
 

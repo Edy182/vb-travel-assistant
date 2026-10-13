@@ -14,7 +14,8 @@ from staff_bot_v2.nodes.interpret_reminder import ReminderIntent, ReminderReadin
 from staff_bot_v2.nodes.reminder_tools import ReminderConflict, create_reminder, team_matches
 from staff_bot_v2.notify import reminder_message
 from staff_bot_v2.tests._factories import make_salesperson, make_tenant
-from staff_bot_v2.tests.test_reminder_flow import FRIDAY, ZONE, duck, reading, route10, text_of  # noqa: F401
+from staff_bot_v2.reminder_agent import PersonStep
+from staff_bot_v2.tests.test_reminder_flow import FRIDAY, ZONE, answers, duck, reading, route10, text_of  # noqa: F401
 from staff_bot_v2.tests.test_register_flow import conn, proposal_button  # noqa: F401
 from staff_bot_v2.tests.test_turn import Scene, link_secret, scene  # noqa: F401
 
@@ -128,6 +129,98 @@ def test_a_person_with_no_whatsapp_number_cannot_be_told(owner_scene, duck):
     scene.model.will(route10(), for_gisela(duck))
     sent = scene.say("recuérdale a Gisela el viernes que llame a Valerie")
     assert "Gisela Alvarado no tiene número de WhatsApp registrado" in text_of(sent) and rows_for(scene, gisela) == []
+
+
+# ---- a name that fits nobody: the team is offered, typed words are read by the agent among the team (2026-10-13) ----
+
+def typo_scene(owner_scene, duck, *names):
+    """The owner says «Gisela» for a team where nobody has that name: the team comes back as buttons."""
+    scene = owner_scene
+    people = []
+    for name in names:
+        person = make_salesperson(scene.conn, scene.tenant)
+        named(scene.conn, person, name)
+        people.append(person)
+    scene.model.will(route10(), for_gisela(duck))
+    asked = scene.say("recuérdale a Gisela el viernes que llame a Valerie")
+    return scene, people, asked
+
+
+def labels_of(sent):
+    return [b["label"] for _, body in sent for b in [*(body.get("buttons") or []), *(body.get("rows") or [])]]
+
+
+def test_a_name_that_fits_nobody_offers_the_team_and_a_tap_decides(owner_scene, duck):
+    scene, (gabriela, ramon), asked = typo_scene(owner_scene, duck, "Gabriela Ruiz", "Ramón Ortega")
+    assert "No encontré a «Gisela» en tu equipo" in text_of(asked) and labels_of(asked) == ["Gabriela Ruiz", "Ramón Ortega"]
+    buttons = [b for _, body in asked for b in [*(body.get("buttons") or []), *(body.get("rows") or [])]]
+    proposed = scene.say(button=next(b["id"] for b in buttons if b["label"] == "Ramón Ortega"))
+    assert "para Ramón Ortega" in text_of(proposed)
+    scene.say(button=proposal_button(proposed, "ok"))
+    assert rows_for(scene, ramon) and rows_for(scene, gabriela) == []
+
+
+def test_typed_words_that_match_by_spelling_need_no_model(owner_scene, duck):
+    scene = owner_scene
+    gisela = make_salesperson(scene.conn, scene.tenant)
+    named(scene.conn, gisela, "Gisela Alva")
+    duck["el viernes"] = [Reading(datetime(2026, 10, 2, 0, 0), "day")]
+    scene.model.will(route10(), reading(text="llamar a Valerie", literal_when="el viernes", proposed_when=FRIDAY.isoformat(timespec="minutes"), for_person="Zoraida"))
+    asked = scene.say("recuérdale a Zoraida el viernes que llame a Valerie")
+    assert "No encontré a «Zoraida»" in text_of(asked)
+    scene.model.will(answers())                                                                    # only the router: no person step is scripted, a call to it would fail
+    proposed = scene.say("Gisela Alva")
+    assert "para Gisela Alva" in text_of(proposed)
+
+
+def test_typed_words_read_by_the_agent_pick_the_person_of_the_list(owner_scene, duck):
+    scene, (gabriela, ramon), asked = typo_scene(owner_scene, duck, "Gabriela Ruiz", "Ramón Ortega")
+    scene.model.will(answers(), PersonStep(tool="use", number=2))
+    proposed = scene.say("el compa Ortega")
+    assert "2. Ramón Ortega" in scene.model.shown[-1] and "para Ramón Ortega" in text_of(proposed)
+    scene.say(button=proposal_button(proposed, "ok"))
+    assert rows_for(scene, ramon) == [("llamar a Valerie", "pending", scene.person, ramon)] and rows_for(scene, gabriela) == []
+
+
+def test_a_position_outside_the_list_or_none_writes_nothing_and_says_so(owner_scene, duck):
+    scene, (gabriela, ramon), asked = typo_scene(owner_scene, duck, "Gabriela Ruiz", "Ramón Ortega")
+    scene.model.will(answers(), PersonStep(tool="use", number=9))
+    said = scene.say("Zoraida")
+    assert "no encontré a «Zoraida» en tu equipo" in text_of(said)
+    assert rows_for(scene, gabriela) == [] and rows_for(scene, ramon) == []
+
+
+def test_the_agent_saying_none_is_said_and_a_doubt_is_asked_with_the_team_again(owner_scene, duck):
+    scene, (gabriela, ramon), asked = typo_scene(owner_scene, duck, "Gabriela Ruiz", "Ramón Ortega")
+    scene.model.will(answers(), PersonStep(tool="ask", text="¿Gabriela o Ramón?"))
+    again = scene.say("el de ventas")
+    assert "¿Gabriela o Ramón?" in text_of(again) and labels_of(again) == ["Gabriela Ruiz", "Ramón Ortega"]
+    scene.model.will(answers(), PersonStep(tool="none"))
+    said = scene.say("Zoraida")
+    assert "no encontré a «Zoraida» en tu equipo" in text_of(said)
+
+
+def test_the_owner_saying_it_is_for_themselves_makes_it_their_own_reminder(owner_scene, duck):
+    scene, (gabriela,), asked = typo_scene(owner_scene, duck, "Gabriela Ruiz")
+    scene.model.will(answers(), PersonStep(tool="me"))
+    proposed = scene.say("mejor para mí")
+    assert " para " not in text_of(proposed).split(chr(10))[0]
+    scene.say(button=proposal_button(proposed, "ok"))
+    assert rows_for(scene, scene.person) == [("llamar a Valerie", "pending", None, scene.person)] and rows_for(scene, gabriela) == []
+
+
+def test_the_team_offered_never_includes_the_owner_inactive_people_or_those_without_whatsapp(owner_scene, duck, conn):
+    scene = owner_scene
+    inactive, silent, ok = (make_salesperson(conn, scene.tenant) for _ in range(3))
+    named(conn, inactive, "Inés Inactiva")
+    named(conn, silent, "Sin Whatsapp", whatsapp="")
+    named(conn, ok, "Gabriela Ruiz")
+    with conn.cursor() as cur:
+        cur.execute("UPDATE vendedores SET activo = false WHERE id = %s", (inactive,))
+    conn.commit()
+    scene.model.will(route10(), for_gisela(duck))
+    asked = scene.say("recuérdale a Gisela el viernes que llame a Valerie")
+    assert labels_of(asked) == ["Gabriela Ruiz"]
 
 
 # ---- the checks that stand on their own ----

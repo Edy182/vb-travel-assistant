@@ -41,7 +41,7 @@ class ReminderReading(BaseModel):
     time: str | None = Field(description="The TIME of day you understood, as HH:MM in 24 hours (an afternoon or evening hour is 12 to 23). Null if the message says no time.")
     operation_ref: str | None = Field(description="The words that name a sale or quote this is about (a client or a destination), as written, or null.")
     which: str | None = Field(description="Only for change, postpone and remove: the words that say WHICH reminder (a client, an ordinal or a pointer), as written, or null.")
-    for_person: str | None = Field(default=None, description="Only for create: the words that name ANOTHER PERSON of the team the reminder is FOR («recuérdale a Gisela…», «ponle un recordatorio a Adriana…»), as written, or null when it is for the person who writes (the usual case).")
+    for_person: str | None = Field(default=None, description="Only for create: the words that name ANOTHER PERSON of the team the reminder is FOR («recuérdale a Ramón…», «ponle un recordatorio a Paola…»), as written, or null when it is for the person who writes (the usual case).")
 
 
 @dataclass(frozen=True)
@@ -92,7 +92,7 @@ text is what to remind, short, in the person's words and without the time; null 
 literal_when is the words that say WHEN, copied exactly, only when they name a day, a time of day or a span of time; words that merely say "again" or "another time" are not a moment, and then it is null.
 day is the date those words mean, as YYYY-MM-DD, counted from today's date and weekday: a weekday name is the next time that day comes, "tomorrow" is the day after today. null if no day is said.
 time is the time of day, as HH:MM in 24 hours; null if no time is said. A span such as "in two hours" or "an hour later" is counted from the current time given, and gives both day and time.
-for_person, only for create, is the words that name ANOTHER PERSON of the team the reminder is FOR, as written («recuérdale a Gisela que llame a Valerie»: for_person "Gisela"); null when the reminder is for the person who writes ("recuérdame…", or no one is named). The person's name is not part of text. Who that person is, and whether the writer may set it, is decided by the code.
+for_person, only for create, is the words that name ANOTHER PERSON of the team the reminder is FOR, as written («recuérdale a Ramón que revise el pago de Lucía»: for_person "Ramón"); null when the reminder is for the person who writes ("recuérdame…", or no one is named). The person's name is not part of text. Who that person is, and whether the writer may set it, is decided by the code.
 operation_ref is the words that name a sale or a quote the reminder is about, as written; null if none.
 which, only for change, postpone and remove, is the words that say WHICH reminder is meant: a client's name, an ordinal, or a pointer such as "that one"; null if none. A client's name used to point at a reminder goes in which.
 </definitions>
@@ -107,7 +107,7 @@ which, only for change, postpone and remove, is the words that say WHICH reminde
 "Recuérdame hablarle a Tomás el miércoles a las 4 de la tarde": action create, text "hablarle a Tomás", literal_when "el miércoles a las 4 de la tarde", day the next Wednesday, time 16:00, operation_ref "Tomás".
 </example>
 <example>
-"Recuérdale a Gisela el viernes a las 10 que llame a Valerie": action create, for_person "Gisela", text "llamar a Valerie", literal_when "el viernes a las 10", day the next Friday, time 10:00, operation_ref null.
+"Recuérdale a Ramón el lunes a las 9 que revise el pago de Lucía": action create, for_person "Ramón", text "revisar el pago de Lucía", literal_when "el lunes a las 9", day the next Monday, time 09:00, operation_ref null.
 </example>
 <example>
 "Qué tengo pendiente": action view, everything else null.
