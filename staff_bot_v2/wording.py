@@ -335,6 +335,8 @@ def result_messages(result: Result) -> list[OutputMessage]:
             return _text("Ese recordatorio ya estaba programado. No lo dupliqué.")
         sale = f" (venta de {data['operation']})" if data.get("operation") else ""
         moved = " Como no aviso de noche, lo moví a la mañana." if data.get("moved_from") else ""
+        if data.get("for_person"):   # a reminder an owner set for someone of the team: the owner is told who will be notified
+            return _text(f"Listo, le aviso a {data['for_person']}: {data['text']}, el {format_moment(datetime.fromisoformat(data['when']))}.{moved}")
         return _text(f"Listo, te recuerdo {data['text']} el {format_moment(datetime.fromisoformat(data['when']))}{sale}.{moved}")
     if kind == ResultType.REMINDER_CHANGED:
         return _text(_reminder_changed(data))

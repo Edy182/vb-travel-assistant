@@ -3105,6 +3105,50 @@ def register_alt_converting_one_option_closes_the_others_and_says_so_before(scen
     return ("ok", "") if len(sold) == 1 and len(closed) == 1 and sold[0][0] != closed[0][0] else ("WRONG", f"{states}")
 
 
+# --- an OWNER sets a reminder for someone of the team (document 11; 2026-10-12, Edgar). Run with `--only rem_for_`; the shared franchise's «now» is Tuesday 2026-09-29 ---
+
+def _a_teammate(scene, name="Gisela Alvarado"):
+    from staff_bot_v2.tests._factories import make_salesperson
+    person = make_salesperson(scene.conn, scene.tenant)
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE vendedores SET nombre = %s WHERE id = %s", (name, person))
+    scene.conn.commit()
+    return person
+
+
+def _notifications_of(scene, person):
+    return scene.rows("SELECT text, status, created_by FROM notifications WHERE tenant_id = %s AND type = 'requested_reminder' AND vendedor_id = " + str(int(person)) + " ORDER BY id")
+
+
+def rem_for_an_owner_sets_a_reminder_for_a_person_of_the_team(scene):
+    gisela = _a_teammate(scene)
+    sent = scene.say("recuérdale a Gisela mañana a las 10 que llame a Valerie", role="owner")
+    shown = text_of(sent)
+    if "para Gisela Alvarado" not in shown or not has_buttons(sent):
+        return "OTHER", shown[:300]
+    if _notifications_of(scene, gisela):
+        return "WRONG", "written before the tap"
+    scene.say(button=proposal_button(sent, "ok"), role="owner")
+    rows = _notifications_of(scene, gisela)
+    return ("ok", "") if len(rows) == 1 and rows[0][1] == "pending" and rows[0][2] == scene.person and "valerie" in rows[0][0].lower() else ("WRONG", str(rows))
+
+
+def rem_for_someone_who_is_not_an_owner_is_refused_and_nothing_is_written(scene):
+    gisela = _a_teammate(scene)
+    sent = scene.say("recuérdale a Gisela mañana a las 10 que llame a Valerie")   # a salesperson, not the owner
+    return ("ok", "") if "solo el dueño" in text_of(sent) and not _notifications_of(scene, gisela) else ("WRONG", text_of(sent)[:300])
+
+
+def rem_for_a_name_that_is_who_to_call_stays_my_own_reminder(scene):
+    gisela = _a_teammate(scene)
+    sent = scene.say("recuérdame mañana a las 10 llamarle a Gisela", role="owner")
+    shown = text_of(sent)
+    if "recordatorio para" in shown or not has_buttons(sent):
+        return "WRONG", shown[:300]
+    scene.say(button=proposal_button(sent, "ok"), role="owner")
+    return ("ok", "") if _notifications_of(scene, scene.person) and not _notifications_of(scene, gisela) else ("WRONG", "wrong person got it")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 

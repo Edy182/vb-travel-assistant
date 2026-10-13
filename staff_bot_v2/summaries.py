@@ -193,9 +193,9 @@ def format_moment(moment: datetime) -> str:
     return f"{WEEKDAYS[moment.weekday()]} {format_date(moment.date())}, {moment.hour}:{moment.minute:02d}"
 
 
-def reminder_summary(*, text: str, when: datetime, operation: str | None, moved_from: datetime | None, unlinked_ref: str | None) -> str:
+def reminder_summary(*, text: str, when: datetime, operation: str | None, moved_from: datetime | None, unlinked_ref: str | None, for_name: str | None = None) -> str:
     """The summary of a new reminder (REC-01: it always says how the WHEN was understood; REC-04: with a sale it says which; REC-07: it says when it moved a time off the night)."""
-    lines = ["Esto entendí del recordatorio:", f"• Qué: {_cut(text, 100)}", f"• Cuándo: {format_moment(when)}"]
+    lines = [f"Esto entendí del recordatorio para {_cut(for_name, CAPS['name'])}:" if for_name else "Esto entendí del recordatorio:", f"• Qué: {_cut(text, 100)}", f"• Cuándo: {format_moment(when)}"]
     if moved_from:
         lines.append(f"• Pediste las {moved_from.hour}:{moved_from.minute:02d}; no aviso de noche, te aviso a las {when.hour}:{when.minute:02d}")
     if operation:

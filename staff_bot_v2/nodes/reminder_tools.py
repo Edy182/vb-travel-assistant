@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
+from staff_bot_v2.nodes.find_operation import MATCH_THRESHOLD
 from staff_bot_v2.tenancy import require_own_operation
 
 ALIVE = ("pending", "claimed", "sent")
@@ -40,6 +41,39 @@ class ReminderRow:
     destination: str | None = None
 
 
+@dataclass(frozen=True)
+class TeamMember:
+    id: int
+    name: str
+    whatsapp: str
+
+
+def team_matches(conn, tenant_id: int, words: str, *, limit: int = 5) -> list[TeamMember]:
+    """The ACTIVE people of THIS franchise whose name has a word like EVERY word of `words` (the same similarity as clients and quotes, accents and case ignored), best first. Only the owner's own team: another franchise's
+    people do not exist here. No model."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT v.id, v.nombre, COALESCE(v.whatsapp, '')
+            FROM vendedores v
+            CROSS JOIN LATERAL (
+                SELECT COALESCE(min(best), 0) AS score
+                FROM (
+                    SELECT COALESCE((SELECT max(word_similarity(r, w))
+                                     FROM unnest(regexp_split_to_array(unaccent(lower(v.nombre)), '\\s+')) AS w
+                                     WHERE length(w) >= 3), 0) AS best
+                    FROM unnest(regexp_split_to_array(unaccent(lower(%(words)s)), '\\s+')) AS r
+                    WHERE length(r) >= 3
+                ) per_word
+            ) m
+            WHERE v.tenant_id = %(tenant)s AND v.activo AND m.score >= %(threshold)s
+            ORDER BY m.score DESC, v.nombre LIMIT %(limit)s
+            """, {"words": words, "tenant": tenant_id, "threshold": MATCH_THRESHOLD, "limit": limit})
+        rows = cur.fetchall()
+    conn.commit()
+    return [TeamMember(*row) for row in rows]
+
+
 def to_utc(when: datetime, tz_name: str) -> datetime:
     return when.replace(tzinfo=ZoneInfo(tz_name)).astimezone(timezone.utc)
 
@@ -54,8 +88,9 @@ SELECT = ("SELECT n.id, n.text, n.expires_local, n.timezone, n.status, n.operati
 
 
 def create_reminder(conn, tenant_id: int, salesperson_id: int, text: str, when: datetime, tz_name: str, *, operation_id: int | None = None, idempotency_key: str | None = None,
-                    proposal_id: int | None = None, commit: bool = True) -> tuple[ReminderRow, bool]:
-    """(the reminder, whether it already existed). The same `idempotency_key` twice (a second tap on Confirmar) finds the first one."""
+                    proposal_id: int | None = None, commit: bool = True, created_by: int | None = None) -> tuple[ReminderRow, bool]:
+    """(the reminder, whether it already existed). The same `idempotency_key` twice (a second tap on Confirmar) finds the first one. `salesperson_id` is who RECEIVES it; `created_by` is the owner who set it for them
+    (None = their own). A recipient of another franchise or one who is no longer active is refused here, whatever the caller checked."""
     try:
         with conn.cursor() as cur:
             if idempotency_key:
@@ -65,11 +100,15 @@ def create_reminder(conn, tenant_id: int, salesperson_id: int, text: str, when: 
                     conn.commit()
                     return ReminderRow(*same), True
             require_own_operation(cur, tenant_id, operation_id)
-            cur.execute("INSERT INTO notifications (tenant_id, vendedor_id, type, text, operation_id, expires_at, expires_local, timezone, idempotency_key) "
-                        "VALUES (%s, %s, 'requested_reminder', %s, %s, %s, %s, %s, %s) RETURNING id",
-                        (tenant_id, salesperson_id, text[:MAX_TEXT], operation_id, to_utc(when, tz_name), when, tz_name, idempotency_key))
+            if created_by is not None and created_by != salesperson_id:
+                cur.execute("SELECT 1 FROM vendedores WHERE id = %s AND tenant_id = %s AND activo", (salesperson_id, tenant_id))
+                if cur.fetchone() is None:
+                    raise ReminderConflict("esa persona ya no está en tu equipo")
+            cur.execute("INSERT INTO notifications (tenant_id, vendedor_id, type, text, operation_id, expires_at, expires_local, timezone, idempotency_key, created_by) "
+                        "VALUES (%s, %s, 'requested_reminder', %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                        (tenant_id, salesperson_id, text[:MAX_TEXT], operation_id, to_utc(when, tz_name), when, tz_name, idempotency_key, created_by if created_by != salesperson_id else None))
             reminder_id = cur.fetchone()[0]
-            _history(cur, tenant_id, salesperson_id, reminder_id, "reminder_created", after=when.isoformat(timespec="minutes"), proposal_id=proposal_id)
+            _history(cur, tenant_id, created_by or salesperson_id, reminder_id, "reminder_created", after=when.isoformat(timespec="minutes"), proposal_id=proposal_id)
             cur.execute(SELECT + "WHERE n.id = %s AND n.tenant_id = %s", (reminder_id, tenant_id))
             row = ReminderRow(*cur.fetchone())
         if commit:

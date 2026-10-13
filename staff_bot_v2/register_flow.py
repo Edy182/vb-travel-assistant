@@ -1166,7 +1166,7 @@ def _executor(tenant_id: int, person: int, *, today: date, is_owner: bool, timez
     pay = payment_flow.payment_executor(tenant_id, person)
     change = change_flow.change_executor(tenant_id, person, is_owner=is_owner)
     suppliers = supplier_flow.supplier_executor(tenant_id, person, is_owner=is_owner)
-    reminders = reminder_flow.reminder_executor(tenant_id, person, timezone_name=timezone_name or "America/Mexico_City")
+    reminders = reminder_flow.reminder_executor(tenant_id, person, timezone_name=timezone_name or "America/Mexico_City", is_owner=is_owner)
 
     def execute(conn, proposal):
         if proposal.action in payment_flow.ACTIONS:
