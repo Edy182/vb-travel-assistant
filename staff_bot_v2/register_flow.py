@@ -293,14 +293,17 @@ def _ask_price_basis(conn, user: User, draft_id: int, data: OperationData, doubt
     read = doubts["price_read"]
     ask = f"Leí {_read_price(read, data)}. ¿Es el total del viaje, o es por persona?"
     subject = {"flow": FLOW, "purpose": "price_basis", "field": Field.PRICE.value, "fields": [Field.PRICE.value], "draft_id": draft_id, "operation_kind": data.kind.value,
-               "have": _describe(data), "note": None, "ask": ask, "amount": read["amount"], "free_text_ok": False, "conversion": False}
+               "have": _describe(data), "note": None, "ask": ask, "amount": read["amount"], "free_text_ok": True, "conversion": False}   # a typed answer («96,400 es el total para los dos») is read like any answer about the price
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.COMPLETE_DRAFT, subject, [Option("total", "Es el total"), Option("each", "Es por persona")], draft_id=draft_id)
     return {"output": messages}
 
 
-def _answer_price_basis(conn, user: User, draft, subject: dict, chosen: dict, today: date) -> dict:
-    """«Es el total»: that amount is the price. «Es por persona»: it is not the total, so the total is asked, saying that. Either way what was read stops waiting."""
+def _answer_price_basis(conn, adapter, user: User, draft, subject: dict, chosen: dict, today: date, storage=None) -> dict:
+    """«Es el total»: that amount is the price. «Es por persona»: it is not the total, so the total is asked, saying that. Either way what was read stops waiting. Words instead of a tap are the answer about the price and
+    are read like any other (`_fill_fields`): «96,400 es el total para los dos» gives the price (and whatever else the reply says)."""
     data, doubts = draft.data, {k: v for k, v in draft.doubts.items() if k != "price_read"}
+    if "text" in chosen:
+        return _fill_fields(conn, adapter, user, drafts.load_draft(conn, user["tenant_id"], user["salesperson_id"], draft.id) or draft, [Field.PRICE], chosen["text"], today, subject.get("ask"), storage)
     if chosen.get("value") == "total":
         return advance(conn, user, draft.id, data.with_(price=Decimal(subject["amount"])), doubts, today=today)
     return advance(conn, user, draft.id, data, {**doubts, "price_each": {"amount": subject["amount"]}}, today=today)
@@ -975,7 +978,7 @@ def answer(conn, adapter, user: User, outcome: AnswerOutcome, *, today: date, st
         if kind == QuestionKind.COMPLETE_DRAFT and subject.get("purpose") == "alternative":
             return _answer_alternative(conn, user, draft, subject, chosen, today)
         if kind == QuestionKind.COMPLETE_DRAFT and subject.get("purpose") == "price_basis":
-            return _answer_price_basis(conn, user, draft, subject, chosen, today)
+            return _answer_price_basis(conn, adapter, user, draft, subject, chosen, today, storage)
         if kind == QuestionKind.COMPLETE_DRAFT:
             return _fill_fields(conn, adapter, user, draft, _fields_of(subject), chosen["text"], today, subject.get("agent_question"), storage)
         if kind == QuestionKind.FIX_WHAT:

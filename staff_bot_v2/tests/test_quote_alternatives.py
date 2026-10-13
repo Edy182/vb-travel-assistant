@@ -341,3 +341,13 @@ def test_the_tap_on_per_person_asks_the_total_saying_so(scene):
     again = scene.say(button=option_button(asked, "Es por persona"))
     assert "Ese precio es por persona ($48,000 MXN). Dime el total del viaje, para todos los pasajeros." in bodies(again)[0]
     assert len(operations(scene)) == 0
+
+
+def test_words_instead_of_a_tap_are_the_answer_about_the_price_and_are_read_like_any_other(scene):
+    from staff_bot_v2.contracts import AnswersPending as AP
+    from staff_bot_v2.tests.test_register_flow import got
+    scene.model.will(route(1), per_person_reading())
+    scene.say(MESSAGE)
+    scene.model.will(route(answers=AP.YES), reading(price=got("96000", "96 mil en total"), price_basis="total"))
+    proposed = scene.say("96 mil en total")
+    assert "Precio: $96,000" in bodies(proposed)[0] and "¿La registro así?" in bodies(proposed)[0]
