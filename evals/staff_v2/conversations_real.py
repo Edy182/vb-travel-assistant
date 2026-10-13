@@ -3198,6 +3198,18 @@ def rem_for_the_owner_asks_what_was_assigned_and_sees_who_gets_what(scene):
     return "WRONG", shown[:300]
 
 
+def rem_for_the_owner_asking_what_they_have_sees_their_own_and_what_was_assigned(scene):
+    _a_teammate(scene)
+    sent = scene.say("recuérdale a Gisela mañana a las 10 que llame a Valerie", role="owner")
+    scene.say(button=proposal_button(sent, "ok"), role="owner")
+    own = scene.say("recuérdame mañana a las 11 revisar los pagos", role="owner")
+    scene.say(button=proposal_button(own, "ok"), role="owner")
+    shown = text_of(scene.say("Qué recordatorios tengo", role="owner"))
+    if "revisar los pagos" in shown and "Gisela Alvarado" in shown and "llamar a Valerie" in shown:
+        return "ok", ""
+    return "WRONG", shown[:300]
+
+
 def rem_for_someone_who_is_not_an_owner_is_not_shown_what_was_assigned(scene):
     gisela = _a_teammate(scene)
     sent = scene.say("recuérdale a Gisela mañana a las 10 que llame a Valerie", role="owner")

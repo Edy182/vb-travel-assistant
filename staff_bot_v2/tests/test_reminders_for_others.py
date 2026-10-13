@@ -239,24 +239,41 @@ def assigned_scene(owner_scene, duck):
 
 def test_the_owner_sees_what_was_set_for_others_by_any_owner_and_not_their_own_agenda(owner_scene, duck):
     scene = assigned_scene(owner_scene, duck)
-    scene.model.will(route10(), reading(action="view", assigned=True))
+    scene.model.will(route10(), reading(action="view", scope="assigned"))
     shown = text_of(scene.say("qué recordatorios he asignado"))
     assert "Hay 2 recordatorios pendientes puestos a otras personas del equipo" in shown
     assert "Edgar Duarte Mena → Gisela Alvarado: llamar a Valerie" in shown and "Adriana Cruz → Ramón Ortega: cobrar el abono" in shown
     assert "mi propio pendiente" not in shown
 
 
-def test_without_the_flag_a_view_is_still_the_persons_own_list(owner_scene, duck):
+def test_a_view_that_does_not_say_whose_shows_an_owner_their_own_list_and_below_it_what_was_set_for_others(owner_scene, duck):
     scene = assigned_scene(owner_scene, duck)
-    scene.model.will(route10(), reading(action="view"))
+    scene.model.will(route10(), reading(action="view", scope="all"))
     shown = text_of(scene.say("qué recordatorios tengo"))
-    assert "mi propio pendiente" in shown and "llamar a Valerie" not in shown
+    assert "Tienes 1 recordatorio pendiente" in shown and "mi propio pendiente" in shown
+    assert shown.index("mi propio pendiente") < shown.index("Hay 2 recordatorios pendientes puestos a otras personas") < shown.index("Adriana Cruz → Ramón Ortega")
+
+
+def test_scope_mine_is_only_the_persons_own_list(owner_scene, duck):
+    scene = assigned_scene(owner_scene, duck)
+    scene.model.will(route10(), reading(action="view", scope="mine"))
+    shown = text_of(scene.say("solo los míos"))
+    assert "mi propio pendiente" in shown and "llamar a Valerie" not in shown and "puestos a otras personas" not in shown
+
+
+def test_a_person_who_is_not_an_owner_asking_for_all_gets_only_their_own_list_with_no_refusal(scene, duck):
+    gisela = make_salesperson(scene.conn, scene.tenant)
+    create_reminder(scene.conn, scene.tenant, gisela, "llamar a Valerie", datetime(2026, 10, 2, 10, 0), ZONE, created_by=scene.person)
+    create_reminder(scene.conn, scene.tenant, scene.person, "mi pendiente", datetime(2026, 10, 3, 10, 0), ZONE)
+    scene.model.will(route10(), reading(action="view", scope="all"))
+    shown = text_of(scene.say("qué recordatorios tengo"))
+    assert "mi pendiente" in shown and "llamar a Valerie" not in shown and "solo el dueño" not in shown
 
 
 def test_someone_who_is_not_an_owner_cannot_see_what_was_assigned(scene, duck):
     gisela = make_salesperson(scene.conn, scene.tenant)
     create_reminder(scene.conn, scene.tenant, gisela, "llamar a Valerie", datetime(2026, 10, 2, 10, 0), ZONE, created_by=scene.person)
-    scene.model.will(route10(), reading(action="view", assigned=True))
+    scene.model.will(route10(), reading(action="view", scope="assigned"))
     shown = text_of(scene.say("qué recordatorios he asignado"))
     assert "solo el dueño" in shown and "llamar a Valerie" not in shown
 
@@ -266,14 +283,14 @@ def test_nothing_assigned_is_said_and_another_franchises_reminders_are_not_liste
     foreign_tenant = make_tenant(conn)
     foreign_owner, foreign_person = make_salesperson(conn, foreign_tenant), make_salesperson(conn, foreign_tenant)
     create_reminder(conn, foreign_tenant, foreign_person, "de otra franquicia", datetime(2026, 10, 2, 10, 0), ZONE, created_by=foreign_owner)
-    scene.model.will(route10(), reading(action="view", assigned=True))
+    scene.model.will(route10(), reading(action="view", scope="assigned"))
     assert "No hay recordatorios pendientes puestos a otras personas del equipo" in text_of(scene.say("qué recordatorios he asignado"))
 
 
-def test_only_a_view_keeps_the_flag():
+def test_only_a_view_keeps_the_scope():
     said = "qué recordatorios he asignado"
-    assert check_reading(reading(action="view", assigned=True), said).assigned is True
-    assert check_reading(reading(action="create", text="llamar", assigned=True), said).assigned is False   # it belongs to a view only
+    assert check_reading(reading(action="view", scope="assigned"), said).scope == "assigned"
+    assert check_reading(reading(action="create", text="llamar", scope="assigned"), said).scope == "all"   # it belongs to a view only
 
 
 # ---- the checks that stand on their own ----

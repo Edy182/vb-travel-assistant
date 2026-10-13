@@ -495,9 +495,77 @@
     "which_has": null,
     "hour_only": false,
     "for_person": null,
-    "assigned": true
+    "scope": "assigned"
    },
-   "note": "An owner asks for what was given to OTHERS (Edgar's own words, 2026-10-13): a view with the assigned flag, not their own list."
+   "note": "An owner asks for what was given to OTHERS (Edgar's own words, 2026-10-13): a view with scope assigned, not their own list."
+  },
+  {
+   "id": "rf05",
+   "origin": "written",
+   "message": "Qué le encargué a mi equipo",
+   "expected": {
+    "action": "view",
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": null,
+    "scope": "assigned"
+   },
+   "note": "Another wording of what was given to OTHERS (2026-10-13): the verb is not «asignar»."
+  },
+  {
+   "id": "rf06",
+   "origin": "written",
+   "message": "Solo los míos, sin los del equipo",
+   "expected": {
+    "action": "view",
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": null,
+    "scope": "mine"
+   },
+   "note": "Only the person's own list, said on purpose (2026-10-13)."
+  },
+  {
+   "id": "rf07",
+   "origin": "written",
+   "message": "Dime todo lo que hay pendiente, mío y del equipo",
+   "expected": {
+    "action": "view",
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": null,
+    "scope": "all"
+   },
+   "note": "Both lists asked for in words (2026-10-13)."
+  },
+  {
+   "id": "rf08",
+   "origin": "written",
+   "message": "Qué recordatorios tengo",
+   "expected": {
+    "action": "view",
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": null,
+    "scope": "all"
+   },
+   "note": "Edgar's own words (2026-10-13): «I have» does not narrow the list, an owner is shown both; the first reading of this prompt took it as «mine»."
   }
  ]
 }
