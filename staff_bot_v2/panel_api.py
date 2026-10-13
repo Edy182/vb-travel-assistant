@@ -370,11 +370,27 @@ PREVIEW_LENGTH = 200
 # One row per message of either direction. A button tap is shown as «[botón] Confirmar», a file or a voice note as «[audio]»; a bot message that is a button question carries the labels of its buttons.
 _MESSAGES = """
     SELECT tenant_id, vendedor_id, created_at, 'user' AS role,
-           COALESCE('[botón] ' || (attachment->'button'->>'label'), NULLIF(text, ''), '[' || source || ']') AS content, NULL::jsonb AS buttons, false AS fallback
+           COALESCE('[botón] ' || (attachment->'button'->>'label'), NULLIF(text, ''), '[' || source || ']') AS content, NULL::jsonb AS buttons, false AS fallback,
+           NULL::text AS template, NULL::jsonb AS variables
     FROM inbox WHERE vendedor_id IS NOT NULL
   UNION ALL
-    SELECT tenant_id, vendedor_id, created_at, 'bot', COALESCE(body->>'body', body->>'url', type), body->'buttons', COALESCE(body->>'body', '') ~* %(fallback)s
+    SELECT tenant_id, vendedor_id, created_at, 'bot', COALESCE(body->>'body', body->>'url', type), body->'buttons', COALESCE(body->>'body', '') ~* %(fallback)s, template, variables
     FROM outbox"""
+
+
+def template_shown(content: str | None, template: str | None, variables: dict | None, buttons: list | None) -> tuple[str, list]:
+    """(what the monitor shows, the labels of its buttons). A message that went out as a WhatsApp TEMPLATE has no body of its own in the outbox, only the template's name and its variables: it used to be shown as the bare word
+    «template» (2026-10-13, Edgar: the reminder sent to Gisela at one o'clock «no se ve» in her chat). It is shown with the text the template has, the variables filled in, and its buttons; a template we do not have the text of
+    (the notices that never went out as free text) is shown as its name and its variables, never as an empty word."""
+    if not template:
+        return content or "", [b.get("label", "") for b in (buttons or []) if isinstance(b, dict)]
+    from staff_bot_v2 import notify   # lazy: the panel does not need the clock unless a chat has a template in it
+    values = {str(k): str(v) for k, v in (variables or {}).items()}
+    known = notify.FREE_TEXT_IN_WINDOW.get(template)
+    if known is None:
+        return f"[plantilla {template}] " + " · ".join(values[k] for k in sorted(values)), []
+    text = re.sub(r"\{\{(\d+)\}\}", lambda m: values.get(m.group(1), ""), known[0])
+    return f"[plantilla] {text}", [label for label, _ in known[1]]
 
 
 def team_conversations(conn, since: datetime | None = None) -> list[dict]:
@@ -393,10 +409,10 @@ def team_conversations(conn, since: datetime | None = None) -> list[dict]:
         chats = cur.fetchall()
         cur.execute(f"""
             WITH m AS ({_MESSAGES}), ranked AS (SELECT m.*, row_number() OVER (PARTITION BY tenant_id, vendedor_id ORDER BY created_at DESC) AS n FROM m)
-            SELECT tenant_id, vendedor_id, created_at, role, content FROM ranked WHERE n <= 2 ORDER BY created_at""", {"fallback": FALLBACK})
+            SELECT tenant_id, vendedor_id, created_at, role, content, template, variables FROM ranked WHERE n <= 2 ORDER BY created_at""", {"fallback": FALLBACK})
         previews: dict[tuple[int, int], list[dict]] = defaultdict(list)
-        for tenant, person, at, role, content in cur.fetchall():
-            previews[(tenant, person)].append({"role": role, "content": (content or "")[:PREVIEW_LENGTH], "ts": at.isoformat()})
+        for tenant, person, at, role, content, template, variables in cur.fetchall():
+            previews[(tenant, person)].append({"role": role, "content": template_shown(content, template, variables, None)[0][:PREVIEW_LENGTH], "ts": at.isoformat()})
     return [{"tenant_id": tenant, "franquicia": franchise, "vendedor_id": person, "nombre": name, "whatsapp_fin": re.sub(r"\D", "", phone)[-4:], "mensajes": total, "mensajes_persona": from_person,
              "fallos": fallbacks, "fallos_antes": before, "ultimo": last.isoformat(), "vista_previa": previews.get((tenant, person), [])}
             for tenant, franchise, person, name, phone, total, from_person, fallbacks, before, last in chats]
@@ -411,11 +427,13 @@ def team_transcript(conn, tenant_id: int, salesperson_id: int) -> dict | None:
             return None
         cur.execute(f"""
             WITH m AS ({_MESSAGES})
-            SELECT created_at, role, content, buttons, fallback FROM m WHERE tenant_id = %(t)s AND vendedor_id = %(p)s ORDER BY created_at DESC LIMIT %(n)s""",
+            SELECT created_at, role, content, buttons, fallback, template, variables FROM m WHERE tenant_id = %(t)s AND vendedor_id = %(p)s ORDER BY created_at DESC LIMIT %(n)s""",
                     {"fallback": FALLBACK, "t": tenant_id, "p": salesperson_id, "n": MAX_TRANSCRIPT})
         rows = cur.fetchall()
-    messages = [{"at": at.isoformat(), "role": role, "content": content or "", "botones": [b.get("label", "") for b in (buttons or []) if isinstance(b, dict)], "fallo": fallback}
-                for at, role, content, buttons, fallback in reversed(rows)]
+    messages = []
+    for at, role, content, buttons, fallback, template, variables in reversed(rows):
+        shown, labels = template_shown(content, template, variables, buttons)
+        messages.append({"at": at.isoformat(), "role": role, "content": shown, "botones": labels, "fallo": fallback})
     return {"nombre": who[0], "franquicia": who[1], "mensajes": messages}
 
 
