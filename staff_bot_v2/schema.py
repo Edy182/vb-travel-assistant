@@ -476,6 +476,21 @@ def _create_conversation_and_control(cur) -> None:
     # 2026-10-12 (Edgar): an OWNER sets a reminder for someone of their team. `vendedor_id` stays the person who RECEIVES it (the reminder is theirs: REC-05); `created_by` is the owner who set it (NULL = their own).
     cur.execute("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS created_by INTEGER REFERENCES vendedores(id)")
 
+    # 2026-10-13 (Edgar; document 06, «the monitor and privacy»): who opened whose conversation in the monitor. An audit trail: no foreign keys on purpose (a person or a franchise that is deleted must not erase or block the record of
+    # who looked), and the administrator's name is kept as it was.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS monitor_access_log (
+            id            SERIAL PRIMARY KEY,
+            opened_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+            admin_id      INTEGER,
+            admin_name    TEXT NOT NULL DEFAULT '',
+            tenant_id     INTEGER NOT NULL,
+            vendedor_id   INTEGER NOT NULL,
+            person_name   TEXT NOT NULL DEFAULT ''
+        )
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS ix_monitor_access_log_opened ON monitor_access_log (opened_at DESC)")
+
     # proposals: the confirm-before-writing piece (document 14). The row's id
     # goes into the button's identifier (c:<id>:ok).
     cur.execute("""

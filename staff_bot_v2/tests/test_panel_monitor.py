@@ -17,6 +17,14 @@ def panel(conn, tmp_path):
     return Panel(conn, tmp_path)
 
 
+@pytest.fixture(autouse=True)
+def empty_trail(conn):
+    """The audit trail is shared by the module's database: each test starts with none, so it only counts its own accesses."""
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM monitor_access_log")
+    conn.commit()
+
+
 def login(panel, *, admin):
     with panel.client.session_transaction() as s:
         s["authenticated"], s["tenant_id"], s["is_admin"] = True, panel.tenant, admin
@@ -142,3 +150,61 @@ def test_a_template_we_have_no_text_for_is_shown_as_its_name_and_variables_never
     sent_as_template(conn, panel.tenant, panel.person, "viaje_proximo_v1", {"1": "Valerie Bala", "2": "Vancouver", "3": "20 oct"})
     [message] = login(panel, admin=True).get(f"/api/crm/monitor/{panel.tenant}/{panel.person}").get_json()["mensajes"]
     assert message["content"] == "[plantilla viaje_proximo_v1] Valerie Bala · Vancouver · 20 oct" and message["botones"] == []
+
+
+# ---- who opened whose conversation (2026-10-13) ----
+
+def as_administrator(panel, name="Edgar Duarte"):
+    with panel.client.session_transaction() as s:
+        s["authenticated"], s["tenant_id"], s["is_admin"] = True, panel.tenant, True
+        s["vendedor_id"], s["vendedor_nombre"] = panel.person, name
+    return panel
+
+
+def accesses(conn):
+    with conn.cursor() as cur:
+        cur.execute("SELECT admin_id, admin_name, tenant_id, vendedor_id, person_name FROM monitor_access_log ORDER BY id")
+        rows = cur.fetchall()
+    conn.commit()
+    return rows
+
+
+def test_opening_a_conversation_leaves_a_line_with_who_whose_and_when_and_the_list_does_not(panel, conn):
+    said(conn, panel.tenant, panel.person, "hola")
+    as_administrator(panel).get("/api/crm/monitor")
+    assert accesses(conn) == []                                                                         # the list alone is not an access to a conversation
+    assert as_administrator(panel).get(f"/api/crm/monitor/{panel.tenant}/{panel.person}").status_code == 200
+    assert accesses(conn) == [(panel.person, "Edgar Duarte", panel.tenant, panel.person, "Test person")]
+
+
+def test_the_same_administrator_reopening_the_same_chat_within_ten_minutes_is_one_access(panel, conn):
+    said(conn, panel.tenant, panel.person, "hola")
+    for _ in range(3):
+        as_administrator(panel).get(f"/api/crm/monitor/{panel.tenant}/{panel.person}")
+    assert len(accesses(conn)) == 1
+    with conn.cursor() as cur:
+        cur.execute("UPDATE monitor_access_log SET opened_at = now() - interval '11 minutes'")
+    conn.commit()
+    as_administrator(panel).get(f"/api/crm/monitor/{panel.tenant}/{panel.person}")
+    assert len(accesses(conn)) == 2                                                                     # after the window it is a new access
+
+
+def test_a_chat_that_does_not_exist_leaves_no_line_and_the_trail_is_for_the_administrator_only(panel, conn):
+    as_administrator(panel).get(f"/api/crm/monitor/{panel.tenant}/999999")
+    assert accesses(conn) == []
+    assert login(panel, admin=False).get("/api/crm/monitor/accesos").status_code == 403
+    said(conn, panel.tenant, panel.person, "hola")
+    as_administrator(panel).get(f"/api/crm/monitor/{panel.tenant}/{panel.person}")
+    listed = as_administrator(panel).get("/api/crm/monitor/accesos").get_json()["accesos"]
+    assert listed and listed[0]["administrador"] == "Edgar Duarte" and listed[0]["persona"] == "Test person" and listed[0]["at"]
+
+
+def test_if_the_access_cannot_be_recorded_the_conversation_is_not_shown(panel, conn, monkeypatch):
+    said(conn, panel.tenant, panel.person, "mensaje privado de un cliente")
+    from staff_bot_v2 import panel_api
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the table is gone")
+    monkeypatch.setattr(panel_api, "record_monitor_access", broken)
+    answer = as_administrator(panel).get(f"/api/crm/monitor/{panel.tenant}/{panel.person}")
+    assert answer.status_code == 500 and "mensaje privado" not in answer.get_data(as_text=True)

@@ -418,6 +418,33 @@ def team_conversations(conn, since: datetime | None = None) -> list[dict]:
             for tenant, franchise, person, name, phone, total, from_person, fallbacks, before, last in chats]
 
 
+REOPEN_WINDOW_MINUTES = 10   # the monitor's screen asks again every few seconds: the same administrator opening the same chat within this time is ONE access
+MAX_ACCESS_LOG = 200
+
+
+def record_monitor_access(conn, admin_id: int | None, admin_name: str, tenant_id: int, salesperson_id: int, person_name: str) -> None:
+    """A line of the audit trail: this administrator opened this person's conversation (2026-10-13, Edgar). Called BEFORE the conversation is returned and it is not swallowed: if the access cannot be recorded, the
+    conversation is not shown (the point of a trail is that nobody reads without leaving a trace)."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            INSERT INTO monitor_access_log (admin_id, admin_name, tenant_id, vendedor_id, person_name)
+            SELECT %(a)s, %(an)s, %(t)s, %(p)s, %(pn)s
+            WHERE NOT EXISTS (SELECT 1 FROM monitor_access_log WHERE admin_id IS NOT DISTINCT FROM %(a)s AND admin_name = %(an)s AND tenant_id = %(t)s AND vendedor_id = %(p)s
+                              AND opened_at > now() - make_interval(mins => %(w)s))""",
+                    {"a": admin_id, "an": admin_name, "t": tenant_id, "p": salesperson_id, "pn": person_name, "w": REOPEN_WINDOW_MINUTES})
+    conn.commit()
+
+
+def monitor_accesses(conn, limit: int = MAX_ACCESS_LOG) -> list[dict]:
+    """The last accesses, newest first: who opened whose conversation, of which franchise, and when."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT l.opened_at, l.admin_name, COALESCE(t.name, ''), l.person_name FROM monitor_access_log l LEFT JOIN tenants t ON t.id = l.tenant_id
+            ORDER BY l.opened_at DESC, l.id DESC LIMIT %s""", (limit,))
+        rows = cur.fetchall()
+    return [{"at": at.isoformat(), "administrador": admin or "(sin nombre)", "franquicia": franchise, "persona": person} for at, admin, franchise, person in rows]
+
+
 def team_transcript(conn, tenant_id: int, salesperson_id: int) -> dict | None:
     """The last `MAX_TRANSCRIPT` messages of one person with the bot, oldest first, or None when that person does not exist in that franchise."""
     with conn.cursor() as cur:
@@ -718,5 +745,18 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     @app.get("/api/crm/monitor/<int:tenant_id>/<int:salesperson_id>")
     @needs_admin
     def crm_monitor_chat(tenant_id, salesperson_id):
-        chat = team_transcript(db(), tenant_id, salesperson_id)
-        return (jsonify(chat), 200) if chat is not None else (jsonify({"error": "no encontrado"}), 404)
+        conn = db()
+        chat = team_transcript(conn, tenant_id, salesperson_id)
+        if chat is None:
+            return jsonify({"error": "no encontrado"}), 404
+        try:
+            record_monitor_access(conn, session.get("vendedor_id"), session.get("vendedor_nombre") or "", tenant_id, salesperson_id, chat["nombre"])
+        except Exception:   # nobody reads a conversation without leaving a trace: if the trace fails, the conversation is not shown
+            conn.rollback()
+            return jsonify({"error": "no se pudo registrar el acceso"}), 500
+        return jsonify(chat), 200
+
+    @app.get("/api/crm/monitor/accesos")
+    @needs_admin
+    def crm_monitor_accesses():
+        return jsonify({"accesos": monitor_accesses(db())})
