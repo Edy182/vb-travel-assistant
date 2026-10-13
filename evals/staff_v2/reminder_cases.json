@@ -481,6 +481,23 @@
     "for_person": null
    },
    "note": "Gisela is who to CALL, the reminder is for the person who writes: for_person stays null."
+  },
+  {
+   "id": "rf04",
+   "origin": "written",
+   "message": "Que recordatorios he asignado",
+   "expected": {
+    "action": "view",
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": null,
+    "assigned": true
+   },
+   "note": "An owner asks for what was given to OTHERS (Edgar's own words, 2026-10-13): a view with the assigned flag, not their own list."
   }
  ]
 }

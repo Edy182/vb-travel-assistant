@@ -42,7 +42,7 @@ from staff_bot_v2.nodes.duckling import parse_times
 from staff_bot_v2.nodes.interpret_reminder import ReminderIntent, interpret_reminder, merge
 from staff_bot_v2.nodes.find_operation import folio_in
 from staff_bot_v2.nodes.payment_tools import find_operations
-from staff_bot_v2.nodes.reminder_tools import ReminderConflict, ReminderRow, change_text, close_reminder, create_reminder, creator_of, get_reminder, list_reminders, reschedule, team_matches, team_member, team_members
+from staff_bot_v2.nodes.reminder_tools import ReminderConflict, ReminderRow, change_text, close_reminder, create_reminder, creator_of, get_reminder, list_assigned, list_reminders, reschedule, team_matches, team_member, team_members
 from staff_bot_v2.nodes.resolve_when import DEFAULT_TIME, Outcome, parse_iso, resolve, settle
 from staff_bot_v2.summaries import format_moment, reminder_summary
 
@@ -166,7 +166,7 @@ def route(conn, user: User, intent: ReminderIntent, text: str, *, now: datetime,
         if intent.action == "create":
             return create_step(conn, user, intent, text, now=now, chosen_when=chosen_when)
         if intent.action == "view":
-            return view_step(conn, user)
+            return view_step(conn, user, assigned=intent.assigned)
         if intent.action in ("change", "postpone", "remove"):
             return manage_step(conn, user, intent, text, now=now, reminder_id=reminder_id, chosen_when=chosen_when)
     except ReminderConflict as error:
@@ -308,7 +308,13 @@ def create_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
 
 # ---- view, change, postpone, remove ----
 
-def view_step(conn, user: User) -> dict:
+def view_step(conn, user: User, *, assigned: bool = False) -> dict:
+    if assigned:   # what was set for OTHERS, by any owner of the franchise: the owners coordinate the team together (Edgar, 2026-10-13); the agenda each person keeps for themselves is not part of it
+        if user["role"] != "owner":
+            return _not_done("solo el dueño de la franquicia le pone recordatorios a otras personas y los ve. Tus recordatorios te los muestro cuando quieras.")
+        given, total = list_assigned(conn, user["tenant_id"])
+        return _say(ResultType.REMINDERS_LISTED, assigned=True, total=total,
+                    items=[{"text": r.text, "when": r.when.isoformat(timespec="minutes"), "operation": None, "person": name, "by": by} for r, name, by in given])
     rows, total = list_reminders(conn, user["tenant_id"], user["salesperson_id"])
     items = [{"text": r.text, "when": r.when.isoformat(timespec="minutes"), "operation": f"{r.client} a {r.destination}" if r.client else None} for r in rows]
     return _say(ResultType.REMINDERS_LISTED, items=items, total=total)

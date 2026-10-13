@@ -197,6 +197,14 @@ def _listed(data: dict) -> list[OutputMessage]:
 
 def _reminders_listed(data: dict) -> str:
     items = data.get("items") or []
+    if data.get("assigned"):   # the ones an owner set for people of the team
+        if not items:
+            return "No hay recordatorios pendientes puestos a otras personas del equipo."
+        lines = [f"{n}. {item['by']} → {item['person']}: {item['text']}, {format_moment(datetime.fromisoformat(item['when']))}" for n, item in enumerate(items, start=1)]
+        head = f"Hay {data['total']} recordatorio{'s' if data['total'] != 1 else ''} pendiente{'s' if data['total'] != 1 else ''} puesto{'s' if data['total'] != 1 else ''} a otras personas del equipo"
+        if data["total"] > len(items):
+            head += f"; te muestro los primeros {len(items)}"
+        return head + ":" + chr(10) + chr(10).join(lines)
     if not items:
         return "No tienes recordatorios pendientes."
     lines = [f"{n}. {item['text']}: {format_moment(datetime.fromisoformat(item['when']))}" + (f" ({item['operation']})" if item.get("operation") else "") for n, item in enumerate(items, start=1)]
