@@ -41,7 +41,7 @@ class ReminderReading(BaseModel):
     time: str | None = Field(description="The TIME of day you understood, as HH:MM in 24 hours (an afternoon or evening hour is 12 to 23). Null if the message says no time.")
     operation_ref: str | None = Field(description="The words that name a sale or quote this is about (a client or a destination), as written, or null.")
     which: str | None = Field(description="Only for change, postpone and remove: the words that say WHICH reminder (a client, an ordinal or a pointer), as written, or null.")
-    assigned: bool = Field(default=False, description="Only for view: true when the person asks for the reminders that were assigned to OTHER people of the team (what was given to others), false for their own list (the usual case).")
+    scope: Literal["mine", "assigned", "all"] = Field(default="all", description="Only for view, which list is asked for. mine: only what the person themselves has to do. assigned: only what was given to OTHER people of the team. all: both, which is also the answer when the message does not say whose.")
     for_person: str | None = Field(default=None, description="Only for create: the words that name ANOTHER PERSON of the team the reminder is FOR («recuérdale a Ramón…», «ponle un recordatorio a Paola…»), as written, or null when it is for the person who writes (the usual case).")
 
 
@@ -58,17 +58,17 @@ class ReminderIntent:
     for_person: str | None = None       # the words that name the team member it is for (an owner only; 2026-10-12, Edgar)
     for_person_id: int | None = None    # who that is, found by the CODE in the franchise's own team (never by the model)
     for_person_name: str | None = None
-    assigned: bool = False              # only for a view: the reminders the owner set for OTHERS (2026-10-13, Edgar: «que recordatorios he asignado»); the code decides whether they may
+    scope: str = "all"                  # only for a view: «mine», «assigned» (what was set for OTHERS) or «all»: the reading says which list is asked for (2026-10-13, Edgar: «que recordatorios he asignado» / «que recordatorios tengo»), the code decides who may see the assigned ones
 
     def to_row(self) -> dict:
         return {"action": self.action, "text": self.text, "literal_when": self.literal_when, "proposed": self.proposed.isoformat(timespec="minutes") if self.proposed else None,
                 "operation_ref": self.operation_ref, "which": self.which, "time_only": self.time_only, "at": self.at.strftime("%H:%M") if self.at else None,
-                "for_person": self.for_person, "for_person_id": self.for_person_id, "for_person_name": self.for_person_name, "assigned": self.assigned}
+                "for_person": self.for_person, "for_person_id": self.for_person_id, "for_person_name": self.for_person_name, "scope": self.scope}
 
     @classmethod
     def from_row(cls, row: dict) -> "ReminderIntent":
         return cls(row["action"], row.get("text"), row.get("literal_when"), parse_iso(row.get("proposed")), row.get("operation_ref"), row.get("which"), bool(row.get("time_only")),
-                   _clock(row.get("at")), row.get("for_person"), row.get("for_person_id"), row.get("for_person_name"), bool(row.get("assigned")))
+                   _clock(row.get("at")), row.get("for_person"), row.get("for_person_id"), row.get("for_person_name"), row.get("scope") or "all")
 
 
 SYSTEM_PROMPT = f"""<role>
@@ -94,7 +94,7 @@ text is what to remind, short, in the person's words and without the time; null 
 literal_when is the words that say WHEN, copied exactly, only when they name a day, a time of day or a span of time; words that merely say "again" or "another time" are not a moment, and then it is null.
 day is the date those words mean, as YYYY-MM-DD, counted from today's date and weekday: a weekday name is the next time that day comes, "tomorrow" is the day after today. null if no day is said.
 time is the time of day, as HH:MM in 24 hours; null if no time is said. A span such as "in two hours" or "an hour later" is counted from the current time given, and gives both day and time.
-assigned, only for view, is true when the person asks for the reminders that were assigned to OTHER people of the team, what was given to others and not what they themselves have to do; false for their own list. It is a separate flag because the same verb («show», «what do I have») asks for two different lists, and the code decides who may see the second one.
+scope, only for view, says which list is asked for. all is both lists and the default: a person who asks what they have, or what is pending, wants to know about everything they are responsible for, so «I have» alone does not narrow it. mine is only what the person themselves has to do, and only when the words EXCLUDE the others (only mine, without the team's). assigned is only what was given to OTHER people of the team, said in words about giving or assigning to others. The code decides who may see the assigned ones.
 for_person, only for create, is the words that name ANOTHER PERSON of the team the reminder is FOR, as written («recuérdale a Ramón que revise el pago de Lucía»: for_person "Ramón"); null when the reminder is for the person who writes ("recuérdame…", or no one is named). The person's name is not part of text. Who that person is, and whether the writer may set it, is decided by the code.
 operation_ref is the words that name a sale or a quote the reminder is about, as written; null if none.
 which, only for change, postpone and remove, is the words that say WHICH reminder is meant: a client's name, an ordinal, or a pointer such as "that one"; null if none. A client's name used to point at a reminder goes in which.
@@ -113,10 +113,13 @@ which, only for change, postpone and remove, is the words that say WHICH reminde
 "Recuérdale a Ramón el lunes a las 9 que revise el pago de Lucía": action create, for_person "Ramón", text "revisar el pago de Lucía", literal_when "el lunes a las 9", day the next Monday, time 09:00, operation_ref null.
 </example>
 <example>
-"Qué tengo pendiente": action view, everything else null.
+"Qué tengo pendiente": action view, scope all, everything else null. «I have» does not exclude the others, so it is both lists.
 </example>
 <example>
-"Muéstrame los recordatorios que le puse a mi equipo": action view, assigned true, everything else null. It asks what was given to others, so it is not the person's own list.
+"Muéstrame los recordatorios que le puse a mi equipo": action view, scope assigned, everything else null. It asks what was given to others.
+</example>
+<example>
+"Solo los que me tocan a mí, sin los de los demás": action view, scope mine, everything else null. It excludes the others on purpose.
 </example>
 <example>
 "Mueve el recordatorio de Renata para mañana": action postpone, which "el recordatorio de Renata", literal_when "mañana", day tomorrow, time null.
@@ -175,7 +178,7 @@ def check_reading(reading: ReminderReading, message: str, *, action: str | None 
     proposed = datetime.combine(day, at or time(9, 0)) if day else None    # a day with no time is nine in the morning (REC-02)
     return ReminderIntent(action, text if action in ("create", "change") else None, literal if keeps_when else None, proposed, _said(reading.operation_ref, f"{message} {known}") if action in ("create", "change") else None,
                           _said(reading.which, message) if action in ("change", "postpone", "remove") else None, False, at if day is None else None,
-                          _said(reading.for_person, message) if action == "create" else None, None, None, bool(reading.assigned) and action == "view")   # the words of the person must be in the message: a name the model made up is thrown away
+                          _said(reading.for_person, message) if action == "create" else None, None, None, reading.scope if action == "view" else "all")   # the words of the person must be in the message: a name the model made up is thrown away
 
 
 def merge(prior: ReminderIntent, got: ReminderIntent) -> ReminderIntent:

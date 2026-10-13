@@ -197,19 +197,27 @@ def _listed(data: dict) -> list[OutputMessage]:
 
 def _reminders_listed(data: dict) -> str:
     items = data.get("items") or []
-    if data.get("assigned"):   # the ones an owner set for people of the team
-        if not items:
-            return "No hay recordatorios pendientes puestos a otras personas del equipo."
-        lines = [f"{n}. {item['by']} → {item['person']}: {item['text']}, {format_moment(datetime.fromisoformat(item['when']))}" for n, item in enumerate(items, start=1)]
-        head = f"Hay {data['total']} recordatorio{'s' if data['total'] != 1 else ''} pendiente{'s' if data['total'] != 1 else ''} puesto{'s' if data['total'] != 1 else ''} a otras personas del equipo"
-        if data["total"] > len(items):
-            head += f"; te muestro los primeros {len(items)}"
-        return head + ":" + chr(10) + chr(10).join(lines)
+    if data.get("assigned"):   # only the ones set for people of the team
+        return _assigned_listed(items, data["total"]) if items else "No hay recordatorios pendientes puestos a otras personas del equipo."
+    if data.get("others"):   # the person's own list, and below it what was set for others
+        return _own_listed(items, data["total"]) + chr(10) + chr(10) + _assigned_listed(data["others"], data["others_total"])
+    return _own_listed(items, data["total"])
+
+
+def _assigned_listed(items: list[dict], total: int) -> str:
+    lines = [f"{n}. {item['by']} → {item['person']}: {item['text']}, {format_moment(datetime.fromisoformat(item['when']))}" for n, item in enumerate(items, start=1)]
+    head = f"Hay {total} recordatorio{'s' if total != 1 else ''} pendiente{'s' if total != 1 else ''} puesto{'s' if total != 1 else ''} a otras personas del equipo"
+    if total > len(items):
+        head += f"; te muestro los primeros {len(items)}"
+    return head + ":" + chr(10) + chr(10).join(lines)
+
+
+def _own_listed(items: list[dict], total: int) -> str:
     if not items:
         return "No tienes recordatorios pendientes."
     lines = [f"{n}. {item['text']}: {format_moment(datetime.fromisoformat(item['when']))}" + (f" ({item['operation']})" if item.get("operation") else "") for n, item in enumerate(items, start=1)]
-    head = f"Tienes {data['total']} recordatorio{'s' if data['total'] != 1 else ''} pendiente{'s' if data['total'] != 1 else ''}"
-    if data["total"] > len(items):
+    head = f"Tienes {total} recordatorio{'s' if total != 1 else ''} pendiente{'s' if total != 1 else ''}"
+    if total > len(items):
         head += f"; te muestro los primeros {len(items)}"
     return head + ":\n" + "\n".join(lines)
 

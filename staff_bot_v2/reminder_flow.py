@@ -166,7 +166,7 @@ def route(conn, user: User, intent: ReminderIntent, text: str, *, now: datetime,
         if intent.action == "create":
             return create_step(conn, user, intent, text, now=now, chosen_when=chosen_when)
         if intent.action == "view":
-            return view_step(conn, user, assigned=intent.assigned)
+            return view_step(conn, user, scope=intent.scope)
         if intent.action in ("change", "postpone", "remove"):
             return manage_step(conn, user, intent, text, now=now, reminder_id=reminder_id, chosen_when=chosen_when)
     except ReminderConflict as error:
@@ -308,15 +308,26 @@ def create_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
 
 # ---- view, change, postpone, remove ----
 
-def view_step(conn, user: User, *, assigned: bool = False) -> dict:
-    if assigned:   # what was set for OTHERS, by any owner of the franchise: the owners coordinate the team together (Edgar, 2026-10-13); the agenda each person keeps for themselves is not part of it
-        if user["role"] != "owner":
+def _assigned_items(conn, user: User) -> tuple[list[dict], int]:
+    given, total = list_assigned(conn, user["tenant_id"])
+    return [{"text": r.text, "when": r.when.isoformat(timespec="minutes"), "operation": None, "person": name, "by": by} for r, name, by in given], total
+
+
+def view_step(conn, user: User, *, scope: str = "all") -> dict:
+    """The list asked for: the reading says WHICH (`scope`: mine, assigned, all); the code decides who may see the assigned ones. What was set for OTHERS is visible to the OWNERS of the franchise, from any owner
+    (the owners coordinate the team together, Edgar 2026-10-13); the agenda each person keeps for themselves is not part of it. «all» for someone who is not an owner is just their own list, no refusal."""
+    owner = user["role"] == "owner"
+    if scope == "assigned":
+        if not owner:
             return _not_done("solo el dueño de la franquicia le pone recordatorios a otras personas y los ve. Tus recordatorios te los muestro cuando quieras.")
-        given, total = list_assigned(conn, user["tenant_id"])
-        return _say(ResultType.REMINDERS_LISTED, assigned=True, total=total,
-                    items=[{"text": r.text, "when": r.when.isoformat(timespec="minutes"), "operation": None, "person": name, "by": by} for r, name, by in given])
+        items, total = _assigned_items(conn, user)
+        return _say(ResultType.REMINDERS_LISTED, assigned=True, total=total, items=items)
     rows, total = list_reminders(conn, user["tenant_id"], user["salesperson_id"])
     items = [{"text": r.text, "when": r.when.isoformat(timespec="minutes"), "operation": f"{r.client} a {r.destination}" if r.client else None} for r in rows]
+    if scope == "all" and owner:
+        others, others_total = _assigned_items(conn, user)
+        if others:
+            return _say(ResultType.REMINDERS_LISTED, items=items, total=total, others=others, others_total=others_total)
     return _say(ResultType.REMINDERS_LISTED, items=items, total=total)
 
 

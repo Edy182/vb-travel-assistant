@@ -398,8 +398,10 @@ def _reminder_call(case, operations):
         have_for, want_for = (got.for_person or "").lower(), (want.get("for_person") or "").lower()   # who it is FOR: an invented person is serious (it would send a reminder to someone), a missed one costs a question
         if have_for != want_for:
             problems.append(("INVENTED" if not want_for else "MISSED" if not have_for else "WRONG", f"for_person {got.for_person!r} (wanted {want.get('for_person')!r})"))
-        if bool(getattr(got, "assigned", False)) != bool(want.get("assigned")):   # the list asked for: what was given to others or the person's own
-            problems.append(("WRONG", f"assigned {getattr(got, 'assigned', False)!r} (wanted {bool(want.get('assigned'))!r})"))
+        if want["action"] == "view":   # which list a view asks for: the person's own, what was given to others, or both (the default); the old prompt's boolean counts as the scope it meant, for the baseline
+            have_scope = getattr(got, "scope", None) or ("assigned" if getattr(got, "assigned", False) else "all")
+            if have_scope != want.get("scope", "all"):
+                problems.append(("WRONG", f"scope {have_scope!r} (wanted {want.get('scope', 'all')!r})"))
         if want["which_has"] and not (got.which and want["which_has"].lower() in got.which.lower()):
             problems.append(("MISSED", f"which {got.which!r} (should have {want['which_has']!r})"))
         if "asked" in case:   # an answer does not decide the action: the flow keeps its path
