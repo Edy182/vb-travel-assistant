@@ -155,7 +155,7 @@ def list_reminders(conn, tenant_id: int, salesperson_id: int, limit: int = MAX_L
         cur.execute(SELECT + "WHERE n.tenant_id = %s AND n.vendedor_id = %s AND n.type = 'requested_reminder' AND n.status = ANY(%s) ORDER BY n.expires_at, n.id LIMIT %s",
                     (tenant_id, salesperson_id, statuses, limit))
         rows = [ReminderRow(*r) for r in cur.fetchall()]
-        cur.execute("SELECT count(*) FROM notifications WHERE tenant_id = %s AND vendedor_id = %s AND type = 'requested_reminder' AND status = 'pending'", (tenant_id, salesperson_id))
+        cur.execute("SELECT count(*) FROM notifications WHERE tenant_id = %s AND vendedor_id = %s AND type = 'requested_reminder' AND status = ANY(%s)", (tenant_id, salesperson_id, statuses))
         total = cur.fetchone()[0]
     conn.commit()
     return rows, total

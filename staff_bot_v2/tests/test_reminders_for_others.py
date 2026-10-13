@@ -290,6 +290,23 @@ def test_a_reminder_that_already_went_out_stays_in_the_list_until_the_person_clo
         assert "No hay recordatorios puestos a otras personas del equipo sin cerrar" in text_of(scene.say("qué recordatorios he asignado"))
 
 
+def test_the_persons_own_list_keeps_a_reminder_that_went_out_until_they_close_it(scene, duck):
+    gone, _ = create_reminder(scene.conn, scene.tenant, scene.person, "llamar a Valerie", datetime(2026, 10, 2, 10, 0), ZONE)
+    create_reminder(scene.conn, scene.tenant, scene.person, "revisar pagos", datetime(2026, 10, 3, 10, 0), ZONE)
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE notifications SET status = 'sent' WHERE id = %s", (gone.id,))
+    scene.conn.commit()
+    scene.model.will(route10(), reading(action="view", scope="mine"))
+    shown = text_of(scene.say("qué recordatorios tengo"))
+    assert "Tienes 2 recordatorios pendientes" in shown and "llamar a Valerie: " in shown and "(ya te avisé, falta que lo marques)" in shown
+    assert shown.count("ya te avisé") == 1                                                          # only the one that went out
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE notifications SET status = 'done' WHERE id = %s", (gone.id,))
+    scene.conn.commit()
+    scene.model.will(route10(), reading(action="view", scope="mine"))
+    assert "llamar a Valerie" not in text_of(scene.say("qué recordatorios tengo"))
+
+
 def test_someone_who_is_not_an_owner_cannot_see_what_was_assigned(scene, duck):
     gisela = make_salesperson(scene.conn, scene.tenant)
     create_reminder(scene.conn, scene.tenant, gisela, "llamar a Valerie", datetime(2026, 10, 2, 10, 0), ZONE, created_by=scene.person)
@@ -343,7 +360,7 @@ def test_the_notice_says_who_set_it_inside_the_same_template_variable():
     base = {"id": 5, "text": "llamar a Valerie", "expires_at": now, "expires_local": datetime(2026, 10, 2, 9, 0), "client": None, "destination": None}
     _, own = reminder_message(base, now)
     _, delegated = reminder_message({**base, "created_by": "Edgar Duarte Mena"}, now)
-    assert own["1"] == "llamar a Valerie" and delegated["1"] == "De Edgar: llamar a Valerie"
+    assert own["1"] == "llamar a Valerie" and delegated["1"] == "llamar a Valerie, pedido por Edgar"
 
 
 # ---- the owner is told what happened to it (2026-10-12, Edgar: «debería avisarme») ----

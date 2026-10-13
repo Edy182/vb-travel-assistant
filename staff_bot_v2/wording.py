@@ -215,7 +215,8 @@ def _assigned_listed(items: list[dict], total: int) -> str:
 def _own_listed(items: list[dict], total: int) -> str:
     if not items:
         return "No tienes recordatorios pendientes."
-    lines = [f"{n}. {item['text']}: {format_moment(datetime.fromisoformat(item['when']))}" + (f" ({item['operation']})" if item.get("operation") else "") for n, item in enumerate(items, start=1)]
+    lines = [f"{n}. {item['text']}: {format_moment(datetime.fromisoformat(item['when']))}" + (f" ({item['operation']})" if item.get("operation") else "")
+             + (" (ya te avisé, falta que lo marques)" if item.get("sent") else "") for n, item in enumerate(items, start=1)]
     head = f"Tienes {total} recordatorio{'s' if total != 1 else ''} pendiente{'s' if total != 1 else ''}"
     if total > len(items):
         head += f"; te muestro los primeros {len(items)}"
