@@ -38,6 +38,14 @@ def answered(conn, tenant, person, text, *, buttons=None, at="2026-10-05 12:00:3
     conn.commit()
 
 
+def sent_as_template(conn, tenant, person, template, variables, *, at="2026-10-05 13:00:00+00"):
+    """What the clock writes to the outbox: no body of its own, only the template's name and its variables."""
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO outbox (tenant_id, vendedor_id, destination, type, body, template, variables, created_at) VALUES (%s, %s, '+5215500000000', 'template', %s, %s, %s, %s)",
+                    (tenant, person, json.dumps({"template": template}), template, json.dumps(variables), at))
+    conn.commit()
+
+
 # ---- who may ask ----
 
 @pytest.mark.parametrize("path", ["/api/crm/monitor", "/api/crm/monitor/1/1"])
@@ -116,3 +124,21 @@ def test_counting_since_a_moment_keeps_the_history_and_counts_only_the_fallbacks
     assert (cut["fallos"], cut["fallos_antes"], cut["mensajes"]) == (1, 2, 5)                                                       # the two before the cut are kept, apart; the history is whole
     assert mine("/api/crm/monitor?desde=esto-no-es-una-fecha")["fallos"] == 3                                                       # a date that is not one counts everything
     assert [m["fallo"] for m in admin.get(f"/api/crm/monitor/{panel.tenant}/{panel.person}").get_json()["mensajes"]] == [False, True, True, False, True]   # the chat still marks all of them
+
+
+# ---- the messages that went out as a WhatsApp template (2026-10-13) ----
+
+def test_a_reminder_sent_as_a_template_is_shown_with_its_text_and_buttons_not_as_the_word_template(panel, conn):
+    sent_as_template(conn, panel.tenant, panel.person, "recordatorio_v1", {"1": "De Edgar: llamar a Valerie", "2": "ninguna", "3": "633"})
+    chat = login(panel, admin=True).get(f"/api/crm/monitor/{panel.tenant}/{panel.person}").get_json()
+    [message] = chat["mensajes"]
+    assert message["role"] == "bot" and message["content"] == "[plantilla] Recordatorio de Voyage: De Edgar: llamar a Valerie. Venta relacionada: ninguna. ¿Ya lo hiciste o lo pospones?"
+    assert message["botones"] == ["Hecho", "Posponer"] and message["fallo"] is False
+    listed = next(c for c in login(panel, admin=True).get("/api/crm/monitor").get_json()["conversaciones"] if c["vendedor_id"] == panel.person)
+    assert listed["vista_previa"][-1]["content"].startswith("[plantilla] Recordatorio de Voyage: De Edgar: llamar a Valerie")        # the preview of the list too
+
+
+def test_a_template_we_have_no_text_for_is_shown_as_its_name_and_variables_never_an_empty_word(panel, conn):
+    sent_as_template(conn, panel.tenant, panel.person, "viaje_proximo_v1", {"1": "Valerie Bala", "2": "Vancouver", "3": "20 oct"})
+    [message] = login(panel, admin=True).get(f"/api/crm/monitor/{panel.tenant}/{panel.person}").get_json()["mensajes"]
+    assert message["content"] == "[plantilla viaje_proximo_v1] Valerie Bala · Vancouver · 20 oct" and message["botones"] == []
