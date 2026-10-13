@@ -133,7 +133,7 @@ The requests, by what the person wants:
 7  SAVE a file or link to an existing sale or quote (itinerary, voucher, payment proof, ID, passport, link).
 8  ASK FOR A FILE BACK, or ask WHICH files are kept for a sale or a person (what is saved for them, what they have uploaded).
 9  LOG or correct a PAYMENT.
-10 REMINDERS: set, view, change, postpone or remove; an owner may also set one FOR a named person of their team («recuérdale a Gisela…», «ponle un recordatorio a Adriana…»).
+10 REMINDERS: set, view, change, postpone or remove; an owner may also set one FOR a named person of their team («recuérdale a Ramón…», «ponle un recordatorio a Paola…»).
 11 SUPPLIER DIRECTORY: add, change or delete a supplier or a contact.
 12 GENERAL travel-sales questions or tips that are not about a specific sale.
 
