@@ -198,15 +198,15 @@ def _listed(data: dict) -> list[OutputMessage]:
 def _reminders_listed(data: dict) -> str:
     items = data.get("items") or []
     if data.get("assigned"):   # only the ones set for people of the team
-        return _assigned_listed(items, data["total"]) if items else "No hay recordatorios pendientes puestos a otras personas del equipo."
+        return _assigned_listed(items, data["total"]) if items else "No hay recordatorios puestos a otras personas del equipo sin cerrar."
     if data.get("others"):   # the person's own list, and below it what was set for others
         return _own_listed(items, data["total"]) + chr(10) + chr(10) + _assigned_listed(data["others"], data["others_total"])
     return _own_listed(items, data["total"])
 
 
 def _assigned_listed(items: list[dict], total: int) -> str:
-    lines = [f"{n}. {item['by']} → {item['person']}: {item['text']}, {format_moment(datetime.fromisoformat(item['when']))}" for n, item in enumerate(items, start=1)]
-    head = f"Hay {total} recordatorio{'s' if total != 1 else ''} pendiente{'s' if total != 1 else ''} puesto{'s' if total != 1 else ''} a otras personas del equipo"
+    lines = [f"{n}. {item['by']} → {item['person']}: {item['text']}, {format_moment(datetime.fromisoformat(item['when']))}" + (" (ya se le avisó, falta que lo marque)" if item.get("sent") else "") for n, item in enumerate(items, start=1)]
+    head = f"Hay {total} recordatorio{'s' if total != 1 else ''} puesto{'s' if total != 1 else ''} a otras personas del equipo sin cerrar"
     if total > len(items):
         head += f"; te muestro los primeros {len(items)}"
     return head + ":" + chr(10) + chr(10).join(lines)
