@@ -80,6 +80,8 @@ def test_the_database_refuses_a_row_that_points_at_another_franchise_and_accepts
         ("INSERT INTO pending_questions (tenant_id, vendedor_id, operation_id, data, status) VALUES (%s, %s, %s, '{}', 'open')", (a, pa, op_b)),
         ("UPDATE operations SET vendedor_id = %s WHERE id = %s AND tenant_id = %s", (pb, op_a, a)),               # another franchise's salesperson on my operation
         ("UPDATE operations SET supplier_id = (SELECT supplier_id FROM operations WHERE id = %s) WHERE id = %s", (op_b, op_a)),   # another franchise's supplier
+        ("INSERT INTO notifications (tenant_id, vendedor_id, type, text, expires_at, expires_local, timezone, created_by) VALUES (%s, %s, 'requested_reminder', 'x', now(), now(), 'America/Mexico_City', %s)", (a, pa, pb)),   # a reminder «set by» an owner of another franchise
+        ("UPDATE operations SET alternative_of = %s WHERE id = %s AND tenant_id = %s", (op_b, op_a, a)),           # a quote that is an alternative of another franchise's quote
     ]
     for sql, args in attempts:
         with pytest.raises(psycopg.errors.ForeignKeyViolation):
