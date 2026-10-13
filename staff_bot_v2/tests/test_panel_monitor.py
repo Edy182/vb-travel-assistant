@@ -129,13 +129,13 @@ def test_counting_since_a_moment_keeps_the_history_and_counts_only_the_fallbacks
 # ---- the messages that went out as a WhatsApp template (2026-10-13) ----
 
 def test_a_reminder_sent_as_a_template_is_shown_with_its_text_and_buttons_not_as_the_word_template(panel, conn):
-    sent_as_template(conn, panel.tenant, panel.person, "recordatorio_v1", {"1": "De Edgar: llamar a Valerie", "2": "ninguna", "3": "633"})
+    sent_as_template(conn, panel.tenant, panel.person, "recordatorio_v1", {"1": "llamar a Valerie, pedido por Edgar", "2": "ninguna", "3": "633"})
     chat = login(panel, admin=True).get(f"/api/crm/monitor/{panel.tenant}/{panel.person}").get_json()
     [message] = chat["mensajes"]
-    assert message["role"] == "bot" and message["content"] == "[plantilla] Recordatorio de Voyage: De Edgar: llamar a Valerie. Venta relacionada: ninguna. ¿Ya lo hiciste o lo pospones?"
+    assert message["role"] == "bot" and message["content"] == "[plantilla] Recordatorio de Voyage: llamar a Valerie, pedido por Edgar. Venta relacionada: ninguna. ¿Ya lo hiciste o lo pospones?"
     assert message["botones"] == ["Hecho", "Posponer"] and message["fallo"] is False
     listed = next(c for c in login(panel, admin=True).get("/api/crm/monitor").get_json()["conversaciones"] if c["vendedor_id"] == panel.person)
-    assert listed["vista_previa"][-1]["content"].startswith("[plantilla] Recordatorio de Voyage: De Edgar: llamar a Valerie")        # the preview of the list too
+    assert listed["vista_previa"][-1]["content"].startswith("[plantilla] Recordatorio de Voyage: llamar a Valerie, pedido por Edgar")        # the preview of the list too
 
 
 def test_a_template_we_have_no_text_for_is_shown_as_its_name_and_variables_never_an_empty_word(panel, conn):

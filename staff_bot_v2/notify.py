@@ -97,8 +97,8 @@ def _clean(text: str) -> str:
 def reminder_message(row: dict, now_utc: datetime) -> tuple[str, dict]:
     """(the template, its variables) for one due reminder: `{{1}}` what to remind, `{{2}}` the sale, `{{3}}` the notice's id (the buttons carry it)."""
     text = _clean(row["text"]) or "tu recordatorio"
-    if row.get("created_by"):   # an owner set it for this person: it says who, inside the same template variable (no new template)
-        text = f"De {_clean(row['created_by']).split(' ')[0]}: {text}"
+    if row.get("created_by"):   # an owner set it for this person: it says who, inside the same template variable (no new template). «, pedido por X» and not «De X: …»: the approved template already has a colon right before the variable
+        text = f"{text}, pedido por {_clean(row['created_by']).split(' ')[0]}"
     if now_utc - row["expires_at"] > LATE_AFTER:
         text = f"{text} (era para el {format_moment(row['expires_local'])})"
     sale = f"{row['client']} a {row['destination']}".strip() if row.get("client") else "ninguna"

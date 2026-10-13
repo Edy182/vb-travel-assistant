@@ -322,8 +322,8 @@ def view_step(conn, user: User, *, scope: str = "all") -> dict:
             return _not_done("solo el dueño de la franquicia le pone recordatorios a otras personas y los ve. Tus recordatorios te los muestro cuando quieras.")
         items, total = _assigned_items(conn, user)
         return _say(ResultType.REMINDERS_LISTED, assigned=True, total=total, items=items)
-    rows, total = list_reminders(conn, user["tenant_id"], user["salesperson_id"])
-    items = [{"text": r.text, "when": r.when.isoformat(timespec="minutes"), "operation": f"{r.client} a {r.destination}" if r.client else None} for r in rows]
+    rows, total = list_reminders(conn, user["tenant_id"], user["salesperson_id"], alive=True)   # not closed: one that already went out stays until the person marks it done, moves it or removes it (Edgar, 2026-10-13)
+    items = [{"text": r.text, "when": r.when.isoformat(timespec="minutes"), "operation": f"{r.client} a {r.destination}" if r.client else None, "sent": r.status != "pending"} for r in rows]
     if scope == "all" and owner:
         others, others_total = _assigned_items(conn, user)
         if others:
