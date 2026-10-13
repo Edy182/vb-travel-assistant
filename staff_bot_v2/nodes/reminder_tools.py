@@ -74,6 +74,16 @@ def team_matches(conn, tenant_id: int, words: str, *, limit: int = 5) -> list[Te
     return [TeamMember(*row) for row in rows]
 
 
+def creator_of(conn, tenant_id: int, reminder_id: int) -> tuple[int, str] | None:
+    """(who set this reminder for someone else, their WhatsApp number), or None when it is the person's own. For telling them what happened to it."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT n.created_by, COALESCE(v.whatsapp, '') FROM notifications n JOIN vendedores v ON v.id = n.created_by AND v.tenant_id = n.tenant_id "
+                    "WHERE n.id = %s AND n.tenant_id = %s AND n.created_by IS NOT NULL AND n.created_by <> n.vendedor_id", (reminder_id, tenant_id))
+        row = cur.fetchone()
+    conn.commit()
+    return (row[0], row[1]) if row else None
+
+
 def to_utc(when: datetime, tz_name: str) -> datetime:
     return when.replace(tzinfo=ZoneInfo(tz_name)).astimezone(timezone.utc)
 

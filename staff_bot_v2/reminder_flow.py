@@ -26,12 +26,13 @@ Uses `langgraph` (the graph) and our own adapter for the model (no LangChain).
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from staff_bot_v2 import permissions
-from staff_bot_v2 import confirm, llm, reminder_agent, spend, wording
+from staff_bot_v2 import confirm, llm, notify, outbound, reminder_agent, spend, wording
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import conversation_of
 from staff_bot_v2.nodes.common import Conversation
@@ -41,7 +42,7 @@ from staff_bot_v2.nodes.duckling import parse_times
 from staff_bot_v2.nodes.interpret_reminder import ReminderIntent, interpret_reminder, merge
 from staff_bot_v2.nodes.find_operation import folio_in
 from staff_bot_v2.nodes.payment_tools import find_operations
-from staff_bot_v2.nodes.reminder_tools import ReminderConflict, ReminderRow, change_text, close_reminder, create_reminder, get_reminder, list_reminders, reschedule, team_matches
+from staff_bot_v2.nodes.reminder_tools import ReminderConflict, ReminderRow, change_text, close_reminder, create_reminder, creator_of, get_reminder, list_reminders, reschedule, team_matches
 from staff_bot_v2.nodes.resolve_when import DEFAULT_TIME, Outcome, parse_iso, resolve, settle
 from staff_bot_v2.summaries import format_moment, reminder_summary
 
@@ -213,6 +214,27 @@ def _proposal(conn, user: User, intent: ReminderIntent, text: str, when: datetim
     return _ask(confirm.proposal_messages(proposal.id, reminder_summary(text=intent.text, when=when, operation=label, moved_from=moved_from, unlinked_ref=unlinked, for_name=intent.for_person_name)))
 
 
+log = logging.getLogger(__name__)
+
+
+def _tell_the_creator(conn, user: User, reminder_id: int, what: str, text: str) -> None:
+    """When the person a reminder was set FOR marks it done, moves it or removes it, the OWNER who set it is told (2026-10-12, Edgar: «debería avisarme»; HubSpot has this as an open request for years). A normal message, only inside the
+    owner's 24-hour window (they wrote to the bot in the last 23 hours): WhatsApp refuses free text outside it and a template needs Meta's approval, which this does not have, so outside the window nothing is sent. Best effort: it never
+    makes the action itself fail."""
+    try:
+        found = creator_of(conn, user["tenant_id"], reminder_id)
+        if found is None:
+            return
+        creator, number = found
+        if not number or not notify.window_is_open(conn, user["tenant_id"], creator, datetime.now(timezone.utc)):
+            return
+        who = (user.get("name") or "Tu equipo").split(" ")[0]
+        outbound.enqueue_message(conn, user["tenant_id"], creator, number, "text", {"type": "text", "body": f"{who} {what}: {text}"[:1000]})
+    except Exception:   # the owner not being told must not undo what the person did
+        conn.rollback()
+        log.warning("could not tell the creator of reminder %s", reminder_id, exc_info=True)
+
+
 def _who_is_it_for(conn, user: User, intent: ReminderIntent, text: str) -> tuple[ReminderIntent, dict | None]:
     """An OWNER may set a reminder for someone of their team (2026-10-12, Edgar; REC-05 said «only for whoever asks for it»: declared departure). The code decides, no model: only an owner; the person is found in THIS franchise's
     active team by the words said; one match is taken, several are ASKED, none is said; someone with no WhatsApp number cannot be told; the owner's own name is just their own reminder. Returns (the intent with the person set, None)
@@ -296,6 +318,7 @@ def manage_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
         reminder = found[0]
     if intent.action == "remove":
         close_reminder(conn, tenant_id, person, reminder.id, "dismissed")
+        _tell_the_creator(conn, user, reminder.id, "quitó el recordatorio", reminder.text)
         return _say(ResultType.REMINDER_CHANGED, kind="removed", text=reminder.text)
     wants_when = intent.literal_when is not None or intent.proposed is not None or chosen_when is not None
     if intent.action == "postpone" and not wants_when:
@@ -313,6 +336,7 @@ def manage_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
         return said
     when, moved_from = got
     reschedule(conn, tenant_id, person, reminder.id, when, text=intent.text if intent.action == "change" else None)
+    _tell_the_creator(conn, user, reminder.id, f"{'pospuso' if intent.action == 'postpone' else 'cambió'} el recordatorio para el {format_moment(when)}", intent.text or reminder.text)
     return _say(ResultType.REMINDER_CHANGED, kind="postponed" if intent.action == "postpone" else "changed", text=intent.text or reminder.text, when=when.isoformat(timespec="minutes"),
                 moved_from=moved_from.isoformat(timespec="minutes") if moved_from else None)
 
@@ -327,6 +351,7 @@ def button_step(conn, user: User, notice_id: int, action: str, *, now: datetime)
         return _not_done(GONE)
     if action == "done":
         close_reminder(conn, tenant_id, person, reminder.id, "done")
+        _tell_the_creator(conn, user, reminder.id, "marcó como hecho el recordatorio", reminder.text)
         return _say(ResultType.REMINDER_CHANGED, kind="done", text=reminder.text)
     return _ask_postpone(conn, user, reminder, now)
 

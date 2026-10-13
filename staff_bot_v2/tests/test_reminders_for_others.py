@@ -161,3 +161,65 @@ def test_the_notice_says_who_set_it_inside_the_same_template_variable():
     _, own = reminder_message(base, now)
     _, delegated = reminder_message({**base, "created_by": "Edgar Duarte Mena"}, now)
     assert own["1"] == "llamar a Valerie" and delegated["1"] == "De Edgar: llamar a Valerie"
+
+
+# ---- the owner is told what happened to it (2026-10-12, Edgar: «debería avisarme») ----
+
+def a_delegated_reminder(owner_scene, duck):
+    scene = owner_scene
+    gisela = make_salesperson(scene.conn, scene.tenant)
+    named(scene.conn, gisela, "Gisela Alvarado")
+    scene.model.will(route10(), for_gisela(duck))
+    sent = scene.say("recuérdale a Gisela el viernes que llame a Valerie")
+    scene.say(button=proposal_button(sent, "ok"))
+    [(notice_id,)] = scene.rows("SELECT id FROM notifications WHERE tenant_id = %s AND vendedor_id = " + str(gisela))
+    recipient = {**scene.person_state(person=gisela, role="salesperson"), "name": "Gisela Alvarado"}
+    return gisela, notice_id, recipient
+
+
+def told(scene):
+    return scene.rows("SELECT type, body->>'body' FROM outbox WHERE tenant_id = %s AND vendedor_id = " + str(int(scene.person)) + " AND type = 'text' AND body->>'body' LIKE 'Gisela %%' ORDER BY id")
+
+
+def test_when_the_person_marks_it_done_the_owner_who_set_it_is_told_inside_the_window(owner_scene, duck, monkeypatch):
+    from staff_bot_v2 import notify
+    scene = owner_scene
+    monkeypatch.setattr(notify, "window_is_open", lambda *a, **k: True)
+    gisela, notice_id, recipient = a_delegated_reminder(scene, duck)
+    reminder_flow.button_step(scene.conn, recipient, notice_id, "done", now=datetime(2026, 10, 2, 10, 0))
+    assert scene.rows("SELECT status FROM notifications WHERE tenant_id = %s AND id = " + str(notice_id)) == [("done",)]
+    assert told(scene) == [("text", "Gisela marcó como hecho el recordatorio: llamar a Valerie")]
+
+
+def test_outside_the_window_nothing_is_sent_and_the_action_still_stands(owner_scene, duck, monkeypatch):
+    from staff_bot_v2 import notify
+    scene = owner_scene
+    monkeypatch.setattr(notify, "window_is_open", lambda *a, **k: False)
+    gisela, notice_id, recipient = a_delegated_reminder(scene, duck)
+    reminder_flow.button_step(scene.conn, recipient, notice_id, "done", now=datetime(2026, 10, 2, 10, 0))
+    assert told(scene) == [] and scene.rows("SELECT status FROM notifications WHERE tenant_id = %s AND id = " + str(notice_id)) == [("done",)]
+
+
+def test_the_owner_not_being_told_never_undoes_what_the_person_did(owner_scene, duck, monkeypatch):
+    from staff_bot_v2 import notify, outbound
+    scene = owner_scene
+    monkeypatch.setattr(notify, "window_is_open", lambda *a, **k: True)
+    gisela, notice_id, recipient = a_delegated_reminder(scene, duck)
+    def broken(*a, **k):
+        raise RuntimeError("the outbox is down")
+    monkeypatch.setattr(outbound, "enqueue_message", broken)
+    reminder_flow.button_step(scene.conn, recipient, notice_id, "done", now=datetime(2026, 10, 2, 10, 0))
+    assert scene.rows("SELECT status FROM notifications WHERE tenant_id = %s AND id = " + str(notice_id)) == [("done",)]
+
+
+def test_a_persons_own_reminder_tells_nobody(owner_scene, duck, monkeypatch):
+    from staff_bot_v2 import notify
+    scene = owner_scene
+    monkeypatch.setattr(notify, "window_is_open", lambda *a, **k: True)
+    duck["el viernes"] = [Reading(datetime(2026, 10, 2, 0, 0), "day")]
+    scene.model.will(route10(), reading(text="cobrarle a Javier", literal_when="el viernes", proposed_when=FRIDAY.isoformat(timespec="minutes")))
+    sent = scene.say("recuérdame el viernes cobrarle a Javier")
+    scene.say(button=proposal_button(sent, "ok"))
+    [(notice_id,)] = scene.rows("SELECT id FROM notifications WHERE tenant_id = %s")
+    reminder_flow.button_step(scene.conn, scene.person_state(), notice_id, "done", now=datetime(2026, 10, 2, 10, 0))
+    assert scene.rows("SELECT count(*) FROM outbox WHERE tenant_id = %s AND body->>'body' LIKE '%%marcó como hecho%%'")[0][0] == 0
