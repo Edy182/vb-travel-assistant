@@ -223,6 +223,59 @@ def test_the_team_offered_never_includes_the_owner_inactive_people_or_those_with
     assert labels_of(asked) == ["Gabriela Ruiz"]
 
 
+# ---- «qué recordatorios he asignado»: what was set for OTHERS, by any owner (2026-10-13) ----
+
+def assigned_scene(owner_scene, duck):
+    """Two reminders set for others (one by this owner, one by another owner) and the owner's own reminder, which must not be listed."""
+    scene = owner_scene
+    gisela, ramon, other_owner = (make_salesperson(scene.conn, scene.tenant) for _ in range(3))
+    named(scene.conn, gisela, "Gisela Alvarado")
+    named(scene.conn, ramon, "Ramón Ortega")
+    named(scene.conn, other_owner, "Adriana Cruz")
+    for who, by, text, day in ((gisela, scene.person, "llamar a Valerie", 2), (ramon, other_owner, "cobrar el abono", 3), (scene.person, None, "mi propio pendiente", 4)):
+        create_reminder(scene.conn, scene.tenant, who, text, datetime(2026, 10, day, 10, 0), ZONE, created_by=by)
+    return scene
+
+
+def test_the_owner_sees_what_was_set_for_others_by_any_owner_and_not_their_own_agenda(owner_scene, duck):
+    scene = assigned_scene(owner_scene, duck)
+    scene.model.will(route10(), reading(action="view", assigned=True))
+    shown = text_of(scene.say("qué recordatorios he asignado"))
+    assert "Hay 2 recordatorios pendientes puestos a otras personas del equipo" in shown
+    assert "Edgar Duarte Mena → Gisela Alvarado: llamar a Valerie" in shown and "Adriana Cruz → Ramón Ortega: cobrar el abono" in shown
+    assert "mi propio pendiente" not in shown
+
+
+def test_without_the_flag_a_view_is_still_the_persons_own_list(owner_scene, duck):
+    scene = assigned_scene(owner_scene, duck)
+    scene.model.will(route10(), reading(action="view"))
+    shown = text_of(scene.say("qué recordatorios tengo"))
+    assert "mi propio pendiente" in shown and "llamar a Valerie" not in shown
+
+
+def test_someone_who_is_not_an_owner_cannot_see_what_was_assigned(scene, duck):
+    gisela = make_salesperson(scene.conn, scene.tenant)
+    create_reminder(scene.conn, scene.tenant, gisela, "llamar a Valerie", datetime(2026, 10, 2, 10, 0), ZONE, created_by=scene.person)
+    scene.model.will(route10(), reading(action="view", assigned=True))
+    shown = text_of(scene.say("qué recordatorios he asignado"))
+    assert "solo el dueño" in shown and "llamar a Valerie" not in shown
+
+
+def test_nothing_assigned_is_said_and_another_franchises_reminders_are_not_listed(owner_scene, duck, conn):
+    scene = owner_scene
+    foreign_tenant = make_tenant(conn)
+    foreign_owner, foreign_person = make_salesperson(conn, foreign_tenant), make_salesperson(conn, foreign_tenant)
+    create_reminder(conn, foreign_tenant, foreign_person, "de otra franquicia", datetime(2026, 10, 2, 10, 0), ZONE, created_by=foreign_owner)
+    scene.model.will(route10(), reading(action="view", assigned=True))
+    assert "No hay recordatorios pendientes puestos a otras personas del equipo" in text_of(scene.say("qué recordatorios he asignado"))
+
+
+def test_only_a_view_keeps_the_flag():
+    said = "qué recordatorios he asignado"
+    assert check_reading(reading(action="view", assigned=True), said).assigned is True
+    assert check_reading(reading(action="create", text="llamar", assigned=True), said).assigned is False   # it belongs to a view only
+
+
 # ---- the checks that stand on their own ----
 
 def test_the_write_refuses_a_recipient_that_is_not_active_in_the_franchise_and_the_executor_refuses_a_non_owner(conn):

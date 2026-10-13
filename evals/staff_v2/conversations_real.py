@@ -3186,6 +3186,26 @@ def rem_for_typed_words_that_name_nobody_of_the_team_write_nothing(scene):
     return ("ok", "") if not _notifications_of(scene, gisela) and not _notifications_of(scene, ramon) else ("WRONG", "written")
 
 
+def rem_for_the_owner_asks_what_was_assigned_and_sees_who_gets_what(scene):
+    gisela = _a_teammate(scene)
+    sent = scene.say("recuérdale a Gisela mañana a las 10 que llame a Valerie", role="owner")
+    scene.say(button=proposal_button(sent, "ok"), role="owner")
+    own = scene.say("recuérdame mañana a las 11 revisar los pagos", role="owner")
+    scene.say(button=proposal_button(own, "ok"), role="owner")
+    shown = text_of(scene.say("Que recordatorios he asignado", role="owner"))
+    if "Gisela Alvarado" in shown and "llamar a Valerie" in shown and "revisar los pagos" not in shown:
+        return "ok", ""
+    return "WRONG", shown[:300]
+
+
+def rem_for_someone_who_is_not_an_owner_is_not_shown_what_was_assigned(scene):
+    gisela = _a_teammate(scene)
+    sent = scene.say("recuérdale a Gisela mañana a las 10 que llame a Valerie", role="owner")
+    scene.say(button=proposal_button(sent, "ok"), role="owner")
+    shown = text_of(scene.say("Que recordatorios he asignado"))   # a salesperson
+    return ("ok", "") if "valerie" not in shown.lower() else ("WRONG", shown[:300])
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
 
