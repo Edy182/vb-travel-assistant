@@ -304,6 +304,11 @@ export default function ViajesPage() {
                             </TableCell>
                             <TableCell>
                               {v.destino}
+                              {v.opciones ? (
+                                <span className="ml-1.5 whitespace-nowrap rounded-full border border-gray-300 px-1.5 py-0.5 text-[11px] font-normal text-gray-500 dark:border-gray-700 dark:text-gray-400">
+                                  {v.opciones} opciones
+                                </span>
+                              ) : null}
                               {v.hotel ? (
                                 <span className="block text-xs text-gray-400">
                                   {v.hotel}
