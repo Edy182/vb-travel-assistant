@@ -311,3 +311,33 @@ def test_the_question_which_quote_to_convert_tells_two_options_of_one_trip_apart
     sent = ask_which_quote(conn, user, found, "Julián aceptó")["output"]
     shown = str(sent)
     assert "folio" in shown and "Mayoreo Sol" in shown and "Otro Mayorista" in shown            # the two rows are not identical any more
+
+
+# ---------------- a price that was read but not as a total (2026-10-12, Edgar's chat) ----------------
+
+def per_person_reading():
+    return reading(**{**FULL, "price_basis": "per_person"})
+
+
+def test_a_price_read_per_person_is_asked_with_its_amount_and_two_buttons_and_nothing_is_written(scene):
+    scene.model.will(route(1), per_person_reading())
+    asked = scene.say(MESSAGE)
+    body = bodies(asked)[0]
+    assert "Leí $48,000" in body and "¿Es el total del viaje, o es por persona?" in body
+    assert [b["label"] for _, m in asked for b in m.get("buttons", [])] == ["Es el total", "Es por persona"]
+    assert len(operations(scene)) == 0
+
+
+def test_the_tap_on_it_is_the_total_proposes_with_that_price(scene):
+    scene.model.will(route(1), per_person_reading())
+    asked = scene.say(MESSAGE)
+    proposed = scene.say(button=option_button(asked, "Es el total"))
+    assert "Precio: $48,000" in bodies(proposed)[0] and "¿La registro así?" in bodies(proposed)[0]
+
+
+def test_the_tap_on_per_person_asks_the_total_saying_so(scene):
+    scene.model.will(route(1), per_person_reading())
+    asked = scene.say(MESSAGE)
+    again = scene.say(button=option_button(asked, "Es por persona"))
+    assert "Ese precio es por persona ($48,000 MXN). Dime el total del viaje, para todos los pasajeros." in bodies(again)[0]
+    assert len(operations(scene)) == 0
