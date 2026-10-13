@@ -113,6 +113,13 @@ export default function Login() {
           <p className="text-xs text-gray-500 dark:text-gray-500">
             ¿Problemas para entrar? Escríbele a quien administra tu agencia.
           </p>
+          <p className="mt-2 text-xs text-gray-500 dark:text-gray-500">
+            Al entrar, tus datos se tratan como explica el{" "}
+            <a href="/privacy" className="underline hover:text-gray-700">
+              aviso de privacidad
+            </a>
+            .
+          </p>
         </div>
       </div>
     </div>
