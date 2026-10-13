@@ -241,7 +241,7 @@ def test_the_owner_sees_what_was_set_for_others_by_any_owner_and_not_their_own_a
     scene = assigned_scene(owner_scene, duck)
     scene.model.will(route10(), reading(action="view", scope="assigned"))
     shown = text_of(scene.say("qué recordatorios he asignado"))
-    assert "Hay 2 recordatorios pendientes puestos a otras personas del equipo" in shown
+    assert "Hay 2 recordatorios puestos a otras personas del equipo sin cerrar" in shown
     assert "Edgar Duarte Mena → Gisela Alvarado: llamar a Valerie" in shown and "Adriana Cruz → Ramón Ortega: cobrar el abono" in shown
     assert "mi propio pendiente" not in shown
 
@@ -251,7 +251,7 @@ def test_a_view_that_does_not_say_whose_shows_an_owner_their_own_list_and_below_
     scene.model.will(route10(), reading(action="view", scope="all"))
     shown = text_of(scene.say("qué recordatorios tengo"))
     assert "Tienes 1 recordatorio pendiente" in shown and "mi propio pendiente" in shown
-    assert shown.index("mi propio pendiente") < shown.index("Hay 2 recordatorios pendientes puestos a otras personas") < shown.index("Adriana Cruz → Ramón Ortega")
+    assert shown.index("mi propio pendiente") < shown.index("Hay 2 recordatorios puestos a otras personas") < shown.index("Adriana Cruz → Ramón Ortega")
 
 
 def test_scope_mine_is_only_the_persons_own_list(owner_scene, duck):
@@ -270,6 +270,26 @@ def test_a_person_who_is_not_an_owner_asking_for_all_gets_only_their_own_list_wi
     assert "mi pendiente" in shown and "llamar a Valerie" not in shown and "solo el dueño" not in shown
 
 
+def test_a_reminder_that_already_went_out_stays_in_the_list_until_the_person_closes_it(owner_scene, duck):
+    scene = owner_scene
+    gisela = make_salesperson(scene.conn, scene.tenant)
+    named(scene.conn, gisela, "Gisela Alvarado")
+    sent, _ = create_reminder(scene.conn, scene.tenant, gisela, "llamar a Valerie", datetime(2026, 10, 2, 10, 0), ZONE, created_by=scene.person)
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE notifications SET status = 'sent' WHERE id = %s", (sent.id,))
+    scene.conn.commit()
+    for scope, ask in (("assigned", "qué recordatorios he asignado"), ("all", "qué recordatorios tengo")):
+        scene.model.will(route10(), reading(action="view", scope=scope))
+        shown = text_of(scene.say(ask))
+        assert "Edgar Duarte Mena → Gisela Alvarado: llamar a Valerie" in shown and "ya se le avisó, falta que lo marque" in shown
+    for status in ("done", "dismissed"):   # once she closes it, it leaves the list
+        with scene.conn.cursor() as cur:
+            cur.execute("UPDATE notifications SET status = %s WHERE id = %s", (status, sent.id))
+        scene.conn.commit()
+        scene.model.will(route10(), reading(action="view", scope="assigned"))
+        assert "No hay recordatorios puestos a otras personas del equipo sin cerrar" in text_of(scene.say("qué recordatorios he asignado"))
+
+
 def test_someone_who_is_not_an_owner_cannot_see_what_was_assigned(scene, duck):
     gisela = make_salesperson(scene.conn, scene.tenant)
     create_reminder(scene.conn, scene.tenant, gisela, "llamar a Valerie", datetime(2026, 10, 2, 10, 0), ZONE, created_by=scene.person)
@@ -284,7 +304,7 @@ def test_nothing_assigned_is_said_and_another_franchises_reminders_are_not_liste
     foreign_owner, foreign_person = make_salesperson(conn, foreign_tenant), make_salesperson(conn, foreign_tenant)
     create_reminder(conn, foreign_tenant, foreign_person, "de otra franquicia", datetime(2026, 10, 2, 10, 0), ZONE, created_by=foreign_owner)
     scene.model.will(route10(), reading(action="view", scope="assigned"))
-    assert "No hay recordatorios pendientes puestos a otras personas del equipo" in text_of(scene.say("qué recordatorios he asignado"))
+    assert "No hay recordatorios puestos a otras personas del equipo sin cerrar" in text_of(scene.say("qué recordatorios he asignado"))
 
 
 def test_only_a_view_keeps_the_scope():

@@ -310,7 +310,7 @@ def create_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
 
 def _assigned_items(conn, user: User) -> tuple[list[dict], int]:
     given, total = list_assigned(conn, user["tenant_id"])
-    return [{"text": r.text, "when": r.when.isoformat(timespec="minutes"), "operation": None, "person": name, "by": by} for r, name, by in given], total
+    return [{"text": r.text, "when": r.when.isoformat(timespec="minutes"), "operation": None, "person": name, "by": by, "sent": r.status != "pending"} for r, name, by in given], total
 
 
 def view_step(conn, user: User, *, scope: str = "all") -> dict:

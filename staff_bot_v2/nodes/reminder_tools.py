@@ -162,14 +162,15 @@ def list_reminders(conn, tenant_id: int, salesperson_id: int, limit: int = MAX_L
 
 
 def list_assigned(conn, tenant_id: int, limit: int = MAX_LISTED) -> tuple[list[tuple[ReminderRow, str, str]], int]:
-    """(the PENDING reminders of THIS franchise that someone set for somebody else, each with who gets it and who set it, soonest first, how many there are in all). Whoever asks is checked by the caller (an owner):
-    what each person sets for themselves is their own agenda and is not here (document 44)."""
-    where = "WHERE n.tenant_id = %s AND n.created_by IS NOT NULL AND n.vendedor_id <> n.created_by AND n.type = 'requested_reminder' AND n.status = 'pending' "
+    """(the reminders of THIS franchise that someone set for somebody else and are NOT closed yet, each with who gets it and who set it, soonest first, how many there are in all). «Not closed» is pending, claimed or SENT:
+    one that already went out stays here until the person marks it done, moves it or removes it, because the owner who set it wants to know it is still open (Edgar, 2026-10-13: it vanished from the list at the hour it fired).
+    Whoever asks is checked by the caller (an owner): what each person sets for themselves is their own agenda and is not here (document 44)."""
+    where = "WHERE n.tenant_id = %s AND n.created_by IS NOT NULL AND n.vendedor_id <> n.created_by AND n.type = 'requested_reminder' AND n.status = ANY(%s) "
     joins = ", v.nombre, cb.nombre FROM notifications n JOIN vendedores v ON v.id = n.vendedor_id AND v.tenant_id = n.tenant_id JOIN vendedores cb ON cb.id = n.created_by AND cb.tenant_id = n.tenant_id "
     with conn.cursor() as cur:
-        cur.execute(SELECT.replace("FROM notifications n ", joins, 1) + where + "ORDER BY n.expires_at, n.id LIMIT %s", (tenant_id, limit))
+        cur.execute(SELECT.replace("FROM notifications n ", joins, 1) + where + "ORDER BY n.expires_at, n.id LIMIT %s", (tenant_id, list(ALIVE), limit))
         rows = [(ReminderRow(*r[:-2]), r[-2], r[-1]) for r in cur.fetchall()]
-        cur.execute("SELECT count(*) FROM notifications n WHERE n.tenant_id = %s AND n.created_by IS NOT NULL AND n.vendedor_id <> n.created_by AND n.type = 'requested_reminder' AND n.status = 'pending'", (tenant_id,))
+        cur.execute("SELECT count(*) FROM notifications n WHERE n.tenant_id = %s AND n.created_by IS NOT NULL AND n.vendedor_id <> n.created_by AND n.type = 'requested_reminder' AND n.status = ANY(%s)", (tenant_id, list(ALIVE)))
         total = cur.fetchone()[0]
     conn.commit()
     return rows, total
