@@ -5,17 +5,15 @@
  */
 export const LEGAL = {
   /** The commercial name. Today «Voyage» is a working name that is going to change. */
-  brand: "[PENDIENTE: nombre comercial]",
+  brand: "Voyage",
   /** Who provides the service and is responsible for the data of the people who use it: legal name. */
-  provider: "[PENDIENTE: razón social o nombre de quien presta el servicio]",
-  /** RFC of the provider. */
-  rfc: "[PENDIENTE: RFC]",
+  provider: "Edgar Josue Duarte Albarran",
   /** Address for notices. */
   address: "[PENDIENTE: domicilio]",
   /** Where people send their ARCO requests. */
   privacyEmail: "[PENDIENTE: correo de privacidad]",
-  /** Days to answer an ARCO request. To be confirmed against the 2025 law. */
-  arcoDays: "[PENDIENTE: plazo de respuesta]",
+  /** Days to answer an ARCO request: the term of the previous law; the lawyer confirms it against the 2025 law. */
+  arcoDays: "20 días hábiles",
   updatedAt: "13 de octubre de 2026 (borrador)",
 } as const;
 

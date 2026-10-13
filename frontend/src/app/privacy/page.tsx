@@ -29,8 +29,8 @@ export default function PrivacyPage() {
 
       <H2>1. Responsable</H2>
       <P>
-        El responsable del tratamiento de tus datos es <F value={LEGAL.provider} /> (RFC <F value={LEGAL.rfc} />
-        ), con domicilio en <F value={LEGAL.address} />. Para cualquier asunto de privacidad escribe a{" "}
+        El responsable del tratamiento de tus datos es <F value={LEGAL.provider} />, con domicilio en{" "}
+        <F value={LEGAL.address} />. Para cualquier asunto de privacidad escribe a{" "}
         <F value={LEGAL.privacyEmail} />.
       </P>
 
