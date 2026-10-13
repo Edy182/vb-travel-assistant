@@ -48,7 +48,7 @@ def enabled() -> bool:
 
 
 class AssistStep(BaseModel):
-    tool: Literal["ask", "reply", "upload_link", "discard"] = Field(description="The ONE tool to call. discard: the person clearly asks to throw away THIS registration in progress (the code asks them to confirm first). ask: something is missing or incomplete and only the person can say it. reply: the message is not data of this registration, or there is nothing to ask. upload_link: the person says they will upload or have an exported chat or a zip of a conversation.")
+    tool: Literal["ask", "reply", "upload_link", "discard", "read_file"] = Field(description="The ONE tool to call. read_file: the person says the data is in the FILE they already sent for this registration and the registration has kept files; the code reads the file again for what is still missing. discard: the person clearly asks to throw away THIS registration in progress (the code asks them to confirm first). ask: something is missing or incomplete and only the person can say it. reply: the message is not data of this registration, or there is nothing to ask. upload_link: the person says they will upload or have an exported chat or a zip of a conversation.")
     text: str | None = Field(default=None, description="The question (ask) or the short explanation (reply), in Mexican Spanish, plain text, at most two short sentences. Null with upload_link.")
 
 
@@ -65,6 +65,7 @@ Tools:
 - ask(text): ONE short question that asks only for what is missing or incomplete (the DAY when only a month was given, or which of two things they mean). The person's answer comes back to you alone, read with your question in front of it.
 - reply(text): the message is not data of this registration (a question, a greeting, another request) or there is nothing to ask: say in one or two short sentences what you could not do and what you need (the data of the operation: dates, price, commission...).
 - discard(): the person clearly asks, in any words, to throw away THIS registration in progress. The code asks them to confirm before anything is lost; it takes no text. It is not for a sale or quote that is already saved: asking to cancel one of those is another request, and then you reply.
+- read_file(): the person says the data you need (a price, a supplier, a date...) is in the FILE or document they already sent for this registration. Use it ONLY when the line «Files kept with this registration» says there is at least one. The code reads the file again for what is still missing and goes on; it takes no text. If there is no file kept, do not use it: reply that you have no file for this registration and ask for the data.
 - upload_link(): the person says they are going to upload or send, or have sent, an EXPORTED chat or a .zip or .txt file of a conversation (WhatsApp does not let the bot receive those as attachments). The code gives them the link; it takes no text.
 
 A date is complete with a day and a month (the year is the next such date after today when it is not said). A month alone, a fuzzy period of the month or a week that is not named are incomplete: ask the day.
@@ -107,7 +108,7 @@ def _facts(data: OperationData) -> dict:
     return {key: (value.isoformat() if isinstance(value, date) else str(value)) for key, value in raw.items() if value not in (None, "", ())}
 
 
-def _prompt(data: OperationData, message: str, today: date, *, asked: list[str] | None, fixing: bool, dropped: dict, question: str | None, first_message: bool = False) -> str:
+def _prompt(data: OperationData, message: str, today: date, *, asked: list[str] | None, fixing: bool, dropped: dict, question: str | None, first_message: bool = False, kept_files: int = 0) -> str:
     if first_message:
         what = "There is no registration yet: this is the person's first message and the fixed reader found no trip data in it."
     elif fixing:
@@ -119,17 +120,19 @@ def _prompt(data: OperationData, message: str, today: date, *, asked: list[str] 
     if question:
         what += f" Its question was written by you earlier: {json.dumps(question, ensure_ascii=False)}. The message is the ANSWER to it."
     thrown = f"\nThe fixed reader threw away: {json.dumps(dropped, ensure_ascii=False)}" if dropped else ""
-    return (f"Today is {today.isoformat()}.\nThe registration has: {json.dumps(_facts(data), ensure_ascii=False)}\n{what}{thrown}\nMessage: {json.dumps(message, ensure_ascii=False)}")
+    return (f"Today is {today.isoformat()}.\nThe registration has: {json.dumps(_facts(data), ensure_ascii=False)}\nFiles kept with this registration (already read once): {kept_files}.\n{what}{thrown}\nMessage: {json.dumps(message, ensure_ascii=False)}")
 
 
 def assist(conn, tenant_id: int, adapter, *, data: OperationData, message: str, today: date, asked: list[str] | None = None, fixing: bool = False, dropped: dict | None = None,
-           question: str | None = None, first_message: bool = False, salesperson_id: int | None = None) -> AssistStep | None:
+           question: str | None = None, first_message: bool = False, salesperson_id: int | None = None, kept_files: int = 0) -> AssistStep | None:
     """The agent's turn for a message the fixed reading could not use: an `AssistStep`, or None when it said nothing usable (the caller keeps its fixed note). Raises `llm.InvalidOutputError` if the model
     cannot fill the schema twice: the caller keeps its fixed note too."""
     step = spend.call_model_with_spend(conn, tenant_id, NODE, adapter, system=SYSTEM_PROMPT,
-                                       user=_prompt(data, message, today, asked=asked, fixing=fixing, dropped=dropped or {}, question=question, first_message=first_message),
+                                       user=_prompt(data, message, today, asked=asked, fixing=fixing, dropped=dropped or {}, question=question, first_message=first_message, kept_files=kept_files),
                                        schema=AssistStep, salesperson_id=salesperson_id, max_tokens=MAX_OUTPUT_TOKENS).output
-    if step.tool in ("upload_link", "discard"):   # no text: the code builds the link / asks the confirmation (the agent never sees a token or deletes anything)
+    if step.tool == "read_file" and kept_files == 0:   # there is nothing to read: the claim is corrected here, never trusted
+        return AssistStep(tool="reply", text="No tengo ningún archivo guardado con este registro. Dime el dato y lo apunto.")
+    if step.tool in ("upload_link", "discard", "read_file"):   # no text: the code builds the link / asks the confirmation / reads the file (the agent never sees a token, deletes anything or opens a file itself)
         return AssistStep(tool=step.tool, text=None)
     text = " ".join((step.text or "").split())[:MAX_TEXT_CHARS]
     tool = "reply" if first_message and step.tool == "ask" else step.tool   # there is no draft yet to store a question with: it is said, not stored

@@ -139,6 +139,7 @@ class Extraction:
     dropped: dict[str, str] = field(default_factory=dict)  # field name -> why the value was thrown away
     price_unit_unclear: bool = False                       # the price was read but not as a total: ask
     not_remembered: tuple[str, ...] = ()                   # the pieces the person said they do not remember: «commission», «supplier» or «all» (what they were asked)
+    price_read: dict | None = None                         # {"amount", "basis"}: WHAT was read when it was not a total, so the question can show it («Leí $28,540. ¿Es el total o por persona?») instead of asking blind (2026-10-12, Edgar)
 
     def forgot(self, name: str) -> bool:
         return "all" in self.not_remembered or name in self.not_remembered
@@ -272,12 +273,14 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
                     doubts[name] = "the date is in the past"
 
     price_unit_unclear = False
+    price_read = None
     if "price" in values:
         amount = _decimal(values["price"])
         if amount is None or _is_percentage(values["price"], quotes["price"]):
             dropped["price"] = "not an amount"
         elif output.price_basis != "total":
             price_unit_unclear = True
+            price_read = {"amount": str(amount), "basis": output.price_basis}
             dropped["price"] = f"the price is not stated as a total ({output.price_basis})"
         else:
             fields["price"] = amount
@@ -328,7 +331,7 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
         fields.pop("price", None)
         dropped["price"] = "the amount is in a currency the bot does not handle for now"
     forgotten = tuple(word for word in said if word in ("commission", "supplier", "all")) or (("all",) if said and said[0] in ("true", "yes", "sí", "si", "1") else ())
-    return Extraction(OperationData(**fields), doubts, dropped, price_unit_unclear, forgotten)
+    return Extraction(OperationData(**fields), doubts, dropped, price_unit_unclear, forgotten, price_read)
 
 
 def _user_prompt(material: str, today: date, asked: list[str] | None = None, correcting: str | None = None, question: str | None = None) -> str:

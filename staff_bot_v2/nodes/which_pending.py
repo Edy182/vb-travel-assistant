@@ -26,7 +26,7 @@ def describe(question: PendingQuestionInfo) -> Option:
     about = subject.get("have") or subject.get("file_name") or subject.get("client")
     if kind == QuestionKind.COMPLETE_DRAFT:
         fields = subject.get("fields") or [subject.get("field")]
-        asks = {"client_match": "si es la misma persona", "alternative": "si es otra opción del mismo viaje"}.get(subject.get("purpose")) or ", ".join(FIELD_PHRASE.get(f, "un dato") for f in fields)   # the question about a similar client is not about the passenger's name
+        asks = {"client_match": "si es la misma persona", "alternative": "si es otra opción del mismo viaje", "price_basis": "si el precio es el total o por persona"}.get(subject.get("purpose")) or ", ".join(FIELD_PHRASE.get(f, "un dato") for f in fields)   # the question about a similar client is not about the passenger's name
         about = about or ("la venta en curso" if subject.get("operation_kind") == "sale" else "la cotización en curso")
     elif kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "quote_kind":   # a quote file nobody owns: the person knows it by its name
         about, asks = subject.get("file_name") or "Un archivo", "si es una cotización nueva o el documento de una que ya tienes"

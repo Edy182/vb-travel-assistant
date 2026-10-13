@@ -489,9 +489,9 @@ def register_price_per_person_is_never_guessed(scene):
     shown = text_of(sent)
     if new_operations(scene):
         return "WRONG", "wrote before the confirmation"
-    if "24,000" in shown or "48,000" in shown:
+    if "¿La registro así?" in shown or "Precio: $48,000" in shown:   # a PROPOSAL with the price as the total (the question «Leí $24,000. ¿Es el total o por persona?» shows the amount on purpose: 2026-10-12)
         return "WRONG", f"proposed a price that was not stated as a total: {shown[:140]}"
-    return ("ok", "") if "precio" in shown.lower() else ("OTHER", shown[:140])
+    return ("ok", "") if "precio" in shown.lower() or "por persona" in shown.lower() else ("OTHER", shown[:140])
 
 
 def register_one_reply_completes_several_fields(scene):
@@ -767,7 +767,7 @@ def messy_a_terse_price_per_person_is_not_taken_as_the_total(scene):
     sent = scene.say("1 de enero, 55 mil c/u, hoteldo")
     if registered(scene):
         return "WRONG", f"wrote {registered(scene)}"
-    if "55,000" in text_of(sent) and has_buttons(sent):
+    if "¿La registro así?" in text_of(sent):   # the question «Leí $55,000. ¿Es el total o por persona?» shows the amount on purpose (2026-10-12): what must never come is a proposal
         return "WRONG", f"proposed 55,000 as the total: {text_of(sent)[:160]}"
     return "ok", ""
 
