@@ -113,6 +113,7 @@ export default function ViajesPage() {
   const [mesElegido, setMesElegido] = useState(TODOS);
   const [elegido, setElegido] = useState<Viaje | null>(null);
   const [abierto, setAbierto] = useState(false);
+  const [desplegados, setDesplegados] = useState<Set<number>>(new Set());   // los viajes con varias opciones que se abrieron en la lista
 
   const gente = useMemo(
     () => [...new Set(viajes.map((v) => v.vendedor_nombre).filter(Boolean))],
@@ -138,16 +139,40 @@ export default function ViajesPage() {
     });
   }, [viajes, busqueda, staff, estatus, mesElegido]);
 
+  // Un viaje con varias opciones es UNA fila (la que cuenta: la venta si ya hay, si no la cotización abierta más reciente) y las demás cuelgan de ella al abrirla.
+  const { unidades, hijasDe, hijas } = useMemo(() => {
+    const porViaje = new Map<number, Viaje[]>();
+    for (const v of filtrados) {
+      if (!v.opciones || v.grupo_viaje == null) continue;
+      porViaje.set(v.grupo_viaje, [...(porViaje.get(v.grupo_viaje) ?? []), v]);
+    }
+    const cuenta = (grupo: Viaje[]) =>
+      grupo.find((v) => v.estatus === "vendida") ??
+      [...grupo].filter((v) => v.estatus === "cotizada").sort((a, b) => b.id - a.id)[0] ??
+      [...grupo].sort((a, b) => b.id - a.id)[0];
+    const representantes = new Map<number, Viaje>();
+    for (const [clave, grupo] of porViaje) representantes.set(clave, cuenta(grupo));
+    const hijasDe = new Map<number, Viaje[]>();
+    const hijas = new Set<number>();
+    for (const [clave, grupo] of porViaje) {
+      const rep = representantes.get(clave)!;
+      const otras = grupo.filter((v) => v.id !== rep.id).sort((a, b) => b.id - a.id);
+      hijasDe.set(rep.id, otras);
+      for (const v of otras) hijas.add(v.id);
+    }
+    return { unidades: filtrados.filter((v) => !hijas.has(v.id)), hijasDe, hijas };
+  }, [filtrados]);
+
   // Agrupados por mes de reserva, del más reciente al más viejo.
   const grupos = useMemo(() => {
     const m = new Map<string, Viaje[]>();
-    for (const v of filtrados) {
+    for (const v of unidades) {
       const k = mesDe(v);
       if (!m.has(k)) m.set(k, []);
       m.get(k)!.push(v);
     }
     return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
-  }, [filtrados]);
+  }, [unidades]);
 
   // Una venta en pesos vale lo que dice; en otra moneda, los pesos que de verdad
   // se pagaron más el resto (lo que falta por pagar) estimado con la tasa del día
@@ -173,7 +198,7 @@ export default function ViajesPage() {
           detalle={
             cargando
               ? "Cargando…"
-              : `${filtrados.length} registro${filtrados.length !== 1 ? "s" : ""} · toca uno para verlo completo`
+              : `${unidades.length} registro${unidades.length !== 1 ? "s" : ""} · toca uno para verlo completo`
           }
         />
 
@@ -279,7 +304,8 @@ export default function ViajesPage() {
                           </span>
                         </TableHeaderCell>
                       </TableRow>
-                      {delMes.map((v) => {
+                      {delMes.flatMap((v) => [v, ...(desplegados.has(v.id) ? hijasDe.get(v.id) ?? [] : [])]).map((v) => {
+                        const hija = hijas.has(v.id);
                         const falta = (v.precio_venta || 0) - (v.abonado || 0);
                         const c = cuando(v.fecha_limite_pago);
                         return (
@@ -289,9 +315,10 @@ export default function ViajesPage() {
                               setElegido(v);
                               setAbierto(true);
                             }}
-                            className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900"
+                            className={cx("cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900", hija && "bg-gray-50/70 dark:bg-gray-900/40")}
                           >
                             <TableCell className="font-medium text-gray-900 dark:text-gray-50">
+                              {hija ? <span className="mr-1.5 text-gray-400">↳</span> : null}
                               {v.cliente_nombre}
                               {v.folio ? (
                                 <span className="ml-1.5 text-xs font-normal text-gray-400">
@@ -304,10 +331,23 @@ export default function ViajesPage() {
                             </TableCell>
                             <TableCell>
                               {v.destino}
-                              {v.opciones ? (
-                                <span className="ml-1.5 whitespace-nowrap rounded-full border border-gray-300 px-1.5 py-0.5 text-[11px] font-normal text-gray-500 dark:border-gray-700 dark:text-gray-400">
-                                  {v.opciones} opciones
-                                </span>
+                              {v.opciones && !hija ? (
+                                <button
+                                  type="button"
+                                  aria-expanded={desplegados.has(v.id)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDesplegados((antes) => {
+                                      const ahora = new Set(antes);
+                                      if (ahora.has(v.id)) ahora.delete(v.id);
+                                      else ahora.add(v.id);
+                                      return ahora;
+                                    });
+                                  }}
+                                  className="ml-1.5 whitespace-nowrap rounded-full border border-gray-300 px-2 py-0.5 text-[11px] font-medium text-gray-600 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                                >
+                                  {desplegados.has(v.id) ? "▾" : "▸"} {v.opciones} opciones
+                                </button>
                               ) : null}
                               {v.hotel ? (
                                 <span className="block text-xs text-gray-400">
