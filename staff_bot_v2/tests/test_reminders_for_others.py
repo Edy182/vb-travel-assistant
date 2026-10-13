@@ -1,0 +1,225 @@
+# -*- coding: utf-8 -*-
+"""An OWNER sets a reminder for someone of their team (2026-10-12, Edgar; document 11, «a reminder for someone else»). The reading only says WHO the words name (`for_person`); the code decides the rest: only an owner, the person
+is found in THIS franchise's active team, one match is taken, several are asked, none is said; the reminder is the recipient's (REC-05) with `created_by` the owner; the notice says who set it. The model is scripted here: these tests
+prove the checks and the wiring, not what a model reads (that is measured with the real model)."""
+from __future__ import annotations
+
+from datetime import datetime
+
+import pytest
+
+from staff_bot_v2 import confirm, reminder_flow
+from staff_bot_v2.nodes.duckling import Reading
+from staff_bot_v2.nodes.interpret_reminder import ReminderIntent, ReminderReading, check_reading, merge
+from staff_bot_v2.nodes.reminder_tools import ReminderConflict, create_reminder, team_matches
+from staff_bot_v2.notify import reminder_message
+from staff_bot_v2.tests._factories import make_salesperson, make_tenant
+from staff_bot_v2.tests.test_reminder_flow import FRIDAY, ZONE, duck, reading, route10, text_of  # noqa: F401
+from staff_bot_v2.tests.test_register_flow import conn, proposal_button  # noqa: F401
+from staff_bot_v2.tests.test_turn import Scene, link_secret, scene  # noqa: F401
+
+
+def named(conn, person, name, *, whatsapp=None):
+    with conn.cursor() as cur:
+        cur.execute("UPDATE vendedores SET nombre = %s" + (", whatsapp = %s" if whatsapp is not None else "") + " WHERE id = %s", (name, *((whatsapp,) if whatsapp is not None else ()), person))
+    conn.commit()
+
+
+@pytest.fixture()
+def owner_scene(conn, tmp_path):
+    scene = Scene(conn, tmp_path, owner=True)
+    named(conn, scene.person, "Edgar Duarte Mena")
+    return scene
+
+
+def for_gisela(duck, **more):
+    duck["el viernes"] = [Reading(datetime(2026, 10, 2, 0, 0), "day")]
+    return reading(text="llamar a Valerie", literal_when="el viernes", proposed_when=FRIDAY.isoformat(timespec="minutes"), for_person="Gisela", **more)
+
+
+def rows_for(scene, person):
+    return scene.rows("SELECT text, status, created_by, vendedor_id FROM notifications WHERE tenant_id = %s AND vendedor_id = " + str(int(person)) + " ORDER BY id")
+
+
+# ---- the reading ----
+
+def test_the_name_must_be_in_the_message_and_only_a_new_reminder_keeps_it():
+    said = "recuérdale a Gisela el viernes que llame a Valerie"
+    got = check_reading(ReminderReading(action="create", text="llamar a Valerie", literal_when="el viernes", day="2026-10-02", time=None, operation_ref=None, which=None, for_person="Gisela"), said)
+    assert got.for_person == "Gisela"
+    made_up = check_reading(ReminderReading(action="create", text="llamar", literal_when=None, day=None, time=None, operation_ref=None, which=None, for_person="Zoraida"), said)
+    assert made_up.for_person is None                                                              # a name that is not in the message was made up
+    other = check_reading(ReminderReading(action="postpone", text=None, literal_when=None, day=None, time=None, operation_ref=None, which=None, for_person="Gisela"), said)
+    assert other.for_person is None                                                                # only a NEW reminder is for someone else
+
+
+def test_an_answer_about_the_day_keeps_who_it_is_for():
+    prior = ReminderIntent("create", "llamar a Valerie", None, None, None, None, False, None, "Gisela", 7, "Gisela Alvarado")
+    got = check_reading(ReminderReading(action="create", text=None, literal_when="el viernes", day="2026-10-02", time=None, operation_ref=None, which=None), "el viernes")
+    merged = merge(prior, got)
+    assert (merged.for_person, merged.for_person_id, merged.for_person_name) == ("Gisela", 7, "Gisela Alvarado")
+
+
+# ---- the conversation ----
+
+def test_an_owner_sets_a_reminder_for_a_person_of_the_team_and_it_is_the_recipients(owner_scene, duck):
+    scene = owner_scene
+    gisela = make_salesperson(scene.conn, scene.tenant)
+    named(scene.conn, gisela, "Gisela Alvarado")
+    scene.model.will(route10(), for_gisela(duck))
+    sent = scene.say("recuérdale a Gisela el viernes que llame a Valerie")
+    assert "Esto entendí del recordatorio para Gisela Alvarado:" in text_of(sent) and "llamar a Valerie" in text_of(sent)
+    assert rows_for(scene, gisela) == [] and rows_for(scene, scene.person) == []                  # nothing is written before the tap
+    done = scene.say(button=proposal_button(sent, "ok"))
+    assert "Listo, le aviso a Gisela Alvarado: llamar a Valerie" in text_of(done)
+    assert rows_for(scene, gisela) == [("llamar a Valerie", "pending", scene.person, gisela)]       # hers, created by the owner
+    assert rows_for(scene, scene.person) == []                                                    # not in the owner's own list
+
+
+def test_someone_who_is_not_an_owner_is_told_it_is_for_owners_and_nothing_is_written(scene, duck):
+    gisela = make_salesperson(scene.conn, scene.tenant)
+    named(scene.conn, gisela, "Gisela Alvarado")
+    scene.model.will(route10(), for_gisela(duck))
+    sent = scene.say("recuérdale a Gisela el viernes que llame a Valerie")
+    assert "solo el dueño de la franquicia puede ponerle recordatorios a otra persona" in text_of(sent)
+    assert rows_for(scene, gisela) == []
+
+
+def test_a_name_that_is_not_in_the_team_is_said_and_another_franchises_people_do_not_exist(owner_scene, duck, conn):
+    scene = owner_scene
+    foreign_tenant = make_tenant(conn)
+    foreign = make_salesperson(conn, foreign_tenant)
+    named(conn, foreign, "Gisela Alvarado")                                                         # a Gisela, but of ANOTHER franchise
+    scene.model.will(route10(), for_gisela(duck))
+    sent = scene.say("recuérdale a Gisela el viernes que llame a Valerie")
+    assert "no encontré a «Gisela» en tu equipo" in text_of(sent) and rows_for(scene, foreign) == []
+
+
+def test_two_people_that_fit_are_asked_and_the_tap_decides(owner_scene, duck):
+    scene = owner_scene
+    first, second = make_salesperson(scene.conn, scene.tenant), make_salesperson(scene.conn, scene.tenant)
+    named(scene.conn, first, "Gisela Alvarado")
+    named(scene.conn, second, "Gisela Núñez")
+    scene.model.will(route10(), for_gisela(duck))
+    asked = scene.say("recuérdale a Gisela el viernes que llame a Valerie")
+    assert "Hay varias personas que se parecen a «Gisela»" in text_of(asked)
+    buttons = [b for _, body in asked for b in [*(body.get("buttons") or []), *(body.get("rows") or [])]]
+    pick = next(b["id"] for b in buttons if b["label"] == "Gisela Núñez")
+    proposed = scene.say(button=pick)
+    assert "para Gisela Núñez" in text_of(proposed)
+    scene.say(button=proposal_button(proposed, "ok"))
+    assert rows_for(scene, second) and rows_for(scene, first) == []
+
+
+def test_the_owners_own_name_is_just_their_own_reminder(owner_scene, duck):
+    scene = owner_scene
+    duck["el viernes"] = [Reading(datetime(2026, 10, 2, 0, 0), "day")]
+    scene.model.will(route10(), reading(text="llamar a Valerie", literal_when="el viernes", proposed_when=FRIDAY.isoformat(timespec="minutes"), for_person="Edgar"))
+    sent = scene.say("recuérdale a Edgar el viernes que llame a Valerie")
+    assert "Esto entendí del recordatorio:" in text_of(sent) and " para " not in text_of(sent).split("\n")[0]
+    scene.say(button=proposal_button(sent, "ok"))
+    assert rows_for(scene, scene.person) == [("llamar a Valerie", "pending", None, scene.person)]    # no `created_by`: it is their own
+
+
+def test_a_person_with_no_whatsapp_number_cannot_be_told(owner_scene, duck):
+    scene = owner_scene
+    gisela = make_salesperson(scene.conn, scene.tenant, whatsapp="")
+    named(scene.conn, gisela, "Gisela Alvarado")
+    scene.model.will(route10(), for_gisela(duck))
+    sent = scene.say("recuérdale a Gisela el viernes que llame a Valerie")
+    assert "Gisela Alvarado no tiene número de WhatsApp registrado" in text_of(sent) and rows_for(scene, gisela) == []
+
+
+# ---- the checks that stand on their own ----
+
+def test_the_write_refuses_a_recipient_that_is_not_active_in_the_franchise_and_the_executor_refuses_a_non_owner(conn):
+    tenant, other = make_tenant(conn), make_tenant(conn)
+    owner, away = make_salesperson(conn, tenant, owner=True), make_salesperson(conn, other)
+    when = datetime(2026, 10, 2, 9, 0)
+    with pytest.raises(ReminderConflict, match="ya no está en tu equipo"):
+        create_reminder(conn, tenant, away, "x", when, ZONE, created_by=owner)                       # a person of another franchise
+    proposal = confirm.Proposal(1, "create_reminder", {"text": "x", "when": when.isoformat(timespec="minutes"), "for_person_id": away, "for_person_name": "Otra"}, "pending", None, None, None, None, None)
+    with pytest.raises(confirm.ConflictError):
+        reminder_flow.reminder_executor(tenant, owner, timezone_name=ZONE, is_owner=False)(conn, proposal)   # not an owner
+
+
+def test_the_team_search_is_per_franchise_and_per_active_person(conn):
+    tenant = make_tenant(conn)
+    active, retired = make_salesperson(conn, tenant), make_salesperson(conn, tenant)
+    named(conn, active, "Adriana Lozano")
+    named(conn, retired, "Adriana Pérez")
+    with conn.cursor() as cur:
+        cur.execute("UPDATE vendedores SET activo = FALSE WHERE id = %s", (retired,))
+    conn.commit()
+    assert [m.name for m in team_matches(conn, tenant, "Adriana")] == ["Adriana Lozano"]
+    assert team_matches(conn, make_tenant(conn), "Adriana") == []
+
+
+def test_the_notice_says_who_set_it_inside_the_same_template_variable():
+    now = datetime(2026, 10, 2, 15, 0).replace(tzinfo=__import__("datetime").timezone.utc)
+    base = {"id": 5, "text": "llamar a Valerie", "expires_at": now, "expires_local": datetime(2026, 10, 2, 9, 0), "client": None, "destination": None}
+    _, own = reminder_message(base, now)
+    _, delegated = reminder_message({**base, "created_by": "Edgar Duarte Mena"}, now)
+    assert own["1"] == "llamar a Valerie" and delegated["1"] == "De Edgar: llamar a Valerie"
+
+
+# ---- the owner is told what happened to it (2026-10-12, Edgar: «debería avisarme») ----
+
+def a_delegated_reminder(owner_scene, duck):
+    scene = owner_scene
+    gisela = make_salesperson(scene.conn, scene.tenant)
+    named(scene.conn, gisela, "Gisela Alvarado")
+    scene.model.will(route10(), for_gisela(duck))
+    sent = scene.say("recuérdale a Gisela el viernes que llame a Valerie")
+    scene.say(button=proposal_button(sent, "ok"))
+    [(notice_id,)] = scene.rows("SELECT id FROM notifications WHERE tenant_id = %s AND vendedor_id = " + str(gisela))
+    recipient = {**scene.person_state(person=gisela, role="salesperson"), "name": "Gisela Alvarado"}
+    return gisela, notice_id, recipient
+
+
+def told(scene):
+    return scene.rows("SELECT type, body->>'body' FROM outbox WHERE tenant_id = %s AND vendedor_id = " + str(int(scene.person)) + " AND type = 'text' AND body->>'body' LIKE 'Gisela %%' ORDER BY id")
+
+
+def test_when_the_person_marks_it_done_the_owner_who_set_it_is_told_inside_the_window(owner_scene, duck, monkeypatch):
+    from staff_bot_v2 import notify
+    scene = owner_scene
+    monkeypatch.setattr(notify, "window_is_open", lambda *a, **k: True)
+    gisela, notice_id, recipient = a_delegated_reminder(scene, duck)
+    reminder_flow.button_step(scene.conn, recipient, notice_id, "done", now=datetime(2026, 10, 2, 10, 0))
+    assert scene.rows("SELECT status FROM notifications WHERE tenant_id = %s AND id = " + str(notice_id)) == [("done",)]
+    assert told(scene) == [("text", "Gisela marcó como hecho el recordatorio: llamar a Valerie")]
+
+
+def test_outside_the_window_nothing_is_sent_and_the_action_still_stands(owner_scene, duck, monkeypatch):
+    from staff_bot_v2 import notify
+    scene = owner_scene
+    monkeypatch.setattr(notify, "window_is_open", lambda *a, **k: False)
+    gisela, notice_id, recipient = a_delegated_reminder(scene, duck)
+    reminder_flow.button_step(scene.conn, recipient, notice_id, "done", now=datetime(2026, 10, 2, 10, 0))
+    assert told(scene) == [] and scene.rows("SELECT status FROM notifications WHERE tenant_id = %s AND id = " + str(notice_id)) == [("done",)]
+
+
+def test_the_owner_not_being_told_never_undoes_what_the_person_did(owner_scene, duck, monkeypatch):
+    from staff_bot_v2 import notify, outbound
+    scene = owner_scene
+    monkeypatch.setattr(notify, "window_is_open", lambda *a, **k: True)
+    gisela, notice_id, recipient = a_delegated_reminder(scene, duck)
+    def broken(*a, **k):
+        raise RuntimeError("the outbox is down")
+    monkeypatch.setattr(outbound, "enqueue_message", broken)
+    reminder_flow.button_step(scene.conn, recipient, notice_id, "done", now=datetime(2026, 10, 2, 10, 0))
+    assert scene.rows("SELECT status FROM notifications WHERE tenant_id = %s AND id = " + str(notice_id)) == [("done",)]
+
+
+def test_a_persons_own_reminder_tells_nobody(owner_scene, duck, monkeypatch):
+    from staff_bot_v2 import notify
+    scene = owner_scene
+    monkeypatch.setattr(notify, "window_is_open", lambda *a, **k: True)
+    duck["el viernes"] = [Reading(datetime(2026, 10, 2, 0, 0), "day")]
+    scene.model.will(route10(), reading(text="cobrarle a Javier", literal_when="el viernes", proposed_when=FRIDAY.isoformat(timespec="minutes")))
+    sent = scene.say("recuérdame el viernes cobrarle a Javier")
+    scene.say(button=proposal_button(sent, "ok"))
+    [(notice_id,)] = scene.rows("SELECT id FROM notifications WHERE tenant_id = %s")
+    reminder_flow.button_step(scene.conn, scene.person_state(), notice_id, "done", now=datetime(2026, 10, 2, 10, 0))
+    assert scene.rows("SELECT count(*) FROM outbox WHERE tenant_id = %s AND body->>'body' LIKE '%%marcó como hecho%%'")[0][0] == 0

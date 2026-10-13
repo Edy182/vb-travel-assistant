@@ -187,7 +187,9 @@
     {"id": "mv01", "origin": "real", "message": {"text": "Debes adjuntarla en el mismo cliente que ya existe en el sistema que se llama Valerie Bala Duarte."}, "context": {}, "expected": {"groups": ["change_cancel"], "requests": [5], "answers_pending": "not_applicable"}},
     {"id": "mv02", "origin": "written", "message": {"text": "la cotización de Valeria bala es del mismo cliente que Valerie Bala Duarte, júntalas"}, "context": {}, "expected": {"groups": ["change_cancel"], "requests": [5], "answers_pending": "not_applicable"}},
     {"id": "mv03", "origin": "written", "message": {"text": "pásame la venta de Julián Rivas al cliente Julián Rivas Carmona que ya tengo"}, "context": {}, "expected": {"groups": ["change_cancel"], "requests": [5], "answers_pending": "not_applicable"}},
-    {"id": "mv04", "origin": "written", "message": {"text": "esa cotización es de la clienta que ya existe, no es una nueva"}, "context": {}, "expected": {"groups": ["change_cancel"], "requests": [5], "answers_pending": "not_applicable"}}
+    {"id": "mv04", "origin": "written", "message": {"text": "esa cotización es de la clienta que ya existe, no es una nueva"}, "context": {}, "expected": {"groups": ["change_cancel"], "requests": [5], "answers_pending": "not_applicable"}},
+    {"id": "dp01", "origin": "written", "message": {"text": "Recuérdale a Gisela el viernes a las 10 que llame a Valerie"}, "context": {}, "expected": {"groups": ["reminders"], "requests": [10], "answers_pending": "not_applicable"}},
+    {"id": "dp02", "origin": "written", "message": {"text": "Ponle un recordatorio a Adriana para mañana: cobrar el abono de Javier"}, "context": {}, "expected": {"groups": ["reminders"], "requests": [10], "answers_pending": "not_applicable"}}
   ],
   "shortcuts": [
     {"id": "a01", "button": "c:1:ok", "expected": "confirm_proposal"},

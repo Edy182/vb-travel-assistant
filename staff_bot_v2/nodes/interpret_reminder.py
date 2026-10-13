@@ -41,6 +41,7 @@ class ReminderReading(BaseModel):
     time: str | None = Field(description="The TIME of day you understood, as HH:MM in 24 hours (an afternoon or evening hour is 12 to 23). Null if the message says no time.")
     operation_ref: str | None = Field(description="The words that name a sale or quote this is about (a client or a destination), as written, or null.")
     which: str | None = Field(description="Only for change, postpone and remove: the words that say WHICH reminder (a client, an ordinal or a pointer), as written, or null.")
+    for_person: str | None = Field(default=None, description="Only for create: the words that name ANOTHER PERSON of the team the reminder is FOR («recuérdale a Gisela…», «ponle un recordatorio a Adriana…»), as written, or null when it is for the person who writes (the usual case).")
 
 
 @dataclass(frozen=True)
@@ -53,19 +54,23 @@ class ReminderIntent:
     which: str | None = None
     time_only: bool = False     # the answer gave a time and no day: `proposed` is that time on the day the reminder already had (set by `merge`, never by the model)
     at: time | None = None      # a time said with NO day: it waits for the day the reminder already has
+    for_person: str | None = None       # the words that name the team member it is for (an owner only; 2026-10-12, Edgar)
+    for_person_id: int | None = None    # who that is, found by the CODE in the franchise's own team (never by the model)
+    for_person_name: str | None = None
 
     def to_row(self) -> dict:
         return {"action": self.action, "text": self.text, "literal_when": self.literal_when, "proposed": self.proposed.isoformat(timespec="minutes") if self.proposed else None,
-                "operation_ref": self.operation_ref, "which": self.which, "time_only": self.time_only, "at": self.at.strftime("%H:%M") if self.at else None}
+                "operation_ref": self.operation_ref, "which": self.which, "time_only": self.time_only, "at": self.at.strftime("%H:%M") if self.at else None,
+                "for_person": self.for_person, "for_person_id": self.for_person_id, "for_person_name": self.for_person_name}
 
     @classmethod
     def from_row(cls, row: dict) -> "ReminderIntent":
         return cls(row["action"], row.get("text"), row.get("literal_when"), parse_iso(row.get("proposed")), row.get("operation_ref"), row.get("which"), bool(row.get("time_only")),
-                   _clock(row.get("at")))
+                   _clock(row.get("at")), row.get("for_person"), row.get("for_person_id"), row.get("for_person_name"))
 
 
 SYSTEM_PROMPT = f"""<role>
-You read what a salesperson at a Mexican travel agency says over WhatsApp about their own reminders. You do not set, move or delete anything: the code checks the words you copy against the message, confirms the moment with the person and writes it.
+You read what a salesperson at a Mexican travel agency says over WhatsApp about reminders: their own, or, when they are the owner, one for another person of their team. You do not set, move or delete anything: the code checks the words you copy against the message, confirms the moment with the person and writes it.
 </role>
 
 <inputs>
@@ -87,6 +92,7 @@ text is what to remind, short, in the person's words and without the time; null 
 literal_when is the words that say WHEN, copied exactly, only when they name a day, a time of day or a span of time; words that merely say "again" or "another time" are not a moment, and then it is null.
 day is the date those words mean, as YYYY-MM-DD, counted from today's date and weekday: a weekday name is the next time that day comes, "tomorrow" is the day after today. null if no day is said.
 time is the time of day, as HH:MM in 24 hours; null if no time is said. A span such as "in two hours" or "an hour later" is counted from the current time given, and gives both day and time.
+for_person, only for create, is the words that name ANOTHER PERSON of the team the reminder is FOR, as written («recuérdale a Gisela que llame a Valerie»: for_person "Gisela"); null when the reminder is for the person who writes ("recuérdame…", or no one is named). The person's name is not part of text. Who that person is, and whether the writer may set it, is decided by the code.
 operation_ref is the words that name a sale or a quote the reminder is about, as written; null if none.
 which, only for change, postpone and remove, is the words that say WHICH reminder is meant: a client's name, an ordinal, or a pointer such as "that one"; null if none. A client's name used to point at a reminder goes in which.
 </definitions>
@@ -99,6 +105,9 @@ which, only for change, postpone and remove, is the words that say WHICH reminde
 <examples>
 <example>
 "Recuérdame hablarle a Tomás el miércoles a las 4 de la tarde": action create, text "hablarle a Tomás", literal_when "el miércoles a las 4 de la tarde", day the next Wednesday, time 16:00, operation_ref "Tomás".
+</example>
+<example>
+"Recuérdale a Gisela el viernes a las 10 que llame a Valerie": action create, for_person "Gisela", text "llamar a Valerie", literal_when "el viernes a las 10", day the next Friday, time 10:00, operation_ref null.
 </example>
 <example>
 "Qué tengo pendiente": action view, everything else null.
@@ -159,7 +168,8 @@ def check_reading(reading: ReminderReading, message: str, *, action: str | None 
     day, at = (_day(reading.day), _clock(reading.time)) if keeps_when else (None, None)
     proposed = datetime.combine(day, at or time(9, 0)) if day else None    # a day with no time is nine in the morning (REC-02)
     return ReminderIntent(action, text if action in ("create", "change") else None, literal if keeps_when else None, proposed, _said(reading.operation_ref, f"{message} {known}") if action in ("create", "change") else None,
-                          _said(reading.which, message) if action in ("change", "postpone", "remove") else None, False, at if day is None else None)
+                          _said(reading.which, message) if action in ("change", "postpone", "remove") else None, False, at if day is None else None,
+                          _said(reading.for_person, message) if action == "create" else None)   # the words of the person must be in the message: a name the model made up is thrown away
 
 
 def merge(prior: ReminderIntent, got: ReminderIntent) -> ReminderIntent:
@@ -170,7 +180,7 @@ def merge(prior: ReminderIntent, got: ReminderIntent) -> ReminderIntent:
     if time_only:   # a time with no day: the day is the one the reminder already had
         proposed = datetime.combine(prior.proposed.date(), got.at)
     return ReminderIntent(prior.action, got.text or prior.text, got.literal_when if when_said else prior.literal_when, proposed, got.operation_ref or prior.operation_ref, got.which or prior.which,
-                          time_only if when_said else prior.time_only, None)
+                          time_only if when_said else prior.time_only, None, prior.for_person, prior.for_person_id, prior.for_person_name)   # who it is for was settled when the reminder was first read: an answer about the day does not change it
 
 
 def interpret_reminder(conn, tenant_id: int, adapter: llm.ProviderAdapter, *, message_text: str, now: datetime, tz_name: str, salesperson_id: int | None = None,

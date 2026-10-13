@@ -106,6 +106,7 @@ pattern and sources come from).
 2. **A quote and a sale are one record with `type` and `status` kept separate.** Today one column, `estatus`, mixes both things (quoted, sold, cancelled) and can't express "quote lost," which
    the design requires. With two columns and a constraint, impossible states can't be stored.
 2b. **Options of one trip (2026-10-12).** Quotes that are options of the same trip hang from the first one through `operations.alternative_of` (the root has none). Choosing one closes the others with the system-only reason «Eligió otra opción», which the reports leave out. Document 06.
+2c. **Who set a reminder (2026-10-12).** `notifications.created_by` (nullable): the owner who set a reminder for someone else; `vendedor_id` stays the person who RECEIVES it. Document 11.
 3. **Quoted price and sale price kept separate**, so converting doesn't lose what was quoted (an open question from document 03).
 4. **A single history** for every entity, with intent and result states. Replaces the single-table field history and the notes that got overwritten.
 5. **Separate inbox and outbox** with the same shape: each is a queue with atomic claiming, retries and failures. They're two queues with different owners; merging them would mix states that

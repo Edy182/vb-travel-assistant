@@ -97,6 +97,8 @@ def _clean(text: str) -> str:
 def reminder_message(row: dict, now_utc: datetime) -> tuple[str, dict]:
     """(the template, its variables) for one due reminder: `{{1}}` what to remind, `{{2}}` the sale, `{{3}}` the notice's id (the buttons carry it)."""
     text = _clean(row["text"]) or "tu recordatorio"
+    if row.get("created_by"):   # an owner set it for this person: it says who, inside the same template variable (no new template)
+        text = f"De {_clean(row['created_by']).split(' ')[0]}: {text}"
     if now_utc - row["expires_at"] > LATE_AFTER:
         text = f"{text} (era para el {format_moment(row['expires_local'])})"
     sale = f"{row['client']} a {row['destination']}".strip() if row.get("client") else "ninguna"
@@ -321,14 +323,15 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
             cur.execute(
                 "SELECT n.id, n.tenant_id, n.vendedor_id, n.type, n.text, n.expires_at, n.expires_local, n.timezone, n.stage, v.whatsapp, c.name, o.destination, o.currency, o.type, o.status, "
                 f"o.payment_due_date, o.departure_date, {FOLLOWUP_FROM}, COALESCE(o.sale_price, 0) - COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0), "
-                "dr.status, dr.expires_at, dr.updated_at, dr.payload "
+                "dr.status, dr.expires_at, dr.updated_at, dr.payload, cb.nombre "
                 "FROM notifications n JOIN vendedores v ON v.id = n.vendedor_id AND v.tenant_id = n.tenant_id "
+                "LEFT JOIN vendedores cb ON cb.id = n.created_by AND cb.tenant_id = n.tenant_id "
                 "LEFT JOIN operations o ON o.id = n.operation_id LEFT JOIN clients c ON c.id = o.client_id "
                 "LEFT JOIN drafts dr ON dr.id = n.draft_id AND dr.tenant_id = n.tenant_id "
                 "WHERE n.type = ANY(%s) AND n.status = 'pending' AND n.expires_at <= %s ORDER BY n.expires_at, n.id LIMIT %s FOR UPDATE OF n SKIP LOCKED",
                 (list(TEMPLATE_OF), now_utc, limit))
             due = cur.fetchall()
-        for id_, tenant_id, person, kind, text, expires_at, expires_local, tz_name, stage, number, client, destination, currency, op_type, op_status, due_date, departure, quote_date, balance, draft_status, draft_expires, draft_updated, draft_payload in due:
+        for id_, tenant_id, person, kind, text, expires_at, expires_local, tz_name, stage, number, client, destination, currency, op_type, op_status, due_date, departure, quote_date, balance, draft_status, draft_expires, draft_updated, draft_payload, created_by in due:
             if not number:
                 log.warning("notice %s cannot be sent: the person has no WhatsApp number", id_)
                 continue
@@ -337,7 +340,7 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
             if not may_send(now_local, expires_local):
                 continue
             if kind == "requested_reminder":
-                template, variables = reminder_message({"id": id_, "text": text, "expires_at": expires_at, "expires_local": expires_local, "client": client, "destination": destination}, now_utc)
+                template, variables = reminder_message({"id": id_, "text": text, "expires_at": expires_at, "expires_local": expires_local, "client": client, "destination": destination, "created_by": created_by}, now_utc)
             elif kind == "upcoming_trip":
                 if not (op_type == "sale" and op_status == "active" and departure is not None and departure >= now_local.date()):   # cancelled, lost, no date or already gone: not notified
                     with conn.cursor() as cur:

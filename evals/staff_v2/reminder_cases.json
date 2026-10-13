@@ -430,6 +430,57 @@
     "action": "remove"
    },
    "note": "A bare verb."
+  },
+  {
+   "id": "rf01",
+   "origin": "written",
+   "message": "Recuérdale a Gisela el viernes a las 10 que llame a Valerie",
+   "expected": {
+    "action": "create",
+    "literal_when": "el viernes a las 10",
+    "proposed": "2026-10-09T10:00",
+    "text_has": "llam",
+    "operation_ref": null,
+    "operation_ref_optional": true,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": "Gisela"
+   },
+   "note": "An owner sets a reminder FOR a person of the team (2026-10-12): the name is for_person, not part of the text."
+  },
+  {
+   "id": "rf02",
+   "origin": "written",
+   "message": "Ponle un recordatorio a Adriana para mañana: cobrar el abono de Javier",
+   "expected": {
+    "action": "create",
+    "literal_when": "mañana",
+    "proposed": "2026-10-03T09:00",
+    "text_has": "cobrar",
+    "operation_ref": null,
+    "operation_ref_optional": true,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": "Adriana"
+   },
+   "note": "The same, another wording."
+  },
+  {
+   "id": "rf03",
+   "origin": "written",
+   "message": "Recuérdame mañana llamarle a Gisela",
+   "expected": {
+    "action": "create",
+    "literal_when": "mañana",
+    "proposed": "2026-10-03T09:00",
+    "text_has": "gisela",
+    "operation_ref": null,
+    "operation_ref_optional": true,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": null
+   },
+   "note": "Gisela is who to CALL, the reminder is for the person who writes: for_person stays null."
   }
  ]
 }

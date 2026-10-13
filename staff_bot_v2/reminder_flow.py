@@ -26,11 +26,13 @@ Uses `langgraph` (the graph) and our own adapter for the model (no LangChain).
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+import logging
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from staff_bot_v2 import permissions
-from staff_bot_v2 import confirm, llm, reminder_agent, spend, wording
+from staff_bot_v2 import confirm, llm, notify, outbound, reminder_agent, spend, wording
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import conversation_of
 from staff_bot_v2.nodes.common import Conversation
@@ -40,7 +42,7 @@ from staff_bot_v2.nodes.duckling import parse_times
 from staff_bot_v2.nodes.interpret_reminder import ReminderIntent, interpret_reminder, merge
 from staff_bot_v2.nodes.find_operation import folio_in
 from staff_bot_v2.nodes.payment_tools import find_operations
-from staff_bot_v2.nodes.reminder_tools import ReminderConflict, ReminderRow, change_text, close_reminder, create_reminder, get_reminder, list_reminders, reschedule
+from staff_bot_v2.nodes.reminder_tools import ReminderConflict, ReminderRow, change_text, close_reminder, create_reminder, creator_of, get_reminder, list_reminders, reschedule, team_matches
 from staff_bot_v2.nodes.resolve_when import DEFAULT_TIME, Outcome, parse_iso, resolve, settle
 from staff_bot_v2.summaries import format_moment, reminder_summary
 
@@ -206,20 +208,67 @@ def _which_sale(conn, user: User, intent: ReminderIntent, text: str, when: datet
 
 def _proposal(conn, user: User, intent: ReminderIntent, text: str, when: datetime, moved_from: datetime | None, operation_id: int | None, label: str | None) -> dict:
     data = {"text": intent.text, "when": when.isoformat(timespec="minutes"), "operation_id": operation_id, "operation": label, "operation_ref": intent.operation_ref,
-            "moved_from": moved_from.isoformat(timespec="minutes") if moved_from else None, "source_text": text[-500:]}
+            "moved_from": moved_from.isoformat(timespec="minutes") if moved_from else None, "source_text": text[-500:], "for_person_id": intent.for_person_id, "for_person_name": intent.for_person_name}
     proposal = confirm.create_proposal(conn, user["tenant_id"], user["salesperson_id"], ACTION_CREATE, data)
     unlinked = intent.operation_ref if intent.operation_ref and operation_id is None else None
-    return _ask(confirm.proposal_messages(proposal.id, reminder_summary(text=intent.text, when=when, operation=label, moved_from=moved_from, unlinked_ref=unlinked)))
+    return _ask(confirm.proposal_messages(proposal.id, reminder_summary(text=intent.text, when=when, operation=label, moved_from=moved_from, unlinked_ref=unlinked, for_name=intent.for_person_name)))
+
+
+log = logging.getLogger(__name__)
+
+
+def _tell_the_creator(conn, user: User, reminder_id: int, what: str, text: str) -> None:
+    """When the person a reminder was set FOR marks it done, moves it or removes it, the OWNER who set it is told (2026-10-12, Edgar: «debería avisarme»; HubSpot has this as an open request for years). A normal message, only inside the
+    owner's 24-hour window (they wrote to the bot in the last 23 hours): WhatsApp refuses free text outside it and a template needs Meta's approval, which this does not have, so outside the window nothing is sent. Best effort: it never
+    makes the action itself fail."""
+    try:
+        found = creator_of(conn, user["tenant_id"], reminder_id)
+        if found is None:
+            return
+        creator, number = found
+        if not number or not notify.window_is_open(conn, user["tenant_id"], creator, datetime.now(timezone.utc)):
+            return
+        who = (user.get("name") or "Tu equipo").split(" ")[0]
+        outbound.enqueue_message(conn, user["tenant_id"], creator, number, "text", {"type": "text", "body": f"{who} {what}: {text}"[:1000]})
+    except Exception:   # the owner not being told must not undo what the person did
+        conn.rollback()
+        log.warning("could not tell the creator of reminder %s", reminder_id, exc_info=True)
+
+
+def _who_is_it_for(conn, user: User, intent: ReminderIntent, text: str) -> tuple[ReminderIntent, dict | None]:
+    """An OWNER may set a reminder for someone of their team (2026-10-12, Edgar; REC-05 said «only for whoever asks for it»: declared departure). The code decides, no model: only an owner; the person is found in THIS franchise's
+    active team by the words said; one match is taken, several are ASKED, none is said; someone with no WhatsApp number cannot be told; the owner's own name is just their own reminder. Returns (the intent with the person set, None)
+    or (the intent, what to say)."""
+    if user["role"] != "owner":
+        return intent, _not_done("solo el dueño de la franquicia puede ponerle recordatorios a otra persona. Si lo quieres para ti, dime qué te recuerdo.")
+    found = team_matches(conn, user["tenant_id"], intent.for_person or "")
+    if not found:
+        return intent, _not_done(f"no encontré a «{intent.for_person}» en tu equipo.")
+    if len(found) > 1:
+        choices = [Option(str(m.id), m.name[:24]) for m in found]
+        subject = {"flow": FLOW, "purpose": "person", "path": "create", "text": text, "intent": intent.to_row(), "ask": f"Hay varias personas que se parecen a «{intent.for_person}». ¿Para quién es el recordatorio?"}
+        _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_OPERATION, subject, choices)
+        return intent, _ask(messages)
+    member = found[0]
+    if member.id == user["salesperson_id"]:
+        return replace(intent, for_person=None), None   # it is the owner's own reminder
+    if not member.whatsapp:
+        return intent, _not_done(f"{member.name} no tiene número de WhatsApp registrado: no puedo avisarle.")
+    return replace(intent, for_person_id=member.id, for_person_name=member.name), None
 
 
 def create_step(conn, user: User, intent: ReminderIntent, text: str, *, now: datetime, chosen_when: datetime | None = None) -> dict:
+    if intent.for_person and intent.for_person_id is None:
+        intent, said = _who_is_it_for(conn, user, intent, text)
+        if said:
+            return said
     if not intent.text:
-        return _ask_data(conn, user, "create", text, intent, "Para un recordatorio.", "¿Qué quieres que te recuerde?")
+        return _ask_data(conn, user, "create", text, intent, "Para un recordatorio.", "¿Qué quieres que le recuerde?" if intent.for_person_id else "¿Qué quieres que te recuerde?")
     got, said = _when_or_ask(conn, user, "create", text, intent, now, chosen_when=chosen_when)
     if said:
         return said
     when, moved_from = got
-    found = find_operations(conn, user["tenant_id"], intent.operation_ref or "", text=text, only_person=permissions.only_person(user)) if intent.operation_ref or folio_in(text) else []
+    found = find_operations(conn, user["tenant_id"], intent.operation_ref or "", text=text, only_person=permissions.only_person(user)) if (intent.operation_ref or folio_in(text)) and not intent.for_person_id else []   # a reminder for someone else is not linked to a sale: they might not be allowed to see it (document 44)
     if len(found) > 1:
         return _which_sale(conn, user, intent, text, when, moved_from, found)
     one = found[0] if found else None
@@ -269,6 +318,7 @@ def manage_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
         reminder = found[0]
     if intent.action == "remove":
         close_reminder(conn, tenant_id, person, reminder.id, "dismissed")
+        _tell_the_creator(conn, user, reminder.id, "quitó el recordatorio", reminder.text)
         return _say(ResultType.REMINDER_CHANGED, kind="removed", text=reminder.text)
     wants_when = intent.literal_when is not None or intent.proposed is not None or chosen_when is not None
     if intent.action == "postpone" and not wants_when:
@@ -286,6 +336,7 @@ def manage_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
         return said
     when, moved_from = got
     reschedule(conn, tenant_id, person, reminder.id, when, text=intent.text if intent.action == "change" else None)
+    _tell_the_creator(conn, user, reminder.id, f"{'pospuso' if intent.action == 'postpone' else 'cambió'} el recordatorio para el {format_moment(when)}", intent.text or reminder.text)
     return _say(ResultType.REMINDER_CHANGED, kind="postponed" if intent.action == "postpone" else "changed", text=intent.text or reminder.text, when=when.isoformat(timespec="minutes"),
                 moved_from=moved_from.isoformat(timespec="minutes") if moved_from else None)
 
@@ -300,31 +351,41 @@ def button_step(conn, user: User, notice_id: int, action: str, *, now: datetime)
         return _not_done(GONE)
     if action == "done":
         close_reminder(conn, tenant_id, person, reminder.id, "done")
+        _tell_the_creator(conn, user, reminder.id, "marcó como hecho el recordatorio", reminder.text)
         return _say(ResultType.REMINDER_CHANGED, kind="done", text=reminder.text)
     return _ask_postpone(conn, user, reminder, now)
 
 
 # ---- the confirmation ----
 
-def reminder_executor(tenant_id: int, salesperson_id: int, *, timezone_name: str):
-    """The `execute` for `confirm.confirm`: writes WITHOUT committing (`confirm` commits together with marking the proposal executed)."""
+def reminder_executor(tenant_id: int, salesperson_id: int, *, timezone_name: str, is_owner: bool = False):
+    """The `execute` for `confirm.confirm`: writes WITHOUT committing (`confirm` commits together with marking the proposal executed). A reminder FOR someone else is re-checked here: only an owner, and the person must still be in
+    the team (`create_reminder`)."""
     def execute(conn, proposal: confirm.Proposal) -> dict:
         data = proposal.data
-        row, already = create_reminder(conn, tenant_id, salesperson_id, data["text"], datetime.fromisoformat(data["when"]), timezone_name, operation_id=data.get("operation_id"),
-                                       idempotency_key=f"proposal:{proposal.id}", proposal_id=proposal.id, commit=False)
-        return {"reminder": True, "text": row.text, "when": data["when"], "operation": data.get("operation"), "moved_from": data.get("moved_from"), "already": already}
+        recipient = data.get("for_person_id")
+        other = bool(recipient) and recipient != salesperson_id
+        if other and not is_owner:
+            raise confirm.ConflictError("only an owner sets a reminder for someone else", say="Solo el dueño de la franquicia puede ponerle recordatorios a otra persona.")
+        try:
+            row, already = create_reminder(conn, tenant_id, recipient if other else salesperson_id, data["text"], datetime.fromisoformat(data["when"]), timezone_name, operation_id=data.get("operation_id"),
+                                           idempotency_key=f"proposal:{proposal.id}", proposal_id=proposal.id, commit=False, created_by=salesperson_id if other else None)
+        except ReminderConflict as error:
+            raise confirm.ConflictError(str(error), say=f"{error}. Dime otra vez el recordatorio.") from error
+        return {"reminder": True, "text": row.text, "when": data["when"], "operation": data.get("operation"), "moved_from": data.get("moved_from"), "already": already, "for_person": data.get("for_person_name") if other else None}
     return execute
 
 
 def done(result: dict, *, already: bool) -> dict:
-    return _say(ResultType.REMINDER_CREATED, text=result["text"], when=result["when"], operation=result.get("operation"), moved_from=result.get("moved_from"), already=already or result.get("already", False))
+    return _say(ResultType.REMINDER_CREATED, text=result["text"], when=result["when"], operation=result.get("operation"), moved_from=result.get("moved_from"), already=already or result.get("already", False),
+                for_person=result.get("for_person"))
 
 
 def correct_proposal(conn, user: User, proposal: confirm.Proposal) -> dict:
     """`Corregir`: the proposal is set aside (nothing is written) and the person is asked what is wrong; the question carries the proposal as the reading to correct, and the answer is read alone."""
     confirm.discard(conn, user["tenant_id"], user["salesperson_id"], proposal.id)
     data = proposal.data
-    prior = ReminderIntent("create", data["text"], None, parse_iso(data["when"]), data.get("operation_ref"))
+    prior = ReminderIntent("create", data["text"], None, parse_iso(data["when"]), data.get("operation_ref"), None, False, None, data.get("for_person_name"), data.get("for_person_id"), data.get("for_person_name"))
     subject = {"flow": FLOW, "purpose": "fix", "path": "create", "text": data.get("source_text", ""), "intent": prior.to_row(), "note": "Va, la corrijo.", "ask": FIX_ASK, "reminder_id": None}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.FIX_WHAT, subject, [])
     return _ask(messages)
@@ -342,6 +403,12 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
                              reminder_id=subject.get("reminder_id"), agent_adapter=agent_adapter)
     if purpose == "when":
         return route(conn, user, ReminderIntent.from_row(subject["intent"]), subject["text"], now=now, reminder_id=subject.get("reminder_id"), chosen_when=parse_iso(chosen["value"]))
+    if purpose == "person":   # the owner chose who it is for (the id comes from the options WE stored)
+        intent = ReminderIntent.from_row(subject["intent"])
+        member = next((m for m in team_matches(conn, user["tenant_id"], intent.for_person or "") if str(m.id) == chosen["value"]), None) if user["role"] == "owner" else None
+        if member is None or not member.whatsapp:
+            return _not_done("esa persona ya no está en tu equipo, o no tiene WhatsApp. Dime otra vez el recordatorio.")
+        return create_step(conn, user, replace(intent, for_person_id=member.id, for_person_name=member.name), subject["text"], now=now)
     if purpose == "sale":   # the person chose the sale (or none): the moment was settled before and is not worked out again
         intent = ReminderIntent.from_row(subject["intent"])
         when, moved = parse_iso(subject["when"]), parse_iso(subject.get("moved_from"))

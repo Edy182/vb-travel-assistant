@@ -473,6 +473,8 @@ def _create_conversation_and_control(cur) -> None:
         CREATE INDEX IF NOT EXISTS idx_notifications_pending
         ON notifications (expires_at) WHERE status = 'pending'
     """)
+    # 2026-10-12 (Edgar): an OWNER sets a reminder for someone of their team. `vendedor_id` stays the person who RECEIVES it (the reminder is theirs: REC-05); `created_by` is the owner who set it (NULL = their own).
+    cur.execute("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS created_by INTEGER REFERENCES vendedores(id)")
 
     # proposals: the confirm-before-writing piece (document 14). The row's id
     # goes into the button's identifier (c:<id>:ok).
