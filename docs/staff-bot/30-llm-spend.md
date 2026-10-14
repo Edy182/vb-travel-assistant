@@ -61,3 +61,9 @@ is the moment to fix it (constitution, principle 1), not before.
 Official: `platform.claude.com/docs/en/api/errors` (error types, typed exception hierarchy), and the
 installed source code of `anthropic` (`RateLimitError`, `BadRequestError`, confirmed with `inspect`). My own
 judgment: grouping by tenant with the day/month in its timezone, and the known gap above.
+
+## Cost sweep with other models (2026-10-14, Edgar: «vamos a bajar el costo lo más posible probando con otros modelos»)
+
+Measured with `evals/staff_v2/run_node_cases.py` (one pass each, production prompts, text only: the Google and OpenAI adapters do not take files, so `read_material` cannot move). **Router (187 cases):** Sonnet 5.5 ~185 (~$1.5), Haiku 4.5 161 ($0.55), Gemini 3.5 Flash-Lite 168 default ($0.13), 174 at `--effort medium` ($0.33), 174 at `high` ($0.49). The router is NOT moved: the cheap models fail the short replies that depend on the conversation («sí», «el pasaporte») and ambiguous amounts («ponle 10 mil» must stay unclear). **plan_query (52 cases):** Sonnet ~52, Haiku 50 ($0.21), GPT-5-mini 49 ($0.085), Gemini 3.5 Flash-Lite 49 ($0.04), GPT-4.1-mini 48 ($0.05), GPT-5-nano 5 (a reasoning model that spends its token budget thinking). `plan_query` is 11 % of the AI cost, so moving it saves 5 to 10 % of the total and it would add a provider (the data contract and the privacy notice, `docs/legal`, must list it). Nothing was changed in production.
+
+**Tooling changes.** `llm.py`: prices of the candidates (NOT verified against the official pages, which did not load; third-party trackers), Google adapter with `thinking_level` and the thinking tokens counted as output (before, the printed cost was lower than the invoice). Runner: a model that cannot fill the schema counts as a failed case instead of aborting the sweep; a transient error (503, 429, overloaded) is waited for and retried; `--effort` sets the thinking level of Gemini.
