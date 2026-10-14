@@ -31,6 +31,7 @@ import json
 import os
 import re
 import sys
+import time
 import unicodedata
 from collections import Counter
 from datetime import date, datetime
@@ -427,6 +428,23 @@ NODES = {
 }
 
 
+TRANSIENT_CODES = (429, 500, 502, 503, 504, 529)
+
+
+def call_with_patience(adapter, system, user, schema, max_tokens, *, tries: int = 9):
+    """A provider that answers «high demand» (503), «overloaded» or «rate limited» is waited for, a few times, instead of ending a sweep that was half done (2026-10-14: Google returned 503 in the middle of 187 cases)."""
+    for attempt in range(1, tries + 1):
+        try:
+            return llm.call_model(adapter, system=system, user=user, schema=schema, max_tokens=max_tokens)
+        except llm.InvalidOutputError:
+            raise
+        except Exception as error:   # noqa: BLE001 - provider SDKs raise their own classes; the status code tells if it is worth waiting
+            code = getattr(error, "status_code", None) or getattr(error, "code", None)
+            if code not in TRANSIENT_CODES or attempt == tries:
+                raise
+            time.sleep(min(60, 5 * 2 ** (attempt - 1)))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--node", choices=sorted(NODES), required=True)
@@ -475,9 +493,11 @@ def main() -> int:
             print("--cache is for the Anthropic adapter")
             return 2
         adapter.cache = args.cache
-    if args.effort or args.thinking:
+    if args.provider == "google" and args.effort:   # Gemini 3 has its own «thinking level»: the sweep reuses --effort (low, medium, high) for it
+        adapter.thinking_level = args.effort
+    elif args.effort or args.thinking:
         if args.provider != "anthropic":
-            print("--effort and --thinking are for the Anthropic adapter")
+            print("--thinking is for the Anthropic adapter, and --effort for Anthropic or Google")
             return 2
         adapter.effort, adapter.thinking = args.effort, args.thinking
     print(f"node={args.node} provider={adapter.provider} model={adapter.model} runs={args.runs}" + (f" effort={args.effort}" if args.effort else "") + (f" thinking={args.thinking}" if args.thinking else ""))
@@ -494,8 +514,13 @@ def main() -> int:
                 print(f"ABORTED: spend cap of {args.cap} USD reached after {spent:.4f} USD")
                 return 1
             system, user, schema, judge = build_call(case, operations)
-            result = llm.call_model(adapter, system=system, user=user, schema=schema,
-                                    max_tokens=TOKENS_OF.get(args.node, MAX_OUTPUT_TOKENS))
+            try:
+                result = call_with_patience(adapter, system, user, schema, TOKENS_OF.get(args.node, MAX_OUTPUT_TOKENS))
+            except llm.InvalidOutputError as error:   # a model that cannot fill the schema is a FAILED case of that model, not a crash of the sweep (2026-10-14, the cost sweep with other providers)
+                kinds["INVALID OUTPUT"] += 1
+                misses[case["id"]] += 1
+                print(f"run {run} {case['id']} MISS invalid output (the schema was not filled twice): {str(error)[:140]}")
+                continue
             spent += result.cost_usd
             latencies.append(result.latency_seconds)
             found = judge(result.output)

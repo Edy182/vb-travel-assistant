@@ -73,6 +73,13 @@ USD_PRICE_PER_MILLION: dict[tuple[str, str], tuple[float, float]] = {
     ("anthropic", "claude-sonnet-5-5"): (2.00, 10.00),  # verified 2026-09-28, platform.claude.com/docs/en/about-claude/pricing
     ("openai", "gpt-5-nano"): (0.05, 0.40),
     ("google", "gemini-3.1-flash-lite"): (0.25, 1.50),
+    # 2026-10-14, candidates of the cost sweep (document 30). NOT verified against the providers' official pages (they did not load): third-party trackers and document 22.
+    # They only feed the cost printed by the eval runner; check them before any of these goes to production.
+    ("openai", "gpt-5-mini"): (0.25, 2.00),
+    ("openai", "gpt-4.1-mini"): (0.40, 1.60),
+    ("openai", "gpt-4.1-nano"): (0.10, 0.40),
+    ("google", "gemini-2.5-flash-lite"): (0.10, 0.40),
+    ("google", "gemini-3.5-flash-lite"): (0.30, 2.50),
 }
 
 
@@ -322,6 +329,7 @@ class GoogleAdapter:
         # thing the official docs offer for this provider.
         self._client = wrap_gemini(genai.Client(api_key=api_key))
         self.model = model
+        self.thinking_level: str | None = None   # «minimal», «low», «medium» or «high»: Gemini 3's own setting of how much it thinks before answering (the cost sweep of 2026-10-14); None = the model's default
 
     def call(self, *, system, user, schema, temperature=0.0, max_tokens=1024, attachments=()) -> CallResult:
         if attachments:
@@ -337,6 +345,7 @@ class GoogleAdapter:
                 max_output_tokens=max_tokens,
                 response_mime_type="application/json",
                 response_json_schema=schema.model_json_schema(),
+                **({"thinking_config": types.ThinkingConfig(thinking_level=self.thinking_level.upper())} if self.thinking_level else {}),
             ),
         )
         try:
@@ -345,7 +354,7 @@ class GoogleAdapter:
             raise InvalidOutputError(str(e)) from e
         usage = response.usage_metadata
         input_tokens = usage.prompt_token_count or 0
-        output_tokens = usage.candidates_token_count or 0
+        output_tokens = (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)   # the tokens it THINKED are billed as output: leaving them out made the printed cost lower than the invoice
         return CallResult(
             output=output, provider=self.provider, model=self.model,
             input_tokens=input_tokens, output_tokens=output_tokens,
