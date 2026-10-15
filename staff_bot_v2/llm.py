@@ -71,6 +71,7 @@ T = TypeVar("T", bound=BaseModel)
 USD_PRICE_PER_MILLION: dict[tuple[str, str], tuple[float, float]] = {
     ("anthropic", "claude-haiku-4-5-20251001"): (1.00, 5.00),
     ("anthropic", "claude-sonnet-5-5"): (2.00, 10.00),  # verified 2026-09-28, platform.claude.com/docs/en/about-claude/pricing
+    ("anthropic", "claude-haiku-5-5"): (0.10, 0.50),  # for prompts up to 100,000 tokens; derived 2026-10-15 from the batch table (batch is 50 % of standard: $0.05 / $0.25), platform.claude.com/docs/en/build-with-claude/batch-processing -- check it on the pricing page
     ("openai", "gpt-5-nano"): (0.05, 0.40),
     ("google", "gemini-3.1-flash-lite"): (0.25, 1.50),
 }

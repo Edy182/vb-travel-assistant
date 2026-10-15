@@ -54,6 +54,16 @@ def require_env(*names: str) -> dict[str, str]:
     return {n: os.environ[n] for n in names}
 
 
+def model_from_env(name: str, default: str, environ=None) -> str:
+    """The model of a node that a variable can move (2026-10-15, the cost sweep): unset or empty is the default (Sonnet), so removing the variable is the way back, with no deploy of code. A model the price table does not know stops the start:
+    its first call would fail at the cost line, on the first message of a real person."""
+    environ = os.environ if environ is None else environ
+    model = (environ.get(name) or "").strip() or default
+    if ("anthropic", model) not in llm.USD_PRICE_PER_MILLION:
+        raise RuntimeError(f"{name}={model!r} is not a model with a known price (llm.USD_PRICE_PER_MILLION)")
+    return model
+
+
 def database_url() -> str:
     url = os.environ.get("DATABASE_URL") or os.environ.get("DATABASE_PUBLIC_URL")
     if not url:
@@ -160,11 +170,11 @@ class Connection:
 
 def make_graph(get_conn, adapter: llm.ProviderAdapter, router_adapter: llm.ProviderAdapter, store, checkpointer,
                base_url: str, register_adapter: llm.ProviderAdapter | None = None, documents_agent_adapter: llm.ProviderAdapter | None = None,
-               change_agent_adapter: llm.ProviderAdapter | None = None):
+               change_agent_adapter: llm.ProviderAdapter | None = None, query_adapter: llm.ProviderAdapter | None = None):
     from staff_bot_v2.turn import make_turn_graph
     return make_turn_graph(get_conn, adapter, store, base_url=base_url, router_adapter=router_adapter,
                            register_adapter=register_adapter, documents_agent_adapter=documents_agent_adapter,
-                           change_agent_adapter=change_agent_adapter).compile(checkpointer=checkpointer)
+                           change_agent_adapter=change_agent_adapter, query_adapter=query_adapter).compile(checkpointer=checkpointer)
 
 
 def configure_web_logging() -> None:
@@ -201,7 +211,11 @@ def run_worker(stop: threading.Event | None = None) -> None:
     store = storage_module.from_env()
     get_conn = Connection(dsn)
     adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"])
-    router_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=ROUTER_MODEL)
+    # `ROUTER_MODEL` moves the router (`classify_request`) and `QUERY_MODEL` the query path (`plan_query` and `compose_answer`); unset, both are Sonnet. The query path used to follow the router's adapter: it is now its own, so moving one does not move the other.
+    router_model, query_model = model_from_env("ROUTER_MODEL", ROUTER_MODEL), model_from_env("QUERY_MODEL", ROUTER_MODEL)
+    router_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=router_model)
+    query_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=query_model)
+    log.info("models: router=%s, query=%s, material=%s", router_model, query_model, READ_MATERIAL_MODEL)
     register_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=READ_MATERIAL_MODEL)
     documents_agent_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=ROUTER_MODEL)   # the documents agent (DOCUMENTS_SAVE_AGENT=1) reads whose a file is: Sonnet, measured 4 of 4 where Haiku missed one (document 09)
     change_agent_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=ROUTER_MODEL)   # the change agent (CHANGE_AGENT=1): Sonnet, because Haiku read the wrong field in 4 of 9 plain changes (document 06)
@@ -234,7 +248,7 @@ def run_worker(stop: threading.Event | None = None) -> None:
 
     with PostgresSaver.from_conn_string(dsn) as checkpointer:
         checkpointer.setup()
-        graph = make_graph(get_conn, adapter, router_adapter, store, checkpointer, env["PUBLIC_BASE_URL"], register_adapter, documents_agent_adapter, change_agent_adapter)
+        graph = make_graph(get_conn, adapter, router_adapter, store, checkpointer, env["PUBLIC_BASE_URL"], register_adapter, documents_agent_adapter, change_agent_adapter, query_adapter)
         threading.Thread(target=send_forever, name="sender", daemon=True).start()
         if "recordatorio_v1" in template_sids:   # the clock runs only when its template is approved and configured: until then the reminders wait, pending, and go (marked late) when it is
             threading.Thread(target=clock_forever, name="clock", daemon=True).start()
