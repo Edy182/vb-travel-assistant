@@ -64,8 +64,15 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Proveedores tecnológicos</strong> que hacen posible el servicio: WhatsApp (Meta) y Twilio para
-          los mensajes, Anthropic para el modelo de inteligencia artificial que entiende los mensajes, y Railway
-          y Vercel para el alojamiento. Varios están fuera de México.
+          los mensajes, Anthropic para el modelo de inteligencia artificial que entiende los mensajes, Google para
+          transcribir las notas de voz, y Railway y Vercel para el alojamiento. Varios están fuera de México.
+        </li>
+        <li>
+          <strong>Herramienta de observabilidad</strong> (Langfuse, con servidores en Estados Unidos): para detectar y
+          corregir fallas del asistente, durante el piloto guarda por 30 días el texto de las conversaciones de las
+          agencias que lo aceptan, con teléfonos, números de cuenta y correos ocultos (los nombres y montos no se
+          ocultan). De las demás agencias solo recibe datos técnicos: tiempos, costos y errores, sin el texto. Esta
+          herramienta no lleva el registro de quién consulta las conversaciones que se describe arriba. <F value="[PENDIENTE: confirmar con el abogado la redacción y la razón social de Langfuse]" />
         </li>
       </UL>
 
