@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mapa de módulos del bot</title>
+<style>
+:root { --bg:#fff; --fg:#1a1a1a; --muted:#666; --line:#d8d8d8; }
+@media (prefers-color-scheme: dark) { :root { --bg:#16181d; --fg:#e8e8e8; --muted:#9aa0a6; --line:#3a3d44; } }
+body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; }
+h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:16px; margin:28px 0 6px; }
+p { color:var(--muted); margin:4px 0 12px; max-width:72ch; }
+.diagram { overflow:auto; border:1px solid var(--line); border-radius:8px; padding:12px; }
+table { border-collapse:collapse; } td, th { border-bottom:1px solid var(--line); padding:4px 14px 4px 0; text-align:left; }
+</style></head><body>
+<h1>Mapa de módulos del bot, generado del código</h1>
+<p>104 módulos de <code>staff_bot_v2</code> (2026-10-16), agrupados en 11 áreas. Cada flecha es un <code>import</code>. Se regenera con <code>python scripts/draw_module_map.py</code>. Los números del resumen son cuántos imports van de un área a otra.</p>
+<h2>Resumen por áreas</h2>
+<div class="diagram"><pre class="mermaid">
+flowchart LR
+  a0["Cambiar y cancelar&lt;br/&gt;6 módulos"]
+  a1["Consultar&lt;br/&gt;10 módulos"]
+  a2["Documentos&lt;br/&gt;13 módulos"]
+  a3["Modelos, costo y observabilidad&lt;br/&gt;6 módulos"]
+  a4["Núcleo del turno&lt;br/&gt;15 módulos"]
+  a5["Pagos&lt;br/&gt;4 módulos"]
+  a6["Panel, acceso y base de datos&lt;br/&gt;9 módulos"]
+  a7["Proveedores&lt;br/&gt;5 módulos"]
+  a8["Recordatorios y avisos&lt;br/&gt;8 módulos"]
+  a9["Registrar y convertir&lt;br/&gt;15 módulos"]
+  a10["WhatsApp (entrada y salida)&lt;br/&gt;13 módulos"]
+  a0 --&gt;|3| a1
+  a0 --&gt;|11| a3
+  a0 --&gt;|14| a4
+  a0 --&gt;|1| a5
+  a0 --&gt;|1| a7
+  a0 --&gt;|5| a9
+  a0 --&gt;|2| a10
+  a1 --&gt;|1| a2
+  a1 --&gt;|17| a3
+  a1 --&gt;|15| a4
+  a1 --&gt;|1| a6
+  a1 --&gt;|3| a9
+  a1 --&gt;|2| a10
+  a2 --&gt;|5| a1
+  a2 --&gt;|12| a3
+  a2 --&gt;|20| a4
+  a2 --&gt;|9| a9
+  a2 --&gt;|2| a10
+  a3 --&gt;|1| a10
+  a4 --&gt;|1| a0
+  a4 --&gt;|3| a1
+  a4 --&gt;|4| a2
+  a4 --&gt;|10| a3
+  a4 --&gt;|1| a5
+  a4 --&gt;|1| a6
+  a4 --&gt;|1| a7
+  a4 --&gt;|2| a8
+  a4 --&gt;|4| a9
+  a4 --&gt;|2| a10
+  a5 --&gt;|3| a1
+  a5 --&gt;|2| a2
+  a5 --&gt;|6| a3
+  a5 --&gt;|8| a4
+  a5 --&gt;|2| a9
+  a5 --&gt;|1| a10
+  a6 --&gt;|2| a0
+  a6 --&gt;|1| a2
+  a6 --&gt;|4| a4
+  a6 --&gt;|1| a8
+  a6 --&gt;|2| a9
+  a6 --&gt;|1| a10
+  a7 --&gt;|1| a1
+  a7 --&gt;|6| a3
+  a7 --&gt;|8| a4
+  a8 --&gt;|1| a0
+  a8 --&gt;|4| a1
+  a8 --&gt;|7| a3
+  a8 --&gt;|11| a4
+  a8 --&gt;|2| a5
+  a8 --&gt;|1| a6
+  a8 --&gt;|4| a9
+  a8 --&gt;|3| a10
+  a9 --&gt;|2| a0
+  a9 --&gt;|4| a1
+  a9 --&gt;|4| a2
+  a9 --&gt;|13| a3
+  a9 --&gt;|15| a4
+  a9 --&gt;|2| a5
+  a9 --&gt;|5| a7
+  a9 --&gt;|1| a8
+  a9 --&gt;|2| a10
+  a10 --&gt;|1| a1
+  a10 --&gt;|6| a2
+  a10 --&gt;|5| a3
+  a10 --&gt;|6| a4
+  a10 --&gt;|6| a6
+  a10 --&gt;|1| a8
+  a10 --&gt;|1| a9
+</pre></div>
+<h2>Cambiar y cancelar (6 módulos)</h2><p>Línea continua: lo usa dentro del área. Punteada: depende de otra área.</p><div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph inside["Cambiar y cancelar"]
+    m_cancel_agent["cancel_agent"]
+    m_change_agent["change_agent"]
+    m_change_flow["change_flow"]
+    m_nodes_change_tools["change_tools"]
+    m_nodes_interpret_change["interpret_change"]
+    m_nodes_interpret_reason["interpret_reason"]
+  end
+  m_cancel_agent --&gt; m_nodes_interpret_reason
+  m_change_agent --&gt; m_nodes_change_tools
+  m_change_agent --&gt; m_nodes_interpret_change
+  m_change_flow --&gt; m_cancel_agent
+  m_change_flow --&gt; m_change_agent
+  m_change_flow --&gt; m_nodes_change_tools
+  m_change_flow --&gt; m_nodes_interpret_change
+  m_change_flow --&gt; m_nodes_interpret_reason
+  m_nodes_interpret_change --&gt; m_nodes_change_tools
+  x_a1(["Consultar"])
+  m_change_flow -.-&gt; x_a1
+  m_nodes_change_tools -.-&gt; x_a1
+  x_a3(["Modelos, costo y observabilidad"])
+  m_cancel_agent -.-&gt; x_a3
+  m_change_agent -.-&gt; x_a3
+  m_change_flow -.-&gt; x_a3
+  m_nodes_interpret_change -.-&gt; x_a3
+  m_nodes_interpret_reason -.-&gt; x_a3
+  x_a4(["Núcleo del turno"])
+  m_cancel_agent -.-&gt; x_a4
+  m_change_agent -.-&gt; x_a4
+  m_change_flow -.-&gt; x_a4
+  m_nodes_change_tools -.-&gt; x_a4
+  m_nodes_interpret_change -.-&gt; x_a4
+  m_nodes_interpret_reason -.-&gt; x_a4
+  x_a5(["Pagos"])
+  m_change_flow -.-&gt; x_a5
+  x_a7(["Proveedores"])
+  m_nodes_change_tools -.-&gt; x_a7
+  x_a9(["Registrar y convertir"])
+  m_change_flow -.-&gt; x_a9
+  m_nodes_change_tools -.-&gt; x_a9
+  x_a10(["WhatsApp (entrada y salida)"])
+  m_change_flow -.-&gt; x_a10
+  m_nodes_change_tools -.-&gt; x_a10
+</pre></div><h2>Consultar (10 módulos)</h2><p>Línea continua: lo usa dentro del área. Punteada: depende de otra área.</p><div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph inside["Consultar"]
+    m_nodes_answer_from_document["answer_from_document"]
+    m_nodes_answer_general["answer_general"]
+    m_nodes_compose_answer["compose_answer"]
+    m_nodes_find_operation["find_operation"]
+    m_nodes_plan_query["plan_query"]
+    m_nodes_query_tools["query_tools"]
+    m_nodes_verify_figures["verify_figures"]
+    m_query_agent["query_agent"]
+    m_query_flow["query_flow"]
+    m_summaries["summaries"]
+  end
+  m_nodes_answer_from_document --&gt; m_nodes_verify_figures
+  m_nodes_compose_answer --&gt; m_nodes_query_tools
+  m_nodes_compose_answer --&gt; m_nodes_verify_figures
+  m_nodes_compose_answer --&gt; m_summaries
+  m_nodes_plan_query --&gt; m_nodes_query_tools
+  m_nodes_query_tools --&gt; m_nodes_find_operation
+  m_query_agent --&gt; m_nodes_compose_answer
+  m_query_agent --&gt; m_nodes_plan_query
+  m_query_agent --&gt; m_nodes_query_tools
+  m_query_agent --&gt; m_nodes_verify_figures
+  m_query_agent --&gt; m_query_flow
+  m_query_flow --&gt; m_nodes_answer_from_document
+  m_query_flow --&gt; m_nodes_answer_general
+  m_query_flow --&gt; m_nodes_compose_answer
+  m_query_flow --&gt; m_nodes_find_operation
+  m_query_flow --&gt; m_nodes_plan_query
+  m_query_flow --&gt; m_nodes_query_tools
+  m_query_flow --&gt; m_query_agent
+  m_query_flow --&gt; m_summaries
+  x_a2(["Documentos"])
+  m_query_flow -.-&gt; x_a2
+  x_a3(["Modelos, costo y observabilidad"])
+  m_nodes_answer_from_document -.-&gt; x_a3
+  m_nodes_answer_general -.-&gt; x_a3
+  m_nodes_compose_answer -.-&gt; x_a3
+  m_nodes_plan_query -.-&gt; x_a3
+  m_query_agent -.-&gt; x_a3
+  m_query_flow -.-&gt; x_a3
+  x_a4(["Núcleo del turno"])
+  m_nodes_answer_from_document -.-&gt; x_a4
+  m_nodes_answer_general -.-&gt; x_a4
+  m_nodes_compose_answer -.-&gt; x_a4
+  m_nodes_find_operation -.-&gt; x_a4
+  m_nodes_plan_query -.-&gt; x_a4
+  m_nodes_query_tools -.-&gt; x_a4
+  m_query_agent -.-&gt; x_a4
+  m_query_flow -.-&gt; x_a4
+  x_a6(["Panel, acceso y base de datos"])
+  m_nodes_query_tools -.-&gt; x_a6
+  x_a9(["Registrar y convertir"])
+  m_nodes_query_tools -.-&gt; x_a9
+  m_query_flow -.-&gt; x_a9
+  m_summaries -.-&gt; x_a9
+  x_a10(["WhatsApp (entrada y salida)"])
+  m_nodes_compose_answer -.-&gt; x_a10
+  m_query_flow -.-&gt; x_a10
+</pre></div><h2>Documentos (13 módulos)</h2><p>Línea continua: lo usa dentro del área. Punteada: depende de otra área.</p><div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph inside["Documentos"]
+    m_chat_upload["chat_upload"]
+    m_documents["documents"]
+    m_documents_agent["documents_agent"]
+    m_documents_flow["documents_flow"]
+    m_download_links["download_links"]
+    m_nodes_choose_document["choose_document"]
+    m_nodes_classify_file["classify_file"]
+    m_nodes_interpret_document_request["interpret_document_request"]
+    m_nodes_prepare_delivery["prepare_delivery"]
+    m_nodes_read_document["read_document"]
+    m_nodes_record_delivery["record_delivery"]
+    m_nodes_save_document["save_document"]
+    m_storage["storage"]
+  end
+  m_chat_upload --&gt; m_download_links
+  m_chat_upload --&gt; m_nodes_save_document
+  m_documents_agent --&gt; m_documents_flow
+  m_documents_agent --&gt; m_nodes_choose_document
+  m_documents_agent --&gt; m_nodes_save_document
+  m_documents_flow --&gt; m_documents
+  m_documents_flow --&gt; m_documents_agent
+  m_documents_flow --&gt; m_download_links
+  m_documents_flow --&gt; m_nodes_choose_document
+  m_documents_flow --&gt; m_nodes_classify_file
+  m_documents_flow --&gt; m_nodes_interpret_document_request
+  m_documents_flow --&gt; m_nodes_prepare_delivery
+  m_documents_flow --&gt; m_nodes_record_delivery
+  m_documents_flow --&gt; m_nodes_save_document
+  m_download_links --&gt; m_storage
+  m_nodes_save_document --&gt; m_documents
+  m_nodes_save_document --&gt; m_storage
+  x_a1(["Consultar"])
+  m_documents_agent -.-&gt; x_a1
+  m_documents_flow -.-&gt; x_a1
+  m_nodes_save_document -.-&gt; x_a1
+  x_a3(["Modelos, costo y observabilidad"])
+  m_documents_agent -.-&gt; x_a3
+  m_documents_flow -.-&gt; x_a3
+  m_nodes_classify_file -.-&gt; x_a3
+  m_nodes_interpret_document_request -.-&gt; x_a3
+  m_nodes_read_document -.-&gt; x_a3
+  x_a4(["Núcleo del turno"])
+  m_chat_upload -.-&gt; x_a4
+  m_documents_agent -.-&gt; x_a4
+  m_documents_flow -.-&gt; x_a4
+  m_nodes_choose_document -.-&gt; x_a4
+  m_nodes_classify_file -.-&gt; x_a4
+  m_nodes_interpret_document_request -.-&gt; x_a4
+  m_nodes_prepare_delivery -.-&gt; x_a4
+  m_nodes_read_document -.-&gt; x_a4
+  m_nodes_save_document -.-&gt; x_a4
+  x_a9(["Registrar y convertir"])
+  m_chat_upload -.-&gt; x_a9
+  m_documents_agent -.-&gt; x_a9
+  m_documents_flow -.-&gt; x_a9
+  m_nodes_read_document -.-&gt; x_a9
+  m_nodes_save_document -.-&gt; x_a9
+  x_a10(["WhatsApp (entrada y salida)"])
+  m_chat_upload -.-&gt; x_a10
+  m_documents_flow -.-&gt; x_a10
+</pre></div><h2>Modelos, costo y observabilidad (6 módulos)</h2><p>Línea continua: lo usa dentro del área. Punteada: depende de otra área.</p><div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph inside["Modelos, costo y observabilidad"]
+    m_graph_trace["graph_trace"]
+    m_llm["llm"]
+    m_message_cost["message_cost"]
+    m_observability["observability"]
+    m_prompts["prompts"]
+    m_spend["spend"]
+  end
+  m_message_cost --&gt; m_spend
+  m_observability --&gt; m_graph_trace
+  m_spend --&gt; m_llm
+  m_spend --&gt; m_observability
+  m_spend --&gt; m_prompts
+  x_a10(["WhatsApp (entrada y salida)"])
+  m_spend -.-&gt; x_a10
+</pre></div><h2>Núcleo del turno (15 módulos)</h2><p>Línea continua: lo usa dentro del área. Punteada: depende de otra área.</p><div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph inside["Núcleo del turno"]
+    m_confirm["confirm"]
+    m_contracts["contracts"]
+    m_drafts["drafts"]
+    m_focus["focus"]
+    m_nodes_ask_for_data["ask_for_data"]
+    m_nodes_classify_request["classify_request"]
+    m_nodes_common["common"]
+    m_nodes_compose_clarification["compose_clarification"]
+    m_nodes_gate["gate"]
+    m_nodes_read_context["read_context"]
+    m_nodes_shortcuts["shortcuts"]
+    m_nodes_which_pending["which_pending"]
+    m_permissions["permissions"]
+    m_turn["turn"]
+    m_understand["understand"]
+  end
+  m_confirm --&gt; m_contracts
+  m_confirm --&gt; m_nodes_ask_for_data
+  m_drafts --&gt; m_nodes_ask_for_data
+  m_focus --&gt; m_contracts
+  m_focus --&gt; m_nodes_common
+  m_focus --&gt; m_nodes_read_context
+  m_nodes_ask_for_data --&gt; m_contracts
+  m_nodes_classify_request --&gt; m_contracts
+  m_nodes_classify_request --&gt; m_nodes_common
+  m_nodes_gate --&gt; m_contracts
+  m_nodes_gate --&gt; m_nodes_classify_request
+  m_nodes_gate --&gt; m_nodes_read_context
+  m_nodes_read_context --&gt; m_confirm
+  m_nodes_read_context --&gt; m_nodes_ask_for_data
+  m_nodes_read_context --&gt; m_nodes_classify_request
+  m_nodes_read_context --&gt; m_permissions
+  m_nodes_shortcuts --&gt; m_confirm
+  m_nodes_shortcuts --&gt; m_nodes_ask_for_data
+  m_nodes_shortcuts --&gt; m_nodes_read_context
+  m_nodes_which_pending --&gt; m_nodes_ask_for_data
+  m_nodes_which_pending --&gt; m_nodes_read_context
+  m_turn --&gt; m_contracts
+  m_turn --&gt; m_focus
+  m_turn --&gt; m_nodes_ask_for_data
+  m_turn --&gt; m_nodes_compose_clarification
+  m_turn --&gt; m_nodes_which_pending
+  m_turn --&gt; m_understand
+  m_understand --&gt; m_contracts
+  m_understand --&gt; m_nodes_ask_for_data
+  m_understand --&gt; m_nodes_classify_request
+  m_understand --&gt; m_nodes_gate
+  m_understand --&gt; m_nodes_read_context
+  m_understand --&gt; m_nodes_shortcuts
+  x_a0(["Cambiar y cancelar"])
+  m_turn -.-&gt; x_a0
+  x_a1(["Consultar"])
+  m_focus -.-&gt; x_a1
+  m_nodes_read_context -.-&gt; x_a1
+  m_turn -.-&gt; x_a1
+  x_a2(["Documentos"])
+  m_turn -.-&gt; x_a2
+  x_a3(["Modelos, costo y observabilidad"])
+  m_nodes_classify_request -.-&gt; x_a3
+  m_nodes_compose_clarification -.-&gt; x_a3
+  m_turn -.-&gt; x_a3
+  m_understand -.-&gt; x_a3
+  x_a5(["Pagos"])
+  m_turn -.-&gt; x_a5
+  x_a6(["Panel, acceso y base de datos"])
+  m_nodes_ask_for_data -.-&gt; x_a6
+  x_a7(["Proveedores"])
+  m_turn -.-&gt; x_a7
+  x_a8(["Recordatorios y avisos"])
+  m_turn -.-&gt; x_a8
+  x_a9(["Registrar y convertir"])
+  m_drafts -.-&gt; x_a9
+  m_nodes_ask_for_data -.-&gt; x_a9
+  m_turn -.-&gt; x_a9
+  x_a10(["WhatsApp (entrada y salida)"])
+  m_nodes_compose_clarification -.-&gt; x_a10
+  m_turn -.-&gt; x_a10
+</pre></div><h2>Pagos (4 módulos)</h2><p>Línea continua: lo usa dentro del área. Punteada: depende de otra área.</p><div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph inside["Pagos"]
+    m_nodes_interpret_payment["interpret_payment"]
+    m_nodes_payment_tools["payment_tools"]
+    m_payment_agent["payment_agent"]
+    m_payment_flow["payment_flow"]
+  end
+  m_nodes_interpret_payment --&gt; m_nodes_payment_tools
+  m_payment_agent --&gt; m_nodes_interpret_payment
+  m_payment_flow --&gt; m_nodes_interpret_payment
+  m_payment_flow --&gt; m_nodes_payment_tools
+  m_payment_flow --&gt; m_payment_agent
+  x_a1(["Consultar"])
+  m_nodes_payment_tools -.-&gt; x_a1
+  m_payment_flow -.-&gt; x_a1
+  x_a2(["Documentos"])
+  m_payment_flow -.-&gt; x_a2
+  x_a3(["Modelos, costo y observabilidad"])
+  m_nodes_interpret_payment -.-&gt; x_a3
+  m_payment_agent -.-&gt; x_a3
+  m_payment_flow -.-&gt; x_a3
+  x_a4(["Núcleo del turno"])
+  m_nodes_interpret_payment -.-&gt; x_a4
+  m_payment_agent -.-&gt; x_a4
+  m_payment_flow -.-&gt; x_a4
+  x_a9(["Registrar y convertir"])
+  m_payment_flow -.-&gt; x_a9
+  x_a10(["WhatsApp (entrada y salida)"])
+  m_payment_flow -.-&gt; x_a10
+</pre></div><h2>Panel, acceso y base de datos (9 módulos)</h2><p>Línea continua: lo usa dentro del área. Punteada: depende de otra área.</p><div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph inside["Panel, acceso y base de datos"]
+    m_dev["dev"]
+    m_maintenance["maintenance"]
+    m_panel_api["panel_api"]
+    m_panel_auth["panel_auth"]
+    m_panel_edit["panel_edit"]
+    m_provision["provision"]
+    m_rates["rates"]
+    m_schema["schema"]
+    m_tenancy["tenancy"]
+  end
+  m_dev --&gt; m_provision
+  m_panel_api --&gt; m_panel_edit
+  m_panel_api --&gt; m_rates
+  m_panel_auth --&gt; m_panel_api
+  m_panel_auth --&gt; m_provision
+  m_provision --&gt; m_panel_auth
+  m_provision --&gt; m_schema
+  x_a0(["Cambiar y cancelar"])
+  m_panel_api -.-&gt; x_a0
+  m_panel_edit -.-&gt; x_a0
+  x_a2(["Documentos"])
+  m_maintenance -.-&gt; x_a2
+  x_a4(["Núcleo del turno"])
+  m_maintenance -.-&gt; x_a4
+  m_panel_api -.-&gt; x_a4
+  m_panel_edit -.-&gt; x_a4
+  x_a8(["Recordatorios y avisos"])
+  m_panel_api -.-&gt; x_a8
+  x_a9(["Registrar y convertir"])
+  m_panel_api -.-&gt; x_a9
+  m_panel_edit -.-&gt; x_a9
+  x_a10(["WhatsApp (entrada y salida)"])
+  m_panel_edit -.-&gt; x_a10
+</pre></div><h2>Proveedores (5 módulos)</h2><p>Línea continua: lo usa dentro del área. Punteada: depende de otra área.</p><div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph inside["Proveedores"]
+    m_nodes_interpret_supplier["interpret_supplier"]
+    m_nodes_resolve_supplier["resolve_supplier"]
+    m_nodes_supplier_tools["supplier_tools"]
+    m_supplier_agent["supplier_agent"]
+    m_supplier_flow["supplier_flow"]
+  end
+  m_nodes_interpret_supplier --&gt; m_nodes_supplier_tools
+  m_nodes_supplier_tools --&gt; m_nodes_resolve_supplier
+  m_supplier_agent --&gt; m_nodes_interpret_supplier
+  m_supplier_flow --&gt; m_nodes_interpret_supplier
+  m_supplier_flow --&gt; m_nodes_resolve_supplier
+  m_supplier_flow --&gt; m_nodes_supplier_tools
+  m_supplier_flow --&gt; m_supplier_agent
+  x_a1(["Consultar"])
+  m_supplier_flow -.-&gt; x_a1
+  x_a3(["Modelos, costo y observabilidad"])
+  m_nodes_interpret_supplier -.-&gt; x_a3
+  m_supplier_agent -.-&gt; x_a3
+  m_supplier_flow -.-&gt; x_a3
+  x_a4(["Núcleo del turno"])
+  m_nodes_interpret_supplier -.-&gt; x_a4
+  m_supplier_agent -.-&gt; x_a4
+  m_supplier_flow -.-&gt; x_a4
+</pre></div><h2>Recordatorios y avisos (8 módulos)</h2><p>Línea continua: lo usa dentro del área. Punteada: depende de otra área.</p><div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph inside["Recordatorios y avisos"]
+    m_nodes_duckling["duckling"]
+    m_nodes_interpret_reminder["interpret_reminder"]
+    m_nodes_reminder_tools["reminder_tools"]
+    m_nodes_resolve_when["resolve_when"]
+    m_notice_flow["notice_flow"]
+    m_notify["notify"]
+    m_reminder_agent["reminder_agent"]
+    m_reminder_flow["reminder_flow"]
+  end
+  m_nodes_interpret_reminder --&gt; m_nodes_reminder_tools
+  m_nodes_interpret_reminder --&gt; m_nodes_resolve_when
+  m_nodes_resolve_when --&gt; m_nodes_duckling
+  m_notice_flow --&gt; m_notify
+  m_notify --&gt; m_nodes_reminder_tools
+  m_reminder_agent --&gt; m_nodes_interpret_reminder
+  m_reminder_flow --&gt; m_nodes_duckling
+  m_reminder_flow --&gt; m_nodes_interpret_reminder
+  m_reminder_flow --&gt; m_nodes_reminder_tools
+  m_reminder_flow --&gt; m_nodes_resolve_when
+  m_reminder_flow --&gt; m_notify
+  m_reminder_flow --&gt; m_reminder_agent
+  x_a0(["Cambiar y cancelar"])
+  m_notice_flow -.-&gt; x_a0
+  x_a1(["Consultar"])
+  m_nodes_reminder_tools -.-&gt; x_a1
+  m_notify -.-&gt; x_a1
+  m_reminder_flow -.-&gt; x_a1
+  x_a3(["Modelos, costo y observabilidad"])
+  m_nodes_interpret_reminder -.-&gt; x_a3
+  m_reminder_agent -.-&gt; x_a3
+  m_reminder_flow -.-&gt; x_a3
+  x_a4(["Núcleo del turno"])
+  m_nodes_interpret_reminder -.-&gt; x_a4
+  m_notice_flow -.-&gt; x_a4
+  m_reminder_agent -.-&gt; x_a4
+  m_reminder_flow -.-&gt; x_a4
+  x_a5(["Pagos"])
+  m_notice_flow -.-&gt; x_a5
+  m_reminder_flow -.-&gt; x_a5
+  x_a6(["Panel, acceso y base de datos"])
+  m_nodes_reminder_tools -.-&gt; x_a6
+  x_a9(["Registrar y convertir"])
+  m_notice_flow -.-&gt; x_a9
+  m_notify -.-&gt; x_a9
+  m_reminder_flow -.-&gt; x_a9
+  x_a10(["WhatsApp (entrada y salida)"])
+  m_notify -.-&gt; x_a10
+  m_reminder_flow -.-&gt; x_a10
+</pre></div><h2>Registrar y convertir (15 módulos)</h2><p>Línea continua: lo usa dentro del área. Punteada: depende de otra área.</p><div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph inside["Registrar y convertir"]
+    m_alternatives["alternatives"]
+    m_links["links"]
+    m_nodes_check_duplicate["check_duplicate"]
+    m_nodes_check_permission["check_permission"]
+    m_nodes_convert_operation["convert_operation"]
+    m_nodes_open_link["open_link"]
+    m_nodes_prepare_material["prepare_material"]
+    m_nodes_read_material["read_material"]
+    m_nodes_read_page_brand["read_page_brand"]
+    m_nodes_transcribe_document["transcribe_document"]
+    m_nodes_write_operation["write_operation"]
+    m_operation_data["operation_data"]
+    m_register_agent["register_agent"]
+    m_register_flow["register_flow"]
+    m_registration["registration"]
+  end
+  m_alternatives --&gt; m_operation_data
+  m_nodes_convert_operation --&gt; m_nodes_write_operation
+  m_nodes_convert_operation --&gt; m_operation_data
+  m_nodes_prepare_material --&gt; m_nodes_transcribe_document
+  m_nodes_read_material --&gt; m_operation_data
+  m_nodes_write_operation --&gt; m_operation_data
+  m_register_agent --&gt; m_nodes_write_operation
+  m_register_agent --&gt; m_operation_data
+  m_register_flow --&gt; m_alternatives
+  m_register_flow --&gt; m_links
+  m_register_flow --&gt; m_nodes_convert_operation
+  m_register_flow --&gt; m_nodes_prepare_material
+  m_register_flow --&gt; m_nodes_read_material
+  m_register_flow --&gt; m_nodes_read_page_brand
+  m_register_flow --&gt; m_nodes_transcribe_document
+  m_register_flow --&gt; m_nodes_write_operation
+  m_register_flow --&gt; m_operation_data
+  m_register_flow --&gt; m_register_agent
+  m_register_flow --&gt; m_registration
+  m_registration --&gt; m_alternatives
+  m_registration --&gt; m_nodes_convert_operation
+  m_registration --&gt; m_nodes_write_operation
+  m_registration --&gt; m_operation_data
+  x_a0(["Cambiar y cancelar"])
+  m_alternatives -.-&gt; x_a0
+  m_register_flow -.-&gt; x_a0
+  x_a1(["Consultar"])
+  m_nodes_check_permission -.-&gt; x_a1
+  m_nodes_convert_operation -.-&gt; x_a1
+  m_register_flow -.-&gt; x_a1
+  m_registration -.-&gt; x_a1
+  x_a2(["Documentos"])
+  m_register_flow -.-&gt; x_a2
+  x_a3(["Modelos, costo y observabilidad"])
+  m_nodes_read_material -.-&gt; x_a3
+  m_nodes_read_page_brand -.-&gt; x_a3
+  m_nodes_transcribe_document -.-&gt; x_a3
+  m_register_agent -.-&gt; x_a3
+  m_register_flow -.-&gt; x_a3
+  x_a4(["Núcleo del turno"])
+  m_alternatives -.-&gt; x_a4
+  m_nodes_check_permission -.-&gt; x_a4
+  m_nodes_read_material -.-&gt; x_a4
+  m_register_agent -.-&gt; x_a4
+  m_register_flow -.-&gt; x_a4
+  m_registration -.-&gt; x_a4
+  x_a5(["Pagos"])
+  m_register_flow -.-&gt; x_a5
+  m_registration -.-&gt; x_a5
+  x_a7(["Proveedores"])
+  m_alternatives -.-&gt; x_a7
+  m_nodes_write_operation -.-&gt; x_a7
+  m_register_agent -.-&gt; x_a7
+  m_register_flow -.-&gt; x_a7
+  x_a8(["Recordatorios y avisos"])
+  m_register_flow -.-&gt; x_a8
+  x_a10(["WhatsApp (entrada y salida)"])
+  m_nodes_prepare_material -.-&gt; x_a10
+  m_register_flow -.-&gt; x_a10
+</pre></div><h2>WhatsApp (entrada y salida) (13 módulos)</h2><p>Línea continua: lo usa dentro del área. Punteada: depende de otra área.</p><div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph inside["WhatsApp (entrada y salida)"]
+    m_alerts["alerts"]
+    m_heartbeat["heartbeat"]
+    m_inbound["inbound"]
+    m_meta_probe["meta_probe"]
+    m_outbound["outbound"]
+    m_respond["respond"]
+    m_runner["runner"]
+    m_service["service"]
+    m_twilio_content["twilio_content"]
+    m_twilio_media["twilio_media"]
+    m_voice["voice"]
+    m_webhook["webhook"]
+    m_wording["wording"]
+  end
+  m_inbound --&gt; m_alerts
+  m_inbound --&gt; m_heartbeat
+  m_outbound --&gt; m_twilio_content
+  m_respond --&gt; m_outbound
+  m_respond --&gt; m_wording
+  m_runner --&gt; m_alerts
+  m_runner --&gt; m_inbound
+  m_runner --&gt; m_respond
+  m_runner --&gt; m_voice
+  m_runner --&gt; m_wording
+  m_service --&gt; m_alerts
+  m_service --&gt; m_heartbeat
+  m_service --&gt; m_inbound
+  m_service --&gt; m_outbound
+  m_service --&gt; m_runner
+  m_service --&gt; m_twilio_content
+  m_service --&gt; m_twilio_media
+  m_service --&gt; m_voice
+  m_service --&gt; m_webhook
+  m_voice --&gt; m_alerts
+  m_webhook --&gt; m_alerts
+  m_webhook --&gt; m_inbound
+  m_webhook --&gt; m_meta_probe
+  m_webhook --&gt; m_outbound
+  m_webhook --&gt; m_respond
+  x_a1(["Consultar"])
+  m_wording -.-&gt; x_a1
+  x_a2(["Documentos"])
+  m_runner -.-&gt; x_a2
+  m_service -.-&gt; x_a2
+  m_twilio_media -.-&gt; x_a2
+  m_webhook -.-&gt; x_a2
+  x_a3(["Modelos, costo y observabilidad"])
+  m_runner -.-&gt; x_a3
+  m_service -.-&gt; x_a3
+  m_voice -.-&gt; x_a3
+  x_a4(["Núcleo del turno"])
+  m_respond -.-&gt; x_a4
+  m_runner -.-&gt; x_a4
+  m_service -.-&gt; x_a4
+  m_wording -.-&gt; x_a4
+  x_a6(["Panel, acceso y base de datos"])
+  m_service -.-&gt; x_a6
+  m_webhook -.-&gt; x_a6
+  x_a8(["Recordatorios y avisos"])
+  m_service -.-&gt; x_a8
+  x_a9(["Registrar y convertir"])
+  m_service -.-&gt; x_a9
+</pre></div>
+<h2>Los módulos más usados por otros</h2>
+<table><tr><th>módulo</th><th>área</th><th>lo importan</th></tr><tr><td>contracts</td><td>Núcleo del turno</td><td>36</td></tr><tr><td>spend</td><td>Modelos, costo y observabilidad</td><td>35</td></tr><tr><td>llm</td><td>Modelos, costo y observabilidad</td><td>31</td></tr><tr><td>nodes.common</td><td>Núcleo del turno</td><td>26</td></tr><tr><td>nodes.ask_for_data</td><td>Núcleo del turno</td><td>22</td></tr><tr><td>prompts</td><td>Modelos, costo y observabilidad</td><td>22</td></tr><tr><td>operation_data</td><td>Registrar y convertir</td><td>14</td></tr><tr><td>nodes.find_operation</td><td>Consultar</td><td>14</td></tr><tr><td>wording</td><td>WhatsApp (entrada y salida)</td><td>13</td></tr><tr><td>summaries</td><td>Consultar</td><td>11</td></tr><tr><td>permissions</td><td>Núcleo del turno</td><td>11</td></tr><tr><td>focus</td><td>Núcleo del turno</td><td>10</td></tr></table>
+<h2>Los que más módulos usan</h2>
+<table><tr><th>módulo</th><th>área</th><th>importa</th></tr><tr><td>register_flow</td><td>Registrar y convertir</td><td>31</td></tr><tr><td>documents_flow</td><td>Documentos</td><td>26</td></tr><tr><td>turn</td><td>Núcleo del turno</td><td>21</td></tr><tr><td>service</td><td>WhatsApp (entrada y salida)</td><td>20</td></tr><tr><td>reminder_flow</td><td>Recordatorios y avisos</td><td>20</td></tr><tr><td>change_flow</td><td>Cambiar y cancelar</td><td>19</td></tr><tr><td>payment_flow</td><td>Pagos</td><td>17</td></tr><tr><td>query_flow</td><td>Consultar</td><td>16</td></tr></table>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({ startOnLoad: true, securityLevel: "loose", maxTextSize: 500000, maxEdges: 3000, flowchart: { useMaxWidth: false } });</script>
+</body></html>
