@@ -1,0 +1,19 @@
+# 43 - Observability with Langfuse (2026-10-16)
+
+Edgar asked for complete observability during the free trial of the first franchises. `staff_bot_v2/observability.py` sends to Langfuse one **trace per turn** (`runner.run_turn`, one **session per person**: `tenant:person`) and, inside it, one **generation per model call** (`spend.call_model_with_spend`, the one place the nodes call a model): node, model, tokens, cost in dollars, latency, attempts, cache tokens and the prompt version. The system prompts are never sent, only their version.
+
+## Switches (all are Railway variables on `staff-bot-worker`; nothing needs a deploy to undo)
+- **`LANGFUSE_PUBLIC_KEY` + `LANGFUSE_SECRET_KEY`**: without both, it is off and the code does nothing. `LANGFUSE_HOST` picks the region (EU is the SDK default; US is `https://us.cloud.langfuse.com`). `LANGFUSE_ENVIRONMENT` defaults to `production`.
+- **`LANGFUSE_CONTENT=all`** sends the text of the messages and the outputs of the models; unset or anything else sends only the technical data. **`LANGFUSE_CONTENT_EXCLUDE_TENANTS=3,7`** keeps those franchises on technical data even with `all` (a franchise that objects, with no code change).
+- The worker log says at start which one is on: `observability (Langfuse): on (content: all)`.
+
+## What protects the data
+- **Never breaks a turn**: every call into the SDK is wrapped and a failure is logged (`test_observability.py`, «langfuse down»); the SDK sends in a background thread. A Langfuse outage costs observability, not an answer.
+- **Mask before sending** (`mask`): phone numbers, card and account numbers (nine digits or more) and emails. **Names and amounts are NOT masked**: that is why `all` is switched on only with the franchises' written consent (pilot terms and a privacy notice that names Langfuse as a processor, `docs/legal`), and why the default is technical data only.
+- **Langfuse Cloud Hobby (free)**: 50,000 units a month, 2 users, **30 days of data** (older data is not shown; the plan has no audit log of who looked). Only Edgar's account should exist. If the volume or the privacy asks for it, Langfuse can be installed on our own Railway (about six services: web, worker, Postgres, ClickHouse, Redis, S3), where retention and the audit log are paid features; the code does not change, only the keys and `LANGFUSE_HOST`.
+
+## Declared limits and things to check with real keys
+- The legacy `mask` of the SDK is used (the recommended `mask_otel_spans` works on raw spans; ours are written through the SDK API).
+- LangGraph may run a node in another thread: if the SDK context does not follow, that generation appears as its own trace instead of inside the turn. To be checked the first day with real keys; the cost and the node are right either way.
+- `cost_details` carries OUR cost (`llm.USD_PRICE_PER_MILLION`), not Langfuse's own price table, so a model it does not know is still priced.
+- Not built yet: evaluation datasets from `evals/staff_v2`, scores per turn, and the retention job (not needed on Hobby).

@@ -48,6 +48,9 @@ langgraph-checkpoint-postgres>=3.0.0
 openai>=2.16.0
 google-genai>=1.65.0
 
+# langfuse (2026-10-16): observability of the staff bot (staff_bot_v2/observability.py); it does nothing unless LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY are set.
+langfuse>=3.15,<4
+
 # langsmith (slice 0, task 7b, 2026-09-28): llm.py always wraps the three
 # clients with wrap_anthropic/wrap_openai/wrap_gemini -- it was already
 # installed as a transitive dependency of langgraph, without being declared.

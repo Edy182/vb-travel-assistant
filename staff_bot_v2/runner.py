@@ -44,7 +44,7 @@ import shutil
 import tempfile
 from typing import Callable
 
-from staff_bot_v2 import alerts, inbound, permissions, voice, wording
+from staff_bot_v2 import alerts, inbound, observability, permissions, voice, wording
 from staff_bot_v2.contracts import Result, ResultType, Role
 from staff_bot_v2.respond import lookup_destination, write_outbox
 from staff_bot_v2.storage import safe_name
@@ -143,7 +143,8 @@ def run_turn(conn, graph, tenant_id: int, salesperson_id: int, batch: list[dict]
                 return "ok"
         state = {"user": user, "input": build_input(batch, fetch, staging_dir),
                  "control": {"trace_id": turn_key(batch), "errors": [], "retries": 0}}
-        graph.invoke(state, config={"configurable": {"thread_id": f"{tenant_id}:{salesperson_id}"}})
+        with observability.turn(tenant_id, salesperson_id, trace_id=state["control"]["trace_id"], text=state["input"].get("text", ""), messages=len(batch)):   # Langfuse: a trace per turn, a session per person; off unless its keys are set
+            graph.invoke(state, config={"configurable": {"thread_id": f"{tenant_id}:{salesperson_id}"}})
         return "ok"
     except Exception as error:
         _fail(conn, user, batch, error)

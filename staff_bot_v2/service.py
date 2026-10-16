@@ -38,7 +38,7 @@ import time
 
 import psycopg
 
-from staff_bot_v2 import inbound, llm, outbound, rates, storage as storage_module, twilio_content
+from staff_bot_v2 import inbound, llm, observability, outbound, rates, storage as storage_module, twilio_content
 from staff_bot_v2.nodes.classify_request import ROUTER_MODEL
 from staff_bot_v2.nodes.read_material import READ_MATERIAL_MODEL
 from staff_bot_v2.runner import make_process_batch
@@ -212,6 +212,8 @@ def run_worker(stop: threading.Event | None = None) -> None:
     get_conn = Connection(dsn)
     adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"])
     # `ROUTER_MODEL` moves the router (`classify_request`) and `QUERY_MODEL` the query path (`plan_query` and `compose_answer`); unset, both are Sonnet. The query path used to follow the router's adapter: it is now its own, so moving one does not move the other.
+    observability.configure()
+    log.info("observability (Langfuse): %s", observability.describe())
     router_model, query_model = model_from_env("ROUTER_MODEL", ROUTER_MODEL), model_from_env("QUERY_MODEL", ROUTER_MODEL)
     router_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=router_model)
     query_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=query_model)

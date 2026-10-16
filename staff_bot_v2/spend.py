@@ -27,7 +27,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
-from staff_bot_v2 import alerts, llm, prompts
+from staff_bot_v2 import alerts, llm, observability, prompts
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -168,15 +168,18 @@ def call_model_with_spend(
     the retry does succeed; if `llm_spend` starts not matching the provider's
     real invoice, that's the moment to fix it, not before)."""
     check_budget(conn, tenant_id)
-    try:
-        result = llm.call_model(
-            adapter, system=system, user=user, schema=schema,
-            temperature=temperature, max_tokens=max_tokens, retries=retries, attachments=tuple(attachments),
-        )
-    except Exception as e:
-        if _is_provider_cap(adapter.provider, e):
-            alerts.notify("provider_cap", conn, tenant_id)
-            raise ProviderCapError(adapter.provider, e) from e
-        raise
-    log_call(conn, tenant_id, node, result, salesperson_id=salesperson_id, prompt_version=prompts.version_of(system))
+    prompt_version = prompts.version_of(system)
+    with observability.generation(node, adapter, tenant_id, user=user, prompt_version=prompt_version) as observed:   # Langfuse: off unless its keys are set; it never raises (observability.py)
+        try:
+            result = llm.call_model(
+                adapter, system=system, user=user, schema=schema,
+                temperature=temperature, max_tokens=max_tokens, retries=retries, attachments=tuple(attachments),
+            )
+        except Exception as e:
+            if _is_provider_cap(adapter.provider, e):
+                alerts.notify("provider_cap", conn, tenant_id)
+                raise ProviderCapError(adapter.provider, e) from e
+            raise
+        observed.done(result)
+    log_call(conn, tenant_id, node, result, salesperson_id=salesperson_id, prompt_version=prompt_version)
     return result
