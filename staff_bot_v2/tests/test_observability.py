@@ -90,19 +90,25 @@ def test_the_text_is_not_sent_by_default():
     assert client.observations[1].kwargs["input"] is None
 
 
-def test_with_content_all_the_text_goes_and_the_excluded_franchise_stays_technical():
-    client = turned_on({"LANGFUSE_CONTENT": "all", "LANGFUSE_CONTENT_EXCLUDE_TENANTS": "3, 7"})
-    assert observability.describe() == "on (content: all, technical data only for tenants [3, 7])"
+def test_the_text_goes_only_for_the_listed_tenants_and_a_new_franchise_stays_technical():
+    client = turned_on({"LANGFUSE_CONTENT_TENANTS": "1, 4"})
+    assert observability.describe() == "on (text of tenants [1, 4]; technical data only for the rest)"
     for tenant in (1, 3):
         with observability.generation("classify_request", ADAPTER, tenant, user="Cotiza a Ana Duarte", prompt_version="abc") as observed:
             observed.done(result())
-    allowed, excluded = client.observations
+    allowed, unlisted = client.observations
     assert allowed.kwargs["input"] == {"user": "Cotiza a Ana Duarte", "prompt_version": "abc"} and allowed.updates[0]["output"] == {"type": "query"}
-    assert excluded.kwargs["input"] == {"prompt_version": "abc"} and excluded.updates[0]["output"] is None
+    assert unlisted.kwargs["input"] == {"prompt_version": "abc"} and unlisted.updates[0]["output"] is None
+
+
+def test_the_old_all_switch_is_ignored_so_nobody_is_sent_by_forgetting():
+    turned_on({"LANGFUSE_CONTENT": "all"})
+    assert observability.describe() == "on (technical data only, no text)"
+    assert not observability.content_allowed(1)
 
 
 def test_the_session_is_the_person():
-    client = turned_on({"LANGFUSE_CONTENT": "all"})
+    client = turned_on({"LANGFUSE_CONTENT_TENANTS": "4"})
     with observability.turn(4, 9, trace_id="SM123", text="hola", messages=2):
         pass
     kwargs = client.observations[0].kwargs
