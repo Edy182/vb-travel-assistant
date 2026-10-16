@@ -1,4 +1,4 @@
-# 43 - Observability with Langfuse (2026-10-16)
+# 45 - Observability with Langfuse (2026-10-16)
 
 Edgar asked for complete observability during the free trial of the first franchises. `staff_bot_v2/observability.py` sends to Langfuse one **trace per turn** (`runner.run_turn`, one **session per person**: `tenant:person`) and, inside it, one **generation per model call** (`spend.call_model_with_spend`, the one place the nodes call a model): node, model, tokens, cost in dollars, latency, attempts, cache tokens and the prompt version. The system prompts are never sent, only their version.
 
