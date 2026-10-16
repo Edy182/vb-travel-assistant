@@ -27,6 +27,7 @@ def main() -> int:
     router = load(os.path.join(HERE, "router_cases.json"))
     file_ids = {c["id"] for c in load(os.path.join(HERE, "file_cases.json"))["cases"]}
     request_ids = {c["id"] for c in load(os.path.join(HERE, "request_cases.json"))["cases"]}
+    reminder_ids = {c["id"] for c in load(os.path.join(HERE, "reminder_cases.json"))["cases"]}   # the cases of `interpret_reminder` (REC-10, REC-11 cite them as `reminder:<id>`; the validator did not know the kind and the rules file failed on master since 2026-10-13)
     conv = load(os.path.join(ROOT, "evals", "crm", "casos_conversacion.json"))
 
     router_ids = {c["id"] for c in router["cases"]} | {s["id"] for s in router.get("shortcuts", [])}
@@ -51,6 +52,9 @@ def main() -> int:
                     errors.append(f"{r['id']}: nonexistent case {ref}")
             elif kind == "request":
                 if case_id not in request_ids:
+                    errors.append(f"{r['id']}: nonexistent case {ref}")
+            elif kind == "reminder":
+                if case_id not in reminder_ids:
                     errors.append(f"{r['id']}: nonexistent case {ref}")
             elif kind == "test":
                 # test:<path>::<function> -- a pytest test in the repo

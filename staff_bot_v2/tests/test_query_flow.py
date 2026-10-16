@@ -128,6 +128,39 @@ def test_nothing_found_is_said_by_the_code_without_calling_the_model(conn, scene
     assert "No encontré nada" in text and scene.model.calls == 0
 
 
+def _empty(**searched):
+    period = searched.pop("period", None)
+    return {"tool": "search_operations", "total": 0, "shown": 0, "operations": [], "ids": [], "searched": searched, **({"period": period} if period else {})}
+
+
+def test_an_empty_search_by_period_says_the_period_and_does_not_ask_for_a_name(conn, scene):
+    """Edgar, 2026-10-16: «qué cotizaciones tuve el mes pasado» was answered «dime el nombre del cliente o el destino»."""
+    text, _ = compose_answer(conn, scene.tenant, scene.model, question="q", results=_empty(type="quote", period={"from": "2026-09-01", "to": "2026-09-30"}))
+    assert text == "No encontré cotizaciones del 1 sep 2026 al 30 sep 2026. ¿Quieres que busque en otro periodo?" and scene.model.calls == 0
+
+
+def test_an_empty_search_by_name_says_the_name_and_asks_for_it_again(conn, scene):
+    text, _ = compose_answer(conn, scene.tenant, scene.model, question="q", results=_empty(client="Ana Duarte", destination="Oaxaca", type="sale"))
+    assert text == "No encontré ventas de Ana Duarte a Oaxaca. ¿Está escrito de otra forma? Dime el nombre completo o el destino y lo busco otra vez."
+
+
+def test_an_empty_search_with_a_status_and_nothing_registered_says_so(conn, scene):
+    assert compose_answer(conn, scene.tenant, scene.model, question="q", results=_empty(type="quote", status="lost"))[0] == "No encontré cotizaciones perdidas."
+    assert compose_answer(conn, scene.tenant, scene.model, question="q", results=_empty(type="sale"))[0] == "Todavía no tienes ventas registradas."
+
+
+def test_an_empty_search_by_folio_says_the_folio(conn, scene):
+    assert "No encontré el folio 77 en tu franquicia" in compose_answer(conn, scene.tenant, scene.model, question="q", results=_empty(folio=77))[0]
+
+
+def test_the_search_tool_tells_what_it_searched(conn, scene):
+    from datetime import date
+    from staff_bot_v2.nodes import query_tools
+    found = query_tools.search_operations(conn, scene.person_state(), type="quote", date_field="booked", date_from=date(2026, 9, 1), date_to=date(2026, 9, 30))
+    assert found["searched"] == {"type": "quote"} and found["period"] == {"from": "2026-09-01", "to": "2026-09-30"}
+    assert "period" not in query_tools.search_operations(conn, scene.person_state(), type="sale")
+
+
 def test_an_answer_too_long_for_whatsapp_is_not_sent(conn, scene):
     scene.model.will(said("Norma " * 200), said("Norma debe $40,000 MXN."))
     assert compose_answer(conn, scene.tenant, scene.model, question="q", results=RESULTS)[0] == "Norma debe $40,000 MXN."

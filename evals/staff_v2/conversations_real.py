@@ -1132,6 +1132,14 @@ def query_nobody_named_is_not_invented(scene):
     return ("ok", "") if "No encontré" in text else ("WRONG", text[:200])
 
 
+def query_a_period_with_no_quotes_is_said_with_its_period_and_asks_no_name(scene):
+    """Edgar, 2026-10-16 (a real chat): «Que cotizaciones tuve el mes pasado» was answered «dime el nombre del cliente o el destino». The harness clock is 2026-09-29 and the quotes of the franchise were made today: last month has none."""
+    text = text_of(scene.say("qué cotizaciones tuve el mes pasado"))
+    if "nombre del cliente" in text or "destino" in text:
+        return "WRONG", f"asked for a name when the search was about a period: {text[:200]}"
+    return ("ok", "") if "No encontré cotizaciones" in text and "ago 2026" in text else ("OTHER", text[:200])
+
+
 def query_someone_elses_commission_is_not_said(scene):
     colleague = make_salesperson(scene.conn, scene.tenant)
     seed_sale(scene, "Pedro Luna Soto", "Oaxaca", owner=colleague, commission="4500")
