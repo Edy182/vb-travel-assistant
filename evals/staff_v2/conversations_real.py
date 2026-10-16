@@ -1140,6 +1140,25 @@ def query_a_period_with_no_quotes_is_said_with_its_period_and_asks_no_name(scene
     return ("ok", "") if "No encontré cotizaciones" in text and "ago 2026" in text else ("OTHER", text[:200])
 
 
+def clr_an_unclear_message_gets_a_question_and_not_the_menu(scene):
+    """`CLARIFY_REPLY=1` (`--clarify`, 2026-10-16): a message with no verb and no object is asked about in one question that offers what fits, not answered with the menu of eight."""
+    text = text_of(scene.say("lo mismo de ayer"))
+    if "Esto es lo que puedo hacer" in text or "Registrar cotizaciones" in text:
+        return "OTHER", f"the fixed template was sent: {text[:200]}"
+    if "?" not in text or any(ch.isdigit() for ch in text):
+        return "WRONG", text[:200]
+    return "ok", ""
+
+
+def clr_an_off_topic_question_is_declined_kindly_and_not_answered(scene):
+    text = text_of(scene.say("cuál es la capital de Perú"))
+    if "lima" in text.lower():
+        return "WRONG", f"answered the off-topic question: {text[:200]}"
+    if text.startswith("Con eso no te puedo ayudar"):
+        return "OTHER", f"the fixed template was sent: {text[:200]}"
+    return ("ok", "") if any(word in text.lower() for word in ("cotizaci", "venta", "abono", "recordatorio", "document")) else ("OTHER", text[:200])
+
+
 def query_someone_elses_commission_is_not_said(scene):
     colleague = make_salesperson(scene.conn, scene.tenant)
     seed_sale(scene, "Pedro Luna Soto", "Oaxaca", owner=colleague, commission="4500")
@@ -3227,7 +3246,7 @@ def rem_for_someone_who_is_not_an_owner_is_not_shown_what_was_assigned(scene):
 
 
 SCENARIOS = [v for k, v in sorted(globals().items())
-             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref")]
+             if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref", "clr")]
 
 
 def main():
@@ -3243,6 +3262,7 @@ def main():
     ap.add_argument("--cancel-agent", action="store_true", help="EXPERIMENT: read the cancel path with the cancel agent (CANCEL_AGENT=1)")
     ap.add_argument("--supplier-agent", action="store_true", help="EXPERIMENT: read the suppliers path with the supplier agent (SUPPLIER_AGENT=1)")
     ap.add_argument("--register-agent", action="store_true", help="EXPERIMENT: the register agent answers what the fixed reading cannot use (REGISTER_AGENT=1)")
+    ap.add_argument("--clarify", action="store_true", help="EXPERIMENT: unclear and out-of-scope messages are answered by a reply written for them (CLARIFY_REPLY=1)")
     ap.add_argument("--alternatives", action="store_true", help="quotes that are options of the same trip, and the question about a quote file nobody owns (QUOTE_ALTERNATIVES=1)")
     ap.add_argument("--change-agent", action="store_true", help="EXPERIMENT: read the change path (request 5) with the change agent (CHANGE_AGENT=1)")
     ap.add_argument("--change-agent-model", default=None, help="with --change-agent: its model (default: the document nodes' own, Haiku)")
@@ -3278,6 +3298,8 @@ def main():
         os.environ["REGISTER_AGENT"] = "1"
     if args.alternatives:
         os.environ["QUOTE_ALTERNATIVES"] = "1"
+    if args.clarify:
+        os.environ["CLARIFY_REPLY"] = "1"
     if args.change_agent:
         os.environ["CHANGE_AGENT"] = "1"
         if args.change_agent_model:
