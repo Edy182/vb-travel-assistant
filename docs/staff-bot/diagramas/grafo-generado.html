@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grafo del bot, generado del código</title>
+<style>
+:root { --bg:#fff; --fg:#1a1a1a; --muted:#666; --line:#d8d8d8; }
+@media (prefers-color-scheme: dark) { :root { --bg:#16181d; --fg:#e8e8e8; --muted:#9aa0a6; --line:#3a3d44; } }
+body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; }
+h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:16px; margin:28px 0 6px; }
+p { color:var(--muted); margin:4px 0 12px; max-width:70ch; }
+.diagram { overflow:auto; border:1px solid var(--line); border-radius:8px; padding:12px; }
+</style></head><body>
+<h1>Grafo del bot, generado del código</h1>
+<p>Sale de <code>make_turn_graph</code> tal como está en el repositorio (2026-10-16): 20 nodos y 50 conexiones arriba, 36 nodos con los subgrafos abiertos. Se regenera con <code>python scripts/draw_staff_graph.py</code>.</p>
+<h2>Resumen (los subgrafos como cajas)</h2>
+<div class="diagram"><pre class="mermaid">
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([&lt;p&gt;__start__&lt;/p&gt;]):::first
+	understand(understand)
+	documents(documents)
+	query(query)
+	payments(payments)
+	change(change)
+	upload_link(upload_link)
+	chat_uploaded(chat_uploaded)
+	notices(notices)
+	suppliers(suppliers)
+	reminders(reminders)
+	register(register)
+	proposal(proposal)
+	resume_pending(resume_pending)
+	ask_which(ask_which)
+	resume_draft(resume_draft)
+	not_built(not_built)
+	unclear_assist(unclear_assist)
+	respond(respond)
+	__end__([&lt;p&gt;__end__&lt;/p&gt;]):::last
+	__start__ --&gt; understand;
+	ask_which --&gt; respond;
+	change --&gt; respond;
+	chat_uploaded --&gt; respond;
+	documents --&gt; respond;
+	not_built --&gt; respond;
+	notices --&gt; respond;
+	payments --&gt; respond;
+	proposal --&gt; respond;
+	query --&gt; respond;
+	register --&gt; respond;
+	reminders --&gt; respond;
+	resume_draft --&gt; respond;
+	resume_pending --&gt; respond;
+	suppliers --&gt; respond;
+	unclear_assist -.-&gt; ask_which;
+	unclear_assist -.-&gt; change;
+	unclear_assist -.-&gt; chat_uploaded;
+	unclear_assist -.-&gt; documents;
+	unclear_assist -.-&gt; not_built;
+	unclear_assist -.-&gt; notices;
+	unclear_assist -.-&gt; payments;
+	unclear_assist -.-&gt; proposal;
+	unclear_assist -.-&gt; query;
+	unclear_assist -.-&gt; register;
+	unclear_assist -.-&gt; reminders;
+	unclear_assist -.-&gt; respond;
+	unclear_assist -.-&gt; resume_draft;
+	unclear_assist -.-&gt; resume_pending;
+	unclear_assist -.-&gt; suppliers;
+	unclear_assist -.-&gt; upload_link;
+	understand -.-&gt; ask_which;
+	understand -.-&gt; change;
+	understand -.-&gt; chat_uploaded;
+	understand -.-&gt; documents;
+	understand -.-&gt; not_built;
+	understand -.-&gt; notices;
+	understand -.-&gt; payments;
+	understand -.-&gt; proposal;
+	understand -.-&gt; query;
+	understand -.-&gt; register;
+	understand -.-&gt; reminders;
+	understand -.-&gt; respond;
+	understand -.-&gt; resume_draft;
+	understand -.-&gt; resume_pending;
+	understand -.-&gt; suppliers;
+	understand -.-&gt; unclear_assist;
+	understand -.-&gt; upload_link;
+	upload_link --&gt; respond;
+	respond --&gt; __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+
+</pre></div>
+<h2>Detalle (cada subgrafo abierto)</h2>
+<div class="diagram"><pre class="mermaid">
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([&lt;p&gt;__start__&lt;/p&gt;]):::first
+	upload_link(upload_link)
+	chat_uploaded(chat_uploaded)
+	proposal(proposal)
+	resume_pending(resume_pending)
+	ask_which(ask_which)
+	resume_draft(resume_draft)
+	not_built(not_built)
+	unclear_assist(unclear_assist)
+	respond(respond)
+	__end__([&lt;p&gt;__end__&lt;/p&gt;]):::last
+	__start__ --&gt; understand\3aread_context;
+	ask_which --&gt; respond;
+	change\3a__end__ --&gt; respond;
+	chat_uploaded --&gt; respond;
+	documents\3a__end__ --&gt; respond;
+	not_built --&gt; respond;
+	notices\3anotices --&gt; respond;
+	payments\3apay --&gt; respond;
+	proposal --&gt; respond;
+	query\3a__end__ --&gt; respond;
+	register\3a__end__ --&gt; respond;
+	reminders\3areminders --&gt; respond;
+	resume_draft --&gt; respond;
+	resume_pending --&gt; respond;
+	suppliers\3asuppliers --&gt; respond;
+	unclear_assist -.-&gt; ask_which;
+	unclear_assist -.-&gt; change\3a__start__;
+	unclear_assist -.-&gt; chat_uploaded;
+	unclear_assist -.-&gt; documents\3a__start__;
+	unclear_assist -.-&gt; not_built;
+	unclear_assist -.-&gt; notices\3anotices;
+	unclear_assist -.-&gt; payments\3apay;
+	unclear_assist -.-&gt; proposal;
+	unclear_assist -.-&gt; query\3a__start__;
+	unclear_assist -.-&gt; register\3a__start__;
+	unclear_assist -.-&gt; reminders\3areminders;
+	unclear_assist -.-&gt; respond;
+	unclear_assist -.-&gt; resume_draft;
+	unclear_assist -.-&gt; resume_pending;
+	unclear_assist -.-&gt; suppliers\3asuppliers;
+	unclear_assist -.-&gt; upload_link;
+	understand\3a__end__ -.-&gt; ask_which;
+	understand\3a__end__ -.-&gt; change\3a__start__;
+	understand\3a__end__ -.-&gt; chat_uploaded;
+	understand\3a__end__ -.-&gt; documents\3a__start__;
+	understand\3a__end__ -.-&gt; not_built;
+	understand\3a__end__ -.-&gt; notices\3anotices;
+	understand\3a__end__ -.-&gt; payments\3apay;
+	understand\3a__end__ -.-&gt; proposal;
+	understand\3a__end__ -.-&gt; query\3a__start__;
+	understand\3a__end__ -.-&gt; register\3a__start__;
+	understand\3a__end__ -.-&gt; reminders\3areminders;
+	understand\3a__end__ -.-&gt; respond;
+	understand\3a__end__ -.-&gt; resume_draft;
+	understand\3a__end__ -.-&gt; resume_pending;
+	understand\3a__end__ -.-&gt; suppliers\3asuppliers;
+	understand\3a__end__ -.-&gt; unclear_assist;
+	understand\3a__end__ -.-&gt; upload_link;
+	upload_link --&gt; respond;
+	respond --&gt; __end__;
+	subgraph understand
+	understand\3aread_context(read_context)
+	understand\3ashortcuts(shortcuts)
+	understand\3aclassify(classify)
+	understand\3agate(gate)
+	understand\3a__end__(&lt;p&gt;__end__&lt;/p&gt;)
+	understand\3aclassify -.-&gt; understand\3a__end__;
+	understand\3aclassify -.-&gt; understand\3agate;
+	understand\3aread_context --&gt; understand\3ashortcuts;
+	understand\3ashortcuts -.-&gt; understand\3a__end__;
+	understand\3ashortcuts -.-&gt; understand\3aclassify;
+	understand\3agate --&gt; understand\3a__end__;
+	end
+	subgraph documents
+	documents\3a__start__(&lt;p&gt;__start__&lt;/p&gt;)
+	documents\3asend(send)
+	documents\3asave(save)
+	documents\3a__end__(&lt;p&gt;__end__&lt;/p&gt;)
+	documents\3a__start__ -.-&gt; documents\3asave;
+	documents\3a__start__ -.-&gt; documents\3asend;
+	documents\3asave --&gt; documents\3a__end__;
+	documents\3asend --&gt; documents\3a__end__;
+	end
+	subgraph query
+	query\3a__start__(&lt;p&gt;__start__&lt;/p&gt;)
+	query\3aask(ask)
+	query\3ageneral(general)
+	query\3a__end__(&lt;p&gt;__end__&lt;/p&gt;)
+	query\3a__start__ -.-&gt; query\3aask;
+	query\3a__start__ -.-&gt; query\3ageneral;
+	query\3aask --&gt; query\3a__end__;
+	query\3ageneral --&gt; query\3a__end__;
+	end
+	subgraph change
+	change\3a__start__(&lt;p&gt;__start__&lt;/p&gt;)
+	change\3achange(change)
+	change\3acancel(cancel)
+	change\3a__end__(&lt;p&gt;__end__&lt;/p&gt;)
+	change\3a__start__ -.-&gt; change\3acancel;
+	change\3a__start__ -.-&gt; change\3achange;
+	change\3acancel --&gt; change\3a__end__;
+	change\3achange --&gt; change\3a__end__;
+	end
+	subgraph register
+	register\3a__start__(&lt;p&gt;__start__&lt;/p&gt;)
+	register\3aregister(register)
+	register\3aconvert(convert)
+	register\3a__end__(&lt;p&gt;__end__&lt;/p&gt;)
+	register\3a__start__ -.-&gt; register\3aconvert;
+	register\3a__start__ -.-&gt; register\3aregister;
+	register\3aconvert --&gt; register\3a__end__;
+	register\3aregister --&gt; register\3a__end__;
+	end
+	subgraph payments
+	payments\3apay(pay)
+	end
+	subgraph notices
+	notices\3anotices(notices)
+	end
+	subgraph suppliers
+	suppliers\3asuppliers(suppliers)
+	end
+	subgraph reminders
+	reminders\3areminders(reminders)
+	end
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+
+</pre></div>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({ startOnLoad: true, securityLevel: "loose", flowchart: { useMaxWidth: false } });</script>
+</body></html>

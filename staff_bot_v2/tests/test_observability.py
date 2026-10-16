@@ -150,3 +150,62 @@ def test_flush_goes_to_the_client():
     client = turned_on()
     observability.flush()
     assert client.flushed == 1
+
+
+_clients = iter(range(1000))
+
+
+def _real_client_with_memory_exporter():
+    from langfuse import Langfuse   # the SDK keeps ONE client per public key: a new key per test, or the second test would write into the first one's exporter
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    return Langfuse(public_key=f"pk-lf-test-{next(_clients)}", secret_key="sk-lf-test", host="http://127.0.0.1:9", tracer_provider=provider, mask=observability.mask), exporter
+
+
+def _two_level_graph():
+    """A node that is itself a graph (as the subgraphs of the bot are), between two plain nodes."""
+    from typing import TypedDict
+    from langgraph.graph import END, START, StateGraph
+
+    class State(TypedDict):
+        text: str
+    inner = StateGraph(State)
+    inner.add_node("read", lambda s: {"text": s["text"] + " [read 5512345678]"})
+    inner.add_node("answer", lambda s: {"text": s["text"] + " [answered]"})
+    inner.add_edge(START, "read"), inner.add_edge("read", "answer"), inner.add_edge("answer", END)
+    outer = StateGraph(State)
+    outer.add_node("understand", lambda s: {"text": s["text"] + " [understood]"})
+    outer.add_node("register", inner.compile())
+    outer.add_edge(START, "understand"), outer.add_edge("understand", "register"), outer.add_edge("register", END)
+    return outer.compile()
+
+
+def _run_turn_with_nodes(tenant_id):
+    client, exporter = _real_client_with_memory_exporter()
+    assert observability.configure({**KEYS, "LANGFUSE_CONTENT_TENANTS": "1"}, client_factory=lambda env: client)
+    with observability.turn(tenant_id, 2, trace_id="SM1", text="hola", messages=1):
+        callbacks = observability.graph_callbacks(tenant_id)
+        _two_level_graph().invoke({"text": "hola"}, config={"callbacks": callbacks} if callbacks else {})
+    spans = exporter.get_finished_spans()
+    names = {span.context.span_id: span.name for span in spans}
+    return {span.name: (dict(span.attributes).get("langfuse.observation.type"), names.get(span.parent.span_id) if span.parent else None, dict(span.attributes)) for span in spans}
+
+
+def test_the_nodes_of_the_graph_are_spans_nested_like_the_graph_for_a_listed_tenant():
+    seen = _run_turn_with_nodes(1)
+    assert {name: (kind, parent) for name, (kind, parent, _) in seen.items()} == {
+        "turn": ("span", None), "understand": ("chain", "turn"), "register": ("chain", "turn"), "read": ("chain", "register"), "answer": ("chain", "register")}
+    assert "[read [número]]" not in seen["read"][2]["langfuse.observation.output"] and "5512345678" not in seen["read"][2]["langfuse.observation.output"]
+
+
+def test_a_tenant_not_in_the_list_gets_no_node_spans():
+    assert set(_run_turn_with_nodes(3)) == {"turn"}
+
+
+def test_without_an_open_turn_there_are_no_node_callbacks():
+    turned_on({"LANGFUSE_CONTENT_TENANTS": "1"})
+    assert observability.graph_callbacks(1) == []

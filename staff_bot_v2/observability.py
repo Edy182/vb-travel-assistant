@@ -17,6 +17,7 @@ in another thread, and then that generation shows up as its own trace instead of
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import logging
 import os
 import re
@@ -25,6 +26,8 @@ log = logging.getLogger("staff_bot_v2.observability")
 
 _client = None
 _content_tenants: frozenset[int] = frozenset()   # the tenants whose text goes to Langfuse; every other one sends only the technical data
+
+_turn_span = contextvars.ContextVar("observability_turn_span", default=None)   # the open `turn` observation, the parent of the node spans
 
 _NUMBER = re.compile(r"\+?\d[\d\s().-]{7,}\d")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -161,6 +164,7 @@ def turn(tenant_id: int, salesperson_id: int, *, trace_id: str, text: str, messa
                                              tags=[f"tenant:{tenant_id}"], metadata={"tenant_id": str(tenant_id)}))
             return opened
         span = _safely(start, "starting a turn")
+    token = _turn_span.set(span)
     try:
         yield
     except BaseException as error:
@@ -168,7 +172,23 @@ def turn(tenant_id: int, salesperson_id: int, *, trace_id: str, text: str, messa
             _safely(lambda: span.update(level="ERROR", status_message=type(error).__name__), "recording an error")
         raise
     finally:
+        _turn_span.reset(token)
         scope.close()
+
+
+def graph_callbacks(tenant_id: int | None) -> list:
+    """The LangGraph integration of Langfuse (its «Agent Graphs» view: the path a message took through the nodes). Each node's span carries the node's state, which holds the text of the messages, so it follows the SAME allowlist as the text:
+    only a tenant in `LANGFUSE_CONTENT_TENANTS` gets it; every other franchise has no node spans, only the turn and the model calls with technical data. The spans nest under the open `turn` span. The handler is our own
+    (`graph_trace.py`): Langfuse's needs the whole `langchain` package. An error in it is never raised into the turn."""
+    root = _turn_span.get()
+    if _client is None or root is None or not content_allowed(tenant_id):
+        return []
+    try:
+        from staff_bot_v2.graph_trace import NodeTracer
+        return [NodeTracer(root)]
+    except Exception:
+        log.warning("observability: the node tracer could not start; the node spans are skipped", exc_info=True)
+        return []
 
 
 def flush() -> None:
