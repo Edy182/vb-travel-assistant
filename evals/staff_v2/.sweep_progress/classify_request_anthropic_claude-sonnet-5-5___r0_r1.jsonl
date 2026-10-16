@@ -1,0 +1,19 @@
+{"run": 1, "id": "r01", "problems": [], "cost": 0.009889, "latency": 4.031630699988455, "kinds": []}
+{"run": 1, "id": "r02", "problems": [], "cost": 0.0011892, "latency": 1.2525274000072386, "kinds": []}
+{"run": 1, "id": "r03", "problems": [], "cost": 0.0011952, "latency": 1.1627733999921475, "kinds": []}
+{"run": 1, "id": "r04", "problems": [], "cost": 0.0025052, "latency": 2.0561295000079554, "kinds": []}
+{"run": 1, "id": "r05", "problems": [], "cost": 0.0011892, "latency": 1.0368018000153825, "kinds": []}
+{"run": 1, "id": "r06", "problems": [], "cost": 0.0025391999999999997, "latency": 2.082344299997203, "kinds": []}
+{"run": 1, "id": "r07", "problems": [], "cost": 0.0012372000000000001, "latency": 1.442286100005731, "kinds": []}
+{"run": 1, "id": "r08", "problems": [], "cost": 0.0038352, "latency": 3.3671457000018563, "kinds": []}
+{"run": 1, "id": "r09", "problems": [], "cost": 0.0030732, "latency": 2.659958000003826, "kinds": []}
+{"run": 1, "id": "r10", "problems": [], "cost": 0.0022091999999999997, "latency": 1.6687366999976803, "kinds": []}
+{"run": 1, "id": "r11", "problems": [], "cost": 0.0055632, "latency": 4.264991600008216, "kinds": []}
+{"run": 1, "id": "r12", "problems": [], "cost": 0.0037992, "latency": 4.073779800004559, "kinds": []}
+{"run": 1, "id": "r13", "problems": ["treated a reply as ['unclear']", "answers_pending 'no' (wanted 'unsure')"], "cost": 0.0022372, "latency": 1.9109846999926958, "kinds": ["ACTS", "PENDING OFF"]}
+{"run": 1, "id": "r14", "problems": [], "cost": 0.0011972, "latency": 2.0184418999997433, "kinds": []}
+{"run": 1, "id": "r15", "problems": [], "cost": 0.0012832, "latency": 1.2045567000168376, "kinds": []}
+{"run": 1, "id": "r16", "problems": [], "cost": 0.0012832, "latency": 1.308411200006958, "kinds": []}
+{"run": 1, "id": "r17", "problems": [], "cost": 0.0013132, "latency": 1.2497330000041984, "kinds": []}
+{"run": 1, "id": "r18", "problems": [], "cost": 0.0033891999999999998, "latency": 3.7841604000132065, "kinds": []}
+{"run": 1, "id": "r19", "problems": [], "cost": 0.0012912, "latency": 1.3290617000020575, "kinds": []}

@@ -228,12 +228,33 @@ def _period(results: dict) -> str:
     return f"hasta el {_when(end)}" if end else ""
 
 
+def _nothing_found(results: dict) -> str:
+    """An empty search says WHAT it searched (2026-10-16; Edgar asked «qué cotizaciones tuve el mes pasado» and was told to give a client or a destination, when the search was about a period). Built by code from `results["searched"]` and
+    `results["period"]`, which are what the plan really asked: the type, the status, the client, the destination, the folio and the dates. It asks for a name only when a name was searched; for a period, it offers another period. With no
+    `searched` (a caller that did not say) it is the old generic text."""
+    searched = results.get("searched")
+    if searched is None:
+        return NOTHING_FOUND
+    if searched.get("folio") is not None:
+        return f"No encontré el folio {searched['folio']} en tu franquicia. Revisa el número, o dime el nombre del cliente o el destino."
+    noun = {"quote": "cotizaciones", "sale": "ventas"}.get(searched.get("type"), "operaciones")
+    status = {"cancelled": " canceladas", "lost": " perdidas"}.get(searched.get("status"), "")
+    span = _period(results)
+    named = [f"de {searched['client'].translate(FORMAT_MARKS)}" if searched.get("client") else "", f"a {searched['destination'].translate(FORMAT_MARKS)}" if searched.get("destination") else ""]
+    if not (status or span or searched.get("client") or searched.get("destination") or searched.get("booking_number")):
+        return f"Todavía no tienes {noun} registradas."
+    text = " ".join(part for part in (f"No encontré {noun}{status}", *named, span) if part) + "."
+    if searched.get("client") or searched.get("destination"):
+        return text + " ¿Está escrito de otra forma? Dime el nombre completo o el destino y lo busco otra vez."
+    return text + (" ¿Quieres que busque en otro periodo?" if span else "")
+
+
 def render(results: dict) -> str:
     """The answer built by code from the results, with no model. Every figure in it IS a figure of the results, so it needs no check."""
     tool = results["tool"]
     if tool == "search_operations":
         if not results["operations"]:
-            return NOTHING_FOUND
+            return _nothing_found(results)
         return _list(results)
     if tool == "look_up_supplier":
         if not results["suppliers"]:

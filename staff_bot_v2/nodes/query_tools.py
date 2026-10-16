@@ -165,7 +165,11 @@ def search_operations(conn, user: User, *, client: str | None = None, destinatio
         found = cur.fetchall()
     rows = [_operation_row(user, row[:-1]) for row in found]
     total = found[0][-1] if found else 0
-    return {"tool": "search_operations", "total": total, "shown": len(rows), "operations": [shown for _, shown in rows], "ids": [op_id for op_id, _ in rows]}
+    searched = {key: value for key, value in {"type": type if type in ("quote", "sale") else None, "status": status if status in ("active", "cancelled", "lost") else None, "client": client or None,
+                "destination": destination or None, "folio": folio_number, "booking_number": booking_number or None}.items() if value is not None}   # what was asked, so an EMPTY answer can say it (2026-10-16)
+    found_period = {"from": date_from.isoformat() if date_from else None, "to": date_to.isoformat() if date_to else None} if column and (date_from or date_to) else None
+    return {"tool": "search_operations", "total": total, "shown": len(rows), "operations": [shown for _, shown in rows], "ids": [op_id for op_id, _ in rows],
+            "searched": searched, **({"period": found_period} if found_period else {})}
 
 
 def operation_detail(conn, user: User, operation_id: int) -> dict | None:
