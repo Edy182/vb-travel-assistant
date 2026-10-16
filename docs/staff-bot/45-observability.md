@@ -17,3 +17,6 @@ Edgar asked for complete observability during the free trial of the first franch
 - LangGraph may run a node in another thread: if the SDK context does not follow, that generation appears as its own trace instead of inside the turn. To be checked the first day with real keys; the cost and the node are right either way.
 - `cost_details` carries OUR cost (`llm.USD_PRICE_PER_MILLION`), not Langfuse's own price table, so a model it does not know is still priced.
 - Not built yet: evaluation datasets from `evals/staff_v2`, scores per turn, and the retention job (not needed on Hobby).
+
+## SDK version (2026-10-16)
+The first deploy used the Python SDK 3.x and the Cloud UI v4 showed nothing for many minutes: data from SDK versions older than 4.7 reaches the new unified table with a delay of up to ten minutes ([Langfuse FAQ](https://langfuse.com/faq/all/how-long-until-traces-appear)). The requirement is now `langfuse>=4.7,<5`, which writes the v4 data model natively (same calls: `start_as_current_observation`, `propagate_attributes`, `mask`).
