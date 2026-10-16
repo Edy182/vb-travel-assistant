@@ -191,3 +191,17 @@ def test_a_provider_cap_error_is_not_retried(conn, tenant_id):
         spend.call_model_with_spend(conn, tenant_id, "test_node", _CountingAdapter(),
                                      system="s", user="u", schema=_TestResponse, retries=3)
     assert _CountingAdapter.calls == 1
+
+
+def test_a_model_call_is_observed_with_its_node(conn, tenant_id):
+    """Langfuse (2026-10-16): `call_model_with_spend` is the one place the nodes call a model, so it is where each call is recorded."""
+    from staff_bot_v2 import observability
+    from staff_bot_v2.tests.test_observability import FakeClient
+    client = FakeClient()
+    observability.configure({"LANGFUSE_PUBLIC_KEY": "pk", "LANGFUSE_SECRET_KEY": "sk"}, client_factory=lambda env: client)
+    try:
+        spend.call_model_with_spend(conn, tenant_id, "observed_node", _FakeAdapter(), system="s", user="u", schema=_TestResponse)
+    finally:
+        observability.configure({})
+    assert client.observations[0].kwargs["name"] == "observed_node"
+    assert client.observations[0].updates[0]["usage_details"] == {"input": 100, "output": 50}
