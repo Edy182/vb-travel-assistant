@@ -144,7 +144,8 @@ def run_turn(conn, graph, tenant_id: int, salesperson_id: int, batch: list[dict]
         state = {"user": user, "input": build_input(batch, fetch, staging_dir),
                  "control": {"trace_id": turn_key(batch), "errors": [], "retries": 0}}
         with observability.turn(tenant_id, salesperson_id, trace_id=state["control"]["trace_id"], text=state["input"].get("text", ""), messages=len(batch)):   # Langfuse: a trace per turn, a session per person; off unless its keys are set
-            graph.invoke(state, config={"configurable": {"thread_id": f"{tenant_id}:{salesperson_id}"}})
+            callbacks = observability.graph_callbacks(tenant_id)   # node spans for Langfuse's graph view: only for the tenants whose text goes (observability.py)
+            graph.invoke(state, config={"configurable": {"thread_id": f"{tenant_id}:{salesperson_id}"}, **({"callbacks": callbacks} if callbacks else {})})
         return "ok"
     except Exception as error:
         _fail(conn, user, batch, error)
