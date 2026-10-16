@@ -6,10 +6,10 @@ model, the tokens, the cost in dollars, the latency and the prompt version.
 **It is off unless `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set**, so it is undone with a variable, like `PROMPT_CACHE`. **It never breaks a turn**: every call into the SDK is wrapped, a failure is logged, and the bot goes on
 (the SDK also sends in a background thread). A Langfuse outage costs observability, never an answer.
 
-**What it sends is a decision, and the default is the safe one.** `LANGFUSE_CONTENT=all` sends the text of the messages and the model outputs; anything else (the default) sends only the technical data (node, model, tokens, cost, times).
-`LANGFUSE_CONTENT_EXCLUDE_TENANTS=3,7` keeps those franchises on technical data only even when `all` is set (a franchise that objects, without a code change). The system prompts are never sent, only their version: they are the same
-for everybody and 3,000 tokens each. Phone numbers, account numbers and emails are masked before anything leaves (`mask`), but NAMES are not: that is why `all` is switched on only with the franchises' written consent
-(pilot terms and privacy notice, `docs/legal`).
+**What it sends is a decision, and the default is the safe one: an allowlist.** Every franchise sends only the technical data (node, model, tokens, cost, times); the text of the messages and the model outputs go only for the tenants listed in
+`LANGFUSE_CONTENT_TENANTS=1,4` (their ids). A franchise that is onboarded later sends no text until someone adds it to the list, so forgetting is the safe mistake (until 2026-10-16 it was «everyone but the excluded», where forgetting leaked).
+The old `LANGFUSE_CONTENT=all` is ignored on purpose. The system prompts are never sent, only their version: they are the same for everybody and 3,000 tokens each. Phone numbers, account numbers and emails are masked before anything
+leaves (`mask`), but NAMES are not: that is why a franchise is added to the list only with its written consent (pilot terms and privacy notice, `docs/legal`).
 
 Declared limits: the legacy `mask` of the SDK (the recommended `mask_otel_spans` works on raw spans and these are written through the SDK API, so the legacy one covers what we send); the SDK context may not follow a node that LangGraph runs
 in another thread, and then that generation shows up as its own trace instead of inside the turn (to be checked with real keys); Langfuse Cloud Hobby keeps 30 days of data and has no audit log.
@@ -24,8 +24,7 @@ import re
 log = logging.getLogger("staff_bot_v2.observability")
 
 _client = None
-_content = "none"                    # "all" sends the text; anything else, only the technical data
-_excluded: frozenset[int] = frozenset()
+_content_tenants: frozenset[int] = frozenset()   # the tenants whose text goes to Langfuse; every other one sends only the technical data
 
 _NUMBER = re.compile(r"\+?\d[\d\s().-]{7,}\d")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -56,10 +55,11 @@ def _langfuse_client(env):
 
 def configure(environ=None, client_factory=None) -> bool:
     """Called once when the worker starts. True if Langfuse is on."""
-    global _client, _content, _excluded
+    global _client, _content_tenants
     env = os.environ if environ is None else environ
-    _content = "all" if (env.get("LANGFUSE_CONTENT") or "").strip().lower() == "all" else "none"
-    _excluded = frozenset(int(part) for part in (env.get("LANGFUSE_CONTENT_EXCLUDE_TENANTS") or "").replace(" ", "").split(",") if part.isdigit())
+    _content_tenants = frozenset(int(part) for part in (env.get("LANGFUSE_CONTENT_TENANTS") or "").replace(" ", "").split(",") if part.isdigit())
+    if (env.get("LANGFUSE_CONTENT") or "").strip():
+        log.warning("observability: LANGFUSE_CONTENT is ignored now; the text goes only for the tenants in LANGFUSE_CONTENT_TENANTS")
     _client = None
     if not (env.get("LANGFUSE_PUBLIC_KEY") and env.get("LANGFUSE_SECRET_KEY")):
         return False
@@ -72,13 +72,13 @@ def configure(environ=None, client_factory=None) -> bool:
 
 
 def content_allowed(tenant_id: int | None) -> bool:
-    return _content == "all" and tenant_id not in _excluded
+    return tenant_id in _content_tenants
 
 
 def describe() -> str:
     if _client is None:
         return "off (LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY are not set)"
-    return f"on (content: {_content}" + (f", technical data only for tenants {sorted(_excluded)}" if _excluded and _content == "all" else "") + ")"
+    return f"on (text of tenants {sorted(_content_tenants)}; technical data only for the rest)" if _content_tenants else "on (technical data only, no text)"
 
 
 def _safely(action, what: str):

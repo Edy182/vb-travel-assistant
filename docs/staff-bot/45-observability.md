@@ -4,12 +4,12 @@ Edgar asked for complete observability during the free trial of the first franch
 
 ## Switches (all are Railway variables on `staff-bot-worker`; nothing needs a deploy to undo)
 - **`LANGFUSE_PUBLIC_KEY` + `LANGFUSE_SECRET_KEY`**: without both, it is off and the code does nothing. `LANGFUSE_HOST` picks the region (EU is the SDK default; US is `https://us.cloud.langfuse.com`). `LANGFUSE_ENVIRONMENT` defaults to `production`.
-- **`LANGFUSE_CONTENT=all`** sends the text of the messages and the outputs of the models; unset or anything else sends only the technical data. **`LANGFUSE_CONTENT_EXCLUDE_TENANTS=3,7`** keeps those franchises on technical data even with `all` (a franchise that objects, with no code change).
-- The worker log says at start which one is on: `observability (Langfuse): on (content: all)`.
+- **`LANGFUSE_CONTENT_TENANTS=1,4`** (tenant ids) is an **allowlist**: the text of the messages and the outputs of the models go only for those tenants; every other franchise sends only the technical data. A franchise onboarded later sends no text until someone adds it here, so forgetting is the safe mistake (the first version was «everyone but the excluded», changed on 2026-10-16 before any other franchise came in). The old `LANGFUSE_CONTENT=all` is ignored on purpose.
+- The worker log says at start which one is on: `observability (Langfuse): on (text of tenants [1]; technical data only for the rest)`.
 
 ## What protects the data
 - **Never breaks a turn**: every call into the SDK is wrapped and a failure is logged (`test_observability.py`, «langfuse down»); the SDK sends in a background thread. A Langfuse outage costs observability, not an answer.
-- **Mask before sending** (`mask`): phone numbers, card and account numbers (nine digits or more) and emails. **Names and amounts are NOT masked**: that is why `all` is switched on only with the franchises' written consent (pilot terms and a privacy notice that names Langfuse as a processor, `docs/legal`), and why the default is technical data only.
+- **Mask before sending** (`mask`): phone numbers, card and account numbers (nine digits or more) and emails. **Names and amounts are NOT masked**: that is why a franchise is added to the list only with its franchises' written consent (pilot terms and a privacy notice that names Langfuse as a processor, `docs/legal`), and why the default is technical data only.
 - **Langfuse Cloud Hobby (free)**: 50,000 units a month, 2 users, **30 days of data** (older data is not shown; the plan has no audit log of who looked). Only Edgar's account should exist. If the volume or the privacy asks for it, Langfuse can be installed on our own Railway (about six services: web, worker, Postgres, ClickHouse, Redis, S3), where retention and the audit log are paid features; the code does not change, only the keys and `LANGFUSE_HOST`.
 
 ## Declared limits and things to check with real keys
