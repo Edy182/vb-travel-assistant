@@ -31,7 +31,7 @@ from langgraph.types import RetryPolicy
 from staff_bot_v2 import change_flow, chat_upload, documents_agent, documents_flow, download_links, llm, notice_flow, payment_flow, query_flow, register_agent, register_flow, reminder_flow, spend, supplier_flow
 from staff_bot_v2.contracts import ResultType, State
 from staff_bot_v2.focus import conversation_of
-from staff_bot_v2.nodes import which_pending
+from staff_bot_v2.nodes import compose_clarification, which_pending
 from staff_bot_v2.nodes.ask_for_data import AnswerStatus, Reply, answer_question
 from staff_bot_v2.respond import make_respond
 from staff_bot_v2.understand import make_understand
@@ -153,6 +153,21 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
         except (spend.BudgetExceeded, spend.ProviderCapError):
             return {}   # a spend limit never loses the fixed answer
 
+    def clarify(state: State) -> dict:
+        """`unclear` and `out_of_scope` answered by a reply written for that message (`CLARIFY_REPLY=1`, 2026-10-16) instead of the fixed template, by the query path's model (Sonnet 5.5 in production: measured 15 of 15 on the cases where Haiku 5.5 offered what the bot cannot do). Any failure leaves the fixed template: the result stays as the router left it."""
+        result = state.get("result") or {}
+        if state["input"].get("files"):
+            return {}
+        context = state.get("context") or {}
+        recent = [line for line in [context.get("last_bot"), *(context.get("earlier_bot") or [])] if isinstance(line, str) and line]
+        user = state["user"]
+        try:
+            text = compose_clarification.compose_clarification(get_conn(), user["tenant_id"], query_model, kind=result.get("type", ""), message=state["input"].get("text", ""),
+                                                                conversation=recent, salesperson_id=user["salesperson_id"])
+        except (spend.BudgetExceeded, spend.ProviderCapError):
+            return {}   # a spend limit never loses the fixed answer
+        return {"result": _result(ResultType.GENERAL_ANSWER, text=text)} if text else {}
+
     def node_of(state: State) -> str:
         return BUILT_ROUTES.get(state["route"], "not_built")
 
@@ -164,6 +179,8 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
             cancel_with_no_name = node == "change" and (state.get("requests") or [None])[0] == change_flow.CANCEL_REQUEST and not state.get("operation_reference")
             if unclear or cancel_with_no_name:
                 return "unclear_assist"
+        if node == "respond" and compose_clarification.enabled() and (state.get("result") or {}).get("type") in (ResultType.UNCLEAR.value, ResultType.OUT_OF_SCOPE.value):
+            return "clarify"
         return node
 
     def after_assist(state: State) -> str:
@@ -188,12 +205,14 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("resume_draft", resume_draft)
     graph.add_node("not_built", not_built)
     graph.add_node("unclear_assist", unclear_assist)
+    graph.add_node("clarify", clarify)
     graph.add_node("respond", make_respond(get_conn), retry_policy=DB_RETRY)
     graph.add_edge(START, "understand")
-    graph.add_conditional_edges("understand", by_route, ["documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "respond", "unclear_assist", "not_built"])
+    graph.add_conditional_edges("understand", by_route, ["documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "respond", "unclear_assist", "clarify", "not_built"])
     for node in ("documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "not_built"):
         graph.add_edge(node, "respond")
     graph.add_conditional_edges("unclear_assist", after_assist, ["documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending",
                                                                   "ask_which", "resume_draft", "respond", "not_built"])
+    graph.add_edge("clarify", "respond")
     graph.add_edge("respond", END)
     return graph
