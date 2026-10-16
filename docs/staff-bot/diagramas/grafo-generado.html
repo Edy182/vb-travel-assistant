@@ -10,7 +10,7 @@ p { color:var(--muted); margin:4px 0 12px; max-width:70ch; }
 .diagram { overflow:auto; border:1px solid var(--line); border-radius:8px; padding:12px; }
 </style></head><body>
 <h1>Grafo del bot, generado del código</h1>
-<p>Sale de <code>make_turn_graph</code> tal como está en el repositorio (2026-10-16): 20 nodos y 50 conexiones arriba, 36 nodos con los subgrafos abiertos. Se regenera con <code>python scripts/draw_staff_graph.py</code>.</p>
+<p>Sale de <code>make_turn_graph</code> tal como está en el repositorio (2026-10-16): 21 nodos y 52 conexiones arriba, 37 nodos con los subgrafos abiertos. Se regenera con <code>python scripts/draw_staff_graph.py</code>.</p>
 <h2>Resumen (los subgrafos como cajas)</h2>
 <div class="diagram"><pre class="mermaid">
 ---
@@ -37,12 +37,14 @@ graph TD;
 	resume_draft(resume_draft)
 	not_built(not_built)
 	unclear_assist(unclear_assist)
+	clarify(clarify)
 	respond(respond)
 	__end__([&lt;p&gt;__end__&lt;/p&gt;]):::last
 	__start__ --&gt; understand;
 	ask_which --&gt; respond;
 	change --&gt; respond;
 	chat_uploaded --&gt; respond;
+	clarify --&gt; respond;
 	documents --&gt; respond;
 	not_built --&gt; respond;
 	notices --&gt; respond;
@@ -73,6 +75,7 @@ graph TD;
 	understand -.-&gt; ask_which;
 	understand -.-&gt; change;
 	understand -.-&gt; chat_uploaded;
+	understand -.-&gt; clarify;
 	understand -.-&gt; documents;
 	understand -.-&gt; not_built;
 	understand -.-&gt; notices;
@@ -111,12 +114,14 @@ graph TD;
 	resume_draft(resume_draft)
 	not_built(not_built)
 	unclear_assist(unclear_assist)
+	clarify(clarify)
 	respond(respond)
 	__end__([&lt;p&gt;__end__&lt;/p&gt;]):::last
 	__start__ --&gt; understand\3aread_context;
 	ask_which --&gt; respond;
 	change\3a__end__ --&gt; respond;
 	chat_uploaded --&gt; respond;
+	clarify --&gt; respond;
 	documents\3a__end__ --&gt; respond;
 	not_built --&gt; respond;
 	notices\3anotices --&gt; respond;
@@ -147,6 +152,7 @@ graph TD;
 	understand\3a__end__ -.-&gt; ask_which;
 	understand\3a__end__ -.-&gt; change\3a__start__;
 	understand\3a__end__ -.-&gt; chat_uploaded;
+	understand\3a__end__ -.-&gt; clarify;
 	understand\3a__end__ -.-&gt; documents\3a__start__;
 	understand\3a__end__ -.-&gt; not_built;
 	understand\3a__end__ -.-&gt; notices\3anotices;

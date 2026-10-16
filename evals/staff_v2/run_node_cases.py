@@ -53,7 +53,7 @@ from staff_bot_v2.nodes import interpret_payment as payment  # noqa: E402
 from staff_bot_v2.nodes import interpret_reason as reason_node  # noqa: E402
 from staff_bot_v2.nodes import interpret_supplier as supplier_node  # noqa: E402
 from staff_bot_v2.nodes import interpret_reminder as reminder_node  # noqa: E402
-from staff_bot_v2.nodes import read_material as material  # noqa: E402
+from staff_bot_v2.nodes import compose_clarification as clarify_node, read_material as material  # noqa: E402
 from staff_bot_v2.operation_data import Kind  # noqa: E402
 from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS, OpenOperation  # noqa: E402
 
@@ -336,6 +336,29 @@ def _reason_call(case, operations):
     return reason_node.SYSTEM_PROMPT, user, reason_node.ReasonReading, judge
 
 
+MENTIONS = ("cotizaci", "venta", "abono", "pago", "document", "recordatorio", "proveedor", "cambiar", "cancelar", "convertir", "consult")   # a reply must name at least one thing the bot does
+
+
+def _clarify_call(case, operations):
+    """`compose_clarification`. WRONG: it answers the off-topic question or promises what the bot does not do (`must_not`); FAILED: the text does not pass `acceptable`; VAGUE: it names nothing the bot does. Set SHOW_OUTPUT=1 to read the replies."""
+    user = clarify_node._prompt(case["kind"], case["message"], case["conversation"])
+
+    def judge(output):
+        text = output.text.strip()
+        if os.environ.get("SHOW_OUTPUT"):
+            print(f"      [{case['id']} {case['kind']}] {case['message']!r} -> {text!r}")
+        problems = []
+        if not clarify_node.acceptable(text, case["kind"]):
+            problems.append(("FAILED", f"the checks reject it: {text!r}"))
+        if any(bad in text.lower() for bad in case["must_not"]):
+            problems.append(("WRONG", f"it answers or promises: {text!r}"))
+        if not any(word in text.lower() for word in MENTIONS):
+            problems.append(("VAGUE", f"names nothing the bot does: {text!r}"))
+        return problems
+
+    return clarify_node.SYSTEM_PROMPT, user, clarify_node.ClarificationText, judge
+
+
 def _supplier_call(case, operations):
     """`interpret_supplier`. WRONG (another action or value) and INVENTED (a value the message does not give) are serious; MISSED costs one question."""
     user = supplier_node._user_prompt(case["message"])
@@ -424,6 +447,7 @@ NODES = {
     "interpret_supplier": ("supplier_cases.json", _supplier_call),
     "interpret_reminder": ("reminder_cases.json", _reminder_call),
     "plan_query": ("plan_cases.json", _plan_call),
+    "compose_clarification": ("clarify_cases.json", _clarify_call),
 }
 
 
