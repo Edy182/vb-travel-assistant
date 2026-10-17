@@ -51,13 +51,13 @@ export function DataTable<TData>({ columns, data }: DataTableProps<TData>) {
   return (
     <>
       <div className="space-y-3">
-        <div className="relative overflow-hidden overflow-x-auto">
+        <div className="relative overflow-hidden overflow-x-auto rounded-xl border border-gray-200/70 bg-white shadow-card dark:border-gray-800 dark:bg-gray-950">
           <Table>
             <TableHead>
               {table.getHeaderGroups().map((headerGroup) => (
                 <TableRow
                   key={headerGroup.id}
-                  className="border-y border-gray-200 dark:border-gray-800"
+                  className="border-b border-gray-200/80 dark:border-gray-800"
                 >
                   {headerGroup.headers.map((header) => (
                     <TableHeaderCell

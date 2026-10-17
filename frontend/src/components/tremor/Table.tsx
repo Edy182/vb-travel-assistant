@@ -15,7 +15,7 @@ const TableRoot = React.forwardRef<
   >
     <div
       // make table scrollable on mobile
-      className={cx("w-full overflow-auto whitespace-nowrap", className)}
+      className={cx("w-full overflow-auto whitespace-nowrap rounded-xl border border-gray-200/70 bg-white shadow-card dark:border-gray-800 dark:bg-gray-950", className)}
       {...props}
     >
       {children}
@@ -34,7 +34,7 @@ const Table = React.forwardRef<
     tremor-id="tremor-raw"
     className={cx(
       // base
-      "w-full caption-bottom border-b",
+      "w-full caption-bottom",
       // border color
       "border-gray-200 dark:border-gray-800",
       className,

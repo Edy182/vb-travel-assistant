@@ -24,6 +24,7 @@ import { PageTransition } from "@/components/page-transition";
 import { Encabezado, EsqueletoTabla, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
 import { Badge } from "@/components/tremor/Badge";
 import { Avatar, PaisDestino } from "@/components/identidad";
+import { RiHandCoinLine, RiMoneyDollarCircleLine } from "@remixicon/react";
 import { Button } from "@/components/tremor/Button";
 import { Input } from "@/components/tremor/Input";
 import {
@@ -207,8 +208,8 @@ export default function ViajesPage() {
         <div className="mt-6 space-y-6 lg:mt-10">
           {!cargando && vendidas.length > 0 && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-2xl">
-              <Tarjeta etiqueta="Vendido" {...conEstimado(totalVendido, sumarEstimado(vendidas, pesosDeLaVenta), sumarEstimado(vendidas, pesosExactosDeLaVenta))} />
-              <Tarjeta etiqueta="Comisión" {...conEstimado(totalComision, sumarEstimado(vendidas, (v) => ((v.moneda_comision ?? v.moneda) === "MXN" ? v.comision ?? 0 : v.tipo_cambio_comision ? (v.comision ?? 0) * v.tipo_cambio_comision : null)))} />
+              <Tarjeta etiqueta="Vendido" {...conEstimado(totalVendido, sumarEstimado(vendidas, pesosDeLaVenta), sumarEstimado(vendidas, pesosExactosDeLaVenta))} icono={RiMoneyDollarCircleLine} tono="slate" />
+              <Tarjeta etiqueta="Comisión" {...conEstimado(totalComision, sumarEstimado(vendidas, (v) => ((v.moneda_comision ?? v.moneda) === "MXN" ? v.comision ?? 0 : v.tipo_cambio_comision ? (v.comision ?? 0) * v.tipo_cambio_comision : null)))} icono={RiHandCoinLine} tono="esmeralda" />
             </div>
           )}
 

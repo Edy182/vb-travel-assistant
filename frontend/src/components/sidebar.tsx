@@ -105,7 +105,7 @@ export function Sidebar({
       />
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex flex-col border-r border-gray-200 bg-white",
+          "fixed inset-y-0 left-0 z-50 flex flex-col border-r border-slate-800 bg-slate-950",
           "transition-[transform,width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]",
           "md:translate-x-0",
           // Mobile: full 260px; Desktop: 260 or 68 depending on collapsed
@@ -121,14 +121,14 @@ export function Sidebar({
             show only a centered toggle. On mobile + desktop-expanded,
             show the normal brand + bell + (mobile-only) close button. */}
         <div className={cn("flex h-16 items-center px-4", narrow ? "md:justify-center md:px-2" : "justify-between px-6")}>
-          <VoyageWordmark className={cn("text-rose-600", narrow && "md:hidden")} />
+          <VoyageWordmark className={cn("text-rose-500", narrow && "md:hidden")} palabra="text-white" />
           <div className={cn("flex items-center gap-1", narrow && "md:hidden")}>
             {/* Desktop collapse toggle — lives next to the bell when
                 expanded. Hidden on mobile (mobile uses the X button). */}
             <button
               type="button"
               onClick={onToggleCollapsed}
-              className="hidden h-8 w-8 items-center justify-center rounded-lg text-[#666] transition-colors hover:bg-black/[0.04] md:flex"
+              className="hidden h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/10 hover:text-white md:flex"
               aria-label="Contraer menú"
               title="Contraer menú"
             >
@@ -137,7 +137,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onMobileClose}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#666] hover:bg-black/[0.04] md:hidden"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white md:hidden"
               aria-label="Cerrar menú"
             >
               <X className="h-4 w-4" />
@@ -149,7 +149,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onToggleCollapsed}
-              className="hidden h-9 w-9 items-center justify-center rounded-lg text-[#666] transition-colors hover:bg-black/[0.04] md:flex"
+              className="hidden h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/10 hover:text-white md:flex"
               aria-label="Expandir menú"
               title="Expandir menú"
             >
@@ -164,7 +164,7 @@ export function Sidebar({
               {section.label && (
                 <p
                   className={cn(
-                    "px-2 pb-2 text-xs font-medium text-gray-500 dark:text-gray-500",
+                    "px-2 pb-2 text-xs font-medium uppercase tracking-wide text-slate-500",
                     narrow && "md:hidden"
                   )}
                 >
@@ -187,8 +187,8 @@ export function Sidebar({
                       aria-current={isActive ? "page" : undefined}
                       title={narrow ? item.label : undefined}
                       className={cn(
-                        "group flex items-center gap-x-2.5 rounded-md p-2 text-sm font-medium transition",
-                        "hover:bg-gray-200/50 dark:hover:bg-gray-900",
+                        "group relative flex items-center gap-x-2.5 rounded-md p-2 text-sm font-medium transition",
+                        "hover:bg-white/5 hover:text-white",
                         narrow ? "md:justify-center" : "",
                         // El template marca lo activo solo con el color del
                         // texto. En la práctica no se ve: a un vistazo no
@@ -201,8 +201,8 @@ export function Sidebar({
                         // se distingue de un vistazo; el sombreado solo, sin
                         // color en la letra, se sentía apagado.
                         isActive
-                          ? "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-400"
-                          : "text-gray-700 dark:text-gray-300"
+                          ? "bg-white/10 text-white before:absolute before:inset-y-2 before:-left-3 before:w-0.5 before:rounded-full before:bg-blue-400"
+                          : "text-slate-400"
                       )}
                     >
                       <Icon className="size-5 shrink-0" aria-hidden="true" />
@@ -218,7 +218,7 @@ export function Sidebar({
         {/* La puerta a lo nuestro. Va abajo, separada y solo para admin: es
             otro panel, no otra sección de éste. Un franquiciatario no tiene
             por qué enterarse de que existe. */}
-        <div className={cn("border-t border-black/[0.04] py-3", narrow ? "md:px-2" : "px-3")}>
+        <div className={cn("border-t border-white/10 py-3", narrow ? "md:px-2" : "px-3")}>
           {esAdmin && (
             <Link
               href="/dashboard/admin"
@@ -228,8 +228,8 @@ export function Sidebar({
               className={cn(
                 "flex h-9 items-center rounded-lg text-[14px] font-medium transition-colors duration-200",
                 pathname.startsWith("/dashboard/admin")
-                  ? "text-[#0a0a0a]"
-                  : "text-[#aaa] hover:text-[#666]",
+                  ? "text-white"
+                  : "text-slate-500 hover:text-slate-200",
                 narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
               )}
             >
@@ -244,7 +244,7 @@ export function Sidebar({
             aria-current={pathname.startsWith("/dashboard/cuenta") ? "page" : undefined}
             className={cn(
               "flex h-9 items-center rounded-lg text-[14px] font-medium transition-colors duration-200",
-              pathname.startsWith("/dashboard/cuenta") ? "text-[#0a0a0a]" : "text-[#aaa] hover:text-[#666]",
+              pathname.startsWith("/dashboard/cuenta") ? "text-white" : "text-slate-500 hover:text-slate-200",
               narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
             )}
           >
@@ -255,7 +255,7 @@ export function Sidebar({
             href="/logout"
             title={narrow ? "Cerrar sesión" : undefined}
             className={cn(
-              "flex h-9 items-center rounded-lg text-[14px] font-medium text-[#aaa] transition-colors duration-200 hover:text-[#666]",
+              "flex h-9 items-center rounded-lg text-[14px] font-medium text-slate-500 transition-colors duration-200 hover:text-slate-200",
               narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
             )}
           >

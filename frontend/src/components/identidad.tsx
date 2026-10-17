@@ -41,6 +41,25 @@ export function Avatar({ nombre, className }: { nombre: string; className?: stri
   );
 }
 
+/** Varios clientes en una pila de círculos que se traslapan, con «+n» si hay más de los que caben. */
+export function PilaDeAvatares({ nombres, max = 3 }: { nombres: string[]; max?: number }) {
+  const unicos = [...new Set(nombres)];
+  const vistos = unicos.slice(0, max);
+  const resto = unicos.length - vistos.length;
+  return (
+    <span className="inline-flex items-center" title={unicos.join(", ")}>
+      {vistos.map((n, i) => (
+        <Avatar key={n} nombre={n} className={cx("size-6 text-[10px] ring-2 ring-white dark:ring-gray-950", i > 0 && "-ml-2")} />
+      ))}
+      {resto > 0 ? (
+        <span className="-ml-2 inline-flex size-6 items-center justify-center rounded-full bg-gray-100 text-[10px] font-semibold text-gray-500 ring-2 ring-white dark:bg-gray-800 dark:ring-gray-950">
+          +{resto}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 /** El país del destino en dos letras; nada si el destino no está en la lista. */
 export function PaisDestino({ destino }: { destino: string }) {
   const pais = paisDe(destino);

@@ -47,7 +47,7 @@ export function VoyageLogo({ size = 24, className = "" }: { size?: number; class
   );
 }
 
-export function VoyageWordmark({ className = "" }: { className?: string }) {
+export function VoyageWordmark({ className = "", palabra = "text-[#0a0a0a]" }: { className?: string; palabra?: string }) {
   // The wrapper className controls the COMPASS color via fill="currentColor"
   // inside <VoyageLogo>. The "voyage" word is always ink black regardless,
   // since the span has its own explicit text-[#0a0a0a]. This lets callers
@@ -57,7 +57,7 @@ export function VoyageWordmark({ className = "" }: { className?: string }) {
   return (
     <div className={`flex items-center gap-2.5 ${wrapperCls}`}>
       <VoyageLogo size={22} />
-      <span className="text-[16px] font-bold tracking-[-0.03em] text-[#0a0a0a]">
+      <span className={`text-[16px] font-bold tracking-[-0.03em] ${palabra}`}>
         voyage
       </span>
     </div>
