@@ -10,6 +10,7 @@
  * con otro — que es exactamente lo que había antes de Tremor.
  */
 
+import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import { Card } from "@/components/tremor/Card";
 import { RiArrowRightDownLine, RiArrowRightUpLine, RiInboxLine } from "@remixicon/react";
@@ -85,7 +86,9 @@ export function Tarjeta({
   anillo,
   serie,
   icono: Icono,
-  tono = "azul",
+  insignia,
+  accion,
+  barra,
 }: {
   etiqueta: string;
   // Una lista cuando el total tiene más de una moneda: un renglón por moneda,
@@ -103,9 +106,14 @@ export function Tarjeta({
   anillo?: number;
   // Los últimos meses de esta cifra, de más viejo a más nuevo: una minigráfica debajo del número. Sin al menos dos puntos con algo, no se dibuja.
   serie?: number[];
-  // El ícono en su cuadro de fondo suave, arriba a la derecha, y el tono de ese fondo.
+  // El ícono, arriba a la derecha.
   icono?: React.ComponentType<{ className?: string }>;
-  tono?: keyof typeof TONOS_ICONO;
+  // Una insignia junto a la cifra («la más vieja: hace 2 meses»), con su punto que late.
+  insignia?: { texto: string; tono: "ambar" | "verde" | "rojo" };
+  // Un botón oscuro al pie de la tarjeta que lleva a otra pantalla.
+  accion?: { texto: string; href: string };
+  // De qué se compone la cifra: una barra partida con su leyenda debajo (por proveedor, por antigüedad…).
+  barra?: { etiqueta: string; valor: number; color: string }[];
 }) {
   const enPesos = useSyncExternalStore(suscribirPesos, leerPesos, () => false);
   const lineas = Array.isArray(valor) ? valor : [valor];
@@ -122,19 +130,26 @@ export function Tarjeta({
   const mostrados = verPesos && estimado ? [estimado] : montos;
   return (
     <div className="group relative h-full">
-      <Card hover className="h-full overflow-hidden">
+      <Card hover className="h-full overflow-hidden border-slate-200 p-4 shadow-sm">
         {/* El hilo de luz que aparece arriba al pasar el cursor. */}
-        <span aria-hidden className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-blue-500/60 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+        <span aria-hidden className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-cyan-500/60 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
         <dt className="flex items-start justify-between gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">{etiqueta}</span>
-          {Icono ? (
-            <span className={cx("flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset", TONOS_ICONO[tono])}>
-              <Icono className="size-4" aria-hidden />
-            </span>
-          ) : null}
+          <span className="font-mono text-[9px] uppercase tracking-[.16em] text-slate-500">{etiqueta}</span>
+          {Icono ? <Icono className="size-4 shrink-0 text-slate-400" aria-hidden /> : null}
         </dt>
         <dd className="mt-3">
-         <div className={cx("flex items-center justify-between gap-3", anillo === undefined && "block")}>
+         {anillo !== undefined ? (
+           <div className="flex items-center gap-4">
+             <div className="relative flex size-16 shrink-0 items-center justify-center rounded-full" style={{ background: `conic-gradient(${paleta.hex.principal} 0 ${Math.min(Math.max(anillo, 0), 100)}%, #e2e8f0 ${Math.min(Math.max(anillo, 0), 100)}% 100%)` }}>
+               <div className="flex size-12 items-center justify-center rounded-full bg-white">
+                 <span className="font-mono text-sm text-slate-950">{lineas[0]}</span>
+               </div>
+             </div>
+             {pie ? <p className="font-mono text-[10px] leading-relaxed text-slate-600">{pie}</p> : null}
+           </div>
+         ) : null}
+         {anillo === undefined ? (
+         <div className="flex items-center justify-between gap-3">
          <div className="flex flex-col gap-1.5">
           <div className="flex flex-col">
             {mostrados.map((linea) => (
@@ -151,8 +166,8 @@ export function Tarjeta({
                     : undefined
                 }
                 className={`${
-                  mostrados.length > 1 ? "text-xl" : "text-[28px] leading-none"
-                } font-semibold tracking-tight tabular-nums text-zinc-900 dark:text-gray-50`}
+                  mostrados.length > 1 ? "text-xl" : "text-2xl"
+                } font-mono tracking-tight text-slate-950 dark:text-gray-50`}
               >
                 <Cifra linea={linea} />
               </span>
@@ -160,12 +175,34 @@ export function Tarjeta({
           </div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {cambio ? <Cambio {...cambio} /> : null}
-            {pie ? <span className="text-xs text-zinc-400">{pie}</span> : null}
+            {pie && anillo === undefined ? <span className="text-[10px] text-slate-500">{pie}</span> : null}
           </div>
          </div>
-         {anillo !== undefined ? <Anillo pct={anillo} /> : null}
+         {insignia ? (
+           <span className={cx("inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[9px] font-medium", TONOS_INSIGNIA[insignia.tono].caja)}>
+             <span className={cx("inline-block size-1.5 animate-pulse rounded-full", TONOS_INSIGNIA[insignia.tono].punto)} />
+             {insignia.texto}
+           </span>
+         ) : null}
          </div>
+         ) : null}
          {serie ? <Minigrafica serie={serie} /> : null}
+         {barra && barra.some((b) => b.valor > 0) ? (
+           <>
+             <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-slate-100">
+               {barra.filter((b) => b.valor > 0).map((b) => (
+                 <span key={b.etiqueta} title={b.etiqueta} className={b.color} style={{ width: `${(b.valor / barra.reduce((s, x) => s + x.valor, 0)) * 100}%` }} />
+               ))}
+             </div>
+             <p className="mt-2 text-[9px] text-slate-500">{barra.filter((b) => b.valor > 0).map((b) => `${Math.round((b.valor / barra.reduce((s, x) => s + x.valor, 0)) * 100)} % ${b.etiqueta}`).join(" · ")}</p>
+           </>
+         ) : null}
+         {accion ? (
+           <Link href={accion.href} className="mt-3 flex h-8 w-full items-center justify-between rounded-md bg-slate-950 px-3 text-[10px] font-medium text-white transition hover:bg-slate-800">
+             {accion.texto}
+             <RiArrowRightUpLine className="size-3.5" aria-hidden />
+           </Link>
+         ) : null}
         </dd>
       </Card>
       {estimado ? (
@@ -312,19 +349,10 @@ export function Fondo({ children }: { children: React.ReactNode }) {
   return (
     <div
       style={GRIS_NEUTRO}
-      className="relative min-h-screen overflow-hidden bg-slate-50 p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7 dark:bg-gray-950"
+      className="relative min-h-screen overflow-hidden bg-[#f7fafc] p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7 dark:bg-gray-950"
     >
-      {/* La cuadrícula tenue de arriba, que se desvanece hacia abajo: da textura sin competir con los datos. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-[560px] dark:hidden"
-        style={{
-          backgroundImage: "linear-gradient(to right, rgb(15 23 42 / 0.045) 1px, transparent 1px), linear-gradient(to bottom, rgb(15 23 42 / 0.045) 1px, transparent 1px)",
-          backgroundSize: "36px 36px",
-          maskImage: "linear-gradient(to bottom, black 0%, transparent 100%)",
-          WebkitMaskImage: "linear-gradient(to bottom, black 0%, transparent 100%)",
-        }}
-      />
+      {/* El resplandor cian tenue de arriba a la izquierda, del diseño nuevo: da fondo sin competir con los datos. */}
+      <div aria-hidden className="pointer-events-none absolute -left-32 -top-32 size-96 rounded-full bg-cyan-500/[.08] blur-3xl dark:hidden" />
       <div className="relative">{children}</div>
     </div>
   );
@@ -349,25 +377,24 @@ function Cambio({ pct, contra }: { pct: number; contra: string }) {
     <span
       title={contra}
       className={cx(
-        "inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium normal-case tracking-normal tabular-nums",
-        sube && "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400",
-        baja && "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400",
-        !sube && !baja && "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
+        "inline-flex items-center gap-0.5 text-[10px] font-medium normal-case tracking-normal tabular-nums",
+        sube && "text-emerald-600 dark:text-emerald-400",
+        baja && "text-rose-600 dark:text-rose-400",
+        !sube && !baja && "text-slate-500",
       )}
     >
       {sube ? <RiArrowRightUpLine className="size-3" aria-hidden /> : baja ? <RiArrowRightDownLine className="size-3" aria-hidden /> : null}
       {sube ? "+" : ""}
       {redondo}%
-      <span className="ml-0.5 font-normal opacity-70">{corto}</span>
+      <span className="ml-0.5 font-normal opacity-80">· {corto}</span>
     </span>
   );
 }
 
-const TONOS_ICONO = {
-  azul: "bg-blue-50 text-blue-600 ring-blue-100 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-500/20",
-  esmeralda: "bg-emerald-50 text-emerald-600 ring-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-500/20",
-  ambar: "bg-amber-50 text-amber-600 ring-amber-100 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-500/20",
-  slate: "bg-slate-100 text-slate-600 ring-slate-200 dark:bg-slate-500/10 dark:text-slate-300 dark:ring-slate-500/20",
+const TONOS_INSIGNIA = {
+  ambar: { caja: "border-amber-200 bg-amber-50 text-amber-700", punto: "bg-amber-500" },
+  verde: { caja: "border-emerald-200 bg-emerald-50 text-emerald-700", punto: "bg-emerald-500" },
+  rojo: { caja: "border-red-200 bg-red-50 text-red-700", punto: "bg-red-500" },
 } as const;
 
 /** La cifra de una tarjeta con la moneda más chica y apagada: «$556,000 MXN» no debe partirse en dos renglones por la sigla. */
@@ -409,15 +436,3 @@ function Minigrafica({ serie }: { serie: number[] }) {
   );
 }
 
-/** Un anillo de 0 a 100, sin librería: dos círculos y un trazo. */
-function Anillo({ pct }: { pct: number }) {
-  const radio = 17;
-  const largo = 2 * Math.PI * radio;
-  const lleno = (Math.min(Math.max(pct, 0), 100) / 100) * largo;
-  return (
-    <svg viewBox="0 0 44 44" className="size-11 shrink-0 -rotate-90" aria-hidden>
-      <circle cx="22" cy="22" r={radio} fill="none" strokeWidth="5" className="stroke-gray-100 dark:stroke-gray-800" />
-      <circle cx="22" cy="22" r={radio} fill="none" strokeWidth="5" strokeLinecap="round" className={paleta.anillo} strokeDasharray={`${lleno} ${largo}`} />
-    </svg>
-  );
-}
