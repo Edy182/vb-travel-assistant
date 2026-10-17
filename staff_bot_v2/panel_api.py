@@ -330,6 +330,7 @@ def commissions(conn, tenant_id: int, months: int = 12, rates: Rates | None = No
 # the ACTIVE sales only. «Inactivo» is a client whose latest purchase is older than this; a year because a trip is bought about once a year. Heuristic, unmeasured: what would replace it is the
 # gap between the first and the second purchase of the clients of the franchises.
 INACTIVE_AFTER_DAYS = 365
+MIN_SALES_FOR_RATE = 5
 
 
 def client_stage(sold: int, last_purchase: str | None, today: date) -> str:
@@ -351,21 +352,36 @@ def clients(conn, tenant_id: int, limit: int = MAX_CLIENTS, rates: Rates | None 
     real = _real_pesos(conn, tenant_id)
     for row in rows:
         row["vendido_mxn_estimado"], _ = _prices_mxn(rates, [(o[2], o[1], o[3], real.get(o[4], (Decimal(0), Decimal(0)))) for o in ops if o[0] == row["id"]])
-    # What each client has OPEN on the table: its active quotes, counted like the reports count them (a trip with several options once, its latest; a data entry error not at all). The home says how much is waiting to be closed.
+    # What the franchise earns is the COMMISSION, not the sale (Edgar, 2026-10-17: the rest is not ours): each client's commission on its active sales, and, of its open quotes, the commission they would bring IF closed at the franchise's
+    # average rate. Quotes carry no commission of their own (production 2026-10-17: 1 of 6 does), so that is an ESTIMATE, and it is given only with enough closed sales to take a rate from: with two it would be a number nobody can trust
+    # (`MIN_SALES_FOR_RATE`, heuristic, unmeasured; what would replace it is how many sales it takes for the average to stop moving).
     with conn.cursor() as cur:
+        cur.execute("""
+            SELECT o.client_id, o.commission, COALESCE(o.commission_currency, o.currency), COALESCE(o.sale_date, o.created_at::date), o.sale_price, o.currency
+            FROM operations o WHERE o.tenant_id = %s AND o.type = 'sale' AND o.status = 'active'""", (tenant_id,))
+        closed = cur.fetchall()
         cur.execute(f"""
             SELECT o.client_id, o.currency, o.quoted_price, COALESCE(o.quote_date, o.created_at::date)
             FROM operations o
             WHERE o.tenant_id = %s AND o.type = 'quote' AND o.status = 'active' AND o.quoted_price IS NOT NULL AND {FUERA_DE_REPORTES}""", (tenant_id, MOTIVO_ERROR_CAPTURA, MOTIVO_OPCION_ELEGIDA))
         open_quotes = cur.fetchall()
+    ratios = [float(c) / float(price) for _, c, cc, _, price, cur_ in closed if c is not None and price and cc == cur_]   # commission over price, only where both are in the same currency
+    rate = sum(ratios) / len(ratios) if ratios else None
+    enough = rate is not None and len(ratios) >= MIN_SALES_FOR_RATE
     for row in rows:
-        mine = [q for q in open_quotes if q[0] == row["id"]]
+        mine = [o for o in closed if o[0] == row["id"]]
         by_currency: dict[str, float] = defaultdict(float)
-        for _, currency, price, _day in mine:
-            by_currency[currency] += float(price)
-        row["cotizado_abierto_por_moneda"] = dict(by_currency)
-        row["cotizado_abierto_mxn_estimado"], _ = _prices_mxn(rates, [(price, currency, day, (Decimal(0), Decimal(0))) for _, currency, price, day in mine])
-        row["cotizaciones_abiertas"] = len(mine)
+        for _, commission, currency, _day, _price, _cur in mine:
+            if commission is not None:
+                by_currency[currency] += float(commission)
+        row["comision_por_moneda"] = dict(by_currency)
+        row["comision_mxn_estimado"] = _total_mxn(rates, [(c, cc, day) for _, c, cc, day, _p, _u in mine if c is not None])
+        row["ventas_sin_comision"] = sum(1 for o in mine if o[1] is None)
+        quotes = [q for q in open_quotes if q[0] == row["id"]]
+        row["cotizaciones_abiertas"] = len(quotes)
+        in_pesos = _total_mxn(rates, [(price, currency, day) for _, currency, price, day in quotes]) if enough else None
+        row["comision_abierta_mxn_estimada"] = round(in_pesos * rate, 2) if in_pesos is not None else (0.0 if not quotes and enough else None)
+        row["tasa_comision"], row["ventas_para_tasa"] = rate, len(ratios)
     return rows
 
 
