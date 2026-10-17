@@ -20,7 +20,9 @@ import {
 } from "lucide-react";
 import { useSesion } from "@/hooks/useSesion";
 import { cn } from "@/lib/utils";
-import { VoyageWordmark } from "@/components/logo";
+import { VoyageLogo } from "@/components/logo";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { ChevronDown } from "lucide-react";
 
 // El menú del dueño de la franquicia. Solo lo suyo: su mes, sus viajes, su
 // gente, su dinero. Nada de aquí es nuestro.
@@ -36,6 +38,7 @@ import { VoyageWordmark } from "@/components/logo";
 // Una sección puede llevar título (`label`); hoy hay una sola y no lo lleva (la de «Chat web» se retiró con el bot viejo, 2026-10-06).
 const SECCIONES: { label?: string; items: { href: string; icon: LucideIcon; label: string }[] }[] = [
   {
+    label: "Espacio de trabajo",
     items: [
       { href: "/dashboard", icon: LayoutDashboard, label: "Resumen" },
       { href: "/dashboard/viajes", icon: Receipt, label: "Viajes" },
@@ -70,7 +73,7 @@ export function Sidebar({
 
   // Arranca en false para que la sección de sistema no parpadee visible
   // mientras se resuelve la sesión.
-  const { is_admin: esAdmin, es_dueno: esDueno, restringido, permisos } = useSesion();
+  const { is_admin: esAdmin, es_dueno: esDueno, restringido, permisos, franquicia, nombre } = useSesion();
   // El staff solo ve sus viajes y lo que el dueño le haya permitido: ver todo (resumen, clientes, reportes) y ver las comisiones.
   const puede = (href: string) =>
     href === "/dashboard/comisiones" ? permisos.ver_comisiones : ["/dashboard", "/dashboard/clientes", "/dashboard/reportes"].includes(href) ? permisos.ver_todo : true;
@@ -105,7 +108,7 @@ export function Sidebar({
       />
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex flex-col border-r border-slate-800 bg-slate-950",
+          "fixed inset-y-0 left-0 z-50 flex flex-col border-r border-slate-200 bg-white",
           "transition-[transform,width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]",
           "md:translate-x-0",
           // Mobile: full 260px; Desktop: 260 or 68 depending on collapsed
@@ -120,15 +123,23 @@ export function Sidebar({
         {/* Brand row. On desktop-collapsed, hide the wordmark + bell and
             show only a centered toggle. On mobile + desktop-expanded,
             show the normal brand + bell + (mobile-only) close button. */}
-        <div className={cn("flex h-16 items-center px-4", narrow ? "md:justify-center md:px-2" : "justify-between px-6")}>
-          <VoyageWordmark className={cn("text-rose-500", narrow && "md:hidden")} palabra="text-white" />
+        <div className={cn("flex h-16 items-center border-b border-slate-200 px-4", narrow ? "md:justify-center md:px-2" : "justify-between px-5")}>
+          <div className={cn("flex items-center gap-3", narrow && "md:hidden")}>
+            <div className="flex size-8 items-center justify-center rounded-lg bg-cyan-300 text-slate-950 shadow-[0_0_24px_rgba(34,211,238,.3)]">
+              <VoyageLogo size={18} />
+            </div>
+            <div>
+              <p className="text-sm font-semibold tracking-tight text-slate-950">Voyage</p>
+              <p className="font-mono text-[9px] uppercase tracking-[.2em] text-slate-500">CRM de viajes</p>
+            </div>
+          </div>
           <div className={cn("flex items-center gap-1", narrow && "md:hidden")}>
             {/* Desktop collapse toggle — lives next to the bell when
                 expanded. Hidden on mobile (mobile uses the X button). */}
             <button
               type="button"
               onClick={onToggleCollapsed}
-              className="hidden h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/10 hover:text-white md:flex"
+              className="hidden h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 md:flex"
               aria-label="Contraer menú"
               title="Contraer menú"
             >
@@ -137,7 +148,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onMobileClose}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white md:hidden"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 md:hidden"
               aria-label="Cerrar menú"
             >
               <X className="h-4 w-4" />
@@ -149,7 +160,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onToggleCollapsed}
-              className="hidden h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/10 hover:text-white md:flex"
+              className="hidden h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 md:flex"
               aria-label="Expandir menú"
               title="Expandir menú"
             >
@@ -158,13 +169,25 @@ export function Sidebar({
           )}
         </div>
 
+        {franquicia ? (
+          <div className={cn("flex items-center gap-3 px-4 py-5", narrow && "md:hidden")}>
+            <Avatar className="size-8 rounded-md">
+              <AvatarFallback className="rounded-md bg-slate-100 text-[10px]">{franquicia.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase()}</AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-medium text-slate-950">{franquicia}</p>
+              <p className="truncate text-[10px] text-slate-500">{nombre || "Tu franquicia"}</p>
+            </div>
+            <ChevronDown className="size-3.5 text-slate-400" aria-hidden />
+          </div>
+        ) : null}
         <nav className={cn("flex flex-1 flex-col gap-y-4 overflow-y-auto py-4", narrow ? "md:px-2" : "px-3")}>
           {secciones.map((section, si) => (
             <div key={si} className={cn(si > 0 && "mt-6")}>
               {section.label && (
                 <p
                   className={cn(
-                    "px-2 pb-2 text-xs font-medium uppercase tracking-wide text-slate-500",
+                    "px-3 pb-1 font-mono text-[9px] uppercase tracking-[.2em] text-slate-400",
                     narrow && "md:hidden"
                   )}
                 >
@@ -187,8 +210,8 @@ export function Sidebar({
                       aria-current={isActive ? "page" : undefined}
                       title={narrow ? item.label : undefined}
                       className={cn(
-                        "group relative flex items-center gap-x-2.5 rounded-md p-2 text-sm font-medium transition",
-                        "hover:bg-white/5 hover:text-white",
+                        "group relative flex items-center gap-x-3 rounded-md px-3 py-2.5 text-[13px] transition",
+                        "hover:bg-slate-50 hover:text-slate-900",
                         narrow ? "md:justify-center" : "",
                         // El template marca lo activo solo con el color del
                         // texto. En la práctica no se ve: a un vistazo no
@@ -201,8 +224,8 @@ export function Sidebar({
                         // se distingue de un vistazo; el sombreado solo, sin
                         // color en la letra, se sentía apagado.
                         isActive
-                          ? "bg-white/10 text-white before:absolute before:inset-y-2 before:-left-3 before:w-0.5 before:rounded-full before:bg-blue-400"
-                          : "text-slate-400"
+                          ? "bg-slate-100 font-medium text-cyan-700"
+                          : "text-slate-500"
                       )}
                     >
                       <Icon className="size-5 shrink-0" aria-hidden="true" />
@@ -218,7 +241,7 @@ export function Sidebar({
         {/* La puerta a lo nuestro. Va abajo, separada y solo para admin: es
             otro panel, no otra sección de éste. Un franquiciatario no tiene
             por qué enterarse de que existe. */}
-        <div className={cn("border-t border-white/10 py-3", narrow ? "md:px-2" : "px-3")}>
+        <div className={cn("border-t border-slate-200 py-3", narrow ? "md:px-2" : "px-3")}>
           {esAdmin && (
             <Link
               href="/dashboard/admin"
@@ -228,8 +251,8 @@ export function Sidebar({
               className={cn(
                 "flex h-9 items-center rounded-lg text-[14px] font-medium transition-colors duration-200",
                 pathname.startsWith("/dashboard/admin")
-                  ? "text-white"
-                  : "text-slate-500 hover:text-slate-200",
+                  ? "text-slate-900"
+                  : "text-slate-500 hover:text-slate-900",
                 narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
               )}
             >
@@ -244,7 +267,7 @@ export function Sidebar({
             aria-current={pathname.startsWith("/dashboard/cuenta") ? "page" : undefined}
             className={cn(
               "flex h-9 items-center rounded-lg text-[14px] font-medium transition-colors duration-200",
-              pathname.startsWith("/dashboard/cuenta") ? "text-white" : "text-slate-500 hover:text-slate-200",
+              pathname.startsWith("/dashboard/cuenta") ? "text-slate-900" : "text-slate-500 hover:text-slate-900",
               narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
             )}
           >
@@ -255,7 +278,7 @@ export function Sidebar({
             href="/logout"
             title={narrow ? "Cerrar sesión" : undefined}
             className={cn(
-              "flex h-9 items-center rounded-lg text-[14px] font-medium text-slate-500 transition-colors duration-200 hover:text-slate-200",
+              "flex h-9 items-center rounded-lg text-[14px] font-medium text-slate-500 transition-colors duration-200 hover:text-slate-900",
               narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
             )}
           >

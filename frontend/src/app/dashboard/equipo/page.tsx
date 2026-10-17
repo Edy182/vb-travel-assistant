@@ -178,7 +178,7 @@ export default function EquipoPage() {
                               <label key={clave} className="flex items-center gap-2 whitespace-nowrap">
                                 <input
                                   type="checkbox"
-                                  className="size-4 accent-blue-600"
+                                  className="size-4 accent-cyan-600"
                                   checked={p.permisos[clave]}
                                   disabled={!p.activo}
                                   onChange={(e) => cambiarPermiso(p, clave, e.target.checked)}

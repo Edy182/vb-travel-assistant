@@ -12,8 +12,8 @@ const badgeVariants = tv({
   variants: {
     variant: {
       default: [
-        "bg-blue-50 text-blue-800 ring-blue-600/20",
-        "dark:bg-blue-400/10 dark:text-blue-300 dark:ring-blue-400/30",
+        "bg-cyan-50 text-cyan-800 ring-cyan-600/20",
+        "dark:bg-cyan-400/10 dark:text-cyan-300 dark:ring-cyan-400/30",
       ],
       neutral: [
         "bg-gray-50 text-gray-700 ring-gray-500/30",
@@ -54,7 +54,7 @@ interface BadgeProps
 }
 
 const DOT: Record<string, string> = {
-  default: "bg-blue-500",
+  default: "bg-cyan-500",
   neutral: "bg-gray-400",
   info: "bg-blue-500",
   gold: "bg-amber-500",

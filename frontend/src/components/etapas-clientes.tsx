@@ -194,7 +194,7 @@ export function EtapasClientes({ clientes }: { clientes: Cliente[] }) {
         <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Tus clientes</h2>
         <Link
           href="/dashboard/clientes"
-          className="flex items-center gap-1 text-sm text-blue-700 transition-opacity hover:opacity-70 dark:text-blue-400"
+          className="flex items-center gap-1 text-sm text-cyan-700 transition-opacity hover:opacity-70 dark:text-cyan-400"
         >
           Ver todos <RiArrowRightLine className="size-4" />
         </Link>

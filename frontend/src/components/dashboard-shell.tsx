@@ -5,6 +5,7 @@ import { Menu } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 import { VoyageWordmark } from "@/components/logo";
 import { SISTEMA } from "@/components/tremor/shell";
+import { BarraSuperior } from "@/components/buscador";
 import { useSesion } from "@/hooks/useSesion";
 import { salirDeVerComo } from "@/lib/api";
 
@@ -78,6 +79,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         role="main"
         aria-label="Contenido principal"
       >
+        <BarraSuperior />
         {verComo && (
           <div role="status" className="sticky top-14 z-40 flex flex-wrap items-center justify-between gap-2 bg-amber-100 px-4 py-2 text-sm text-amber-900 md:top-0">
             <span>

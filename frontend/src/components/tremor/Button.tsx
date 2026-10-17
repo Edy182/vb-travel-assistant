@@ -24,11 +24,11 @@ const buttonVariants = tv({
         // text color
         "text-white",
         // background color
-        "bg-blue-600 dark:bg-blue-500",
+        "bg-gradient-to-r from-cyan-500 to-blue-600 dark:from-cyan-500 dark:to-blue-500",
         // hover color
-        "hover:bg-blue-500 dark:hover:bg-blue-400",
-        // the glow and the crisp light edge on top
-        "shadow-[inset_0_1px_0_0_rgb(255_255_255/0.18),0_6px_16px_-6px_rgb(37_99_235/0.6)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[inset_0_1px_0_0_rgb(255_255_255/0.22),0_10px_22px_-6px_rgb(37_99_235/0.7)]",
+        "hover:from-cyan-600 hover:to-blue-700",
+        // the glow of the new design
+        "shadow-[0_6px_20px_rgba(8,145,178,.24)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(8,145,178,.32)]",
         // disabled
         "disabled:bg-gray-100 disabled:text-gray-400",
         "disabled:dark:bg-gray-800 disabled:dark:text-gray-600",

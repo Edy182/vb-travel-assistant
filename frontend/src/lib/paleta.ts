@@ -75,6 +75,17 @@ export const PALETAS: Record<string, Paleta> = {
     saldos: { vencido: "bg-red-600", semana: "bg-amber-400", mes: "bg-blue-400", despues: "bg-slate-300 dark:bg-slate-700" },
     tramos: { vendidas: "bg-blue-700", abiertas: "bg-sky-300 dark:bg-sky-500/60", perdidas: "bg-slate-500", canceladas: "bg-slate-300" },
   },
+  // El cian del diseño nuevo (Altitude, v0, 2026-10-17): cian con azul de acompañante, sobrio y de viaje.
+  altitude: {
+    nombre: "Altitude",
+    hex: { principal: "#0891b2", secundario: "#2563eb" },
+    barraSuave: "bg-cyan-100 dark:bg-cyan-500/20",
+    embudo: "bg-cyan-600",
+    punto: "bg-cyan-600 ring-4 ring-cyan-100 dark:ring-cyan-500/20",
+    anillo: "stroke-cyan-600",
+    saldos: { vencido: "bg-red-600", semana: "bg-amber-400", mes: "bg-cyan-400", despues: "bg-slate-300 dark:bg-slate-700" },
+    tramos: { vendidas: "bg-cyan-600", abiertas: "bg-cyan-200 dark:bg-cyan-400/50", perdidas: "bg-slate-500", canceladas: "bg-slate-300" },
+  },
   // Grafito: casi monocromo y editorial; el rosa de la marca queda solo como acento (la segunda serie, lo perdido).
   grafito: {
     nombre: "Grafito",
@@ -89,5 +100,5 @@ export const PALETAS: Record<string, Paleta> = {
 };
 
 // Se elige al compilar (`NEXT_PUBLIC_PALETA=rosa-teal npm run build`); sin variable, la ACTIVA.
-export const ACTIVA = "marino";   // elegida por Edgar (2026-10-08) entre mar, marino y grafito
+export const ACTIVA = "altitude";   // el diseño nuevo de v0 (2026-10-17); antes «marino», elegida por Edgar (2026-10-08) entre mar, marino y grafito
 export const paleta: Paleta = PALETAS[process.env.NEXT_PUBLIC_PALETA ?? ACTIVA] ?? PALETAS[ACTIVA];

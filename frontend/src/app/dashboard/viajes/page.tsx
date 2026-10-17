@@ -14,7 +14,7 @@
  * siete columnas y una venta tiene dieciocho campos.
  */
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { RiDownloadLine } from "@remixicon/react";
 import { getVentas } from "@/lib/api";
 import { useSesion } from "@/hooks/useSesion";
@@ -111,6 +111,13 @@ export default function ViajesPage() {
   }, [sueltos]);
   const { hayEquipo } = useSesion();
   const [busqueda, setBusqueda] = useState("");
+  // El buscador de la barra superior manda a un cliente con `?q=nombre`: se lee una vez al abrir (sin `useSearchParams`, que pide un Suspense).
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("q");
+    if (!q) return;
+    const id = setTimeout(() => setBusqueda(q), 0);   // fuera del efecto mismo: React avisa si se cambia el estado dentro de él
+    return () => clearTimeout(id);
+  }, []);
   const [staff, setStaff] = useState(TODOS);
   const [estatus, setEstatus] = useState(TODOS);
   const [mesElegido, setMesElegido] = useState(TODOS);
@@ -208,8 +215,8 @@ export default function ViajesPage() {
         <div className="mt-6 space-y-6 lg:mt-10">
           {!cargando && vendidas.length > 0 && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-2xl">
-              <Tarjeta etiqueta="Vendido" {...conEstimado(totalVendido, sumarEstimado(vendidas, pesosDeLaVenta), sumarEstimado(vendidas, pesosExactosDeLaVenta))} icono={RiMoneyDollarCircleLine} tono="slate" />
-              <Tarjeta etiqueta="Comisión" {...conEstimado(totalComision, sumarEstimado(vendidas, (v) => ((v.moneda_comision ?? v.moneda) === "MXN" ? v.comision ?? 0 : v.tipo_cambio_comision ? (v.comision ?? 0) * v.tipo_cambio_comision : null)))} icono={RiHandCoinLine} tono="esmeralda" />
+              <Tarjeta etiqueta="Vendido" {...conEstimado(totalVendido, sumarEstimado(vendidas, pesosDeLaVenta), sumarEstimado(vendidas, pesosExactosDeLaVenta))} icono={RiMoneyDollarCircleLine} />
+              <Tarjeta etiqueta="Comisión" {...conEstimado(totalComision, sumarEstimado(vendidas, (v) => ((v.moneda_comision ?? v.moneda) === "MXN" ? v.comision ?? 0 : v.tipo_cambio_comision ? (v.comision ?? 0) * v.tipo_cambio_comision : null)))} icono={RiHandCoinLine} />
             </div>
           )}
 
