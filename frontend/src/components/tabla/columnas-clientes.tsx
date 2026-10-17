@@ -8,11 +8,11 @@ import { dinero, fecha, montosDe } from "@/components/panel";
 /** La etapa del cliente, de sus ventas activas: el ciclo de vida de las guías de CRM de agencias de viajes. */
 export type Etapa = "prospecto" | "primera_compra" | "recurrente" | "inactivo";
 
-export const ETAPAS: Record<Etapa, { etiqueta: string; color: string; regla: string }> = {
-  prospecto: { etiqueta: "Prospecto", color: "bg-amber-400/15 text-amber-700", regla: "Tiene cotizaciones y ninguna venta" },
-  primera_compra: { etiqueta: "Primera compra", color: "bg-sky-500/10 text-sky-700", regla: "Tiene una venta" },
-  recurrente: { etiqueta: "Recurrente", color: "bg-emerald-500/10 text-emerald-700", regla: "Tiene dos o más ventas" },
-  inactivo: { etiqueta: "Inactivo", color: "bg-gray-400/15 text-gray-600", regla: "Su última compra fue hace más de un año" },
+export const ETAPAS: Record<Etapa, { etiqueta: string; color: string; punto: string; regla: string }> = {
+  prospecto: { etiqueta: "Prospecto", color: "bg-amber-400/15 text-amber-700", punto: "bg-amber-400", regla: "Tiene cotizaciones y ninguna venta" },
+  primera_compra: { etiqueta: "Primera compra", color: "bg-sky-500/10 text-sky-700", punto: "bg-sky-500", regla: "Tiene una venta" },
+  recurrente: { etiqueta: "Recurrente", color: "bg-emerald-500/10 text-emerald-700", punto: "bg-emerald-500", regla: "Tiene dos o más ventas" },
+  inactivo: { etiqueta: "Inactivo", color: "bg-gray-400/15 text-gray-600", punto: "bg-gray-400", regla: "Su última compra fue hace más de un año" },
 };
 
 export interface Cliente {
