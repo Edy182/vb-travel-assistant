@@ -17,8 +17,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import { getReportes, getReportesCierre } from "@/lib/api";
-import { CIERRE_VACIO, ReportesCierre, type Cierre } from "@/components/reportes-cierre";
+import { getReportes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { paleta } from "@/lib/paleta";
 import { useSesion } from "@/hooks/useSesion";
@@ -85,12 +84,7 @@ export default function ReportesPage() {
     VACIO
   );
 
-  const { datos: cierre, recargar: recargarCierre } = useDatos<Cierre>(
-    () => getReportesCierre({ meses: periodo === TODO ? undefined : Number(periodo) }).then((d) => ({ ...CIERRE_VACIO, ...d })),
-    CIERRE_VACIO
-  );
-
-  // El periodo vale para TODA la pantalla (tarjetas, barra, meses, motivos y cierre): el servidor corta cada número
+  // El periodo vale para TODA la pantalla (tarjetas, barra, meses y motivos): el servidor corta cada número
   // a los últimos N meses del calendario. Al cambiarlo se vuelve a pedir; mientras llega se queda lo anterior.
   const primera = useRef(true);
   useEffect(() => {
@@ -99,8 +93,7 @@ export default function ReportesPage() {
       return;
     }
     recargar();
-    recargarCierre();
-  }, [periodo, recargar, recargarCierre]);
+  }, [periodo, recargar]);
   const porMes = datos.por_mes;
   const etiquetaPeriodo = PERIODOS.find((p) => p.valor === periodo)?.etiqueta ?? "";
 
@@ -277,8 +270,6 @@ export default function ReportesPage() {
                   </p>
                 )}
               </section>
-
-              <ReportesCierre datos={cierre} />
             </>
           )}
         </div>

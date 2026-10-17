@@ -8,7 +8,7 @@ const FLASK_URL = process.env.FLASK_URL || "http://localhost:5007";
 // nothing changes. The session cookie is the same for both (the staff bot reads the one the old server makes).
 const STAFF_BOT_URL = process.env.STAFF_BOT_URL || "";
 const STAFF_BOT_PATHS = [
-  /^\/api\/crm\/(ventas|clientes|comisiones|reportes|reportes\/cierre|proximos)$/,   // reportes\/cierre: the block «Conversión con más detalle» of the Reports screen (2026-10-16; without it the request went to the old server, answered 404 and the block showed only dashes)
+  /^\/api\/crm\/(ventas|clientes|comisiones|reportes|proximos)$/,
   /^\/api\/crm\/ventas\/\d+\/documentos$/,
   /^\/api\/crm\/ventas\/\d+(\/(edicion|reactivar|cerrar))?$/,   // an owner edits, closes or reactivates an operation (owners only)
   /^\/api\/crm\/documentos\/\d+$/,

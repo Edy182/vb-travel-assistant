@@ -17,7 +17,7 @@ from staff_bot_v2.webhook import create_app
 SECRET = "the-old-apps-session-secret"
 SALE_KEYS = {"id", "folio", "cliente_nombre", "cliente_telefono", "vendedor_nombre", "destino", "hotel", "fecha_ida", "fecha_vuelta", "precio_venta", "costo", "comision", "moneda_comision", "tipo_cambio", "tipo_cambio_comision", "tipo_cambio_hoy", "pesos_pagados", "cubierto_en_pesos", "moneda", "proveedor",
              "numero_reserva", "estatus", "notas", "created_at", "fecha_cierre", "abonado", "fecha_limite_pago", "motivo_cancelacion", "falta_comision", "falta_proveedor", "opcion_oculta", "grupo_viaje", "precision_fecha", "vendedor_id"}   # `Viaje` in columnas-viajes.tsx; `vendedor_id` lets the server hide the commission of somebody else's trip (document 44)
-ROUTES = ["/api/crm/ventas", "/api/crm/clientes", "/api/crm/comisiones", "/api/crm/reportes", "/api/crm/reportes/cierre", "/api/crm/proximos", "/api/crm/ventas/1/documentos", "/api/crm/documentos/1"]
+ROUTES = ["/api/crm/ventas", "/api/crm/clientes", "/api/crm/comisiones", "/api/crm/reportes", "/api/crm/proximos", "/api/crm/ventas/1/documentos", "/api/crm/documentos/1"]
 
 
 class Panel:
@@ -480,91 +480,3 @@ def test_what_is_still_to_be_paid_uses_todays_rate_and_what_was_sold_the_rate_of
     [due] = p.login().get("/api/crm/proximos").json["por_liquidar"]
     assert due["tipo_cambio_hoy"] == row["tipo_cambio_hoy"]
 
-
-
-# ---- reportes: cierre (2026-10-16) ----
-
-def _closing_panel(panel):
-    """Supplier A: 2 sales and 1 lost quote (closes 2 of 3). Supplier B: 1 sale and 1 cancelled sale (1 of 2); one of B's sales is in dollars. Plus two open quotes (one with a reminder to follow it) and a data-entry error that is not an opportunity."""
-    a1 = sale(panel, "Ana Uno", "Cancún", supplier_name="Mayoreo A", price="10000", commission="1000")
-    sale(panel, "Beto Dos", "Cancún", supplier_name="Mayoreo A", price="20000", commission="2000")
-    quote(panel.conn, panel.tenant, panel.person, "Carla Perdida", "Oaxaca", status="lost", supplier_name="Mayoreo A")
-    b1 = sale(panel, "Dani Tres", "Oaxaca", supplier_name="Mayoreo B", price="1000", commission="100")
-    sale(panel, "Eva Cuatro", "Oaxaca", supplier_name="Mayoreo B", price="5000", commission="500", status="cancelled")
-    open_with = quote(panel.conn, panel.tenant, panel.person, "Fer Abierta", "Cancún", supplier_name="Mayoreo A")
-    other_open = quote(panel.conn, panel.tenant, panel.person, "Gus Abierta", "Cancún", supplier_name="Mayoreo A")
-    quote(panel.conn, panel.tenant, panel.person, "Iris Abierta", "Cancún", supplier_name="Mayoreo A")
-    error = quote(panel.conn, panel.tenant, panel.person, "Hugo Error", "Cancún", status="lost")
-    with panel.conn.cursor() as cur:
-        cur.execute("UPDATE operations SET closure_reason = 'Error de captura' WHERE id = %s", (error,))
-        cur.execute("UPDATE operations SET currency = 'USD', commission_currency = 'USD' WHERE id = %s", (b1,))
-        cur.execute("INSERT INTO notifications (tenant_id, vendedor_id, type, text, operation_id, expires_at, expires_local, status) VALUES (%s, %s, 'requested_reminder', 'llamar', %s, now() + interval '1 day', now() + interval '1 day', 'pending')",
-                    (panel.tenant, panel.person, open_with))
-        for stage in (1, 2):   # two automatic follow-up notices already sent about the other open quote
-            cur.execute("INSERT INTO notifications (tenant_id, vendedor_id, type, operation_id, expires_at, expires_local, status, stage, idempotency_key) VALUES (%s, %s, 'quote_followup', %s, now() - interval '3 day', now() - interval '3 day', 'sent', %s, %s)",
-                        (panel.tenant, panel.person, other_open, stage, f"test-followup:{other_open}:{stage}"))
-    panel.conn.commit()
-    return a1
-
-
-def test_the_closing_report_gives_the_rate_by_supplier_with_its_base(panel):
-    _closing_panel(panel)
-    data = panel.login().get("/api/crm/reportes/cierre").json
-    by_supplier = {row["grupo"]: row for row in data["por_proveedor"]}
-    assert (by_supplier["Mayoreo A"]["vendidas"], by_supplier["Mayoreo A"]["perdidas"], by_supplier["Mayoreo A"]["cerradas"], by_supplier["Mayoreo A"]["cierre_pct"]) == (2, 1, 3, 66.7)
-    assert (by_supplier["Mayoreo B"]["vendidas"], by_supplier["Mayoreo B"]["canceladas"], by_supplier["Mayoreo B"]["cierre_pct"]) == (1, 1, 50.0)
-    assert data["totales"] == {"vendidas": 3, "perdidas": 1, "canceladas": 1, "abiertas": 3, "cerradas": 5, "cierre_pct": 60.0, "cancelacion_pct": 25.0, "ventas": 4}   # the data-entry error is in none of them
-
-
-def test_the_closing_report_cuts_by_destination_and_by_salesperson(panel):
-    _closing_panel(panel)
-    data = panel.login().get("/api/crm/reportes/cierre").json
-    assert {row["grupo"]: row["cierre_pct"] for row in data["por_destino"]} == {"Cancún": 100.0, "Oaxaca": 33.3}
-    assert [row["vendidas"] for row in data["por_vendedor"]] == [3]
-
-
-def test_the_days_to_close_come_from_the_quote_and_the_sale_dates(panel):
-    _closing_panel(panel)
-    data = panel.login().get("/api/crm/reportes/cierre").json
-    assert data["dias_hasta_cerrar"] == {"n": 3, "mediana": 9.0, "promedio": 9.0}   # the factory quotes on 2026-09-01 and sells on 2026-09-10
-
-
-def test_open_quotes_say_how_many_automatic_notices_they_had_and_whether_a_reminder_waits(panel):
-    """Edgar, 2026-10-16: a quote that the bot had been reminding him about by itself showed «No tiene». The automatic follow-ups that already went out count, and so does a reminder the person asked for."""
-    _closing_panel(panel)
-    data = panel.login().get("/api/crm/reportes/cierre").json["abiertas"]
-    assert (data["total"], data["sin_avisos_ni_recordatorio"]) == (3, 1)   # Fer has a reminder, Gus two automatic notices, Iris nothing
-    assert {row["cliente_nombre"]: (row["avisos"], row["con_recordatorio"]) for row in data["lista"]} == {"Fer Abierta": (0, True), "Gus Abierta": (2, False), "Iris Abierta": (0, False)}
-    assert all(row["dias"] > 0 for row in data["lista"])
-
-
-def test_the_commission_by_supplier_never_adds_two_currencies(panel):
-    _closing_panel(panel)
-    rows = panel.login().get("/api/crm/reportes/cierre").json["comision_por_proveedor"]
-    summary = {(r["proveedor"], r["moneda"], r["moneda_comision"]): (r["ventas"], r["vendido"], r["comision"], r["comision_pct"]) for r in rows}
-    assert summary == {("Mayoreo A", "MXN", "MXN"): (2, 30000.0, 3000.0, 10.0), ("Mayoreo B", "USD", "USD"): (1, 1000.0, 100.0, 10.0)}   # the cancelled sale is not a commission
-
-
-def test_without_commission_permission_the_commission_is_not_sent_at_all(conn, tmp_path):
-    from staff_bot_v2.tests._factories import grant_permissions
-    p = Panel(conn, tmp_path)
-    _closing_panel(p)
-    staff = make_salesperson(conn, p.tenant)
-    grant_permissions(conn, staff, see_all=True, see_commissions=False)
-    with p.client.session_transaction() as s:
-        s.update(authenticated=True, tenant_id=p.tenant, es_dueno=False, vendedor_id=staff)
-    data = p.get("/api/crm/reportes/cierre").json
-    assert data["comisiones_ocultas"] is True and data["comision_por_proveedor"] is None and "por_proveedor" in data
-    assert "comision" not in str(data["abiertas"]) and "comision" not in str(data["por_proveedor"])
-
-
-def test_the_closing_report_uses_the_period_of_the_screen_and_is_for_who_sees_everything(conn, tmp_path):
-    from staff_bot_v2.tests._factories import grant_permissions
-    p = Panel(conn, tmp_path)
-    _closing_panel(p)
-    assert p.login().get("/api/crm/reportes/cierre?desde=2030-01-01").json["totales"]["cerradas"] == 0
-    staff = make_salesperson(conn, p.tenant)
-    grant_permissions(conn, staff, see_all=False)
-    with p.client.session_transaction() as s:
-        s.update(authenticated=True, tenant_id=p.tenant, es_dueno=False, vendedor_id=staff)
-    assert p.get("/api/crm/reportes/cierre").status_code == 403
