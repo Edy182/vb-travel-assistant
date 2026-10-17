@@ -6,8 +6,12 @@ What it does, once per run (a cron job of its own, `Dockerfile.backup`): `pg_dum
 to an S3-compatible bucket that is NOT Railway's (a copy that survives a problem with the Railway account) → the copies older than `BACKUP_KEEP_DAYS` are deleted, always keeping the newest `MIN_KEPT` → a ping to `BACKUP_PING_URL` (a dead-man's
 switch such as Healthchecks.io: if the ping does not come, the monitor tells Edgar). Any failure exits with a non-zero code and prints the reason, never the connection string or the passphrase.
 
+**The documents' files** (the quotes, proofs and itineraries in Railway's bucket) are copied the same night with rclone (`sync_files`), ENCRYPTED with the same passphrase (rclone's `crypt`: names and content), to `<destination bucket>/files/current`. What was changed or deleted in the source goes to `files/deleted/<day>` and
+is dropped after `BACKUP_KEEP_DAYS` (a deleted file must not live in the backup forever: a franchise that leaves and asks for its data to be deleted). It runs only when `BACKUP_SOURCE_BUCKET` is set.
+
 Variables: `BACKUP_DATABASE_URL` (or `DATABASE_URL`), `BACKUP_BUCKET`, `BACKUP_ENDPOINT`, `BACKUP_ACCESS_KEY_ID`, `BACKUP_SECRET_ACCESS_KEY`, `BACKUP_PASSPHRASE`, optional `BACKUP_PREFIX` (default `staff-bot`), `BACKUP_KEEP_DAYS` (30), `BACKUP_PING_URL`.
-For a test without a bucket, `BACKUP_LOCAL_DIR` writes the encrypted file to that folder instead of uploading it.
+For the files: `BACKUP_SOURCE_BUCKET`, `BACKUP_SOURCE_ENDPOINT`, `BACKUP_SOURCE_ACCESS_KEY_ID`, `BACKUP_SOURCE_SECRET_ACCESS_KEY` (Railway's bucket; a key that can only read is better).
+For a test without a bucket, `BACKUP_LOCAL_DIR` writes the encrypted dump to that folder instead of uploading it, and `BACKUP_SOURCE_LOCAL` / `BACKUP_DEST_LOCAL` are folders instead of the two buckets.
 Restore: document 47.
 """
 from __future__ import annotations
@@ -65,6 +69,43 @@ def prune(client, bucket: str, prefix: str, now: datetime, keep_days: int) -> in
     return len(old)
 
 
+def files_env(passphrase_obscured: str) -> dict[str, str]:
+    """The rclone configuration, all in environment variables (no file, nothing written to disk): `src` is the source bucket (or a local folder in a test), `dst` the destination, and `files` a `crypt` remote over `dst:<root>/files`: the current copy
+    is `files:current` and what was changed or deleted is `files:deleted/<day>` (rclone wants the backup folder on the SAME remote as the destination, and not inside it: found running it)."""
+    env = dict(os.environ)
+    local_source, local_dest = os.environ.get("BACKUP_SOURCE_LOCAL"), os.environ.get("BACKUP_DEST_LOCAL")
+    if local_source:
+        env["RCLONE_CONFIG_SRC_TYPE"] = "local"
+    else:
+        env.update(RCLONE_CONFIG_SRC_TYPE="s3", RCLONE_CONFIG_SRC_PROVIDER="Other", RCLONE_CONFIG_SRC_ENDPOINT=need("BACKUP_SOURCE_ENDPOINT"), RCLONE_CONFIG_SRC_ACCESS_KEY_ID=need("BACKUP_SOURCE_ACCESS_KEY_ID"),
+                   RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY=need("BACKUP_SOURCE_SECRET_ACCESS_KEY"))
+    if local_dest:
+        env["RCLONE_CONFIG_DST_TYPE"] = "local"
+    else:
+        env.update(RCLONE_CONFIG_DST_TYPE="s3", RCLONE_CONFIG_DST_PROVIDER="Other", RCLONE_CONFIG_DST_ENDPOINT=need("BACKUP_ENDPOINT"), RCLONE_CONFIG_DST_ACCESS_KEY_ID=need("BACKUP_ACCESS_KEY_ID"),
+                   RCLONE_CONFIG_DST_SECRET_ACCESS_KEY=need("BACKUP_SECRET_ACCESS_KEY"), RCLONE_CONFIG_DST_NO_CHECK_BUCKET="true")
+    root = local_dest or need("BACKUP_BUCKET")
+    env.update(RCLONE_CONFIG_FILES_TYPE="crypt", RCLONE_CONFIG_FILES_REMOTE=f"dst:{root}/files", RCLONE_CONFIG_FILES_PASSWORD=passphrase_obscured)
+    return env
+
+
+def sync_files(now: datetime, keep_days: int, passphrase: str) -> str:
+    """Mirrors the source bucket into the encrypted destination; what the mirror would overwrite or delete is kept in `files/deleted/<day>` and dropped after `keep_days`."""
+    try:
+        obscured = subprocess.run(["rclone", "obscure", "-"], input=passphrase.encode(), capture_output=True, check=True).stdout.decode().strip()
+        env = files_env(obscured)
+        source = os.environ.get("BACKUP_SOURCE_LOCAL") or f"{need('BACKUP_SOURCE_BUCKET')}"
+        source = f"src:{source}"
+        subprocess.run(["rclone", "sync", source, "files:current", "--backup-dir", f"files:deleted/{now:%Y-%m-%d}", "--transfers", "4", "--stats-one-line", "-v"], env=env, check=True, capture_output=True)
+        subprocess.run(["rclone", "mkdir", "files:deleted"], env=env, check=True, capture_output=True)   # the first night nothing was deleted yet and there is nothing to prune: the folder must exist
+        subprocess.run(["rclone", "delete", "files:deleted", "--min-age", f"{keep_days}d"], env=env, check=True, capture_output=True)
+        subprocess.run(["rclone", "rmdirs", "files:deleted", "--leave-root"], env=env, check=True, capture_output=True)
+        counted = subprocess.run(["rclone", "size", "files:current", "--json"], env=env, check=True, capture_output=True).stdout.decode().strip()
+    except subprocess.CalledProcessError as error:   # the environment holds the keys: only the command and the exit code are said
+        sys.exit(f"{error.cmd[0]} {error.cmd[1]} failed with exit code {error.returncode}: {(error.stderr or b'').decode()[-300:].replace(passphrase, '***')}")
+    return counted
+
+
 def main() -> int:
     now = datetime.now(timezone.utc)
     prefix, keep_days = os.environ.get("BACKUP_PREFIX", "staff-bot"), int(os.environ.get("BACKUP_KEEP_DAYS", "30"))
@@ -89,6 +130,8 @@ def main() -> int:
             client, bucket = bucket_client(), need("BACKUP_BUCKET")
             client.upload_file(sealed, bucket, key)
             print(f"backup uploaded: {key} ({size} bytes); {prune(client, bucket, prefix, now, keep_days)} old copies deleted")
+    if os.environ.get("BACKUP_SOURCE_BUCKET") or os.environ.get("BACKUP_SOURCE_LOCAL"):
+        print(f"files copied (encrypted): {sync_files(now, keep_days, passphrase)}")
     ping = os.environ.get("BACKUP_PING_URL")
     if ping:
         try:
