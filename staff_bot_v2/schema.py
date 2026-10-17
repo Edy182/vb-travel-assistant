@@ -727,6 +727,7 @@ TENANT_REFERENCES = (  # (child table, column, parent table)
     ("payments", "corrects_payment_id", "payments"),
     ("history", "proposal_id", "proposals"),
     ("operations", "contact_id", "supplier_contacts"),
+    ("operations", "alternative_of", "operations"),   # 2026-10-13: the root quote of an alternative (added without its key in the quote-alternatives PR)
     ("operations", "supplier_id", "suppliers"),
     ("services", "supplier_id", "suppliers"),
     ("supplier_contacts", "supplier_id", "suppliers"),
@@ -737,6 +738,7 @@ TENANT_REFERENCES = (  # (child table, column, parent table)
     ("inbox", "vendedor_id", "vendedores"),
     ("llm_traces", "vendedor_id", "vendedores"),
     ("notifications", "vendedor_id", "vendedores"),
+    ("notifications", "created_by", "vendedores"),   # 2026-10-13: the owner who set a reminder for someone (added without its key in the owner-reminders PR)
     ("operations", "vendedor_id", "vendedores"),
     ("outbox", "vendedor_id", "vendedores"),
     ("payments", "recorded_by", "vendedores"),

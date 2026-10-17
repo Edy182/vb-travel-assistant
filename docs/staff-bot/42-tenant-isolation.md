@@ -65,6 +65,10 @@ What was tried or reviewed, by what a third party's staff or an outsider could d
 
 **Not testable without spending, and why it matters less than it looks:** whether a model can be talked into something by the text of a file, a link or a voice note. A model manipulated that way still cannot reach another franchise (the franchise is not its to name, section 1), cannot write without the person tapping Confirmar, and its spend is capped per franchise (above).
 
+## 3d. Two references added without their key (found 2026-10-13, fixed the same day)
+
+`test_tenant_references` was failing on master: `notifications.created_by` (the owner who sets a reminder for someone, 2026-10-12) and `operations.alternative_of` (the root quote of an alternative, 2026-10-09) were added as plain foreign keys, so the database would accept a reminder «set by» a person of another franchise or a quote that is an alternative of another franchise's quote. Both are now in `TENANT_REFERENCES` (composite key `(tenant_id, id)`, added NOT VALID at boot and validated), and the cross-franchise attempts of the test cover them. The code only offers people and quotes of the same franchise, so none should cross; this closes it at the database, and if an old row did cross, the boot logs it and `service check-references` lists it (it was not checked in production before this change). The cause was mine: both PRs were merged without running that test, which only the free suite of the area would have caught.
+
 ## 4. What is still open (decisions for Edgar)
 
 1. **The application's role bypasses row security.** Practice says tenant requests should not use such a role. Moving every write and read to a role under row security means setting `app.tenant_id` on every transaction of every code path: a large change with its own risk. Proposal: not now, because the first wall is explicit, complete as far as the scan can tell, and guarded by tests; do it before franchises of other people with real data are onboarded in numbers (trigger proposed: 5 franchises that are not Edgar's and Gisela's). Cost: several days and a regression run of the whole suite.
