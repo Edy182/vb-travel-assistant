@@ -65,16 +65,6 @@ export async function getComisionesConAviso(): Promise<{ filas: any[]; sinComisi
   return { filas: cuerpo.comisiones ?? [], sinComision: cuerpo.ventas_sin_comision ?? 0 };
 }
 
-/** Cómo cierran las cotizaciones (cierre por proveedor, destino y vendedor, días hasta cerrar, abiertas con y sin recordatorio, comisión por proveedor). Mismo periodo que `getReportes`. */
-export async function getReportesCierre(periodo: { meses?: number; desde?: string; hasta?: string } = {}) {
-  const params = new URLSearchParams();
-  if (periodo.meses) params.set("meses", String(periodo.meses));
-  if (periodo.desde) params.set("desde", periodo.desde);
-  if (periodo.hasta) params.set("hasta", periodo.hasta);
-  const res = await fetchAPI(`/api/crm/reportes/cierre${params.size ? `?${params}` : ""}`);
-  return res.json();
-}
-
 /** Conversión, motivos de cancelación y el corte por mes. `meses`: 3, 6 o 12 (los últimos N meses del calendario); `desde`/`hasta` (AAAA-MM-DD): un rango; sin nada, todo el historial. */
 export async function getReportes(periodo: { meses?: number; desde?: string; hasta?: string } = {}) {
   const params = new URLSearchParams();

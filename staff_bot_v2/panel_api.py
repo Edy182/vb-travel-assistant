@@ -348,81 +348,6 @@ def report(conn, tenant_id: int, rates: Rates | None = None, months: int | None 
     return data
 
 
-MAX_GROUPS = 20
-MAX_OPEN_LISTED = 50
-GROUPS = {   # the three cuts of the closing report: the SQL label of the group and what it needs joined
-    "por_proveedor": ("COALESCE(NULLIF(o.supplier_name, ''), 'Sin proveedor')", ""),
-    "por_destino": ("COALESCE(NULLIF(o.destination, ''), 'Sin destino')", ""),
-    "por_vendedor": ("COALESCE(v.nombre, 'Sin asignar')", "LEFT JOIN vendedores v ON v.id = o.vendedor_id AND v.tenant_id = o.tenant_id"),
-}
-FOLLOW_UP_ALIVE = "n.status IN ('pending', 'claimed')"   # a reminder still to go off: «sent» is a reminder that already went and the quote is still open
-
-
-def _pct(part: int, whole: int) -> float | None:
-    return round(100 * part / whole, 1) if whole else None
-
-
-def closing_report(conn, tenant_id: int, months: int | None = None, start: date | None = None, end: date | None = None, *, with_commissions: bool = True) -> dict:
-    """How the quotes close (2026-10-16, Edgar; the metrics the travel-agency guides repeat and our data supports): the closing rate in total and by supplier, destination and salesperson, the days from quote to sale, the cancellation rate, the open quotes that
-    wait (and which of them have a reminder to follow them up) and, for who may see commissions, the commission by supplier. The same period filter and the same exclusions as `report` (a data-entry error and the options of a trip that were not chosen are not
-    opportunities). **The closing rate is the one of the Reports screen**: sold ÷ (sold + lost + cancelled); what is still open does not count until it closes. Every count carries its base (`cerradas`): with a handful of operations a percentage is noise.
-    An amount is never added across currencies: the commission by supplier has one row per (sale currency, commission currency)."""
-    since, since_args = _since(months, start, end)
-    base = (tenant_id, MOTIVO_ERROR_CAPTURA, MOTIVO_OPCION_ELEGIDA, *since_args)
-    out: dict = {}
-    with conn.cursor() as cur:
-        for key, (label, join) in GROUPS.items():
-            cur.execute(f"""
-                SELECT {label} AS grupo,
-                       count(*) FILTER (WHERE {ESTATUS} = 'vendida') AS vendidas, count(*) FILTER (WHERE {ESTATUS} = 'perdida') AS perdidas,
-                       count(*) FILTER (WHERE {ESTATUS} = 'cancelada') AS canceladas, count(*) FILTER (WHERE {ESTATUS} = 'cotizada') AS abiertas
-                FROM operations o {join} WHERE o.tenant_id = %s AND {FUERA_DE_REPORTES}{since}
-                GROUP BY 1 ORDER BY count(*) FILTER (WHERE {ESTATUS} <> 'cotizada') DESC, 1 LIMIT %s""", (*base, MAX_GROUPS))
-            rows = _rows(cur)
-            for row in rows:
-                row["cerradas"] = row["vendidas"] + row["perdidas"] + row["canceladas"]
-                row["cierre_pct"] = _pct(row["vendidas"], row["cerradas"])
-            out[key] = rows
-        cur.execute(f"""
-            SELECT count(*) FILTER (WHERE {ESTATUS} = 'vendida'), count(*) FILTER (WHERE {ESTATUS} = 'perdida'), count(*) FILTER (WHERE {ESTATUS} = 'cancelada'), count(*) FILTER (WHERE {ESTATUS} = 'cotizada')
-            FROM operations o WHERE o.tenant_id = %s AND {FUERA_DE_REPORTES}{since}""", base)
-        sold, lost, cancelled, open_quotes = cur.fetchone()
-        closed = sold + lost + cancelled
-        out["totales"] = {"vendidas": sold, "perdidas": lost, "canceladas": cancelled, "abiertas": open_quotes, "cerradas": closed, "cierre_pct": _pct(sold, closed), "cancelacion_pct": _pct(cancelled, sold + cancelled), "ventas": sold + cancelled}
-        cur.execute(f"""
-            SELECT count(*), percentile_cont(0.5) WITHIN GROUP (ORDER BY o.sale_date - o.quote_date), avg(o.sale_date - o.quote_date)
-            FROM operations o WHERE o.tenant_id = %s AND {FUERA_DE_REPORTES}{since} AND o.type = 'sale' AND o.status = 'active'
-              AND o.quote_date IS NOT NULL AND o.sale_date IS NOT NULL AND o.sale_date >= o.quote_date AND o.sale_date_precision = 'day'""", base)   # a booking day known only to the month cannot give days
-        n, median, average = cur.fetchone()
-        out["dias_hasta_cerrar"] = {"n": n, "mediana": None if median is None else round(float(median), 1), "promedio": None if average is None else round(float(average), 1)}
-        cur.execute(f"""
-            SELECT o.id, o.folio_number AS folio, c.name AS cliente_nombre, COALESCE(NULLIF(o.destination, ''), 'Sin destino') AS destino, COALESCE(v.nombre, 'Sin asignar') AS vendedor_nombre,
-                   (CURRENT_DATE - COALESCE(o.quote_date, o.created_at::date)) AS dias,
-                   EXISTS (SELECT 1 FROM notifications n WHERE n.tenant_id = o.tenant_id AND n.operation_id = o.id AND {FOLLOW_UP_ALIVE}) AS con_recordatorio
-            FROM operations o JOIN clients c ON c.id = o.client_id AND c.tenant_id = o.tenant_id LEFT JOIN vendedores v ON v.id = o.vendedor_id AND v.tenant_id = o.tenant_id
-            WHERE o.tenant_id = %s AND {FUERA_DE_REPORTES}{since} AND o.type = 'quote' AND o.status = 'active'
-            ORDER BY dias DESC, o.id LIMIT %s""", (*base, MAX_OPEN_LISTED))
-        listed = _rows(cur)
-        cur.execute(f"""
-            SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM notifications n WHERE n.tenant_id = o.tenant_id AND n.operation_id = o.id AND {FOLLOW_UP_ALIVE}))
-            FROM operations o WHERE o.tenant_id = %s AND {FUERA_DE_REPORTES}{since} AND o.type = 'quote' AND o.status = 'active'""", base)
-        with_reminder = cur.fetchone()[0]
-        out["abiertas"] = {"total": open_quotes, "con_recordatorio": with_reminder, "sin_recordatorio": open_quotes - with_reminder, "mostradas": len(listed), "lista": listed}
-        out["comisiones_ocultas"] = not with_commissions
-        out["comision_por_proveedor"] = None
-        if with_commissions:
-            cur.execute(f"""
-                SELECT COALESCE(NULLIF(o.supplier_name, ''), 'Sin proveedor') AS proveedor, o.currency AS moneda, COALESCE(o.commission_currency, o.currency) AS moneda_comision,
-                       count(*) AS ventas, count(*) FILTER (WHERE o.commission IS NULL) AS sin_comision, COALESCE(sum(o.sale_price), 0) AS vendido, COALESCE(sum(o.commission), 0) AS comision
-                FROM operations o WHERE o.tenant_id = %s AND {FUERA_DE_REPORTES}{since} AND o.type = 'sale' AND o.status = 'active'
-                GROUP BY 1, 2, 3 ORDER BY comision DESC, 1 LIMIT %s""", (*base, MAX_GROUPS * 3))
-            rows = _rows(cur)
-            for row in rows:   # the rate only where the two amounts are in the same currency
-                row["comision_pct"] = _pct(row["comision"], row["vendido"]) if row["moneda"] == row["moneda_comision"] else None
-            out["comision_por_proveedor"] = rows
-    return out
-
-
 def documents_of(conn, tenant_id: int, operation_id: int, person: int | None = None, *, sensitive_viewer: int | None = None) -> list[dict]:
     """`person`: only the documents of that person's operations. `sensitive_viewer`: the ID documents and passports are listed only for the operations that person registered (document 44, DOC-14); None lists them all."""
     with conn.cursor() as cur:
@@ -659,15 +584,6 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
         months = request.args.get("meses", type=int)   # 3, 6 or 12: the last N calendar months
         start, end = (_iso_day(request.args.get("desde")), _iso_day(request.args.get("hasta")))   # or an explicit range; anything else (or nothing) is all the history
         return jsonify(report(db(), tenant_id, rates=Rates(db(), rates_fetch), months=months if months in REPORT_MONTHS else None, start=start, end=end))
-
-    @app.get("/api/crm/reportes/cierre")
-    @needs_session
-    @needs_all
-    def crm_closing_report(tenant_id):
-        """How the quotes close (the second block of the Reports screen). The commission by supplier goes only to who may see commissions: for anyone else it is not hidden by the screen, it is not sent."""
-        months = request.args.get("meses", type=int)
-        start, end = (_iso_day(request.args.get("desde")), _iso_day(request.args.get("hasta")))
-        return jsonify(closing_report(db(), tenant_id, months=months if months in REPORT_MONTHS else None, start=start, end=end, with_commissions=access(db(), tenant_id).see_commissions))
 
     @app.get("/api/crm/proximos")
     @needs_session
