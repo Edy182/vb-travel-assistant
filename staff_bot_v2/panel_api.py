@@ -351,6 +351,21 @@ def clients(conn, tenant_id: int, limit: int = MAX_CLIENTS, rates: Rates | None 
     real = _real_pesos(conn, tenant_id)
     for row in rows:
         row["vendido_mxn_estimado"], _ = _prices_mxn(rates, [(o[2], o[1], o[3], real.get(o[4], (Decimal(0), Decimal(0)))) for o in ops if o[0] == row["id"]])
+    # What each client has OPEN on the table: its active quotes, counted like the reports count them (a trip with several options once, its latest; a data entry error not at all). The home says how much is waiting to be closed.
+    with conn.cursor() as cur:
+        cur.execute(f"""
+            SELECT o.client_id, o.currency, o.quoted_price, COALESCE(o.quote_date, o.created_at::date)
+            FROM operations o
+            WHERE o.tenant_id = %s AND o.type = 'quote' AND o.status = 'active' AND o.quoted_price IS NOT NULL AND {FUERA_DE_REPORTES}""", (tenant_id, MOTIVO_ERROR_CAPTURA, MOTIVO_OPCION_ELEGIDA))
+        open_quotes = cur.fetchall()
+    for row in rows:
+        mine = [q for q in open_quotes if q[0] == row["id"]]
+        by_currency: dict[str, float] = defaultdict(float)
+        for _, currency, price, _day in mine:
+            by_currency[currency] += float(price)
+        row["cotizado_abierto_por_moneda"] = dict(by_currency)
+        row["cotizado_abierto_mxn_estimado"], _ = _prices_mxn(rates, [(price, currency, day, (Decimal(0), Decimal(0))) for _, currency, price, day in mine])
+        row["cotizaciones_abiertas"] = len(mine)
     return rows
 
 
