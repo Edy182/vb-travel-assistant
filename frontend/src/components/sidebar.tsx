@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { getVentas } from "@/lib/api";
 import {
   LayoutDashboard,
   Receipt,
@@ -16,6 +17,8 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
+  CalendarDays,
+  Settings,
   type LucideIcon,
 } from "lucide-react";
 import { useSesion } from "@/hooks/useSesion";
@@ -36,7 +39,9 @@ import { ChevronDown } from "lucide-react";
 // operar una agencia, y mezclarlas le dice al franquiciatario que hay
 // puertas que no son suyas.
 // Una sección puede llevar título (`label`); hoy hay una sola y no lo lleva (la de «Chat web» se retiró con el bot viejo, 2026-10-06).
-const SECCIONES: { label?: string; items: { href: string; icon: LucideIcon; label: string }[] }[] = [
+// `pronto`: lo que el diseño nuevo trae y Voyage todavía no tiene: se ve, pero no hace nada.
+type Entrada = { href: string; icon: LucideIcon; label: string; pronto?: boolean };
+const SECCIONES: { label?: string; items: Entrada[] }[] = [
   {
     label: "Espacio de trabajo",
     items: [
@@ -44,10 +49,38 @@ const SECCIONES: { label?: string; items: { href: string; icon: LucideIcon; labe
       { href: "/dashboard/viajes", icon: Receipt, label: "Viajes" },
       { href: "/dashboard/clientes", icon: Users, label: "Clientes" },
       { href: "/dashboard/comisiones", icon: Wallet, label: "Comisiones" },
+    ],
+  },
+  {
+    label: "Gestión",
+    items: [
+      { href: "#calendario", icon: CalendarDays, label: "Calendario", pronto: true },
       { href: "/dashboard/reportes", icon: BarChart3, label: "Reportes" },
+      { href: "#configuracion", icon: Settings, label: "Configuración", pronto: true },
     ],
   },
 ];
+
+/** La línea de estado del pie del menú: si el navegador tiene conexión. (El diseño traía «todos los sistemas funcionan», que no es algo que se sepa desde aquí.) */
+function EstadoConexion({ angosto }: { angosto: boolean }) {
+  const [enLinea, setEnLinea] = useState(true);
+  useEffect(() => {
+    const poner = () => setEnLinea(navigator.onLine);
+    poner();
+    window.addEventListener("online", poner);
+    window.addEventListener("offline", poner);
+    return () => {
+      window.removeEventListener("online", poner);
+      window.removeEventListener("offline", poner);
+    };
+  }, []);
+  return (
+    <div className={cn("mb-2 flex items-center gap-2 px-3 py-1 text-[10px] text-slate-500", angosto && "md:hidden")}>
+      <span className={cn("inline-block size-1.5 rounded-full", enLinea ? "animate-pulse bg-emerald-500" : "bg-red-500")} />
+      {enLinea ? "Conectado" : "Sin conexión"}
+    </div>
+  );
+}
 
 interface SidebarProps {
   /** Whether the mobile drawer is open. Ignored on desktop where the
@@ -79,10 +112,17 @@ export function Sidebar({
     href === "/dashboard/comisiones" ? permisos.ver_comisiones : ["/dashboard", "/dashboard/clientes", "/dashboard/reportes"].includes(href) ? permisos.ver_todo : true;
   const secciones = (restringido ? SECCIONES.map((s) => ({ ...s, items: s.items.filter((i) => puede(i.href)) })) : SECCIONES).map((s) =>
     // «Equipo» solo para los dueños de la franquicia (quien agrega o quita gente del bot).
-    s.items[0]?.href === "/dashboard" && esDueno
-      ? { ...s, items: [...s.items, { href: "/dashboard/equipo", icon: Users, label: "Equipo" }] }
+    s.label === "Gestión" && esDueno
+      ? { ...s, items: [...s.items.filter((i) => i.href !== "#configuracion"), { href: "/dashboard/equipo", icon: Users, label: "Equipo" } as Entrada, ...s.items.filter((i) => i.href === "#configuracion")] }
       : s
   );
+  // Cuántas cotizaciones esperan respuesta: el número junto a «Viajes» (en el diseño nuevo, el contador junto a «Leads & Quotes»).
+  const [abiertas, setAbiertas] = useState(0);
+  useEffect(() => {
+    getVentas()
+      .then((v: { estatus: string; opcion_oculta?: boolean }[]) => setAbiertas(v.filter((x) => x.estatus === "cotizada" && !x.opcion_oculta).length))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -183,11 +223,11 @@ export function Sidebar({
         ) : null}
         <nav className={cn("flex flex-1 flex-col gap-y-4 overflow-y-auto py-4", narrow ? "md:px-2" : "px-3")}>
           {secciones.map((section, si) => (
-            <div key={si} className={cn(si > 0 && "mt-6")}>
+            <div key={si} className={cn(si > 0 && "mt-8")}>
               {section.label && (
                 <p
                   className={cn(
-                    "px-3 pb-1 font-mono text-[9px] uppercase tracking-[.2em] text-slate-400",
+                    "px-3 pb-2 font-mono text-[9px] uppercase tracking-[.2em] text-slate-400",
                     narrow && "md:hidden"
                   )}
                 >
@@ -201,6 +241,20 @@ export function Sidebar({
                     (item.href !== "/dashboard" && pathname.startsWith(item.href));
                   const Icon = item.icon;
 
+                  if (item.pronto) {
+                    return (
+                      <span
+                        key={item.href}
+                        aria-disabled="true"
+                        title="Próximamente"
+                        className={cn("flex cursor-not-allowed items-center gap-x-3 rounded-md px-3 py-2.5 text-xs text-slate-400", narrow ? "md:justify-center md:px-0" : "")}
+                      >
+                        <Icon className="size-4 shrink-0" aria-hidden="true" />
+                        <span className={cn(narrow && "md:hidden")}>{item.label}</span>
+                      </span>
+                    );
+                  }
+
                   return (
                     <Link
                       key={item.href}
@@ -210,7 +264,7 @@ export function Sidebar({
                       aria-current={isActive ? "page" : undefined}
                       title={narrow ? item.label : undefined}
                       className={cn(
-                        "group relative flex items-center gap-x-3 rounded-md px-3 py-2.5 text-[13px] transition",
+                        "group relative flex items-center gap-x-3 rounded-md px-3 py-2.5 text-xs transition",
                         "hover:bg-slate-50 hover:text-slate-900",
                         narrow ? "md:justify-center" : "",
                         // El template marca lo activo solo con el color del
@@ -228,8 +282,11 @@ export function Sidebar({
                           : "text-slate-500"
                       )}
                     >
-                      <Icon className="size-5 shrink-0" aria-hidden="true" />
+                      <Icon className="size-4 shrink-0" aria-hidden="true" />
                       <span className={cn(narrow && "md:hidden")}>{item.label}</span>
+                      {item.href === "/dashboard/viajes" && abiertas > 0 ? (
+                        <span className={cn("ml-auto rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[9px] text-slate-500", narrow && "md:hidden")}>{abiertas}</span>
+                      ) : null}
                     </Link>
                   );
                 })}
@@ -242,6 +299,7 @@ export function Sidebar({
             otro panel, no otra sección de éste. Un franquiciatario no tiene
             por qué enterarse de que existe. */}
         <div className={cn("border-t border-slate-200 py-3", narrow ? "md:px-2" : "px-3")}>
+          <EstadoConexion angosto={narrow} />
           {esAdmin && (
             <Link
               href="/dashboard/admin"

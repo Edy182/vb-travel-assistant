@@ -67,15 +67,10 @@ export function Encabezado({
 }
 
 /**
- * Una cifra con su etiqueta, con el patrón del template.
+ * La tarjeta de número, en el diseño de v0 (Altitude): etiqueta mono, ícono liso, cifra mono, y debajo lo que cada tarjeta lleve: una insignia y un botón oscuro
+ * (cotizaciones abiertas), una barra partida con su leyenda (comisión), una dona con su dato (conversión) o una minigráfica al lado de la cifra (viajes).
  *
- * Es deliberadamente sobrio: etiqueta chica en negritas, la cifra en `xl`
- * —no gigante— y la descripción al lado, no debajo. Antes tenía un ícono en
- * un cuadro de color y el número en 24px; eran decisiones mías encima del
- * sistema, y mezclar así es lo que hacía que cada pantalla se viera de un
- * autor distinto.
- *
- * Sale de `template-dashboard-oss`, `DashboardProgressBarCard`.
+ * La cifra puede venir en varias monedas (un renglón por moneda, nunca sumadas) y con su total estimado en pesos, que se alterna con el botón USD/MXN.
  */
 export function Tarjeta({
   etiqueta,
@@ -89,6 +84,7 @@ export function Tarjeta({
   insignia,
   accion,
   barra,
+  nota,
 }: {
   etiqueta: string;
   // Una lista cuando el total tiene más de una moneda: un renglón por moneda,
@@ -97,14 +93,13 @@ export function Tarjeta({
   // elegir «MXN» (aparece al pasar el cursor; en celular queda visible).
   valor: string | string[];
   pie?: string;
-  // De qué se compone el total en pesos (lo exacto y lo estimado): se ve al
-  // pasar el cursor sobre ese total.
+  // De qué se compone el total en pesos (lo exacto y lo estimado): se ve al pasar el cursor sobre ese total.
   desglose?: string;
-  // Cuánto cambió contra el periodo anterior (en %) y contra qué se midió (sale al pasar el cursor). Sin datos en el periodo anterior o en el actual, no se pasa.
+  // Cuánto cambió contra el periodo anterior (en %) y contra qué se midió. Sin datos en el periodo anterior o en el actual, no se pasa.
   cambio?: { pct: number; contra: string };
-  // De 0 a 100: un anillo junto al número (la conversión, por ejemplo).
+  // De 0 a 100: la dona de la conversión, con la cifra en medio.
   anillo?: number;
-  // Los últimos meses de esta cifra, de más viejo a más nuevo: una minigráfica debajo del número. Sin al menos dos puntos con algo, no se dibuja.
+  // Los últimos meses de esta cifra, de más viejo a más nuevo: una minigráfica al lado de la cifra. Sin al menos dos puntos con algo, no se dibuja.
   serie?: number[];
   // El ícono, arriba a la derecha.
   icono?: React.ComponentType<{ className?: string }>;
@@ -114,6 +109,8 @@ export function Tarjeta({
   accion?: { texto: string; href: string };
   // De qué se compone la cifra: una barra partida con su leyenda debajo (por proveedor, por antigüedad…).
   barra?: { etiqueta: string; valor: number; color: string }[];
+  // Un dato al pie, con «Dato:» en negritas (el «Insight:» del diseño).
+  nota?: string;
 }) {
   const enPesos = useSyncExternalStore(suscribirPesos, leerPesos, () => false);
   const lineas = Array.isArray(valor) ? valor : [valor];
@@ -128,81 +125,87 @@ export function Tarjeta({
     .filter((m) => m !== "MXN") // el botón dice «USD/MXN», nunca «MXN/USD/MXN»
     .join("/");
   const mostrados = verPesos && estimado ? [estimado] : montos;
+  const total = barra ? barra.reduce((s, x) => s + x.valor, 0) : 0;
+  const conBarra = barra && total > 0;
   return (
     <div className="group relative h-full">
-      <Card hover className="h-full overflow-hidden border-slate-200 p-4 shadow-sm">
-        {/* El hilo de luz que aparece arriba al pasar el cursor. */}
-        <span aria-hidden className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-cyan-500/60 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
-        <dt className="flex items-start justify-between gap-2">
+      <Card className="h-full overflow-hidden border-slate-200 bg-white p-4 shadow-sm">
+        <dt className="flex items-start justify-between">
           <span className="font-mono text-[9px] uppercase tracking-[.16em] text-slate-500">{etiqueta}</span>
           {Icono ? <Icono className="size-4 shrink-0 text-slate-400" aria-hidden /> : null}
         </dt>
-        <dd className="mt-3">
-         {anillo !== undefined ? (
-           <div className="flex items-center gap-4">
-             <div className="relative flex size-16 shrink-0 items-center justify-center rounded-full" style={{ background: `conic-gradient(${paleta.hex.principal} 0 ${Math.min(Math.max(anillo, 0), 100)}%, #e2e8f0 ${Math.min(Math.max(anillo, 0), 100)}% 100%)` }}>
-               <div className="flex size-12 items-center justify-center rounded-full bg-white">
-                 <span className="font-mono text-sm text-slate-950">{lineas[0]}</span>
-               </div>
-             </div>
-             {pie ? <p className="font-mono text-[10px] leading-relaxed text-slate-600">{pie}</p> : null}
-           </div>
-         ) : null}
-         {anillo === undefined ? (
-         <div className="flex items-center justify-between gap-3">
-         <div className="flex flex-col gap-1.5">
-          <div className="flex flex-col">
-            {mostrados.map((linea) => (
-              <span
-                key={linea}
-                title={
-                  verPesos
-                    ? [
-                        desglose,
-                        "Tipo de cambio de referencia del BCE del día de cada venta.",
-                      ]
-                        .filter(Boolean)
-                        .join("\n")
-                    : undefined
-                }
-                className={`${
-                  mostrados.length > 1 ? "text-xl" : "text-2xl"
-                } font-mono tracking-tight text-slate-950 dark:text-gray-50`}
-              >
-                <Cifra linea={linea} />
-              </span>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            {cambio ? <Cambio {...cambio} /> : null}
-            {pie && anillo === undefined ? <span className="text-[10px] text-slate-500">{pie}</span> : null}
-          </div>
-         </div>
-         {insignia ? (
-           <span className={cx("inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[9px] font-medium", TONOS_INSIGNIA[insignia.tono].caja)}>
-             <span className={cx("inline-block size-1.5 animate-pulse rounded-full", TONOS_INSIGNIA[insignia.tono].punto)} />
-             {insignia.texto}
-           </span>
-         ) : null}
-         </div>
-         ) : null}
-         {serie ? <Minigrafica serie={serie} /> : null}
-         {barra && barra.some((b) => b.valor > 0) ? (
-           <>
-             <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-slate-100">
-               {barra.filter((b) => b.valor > 0).map((b) => (
-                 <span key={b.etiqueta} title={b.etiqueta} className={b.color} style={{ width: `${(b.valor / barra.reduce((s, x) => s + x.valor, 0)) * 100}%` }} />
-               ))}
-             </div>
-             <p className="mt-2 text-[9px] text-slate-500">{barra.filter((b) => b.valor > 0).map((b) => `${Math.round((b.valor / barra.reduce((s, x) => s + x.valor, 0)) * 100)} % ${b.etiqueta}`).join(" · ")}</p>
-           </>
-         ) : null}
-         {accion ? (
-           <Link href={accion.href} className="mt-3 flex h-8 w-full items-center justify-between rounded-md bg-slate-950 px-3 text-[10px] font-medium text-white transition hover:bg-slate-800">
-             {accion.texto}
-             <RiArrowRightUpLine className="size-3.5" aria-hidden />
-           </Link>
-         ) : null}
+        <dd>
+          {anillo !== undefined ? (
+            <div className="mt-3 flex items-center gap-4">
+              <div className="relative flex size-16 shrink-0 items-center justify-center rounded-full" style={{ background: `conic-gradient(${paleta.hex.principal} 0 ${Math.min(Math.max(anillo, 0), 100)}%, #e2e8f0 ${Math.min(Math.max(anillo, 0), 100)}% 100%)` }}>
+                <div className="flex size-12 items-center justify-center rounded-full bg-white">
+                  <span className="font-mono text-sm text-slate-950">{lineas[0]}</span>
+                </div>
+              </div>
+              {pie ? <p className="font-mono text-[10px] leading-relaxed text-slate-600">{pie}</p> : null}
+            </div>
+          ) : (
+            <div className="mt-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
+              <div className="min-w-0">
+                <div className="flex flex-col">
+                  {mostrados.map((linea) => (
+                    <span
+                      key={linea}
+                      title={
+                        verPesos
+                          ? [desglose, "Tipo de cambio de referencia del BCE del día de cada venta."].filter(Boolean).join("\n")
+                          : undefined
+                      }
+                      className={`${mostrados.length > 1 ? "text-lg" : "text-2xl"} font-mono tracking-tight text-slate-950 dark:text-gray-50`}
+                    >
+                      <Cifra linea={linea} />
+                    </span>
+                  ))}
+                </div>
+                {!conBarra && cambio ? (
+                  <p className="mt-1">
+                    <Cambio {...cambio} />
+                  </p>
+                ) : null}
+              </div>
+              {insignia ? (
+                <span className={cx("inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[9px] font-medium", TONOS_INSIGNIA[insignia.tono].caja)}>
+                  <span className={cx("inline-block size-1.5 animate-pulse rounded-full", TONOS_INSIGNIA[insignia.tono].punto)} />
+                  {insignia.texto}
+                </span>
+              ) : null}
+              {serie ? <Minigrafica serie={serie} /> : null}
+            </div>
+          )}
+          {conBarra ? (
+            <>
+              <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-slate-100">
+                {barra.filter((b) => b.valor > 0).map((b) => (
+                  <span key={b.etiqueta} title={b.etiqueta} className={b.color} style={{ width: `${(b.valor / total) * 100}%` }} />
+                ))}
+              </div>
+              <div className="mt-2 flex justify-between text-[9px] text-slate-500">
+                <span>{barra.filter((b) => b.valor > 0).map((b) => `${Math.round((b.valor / total) * 100)}% ${b.etiqueta}`).join(" · ")}</span>
+              </div>
+              {cambio ? (
+                <p className="mt-2">
+                  <Cambio {...cambio} />
+                </p>
+              ) : null}
+            </>
+          ) : null}
+          {pie && anillo === undefined ? <p className="mt-3 text-[10px] text-slate-500">{pie}</p> : null}
+          {nota ? (
+            <p className="mt-3 text-[10px] leading-relaxed text-slate-500">
+              <span className="font-semibold text-slate-700">Dato:</span> {nota}
+            </p>
+          ) : null}
+          {accion ? (
+            <Link href={accion.href} className="mt-3 flex h-8 w-full items-center justify-between rounded-md bg-slate-950 px-3 text-[10px] font-medium text-white transition hover:bg-slate-800">
+              {accion.texto}
+              <RiArrowRightUpLine className="size-3.5" aria-hidden />
+            </Link>
+          ) : null}
         </dd>
       </Card>
       {estimado ? (
@@ -215,7 +218,7 @@ export function Tarjeta({
               ? "Volver a ver cada moneda como se registró"
               : "Ver los totales en pesos (queda así en todas las pantallas)"
           }
-          className={`absolute ${Icono ? "right-14" : "right-3"} top-3 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-500 transition-opacity hover:text-gray-900 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-400 ${
+          className={`absolute right-10 top-3 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-500 transition-opacity hover:text-gray-900 focus:opacity-100 group-hover:opacity-100 ${
             verPesos ? "opacity-100" : "opacity-0"
           }`}
         >
@@ -409,29 +412,21 @@ function Cifra({ linea }: { linea: string }) {
   );
 }
 
-/** Una minigráfica de área, sin librería: un trazo, un relleno que se desvanece y un punto en el último mes. */
+/** La minigráfica del diseño: una línea de 96 x 32 al lado de la cifra, con el último mes marcado. */
 function Minigrafica({ serie }: { serie: number[] }) {
   const con = serie.filter((n) => n > 0).length;
   if (serie.length < 2 || con < 2) return null;
-  const ancho = 120;
+  const ancho = 96;
   const alto = 32;
   const max = Math.max(...serie);
   const paso = ancho / (serie.length - 1);
-  const puntos = serie.map((n, i) => [i * paso, alto - 3 - (n / max) * (alto - 8)] as const);
+  const puntos = serie.map((n, i) => [i * paso, alto - 4 - (n / max) * (alto - 8)] as const);
   const linea = puntos.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
-  const id = `mini-${paleta.hex.principal.slice(1)}`;
   const [ux, uy] = puntos[puntos.length - 1];
   return (
-    <svg viewBox={`0 0 ${ancho} ${alto}`} preserveAspectRatio="none" className="mt-4 h-10 w-full" aria-hidden>
-      <defs>
-        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor={paleta.hex.principal} stopOpacity="0.22" />
-          <stop offset="100%" stopColor={paleta.hex.principal} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={`${linea} L${ancho},${alto} L0,${alto} Z`} fill={`url(#${id})`} />
-      <path d={linea} fill="none" stroke={paleta.hex.principal} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-      <circle cx={ux} cy={uy} r="2" fill={paleta.hex.principal} vectorEffect="non-scaling-stroke" />
+    <svg viewBox={`0 0 ${ancho} ${alto}`} className="h-8 w-24 shrink-0" aria-hidden>
+      <path d={linea} fill="none" stroke={paleta.hex.principal} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+      <circle cx={ux} cy={uy} r="2.2" fill={paleta.hex.principal} />
     </svg>
   );
 }

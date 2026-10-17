@@ -183,22 +183,26 @@ function Reparto({ titulo, partes }: { titulo: string; partes: { etapa: Etapa; v
   );
 }
 
-export function EtapasClientes({ clientes }: { clientes: Cliente[] }) {
+export const frasesDeClientes = (clientes: Cliente[]) => frases(clientes);
+
+export function EtapasClientes({ clientes, sinEncabezado }: { clientes: Cliente[]; sinEncabezado?: boolean }) {
   if (clientes.length === 0) return null;
   const totalComision = suma(clientes, (c) => c.comision_mxn_estimado);
   const resumen = frases(clientes);
   const porEtapa = ORDEN.map((etapa) => ({ etapa, grupo: clientes.filter((c) => c.etapa === etapa) }));
   return (
     <section>
-      <div className="mb-3 flex items-baseline justify-between">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Tus clientes</h2>
-        <Link
-          href="/dashboard/clientes"
-          className="flex items-center gap-1 text-sm text-cyan-700 transition-opacity hover:opacity-70 dark:text-cyan-400"
-        >
-          Ver todos <RiArrowRightLine className="size-4" />
-        </Link>
-      </div>
+      {sinEncabezado ? null : (
+        <div className="mb-3 flex items-baseline justify-between">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Tus clientes</h2>
+          <Link
+            href="/dashboard/clientes"
+            className="flex items-center gap-1 text-sm text-cyan-700 transition-opacity hover:opacity-70 dark:text-cyan-400"
+          >
+            Ver todos <RiArrowRightLine className="size-4" />
+          </Link>
+        </div>
+      )}
       <div className="mb-4 space-y-2 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-950">
         <Reparto
           titulo="Clientes"
