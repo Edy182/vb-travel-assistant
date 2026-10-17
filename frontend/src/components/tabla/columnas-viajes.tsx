@@ -12,6 +12,7 @@ import { ColumnDef, createColumnHelper } from "@tanstack/react-table";
 import { Badge } from "@/components/tremor/Badge";
 import { DataTableColumnHeader } from "@/components/tabla/DataTableColumnHeader";
 import { cuando, dinero, Equivalente, fecha } from "@/components/panel";
+import { Avatar, PaisDestino } from "@/components/identidad";
 import { cx } from "@/lib/tremor";
 
 export interface Viaje {
@@ -76,13 +77,16 @@ export function columnasViajes({ hayEquipo }: { hayEquipo: boolean }) {
       enableSorting: true,
       meta: { className: "text-left", displayName: "Cliente" },
       cell: ({ row }) => (
-        <div>
-          <span className="font-medium text-gray-900 dark:text-gray-50">
-            {row.original.cliente_nombre}
-          </span>
-          {row.original.folio ? (
-            <span className="ml-1.5 text-xs text-gray-400">#{row.original.folio}</span>
-          ) : null}
+        <div className="flex items-center gap-2.5">
+          <Avatar nombre={row.original.cliente_nombre} />
+          <div>
+            <span className="font-medium text-gray-900 dark:text-gray-50">
+              {row.original.cliente_nombre}
+            </span>
+            {row.original.folio ? (
+              <span className="ml-1.5 text-xs text-gray-400">#{row.original.folio}</span>
+            ) : null}
+          </div>
         </div>
       ),
     }),
@@ -92,7 +96,10 @@ export function columnasViajes({ hayEquipo }: { hayEquipo: boolean }) {
       meta: { className: "text-left", displayName: "Destino" },
       cell: ({ row }) => (
         <div>
-          <span>{row.original.destino}</span>
+          <span className="inline-flex items-center gap-1.5">
+            <PaisDestino destino={row.original.destino} />
+            <span className="text-gray-900 dark:text-gray-50">{row.original.destino}</span>
+          </span>
           {row.original.hotel ? (
             <span className="block text-xs text-gray-400">{row.original.hotel}</span>
           ) : null}
@@ -179,7 +186,7 @@ export function columnasViajes({ hayEquipo }: { hayEquipo: boolean }) {
       meta: { className: "text-left", displayName: "Estatus" },
       cell: ({ getValue }) => {
         const e = getValue() as string;
-        return <Badge variant={VARIANTE[e] || "neutral"}>{e}</Badge>;
+        return <Badge dot variant={VARIANTE[e] || "neutral"}>{e}</Badge>;
       },
     }),
   ] as ColumnDef<Viaje>[];

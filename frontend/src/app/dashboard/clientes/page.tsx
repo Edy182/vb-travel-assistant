@@ -19,7 +19,7 @@ import { getClientes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
 import { PageTransition } from "@/components/page-transition";
-import { Encabezado, Fondo, SinPermiso } from "@/components/tremor/shell";
+import { Encabezado, EsqueletoTabla, Fondo, SinPermiso } from "@/components/tremor/shell";
 import { DataTable } from "@/components/tabla/DataTable";
 import {
   columnasClientes,
@@ -82,7 +82,7 @@ export default function ClientesPage() {
           })}
         </div>
         <div className="mt-4">
-          <DataTable data={mostrados} columns={columnasClientes} />
+          {cargando && clientes.length === 0 ? <EsqueletoTabla /> : <DataTable data={mostrados} columns={columnasClientes} />}
         </div>
       </Fondo>
     </PageTransition>

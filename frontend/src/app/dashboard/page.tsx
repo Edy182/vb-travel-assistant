@@ -26,11 +26,12 @@ import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { Franja } from "@/components/franja-cargable";
 import { EtapasClientes } from "@/components/etapas-clientes";
+import { Avatar, PaisDestino } from "@/components/identidad";
 import type { Cliente } from "@/components/tabla/columnas-clientes";
 import { PageTransition } from "@/components/page-transition";
 import { Badge } from "@/components/tremor/Badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/tremor/Select";
-import { Fondo, SinDatos, Tarjeta, Vacio } from "@/components/tremor/shell";
+import { EsqueletoTarjetas, Fondo, SinDatos, Tarjeta, Vacio } from "@/components/tremor/shell";
 
 // Las gráficas cargan aparte (arrastran `recharts`): la portada abre con sus tarjetas y tablas, y las gráficas llegan después.
 const carga = () => <div className="h-56 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" />;
@@ -347,12 +348,14 @@ export default function ResumenPage() {
               </Select>
             )}
           </div>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado), sumarEstimado(delPeriodo, (c) => c.vendido_mxn_exacto))} pie={pie} cambio={cambioDe(ahora.vendido, antes.vendido)} />
+          {cargando && viajes.length === 0 && comisiones.length === 0 ? <EsqueletoTarjetas n={permisos.ver_comisiones ? 5 : 4} /> : null}
+          <div className={`grid grid-cols-2 gap-4 ${permisos.ver_comisiones ? "xl:grid-cols-5" : "lg:grid-cols-4"} ${cargando && viajes.length === 0 && comisiones.length === 0 ? "hidden" : ""}`}>
+            <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado), sumarEstimado(delPeriodo, (c) => c.vendido_mxn_exacto))} pie={pie} cambio={cambioDe(ahora.vendido, antes.vendido)} serie={serieMes.map((p) => p.vendido)} />
             {permisos.ver_comisiones && (
-              <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} cambio={cambioDe(ahora.comision, antes.comision)} />
+              <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} cambio={cambioDe(ahora.comision, antes.comision)} serie={serieMes.map((p) => p.comision)} />
             )}
-            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} cambio={cambioDe(ahora.viajes, antes.viajes)} />
+            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} cambio={cambioDe(ahora.viajes, antes.viajes)} serie={serieMes.map((p) => p.viajes)} />
+            <Tarjeta etiqueta="Cotizaciones abiertas" valor={String(abiertas)} pie="esperando respuesta" />
             <Tarjeta etiqueta="Conversión" valor={conversion} pie={cerradasEnTotal ? `${porEstatus.vendida ?? 0} de ${cerradasEnTotal} cerradas` : `${abiertas} sin cerrar`} anillo={cerradasEnTotal ? ((porEstatus.vendida ?? 0) / cerradasEnTotal) * 100 : undefined} />
           </div>
 
@@ -398,10 +401,16 @@ export default function ResumenPage() {
                       return (
                         <TableRow key={v.id}>
                           <TableCell className="font-medium text-gray-900 dark:text-gray-50">
-                            {v.cliente_nombre}
+                            <span className="flex items-center gap-2.5">
+                              <Avatar nombre={v.cliente_nombre} />
+                              {v.cliente_nombre}
+                            </span>
                           </TableCell>
                           <TableCell className="hidden md:table-cell">
-                            {v.destino}
+                            <span className="inline-flex items-center gap-1.5">
+                              <PaisDestino destino={v.destino} />
+                              {v.destino}
+                            </span>
                           </TableCell>
                           <TableCell className="text-right tabular-nums text-gray-900 dark:text-gray-50">
                             {dinero(falta, v.moneda)}
@@ -491,9 +500,17 @@ export default function ResumenPage() {
                   {ultimos.map((v) => (
                     <TableRow key={v.id}>
                       <TableCell className="font-medium text-gray-900 dark:text-gray-50">
-                        {v.cliente_nombre}
+                        <span className="flex items-center gap-2.5">
+                          <Avatar nombre={v.cliente_nombre} />
+                          {v.cliente_nombre}
+                        </span>
                       </TableCell>
-                      <TableCell>{v.destino}</TableCell>
+                      <TableCell>
+                        <span className="inline-flex items-center gap-1.5">
+                          <PaisDestino destino={v.destino} />
+                          {v.destino}
+                        </span>
+                      </TableCell>
                       <TableCell className="hidden md:table-cell">
                         {fecha(v.fecha_ida) || "—"}
                       </TableCell>
@@ -544,7 +561,7 @@ function Seccion({
         {enlace ? (
           <Link
             href={enlace.href}
-            className="flex items-center gap-1 text-sm text-rose-600 transition-opacity hover:opacity-70 dark:text-rose-500"
+            className="flex items-center gap-1 text-sm text-blue-700 transition-opacity hover:opacity-70 dark:text-blue-400"
           >
             {enlace.texto} <RiArrowRightLine className="size-4" />
           </Link>
