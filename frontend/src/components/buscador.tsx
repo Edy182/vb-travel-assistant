@@ -12,7 +12,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, Command, Search, Users } from "lucide-react";
+import { ArrowUpRight, Bell, Command, Plus, Search, Users } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { getClientes } from "@/lib/api";
 import { useSesion } from "@/hooks/useSesion";
@@ -70,14 +71,24 @@ export function BarraSuperior() {
             <Command className="size-2.5" />K
           </kbd>
         </button>
-        {nombre ? (
-          <div className="flex items-center gap-2.5">
-            <span className="hidden text-xs font-medium text-slate-600 sm:block">{nombre}</span>
-            <Avatar className="size-8">
+        <div className="flex items-center gap-2">
+          <button type="button" disabled title="Próximamente" aria-label="Notificaciones" className="flex size-9 cursor-not-allowed items-center justify-center rounded-md text-slate-400">
+            <Bell className="size-4" />
+          </button>
+          <Button
+            size="sm"
+            disabled
+            title="Próximamente: hoy las cotizaciones entran por WhatsApp"
+            className="h-9 cursor-not-allowed gap-1.5 rounded-md bg-gradient-to-r from-cyan-500 to-blue-600 px-3 text-xs font-semibold text-white opacity-60 shadow-[0_6px_20px_rgba(8,145,178,.24)]"
+          >
+            <Plus className="size-3.5" /> Nueva cotización
+          </Button>
+          {nombre ? (
+            <Avatar className="ml-1 size-8">
               <AvatarFallback className="bg-slate-100 text-[10px]">{iniciales(nombre)}</AvatarFallback>
             </Avatar>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </header>
       {abierto ? <Buscador alCerrar={() => setAbierto(false)} verTodo={permisos.ver_todo} verComisiones={permisos.ver_comisiones} esDueno={esDueno} /> : null}
     </>

@@ -24,16 +24,12 @@ import { useDatos } from "@/hooks/useDatos";
 import { paleta } from "@/lib/paleta";
 import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
-import { Franja } from "@/components/franja-cargable";
-import { Badge } from "@/components/tremor/Badge";
-import { EtapasClientes } from "@/components/etapas-clientes";
-import { Avatar, PaisDestino } from "@/components/identidad";
-import { PanelAtencion, TablaMovimientos, TarjetaDestinos, TarjetaSeguimiento } from "@/components/inicio";
+import { EtapasClientes, frasesDeClientes } from "@/components/etapas-clientes";
+import { CajaV0, EncabezadoInicio, FiltroPeriodo, PanelAtencion, TablaOperativa, TarjetaDestinos, TarjetaSeguimiento, type FilaOperativa, type PestanaOperativa } from "@/components/inicio";
 import { RiFileList3Line, RiHandCoinLine, RiPercentLine, RiPlaneLine } from "@remixicon/react";
 import type { Cliente } from "@/components/tabla/columnas-clientes";
 import { PageTransition } from "@/components/page-transition";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/tremor/Select";
-import { EsqueletoTarjetas, Fondo, SinDatos, Tarjeta, Vacio } from "@/components/tremor/shell";
+import { EsqueletoTarjetas, SinDatos, Tarjeta } from "@/components/tremor/shell";
 
 // Las gráficas cargan aparte (arrastran `recharts`): la portada abre con sus tarjetas y tablas, y las gráficas llegan después.
 const carga = () => <div className="h-56 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" />;
@@ -42,18 +38,10 @@ const BarList = dynamic(() => import("@/components/tremor/charts").then((m) => m
 const CategoryBar = dynamic(() => import("@/components/tremor/charts").then((m) => m.CategoryBar), { ssr: false, loading: () => <div className="h-10 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" /> });
 const Embudo = dynamic(() => import("@/components/tremor/charts").then((m) => m.Embudo), { ssr: false, loading: carga });
 const LineaDeSalidas = dynamic(() => import("@/components/tremor/charts").then((m) => m.LineaDeSalidas), { ssr: false, loading: carga });
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeaderCell,
-  TableRoot,
-  TableRow,
-} from "@/components/tremor/Table";
-
 interface Viaje {
   id: number;
+  folio?: number | null;
+  vendedor_nombre?: string;
   cliente_nombre: string;
   cliente_telefono?: string;
   destino: string;
@@ -151,7 +139,7 @@ function mesDe(fecha: Date) {
 }
 
 export default function ResumenPage() {
-  const { restringido, permisos, nombre, franquicia } = useSesion();
+  const { restringido, permisos, nombre, hayEquipo } = useSesion();
   const router = useRouter();
   // El staff sin permiso de «ver todo» no ve el resumen de la franquicia: lo que le toca son sus viajes.
   useEffect(() => {
@@ -176,7 +164,6 @@ export default function ResumenPage() {
           : c.mes.startsWith(String(hoy.getFullYear()))
   );
   const comisionMes = sumarPorMoneda(delPeriodo, (c) => c.comision, (c) => c.moneda_comision);
-  const vendidoMes = sumarPorMoneda(delPeriodo, (c) => c.vendido, (c) => c.moneda);
   const viajesMes = delPeriodo.reduce((s, c) => s + (c.viajes || 0), 0);
   const pie = otroMes ? `en ${mes(otroMes)}` : PERIODOS.find((p) => p.id === periodo)?.pie ?? "";
   const nombrePeriodo = otroMes
@@ -307,246 +294,208 @@ export default function ResumenPage() {
     ...(saldos.semana > 0 ? [{ texto: `Vence esta semana: ${pesos(saldos.semana)}`, tono: "ambar" as const }] : []),
     ...(salenPronto > 0 ? [{ texto: `${salenPronto} ${salenPronto === 1 ? "viaje sale" : "viajes salen"} en los próximos 7 días`, tono: "ambar" as const }] : []),
   ];
+  // La comisión estimada de lo que cada cliente tiene abierto (la da el servidor solo con ventas suficientes); se une por nombre y solo si el nombre es único.
+  const comisionAbiertaDe = (nombreCliente: string) => {
+    const mismos = clientes.filter((c) => c.nombre === nombreCliente);
+    const c = mismos.length === 1 ? mismos[0] : undefined;
+    return c && c.comision_abierta_mxn_estimada ? `~${pesos(c.comision_abierta_mxn_estimada)}` : undefined;
+  };
   // Las cotizaciones abiertas, las que llevan más tiempo primero (la fecha de una cotización es el día en que se hizo).
   const abiertasLista = viajes
     .filter((v) => v.estatus === "cotizada" && !v.opcion_oculta && v.fecha_cierre)
-    .map((v) => ({ id: v.id, cliente: v.cliente_nombre, destino: v.destino, dias: Math.max(-diasPara(v.fecha_cierre as string), 0), telefono: v.cliente_telefono ?? "" }))
+    .map((v) => ({ id: v.id, cliente: v.cliente_nombre, destino: v.destino, dias: Math.max(-diasPara(v.fecha_cierre as string), 0), telefono: v.cliente_telefono ?? "", comision: comisionAbiertaDe(v.cliente_nombre) }))
     .sort((a, b) => b.dias - a.dias);
   const masVieja = abiertasLista[0]?.dias;
-  const haceTexto = (n: number) => (n <= 0 ? "de hoy" : n === 1 ? "hace 1 día" : n < 60 ? `hace ${n} días` : `hace ${Math.round(n / 30)} meses`);
-  const movimientos = viajes.slice(0, 40).map((v) => ({
-    id: v.id, cliente: v.cliente_nombre, telefono: v.cliente_telefono ?? "", destino: v.destino, salida: fecha(v.fecha_ida) || "—", estatus: v.estatus, precio: dinero(v.precio_venta, v.moneda),
-  }));
+  const haceTexto = (n: number) => (n <= 0 ? "hoy" : n === 1 ? "hace 1 día" : n < 60 ? `hace ${n} días` : `hace ${Math.round(n / 30)} meses`);
+
+  // La tabla de operación: una pestaña por cada cosa que el dueño mira. Las dos últimas del diseño («pendiente de pago» y «por vencer») son aquí «Por cobrar» y «Por salir».
+  const PUNTO: Record<string, string> = { vendida: "bg-emerald-500", cotizada: "bg-amber-500", perdida: "bg-red-500", cancelada: "bg-red-500" };
+  const filaDe = (v: Viaje): FilaOperativa => ({
+    id: v.id,
+    cliente: v.cliente_nombre,
+    meta: [v.folio ? `Folio #${v.folio}` : null, hayEquipo && v.vendedor_nombre ? `registró ${v.vendedor_nombre}` : null].filter(Boolean).join(" · ") || undefined,
+    destino: v.destino,
+    fecha: fecha(v.fecha_ida) || "—",
+    pastilla: { texto: v.estatus, punto: PUNTO[v.estatus] ?? "bg-slate-400" },
+    total: dinero(v.precio_venta, v.moneda),
+  });
+  const pestanas: PestanaOperativa[] = [
+    { id: "todos", etiqueta: "Todos", filas: viajes.slice(0, 40).map(filaDe), vacio: "Todavía no hay viajes. Registra uno desde WhatsApp y aparece aquí." },
+    { id: "vendidos", etiqueta: "Vendidos", filas: viajes.filter((v) => v.estatus === "vendida").slice(0, 40).map(filaDe), vacio: "Aún no hay viajes vendidos." },
+    { id: "cotizados", etiqueta: "Cotizados", filas: viajes.filter((v) => v.estatus === "cotizada" && !v.opcion_oculta).slice(0, 40).map(filaDe), vacio: "No hay cotizaciones abiertas." },
+    {
+      id: "cobrar",
+      etiqueta: "Por cobrar",
+      aviso: porLiquidar.length || undefined,
+      titulos: { fecha: "Vence", total: "Saldo" },
+      vacio: "No hay saldos por cobrar.",
+      encabezado: porLiquidar.length ? (
+        <div>
+          <p className="mb-3 font-mono text-[9px] uppercase tracking-wider text-slate-400">Saldos en pesos, por fecha límite</p>
+          <CategoryBar
+            formato={pesos}
+            vacio="No hay saldos por cobrar."
+            tramos={[
+              { etiqueta: "Vencido", valor: saldos.vencido, color: paleta.saldos.vencido },
+              { etiqueta: "Esta semana", valor: saldos.semana, color: paleta.saldos.semana },
+              { etiqueta: "Este mes", valor: saldos.mes, color: paleta.saldos.mes },
+              { etiqueta: "Después", valor: saldos.despues, color: paleta.saldos.despues },
+            ]}
+          />
+        </div>
+      ) : undefined,
+      filas: porLiquidar.map((v) => {
+        const falta = (v.precio_venta || 0) - (v.abonado || 0);
+        const c = cuando(v.fecha_limite_pago);
+        return {
+          id: `c${v.id}`,
+          cliente: v.cliente_nombre,
+          destino: v.destino,
+          fecha: fecha(v.fecha_limite_pago) || "—",
+          pastilla: { texto: c.texto || "sin fecha", punto: c.vencido ? "bg-red-500" : c.urgente ? "bg-amber-500" : "bg-slate-400" },
+          total: (
+            <span>
+              {dinero(falta, v.moneda)}
+              <Equivalente monto={falta} moneda={v.moneda} tc={v.tipo_cambio_hoy} hoy />
+            </span>
+          ),
+        };
+      }),
+    },
+    {
+      id: "salir",
+      etiqueta: "Por salir",
+      titulos: { fecha: "Salida", total: permisos.ver_comisiones ? "Comisión" : "—" },
+      vacio: "No hay viajes por salir.",
+      encabezado: porSalir.length ? (
+        <div>
+          <p className="mb-3 font-mono text-[9px] uppercase tracking-wider text-slate-400">
+            Próximas salidas{permisos.ver_comisiones ? ` · ${lineasDeDinero(comisionPorSalir).join(" + ")} de comisión` : ""}
+          </p>
+          <LineaDeSalidas salidas={salidas} />
+        </div>
+      ) : undefined,
+      filas: porSalir.map((v) => {
+        const d = Math.max(diasPara(v.fecha_ida), 0);
+        return {
+          id: `s${v.id}`,
+          cliente: v.cliente_nombre,
+          destino: v.destino,
+          fecha: fecha(v.fecha_ida) || "—",
+          pastilla: { texto: d === 0 ? "sale hoy" : `sale en ${d} d`, punto: d <= 7 ? "bg-amber-500" : "bg-slate-400" },
+          total: permisos.ver_comisiones && v.comision ? dinero(v.comision, v.moneda_comision ?? v.moneda) : "—",
+        };
+      }),
+    },
+    { id: "cerrados", etiqueta: "Perdidos y cancelados", filas: viajes.filter((v) => v.estatus === "perdida" || v.estatus === "cancelada").slice(0, 40).map(filaDe), vacio: "Nada perdido ni cancelado todavía." },
+  ];
+
+  const periodos = PERIODOS.map((p) => ({ id: p.id, etiqueta: p.etiqueta }));
+  const mesesFiltro = mesesConDatos.map((m) => ({ id: m, etiqueta: mes(m) }));
+  const prospectos = clientes.filter((c) => c.etapa === "prospecto").length;
+  const cargandoTodo = cargando && viajes.length === 0 && comisiones.length === 0;
 
   return (
     <PageTransition>
-      <Franja nombre={nombre} franquicia={franquicia} periodo={nombrePeriodo} lineas={lineasDeDinero(vendidoMes)} cambio={cambioDe(ahora.vendido, antes.vendido)} cargando={cargando} />
-      <Fondo>
-        <div className="space-y-8">
-          <div
-            role="group"
-            aria-label="Periodo"
-            className="inline-flex rounded-md border border-gray-200 bg-white p-0.5 text-sm dark:border-gray-800 dark:bg-gray-950"
-          >
-            {PERIODOS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setPeriodo(p.id)}
-                aria-pressed={periodo === p.id}
-                className={`rounded px-3 py-1 ${
-                  periodo === p.id
-                    ? "bg-gray-900 text-white dark:bg-gray-50 dark:text-gray-900"
-                    : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50"
-                }`}
-              >
-                {p.etiqueta}
-              </button>
-            ))}
-            {mesesConDatos.length > 0 && (
-              <Select value={otroMes} onValueChange={(m) => m && setPeriodo(`mes:${m}`)}>
-                <SelectTrigger
-                  aria-label="Otro mes"
-                  className={`w-36 rounded border-0 bg-transparent px-3 py-1 shadow-none hover:bg-transparent ${
-                    otroMes
-                      ? "font-medium text-gray-900 dark:text-gray-50"
-                      : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50"
-                  }`}
-                >
-                  <SelectValue placeholder="Otro mes…" />
-                </SelectTrigger>
-                <SelectContent align="end">
-                  {mesesConDatos.map((m) => (
-                    <SelectItem key={m} value={m}>
-                      {mes(m)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </div>
+      <div className="relative min-h-screen bg-[#f7fafc] text-slate-950 selection:bg-cyan-200/60">
+        <div className="relative mx-auto max-w-[1500px] overflow-hidden p-5 sm:p-8">
+          <div className="pointer-events-none absolute -left-32 -top-32 size-96 rounded-full bg-cyan-500/[.08] blur-3xl" />
+          <EncabezadoInicio
+            nombre={nombre}
+            resumen={`Tu panorama de ${nombrePeriodo}: ${clientes.length} ${clientes.length === 1 ? "cliente" : "clientes"}${prospectos ? `, ${prospectos} ${prospectos === 1 ? "prospecto" : "prospectos"}` : ""} y ${abiertas} ${abiertas === 1 ? "cotización abierta" : "cotizaciones abiertas"}.`}
+            filtro={<FiltroPeriodo periodos={periodos} meses={mesesFiltro} activo={periodo} alElegir={(id) => setPeriodo(id as Periodo)} />}
+          />
           <PanelAtencion items={atencion} />
 
-          {cargando && viajes.length === 0 && comisiones.length === 0 ? <EsqueletoTarjetas n={4} /> : null}
-          <div className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-4 ${cargando && viajes.length === 0 && comisiones.length === 0 ? "hidden" : ""}`}>
+          {cargandoTodo ? <EsqueletoTarjetas n={4} /> : null}
+          <div className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-4 ${cargandoTodo ? "hidden" : ""}`}>
             <Tarjeta
               etiqueta="Cotizaciones abiertas"
               valor={String(abiertas)}
-              pie="esperando respuesta"
               icono={RiFileList3Line}
-              insignia={masVieja !== undefined && abiertas > 0 ? { texto: `la más vieja: ${haceTexto(masVieja)}`, tono: "ambar" } : undefined}
+              insignia={masVieja !== undefined && abiertas > 0 ? { texto: `la más vieja: ${masVieja < 60 ? `${masVieja} d` : `${Math.round(masVieja / 30)} m`}`, tono: "ambar" } : undefined}
               accion={{ texto: "Ver las cotizaciones", href: "/dashboard/viajes" }}
             />
             {permisos.ver_comisiones && (
               <Tarjeta
                 etiqueta="Comisión"
                 {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))}
-                pie={pie}
                 cambio={cambioDe(ahora.comision, antes.comision)}
-                serie={serieMes.map((p) => p.comision)}
                 icono={RiHandCoinLine}
                 barra={porProveedor.slice(0, 3).map((p, i) => ({ etiqueta: p.nombre, valor: p.valor, color: ["bg-cyan-500", "bg-blue-500", "bg-amber-400"][i] }))}
+                pie={pie ? `Comisión ${pie}` : undefined}
               />
             )}
-            <Tarjeta etiqueta="Conversión" valor={conversion} pie={cerradasEnTotal ? `${porEstatus.vendida ?? 0} de ${cerradasEnTotal} cerradas` : `${abiertas} sin cerrar`} anillo={cerradasEnTotal ? ((porEstatus.vendida ?? 0) / cerradasEnTotal) * 100 : undefined} icono={RiPercentLine} />
-            <Tarjeta etiqueta="Viajes vendidos" valor={String(viajesMes)} pie={pie} cambio={cambioDe(ahora.viajes, antes.viajes)} serie={serieMes.map((p) => p.viajes)} icono={RiPlaneLine} />
+            <Tarjeta
+              etiqueta="Conversión"
+              valor={conversion}
+              pie={cerradasEnTotal ? `${porEstatus.vendida ?? 0} de ${cerradasEnTotal} cerradas` : `${abiertas} sin cerrar`}
+              anillo={cerradasEnTotal ? ((porEstatus.vendida ?? 0) / cerradasEnTotal) * 100 : undefined}
+              icono={RiPercentLine}
+              nota={frasesDeClientes(clientes)[0]?.texto}
+            />
+            <Tarjeta
+              etiqueta="Viajes vendidos"
+              valor={String(viajesMes)}
+              cambio={cambioDe(ahora.viajes, antes.viajes)}
+              serie={serieMes.map((p) => p.viajes)}
+              icono={RiPlaneLine}
+              pie={pie ? `Viajes vendidos ${pie}` : undefined}
+            />
           </div>
 
-          <div className="grid gap-5 xl:grid-cols-[1fr_1.35fr]">
+          <div className="mt-5 grid gap-5 xl:grid-cols-[1fr_1.35fr]">
             <TarjetaDestinos destinos={porDestino} />
             <TarjetaSeguimiento cotizaciones={abiertasLista.slice(0, 3)} total={abiertasLista.length} />
           </div>
 
-          <EtapasClientes clientes={clientes} />
-
-          {/* Lo que hay que atender. Va arriba de todo lo demás porque es la
-              razón para abrir esto un martes: "vendiste 24 mil en
-              septiembre" se mira una vez al mes, "a dos les falta dinero y
-              vencen el viernes" se mira a diario. */}
-          {porLiquidar.length > 0 && (
-            <Seccion titulo="Por liquidar" nota="saldos en pesos, por fecha límite">
-              <div className="mb-4">
-                <CategoryBar
-                  formato={pesos}
-                  vacio="No hay saldos por cobrar."
-                  tramos={[
-                    { etiqueta: "Vencido", valor: saldos.vencido, color: paleta.saldos.vencido },
-                    { etiqueta: "Esta semana", valor: saldos.semana, color: paleta.saldos.semana },
-                    { etiqueta: "Este mes", valor: saldos.mes, color: paleta.saldos.mes },
-                    { etiqueta: "Después", valor: saldos.despues, color: paleta.saldos.despues },
-                  ]}
-                />
-              </div>
-              <TableRoot>
-                <Table>
-                  <caption className="sr-only">
-                    Viajes con saldo y fecha límite de pago
-                  </caption>
-                  <TableHead>
-                    <TableRow>
-                      <TableHeaderCell>Cliente</TableHeaderCell>
-                      <TableHeaderCell className="hidden md:table-cell">
-                        Destino
-                      </TableHeaderCell>
-                      <TableHeaderCell className="text-right">Saldo</TableHeaderCell>
-                      <TableHeaderCell className="text-right">Vence</TableHeaderCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {porLiquidar.map((v) => {
-                      const falta = (v.precio_venta || 0) - (v.abonado || 0);
-                      const c = cuando(v.fecha_limite_pago);
-                      return (
-                        <TableRow key={v.id}>
-                          <TableCell className="font-medium text-gray-900 dark:text-gray-50">
-                            <span className="flex items-center gap-2.5">
-                              <Avatar nombre={v.cliente_nombre} />
-                              {v.cliente_nombre}
-                            </span>
-                          </TableCell>
-                          <TableCell className="hidden md:table-cell">
-                            <span className="inline-flex items-center gap-1.5">
-                              <PaisDestino destino={v.destino} />
-                              {v.destino}
-                            </span>
-                          </TableCell>
-                          <TableCell className="text-right tabular-nums text-gray-900 dark:text-gray-50">
-                            {dinero(falta, v.moneda)}
-                            <Equivalente monto={falta} moneda={v.moneda} tc={v.tipo_cambio_hoy} hoy />
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Badge
-                              variant={
-                                c.vencido ? "error" : c.urgente ? "warning" : "neutral"
-                              }
-                            >
-                              {c.texto}
-                            </Badge>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </TableRoot>
-            </Seccion>
-          )}
-
-          {porSalir.length > 0 && (
-            <Seccion titulo="Por salir" nota={permisos.ver_comisiones ? `${lineasDeDinero(comisionPorSalir).join(" + ")} de comisión` : undefined}>
-              <LineaDeSalidas salidas={salidas} />
-            </Seccion>
-          )}
-
-          <Seccion titulo="Ventas por mes" nota="últimos 12 meses, en pesos">
-            {mesesConVentas >= 2 ? (
-              <AreaChart
-                data={serieMes}
-                indice="mes"
-                series={[
-                  { clave: "vendido", nombre: "Vendido" },
-                  { clave: "comision", nombre: "Comisión", color: paleta.hex.secundario },
-                ]}
-                formato={pesos}
-              />
-            ) : (
-              <SinDatos texto={cargando ? "Cargando…" : "Cuando haya ventas en dos meses distintos, aquí se dibuja cómo van."} />
-            )}
-          </Seccion>
-
-          <div className="grid gap-8 md:grid-cols-2">
-            <Seccion titulo="Embudo de ventas" nota={pie}>
-              <Embudo pasos={embudo} />
-            </Seccion>
-            {permisos.ver_comisiones && (
-              <Seccion titulo="Comisión por proveedor" nota="en pesos">
-              {porProveedor.length > 0 ? (
-                <BarList items={porProveedor} formato={pesos} />
-              ) : (
-                <SinDatos texto="Aún no hay ventas con proveedor y comisión." className="py-8" />
-              )}
-            </Seccion>
-            )}
+          <div className="mt-5">
+            <TablaOperativa titulo="Viajes y cobranza" subtitulo="Cola operativa · toca una fila para ver el viaje" pestanas={pestanas} />
           </div>
 
-          <TablaMovimientos
-            movimientos={movimientos}
-            vacio={!cargando ? <Vacio texto="Todavía no hay movimientos." pie="Registra un viaje desde WhatsApp y aparece aquí." /> : undefined}
-          />
+          {/* Lo que Voyage tiene y el diseño no: las gráficas y los clientes por etapa, en tarjetas del mismo diseño. */}
+          <div className="mt-5">
+            <CajaV0 titulo="Ventas por mes" subtitulo="Últimos 12 meses, en pesos">
+              {mesesConVentas >= 2 ? (
+                <AreaChart
+                  data={serieMes}
+                  indice="mes"
+                  series={[
+                    { clave: "vendido", nombre: "Vendido" },
+                    { clave: "comision", nombre: "Comisión", color: paleta.hex.secundario },
+                  ]}
+                  formato={pesos}
+                />
+              ) : (
+                <SinDatos texto={cargando ? "Cargando…" : "Cuando haya ventas en dos meses distintos, aquí se dibuja cómo van."} />
+              )}
+            </CajaV0>
+          </div>
+          <div className="mt-5 grid gap-5 xl:grid-cols-2">
+            <CajaV0 titulo="Embudo de ventas" subtitulo={pie ? `${pie[0].toUpperCase()}${pie.slice(1)}` : undefined}>
+              <Embudo pasos={embudo} />
+            </CajaV0>
+            {permisos.ver_comisiones && (
+              <CajaV0 titulo="Comisión por proveedor" subtitulo="En pesos">
+                {porProveedor.length > 0 ? <BarList items={porProveedor} formato={pesos} /> : <SinDatos texto="Aún no hay ventas con proveedor y comisión." className="py-8" />}
+              </CajaV0>
+            )}
+          </div>
+          <div className="mt-5">
+            <CajaV0
+              titulo="Tus clientes por etapa"
+              subtitulo="Prospectos, primera compra, recurrentes e inactivos"
+              derecha={
+                <Link href="/dashboard/clientes" className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium text-cyan-700 transition hover:bg-cyan-50">
+                  Ver todos <RiArrowRightLine className="size-3" />
+                </Link>
+              }
+            >
+              {clientes.length > 0 ? <EtapasClientes clientes={clientes} sinEncabezado /> : <SinDatos texto={cargando ? "Cargando…" : "Aún no hay clientes."} className="py-8" />}
+            </CajaV0>
+          </div>
         </div>
-      </Fondo>
-    </PageTransition>
-  );
-}
-
-function Seccion({
-  titulo,
-  nota,
-  enlace,
-  children,
-}: {
-  titulo: string;
-  nota?: string;
-  enlace?: { href: string; texto: string };
-  children: React.ReactNode;
-}) {
-  return (
-    <section>
-      <div className="mb-3 flex items-baseline justify-between">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-          {titulo}
-        </h2>
-        {nota ? <p className="text-sm text-gray-400">{nota}</p> : null}
-        {enlace ? (
-          <Link
-            href={enlace.href}
-            className="flex items-center gap-1 text-sm text-cyan-700 transition-opacity hover:opacity-70 dark:text-cyan-400"
-          >
-            {enlace.texto} <RiArrowRightLine className="size-4" />
-          </Link>
-        ) : null}
       </div>
-      {children}
-    </section>
+    </PageTransition>
   );
 }
