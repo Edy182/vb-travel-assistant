@@ -85,7 +85,8 @@ def build(conn, tmp, meter, key):
     }
     graph = make_turn_graph(
         lambda: conn, Metered(llm.AnthropicAdapter(key), meter), scene.storage, base_url=BASE,
-        router_adapter=Metered(llm.AnthropicAdapter(key, model=ROUTER_MODEL), meter),
+        router_adapter=Metered(llm.AnthropicAdapter(key, model=os.environ.get("ROUTER_MODEL") or ROUTER_MODEL), meter),
+        query_adapter=Metered(llm.AnthropicAdapter(key, model=os.environ["QUERY_MODEL"]), meter) if os.environ.get("QUERY_MODEL") else None,
         register_adapter=Metered(llm.AnthropicAdapter(key, model=READ_MATERIAL_MODEL), meter),
         documents_agent_adapter=Metered(llm.AnthropicAdapter(key, model=os.environ["DOCUMENTS_AGENT_MODEL"]), meter) if os.environ.get("DOCUMENTS_AGENT_MODEL") else None,
         change_agent_adapter=Metered(llm.AnthropicAdapter(key, model=os.environ["CHANGE_AGENT_MODEL"]), meter) if os.environ.get("CHANGE_AGENT_MODEL") else None).compile(checkpointer=InMemorySaver())  # like production: the state (the operation in focus) lives between turns
@@ -3278,6 +3279,8 @@ def main():
     ap.add_argument("--register-agent", action="store_true", help="EXPERIMENT: the register agent answers what the fixed reading cannot use (REGISTER_AGENT=1)")
     ap.add_argument("--clarify", action="store_true", help="EXPERIMENT: unclear and out-of-scope messages are answered by a reply written for them (CLARIFY_REPLY=1)")
     ap.add_argument("--reminder-model", default=None, help="the reminder reader (interpret_reminder) runs on this Anthropic model, as INTERPRET_REMINDER_MODEL does in production (2026-10-16)")
+    ap.add_argument("--router-model", default=None, help="the router (classify_request) runs on this Anthropic model, as ROUTER_MODEL does in production (default: Sonnet 5.5)")
+    ap.add_argument("--query-model", default=None, help="the query path (plan_query and compose_answer) runs on this Anthropic model, as QUERY_MODEL does in production (default: the router's)")
     ap.add_argument("--alternatives", action="store_true", help="quotes that are options of the same trip, and the question about a quote file nobody owns (QUOTE_ALTERNATIVES=1)")
     ap.add_argument("--change-agent", action="store_true", help="EXPERIMENT: read the change path (request 5) with the change agent (CHANGE_AGENT=1)")
     ap.add_argument("--change-agent-model", default=None, help="with --change-agent: its model (default: the document nodes' own, Haiku)")
@@ -3314,6 +3317,10 @@ def main():
     if args.reminder_model:
         spend.use_node_adapter("interpret_reminder", Metered(llm.AnthropicAdapter(key, model=args.reminder_model), meter))
         print(f"interpret_reminder: {args.reminder_model}")
+    if args.router_model:
+        os.environ["ROUTER_MODEL"] = args.router_model
+    if args.query_model:
+        os.environ["QUERY_MODEL"] = args.query_model
     if args.alternatives:
         os.environ["QUOTE_ALTERNATIVES"] = "1"
     if args.clarify:
