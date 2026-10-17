@@ -140,7 +140,7 @@ def test_a_client_counts_every_trip_but_sells_only_what_is_an_active_sale(panel)
     sale(panel, "Norma Beltrán Ríos", "Los Cabos", price="50000")
     sale(panel, "Norma Beltrán Ríos", "Oaxaca", price="30000", status="cancelled")
     rows = [c for c in panel.login().get("/api/crm/clientes").json["clientes"] if c["nombre"] == "Norma Beltrán Ríos"]
-    assert len(rows) == 2 and all(set(r) == {"id", "nombre", "telefono", "email", "viajes", "vendidos", "vendido_por_moneda", "vendido_mxn_estimado", "ultimo", "ultima_compra", "etapa"} for r in rows)   # each `quote()` makes its own client row: one trip each
+    assert len(rows) == 2 and all(set(r) == {"id", "nombre", "telefono", "email", "viajes", "vendidos", "vendido_por_moneda", "vendido_mxn_estimado", "ultimo", "ultima_compra", "etapa", "cotizado_abierto_por_moneda", "cotizado_abierto_mxn_estimado", "cotizaciones_abiertas"} for r in rows)   # each `quote()` makes its own client row: one trip each
     assert sorted(((r["viajes"], r["vendidos"], r["vendido_por_moneda"]) for r in rows), key=lambda t: t[1]) == [(1, 0, {}), (1, 1, {"MXN": 50000.0})]
 
 
@@ -183,6 +183,22 @@ def test_each_client_is_in_the_stage_its_sales_say(panel):
     stages = {n: _client_row(panel, n)["etapa"] for n in ("Solo Cotiza Uno", "Una Compra Dos", "Recurrente Tres", "Cancelada Cuatro", "Hace Años Cinco")}
     assert stages == {"Solo Cotiza Uno": "prospecto", "Una Compra Dos": "primera_compra", "Recurrente Tres": "recurrente", "Cancelada Cuatro": "prospecto", "Hace Años Cinco": "inactivo"}
     assert _client_row(panel, "Hace Años Cinco")["ultima_compra"] == "2024-01-10"
+
+
+def test_what_a_client_has_open_is_its_active_quotes_counted_once_per_trip_and_never_a_sale_or_a_mistake(panel):
+    first = quote(panel.conn, panel.tenant, panel.person, "Abierto Siete", "Cancún", price="40000")
+    option = quote(panel.conn, panel.tenant, panel.person, "Abierto Siete", "Cancún", price="55000")     # the second option of the same trip: only the latest counts
+    other = quote(panel.conn, panel.tenant, panel.person, "Abierto Siete", "Oaxaca", price="10000")
+    mistake = quote(panel.conn, panel.tenant, panel.person, "Abierto Siete", "Japón", price="99000", status="lost")
+    bought = sale(panel, "Abierto Siete", "Mérida", price="70000")
+    _same_client(panel, first, option, other, mistake, bought)
+    with panel.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET alternative_of = %s WHERE id = %s", (first, option))
+        cur.execute("UPDATE operations SET closure_reason = 'Error de captura' WHERE id = %s", (mistake,))
+    panel.conn.commit()
+    row = _client_row(panel, "Abierto Siete")
+    assert row["cotizaciones_abiertas"] == 2 and row["cotizado_abierto_por_moneda"] == {"MXN": 65000.0}     # 55 000 (the latest option) + 10 000
+    assert _client_row(panel, "Abierto Siete")["vendido_por_moneda"] == {"MXN": 70000.0}
 
 
 def test_a_trip_with_several_options_counts_once_for_the_client_and_a_data_entry_error_not_at_all(panel):

@@ -27,6 +27,9 @@ export interface Cliente {
   ultimo: string | null;
   ultima_compra: string | null;
   etapa: Etapa;
+  cotizado_abierto_por_moneda: Record<string, number>;
+  cotizado_abierto_mxn_estimado: number | null;
+  cotizaciones_abiertas: number;
 }
 
 const col = createColumnHelper<Cliente>();
