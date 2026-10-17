@@ -59,15 +59,15 @@ export function BarraSuperior() {
 
   return (
     <>
-      <header className="sticky top-0 z-10 hidden h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/90 px-5 backdrop-blur-md md:flex sm:px-8">
+      <header className="sticky top-0 z-10 hidden h-16 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/90 px-5 backdrop-blur-md md:flex sm:px-8">
         <button
           type="button"
           onClick={() => setAbierto(true)}
-          className="flex h-9 min-w-0 max-w-sm flex-1 items-center gap-2 whitespace-nowrap rounded-md border border-slate-200 bg-white px-3 text-left text-xs text-slate-500 shadow-sm transition hover:border-cyan-400 hover:text-slate-900"
+          className="flex h-9 min-w-0 max-w-sm flex-1 items-center gap-2 whitespace-nowrap rounded-md border border-slate-200/80 bg-white px-3 text-left text-xs text-slate-500 shadow-sm transition hover:border-cyan-400 hover:text-slate-900"
         >
           <Search className="size-3.5 shrink-0" />
           <span className="truncate">Buscar clientes, viajes…</span>
-          <kbd className="ml-auto flex items-center gap-0.5 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[9px] text-slate-400">
+          <kbd className="ml-auto flex items-center gap-0.5 rounded border border-slate-200/80 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
             <Command className="size-2.5" />K
           </kbd>
         </button>
@@ -148,9 +148,9 @@ function Buscador({ alCerrar, verTodo, verComisiones, esDueno }: { alCerrar: () 
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/30 p-5 pt-24 backdrop-blur-sm" onClick={alCerrar} role="dialog" aria-modal="true" aria-label="Buscador">
-      <div className="w-full max-w-lg rounded-lg border border-slate-200 bg-white p-2 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-3 border-b border-slate-200 px-3 py-3">
-          <Search className="size-4 text-slate-400" />
+      <div className="w-full max-w-lg rounded-lg border border-slate-200/80 bg-white p-2 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-3 border-b border-slate-200/80 px-3 py-3">
+          <Search className="size-4 text-slate-500" />
           <input
             autoFocus
             value={q}
@@ -160,13 +160,13 @@ function Buscador({ alCerrar, verTodo, verComisiones, esDueno }: { alCerrar: () 
             }}
             onKeyDown={alTeclear}
             placeholder="Busca un cliente o una pantalla…"
-            className="flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400"
+            className="flex-1 bg-transparent text-sm outline-none placeholder:text-slate-500"
           />
-          <kbd className="font-mono text-[10px] text-slate-400">ESC</kbd>
+          <kbd className="font-mono text-[10px] text-slate-500">ESC</kbd>
         </div>
         <div ref={lista} className="max-h-80 overflow-y-auto p-2 text-[11px] text-slate-500">
           {resultados.length === 0 ? (
-            <p className="px-2 py-6 text-center text-slate-400">Nada con «{q}».</p>
+            <p className="px-2 py-6 text-center text-slate-500">Nada con «{q}».</p>
           ) : (
             resultados.map((d, i) => (
               <button
@@ -178,16 +178,16 @@ function Buscador({ alCerrar, verTodo, verComisiones, esDueno }: { alCerrar: () 
               >
                 {d.tipo === "cliente" ? (
                   <Avatar className="size-6">
-                    <AvatarFallback className="bg-slate-100 text-[9px]">{iniciales(d.titulo)}</AvatarFallback>
+                    <AvatarFallback className="bg-slate-100 text-[10px]">{iniciales(d.titulo)}</AvatarFallback>
                   </Avatar>
                 ) : (
-                  <Users className="size-4 text-slate-400" />
+                  <Users className="size-4 text-slate-500" />
                 )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-medium text-slate-900">{d.titulo}</span>
-                  <span className="block text-[10px] text-slate-400">{d.detalle}</span>
+                  <span className="block text-[10px] text-slate-500">{d.detalle}</span>
                 </span>
-                <ArrowUpRight className="size-3 text-slate-400" />
+                <ArrowUpRight className="size-3 text-slate-500" />
               </button>
             ))
           )}
