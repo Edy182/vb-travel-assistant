@@ -221,6 +221,32 @@ def test_the_daily_job_prunes_the_checkpoints_and_counts_or_deletes_the_proofs_a
     assert service.make_maintenance(storage, delete_proofs=True, prune=lambda c: 5)(conn) == 5   # the checkpoint result survives a failure of the proofs
 
 
+def test_only_one_worker_runs_the_daily_job_at_a_time(conn, world):
+    """Document 25: with several workers each one calls the job once a day; a second one that finds it running skips it, and the lock is released when the first ends (also when it fails)."""
+    import os
+    import psycopg
+    tenant, person, storage = world
+    calls = []
+    job = service.make_maintenance(storage, delete_proofs=False, prune=lambda c: calls.append("ran") or 2)
+    other = psycopg.connect(os.environ["STAFF_BOT_DEV_DATABASE_URL"], autocommit=True)
+    try:
+        other.execute("SELECT pg_advisory_lock(%s)", (service.PRUNE_LOCK,))     # another worker is in it
+        assert job(conn) == 0 and calls == []
+        other.execute("SELECT pg_advisory_unlock(%s)", (service.PRUNE_LOCK,))
+        assert job(conn) == 2 and calls == ["ran"]
+        assert other.execute("SELECT pg_try_advisory_lock(%s)", (service.PRUNE_LOCK,)).fetchone()[0] is True   # released after a normal run
+        other.execute("SELECT pg_advisory_unlock(%s)", (service.PRUNE_LOCK,))
+
+        def boom(c):
+            raise RuntimeError("the prune failed")
+
+        with pytest.raises(RuntimeError):
+            service.make_maintenance(storage, delete_proofs=False, prune=boom)(conn)
+        assert other.execute("SELECT pg_try_advisory_lock(%s)", (service.PRUNE_LOCK,)).fetchone()[0] is True   # and after a failed one
+    finally:
+        other.close()
+
+
 # ---- the expired drafts ----
 
 def a_draft(conn, tenant, person, *, expires="now() - interval '1 hour'", status="open", material="chat de otra persona"):

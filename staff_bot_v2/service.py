@@ -82,6 +82,7 @@ def require_strict_msgpack() -> None:
 
 
 PRUNE_EVERY_SECONDS = 24 * 60 * 60
+PRUNE_LOCK = 911_003   # one bigint, next to `schema.MIGRATION_LOCK` (911_002); the people's locks use the two-integer form, which is another key space
 
 
 def prune_checkpoints(conn) -> int:
@@ -120,6 +121,25 @@ def make_maintenance(store, *, delete_proofs: bool, prune=prune_checkpoints):
     from staff_bot_v2 import maintenance
 
     def run(conn) -> int:
+        # With several workers each one calls this once a day: ONE at a time (document 25). The other skips it, and the day's work is done by whoever got the lock.
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_try_advisory_lock(%s)", (PRUNE_LOCK,))
+            if not cur.fetchone()[0]:
+                conn.commit()   # do not leave the transaction of the SELECT open
+                log.info("the daily maintenance is running in another worker: skipped here")
+                return 0
+        try:
+            return _run_locked(conn)
+        finally:
+            try:
+                conn.rollback()   # a failed statement leaves the transaction aborted and the unlock would fail with it
+                with conn.cursor() as cur:
+                    cur.execute("SELECT pg_advisory_unlock(%s)", (PRUNE_LOCK,))
+                conn.commit()
+            except psycopg.Error:
+                log.exception("could not release the maintenance lock; it goes with the session")
+
+    def _run_locked(conn) -> int:
         deleted = prune(conn)
         try:
             maintenance.prune_orphan_proofs(conn, store, delete=delete_proofs)

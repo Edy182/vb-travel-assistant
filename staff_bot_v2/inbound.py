@@ -50,6 +50,9 @@ MAX_ATTEMPTS = 3
 # 2026-10-05: the transcription of files is bounded by `llm.FILE_CALL_TIMEOUT_SECONDS * (1 + llm.FILE_CALL_MAX_RETRIES)` = 180 s per attempt, and it has two attempts: 360 s, not 120. The model's 600 s plus the links' 240 s is 840 s; 960 s with the same 120 s.
 LEASE_SECONDS = 960
 NOTIFY_CHANNEL = "burst_ready"
+# How long a burst whose person is busy in another worker waits before this one looks again (the `enqueue` strategy of document 25). Heuristic, unmeasured: short enough that the
+# person does not notice it after the other turn ends, long enough not to spin; what would replace it is the measured delay between a turn ending and the next one starting.
+PERSON_BUSY_RETRY_SECONDS = 2
 
 
 def receive_message(
@@ -134,6 +137,32 @@ def claim_expired_bursts(conn) -> list[tuple[int, int]]:
         expired = cur.fetchall()
     conn.commit()
     return expired
+
+
+def try_lock_person(conn, tenant_id: int, salesperson_id: int) -> bool:
+    """One turn at a time per person, across workers (document 25, «a lock per person»; LangGraph's `enqueue` for double texting, which its open source framework leaves to the application).
+    A SESSION advisory lock in its two-integer form, `(tenant, person)`: no hash, no collision between people, and none with `schema.MIGRATION_LOCK` (one bigint). It lives as long as
+    the connection, so a worker that dies releases it by itself. `conn` must be dedicated and outside a transaction pooler, as the listener's `work_conn` is."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT pg_try_advisory_lock(%s, %s)", (tenant_id, salesperson_id))
+        return cur.fetchone()[0]
+
+
+def unlock_person(conn, tenant_id: int, salesperson_id: int) -> None:
+    with conn.cursor() as cur:
+        cur.execute("SELECT pg_advisory_unlock(%s, %s)", (tenant_id, salesperson_id))
+
+
+def put_burst_back(conn, tenant_id: int, salesperson_id: int, seconds: float = PERSON_BUSY_RETRY_SECONDS) -> None:
+    """The person is busy in another worker: the burst we just took goes back with a short window, so the next sweep (ours or another's) tries again. The messages stay unclaimed in `inbox`.
+    If the person wrote again in the meantime the row already exists and keeps the EARLIER expiry: the new message joins the batch that is claimed next."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO pending_bursts (tenant_id, vendedor_id, expires_at) VALUES (%s, %s, now() + (%s || ' seconds')::interval)
+            ON CONFLICT (tenant_id, vendedor_id) DO UPDATE SET expires_at = LEAST(pending_bursts.expires_at, EXCLUDED.expires_at)
+            """, (tenant_id, salesperson_id, seconds))
+    conn.commit()
 
 
 def claim_batch(conn, tenant_id: int, salesperson_id: int) -> list[dict]:
@@ -319,13 +348,24 @@ def listen_and_claim(
 
                     requeue_stale_claims(work_conn)  # bursts whose process died come back before we claim
                     for tenant_id, salesperson_id in claim_expired_bursts(work_conn):
-                        batch = claim_batch(work_conn, tenant_id, salesperson_id)
-                        if batch:  # could be empty if another process already took it
-                            process_batch(tenant_id, salesperson_id, batch)
-                            # Only now is the turn over. If `process_batch` raised, the messages stay claimed
-                            # and `requeue_stale_claims` hands them back after the lease (a bug is retried,
-                            # counted, and after MAX_ATTEMPTS goes to manual review).
-                            mark_processed(work_conn, [m["id"] for m in batch])
+                        # One turn at a time per person, across workers: if another worker is in this person's turn, the burst goes back and the next person is served (document 25).
+                        if not try_lock_person(work_conn, tenant_id, salesperson_id):
+                            put_burst_back(work_conn, tenant_id, salesperson_id)
+                            log.info("person %s/%s is busy in another worker: the burst waits", tenant_id, salesperson_id)
+                            continue
+                        try:
+                            batch = claim_batch(work_conn, tenant_id, salesperson_id)
+                            if batch:  # could be empty if another process already took it
+                                process_batch(tenant_id, salesperson_id, batch)
+                                # Only now is the turn over. If `process_batch` raised, the messages stay claimed
+                                # and `requeue_stale_claims` hands them back after the lease (a bug is retried,
+                                # counted, and after MAX_ATTEMPTS goes to manual review).
+                                mark_processed(work_conn, [m["id"] for m in batch])
+                        finally:
+                            try:
+                                unlock_person(work_conn, tenant_id, salesperson_id)
+                            except psycopg.Error:   # the connection died: the server already released the lock with the session, and the original error is the one to see
+                                pass
 
                     if once:
                         return
