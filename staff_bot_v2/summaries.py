@@ -103,8 +103,11 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
     if repeat:
         what = "una venta" if repeat.get("kind") == "sale" else "una cotización"
         folio = f" (folio {repeat['folio_number']})" if repeat.get("folio_number") else ""
-        lines.append(f"Ojo: ya hay {what} de {_cut(repeat.get('client'), CAPS['name'])} a "
-                     f"{_cut(repeat.get('destination'), CAPS['place'])} con esa salida{folio}.")
+        if repeat.get("identical"):
+            lines.append(f"Ojo: ya tienes esta misma cotización{folio}, con el mismo proveedor, precio y salida. Si es la misma, descártala.")
+        else:
+            lines.append(f"Ojo: ya hay {what} de {_cut(repeat.get('client'), CAPS['name'])} a "
+                         f"{_cut(repeat.get('destination'), CAPS['place'])} con esa salida{folio}.")
     if alternative:
         of = f" del folio {alternative['folio_number']}" if alternative.get("folio_number") else ""
         lines.append(f"Se guarda como otra opción del mismo viaje{of}.")

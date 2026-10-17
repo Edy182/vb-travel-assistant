@@ -15,6 +15,7 @@ proposal is closed, and the person is offered to prepare it again.
 from __future__ import annotations
 
 from datetime import date
+from types import SimpleNamespace
 from decimal import Decimal
 
 from staff_bot_v2 import alternatives, confirm, drafts, summaries
@@ -34,11 +35,13 @@ def propose_registration(conn, tenant_id: int, salesperson_id: int, data: Operat
         raise ValueError("only complete, valid data is proposed: ask for what is missing first (`operation_data.missing`)")
     repeat = None if data.alternative_of is not None else find_repeat(   # the person already said it is another option of that trip: the repeat warning would say the same thing twice
         conn, tenant_id, client_name=data.primary_passenger, client_phone=data.client_phone, destination=data.destination, departure_date=data.departure_date)
+    if repeat is None and data.alternative_of is not None and data.kind == Kind.QUOTE and (identical := alternatives.find_identical(conn, tenant_id, data)) is not None:   # «another option of the trip» does not excuse a quote that is exactly one the trip already has
+        repeat = SimpleNamespace(client=identical.client, destination=identical.destination, folio_number=identical.folio_number, kind="quote", identical=True)
     option_of = None if data.alternative_of is None else {"folio_number": alternatives.folio_of(conn, tenant_id, data.alternative_of)}
     proposal = confirm.create_proposal(conn, tenant_id, salesperson_id, ACTION, data.to_dict(), draft_id=draft_id)
     summary = summaries.operation_summary(
         data, today=today, doubts=doubts, alternative=option_of, repeat=None if repeat is None else {
-            "client": repeat.client, "destination": repeat.destination, "folio_number": repeat.folio_number, "kind": repeat.kind})
+            "client": repeat.client, "destination": repeat.destination, "folio_number": repeat.folio_number, "kind": repeat.kind, "identical": getattr(repeat, "identical", False)})
     return proposal, confirm.proposal_messages(proposal.id, summary)
 
 
