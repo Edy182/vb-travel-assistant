@@ -60,9 +60,8 @@ def _repeats(candidate: Alternative, data: OperationData) -> bool:
             and candidate.price is not None and candidate.price == data.price)
 
 
-def find_alternatives(conn, tenant_id: int, data: OperationData, *, only_person: int | None = None) -> list[Alternative]:
-    """The open quotes of the franchise for the same client and destination as `data`, newest first, without the ones that are plain repeats. `only_person`: a person who sees only their own (document 44) is offered only their
-    own quotes. None when there is no destination to compare."""
+def _open_quotes_of(conn, tenant_id: int, data: OperationData, only_person: int | None) -> list[Alternative]:
+    """The open quotes of the franchise for the same client and destination as `data`, newest first, plain repeats included."""
     if data.kind.value != "quote" or not clean_name(data.destination):
         return []
     with conn.cursor() as cur:
@@ -86,7 +85,19 @@ def find_alternatives(conn, tenant_id: int, data: OperationData, *, only_person:
              "p": only_person, "limit": MAX_CANDIDATES, "sim": DESTINATION_SIMILARITY})
         found = [Alternative(*row) for row in cur.fetchall()]
     conn.commit()
-    return [c for c in found if not _repeats(c, data)]
+    return found
+
+
+def find_alternatives(conn, tenant_id: int, data: OperationData, *, only_person: int | None = None) -> list[Alternative]:
+    """The open quotes of the franchise for the same client and destination as `data`, newest first, without the ones that are plain repeats. `only_person`: a person who sees only their own (document 44) is offered only their
+    own quotes. None when there is no destination to compare."""
+    return [c for c in _open_quotes_of(conn, tenant_id, data, only_person) if not _repeats(c, data)]
+
+
+def find_identical(conn, tenant_id: int, data: OperationData, *, only_person: int | None = None) -> Alternative | None:
+    """The open quote that is exactly this one (same client and destination, same departure date, same supplier and same price), or None (2026-10-16, a real case: a quote said twice was linked as «another option» of a DIFFERENT quote
+    of the trip and the repeat warning, which is skipped for an option, was never shown: folio 7 and folio 9 of the same client)."""
+    return next((c for c in _open_quotes_of(conn, tenant_id, data, only_person) if _repeats(c, data)), None)
 
 
 def folio_of(conn, tenant_id: int, operation_id: int) -> int | None:

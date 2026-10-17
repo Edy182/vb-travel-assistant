@@ -562,6 +562,13 @@ def test_a_draft_nobody_touches_gets_a_notice_after_one_three_and_six_days(world
     assert [s for _, s, *_ in draft_notices(world)] == ([] if stage is None else [stage])
 
 
+def test_a_draft_of_a_quote_that_is_already_registered_gets_no_notice(world):
+    """Diego Vaca, 2026-10-16: an old draft that the same quote had already been registered from got the notice «¿retomas o descartas?», and resuming it registered the quote twice."""
+    quote(world.conn, world.tenant, world.person, "Julián Rivas", "Cancún", supplier_name="Mayoreo Sol", price="50000")   # the same client, destination, departure, supplier and price as the draft below
+    a_draft(world, local(1, 15, 0), full=True)
+    assert notify.generate_draft_notices(world.conn, now_utc=utc_of(local(2, 6, 0))) == 0 and draft_notices(world) == []   # (the drafts of things not registered keep their notice: the parametrized test above)
+
+
 def test_the_draft_notice_is_for_nine_for_the_owner_and_never_made_twice(world):
     a_draft(world, local(1, 15, 0))
     assert notify.generate_draft_notices(world.conn, now_utc=utc_of(local(2, 6, 0))) == 1 and notify.generate_draft_notices(world.conn, now_utc=utc_of(local(2, 7, 0))) == 0

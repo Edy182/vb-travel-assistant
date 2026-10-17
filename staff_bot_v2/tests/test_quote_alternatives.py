@@ -351,3 +351,40 @@ def test_words_instead_of_a_tap_are_the_answer_about_the_price_and_are_read_like
     scene.model.will(route(answers=AP.YES), reading(price=got("96000", "96 mil en total"), price_basis="total"))
     proposed = scene.say("96 mil en total")
     assert "Precio: $96,000" in bodies(proposed)[0] and "¿La registro así?" in bodies(proposed)[0]
+
+
+# ---------------- an identical quote is never excused by «another option» (2026-10-16, Diego Vaca) ----------------
+
+def test_a_quote_identical_to_one_of_the_trip_is_warned_about_even_when_it_is_linked_as_another_option(on, scene):
+    """The real case: the trip had folio 7 and folio 8 (a different option). The new quote was exactly folio 7. The bot asked «same trip?» about the newest (folio 8), the person said yes, and the repeat warning, skipped
+    for an option, never showed: it was confirmed as folio 9."""
+    twin = quote(scene.conn, scene.tenant, scene.person, CLIENT, "Cancún", supplier_name="Mayoreo Sol", price="48000")           # exactly what the message says
+    quote(scene.conn, scene.tenant, scene.person, CLIENT, "Cancún", supplier_name="Otro Mayorista", price="52000")              # the newest: another option
+    scene.model.will(route(1), reading(**FULL))
+    asked = scene.say(MESSAGE)
+    assert "otra opción más" in bodies(asked)[0]
+    proposed = scene.say(button=option_button(asked, "Sí, mismo viaje"))
+    body = bodies(proposed)[0]
+    assert "Se guarda como otra opción del mismo viaje" in body and "Ojo: ya tienes esta misma cotización" in body and f"(folio {facts_folio(scene.conn, twin)})" in body
+
+
+def facts_folio(conn, operation_id):
+    with conn.cursor() as cur:
+        cur.execute("SELECT folio_number FROM operations WHERE id = %s", (operation_id,))
+        return cur.fetchone()[0]
+
+
+def test_an_option_that_is_not_identical_to_any_is_not_warned_about(on, scene):
+    first, asked = a_registration_with_an_existing_quote(scene)
+    proposed = scene.say(button=option_button(asked, "Sí, mismo viaje"))
+    assert "Ojo: ya tienes" not in bodies(proposed)[0] and "Ojo: ya hay" not in bodies(proposed)[0]
+
+
+def test_find_identical_needs_the_same_supplier_price_and_departure(conn):
+    tenant = make_tenant(conn)
+    owner = make_salesperson(conn, tenant)
+    quote(conn, tenant, owner, CLIENT, "Cancún", supplier_name="Mayoreo Sol", price="48000")
+    assert alternatives.find_identical(conn, tenant, data_for()) is not None
+    assert alternatives.find_identical(conn, tenant, data_for(price="49000")) is None
+    assert alternatives.find_identical(conn, tenant, data_for(supplier="Otro Mayorista")) is None
+    assert alternatives.find_identical(conn, tenant, data_for(departure=date(2026, 12, 21))) is None

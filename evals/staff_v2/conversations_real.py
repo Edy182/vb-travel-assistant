@@ -3106,6 +3106,20 @@ def register_alt_a_typed_quote_for_the_same_trip_asks_and_links_the_option(scene
     return ("ok", "") if len(rows) == before + 1 and rows[-1][1] == existing else ("WRONG", f"{rows}")
 
 
+def register_alt_a_quote_identical_to_one_of_the_trip_is_warned_even_as_another_option(scene):
+    """Diego Vaca, 2026-10-16 (a real chat): the trip already had the quote (Aeromar, $62,000) and a newer, different option. The same quote said again was asked about «¿mismo viaje?» (about the newer option), the tap linked it, and
+    the summary did not say that it was exactly the first one: it was confirmed twice. Now the summary warns, whatever the tap."""
+    from staff_bot_v2.tests.test_convert_quote import quote
+    quote(scene.conn, scene.tenant, scene.person, VALERIE, "Vancouver", supplier_name="Aeromar Viajes", price="62000")        # exactly what the message says
+    quote(scene.conn, scene.tenant, scene.person, VALERIE, "Vancouver", supplier_name="Mayoreo Sol", price="70000")           # the newest: another option
+    sent = scene.say("Cotización para Valerie Bala Duarte a Vancouver, sale el 20 de diciembre de 2026 y regresa el 27 de diciembre de 2026. La cotización fue el 10 de septiembre de 2026. "
+                     "Viajan 2 adultos. Precio total $62,000 MXN. Mayorista: Aeromar Viajes.")
+    if option_button(sent, "Sí, mismo viaje") is None:
+        return "OTHER", text_of(sent)[:300]
+    sent = scene.say(button=option_button(sent, "Sí, mismo viaje"))
+    return ("ok", "") if "Ojo: ya tienes esta misma cotización" in text_of(sent) else ("WRONG", text_of(sent)[:400])
+
+
 def register_alt_converting_one_option_closes_the_others_and_says_so_before(scene):
     """Two open options of Valerie's trip (the second points to the first). The person says she accepted: the bot asks which one, the summary says the other option will be closed, and the tap converts one and closes the other
     as «Eligió otra opción» (not a lost sale)."""

@@ -286,16 +286,20 @@ def generate_draft_notices(conn, *, now_utc: datetime | None = None) -> int:
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT d.id, d.tenant_id, d.vendedor_id, d.updated_at, d.expires_at, t.zona_horaria FROM drafts d JOIN tenants t ON t.id = d.tenant_id "
+                "SELECT d.id, d.tenant_id, d.vendedor_id, d.updated_at, d.expires_at, t.zona_horaria, d.payload FROM drafts d JOIN tenants t ON t.id = d.tenant_id "
                 "WHERE d.status = 'open' AND d.updated_at <= %s AND (d.expires_at IS NULL OR d.expires_at > %s)", (now_utc, now_utc))
             found = cur.fetchall()
-        for draft_id, tenant_id, owner_id, updated_at, expires_at, tz_name in found:
+        from staff_bot_v2 import alternatives   # lazy: the clock does not need the registration code unless there is a draft to look at
+        from staff_bot_v2.operation_data import OperationData
+        for draft_id, tenant_id, owner_id, updated_at, expires_at, tz_name, payload in found:
             tz_name = tz_name or ZONE
             zone = ZoneInfo(tz_name)
             today = now_utc.astimezone(zone).date()
             idle = (today - updated_at.astimezone(zone).date()).days
             at = datetime.combine(today, NOTICE_AT)
             if idle not in DRAFT_DAYS or (expires_at is not None and expires_at <= to_utc(at, tz_name)):   # not a day of notice, or the draft ends before the notice would go
+                continue
+            if alternatives.find_identical(conn, tenant_id, OperationData.from_dict(payload)) is not None:   # a quote that is already registered: asking to resume the draft would register it twice (2026-10-16, Diego Vaca: folio 7 and 9)
                 continue
             with conn.cursor() as cur:
                 cur.execute(
