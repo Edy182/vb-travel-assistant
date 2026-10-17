@@ -306,7 +306,6 @@ export default function ResumenPage() {
     .map((v) => ({ id: v.id, cliente: v.cliente_nombre, destino: v.destino, dias: Math.max(-diasPara(v.fecha_cierre as string), 0), telefono: v.cliente_telefono ?? "", comision: comisionAbiertaDe(v.cliente_nombre) }))
     .sort((a, b) => b.dias - a.dias);
   const masVieja = abiertasLista[0]?.dias;
-  const haceTexto = (n: number) => (n <= 0 ? "hoy" : n === 1 ? "hace 1 día" : n < 60 ? `hace ${n} días` : `hace ${Math.round(n / 30)} meses`);
 
   // La tabla de operación: una pestaña por cada cosa que el dueño mira. Las dos últimas del diseño («pendiente de pago» y «por vencer») son aquí «Por cobrar» y «Por salir».
   const PUNTO: Record<string, string> = { vendida: "bg-emerald-500", cotizada: "bg-amber-500", perdida: "bg-red-500", cancelada: "bg-red-500" };
