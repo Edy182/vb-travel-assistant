@@ -355,8 +355,7 @@ GROUPS = {   # the three cuts of the closing report: the SQL label of the group 
     "por_destino": ("COALESCE(NULLIF(o.destination, ''), 'Sin destino')", ""),
     "por_vendedor": ("COALESCE(v.nombre, 'Sin asignar')", "LEFT JOIN vendedores v ON v.id = o.vendedor_id AND v.tenant_id = o.tenant_id"),
 }
-MANUAL_REMINDER = "n.type = 'requested_reminder' AND n.status IN ('pending', 'claimed')"   # a reminder the person asked for, still to go off
-AUTOMATIC_FOLLOW_UPS = "n.type = 'quote_followup'"   # the notices the bot sends by itself about an open quote (CNV-04: every `dias_seguimiento_cotizacion` days, three, and a fourth that asks whether to close it); any status: one that already went counts
+FOLLOW_UP_ALIVE = "n.status IN ('pending', 'claimed')"   # a reminder still to go off: «sent» is a reminder that already went and the quote is still open
 
 
 def _pct(part: int, whole: int) -> float | None:
@@ -399,17 +398,16 @@ def closing_report(conn, tenant_id: int, months: int | None = None, start: date 
         cur.execute(f"""
             SELECT o.id, o.folio_number AS folio, c.name AS cliente_nombre, COALESCE(NULLIF(o.destination, ''), 'Sin destino') AS destino, COALESCE(v.nombre, 'Sin asignar') AS vendedor_nombre,
                    (CURRENT_DATE - COALESCE(o.quote_date, o.created_at::date)) AS dias,
-                   (SELECT count(*) FROM notifications n WHERE n.tenant_id = o.tenant_id AND n.operation_id = o.id AND {AUTOMATIC_FOLLOW_UPS}) AS avisos,
-                   EXISTS (SELECT 1 FROM notifications n WHERE n.tenant_id = o.tenant_id AND n.operation_id = o.id AND {MANUAL_REMINDER}) AS con_recordatorio
+                   EXISTS (SELECT 1 FROM notifications n WHERE n.tenant_id = o.tenant_id AND n.operation_id = o.id AND {FOLLOW_UP_ALIVE}) AS con_recordatorio
             FROM operations o JOIN clients c ON c.id = o.client_id AND c.tenant_id = o.tenant_id LEFT JOIN vendedores v ON v.id = o.vendedor_id AND v.tenant_id = o.tenant_id
             WHERE o.tenant_id = %s AND {FUERA_DE_REPORTES}{since} AND o.type = 'quote' AND o.status = 'active'
             ORDER BY dias DESC, o.id LIMIT %s""", (*base, MAX_OPEN_LISTED))
         listed = _rows(cur)
         cur.execute(f"""
-            SELECT count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM notifications n WHERE n.tenant_id = o.tenant_id AND n.operation_id = o.id AND ({MANUAL_REMINDER} OR {AUTOMATIC_FOLLOW_UPS})))
+            SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM notifications n WHERE n.tenant_id = o.tenant_id AND n.operation_id = o.id AND {FOLLOW_UP_ALIVE}))
             FROM operations o WHERE o.tenant_id = %s AND {FUERA_DE_REPORTES}{since} AND o.type = 'quote' AND o.status = 'active'""", base)
-        without_anything = cur.fetchone()[0]   # no automatic notice has gone out about it and no reminder of the person is waiting: nothing is going to bring this quote back
-        out["abiertas"] = {"total": open_quotes, "sin_avisos_ni_recordatorio": without_anything, "mostradas": len(listed), "lista": listed}
+        with_reminder = cur.fetchone()[0]
+        out["abiertas"] = {"total": open_quotes, "con_recordatorio": with_reminder, "sin_recordatorio": open_quotes - with_reminder, "mostradas": len(listed), "lista": listed}
         out["comisiones_ocultas"] = not with_commissions
         out["comision_por_proveedor"] = None
         if with_commissions:

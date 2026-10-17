@@ -14,7 +14,7 @@ import { Tarjeta, Vacio } from "@/components/tremor/shell";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRoot, TableRow } from "@/components/tremor/Table";
 
 export interface GrupoCierre { grupo: string; vendidas: number; perdidas: number; canceladas: number; abiertas: number; cerradas: number; cierre_pct: number | null }
-export interface AbiertaCierre { id: number; folio: number | null; cliente_nombre: string; destino: string; vendedor_nombre: string; dias: number; avisos: number; con_recordatorio: boolean }
+export interface AbiertaCierre { id: number; folio: number | null; cliente_nombre: string; destino: string; vendedor_nombre: string; dias: number; con_recordatorio: boolean }
 export interface ComisionProveedor { proveedor: string; moneda: string; moneda_comision: string; ventas: number; sin_comision: number; vendido: number; comision: number; comision_pct: number | null }
 export interface Cierre {
   totales: { vendidas: number; perdidas: number; canceladas: number; abiertas: number; cerradas: number; cierre_pct: number | null; cancelacion_pct: number | null; ventas: number };
@@ -22,7 +22,7 @@ export interface Cierre {
   por_destino: GrupoCierre[];
   por_vendedor: GrupoCierre[];
   dias_hasta_cerrar: { n: number; mediana: number | null; promedio: number | null };
-  abiertas: { total: number; sin_avisos_ni_recordatorio: number; mostradas: number; lista: AbiertaCierre[] };
+  abiertas: { total: number; con_recordatorio: number; sin_recordatorio: number; mostradas: number; lista: AbiertaCierre[] };
   comisiones_ocultas: boolean;
   comision_por_proveedor: ComisionProveedor[] | null;
 }
@@ -31,7 +31,7 @@ export const CIERRE_VACIO: Cierre = {
   totales: { vendidas: 0, perdidas: 0, canceladas: 0, abiertas: 0, cerradas: 0, cierre_pct: null, cancelacion_pct: null, ventas: 0 },
   por_proveedor: [], por_destino: [], por_vendedor: [],
   dias_hasta_cerrar: { n: 0, mediana: null, promedio: null },
-  abiertas: { total: 0, sin_avisos_ni_recordatorio: 0, mostradas: 0, lista: [] },
+  abiertas: { total: 0, con_recordatorio: 0, sin_recordatorio: 0, mostradas: 0, lista: [] },
   comisiones_ocultas: false, comision_por_proveedor: null,
 };
 
@@ -102,7 +102,7 @@ export function ReportesCierre({ datos }: { datos: Cierre }) {
           valor={dias.mediana === null ? "—" : String(dias.mediana)}
           pie={dias.n ? `lo normal, de ${dias.n} venta${dias.n !== 1 ? "s" : ""}` : "ninguna venta tiene fecha de cotización"}
         />
-        <Tarjeta etiqueta="Abiertas sin avisos ni recordatorio" valor={String(abiertas.sin_avisos_ni_recordatorio)} pie={`de ${abiertas.total} abiertas`} />
+        <Tarjeta etiqueta="Abiertas sin recordatorio" valor={String(abiertas.sin_recordatorio)} pie={`de ${abiertas.total} abiertas`} />
       </div>
 
       <div className="grid gap-8 lg:grid-cols-2">
@@ -126,8 +126,7 @@ export function ReportesCierre({ datos }: { datos: Cierre }) {
                     <TableHeaderCell className="hidden md:table-cell">Destino</TableHeaderCell>
                     <TableHeaderCell className="hidden md:table-cell">Vendedor</TableHeaderCell>
                     <TableHeaderCell className="text-right">Días abierta</TableHeaderCell>
-                    <TableHeaderCell className="text-right">Avisos de seguimiento</TableHeaderCell>
-                    <TableHeaderCell className="text-right">Recordatorio tuyo</TableHeaderCell>
+                    <TableHeaderCell className="text-right">Recordatorio</TableHeaderCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -137,10 +136,7 @@ export function ReportesCierre({ datos }: { datos: Cierre }) {
                       <TableCell className="hidden md:table-cell">{q.destino}</TableCell>
                       <TableCell className="hidden md:table-cell">{q.vendedor_nombre}</TableCell>
                       <TableCell className="text-right tabular-nums">{q.dias}</TableCell>
-                      <TableCell className={`text-right tabular-nums ${q.avisos > 0 ? "text-emerald-700 dark:text-emerald-500" : "text-gray-500"}`}>
-                        {q.avisos > 0 ? q.avisos : "ninguno"}
-                      </TableCell>
-                      <TableCell className={`text-right ${q.con_recordatorio ? "text-emerald-700 dark:text-emerald-500" : "text-gray-500"}`}>
+                      <TableCell className={`text-right ${q.con_recordatorio ? "text-emerald-700 dark:text-emerald-500" : "text-amber-700 dark:text-amber-500"}`}>
                         {q.con_recordatorio ? "Tiene" : "No tiene"}
                       </TableCell>
                     </TableRow>
@@ -149,7 +145,6 @@ export function ReportesCierre({ datos }: { datos: Cierre }) {
               </Table>
             </TableRoot>
             {abiertas.total > abiertas.mostradas && <p className="mt-2 text-sm text-gray-400">Se muestran las {abiertas.mostradas} que llevan más días, de {abiertas.total}.</p>}
-            <p className="mt-2 text-sm text-gray-400">Avisos de seguimiento: los que el bot te manda solo sobre una cotización abierta (hasta tres, y un cuarto que pregunta si la cierras). Recordatorio tuyo: uno que pediste y todavía no suena.</p>
           </>
         )}
       </section>
