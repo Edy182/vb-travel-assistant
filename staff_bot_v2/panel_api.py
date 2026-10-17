@@ -86,22 +86,25 @@ def _sales_rows(conn, tenant_id: int, limit: int = MAX_SALES, person: int | None
 
 def _clients_rows(conn, tenant_id: int, limit: int = MAX_CLIENTS) -> list[dict]:
     """`ultimo`: the booking day of the client's latest operation (the sale date, else the quote date, else the day it was registered: the same «booking day» the reports use). It was the day it was
-    REGISTERED, which for a past sale loaded later is the day of the loading and not when the client bought (2026-10-06, Edgar). Any operation counts, a quote and a closed one too."""
+    REGISTERED, which for a past sale loaded later is the day of the loading and not when the client bought (2026-10-06, Edgar). Any operation counts, a quote and a closed one too.
+    `viajes` counts a trip ONCE, like the reports do (2026-10-17): what they leave out (a data entry error, the options of a trip that were not chosen, every open option but the latest) is not a trip of the client.
+    `ultima_compra`: the booking day of the latest ACTIVE sale, for the stage."""
     with conn.cursor() as cur:
-        cur.execute("""
+        cur.execute(f"""
             SELECT c.id, c.name AS nombre, COALESCE(c.phone_e164, '') AS telefono, COALESCE(c.email, '') AS email,
                    count(o.id) AS viajes,
                    count(o.id) FILTER (WHERE o.type = 'sale' AND o.status = 'active') AS vendidos,
-                   (SELECT COALESCE(jsonb_object_agg(t.moneda, t.total), '{}'::jsonb)
+                   (SELECT COALESCE(jsonb_object_agg(t.moneda, t.total), '{{}}'::jsonb)
                       FROM (SELECT x.currency AS moneda, sum(x.sale_price) AS total FROM operations x
                             WHERE x.client_id = c.id AND x.tenant_id = c.tenant_id AND x.type = 'sale' AND x.status = 'active' GROUP BY 1) t) AS vendido_por_moneda,
-                   max(COALESCE(o.sale_date, o.quote_date, o.created_at::date)) AS ultimo
+                   max(COALESCE(o.sale_date, o.quote_date, o.created_at::date)) AS ultimo,
+                   max(COALESCE(o.sale_date, o.created_at::date)) FILTER (WHERE o.type = 'sale' AND o.status = 'active') AS ultima_compra
             FROM clients c
-            LEFT JOIN operations o ON o.client_id = c.id AND o.tenant_id = c.tenant_id
+            LEFT JOIN operations o ON o.client_id = c.id AND o.tenant_id = c.tenant_id AND {FUERA_DE_REPORTES}
             WHERE c.tenant_id = %s
             GROUP BY c.id, c.name, c.phone_e164, c.email
             ORDER BY max(COALESCE(o.sale_date, o.quote_date, o.created_at::date)) DESC NULLS LAST, c.name
-            LIMIT %s""", (tenant_id, limit))
+            LIMIT %s""", (MOTIVO_ERROR_CAPTURA, MOTIVO_OPCION_ELEGIDA, tenant_id, limit))
         return _rows(cur)
 
 
@@ -323,8 +326,25 @@ def commissions(conn, tenant_id: int, months: int = 12, rates: Rates | None = No
     return rows
 
 
-def clients(conn, tenant_id: int, limit: int = MAX_CLIENTS, rates: Rates | None = None) -> list[dict]:
+# The stages of a client, the lifecycle of the travel CRM guides (prospect, first-time booker, repeat client, lapsed: https://atlasperk.com/guides/crm-automation-for-travel/segmentation/), from
+# the ACTIVE sales only. «Inactivo» is a client whose latest purchase is older than this; a year because a trip is bought about once a year. Heuristic, unmeasured: what would replace it is the
+# gap between the first and the second purchase of the clients of the franchises.
+INACTIVE_AFTER_DAYS = 365
+
+
+def client_stage(sold: int, last_purchase: str | None, today: date) -> str:
+    if not sold:
+        return "prospecto"
+    if last_purchase and (today - date.fromisoformat(last_purchase)).days > INACTIVE_AFTER_DAYS:
+        return "inactivo"
+    return "primera_compra" if sold == 1 else "recurrente"
+
+
+def clients(conn, tenant_id: int, limit: int = MAX_CLIENTS, rates: Rates | None = None, today: date | None = None) -> list[dict]:
     rows = _clients_rows(conn, tenant_id, limit)
+    today = today or date.today()
+    for row in rows:
+        row["etapa"] = client_stage(row["vendidos"], row["ultima_compra"], today)
     with conn.cursor() as cur:
         cur.execute("SELECT client_id, currency, sale_price, COALESCE(sale_date, created_at::date), id FROM operations WHERE tenant_id = %s AND type = 'sale' AND status = 'active'", (tenant_id,))
         ops = cur.fetchall()

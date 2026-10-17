@@ -14,6 +14,7 @@
  * de guiones. Sigue siendo la llave con la que un cliente no se duplica.
  */
 
+import { useMemo, useState } from "react";
 import { getClientes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
@@ -22,13 +23,27 @@ import { Encabezado, Fondo, SinPermiso } from "@/components/tremor/shell";
 import { DataTable } from "@/components/tabla/DataTable";
 import {
   columnasClientes,
+  ETAPAS,
   type Cliente,
+  type Etapa,
 } from "@/components/tabla/columnas-clientes";
+
+const ORDEN_ETAPAS = Object.keys(ETAPAS) as Etapa[];
 
 export default function ClientesPage() {
   const { permisos } = useSesion();
   const { datos: clientes, cargando } = useDatos<Cliente[]>(getClientes, []);
   const repetidos = clientes.filter((c) => c.vendidos > 1).length;
+  const [etapa, setEtapa] = useState<Etapa | null>(null);
+  const cuantos = useMemo(() => {
+    const n: Record<string, number> = {};
+    for (const c of clientes) n[c.etapa] = (n[c.etapa] ?? 0) + 1;
+    return n;
+  }, [clientes]);
+  const mostrados = useMemo(
+    () => (etapa ? clientes.filter((c) => c.etapa === etapa) : clientes),
+    [clientes, etapa]
+  );
 
   if (!permisos.ver_todo) return <SinPermiso titulo="Clientes" />;
 
@@ -44,8 +59,30 @@ export default function ClientesPage() {
                 (repetidos ? ` · ${repetidos} repiten` : "")
           }
         />
-        <div className="mt-6 lg:mt-10">
-          <DataTable data={clientes} columns={columnasClientes} />
+        <div className="mt-6 flex flex-wrap gap-2 lg:mt-10">
+          {[null, ...ORDEN_ETAPAS].map((e) => {
+            const activo = etapa === e;
+            const total = e ? cuantos[e] ?? 0 : clientes.length;
+            return (
+              <button
+                key={e ?? "todos"}
+                type="button"
+                onClick={() => setEtapa(e)}
+                title={e ? ETAPAS[e].regla : undefined}
+                className={`rounded-full border px-3 py-1 text-sm font-medium ${
+                  activo
+                    ? "border-gray-900 bg-gray-900 text-white dark:border-gray-50 dark:bg-gray-50 dark:text-gray-900"
+                    : "border-gray-300 text-gray-600 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                }`}
+              >
+                {e ? ETAPAS[e].etiqueta : "Todos"}{" "}
+                <span className="tabular-nums opacity-70">{total}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-4">
+          <DataTable data={mostrados} columns={columnasClientes} />
         </div>
       </Fondo>
     </PageTransition>
