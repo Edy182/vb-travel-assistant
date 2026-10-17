@@ -41,23 +41,23 @@ function pct(valor: number | null) {
   return valor === null ? "—" : `${valor.toLocaleString("es-MX", { maximumFractionDigits: 1 })}%`;
 }
 
-function TablaGrupos({ titulo, columna, filas }: { titulo: string; columna: string; filas: GrupoCierre[] }) {
+function TablaGrupos({ titulo, filas }: { titulo: string; filas: GrupoCierre[] }) {
   return (
     <section>
       <h3 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-50">{titulo}</h3>
       {filas.length === 0 ? (
-        <Vacio texto="Todavía no hay viajes cerrados." />
+        <Vacio texto="Todavía no hay operaciones cerradas." />
       ) : (
         <TableRoot>
           <Table>
             <caption className="sr-only">{titulo}</caption>
             <TableHead>
               <TableRow>
-                <TableHeaderCell>{columna}</TableHeaderCell>
+                <TableHeaderCell>{titulo.replace("Cierre ", "").replace("por ", "").replace(/^./, (c) => c.toUpperCase())}</TableHeaderCell>
                 <TableHeaderCell className="text-right">Vendidas</TableHeaderCell>
                 <TableHeaderCell className="text-right">Perdidas</TableHeaderCell>
                 <TableHeaderCell className="text-right">Canceladas</TableHeaderCell>
-                <TableHeaderCell className="text-right">Conversión</TableHeaderCell>
+                <TableHeaderCell className="text-right">Cierre</TableHeaderCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -69,7 +69,7 @@ function TablaGrupos({ titulo, columna, filas }: { titulo: string; columna: stri
                   <TableCell className="text-right tabular-nums text-red-700 dark:text-red-500">{g.canceladas}</TableCell>
                   <TableCell className="text-right tabular-nums">
                     {pct(g.cierre_pct)}
-                    <span className="ml-1 text-xs text-gray-400">de {g.cerradas}{g.cerradas > 0 && g.cerradas < POCAS ? " · pocas operaciones" : ""}</span>
+                    <span className="ml-1 text-xs text-gray-400">de {g.cerradas}{g.cerradas > 0 && g.cerradas < POCAS ? " · pocas" : ""}</span>
                   </TableCell>
                 </TableRow>
               ))}
@@ -88,31 +88,31 @@ export function ReportesCierre({ datos }: { datos: Cierre }) {
   return (
     <div className="space-y-8">
       <div>
-        <h2 className="text-base font-semibold text-gray-900 dark:text-gray-50">Conversión con más detalle</h2>
+        <h2 className="text-base font-semibold text-gray-900 dark:text-gray-50">Cómo cierran tus cotizaciones</h2>
         <p className="mt-1 text-sm text-gray-500">
-          La conversión es lo vendido entre vendido, perdido y cancelado; lo abierto no cuenta hasta que se cierre. Junto a cada porcentaje ves de cuántos viajes sale.
+          Cierre: vendidas entre vendidas, perdidas y canceladas. Lo que sigue abierto no cuenta hasta que se cierre. Con pocas operaciones, un porcentaje es ruido: junto a cada uno ves cuántas lo sostienen.
         </p>
       </div>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Tarjeta etiqueta="Conversión" valor={pct(t.cierre_pct)} pie={`de ${t.cerradas} viajes cerrados`} />
-        <Tarjeta etiqueta="Ventas canceladas" valor={pct(t.cancelacion_pct)} pie={`de ${t.ventas} ventas`} />
+        <Tarjeta etiqueta="Cierre" valor={pct(t.cierre_pct)} pie={`de ${t.cerradas} cerradas`} />
+        <Tarjeta etiqueta="Cancelación" valor={pct(t.cancelacion_pct)} pie={`de ${t.ventas} ventas`} />
         <Tarjeta
-          etiqueta="Días de cotización a venta"
+          etiqueta="Días hasta cerrar"
           valor={dias.mediana === null ? "—" : String(dias.mediana)}
-          pie={dias.n ? `lo normal, de ${dias.n} venta${dias.n !== 1 ? "s" : ""}` : "ninguna venta tiene fecha de cotización"}
+          pie={dias.n ? `mediana de ${dias.n} venta${dias.n !== 1 ? "s" : ""}` : "sin ventas con fecha de cotización"}
         />
-        <Tarjeta etiqueta="Abiertas sin recordatorio" valor={String(abiertas.sin_recordatorio)} pie={`de ${abiertas.total} abiertas`} />
+        <Tarjeta etiqueta="Abiertas sin seguimiento" valor={String(abiertas.sin_recordatorio)} pie={`de ${abiertas.total} abiertas · ${abiertas.con_recordatorio} con recordatorio`} />
       </div>
 
       <div className="grid gap-8 lg:grid-cols-2">
-        <TablaGrupos titulo="Conversión por proveedor" columna="Proveedor" filas={datos.por_proveedor} />
-        <TablaGrupos titulo="Conversión por destino" columna="Destino" filas={datos.por_destino} />
+        <TablaGrupos titulo="Cierre por proveedor" filas={datos.por_proveedor} />
+        <TablaGrupos titulo="Cierre por destino" filas={datos.por_destino} />
       </div>
-      <TablaGrupos titulo="Conversión por vendedor" columna="Vendedor" filas={datos.por_vendedor} />
+      <TablaGrupos titulo="Cierre por vendedor" filas={datos.por_vendedor} />
 
       <section>
-        <h3 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-50">Cotizaciones abiertas, las que llevan más días primero</h3>
+        <h3 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-50">Cotizaciones abiertas, las más antiguas primero</h3>
         {abiertas.lista.length === 0 ? (
           <Vacio texto="No hay cotizaciones abiertas." />
         ) : (
@@ -126,7 +126,7 @@ export function ReportesCierre({ datos }: { datos: Cierre }) {
                     <TableHeaderCell className="hidden md:table-cell">Destino</TableHeaderCell>
                     <TableHeaderCell className="hidden md:table-cell">Vendedor</TableHeaderCell>
                     <TableHeaderCell className="text-right">Días abierta</TableHeaderCell>
-                    <TableHeaderCell className="text-right">Recordatorio</TableHeaderCell>
+                    <TableHeaderCell className="text-right">Seguimiento</TableHeaderCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -137,14 +137,14 @@ export function ReportesCierre({ datos }: { datos: Cierre }) {
                       <TableCell className="hidden md:table-cell">{q.vendedor_nombre}</TableCell>
                       <TableCell className="text-right tabular-nums">{q.dias}</TableCell>
                       <TableCell className={`text-right ${q.con_recordatorio ? "text-emerald-700 dark:text-emerald-500" : "text-amber-700 dark:text-amber-500"}`}>
-                        {q.con_recordatorio ? "Tiene" : "No tiene"}
+                        {q.con_recordatorio ? "Con recordatorio" : "Sin recordatorio"}
                       </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
             </TableRoot>
-            {abiertas.total > abiertas.mostradas && <p className="mt-2 text-sm text-gray-400">Se muestran las {abiertas.mostradas} que llevan más días, de {abiertas.total}.</p>}
+            {abiertas.total > abiertas.mostradas && <p className="mt-2 text-sm text-gray-400">Se muestran las {abiertas.mostradas} más antiguas de {abiertas.total}.</p>}
           </>
         )}
       </section>
@@ -181,7 +181,7 @@ export function ReportesCierre({ datos }: { datos: Cierre }) {
                   </TableBody>
                 </Table>
               </TableRoot>
-              <p className="mt-2 text-sm text-gray-400">Es la comisión que registras en cada venta. No incluye lo que le pagas al proveedor, porque eso no se registra. Cada moneda va aparte.</p>
+              <p className="mt-2 text-sm text-gray-400">Es la comisión que registras, no un margen completo: el costo que pagas al proveedor no se captura. Las monedas no se suman entre sí.</p>
             </>
           )}
         </section>
