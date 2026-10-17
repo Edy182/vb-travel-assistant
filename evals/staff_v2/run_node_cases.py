@@ -55,7 +55,7 @@ from staff_bot_v2.nodes import interpret_supplier as supplier_node  # noqa: E402
 from staff_bot_v2.nodes import interpret_reminder as reminder_node  # noqa: E402
 from staff_bot_v2.nodes import compose_clarification as clarify_node, read_material as material  # noqa: E402
 from staff_bot_v2.operation_data import Kind  # noqa: E402
-from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS, OpenOperation  # noqa: E402
+from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS, Conversation, OpenOperation, known_text  # noqa: E402
 
 # The model each node really runs on in production (`service.py`): the router is built with `ROUTER_MODEL`; every other node here uses the adapter's own default. A run that does not say `--model` measures THAT one, not whatever
 # the adapter defaults to: on 2026-10-03 the router set was run on Haiku by accident, and a measurement of the wrong model looks exactly like a measurement of the right one.
@@ -387,10 +387,12 @@ def _supplier_call(case, operations):
 def _reminder_call(case, operations):
     """`interpret_reminder`. INVENTED (a date or a sale the message does not give) and WRONG are serious; MISSED costs one question."""
     now = datetime(2026, 10, 2, 13, 20)
-    user = reminder_node._user_prompt(case["message"], now, "America/Mexico_City", case.get("asked"), datetime.fromisoformat(case["current"]) if case.get("current") else None)
+    said = case.get("conversation")   # what the bot and the person had just said (2026-10-16: «cambia el recordatorio» right after a reminder was set was read as unclear, only when this was in the prompt)
+    conversation = None if not said else Conversation(recent_bot=tuple(said.get("recent_bot", ())), previous_user=tuple(said.get("previous_user", ())), focus=tuple(said["focus"]) if said.get("focus") else None)
+    user = reminder_node._user_prompt(case["message"], now, "America/Mexico_City", case.get("asked"), datetime.fromisoformat(case["current"]) if case.get("current") else None, conversation)
 
     def judge(output):
-        got = reminder_node.check_reading(output, case["message"], action=case.get("path"))
+        got = reminder_node.check_reading(output, case["message"], action=case.get("path"), known=known_text(conversation) if conversation else "")
         want, problems = case["expected"], []
 
         def compare(name, have, wanted):

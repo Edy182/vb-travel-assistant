@@ -205,3 +205,22 @@ def test_a_model_call_is_observed_with_its_node(conn, tenant_id):
         observability.configure({})
     assert client.observations[0].kwargs["name"] == "observed_node"
     assert client.observations[0].updates[0]["usage_details"] == {"input": 100, "output": 50}
+
+
+class _NamedAdapter(_FakeAdapter):
+    def __init__(self, model):
+        super().__init__()
+        self.model = model
+
+
+def test_a_node_moved_to_its_own_adapter_uses_it_and_no_other_node_does(conn, tenant_id):
+    """`INTERPRET_REMINDER_MODEL` (2026-10-16): the override is by node name, so the other users of the same adapter stay where they were."""
+    shared, own = _NamedAdapter("shared-model"), _NamedAdapter("own-model")
+    spend.use_node_adapter("moved_node", own)
+    try:
+        moved = spend.call_model_with_spend(conn, tenant_id, "moved_node", shared, system="s", user="u", schema=_TestResponse)
+        other = spend.call_model_with_spend(conn, tenant_id, "other_node", shared, system="s", user="u", schema=_TestResponse)
+    finally:
+        spend.use_node_adapter("moved_node", None)
+    assert (moved.model, other.model) == ("own-model", "shared-model")
+    assert "moved_node" not in spend.NODE_ADAPTERS

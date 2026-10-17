@@ -41,3 +41,9 @@ def test_make_graph_gives_the_query_path_its_own_adapter(monkeypatch):
     router, query = object(), object()
     assert service.make_graph(None, object(), router, None, None, "https://x.test", query_adapter=query) == "compiled"
     assert seen["router_adapter"] is router and seen["query_adapter"] is query
+
+
+def test_the_reminder_reader_variable_defaults_to_the_small_model_and_takes_a_priced_one():
+    assert service.model_from_env("INTERPRET_REMINDER_MODEL", service.SMALL_MODEL, {}) == service.SMALL_MODEL
+    assert service.model_from_env("INTERPRET_REMINDER_MODEL", service.SMALL_MODEL, {"INTERPRET_REMINDER_MODEL": "claude-haiku-5-5"}) == "claude-haiku-5-5"
+    assert ("anthropic", service.SMALL_MODEL) in llm.USD_PRICE_PER_MILLION

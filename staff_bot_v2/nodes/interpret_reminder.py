@@ -88,7 +88,7 @@ action, by what the person wants done with reminders:
 - remove: to delete a reminder.
 - unclear: the message is not about reminders at all (a question about sales, a payment).
 
-A request about reminders that lacks the details, for example a bare "postpone" or "delete one", is still that action; the code asks for the rest. A bare verb with no object (for example "quítalo", "reprográmalo") is also that action. Use unclear only for what is not about reminders.
+A request about reminders that lacks the details, for example a bare "postpone" or "delete one", is still that action; the code asks for the rest. A bare verb with no object (for example "quítalo", "reprográmalo") is also that action. A request to modify, shift or erase a reminder is that action even when it adds no new content and when the lines of the conversation show a reminder that was just set: the message then points at that one, and the code asks what to change. Why: unclear sends the person back to the start, and a question costs one tap. Use unclear only for what is not about reminders.
 
 text is what to remind, short, in the person's words and without the time; null if the message gives none.
 literal_when is the words that say WHEN, copied exactly, only when they name a day, a time of day or a span of time; words that merely say "again" or "another time" are not a moment, and then it is null.
