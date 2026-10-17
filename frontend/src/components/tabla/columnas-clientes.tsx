@@ -5,6 +5,16 @@
 import { ColumnDef, createColumnHelper } from "@tanstack/react-table";
 import { dinero, fecha, montosDe } from "@/components/panel";
 
+/** La etapa del cliente, de sus ventas activas: el ciclo de vida de las guías de CRM de agencias de viajes. */
+export type Etapa = "prospecto" | "primera_compra" | "recurrente" | "inactivo";
+
+export const ETAPAS: Record<Etapa, { etiqueta: string; color: string; regla: string }> = {
+  prospecto: { etiqueta: "Prospecto", color: "bg-amber-400/15 text-amber-700", regla: "Tiene cotizaciones y ninguna venta" },
+  primera_compra: { etiqueta: "Primera compra", color: "bg-sky-500/10 text-sky-700", regla: "Tiene una venta" },
+  recurrente: { etiqueta: "Recurrente", color: "bg-emerald-500/10 text-emerald-700", regla: "Tiene dos o más ventas" },
+  inactivo: { etiqueta: "Inactivo", color: "bg-gray-400/15 text-gray-600", regla: "Su última compra fue hace más de un año" },
+};
+
 export interface Cliente {
   id: number;
   nombre: string;
@@ -15,6 +25,8 @@ export interface Cliente {
   vendido_por_moneda: Record<string, number>;
   vendido_mxn_estimado: number | null;
   ultimo: string | null;
+  ultima_compra: string | null;
+  etapa: Etapa;
 }
 
 const col = createColumnHelper<Cliente>();
@@ -34,6 +46,22 @@ export const columnasClientes = [
         ) : null}
       </div>
     ),
+  }),
+  col.accessor("etapa", {
+    header: "Etapa",
+    enableSorting: true,
+    meta: { className: "text-left", displayName: "Etapa" },
+    cell: ({ row }) => {
+      const e = ETAPAS[row.original.etapa];
+      return (
+        <span
+          title={e.regla}
+          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${e.color}`}
+        >
+          {e.etiqueta}
+        </span>
+      );
+    },
   }),
   col.accessor("vendidos", {
     header: "Viajes",

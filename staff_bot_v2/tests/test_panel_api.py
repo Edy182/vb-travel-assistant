@@ -140,8 +140,61 @@ def test_a_client_counts_every_trip_but_sells_only_what_is_an_active_sale(panel)
     sale(panel, "Norma Beltrán Ríos", "Los Cabos", price="50000")
     sale(panel, "Norma Beltrán Ríos", "Oaxaca", price="30000", status="cancelled")
     rows = [c for c in panel.login().get("/api/crm/clientes").json["clientes"] if c["nombre"] == "Norma Beltrán Ríos"]
-    assert len(rows) == 2 and all(set(r) == {"id", "nombre", "telefono", "email", "viajes", "vendidos", "vendido_por_moneda", "vendido_mxn_estimado", "ultimo"} for r in rows)   # each `quote()` makes its own client row: one trip each
+    assert len(rows) == 2 and all(set(r) == {"id", "nombre", "telefono", "email", "viajes", "vendidos", "vendido_por_moneda", "vendido_mxn_estimado", "ultimo", "ultima_compra", "etapa"} for r in rows)   # each `quote()` makes its own client row: one trip each
     assert sorted(((r["viajes"], r["vendidos"], r["vendido_por_moneda"]) for r in rows), key=lambda t: t[1]) == [(1, 0, {}), (1, 1, {"MXN": 50000.0})]
+
+
+# ---- the stage of a client: prospect, first purchase, repeat, inactive (2026-10-17) ----
+
+def _same_client(panel, *operation_ids):
+    """`quote()` makes a client row for each operation: put these operations under the first one's client."""
+    with panel.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET client_id = (SELECT client_id FROM operations WHERE id = %s) WHERE id = ANY(%s)", (operation_ids[0], list(operation_ids)))
+    panel.conn.commit()
+
+
+def _client_row(panel, name):
+    return next(c for c in panel.login().get("/api/crm/clientes").json["clientes"] if c["nombre"] == name)
+
+
+@pytest.mark.parametrize("sold, last_purchase, expected", [
+    (0, None, "prospecto"),
+    (1, "2026-09-01", "primera_compra"),
+    (2, "2026-09-01", "recurrente"),
+    (5, "2026-09-01", "recurrente"),
+    (2, "2025-10-17", "recurrente"),     # exactly a year: still active
+    (2, "2025-10-16", "inactivo"),       # a day more
+    (1, "2024-01-01", "inactivo"),
+])
+def test_the_stage_of_a_client_comes_from_its_active_sales_only(sold, last_purchase, expected):
+    from staff_bot_v2.panel_api import client_stage
+    assert client_stage(sold, last_purchase, date(2026, 10, 17)) == expected
+
+
+def test_each_client_is_in_the_stage_its_sales_say(panel):
+    quote(panel.conn, panel.tenant, panel.person, "Solo Cotiza Uno", "Cancún")
+    sale(panel, "Una Compra Dos", "Los Cabos")
+    first = sale(panel, "Recurrente Tres", "Oaxaca")
+    second = sale(panel, "Recurrente Tres", "Mérida")
+    _same_client(panel, first, second)
+    sale(panel, "Cancelada Cuatro", "Cancún", status="cancelled")      # a sale that fell through is not a purchase
+    old = sale(panel, "Hace Años Cinco", "Japón")
+    set_dates(panel.conn, old, sale_date=date(2024, 1, 10))
+    stages = {n: _client_row(panel, n)["etapa"] for n in ("Solo Cotiza Uno", "Una Compra Dos", "Recurrente Tres", "Cancelada Cuatro", "Hace Años Cinco")}
+    assert stages == {"Solo Cotiza Uno": "prospecto", "Una Compra Dos": "primera_compra", "Recurrente Tres": "recurrente", "Cancelada Cuatro": "prospecto", "Hace Años Cinco": "inactivo"}
+    assert _client_row(panel, "Hace Años Cinco")["ultima_compra"] == "2024-01-10"
+
+
+def test_a_trip_with_several_options_counts_once_for_the_client_and_a_data_entry_error_not_at_all(panel):
+    first = quote(panel.conn, panel.tenant, panel.person, "Opciones Seis", "Cancún")
+    option = quote(panel.conn, panel.tenant, panel.person, "Opciones Seis", "Cancún")
+    mistake = quote(panel.conn, panel.tenant, panel.person, "Opciones Seis", "Oaxaca", status="lost")
+    _same_client(panel, first, option, mistake)
+    with panel.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET alternative_of = %s WHERE id = %s", (first, option))     # the second option of the same trip: the older open one is hidden
+        cur.execute("UPDATE operations SET closure_reason = 'Error de captura' WHERE id = %s", (mistake,))
+    panel.conn.commit()
+    assert _client_row(panel, "Opciones Seis")["viajes"] == 1
 
 
 def test_the_last_operation_of_a_client_is_its_booking_day_not_the_day_it_was_registered(panel):
