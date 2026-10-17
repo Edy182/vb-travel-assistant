@@ -19,12 +19,14 @@ import { useEffect, useRef, useState } from "react";
 import {
 } from "@remixicon/react";
 import { RiArrowRightLine } from "@remixicon/react";
-import { getReportes, getComisiones, getVentas, getProximos } from "@/lib/api";
+import { getReportes, getComisiones, getVentas, getProximos, getClientes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { paleta } from "@/lib/paleta";
 import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { Franja } from "@/components/franja-cargable";
+import { EtapasClientes } from "@/components/etapas-clientes";
+import type { Cliente } from "@/components/tabla/columnas-clientes";
 import { PageTransition } from "@/components/page-transition";
 import { Badge } from "@/components/tremor/Badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/tremor/Select";
@@ -99,6 +101,7 @@ interface Comision {
 }
 
 interface Resumen {
+  clientes: Cliente[];
   viajes: Viaje[];
   comisiones: Comision[];
   porLiquidar: PorLiquidar[];
@@ -106,7 +109,7 @@ interface Resumen {
 }
 
 const VACIO: Resumen = {
-  viajes: [], comisiones: [], porLiquidar: [], porSalir: [],
+  clientes: [], viajes: [], comisiones: [], porLiquidar: [], porSalir: [],
 };
 
 const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
@@ -118,8 +121,9 @@ const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
 
 /** Las llamadas que arma esta pantalla, en una sola promesa. La conversión y el embudo se piden aparte porque dependen del periodo elegido. */
 async function cargarResumen(): Promise<Resumen> {
-  const [v, c, p] = await Promise.all([getVentas(), getComisiones(), getProximos()]);
+  const [v, c, p, cl] = await Promise.all([getVentas(), getComisiones(), getProximos(), getClientes()]);
   return {
+    clientes: cl,
     viajes: v,
     comisiones: c,
     porLiquidar: p?.por_liquidar ?? [],
@@ -157,7 +161,7 @@ export default function ResumenPage() {
     if (restringido && !permisos.ver_todo) router.replace("/dashboard/viajes");
   }, [restringido, permisos.ver_todo, router]);
   const { datos, cargando } = useDatos(cargarResumen, VACIO);
-  const { viajes, comisiones, porLiquidar, porSalir } = datos;
+  const { clientes, viajes, comisiones, porLiquidar, porSalir } = datos;
 
   const [periodo, setPeriodo] = useState<Periodo>("este-mes");
   const hoy = new Date();
@@ -351,6 +355,8 @@ export default function ResumenPage() {
             <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} cambio={cambioDe(ahora.viajes, antes.viajes)} />
             <Tarjeta etiqueta="Conversión" valor={conversion} pie={cerradasEnTotal ? `${porEstatus.vendida ?? 0} de ${cerradasEnTotal} cerradas` : `${abiertas} sin cerrar`} anillo={cerradasEnTotal ? ((porEstatus.vendida ?? 0) / cerradasEnTotal) * 100 : undefined} />
           </div>
+
+          <EtapasClientes clientes={clientes} />
 
           {/* Lo que hay que atender. Va arriba de todo lo demás porque es la
               razón para abrir esto un martes: "vendiste 24 mil en
