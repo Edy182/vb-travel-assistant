@@ -149,6 +149,18 @@ def log_call(conn, tenant_id: int, node: str, result: llm.CallResult,
     conn.commit()
 
 
+# A node that a variable moved to its own model (2026-10-16): set once at the start of the worker (`use_node_adapter`), empty in the tests and in the evals, which pass the adapter they want.
+# Declared deviation from passing the adapter down: the small readers (reminders, payments, changes...) share ONE adapter in `turn`, and moving one of them would have moved them all, unmeasured. The node name is already in this call, so the choice lives here.
+NODE_ADAPTERS: dict[str, llm.ProviderAdapter] = {}
+
+
+def use_node_adapter(node: str, adapter: llm.ProviderAdapter | None) -> None:
+    if adapter is None:
+        NODE_ADAPTERS.pop(node, None)
+    else:
+        NODE_ADAPTERS[node] = adapter
+
+
 def call_model_with_spend(
     conn, tenant_id: int, node: str, adapter: llm.ProviderAdapter, *,
     system: str, user: str, schema: type[T],
@@ -167,6 +179,7 @@ def call_model_with_spend(
     gap, not fixed here (constitution, principle 1: the common case is that
     the retry does succeed; if `llm_spend` starts not matching the provider's
     real invoice, that's the moment to fix it, not before)."""
+    adapter = NODE_ADAPTERS.get(node, adapter)
     check_budget(conn, tenant_id)
     prompt_version = prompts.version_of(system)
     with observability.generation(node, adapter, tenant_id, user=user, prompt_version=prompt_version) as observed:   # Langfuse: off unless its keys are set; it never raises (observability.py)

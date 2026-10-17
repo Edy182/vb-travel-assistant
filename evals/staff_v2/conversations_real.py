@@ -3277,6 +3277,7 @@ def main():
     ap.add_argument("--supplier-agent", action="store_true", help="EXPERIMENT: read the suppliers path with the supplier agent (SUPPLIER_AGENT=1)")
     ap.add_argument("--register-agent", action="store_true", help="EXPERIMENT: the register agent answers what the fixed reading cannot use (REGISTER_AGENT=1)")
     ap.add_argument("--clarify", action="store_true", help="EXPERIMENT: unclear and out-of-scope messages are answered by a reply written for them (CLARIFY_REPLY=1)")
+    ap.add_argument("--reminder-model", default=None, help="the reminder reader (interpret_reminder) runs on this Anthropic model, as INTERPRET_REMINDER_MODEL does in production (2026-10-16)")
     ap.add_argument("--alternatives", action="store_true", help="quotes that are options of the same trip, and the question about a quote file nobody owns (QUOTE_ALTERNATIVES=1)")
     ap.add_argument("--change-agent", action="store_true", help="EXPERIMENT: read the change path (request 5) with the change agent (CHANGE_AGENT=1)")
     ap.add_argument("--change-agent-model", default=None, help="with --change-agent: its model (default: the document nodes' own, Haiku)")
@@ -3310,6 +3311,9 @@ def main():
         os.environ["SUPPLIER_AGENT"] = "1"
     if args.register_agent:
         os.environ["REGISTER_AGENT"] = "1"
+    if args.reminder_model:
+        spend.use_node_adapter("interpret_reminder", Metered(llm.AnthropicAdapter(key, model=args.reminder_model), meter))
+        print(f"interpret_reminder: {args.reminder_model}")
     if args.alternatives:
         os.environ["QUOTE_ALTERNATIVES"] = "1"
     if args.clarify:

@@ -123,3 +123,14 @@ Code: `staff_bot_v2/reminder_flow.py` (graph and steps), `nodes/interpret_remind
 
 
 
+
+
+### Update 2026-10-16: «cambia el recordatorio» right after a reminder was set was read as unclear (REC-12)
+
+**Found with the real model while reviewing the scenarios that failed.** `rem_change_names_the_field_and_then_its_value` (the chat of 2026-10-02) failed 2 times of 3: right after «Listo, te recuerdo cobrarle a Javier…», the message «cambia el recordatorio» reached `route` as `unclear` and the person got «no entendí qué hacer con tus recordatorios». The reader (`interpret_reminder`, Haiku 4.5) read it as `change` when it saw the message alone and as `unclear` about a third of the time when the prompt also carried the conversation (the lines the bot just said): a flake, not a rule.
+
+**Measured (7 new cases with the conversation, `rf09` to `rf15`, and the 35 old ones; the same cases before and after, `--runs` as written):** Haiku 4.5, old prompt: the 7 cases 19 of 21 readings, the 42 cases 39 of 42 (`r12`, `rf09`, `rf14` missed). Haiku 4.5, prompt reinforced («a request to modify, shift or erase a reminder is that action even when it adds no new content and when a reminder was just set»): the 7 cases 21 of 21 once, but repeated four times `rf09` missed 2 of 4 and `r21` 2 of 4: **the prompt alone did not fix it** (a prompt is still the part that tells the model what a bare request is, and it stays). **Haiku 5.5 with the same prompt: the 7 cases 28 of 28 and the 42 cases 42 of 42 twice** (including `r12`, which Haiku 4.5 never read). Cost: Haiku 5.5 is about a tenth of Haiku 4.5.
+
+**Built.** `INTERPRET_REMINDER_MODEL` (a variable of the worker, unset = Haiku 4.5, as before) moves ONLY this reader to another model through `spend.NODE_ADAPTERS` (declared deviation from passing the adapter down: the small readers share one adapter in `turn`, and moving one would have moved them all, unmeasured). The way back is deleting the variable. The other readers (payments, changes, suppliers...) were not measured on Haiku 5.5 and stay where they are.
+
+**Not measured yet:** the whole scenario in the flow with the variable set, and whether the other small readers also read better on Haiku 5.5 (they would be the next candidates, one at a time, with their own cases).

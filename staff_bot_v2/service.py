@@ -38,7 +38,7 @@ import time
 
 import psycopg
 
-from staff_bot_v2 import inbound, llm, observability, outbound, rates, storage as storage_module, twilio_content
+from staff_bot_v2 import inbound, llm, observability, outbound, rates, spend, storage as storage_module, twilio_content
 from staff_bot_v2.nodes.classify_request import ROUTER_MODEL
 from staff_bot_v2.nodes.read_material import READ_MATERIAL_MODEL
 from staff_bot_v2.runner import make_process_batch
@@ -52,6 +52,9 @@ def require_env(*names: str) -> dict[str, str]:
     if missing:
         raise RuntimeError("missing environment variables: " + ", ".join(missing))
     return {n: os.environ[n] for n in names}
+
+
+SMALL_MODEL = "claude-haiku-4-5-20251001"   # the default model of `llm.AnthropicAdapter`: what the small readers (reminders, payments, changes, suppliers...) run on
 
 
 def model_from_env(name: str, default: str, environ=None) -> str:
@@ -212,11 +215,15 @@ def run_worker(stop: threading.Event | None = None) -> None:
     get_conn = Connection(dsn)
     adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"])
     # `ROUTER_MODEL` moves the router (`classify_request`) and `QUERY_MODEL` the query path (`plan_query` and `compose_answer`); unset, both are Sonnet. The query path used to follow the router's adapter: it is now its own, so moving one does not move the other.
+    # `INTERPRET_REMINDER_MODEL` moves ONLY the reminder reader (`interpret_reminder`); unset, it is the small model the other readers use (2026-10-16: Haiku 4.5 read «cambia el recordatorio» as unclear 2 times of 3 right after a reminder was set; Haiku 5.5: 112 of 112).
+    reminder_model = model_from_env("INTERPRET_REMINDER_MODEL", SMALL_MODEL)
+    spend.use_node_adapter("interpret_reminder", llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=reminder_model) if reminder_model != SMALL_MODEL else None)
     observability.configure()
     log.info("observability (Langfuse): %s", observability.describe())
     router_model, query_model = model_from_env("ROUTER_MODEL", ROUTER_MODEL), model_from_env("QUERY_MODEL", ROUTER_MODEL)
     router_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=router_model)
     query_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=query_model)
+    log.info("small readers=%s, interpret_reminder=%s", SMALL_MODEL, reminder_model)
     log.info("models: router=%s, query=%s, material=%s", router_model, query_model, READ_MATERIAL_MODEL)
     register_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=READ_MATERIAL_MODEL)
     documents_agent_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=ROUTER_MODEL)   # the documents agent (DOCUMENTS_SAVE_AGENT=1) reads whose a file is: Sonnet, measured 4 of 4 where Haiku missed one (document 09)

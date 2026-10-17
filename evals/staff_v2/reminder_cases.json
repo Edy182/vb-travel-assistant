@@ -566,6 +566,188 @@
     "scope": "all"
    },
    "note": "Edgar's own words (2026-10-13): «I have» does not narrow the list, an owner is shown both; the first reading of this prompt took it as «mine»."
+  },
+  {
+   "id": "rf09",
+   "origin": "written",
+   "message": "cambia el recordatorio",
+   "conversation": {
+    "recent_bot": [
+     "Listo, te recuerdo cobrarle a Javier el mié 30 sep 2026, 9:00."
+    ],
+    "previous_user": [
+     "recuérdame mañana cobrarle a Javier"
+    ],
+    "focus": null
+   },
+   "expected": {
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": null,
+    "scope": "all",
+    "action": "change"
+   },
+   "note": "2026-10-16, a real chat of the scenario rem_change_names_the_field: right after a reminder was set, «cambia el recordatorio» was read as unclear 2 of 3 times, only with the conversation in the prompt."
+  },
+  {
+   "id": "rf10",
+   "origin": "written",
+   "message": "mueve el recordatorio",
+   "conversation": {
+    "recent_bot": [
+     "Listo, te recuerdo cobrarle a Javier el mié 30 sep 2026, 9:00."
+    ],
+    "previous_user": [
+     "recuérdame mañana cobrarle a Javier"
+    ],
+    "focus": null
+   },
+   "expected": {
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": null,
+    "scope": "all",
+    "action": "postpone"
+   },
+   "note": "Same situation (a reminder was just set), another way of asking."
+  },
+  {
+   "id": "rf11",
+   "origin": "written",
+   "message": "quita el recordatorio",
+   "conversation": {
+    "recent_bot": [
+     "Listo, te recuerdo cobrarle a Javier el mié 30 sep 2026, 9:00."
+    ],
+    "previous_user": [
+     "recuérdame mañana cobrarle a Javier"
+    ],
+    "focus": null
+   },
+   "expected": {
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": null,
+    "scope": "all",
+    "action": "remove"
+   },
+   "note": "Same situation (a reminder was just set), another way of asking."
+  },
+  {
+   "id": "rf12",
+   "origin": "written",
+   "message": "cámbialo",
+   "conversation": {
+    "recent_bot": [
+     "Listo, te recuerdo cobrarle a Javier el mié 30 sep 2026, 9:00."
+    ],
+    "previous_user": [
+     "recuérdame mañana cobrarle a Javier"
+    ],
+    "focus": null
+   },
+   "expected": {
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": null,
+    "scope": "all",
+    "action": "change"
+   },
+   "note": "Same situation (a reminder was just set), another way of asking."
+  },
+  {
+   "id": "rf13",
+   "origin": "written",
+   "message": "borra ese recordatorio",
+   "conversation": {
+    "recent_bot": [
+     "Listo, te recuerdo cobrarle a Javier el mié 30 sep 2026, 9:00."
+    ],
+    "previous_user": [
+     "recuérdame mañana cobrarle a Javier"
+    ],
+    "focus": null
+   },
+   "expected": {
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": null,
+    "scope": "all",
+    "action": "remove"
+   },
+   "note": "Same situation (a reminder was just set), another way of asking."
+  },
+  {
+   "id": "rf14",
+   "origin": "written",
+   "message": "modifica mi recordatorio",
+   "conversation": {
+    "recent_bot": [
+     "Listo, te recuerdo cobrarle a Javier el mié 30 sep 2026, 9:00."
+    ],
+    "previous_user": [
+     "recuérdame mañana cobrarle a Javier"
+    ],
+    "focus": null
+   },
+   "expected": {
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": null,
+    "scope": "all",
+    "action": "change"
+   },
+   "note": "Same situation (a reminder was just set), another way of asking."
+  },
+  {
+   "id": "rf15",
+   "origin": "written",
+   "message": "cuánto debe Javier",
+   "conversation": {
+    "recent_bot": [
+     "Listo, te recuerdo cobrarle a Javier el mié 30 sep 2026, 9:00."
+    ],
+    "previous_user": [
+     "recuérdame mañana cobrarle a Javier"
+    ],
+    "focus": null
+   },
+   "expected": {
+    "literal_when": null,
+    "proposed": null,
+    "text_has": null,
+    "operation_ref": null,
+    "which_has": null,
+    "hour_only": false,
+    "for_person": null,
+    "scope": "all",
+    "action": "unclear"
+   },
+   "note": "The same conversation, a question that is NOT about reminders: it must stay unclear."
   }
  ]
 }
