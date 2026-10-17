@@ -2,7 +2,8 @@
 # The nightly backup of the staff bot's database (document 47, 2026-10-16). One small job, NOT the bot's image.
 #
 # A Railway service of this repo with RAILWAY_DOCKERFILE_PATH=Dockerfile.backup and a cron schedule (document 47 says which); it runs `python scripts/backup_database.py`
-# and exits: pg_dump (version 18, the server's), encrypted with gpg, uploaded to a bucket that is NOT Railway's. Nothing secret is baked into the image.
+# and exits: pg_dump (version 18, the server's), encrypted with gpg, uploaded to a bucket that is NOT Railway's; and, when the source bucket is configured, the documents' files copied (encrypted, with rclone) to the same
+# destination. Nothing secret is baked into the image.
 # ─────────────────────────────────────────────────────────────────────────
 FROM python:3.12-slim
 
@@ -13,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
  && install -d /usr/share/postgresql-common/pgdg \
  && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
  && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
- && apt-get update && apt-get install -y --no-install-recommends postgresql-client-18 \
+ && apt-get update && apt-get install -y --no-install-recommends postgresql-client-18 rclone \
  && rm -rf /var/lib/apt/lists/*
 
 RUN pip install boto3

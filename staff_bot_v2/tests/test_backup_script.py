@@ -39,3 +39,21 @@ def test_a_missing_variable_stops_the_job_with_its_name(monkeypatch):
     with pytest.raises(SystemExit) as stopped:
         backup.need("BACKUP_PASSPHRASE")
     assert "BACKUP_PASSPHRASE" in str(stopped.value)
+
+
+def test_the_rclone_configuration_is_built_from_variables_and_never_holds_a_plain_passphrase(monkeypatch):
+    for name, value in {"BACKUP_SOURCE_ENDPOINT": "https://railway.example", "BACKUP_SOURCE_ACCESS_KEY_ID": "src-id", "BACKUP_SOURCE_SECRET_ACCESS_KEY": "src-secret", "BACKUP_ENDPOINT": "https://r2.example",
+                        "BACKUP_ACCESS_KEY_ID": "dst-id", "BACKUP_SECRET_ACCESS_KEY": "dst-secret", "BACKUP_BUCKET": "respaldos"}.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("BACKUP_SOURCE_LOCAL", raising=False)
+    monkeypatch.delenv("BACKUP_DEST_LOCAL", raising=False)
+    env = backup.files_env("OBSCURED")
+    assert (env["RCLONE_CONFIG_SRC_TYPE"], env["RCLONE_CONFIG_DST_TYPE"], env["RCLONE_CONFIG_FILES_TYPE"]) == ("s3", "s3", "crypt")
+    assert env["RCLONE_CONFIG_FILES_REMOTE"] == "dst:respaldos/files" and env["RCLONE_CONFIG_FILES_PASSWORD"] == "OBSCURED"
+
+
+def test_a_local_folder_replaces_a_bucket_for_a_test(monkeypatch):
+    monkeypatch.setenv("BACKUP_SOURCE_LOCAL", "/src")
+    monkeypatch.setenv("BACKUP_DEST_LOCAL", "/dst")
+    env = backup.files_env("OBSCURED")
+    assert (env["RCLONE_CONFIG_SRC_TYPE"], env["RCLONE_CONFIG_DST_TYPE"], env["RCLONE_CONFIG_FILES_REMOTE"]) == ("local", "local", "dst:/dst/files")
