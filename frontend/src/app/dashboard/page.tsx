@@ -26,7 +26,8 @@ import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { Franja } from "@/components/franja-cargable";
 import { EtapasClientes } from "@/components/etapas-clientes";
-import { Avatar, PaisDestino } from "@/components/identidad";
+import { Avatar, PaisDestino, PilaDeAvatares } from "@/components/identidad";
+import { RiFileList3Line, RiHandCoinLine, RiMoneyDollarCircleLine, RiPlaneLine } from "@remixicon/react";
 import type { Cliente } from "@/components/tabla/columnas-clientes";
 import { PageTransition } from "@/components/page-transition";
 import { Badge } from "@/components/tremor/Badge";
@@ -263,11 +264,15 @@ export default function ResumenPage() {
     }, {})
   ).map(([nombre, valor]) => ({ nombre, valor })).sort((a, b) => b.valor - a.valor).slice(0, 5);
   const porDestino = Object.entries(
-    vendidas.reduce<Record<string, number>>((acc, v) => {
-      if (v.destino) acc[v.destino] = (acc[v.destino] ?? 0) + 1;
+    vendidas.reduce<Record<string, { n: number; gente: string[] }>>((acc, v) => {
+      if (v.destino) {
+        const d = (acc[v.destino] ??= { n: 0, gente: [] });
+        d.n += 1;
+        d.gente.push(v.cliente_nombre);
+      }
       return acc;
     }, {})
-  ).map(([nombre, valor]) => ({ nombre, valor })).sort((a, b) => b.valor - a.valor).slice(0, 5);
+  ).map(([nombre, d]) => ({ nombre, valor: d.n, gente: d.gente })).sort((a, b) => b.valor - a.valor).slice(0, 5);
 
   // El embudo: todo lo que se cotizó, lo que ya se cerró (de un modo o de otro) y lo que se vendió.
   const cotizadasEnTotal = Object.values(porEstatus).reduce((s, n) => s + n, 0);
@@ -350,12 +355,12 @@ export default function ResumenPage() {
           </div>
           {cargando && viajes.length === 0 && comisiones.length === 0 ? <EsqueletoTarjetas n={permisos.ver_comisiones ? 5 : 4} /> : null}
           <div className={`grid grid-cols-2 gap-4 ${permisos.ver_comisiones ? "xl:grid-cols-5" : "lg:grid-cols-4"} ${cargando && viajes.length === 0 && comisiones.length === 0 ? "hidden" : ""}`}>
-            <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado), sumarEstimado(delPeriodo, (c) => c.vendido_mxn_exacto))} pie={pie} cambio={cambioDe(ahora.vendido, antes.vendido)} serie={serieMes.map((p) => p.vendido)} />
+            <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delPeriodo, (c) => c.vendido_mxn_estimado), sumarEstimado(delPeriodo, (c) => c.vendido_mxn_exacto))} pie={pie} cambio={cambioDe(ahora.vendido, antes.vendido)} serie={serieMes.map((p) => p.vendido)} icono={RiMoneyDollarCircleLine} tono="slate" />
             {permisos.ver_comisiones && (
-              <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} cambio={cambioDe(ahora.comision, antes.comision)} serie={serieMes.map((p) => p.comision)} />
+              <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado))} pie={pie} cambio={cambioDe(ahora.comision, antes.comision)} serie={serieMes.map((p) => p.comision)} icono={RiHandCoinLine} tono="esmeralda" />
             )}
-            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} cambio={cambioDe(ahora.viajes, antes.viajes)} serie={serieMes.map((p) => p.viajes)} />
-            <Tarjeta etiqueta="Cotizaciones abiertas" valor={String(abiertas)} pie="esperando respuesta" />
+            <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={`vendidos ${pie}`} cambio={cambioDe(ahora.viajes, antes.viajes)} serie={serieMes.map((p) => p.viajes)} icono={RiPlaneLine} tono="azul" />
+            <Tarjeta etiqueta="Cotizaciones abiertas" valor={String(abiertas)} pie="esperando respuesta" icono={RiFileList3Line} tono="ambar" />
             <Tarjeta etiqueta="Conversión" valor={conversion} pie={cerradasEnTotal ? `${porEstatus.vendida ?? 0} de ${cerradasEnTotal} cerradas` : `${abiertas} sin cerrar`} anillo={cerradasEnTotal ? ((porEstatus.vendida ?? 0) / cerradasEnTotal) * 100 : undefined} />
           </div>
 
@@ -471,7 +476,19 @@ export default function ResumenPage() {
             )}
             <Seccion titulo="Destinos más vendidos">
               {porDestino.length > 0 ? (
-                <BarList items={porDestino} formato={(n) => `${n} ${n === 1 ? "viaje" : "viajes"}`} />
+                <ul className="space-y-3.5">
+                  {porDestino.map((d) => (
+                    <li key={d.nombre} className="flex items-center gap-3">
+                      <PaisDestino destino={d.nombre} />
+                      <span className="w-24 shrink-0 truncate text-sm font-medium text-zinc-900 dark:text-gray-50" title={d.nombre}>{d.nombre}</span>
+                      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-100 dark:bg-gray-800">
+                        <span className={`block h-full rounded-full ${paleta.embudo}`} style={{ width: `${(d.valor / porDestino[0].valor) * 100}%` }} />
+                      </span>
+                      <PilaDeAvatares nombres={d.gente} />
+                      <span className="w-14 shrink-0 text-right text-xs tabular-nums text-zinc-400">{d.valor} {d.valor === 1 ? "viaje" : "viajes"}</span>
+                    </li>
+                  ))}
+                </ul>
               ) : (
                 <SinDatos texto="Aún no hay viajes vendidos." className="py-8" />
               )}
@@ -494,11 +511,12 @@ export default function ResumenPage() {
                     </TableHeaderCell>
                     <TableHeaderCell className="text-right">Precio</TableHeaderCell>
                     <TableHeaderCell>Estatus</TableHeaderCell>
+                    <TableHeaderCell className="w-24"><span className="sr-only">Acciones</span></TableHeaderCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {ultimos.map((v) => (
-                    <TableRow key={v.id}>
+                    <TableRow key={v.id} className="group/fila">
                       <TableCell className="font-medium text-gray-900 dark:text-gray-50">
                         <span className="flex items-center gap-2.5">
                           <Avatar nombre={v.cliente_nombre} />
@@ -518,9 +536,17 @@ export default function ResumenPage() {
                         {dinero(v.precio_venta, v.moneda)}
                       </TableCell>
                       <TableCell>
-                        <Badge variant={VARIANTE[v.estatus] || "neutral"}>
+                        <Badge dot variant={VARIANTE[v.estatus] || "neutral"} className="rounded-full">
                           {v.estatus}
                         </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Link
+                          href="/dashboard/viajes"
+                          className="inline-flex items-center gap-1 rounded-md border border-gray-200/80 bg-white px-2 py-1 text-xs font-medium text-gray-600 opacity-0 shadow-xs transition-all duration-150 hover:border-blue-200 hover:text-blue-700 focus:opacity-100 group-hover/fila:opacity-100"
+                        >
+                          Abrir <RiArrowRightLine className="size-3.5" />
+                        </Link>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -554,7 +580,7 @@ function Seccion({
   return (
     <section>
       <div className="mb-3 flex items-baseline justify-between">
-        <h2 className="text-base font-semibold text-gray-900 dark:text-gray-50">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
           {titulo}
         </h2>
         {nota ? <p className="text-sm text-gray-400">{nota}</p> : null}

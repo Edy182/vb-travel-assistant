@@ -191,7 +191,7 @@ export function EtapasClientes({ clientes }: { clientes: Cliente[] }) {
   return (
     <section>
       <div className="mb-3 flex items-baseline justify-between">
-        <h2 className="text-base font-semibold text-gray-900 dark:text-gray-50">Tus clientes</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Tus clientes</h2>
         <Link
           href="/dashboard/clientes"
           className="flex items-center gap-1 text-sm text-blue-700 transition-opacity hover:opacity-70 dark:text-blue-400"
@@ -214,7 +214,7 @@ export function EtapasClientes({ clientes }: { clientes: Cliente[] }) {
           {resumen.map((f) => (
             <div
               key={f.texto}
-              className="flex gap-3 rounded-xl bg-gray-50 px-4 py-3 text-sm leading-snug text-gray-700 dark:bg-gray-900 dark:text-gray-300"
+              className="flex gap-3 rounded-xl border border-gray-200/70 bg-white px-4 py-3 text-sm leading-snug text-gray-700 shadow-card dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"
             >
               <span className={`mt-1.5 size-2 shrink-0 rounded-full ${f.punto}`} />
               <p>{f.texto}</p>

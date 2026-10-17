@@ -22,11 +22,13 @@ const buttonVariants = tv({
         // border
         "border-transparent",
         // text color
-        "text-white dark:text-gray-900",
+        "text-white",
         // background color
-        "bg-gray-900 dark:bg-gray-50",
+        "bg-blue-600 dark:bg-blue-500",
         // hover color
-        "hover:bg-gray-800 dark:hover:bg-gray-200",
+        "hover:bg-blue-500 dark:hover:bg-blue-400",
+        // the glow and the crisp light edge on top
+        "shadow-[inset_0_1px_0_0_rgb(255_255_255/0.18),0_6px_16px_-6px_rgb(37_99_235/0.6)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[inset_0_1px_0_0_rgb(255_255_255/0.22),0_10px_22px_-6px_rgb(37_99_235/0.7)]",
         // disabled
         "disabled:bg-gray-100 disabled:text-gray-400",
         "disabled:dark:bg-gray-800 disabled:dark:text-gray-600",

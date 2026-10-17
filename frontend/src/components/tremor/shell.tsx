@@ -84,6 +84,8 @@ export function Tarjeta({
   cambio,
   anillo,
   serie,
+  icono: Icono,
+  tono = "azul",
 }: {
   etiqueta: string;
   // Una lista cuando el total tiene más de una moneda: un renglón por moneda,
@@ -101,6 +103,9 @@ export function Tarjeta({
   anillo?: number;
   // Los últimos meses de esta cifra, de más viejo a más nuevo: una minigráfica debajo del número. Sin al menos dos puntos con algo, no se dibuja.
   serie?: number[];
+  // El ícono en su cuadro de fondo suave, arriba a la derecha, y el tono de ese fondo.
+  icono?: React.ComponentType<{ className?: string }>;
+  tono?: keyof typeof TONOS_ICONO;
 }) {
   const enPesos = useSyncExternalStore(suscribirPesos, leerPesos, () => false);
   const lineas = Array.isArray(valor) ? valor : [valor];
@@ -117,14 +122,20 @@ export function Tarjeta({
   const mostrados = verPesos && estimado ? [estimado] : montos;
   return (
     <div className="group relative h-full">
-      <Card hover className="h-full">
-        <dt className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
-          {etiqueta}
-          {cambio ? <Cambio {...cambio} /> : null}
+      <Card hover className="h-full overflow-hidden">
+        {/* El hilo de luz que aparece arriba al pasar el cursor. */}
+        <span aria-hidden className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-blue-500/60 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+        <dt className="flex items-start justify-between gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">{etiqueta}</span>
+          {Icono ? (
+            <span className={cx("flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset", TONOS_ICONO[tono])}>
+              <Icono className="size-4" aria-hidden />
+            </span>
+          ) : null}
         </dt>
-        <dd className="mt-2">
+        <dd className="mt-3">
          <div className={cx("flex items-center justify-between gap-3", anillo === undefined && "block")}>
-         <div className="flex flex-wrap items-baseline gap-x-2">
+         <div className="flex flex-col gap-1.5">
           <div className="flex flex-col">
             {mostrados.map((linea) => (
               <span
@@ -140,14 +151,17 @@ export function Tarjeta({
                     : undefined
                 }
                 className={`${
-                  mostrados.length > 1 ? "text-lg" : "text-2xl"
-                } font-semibold tracking-tight tabular-nums text-gray-900 dark:text-gray-50`}
+                  mostrados.length > 1 ? "text-xl" : "text-[28px] leading-none"
+                } font-semibold tracking-tight tabular-nums text-zinc-900 dark:text-gray-50`}
               >
                 <Cifra linea={linea} />
               </span>
             ))}
           </div>
-          {pie ? <span className="text-xs text-gray-500">{pie}</span> : null}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {cambio ? <Cambio {...cambio} /> : null}
+            {pie ? <span className="text-xs text-zinc-400">{pie}</span> : null}
+          </div>
          </div>
          {anillo !== undefined ? <Anillo pct={anillo} /> : null}
          </div>
@@ -164,7 +178,7 @@ export function Tarjeta({
               ? "Volver a ver cada moneda como se registró"
               : "Ver los totales en pesos (queda así en todas las pantallas)"
           }
-          className={`absolute right-3 top-3 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-500 transition-opacity hover:text-gray-900 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-400 ${
+          className={`absolute ${Icono ? "right-14" : "right-3"} top-3 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-500 transition-opacity hover:text-gray-900 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-400 ${
             verPesos ? "opacity-100" : "opacity-0"
           }`}
         >
@@ -271,10 +285,10 @@ export const ESCALA_REAL = {
 } as React.CSSProperties;
 
 export const GRIS_NEUTRO = {
-  "--color-gray-50": "#f9fafb",
-  "--color-gray-100": "#f3f4f6",
-  "--color-gray-200": "#e5e7eb",
-  "--color-gray-300": "#d1d5db",
+  "--color-gray-50": "#f8fafc",
+  "--color-gray-100": "#f1f5f9",
+  "--color-gray-200": "#e2e8f0",
+  "--color-gray-300": "#cbd5e1",
   "--color-gray-400": "#9ca3af",
   "--color-gray-500": "#6b7280",
   "--color-gray-600": "#4b5563",
@@ -298,8 +312,19 @@ export function Fondo({ children }: { children: React.ReactNode }) {
   return (
     <div
       style={GRIS_NEUTRO}
-      className="relative min-h-screen bg-white p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7 dark:bg-gray-950"
+      className="relative min-h-screen overflow-hidden bg-slate-50 p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7 dark:bg-gray-950"
     >
+      {/* La cuadrícula tenue de arriba, que se desvanece hacia abajo: da textura sin competir con los datos. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 h-[560px] dark:hidden"
+        style={{
+          backgroundImage: "linear-gradient(to right, rgb(15 23 42 / 0.045) 1px, transparent 1px), linear-gradient(to bottom, rgb(15 23 42 / 0.045) 1px, transparent 1px)",
+          backgroundSize: "36px 36px",
+          maskImage: "linear-gradient(to bottom, black 0%, transparent 100%)",
+          WebkitMaskImage: "linear-gradient(to bottom, black 0%, transparent 100%)",
+        }}
+      />
       <div className="relative">{children}</div>
     </div>
   );
@@ -316,9 +341,10 @@ export function SinPermiso({ titulo }: { titulo: string }) {
 
 /** La etiqueta de cambio de una tarjeta: verde si subió, roja si bajó, gris si quedó igual. */
 function Cambio({ pct, contra }: { pct: number; contra: string }) {
-  const redondo = Math.round(pct);
+  const redondo = Math.round(pct * 10) / 10;
   const sube = redondo > 0;
   const baja = redondo < 0;
+  const corto = /año/i.test(contra) ? "vs año pasado" : "vs mes pasado";
   return (
     <span
       title={contra}
@@ -332,9 +358,17 @@ function Cambio({ pct, contra }: { pct: number; contra: string }) {
       {sube ? <RiArrowRightUpLine className="size-3" aria-hidden /> : baja ? <RiArrowRightDownLine className="size-3" aria-hidden /> : null}
       {sube ? "+" : ""}
       {redondo}%
+      <span className="ml-0.5 font-normal opacity-70">{corto}</span>
     </span>
   );
 }
+
+const TONOS_ICONO = {
+  azul: "bg-blue-50 text-blue-600 ring-blue-100 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-500/20",
+  esmeralda: "bg-emerald-50 text-emerald-600 ring-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-500/20",
+  ambar: "bg-amber-50 text-amber-600 ring-amber-100 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-500/20",
+  slate: "bg-slate-100 text-slate-600 ring-slate-200 dark:bg-slate-500/10 dark:text-slate-300 dark:ring-slate-500/20",
+} as const;
 
 /** La cifra de una tarjeta con la moneda más chica y apagada: «$556,000 MXN» no debe partirse en dos renglones por la sigla. */
 function Cifra({ linea }: { linea: string }) {
@@ -361,7 +395,7 @@ function Minigrafica({ serie }: { serie: number[] }) {
   const id = `mini-${paleta.hex.principal.slice(1)}`;
   const [ux, uy] = puntos[puntos.length - 1];
   return (
-    <svg viewBox={`0 0 ${ancho} ${alto}`} preserveAspectRatio="none" className="mt-3 h-8 w-full" aria-hidden>
+    <svg viewBox={`0 0 ${ancho} ${alto}`} preserveAspectRatio="none" className="mt-4 h-10 w-full" aria-hidden>
       <defs>
         <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
           <stop offset="0%" stopColor={paleta.hex.principal} stopOpacity="0.22" />
