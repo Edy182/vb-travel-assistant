@@ -140,7 +140,7 @@ def test_a_client_counts_every_trip_but_sells_only_what_is_an_active_sale(panel)
     sale(panel, "Norma Beltrán Ríos", "Los Cabos", price="50000")
     sale(panel, "Norma Beltrán Ríos", "Oaxaca", price="30000", status="cancelled")
     rows = [c for c in panel.login().get("/api/crm/clientes").json["clientes"] if c["nombre"] == "Norma Beltrán Ríos"]
-    assert len(rows) == 2 and all(set(r) == {"id", "nombre", "telefono", "email", "viajes", "vendidos", "vendido_por_moneda", "vendido_mxn_estimado", "ultimo", "ultima_compra", "etapa", "cotizado_abierto_por_moneda", "cotizado_abierto_mxn_estimado", "cotizaciones_abiertas"} for r in rows)   # each `quote()` makes its own client row: one trip each
+    assert len(rows) == 2 and all(set(r) == {"id", "nombre", "telefono", "email", "viajes", "vendidos", "vendido_por_moneda", "vendido_mxn_estimado", "ultimo", "ultima_compra", "etapa", "comision_por_moneda", "comision_mxn_estimado", "ventas_sin_comision", "cotizaciones_abiertas", "comision_abierta_mxn_estimada", "tasa_comision", "ventas_para_tasa"} for r in rows)   # each `quote()` makes its own client row: one trip each
     assert sorted(((r["viajes"], r["vendidos"], r["vendido_por_moneda"]) for r in rows), key=lambda t: t[1]) == [(1, 0, {}), (1, 1, {"MXN": 50000.0})]
 
 
@@ -185,20 +185,45 @@ def test_each_client_is_in_the_stage_its_sales_say(panel):
     assert _client_row(panel, "Hace Años Cinco")["ultima_compra"] == "2024-01-10"
 
 
-def test_what_a_client_has_open_is_its_active_quotes_counted_once_per_trip_and_never_a_sale_or_a_mistake(panel):
+def test_what_a_client_earned_is_its_commission_and_a_sale_without_one_is_counted_apart(panel):
+    first = sale(panel, "Comision Siete", "Cancún", price="50000", commission="4000")
+    second = sale(panel, "Comision Siete", "Oaxaca", price="30000", commission="1500")
+    nothing = settled_without_commission_or_supplier(panel, "Comision Siete", "Mérida")
+    _same_client(panel, first, second, nothing)
+    row = _client_row(panel, "Comision Siete")
+    assert row["comision_por_moneda"] == {"MXN": 5500.0} and row["comision_mxn_estimado"] == 5500.0
+    assert row["ventas_sin_comision"] == 1 and row["vendidos"] == 3
+
+
+def _franchise_with_sales(panel, how_many):
+    for i in range(how_many):
+        sale(panel, f"Venta {i}", "Cancún", price="50000", commission="5000")      # a commission of 10 % of the price
+
+
+def test_the_commission_of_what_is_open_is_an_estimate_given_only_with_enough_sales_to_take_a_rate(panel):
+    quote(panel.conn, panel.tenant, panel.person, "Abierto Ocho", "Cancún", price="40000")
+    _franchise_with_sales(panel, 4)
+    row = _client_row(panel, "Abierto Ocho")
+    assert row["cotizaciones_abiertas"] == 1 and row["comision_abierta_mxn_estimada"] is None and row["ventas_para_tasa"] == 4      # four sales: not enough to trust a rate
+    _franchise_with_sales(panel, 1)
+    row = _client_row(panel, "Abierto Ocho")
+    assert row["ventas_para_tasa"] == 5 and row["tasa_comision"] == pytest.approx(0.10) and row["comision_abierta_mxn_estimada"] == pytest.approx(4000.0)
+
+
+def test_what_is_open_counts_a_trip_once_and_never_a_sale_or_a_data_entry_error(panel):
+    _franchise_with_sales(panel, 5)
     first = quote(panel.conn, panel.tenant, panel.person, "Abierto Siete", "Cancún", price="40000")
     option = quote(panel.conn, panel.tenant, panel.person, "Abierto Siete", "Cancún", price="55000")     # the second option of the same trip: only the latest counts
     other = quote(panel.conn, panel.tenant, panel.person, "Abierto Siete", "Oaxaca", price="10000")
     mistake = quote(panel.conn, panel.tenant, panel.person, "Abierto Siete", "Japón", price="99000", status="lost")
-    bought = sale(panel, "Abierto Siete", "Mérida", price="70000")
+    bought = sale(panel, "Abierto Siete", "Mérida", price="70000", commission="7000")
     _same_client(panel, first, option, other, mistake, bought)
     with panel.conn.cursor() as cur:
         cur.execute("UPDATE operations SET alternative_of = %s WHERE id = %s", (first, option))
         cur.execute("UPDATE operations SET closure_reason = 'Error de captura' WHERE id = %s", (mistake,))
     panel.conn.commit()
     row = _client_row(panel, "Abierto Siete")
-    assert row["cotizaciones_abiertas"] == 2 and row["cotizado_abierto_por_moneda"] == {"MXN": 65000.0}     # 55 000 (the latest option) + 10 000
-    assert _client_row(panel, "Abierto Siete")["vendido_por_moneda"] == {"MXN": 70000.0}
+    assert row["cotizaciones_abiertas"] == 2 and row["comision_abierta_mxn_estimada"] == pytest.approx(6500.0)     # (55 000 + 10 000) at 10 %
 
 
 def test_a_trip_with_several_options_counts_once_for_the_client_and_a_data_entry_error_not_at_all(panel):

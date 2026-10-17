@@ -27,9 +27,13 @@ export interface Cliente {
   ultimo: string | null;
   ultima_compra: string | null;
   etapa: Etapa;
-  cotizado_abierto_por_moneda: Record<string, number>;
-  cotizado_abierto_mxn_estimado: number | null;
+  comision_por_moneda: Record<string, number>;
+  comision_mxn_estimado: number | null;
+  ventas_sin_comision: number;
   cotizaciones_abiertas: number;
+  comision_abierta_mxn_estimada: number | null;   // estimada con la comisión promedio de la franquicia; null con pocas ventas
+  tasa_comision: number | null;
+  ventas_para_tasa: number;
 }
 
 const col = createColumnHelper<Cliente>();
