@@ -12,7 +12,7 @@
 
 import { useSyncExternalStore } from "react";
 import { Card } from "@/components/tremor/Card";
-import { RiArrowRightDownLine, RiArrowRightUpLine } from "@remixicon/react";
+import { RiArrowRightDownLine, RiArrowRightUpLine, RiInboxLine } from "@remixicon/react";
 import { paleta } from "@/lib/paleta";
 import { cx } from "@/lib/tremor";
 
@@ -83,6 +83,7 @@ export function Tarjeta({
   desglose,
   cambio,
   anillo,
+  serie,
 }: {
   etiqueta: string;
   // Una lista cuando el total tiene más de una moneda: un renglón por moneda,
@@ -98,6 +99,8 @@ export function Tarjeta({
   cambio?: { pct: number; contra: string };
   // De 0 a 100: un anillo junto al número (la conversión, por ejemplo).
   anillo?: number;
+  // Los últimos meses de esta cifra, de más viejo a más nuevo: una minigráfica debajo del número. Sin al menos dos puntos con algo, no se dibuja.
+  serie?: number[];
 }) {
   const enPesos = useSyncExternalStore(suscribirPesos, leerPesos, () => false);
   const lineas = Array.isArray(valor) ? valor : [valor];
@@ -113,9 +116,9 @@ export function Tarjeta({
     .join("/");
   const mostrados = verPesos && estimado ? [estimado] : montos;
   return (
-    <div className="group relative">
-      <Card>
-        <dt className="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-gray-50">
+    <div className="group relative h-full">
+      <Card hover className="h-full">
+        <dt className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
           {etiqueta}
           {cambio ? <Cambio {...cambio} /> : null}
         </dt>
@@ -137,17 +140,18 @@ export function Tarjeta({
                     : undefined
                 }
                 className={`${
-                  mostrados.length > 1 ? "text-lg" : "text-xl"
-                } text-gray-900 dark:text-gray-50`}
+                  mostrados.length > 1 ? "text-lg" : "text-2xl"
+                } font-semibold tracking-tight tabular-nums text-gray-900 dark:text-gray-50`}
               >
-                {linea}
+                <Cifra linea={linea} />
               </span>
             ))}
           </div>
-          {pie ? <span className="text-sm text-gray-500">{pie}</span> : null}
+          {pie ? <span className="text-xs text-gray-500">{pie}</span> : null}
          </div>
          {anillo !== undefined ? <Anillo pct={anillo} /> : null}
          </div>
+         {serie ? <Minigrafica serie={serie} /> : null}
         </dd>
       </Card>
       {estimado ? (
@@ -175,7 +179,8 @@ export function Tarjeta({
 
 export function SinDatos({ texto, className }: { texto: string; className?: string }) {
   return (
-    <div className={cx("flex items-center justify-center rounded-md border border-dashed border-gray-200 px-4 py-10 text-center text-sm text-gray-500 dark:border-gray-800 dark:text-gray-500", className)}>
+    <div className={cx("flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-gray-200 px-4 py-10 text-center text-sm text-gray-500 dark:border-gray-800 dark:text-gray-500", className)}>
+      <RiInboxLine className="size-5 text-gray-300 dark:text-gray-600" aria-hidden />
       {texto}
     </div>
   );
@@ -183,9 +188,42 @@ export function SinDatos({ texto, className }: { texto: string; className?: stri
 
 export function Vacio({ texto, pie }: { texto: string; pie?: string }) {
   return (
-    <div className="py-16 text-center">
-      <p className="text-base text-gray-500">{texto}</p>
+    <div className="flex flex-col items-center py-16 text-center">
+      <span className="flex size-10 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800">
+        <RiInboxLine className="size-5 text-gray-400" aria-hidden />
+      </span>
+      <p className="mt-3 text-base font-medium text-gray-700 dark:text-gray-300">{texto}</p>
       {pie ? <p className="mt-1 text-sm text-gray-400">{pie}</p> : null}
+    </div>
+  );
+}
+
+/** Los esqueletos de carga: la misma forma de lo que va a llegar, en gris que pulsa, en lugar de una pantalla en blanco. */
+export function EsqueletoTarjetas({ n = 4 }: { n?: number }) {
+  return (
+    <div className={cx("grid grid-cols-2 gap-4", n >= 5 ? "xl:grid-cols-5" : "lg:grid-cols-4")} aria-busy="true" aria-label="Cargando">
+      {Array.from({ length: n }, (_, i) => (
+        <Card key={i} className="animate-pulse">
+          <div className="h-3 w-20 rounded bg-gray-100 dark:bg-gray-800" />
+          <div className="mt-3 h-7 w-32 rounded bg-gray-100 dark:bg-gray-800" />
+          <div className="mt-4 h-8 w-full rounded bg-gray-50 dark:bg-gray-900" />
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+export function EsqueletoTabla({ filas = 6 }: { filas?: number }) {
+  return (
+    <div className="animate-pulse divide-y divide-gray-100 border-y border-gray-200/80 dark:divide-gray-800 dark:border-gray-800" aria-busy="true" aria-label="Cargando">
+      {Array.from({ length: filas }, (_, i) => (
+        <div key={i} className="flex items-center gap-4 px-4 py-3.5">
+          <span className="size-7 shrink-0 rounded-full bg-gray-100 dark:bg-gray-800" />
+          <span className="h-3 w-40 rounded bg-gray-100 dark:bg-gray-800" />
+          <span className="ml-auto h-3 w-24 rounded bg-gray-100 dark:bg-gray-800" />
+          <span className="h-5 w-16 rounded-full bg-gray-100 dark:bg-gray-800" />
+        </div>
+      ))}
     </div>
   );
 }
@@ -285,7 +323,7 @@ function Cambio({ pct, contra }: { pct: number; contra: string }) {
     <span
       title={contra}
       className={cx(
-        "inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs font-medium tabular-nums",
+        "inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium normal-case tracking-normal tabular-nums",
         sube && "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400",
         baja && "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400",
         !sube && !baja && "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
@@ -295,6 +333,45 @@ function Cambio({ pct, contra }: { pct: number; contra: string }) {
       {sube ? "+" : ""}
       {redondo}%
     </span>
+  );
+}
+
+/** La cifra de una tarjeta con la moneda más chica y apagada: «$556,000 MXN» no debe partirse en dos renglones por la sigla. */
+function Cifra({ linea }: { linea: string }) {
+  const partes = linea.match(/^(.*?)\s([A-Z]{3})(\s est\.| pagados)?$/);
+  if (!partes) return <>{linea}</>;
+  return (
+    <>
+      <span className="whitespace-nowrap">{partes[1]}</span>{" "}
+      <span className="text-xs font-medium text-gray-400">{partes[2]}{partes[3] ?? ""}</span>
+    </>
+  );
+}
+
+/** Una minigráfica de área, sin librería: un trazo, un relleno que se desvanece y un punto en el último mes. */
+function Minigrafica({ serie }: { serie: number[] }) {
+  const con = serie.filter((n) => n > 0).length;
+  if (serie.length < 2 || con < 2) return null;
+  const ancho = 120;
+  const alto = 32;
+  const max = Math.max(...serie);
+  const paso = ancho / (serie.length - 1);
+  const puntos = serie.map((n, i) => [i * paso, alto - 3 - (n / max) * (alto - 8)] as const);
+  const linea = puntos.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const id = `mini-${paleta.hex.principal.slice(1)}`;
+  const [ux, uy] = puntos[puntos.length - 1];
+  return (
+    <svg viewBox={`0 0 ${ancho} ${alto}`} preserveAspectRatio="none" className="mt-3 h-8 w-full" aria-hidden>
+      <defs>
+        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor={paleta.hex.principal} stopOpacity="0.22" />
+          <stop offset="100%" stopColor={paleta.hex.principal} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={`${linea} L${ancho},${alto} L0,${alto} Z`} fill={`url(#${id})`} />
+      <path d={linea} fill="none" stroke={paleta.hex.principal} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      <circle cx={ux} cy={uy} r="2" fill={paleta.hex.principal} vectorEffect="non-scaling-stroke" />
+    </svg>
   );
 }
 

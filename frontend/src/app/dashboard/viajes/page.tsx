@@ -21,8 +21,9 @@ import { useSesion } from "@/hooks/useSesion";
 import { useDatos } from "@/hooks/useDatos";
 import { conEstimado, cuando, dinero, Equivalente, fecha, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
-import { Encabezado, Fondo, Tarjeta } from "@/components/tremor/shell";
+import { Encabezado, EsqueletoTabla, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
 import { Badge } from "@/components/tremor/Badge";
+import { Avatar, PaisDestino } from "@/components/identidad";
 import { Button } from "@/components/tremor/Button";
 import { Input } from "@/components/tremor/Input";
 import {
@@ -78,13 +79,14 @@ function iniciales(nombre: string) {
     .toUpperCase();
 }
 
+// Los círculos de quien vendió: una escala sobria de azules y grises, no un arcoíris (2026-10-17).
 const COLORES = [
-  "bg-rose-500",
-  "bg-indigo-500",
-  "bg-emerald-500",
-  "bg-amber-500",
-  "bg-cyan-500",
-  "bg-purple-500",
+  "bg-slate-600",
+  "bg-blue-600",
+  "bg-indigo-600",
+  "bg-teal-600",
+  "bg-sky-600",
+  "bg-slate-500",
 ];
 
 function colorDe(ini: string) {
@@ -318,19 +320,27 @@ export default function ViajesPage() {
                             className={cx("cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900", hija && "bg-gray-50/70 dark:bg-gray-900/40")}
                           >
                             <TableCell className="font-medium text-gray-900 dark:text-gray-50">
-                              {hija ? <span className="mr-1.5 text-gray-400">↳</span> : null}
-                              {v.cliente_nombre}
-                              {v.folio ? (
-                                <span className="ml-1.5 text-xs font-normal text-gray-400">
-                                  #{v.folio}
-                                </span>
-                              ) : null}
-                              {v.falta_proveedor ? (
-                                <span className="block text-xs font-normal text-amber-600">Falta proveedor</span>
-                              ) : null}
+                              <div className="flex items-center gap-2.5">
+                                {hija ? <span className="text-gray-400">↳</span> : null}
+                                <Avatar nombre={v.cliente_nombre} />
+                                <div>
+                                  {v.cliente_nombre}
+                                  {v.folio ? (
+                                    <span className="ml-1.5 text-xs font-normal text-gray-400">
+                                      #{v.folio}
+                                    </span>
+                                  ) : null}
+                                  {v.falta_proveedor ? (
+                                    <span className="block text-xs font-normal text-amber-600">Falta proveedor</span>
+                                  ) : null}
+                                </div>
+                              </div>
                             </TableCell>
                             <TableCell>
-                              {v.destino}
+                              <span className="inline-flex items-center gap-1.5">
+                                <PaisDestino destino={v.destino} />
+                                {v.destino}
+                              </span>
                               {v.opciones && !hija ? (
                                 <button
                                   type="button"
@@ -433,12 +443,12 @@ export default function ViajesPage() {
               </Table>
             </TableRoot>
 
+            {cargando && sueltos.length === 0 && <EsqueletoTabla />}
             {!cargando && filtrados.length === 0 && (
-              <p className="py-16 text-center text-sm text-gray-500">
-                {viajes.length === 0
-                  ? "Todavía no hay viajes registrados."
-                  : "Sin resultados"}
-              </p>
+              <Vacio
+                texto={viajes.length === 0 ? "Todavía no hay viajes registrados." : "Sin resultados"}
+                pie={viajes.length === 0 ? "Registra uno desde WhatsApp y aparece aquí." : "Prueba con otro filtro o con otra búsqueda."}
+              />
             )}
           </section>
         </div>

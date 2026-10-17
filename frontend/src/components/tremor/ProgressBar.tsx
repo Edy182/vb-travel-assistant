@@ -13,8 +13,8 @@ const progressBarVariants = tv({
   variants: {
     variant: {
       default: {
-        background: "bg-rose-100 dark:bg-rose-500/30",
-        bar: "bg-rose-600 dark:bg-rose-500",
+        background: "bg-blue-100 dark:bg-blue-500/30",
+        bar: "bg-blue-600 dark:bg-blue-500",
       },
       neutral: {
         background: "bg-gray-200 dark:bg-gray-500/40",

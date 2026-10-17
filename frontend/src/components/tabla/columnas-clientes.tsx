@@ -4,6 +4,7 @@
 
 import { ColumnDef, createColumnHelper } from "@tanstack/react-table";
 import { dinero, fecha, montosDe } from "@/components/panel";
+import { Avatar } from "@/components/identidad";
 
 /** La etapa del cliente, de sus ventas activas: el ciclo de vida de las guías de CRM de agencias de viajes. */
 export type Etapa = "prospecto" | "primera_compra" | "recurrente" | "inactivo";
@@ -44,13 +45,16 @@ export const columnasClientes = [
     enableSorting: true,
     meta: { className: "text-left", displayName: "Cliente" },
     cell: ({ row }) => (
-      <div>
-        <span className="font-medium text-gray-900 dark:text-gray-50">
-          {row.original.nombre}
-        </span>
-        {row.original.email ? (
-          <span className="block text-xs text-gray-400">{row.original.email}</span>
-        ) : null}
+      <div className="flex items-center gap-2.5">
+        <Avatar nombre={row.original.nombre} />
+        <div>
+          <span className="font-medium text-gray-900 dark:text-gray-50">
+            {row.original.nombre}
+          </span>
+          {row.original.email ? (
+            <span className="block text-xs text-gray-400">{row.original.email}</span>
+          ) : null}
+        </div>
       </div>
     ),
   }),

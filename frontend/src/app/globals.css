@@ -101,6 +101,9 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  /* Las sombras del panel (2026-10-17): una para reposo y otra para cuando el cursor está encima, en lugar de bordes marcados. */
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.05);
+  --shadow-card-hover: 0 6px 16px -4px rgb(16 24 40 / 0.10), 0 2px 4px rgb(16 24 40 / 0.04);
 }
 
 :root {

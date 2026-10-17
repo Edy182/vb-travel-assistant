@@ -72,7 +72,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
       <main
         className={
-          "flex-1 pt-14 transition-[margin] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] md:pt-0 " +
+          "min-w-0 flex-1 pt-14 transition-[margin] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] md:pt-0 " +
           (collapsed ? "md:ml-[68px]" : "md:ml-[260px]")
         }
         role="main"
