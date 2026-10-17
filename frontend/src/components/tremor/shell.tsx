@@ -129,17 +129,17 @@ export function Tarjeta({
   const conBarra = barra && total > 0;
   return (
     <div className="group relative h-full">
-      <Card className="h-full overflow-hidden border-slate-200 bg-white p-4 shadow-sm">
+      <Card className="h-full overflow-hidden border-slate-200/80 bg-white p-4 shadow-sm">
         <dt className="flex items-start justify-between">
-          <span className="font-mono text-[9px] uppercase tracking-[.16em] text-slate-500">{etiqueta}</span>
-          {Icono ? <Icono className="size-4 shrink-0 text-slate-400" aria-hidden /> : null}
+          <span className="font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">{etiqueta}</span>
+          {Icono ? <Icono className="size-4 shrink-0 text-slate-500" aria-hidden /> : null}
         </dt>
         <dd>
           {anillo !== undefined ? (
             <div className="mt-3 flex items-center gap-4">
               <div className="relative flex size-16 shrink-0 items-center justify-center rounded-full" style={{ background: `conic-gradient(${paleta.hex.principal} 0 ${Math.min(Math.max(anillo, 0), 100)}%, #e2e8f0 ${Math.min(Math.max(anillo, 0), 100)}% 100%)` }}>
                 <div className="flex size-12 items-center justify-center rounded-full bg-white">
-                  <span className="font-mono text-sm text-slate-950">{lineas[0]}</span>
+                  <span className="font-mono text-sm text-gray-900">{lineas[0]}</span>
                 </div>
               </div>
               {pie ? <p className="font-mono text-[10px] leading-relaxed text-slate-600">{pie}</p> : null}
@@ -156,7 +156,7 @@ export function Tarjeta({
                           ? [desglose, "Tipo de cambio de referencia del BCE del día de cada venta."].filter(Boolean).join("\n")
                           : undefined
                       }
-                      className={`${mostrados.length > 1 ? "text-lg" : "text-2xl"} font-mono tracking-tight text-slate-950 dark:text-gray-50`}
+                      className={`${mostrados.length > 1 ? "text-lg" : "text-2xl"} font-mono tracking-tight text-gray-900 dark:text-gray-50`}
                     >
                       <Cifra linea={linea} />
                     </span>
@@ -169,7 +169,7 @@ export function Tarjeta({
                 ) : null}
               </div>
               {insignia ? (
-                <span className={cx("inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[9px] font-medium", TONOS_INSIGNIA[insignia.tono].caja)}>
+                <span className={cx("inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium", TONOS_INSIGNIA[insignia.tono].caja)}>
                   <span className={cx("inline-block size-1.5 animate-pulse rounded-full", TONOS_INSIGNIA[insignia.tono].punto)} />
                   {insignia.texto}
                 </span>
@@ -184,7 +184,7 @@ export function Tarjeta({
                   <span key={b.etiqueta} title={b.etiqueta} className={b.color} style={{ width: `${(b.valor / total) * 100}%` }} />
                 ))}
               </div>
-              <div className="mt-2 flex justify-between text-[9px] text-slate-500">
+              <div className="mt-2 flex justify-between text-[10px] text-slate-500">
                 <span>{barra.filter((b) => b.valor > 0).map((b) => `${Math.round((b.valor / total) * 100)}% ${b.etiqueta}`).join(" · ")}</span>
               </div>
               {cambio ? (
@@ -201,7 +201,7 @@ export function Tarjeta({
             </p>
           ) : null}
           {accion ? (
-            <Link href={accion.href} className="mt-3 flex h-8 w-full items-center justify-between rounded-md bg-slate-950 px-3 text-[10px] font-medium text-white transition hover:bg-slate-800">
+            <Link href={accion.href} className="mt-3 flex h-8 w-full items-center justify-between rounded-md bg-gray-900 px-3 text-[10px] font-medium text-white transition hover:bg-gray-800">
               {accion.texto}
               <RiArrowRightUpLine className="size-3.5" aria-hidden />
             </Link>
@@ -352,7 +352,7 @@ export function Fondo({ children }: { children: React.ReactNode }) {
   return (
     <div
       style={GRIS_NEUTRO}
-      className="relative min-h-screen overflow-hidden bg-[#f7fafc] p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7 dark:bg-gray-950"
+      className="relative min-h-screen overflow-hidden bg-slate-50 p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7 dark:bg-gray-950"
     >
       {/* El resplandor cian tenue de arriba a la izquierda, del diseño nuevo: da fondo sin competir con los datos. */}
       <div aria-hidden className="pointer-events-none absolute -left-32 -top-32 size-96 rounded-full bg-cyan-500/[.08] blur-3xl dark:hidden" />
@@ -381,7 +381,7 @@ function Cambio({ pct, contra }: { pct: number; contra: string }) {
       title={contra}
       className={cx(
         "inline-flex items-center gap-0.5 text-[10px] font-medium normal-case tracking-normal tabular-nums",
-        sube && "text-emerald-600 dark:text-emerald-400",
+        sube && "text-emerald-700 dark:text-emerald-400",
         baja && "text-rose-600 dark:text-rose-400",
         !sube && !baja && "text-slate-500",
       )}

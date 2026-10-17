@@ -27,6 +27,7 @@ const FRESCO_MS = 30_000;
 export function useDatos<T>(cargar: () => Promise<T>, inicial: T) {
   const [datos, setDatos] = useState<T>(inicial);
   const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState(false);   // la última carga falló: la pantalla puede avisar y ofrecer reintentar
   const ultima = useRef(0);
   // La función llega nueva en cada render; guardarla en una ref evita
   // reinstalar el listener y volver a disparar la carga en bucle.
@@ -37,8 +38,14 @@ export function useDatos<T>(cargar: () => Promise<T>, inicial: T) {
     ultima.current = Date.now();
     return fn
       .current()
-      .then(setDatos)
-      .catch(console.error)
+      .then((d) => {
+        setDatos(d);
+        setError(false);
+      })
+      .catch((e) => {
+        console.error(e);
+        setError(true);
+      })
       .finally(() => setCargando(false));
   }, []);
 
@@ -53,5 +60,5 @@ export function useDatos<T>(cargar: () => Promise<T>, inicial: T) {
     return () => document.removeEventListener("visibilitychange", alVolver);
   }, [recargar]);
 
-  return { datos, cargando, recargar };
+  return { datos, cargando, error, recargar };
 }

@@ -56,7 +56,7 @@ function Puntos({ vendidos, viajes, color }: { vendidos: number; viajes: number;
       {Array.from({ length: total }, (_, i) => (
         <span key={i} className={`size-1.5 rounded-full ${i < llenos ? color : "border border-gray-300 dark:border-gray-600"}`} />
       ))}
-      {viajes > 6 ? <span className="ml-0.5 text-[10px] text-gray-400">+{viajes - 6}</span> : null}
+      {viajes > 6 ? <span className="ml-0.5 text-[10px] text-slate-500">+{viajes - 6}</span> : null}
     </span>
   );
 }
@@ -163,7 +163,7 @@ function Reparto({ titulo, partes }: { titulo: string; partes: { etapa: Etapa; v
   if (total <= 0) return null;
   return (
     <div className="flex items-center gap-3">
-      <span className="w-20 shrink-0 text-xs font-medium text-gray-500 dark:text-gray-400">{titulo}</span>
+      <span className="w-20 shrink-0 text-xs font-medium text-gray-500 dark:text-slate-500">{titulo}</span>
       <div className="flex h-6 flex-1 gap-0.5 overflow-hidden rounded-md">
         {partes.filter((p) => p.valor > 0).map((p) => {
           const pct = porciento(p.valor, total);
@@ -171,7 +171,7 @@ function Reparto({ titulo, partes }: { titulo: string; partes: { etapa: Etapa; v
             <div
               key={p.etapa}
               title={`${ETAPAS[p.etapa].etiqueta}: ${p.texto} (${pct} %)`}
-              className={`flex items-center justify-center text-[11px] font-medium text-white ${ETAPAS[p.etapa].punto}`}
+              className={`flex items-center justify-center text-[11px] font-semibold text-slate-900 ${ETAPAS[p.etapa].relleno}`}
               style={{ width: `${(p.valor / total) * 100}%`, minWidth: "4px" }}
             >
               {pct >= 12 ? `${pct} %` : ""}
@@ -194,7 +194,7 @@ export function EtapasClientes({ clientes, sinEncabezado }: { clientes: Cliente[
     <section>
       {sinEncabezado ? null : (
         <div className="mb-3 flex items-baseline justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Tus clientes</h2>
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Tus clientes</h2>
           <Link
             href="/dashboard/clientes"
             className="flex items-center gap-1 text-sm text-cyan-700 transition-opacity hover:opacity-70 dark:text-cyan-400"
@@ -218,7 +218,7 @@ export function EtapasClientes({ clientes, sinEncabezado }: { clientes: Cliente[
           {resumen.map((f) => (
             <div
               key={f.texto}
-              className="flex gap-3 rounded-xl border border-gray-200/70 bg-white px-4 py-3 text-sm leading-snug text-gray-700 shadow-card dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"
+              className="flex gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-sm leading-snug text-gray-700 shadow-card dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"
             >
               <span className={`mt-1.5 size-2 shrink-0 rounded-full ${f.punto}`} />
               <p>{f.texto}</p>
@@ -241,14 +241,14 @@ export function EtapasClientes({ clientes, sinEncabezado }: { clientes: Cliente[
                 <span className={`size-2.5 rounded-full ${info.punto}`} />
                 <h3 className="text-sm font-medium text-gray-900 dark:text-gray-50">{info.etiqueta}</h3>
               </div>
-              <p className="mt-0.5 text-xs text-gray-400">{info.regla}</p>
+              <p className="mt-0.5 text-xs text-slate-500">{info.regla}</p>
               <p className="mt-3 text-3xl font-semibold tabular-nums text-gray-900 dark:text-gray-50">
                 {grupo.length}
-                <span className="ml-1.5 text-sm font-normal text-gray-400">
+                <span className="ml-1.5 text-sm font-normal text-slate-500">
                   {grupo.length === 1 ? "cliente" : "clientes"}
                 </span>
                 {clientes.length > 0 ? (
-                  <span className="ml-2 text-sm font-normal text-gray-400">· {porciento(grupo.length, clientes.length)} %</span>
+                  <span className="ml-2 text-sm font-normal text-slate-500">· {porciento(grupo.length, clientes.length)} %</span>
                 ) : null}
               </p>
               {lineas(etapa, grupo).map((l) => (
@@ -264,13 +264,13 @@ export function EtapasClientes({ clientes, sinEncabezado }: { clientes: Cliente[
                   </p>
                 </div>
               ) : (
-                <p className="mt-2 text-xs text-gray-400">
+                <p className="mt-2 text-xs text-slate-500">
                   {etapa === "prospecto" ? "Aún no compran" : "Sin comisión registrada"}
                 </p>
               )}
               <ul className="mt-3 flex-1 space-y-1.5 border-t border-gray-100 pt-3 dark:border-gray-800">
                 {grupo.length === 0 ? (
-                  <li className="text-sm text-gray-400">Nadie por ahora</li>
+                  <li className="text-sm text-slate-500">Nadie por ahora</li>
                 ) : (
                   grupo.slice(0, MUESTRA).map((c) => (
                     <li key={c.id} className="flex items-baseline justify-between gap-2 text-sm">
@@ -278,13 +278,13 @@ export function EtapasClientes({ clientes, sinEncabezado }: { clientes: Cliente[
                         <span className="truncate text-gray-900 dark:text-gray-50">{c.nombre}</span>
                         <Puntos vendidos={c.vendidos} viajes={c.viajes} color={info.punto} />
                       </span>
-                      <span className="shrink-0 text-xs text-gray-400">{detalle(c)}</span>
+                      <span className="shrink-0 text-xs text-slate-500">{detalle(c)}</span>
                     </li>
                   ))
                 )}
               </ul>
               {grupo.length > MUESTRA ? (
-                <p className="mt-2 text-xs text-gray-400">y {grupo.length - MUESTRA} más</p>
+                <p className="mt-2 text-xs text-slate-500">y {grupo.length - MUESTRA} más</p>
               ) : null}
             </div>
           );
