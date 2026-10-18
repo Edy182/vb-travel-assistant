@@ -52,16 +52,25 @@ function guardarPesos(valor: boolean) {
 export function Encabezado({
   titulo,
   detalle,
+  eyebrow = "Voyage",
+  derecha,
 }: {
   titulo: string;
   detalle: string;
+  eyebrow?: string;       // la línea mono de arriba: el grupo del menú al que pertenece la pantalla
+  derecha?: React.ReactNode;   // lo que va a la derecha del título: los filtros del periodo
 }) {
   return (
-    <div>
-      <h1 className="text-lg font-semibold text-gray-900 sm:text-xl dark:text-gray-50">
-        {titulo}
-      </h1>
-      <p className="mt-1 text-sm text-gray-500 dark:text-gray-500">{detalle}</p>
+    <div className="relative mb-5 flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <p className="mb-2 font-mono text-[10px] uppercase tracking-[.18em] text-slate-500">{eyebrow}</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl dark:text-gray-50">
+          {titulo}
+          <span className="text-cyan-600">.</span>
+        </h1>
+        <p className="mt-1 text-sm text-slate-500">{detalle}</p>
+      </div>
+      {derecha}
     </div>
   );
 }
@@ -139,7 +148,7 @@ export function Tarjeta({
             <div className="mt-3 flex items-center gap-4">
               <div className="relative flex size-16 shrink-0 items-center justify-center rounded-full" style={{ background: `conic-gradient(${paleta.hex.principal} 0 ${Math.min(Math.max(anillo, 0), 100)}%, #e2e8f0 ${Math.min(Math.max(anillo, 0), 100)}% 100%)` }}>
                 <div className="flex size-12 items-center justify-center rounded-full bg-white">
-                  <span className="font-mono text-sm text-gray-900">{lineas[0]}</span>
+                  <span className="font-mono text-sm text-slate-950">{lineas[0]}</span>
                 </div>
               </div>
               {pie ? <p className="font-mono text-[10px] leading-relaxed text-slate-600">{pie}</p> : null}
@@ -156,7 +165,7 @@ export function Tarjeta({
                           ? [desglose, "Tipo de cambio de referencia del BCE del día de cada venta."].filter(Boolean).join("\n")
                           : undefined
                       }
-                      className={`${mostrados.length > 1 ? "text-lg" : "text-2xl"} font-mono tracking-tight text-gray-900 dark:text-gray-50`}
+                      className={`${mostrados.length > 1 ? "text-lg" : "text-2xl"} font-mono tracking-tight text-slate-950 dark:text-gray-50`}
                     >
                       <Cifra linea={linea} />
                     </span>
@@ -201,7 +210,7 @@ export function Tarjeta({
             </p>
           ) : null}
           {accion ? (
-            <Link href={accion.href} className="mt-3 flex h-8 w-full items-center justify-between rounded-md bg-gray-900 px-3 text-[10px] font-medium text-white transition hover:bg-gray-800">
+            <Link href={accion.href} className="mt-3 flex h-8 w-full items-center justify-between rounded-md bg-slate-950 px-3 text-[10px] font-medium text-white transition hover:bg-slate-800">
               {accion.texto}
               <RiArrowRightUpLine className="size-3.5" aria-hidden />
             </Link>
@@ -218,13 +227,13 @@ export function Tarjeta({
               ? "Volver a ver cada moneda como se registró"
               : "Ver los totales en pesos (queda así en todas las pantallas)"
           }
-          className={`absolute right-10 top-3 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-500 transition-opacity hover:text-gray-900 focus:opacity-100 group-hover:opacity-100 ${
+          className={`absolute right-10 top-3 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-500 transition-opacity hover:text-slate-950 focus:opacity-100 group-hover:opacity-100 ${
             verPesos ? "opacity-100" : "opacity-0"
           }`}
         >
-          <span className={verPesos ? "" : "font-semibold text-gray-900 dark:text-gray-50"}>{originales || "USD"}</span>
+          <span className={verPesos ? "" : "font-semibold text-slate-950 dark:text-gray-50"}>{originales || "USD"}</span>
           /
-          <span className={verPesos ? "font-semibold text-gray-900 dark:text-gray-50" : ""}>MXN</span>
+          <span className={verPesos ? "font-semibold text-slate-950 dark:text-gray-50" : ""}>MXN</span>
         </button>
       ) : null}
     </div>
@@ -260,7 +269,7 @@ export function EsqueletoTarjetas({ n = 4 }: { n?: number }) {
         <Card key={i} className="animate-pulse">
           <div className="h-3 w-20 rounded bg-gray-100 dark:bg-gray-800" />
           <div className="mt-3 h-7 w-32 rounded bg-gray-100 dark:bg-gray-800" />
-          <div className="mt-4 h-8 w-full rounded bg-gray-50 dark:bg-gray-900" />
+          <div className="mt-4 h-8 w-full rounded bg-gray-50 dark:bg-slate-950" />
         </Card>
       ))}
     </div>
@@ -350,13 +359,12 @@ export const SISTEMA = { ...ESCALA_REAL, ...GRIS_NEUTRO } as React.CSSProperties
 
 export function Fondo({ children }: { children: React.ReactNode }) {
   return (
-    <div
-      style={GRIS_NEUTRO}
-      className="relative min-h-screen overflow-hidden bg-slate-50 p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7 dark:bg-gray-950"
-    >
-      {/* El resplandor cian tenue de arriba a la izquierda, del diseño nuevo: da fondo sin competir con los datos. */}
-      <div aria-hidden className="pointer-events-none absolute -left-32 -top-32 size-96 rounded-full bg-cyan-500/[.08] blur-3xl dark:hidden" />
-      <div className="relative">{children}</div>
+    <div style={GRIS_NEUTRO} className="relative min-h-screen bg-slate-50 text-slate-950 selection:bg-cyan-200/60 dark:bg-gray-950">
+      <div className="relative mx-auto max-w-[1500px] overflow-hidden p-5 sm:p-8">
+        {/* El resplandor cian tenue de arriba a la izquierda, del diseño de v0: da fondo sin competir con los datos. */}
+        <div aria-hidden className="pointer-events-none absolute -left-32 -top-32 size-96 rounded-full bg-cyan-500/[.08] blur-3xl dark:hidden" />
+        <div className="relative">{children}</div>
+      </div>
     </div>
   );
 }

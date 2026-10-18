@@ -84,7 +84,7 @@ export default function EquipoPage() {
     return (
       <PageTransition>
         <Fondo>
-          <Encabezado titulo="Equipo" detalle="Solo los dueños de la franquicia pueden ver esta página." />
+          <Encabezado eyebrow="Gestión" titulo="Equipo" detalle="Solo los dueños de la franquicia pueden ver esta página." />
         </Fondo>
       </PageTransition>
     );
@@ -93,13 +93,13 @@ export default function EquipoPage() {
   return (
     <PageTransition>
       <Fondo>
-        <Encabezado titulo="Equipo" detalle={cargando ? "Cargando…" : `${equipo.filter((p) => p.activo).length} ${equipo.filter((p) => p.activo).length === 1 ? "activo" : "activos"}`} />
-        <div className="mt-6 space-y-6 lg:mt-10">
-          <p className="text-sm text-gray-500">
+        <Encabezado eyebrow="Gestión" titulo="Equipo" detalle={cargando ? "Cargando…" : `${equipo.filter((p) => p.activo).length} ${equipo.filter((p) => p.activo).length === 1 ? "activo" : "activos"}`} />
+        <div className="space-y-5">
+          <p className="rounded-lg border border-slate-200/80 bg-white p-4 text-xs leading-relaxed text-slate-600 shadow-sm">
             Sin ningún permiso marcado, cada persona ve solo lo que ella misma registró, en el panel y en el bot. Marca lo que quieras que vea de todos.
           </p>
           {!esAdmin && (
-            <p className="text-sm text-gray-500">
+            <p className="rounded-lg border border-slate-200/80 bg-white p-4 text-xs leading-relaxed text-slate-600 shadow-sm">
               Para agregar a una persona, reactivarla o hacer dueño a alguien, solicítalo al administrador de la plataforma.
             </p>
           )}

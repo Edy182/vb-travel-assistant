@@ -67,8 +67,9 @@ export const columnasClientes = [
       return (
         <span
           title={e.regla}
-          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${e.color}`}
+          className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700"
         >
+          <span aria-hidden className={`size-1.5 rounded-full ${e.punto}`} />
           {e.etiqueta}
         </span>
       );

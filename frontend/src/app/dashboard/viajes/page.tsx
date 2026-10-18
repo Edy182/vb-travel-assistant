@@ -22,9 +22,8 @@ import { useDatos } from "@/hooks/useDatos";
 import { conEstimado, cuando, dinero, Equivalente, fecha, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Encabezado, EsqueletoTabla, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
-import { Badge } from "@/components/tremor/Badge";
-import { Avatar, PaisDestino } from "@/components/identidad";
-import { RiHandCoinLine, RiMoneyDollarCircleLine } from "@remixicon/react";
+import { Avatar, PaisDestino, PastillaEstatus } from "@/components/identidad";
+import { RiHandCoinLine, RiMoneyDollarCircleLine, RiPlaneLine } from "@remixicon/react";
 import { Button } from "@/components/tremor/Button";
 import { Input } from "@/components/tremor/Input";
 import {
@@ -49,21 +48,6 @@ import { seSigueElPago, type Viaje } from "@/components/tabla/columnas-viajes";
 import { cx } from "@/lib/tremor";
 
 const TODOS = "__todos__";
-
-/** El punto de color del estatus, como lo hace Planner. */
-const PUNTO: Record<string, string> = {
-  vendida: "bg-emerald-600 dark:bg-emerald-400",
-  cotizada: "bg-amber-500 dark:bg-amber-400",
-  perdida: "bg-red-500 dark:bg-red-400",
-  cancelada: "bg-red-500 dark:bg-red-400",
-};
-
-const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
-  vendida: "success",
-  cotizada: "warning",
-  perdida: "error",
-  cancelada: "error",
-};
 
 /** El mes al que pertenece una venta: el de su reserva. */
 function mesDe(v: Viaje) {
@@ -204,6 +188,7 @@ export default function ViajesPage() {
     <PageTransition>
       <Fondo>
         <Encabezado
+          eyebrow="Espacio de trabajo"
           titulo="Viajes"
           detalle={
             cargando
@@ -212,16 +197,17 @@ export default function ViajesPage() {
           }
         />
 
-        <div className="mt-6 space-y-6 lg:mt-10">
+        <div className="space-y-5">
           {!cargando && vendidas.length > 0 && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-2xl">
+            <div className="grid gap-3 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-3">
               <Tarjeta etiqueta="Vendido" {...conEstimado(totalVendido, sumarEstimado(vendidas, pesosDeLaVenta), sumarEstimado(vendidas, pesosExactosDeLaVenta))} icono={RiMoneyDollarCircleLine} />
               <Tarjeta etiqueta="Comisión" {...conEstimado(totalComision, sumarEstimado(vendidas, (v) => ((v.moneda_comision ?? v.moneda) === "MXN" ? v.comision ?? 0 : v.tipo_cambio_comision ? (v.comision ?? 0) * v.tipo_cambio_comision : null)))} icono={RiHandCoinLine} />
+              <Tarjeta etiqueta="Viajes vendidos" valor={String(vendidas.length)} icono={RiPlaneLine} />
             </div>
           )}
 
           <section aria-label="Viajes">
-            <div className="flex flex-col justify-between gap-2 py-4 sm:flex-row sm:items-center">
+            <div className="flex flex-col justify-between gap-2 pb-4 sm:flex-row sm:items-center">
               <Input
                 type="search"
                 placeholder="Buscar por cliente, destino, hotel o reserva…"
@@ -428,19 +414,7 @@ export default function ViajesPage() {
                               </TableCell>
                             )}
                             <TableCell>
-                              <Badge
-                                variant={VARIANTE[v.estatus] || "neutral"}
-                                className="rounded-full"
-                              >
-                                <span
-                                  className={cx(
-                                    "size-1.5 shrink-0 rounded-full",
-                                    PUNTO[v.estatus] || "bg-gray-500"
-                                  )}
-                                  aria-hidden="true"
-                                />
-                                {v.estatus}
-                              </Badge>
+                              <PastillaEstatus estatus={v.estatus} />
                             </TableCell>
                           </TableRow>
                         );

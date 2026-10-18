@@ -152,8 +152,8 @@ export function Sidebar({
           "transition-[transform,width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]",
           "md:translate-x-0",
           // Mobile: full 260px; Desktop: 260 or 68 depending on collapsed
-          "w-[260px]",
-          narrow ? "md:w-[68px]" : "md:w-[260px]",
+          "w-[240px]",
+          narrow ? "md:w-[68px]" : "md:w-[240px]",
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         )}
 

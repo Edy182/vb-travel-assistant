@@ -5,7 +5,7 @@
  * filtro, la franja de lo que hay que atender, los destinos, las cotizaciones por seguir con su botón de WhatsApp, la tabla de operación con pestañas, los estados
  * de carga, vacíos y de error, y el desplegable de lo secundario.
  *
- * Los colores son los del tema: superficie `bg-white`, fondo `bg-slate-50`, texto `text-gray-900` (#111827), bordes `border-slate-200/80`. El texto chico va en
+ * Los colores son los del tema: superficie `bg-white`, fondo `bg-slate-50`, texto `text-slate-950` (#111827), bordes `border-slate-200/80`. El texto chico va en
  * `text-slate-500` o más oscuro (contraste mínimo 4.5:1, WCAG AA): el `slate-400` solo queda en lo deshabilitado, que la norma exime.
  *
  * Lo que el diseño traía de ejemplo y aquí NO está como dato: el vuelo retrasado, «todos los sistemas funcionan», los «142 viajeros activos», la meta de conversión
@@ -61,10 +61,10 @@ export function EstadoVacio({ titulo, texto, cta, className }: { titulo: string;
       <span className="flex size-9 items-center justify-center rounded-full bg-slate-100">
         <Inbox className="size-4 text-slate-500" aria-hidden />
       </span>
-      <p className="mt-3 text-xs font-semibold text-gray-900">{titulo}</p>
+      <p className="mt-3 text-xs font-semibold text-slate-950">{titulo}</p>
       {texto ? <p className="mt-1 max-w-xs text-[11px] leading-relaxed text-slate-500">{texto}</p> : null}
       {cta ? (
-        <Link href={cta.href} className="mt-3 inline-flex h-8 items-center gap-1 rounded-md bg-gray-900 px-3 text-[11px] font-medium text-white transition hover:bg-gray-800">
+        <Link href={cta.href} className="mt-3 inline-flex h-8 items-center gap-1 rounded-md bg-slate-950 px-3 text-[11px] font-medium text-white transition hover:bg-slate-800">
           {cta.texto} <ArrowUpRight className="size-3" aria-hidden />
         </Link>
       ) : null}
@@ -92,7 +92,7 @@ export function AvisoError({ fallos, alReintentar }: { fallos: string[]; alReint
 export function Divulgacion({ titulo, subtitulo, children }: { titulo: string; subtitulo?: string; children: React.ReactNode }) {
   return (
     <details className="group rounded-xl border border-slate-200/80 bg-white shadow-sm">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl p-4 text-sm font-semibold text-gray-900 marker:hidden [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl p-4 text-sm font-semibold text-slate-950 marker:hidden [&::-webkit-details-marker]:hidden">
         <span>
           {titulo}
           {subtitulo ? <span className="ml-2 text-[11px] font-normal text-slate-500">{subtitulo}</span> : null}
@@ -183,7 +183,7 @@ export function EncabezadoInicio({ nombre, resumen, filtro }: { nombre: string; 
     <div className="relative mb-5 flex flex-wrap items-end justify-between gap-4">
       <div>
         <p className="mb-2 font-mono text-[10px] uppercase tracking-[.18em] text-slate-500">{fecha}</p>
-        <h1 className="text-2xl font-semibold tracking-tight text-gray-900 sm:text-3xl">
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">
           {ahora ? (primero ? `${saludoDe(ahora)}, ${primero}` : saludoDe(ahora)) : "Hola"}
           <span className="text-cyan-600">.</span>
         </h1>
@@ -302,7 +302,7 @@ export function TarjetaDestinos({ destinos }: { destinos: { nombre: string; valo
     <Card className="border-slate-200/80 bg-white shadow-sm">
       <CardHeader className="flex flex-row items-center justify-between p-4 pb-2">
         <div>
-          <CardTitle className="text-sm text-gray-900">Destinos con más ventas</CardTitle>
+          <CardTitle className="text-sm text-slate-950">Destinos con más ventas</CardTitle>
           <p className="mt-1 text-[11px] text-slate-500">Dónde se está vendiendo más, y a quién</p>
         </div>
         {destinos.length > 0 ? (
@@ -321,7 +321,7 @@ export function TarjetaDestinos({ destinos }: { destinos: { nombre: string; valo
                 {paisDe(d.nombre) ?? "··"}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-gray-900">{d.nombre}</p>
+                <p className="truncate text-xs font-semibold text-slate-950">{d.nombre}</p>
                 <p className="text-[11px] text-slate-500">
                   {d.valor} {d.valor === 1 ? "viaje vendido" : "viajes vendidos"}
                 </p>
@@ -359,7 +359,7 @@ export function TarjetaSeguimiento({ cotizaciones, total }: { cotizaciones: Coti
     <Card className="border-slate-200/80 bg-white shadow-sm">
       <CardHeader className="flex flex-row items-center justify-between p-4 pb-2">
         <div>
-          <CardTitle className="text-sm text-gray-900">Cotizaciones por seguir</CardTitle>
+          <CardTitle className="text-sm text-slate-950">Cotizaciones por seguir</CardTitle>
           <p className="mt-1 text-[11px] text-slate-500">Las que llevan más tiempo esperando respuesta del cliente</p>
         </div>
         {total > 0 ? <Badge className="bg-amber-50 text-[10px] text-amber-800">{total} {total === 1 ? "necesita atención" : "necesitan atención"}</Badge> : null}
@@ -376,12 +376,12 @@ export function TarjetaSeguimiento({ cotizaciones, total }: { cotizaciones: Coti
                   <AvatarFallback className={cx("text-[10px] font-semibold", TONOS_AVATAR[hash(c.cliente) % TONOS_AVATAR.length])}>{iniciales(c.cliente)}</AvatarFallback>
                 </Avatar>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-gray-900">{c.cliente}</p>
+                  <p className="truncate text-xs font-semibold text-slate-950">{c.cliente}</p>
                   <p className="truncate text-[11px] text-slate-500">
                     {c.destino} · {haceDias(c.dias)} desde que cotizó
                   </p>
                 </div>
-                {c.comision ? <p className="font-mono text-xs font-semibold text-gray-900" title="Comisión estimada de lo que tiene abierto">{c.comision}</p> : null}
+                {c.comision ? <p className="font-mono text-xs font-semibold text-slate-950" title="Comisión estimada de lo que tiene abierto">{c.comision}</p> : null}
                 {enlace ? (
                   <a
                     href={enlace}
@@ -441,7 +441,7 @@ export function TablaOperativa({ titulo, subtitulo, pestanas }: { titulo: string
     <Card className="overflow-hidden border-slate-200/80 bg-white p-0 shadow-sm">
       <CardHeader className="flex flex-col gap-4 border-b border-slate-200/80 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <CardTitle className="text-sm text-gray-900">{titulo}</CardTitle>
+          <CardTitle className="text-sm text-slate-950">{titulo}</CardTitle>
           <p className="mt-1 text-[11px] text-slate-500">{subtitulo}</p>
         </div>
         <Link href="/dashboard/viajes" className="inline-flex w-fit items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-cyan-700 transition hover:bg-cyan-50">
@@ -458,7 +458,7 @@ export function TablaOperativa({ titulo, subtitulo, pestanas }: { titulo: string
             onClick={() => setActiva(p.id)}
             className={cx(
               "shrink-0 border-b-2 px-3 py-2 text-[11px] font-medium transition",
-              activa === p.id ? "border-cyan-600 text-cyan-700" : "border-transparent text-slate-600 hover:text-gray-900"
+              activa === p.id ? "border-cyan-600 text-cyan-700" : "border-transparent text-slate-600 hover:text-slate-950"
             )}
           >
             {p.etiqueta}
@@ -501,7 +501,7 @@ export function TablaOperativa({ titulo, subtitulo, pestanas }: { titulo: string
                         <AvatarFallback className="bg-slate-100 text-[10px]">{iniciales(f.cliente)}</AvatarFallback>
                       </Avatar>
                       <div>
-                        <p className="text-xs font-medium text-gray-900">{f.cliente}</p>
+                        <p className="text-xs font-medium text-slate-950">{f.cliente}</p>
                         {f.meta ? <p className="text-[10px] text-slate-500">{f.meta}</p> : null}
                       </div>
                     </div>
@@ -519,7 +519,7 @@ export function TablaOperativa({ titulo, subtitulo, pestanas }: { titulo: string
                       {f.pastilla.texto}
                     </Badge>
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-xs font-semibold text-gray-900">{f.total}</td>
+                  <td className="px-3 py-3 text-right font-mono text-xs font-semibold text-slate-950">{f.total}</td>
                   <td className="px-3 py-3 text-right">
                     {f.whatsapp ? (
                       <a
@@ -546,17 +546,17 @@ export function TablaOperativa({ titulo, subtitulo, pestanas }: { titulo: string
 }
 
 /** Una tarjeta del diseño con su título y su línea de ayuda: dentro van las gráficas y los bloques que Voyage tiene y el diseño no. */
-export function CajaV0({ titulo, subtitulo, derecha, children, className }: { titulo: string; subtitulo?: string; derecha?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function CajaV0({ titulo, subtitulo, derecha, children, className, sinRelleno }: { titulo: string; subtitulo?: string; derecha?: React.ReactNode; children: React.ReactNode; className?: string; sinRelleno?: boolean }) {
   return (
     <Card className={cx("border-slate-200/80 bg-white shadow-sm", className)}>
       <CardHeader className="flex flex-row items-center justify-between p-4 pb-2">
         <div>
-          <CardTitle className="text-sm text-gray-900">{titulo}</CardTitle>
+          <CardTitle className="text-sm text-slate-950">{titulo}</CardTitle>
           {subtitulo ? <p className="mt-1 text-[11px] text-slate-500">{subtitulo}</p> : null}
         </div>
         {derecha}
       </CardHeader>
-      <CardContent className="p-4 pt-2">{children}</CardContent>
+      <CardContent className={sinRelleno ? "p-0 pt-2" : "p-4 pt-2"}>{children}</CardContent>
     </Card>
   );
 }

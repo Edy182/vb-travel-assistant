@@ -204,6 +204,13 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* El panel usa las fuentes del sistema, como el diseño de v0 (que no carga ninguna): Segoe UI y Consolas en Windows, SF en Mac. La clase la pone `DashboardShell`
+   en `<html>` mientras el panel está abierto, para que también los menús y ventanas que salen fuera del panel la tengan. */
+html.panel {
+  --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-geist-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

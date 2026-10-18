@@ -69,12 +69,12 @@ export default function ComisionesPage() {
     <PageTransition>
       <Fondo>
         <Encabezado
+          eyebrow="Espacio de trabajo"
           titulo="Comisiones"
           detalle={cargando ? "Cargando…" : "Solo cuenta lo vendido"}
-        />
-        <div className="mt-6 space-y-6 lg:mt-10">
-          {!cargando && (anios.length > 1 || mesesDisponibles.length > 1) && (
-            <div className="flex flex-col justify-end gap-2 sm:flex-row">
+          derecha={!cargando && (anios.length > 1 || mesesDisponibles.length > 1) ? (
+anios.length > 1 || mesesDisponibles.length > 1) && (
+            <div className="flex flex-col gap-2 sm:flex-row">
               {mesesDisponibles.length > 1 && (
                 <Select value={mesActual} onValueChange={setMesElegido}>
                   <SelectTrigger className="w-full py-1.5 sm:w-40">
@@ -105,8 +105,10 @@ export default function ComisionesPage() {
               </Select>
               )}
             </div>
-          )}
-
+          
+          ) : undefined}
+        />
+        <div className="space-y-5">
           {!cargando && respuesta.sinComision > 0 && (
             <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
               {respuesta.sinComision === 1 ? "Hay 1 venta sin comisión registrada" : `Hay ${respuesta.sinComision} ventas sin comisión registrada`}: su monto vendido sí cuenta, pero
@@ -115,7 +117,7 @@ export default function ComisionesPage() {
           )}
 
           {!cargando && visibles.length > 0 && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="grid gap-3 min-[640px]:grid-cols-3">
               <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delMes, (f) => f.comision_mxn_estimado))} pie={mes(mesActual)} />
               <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delMes, (f) => f.vendido_mxn_estimado), sumarEstimado(delMes, (f) => f.vendido_mxn_exacto))} pie={mes(mesActual)} />
               <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={mes(mesActual)} />
