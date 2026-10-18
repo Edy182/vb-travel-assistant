@@ -159,14 +159,18 @@ _NAME_PARTICLES = frozenset({"de", "del", "la", "las", "los", "y", "e", "van", "
 
 
 def proper_name(name: str | None) -> str | None:
-    """A name of a person or a business written the way it is written: «julian rivas» -> «Julian Rivas», «maria de la luz» -> «Maria de la Luz» (Edgar, 2026-10-17: people type names in lower case and the system must not
-    keep them so). Deterministic, no model. Only a name with NO capital letter at all is changed: whoever wrote «McDonald», «DuArte» or «JULIAN» chose it, and a rule that «fixes» it would be wrong more often than right.
-    The accents it cannot restore (julian -> Julián) are not guessed here."""
+    """A name of a person or a business written the way it is written, WORD BY WORD: a word that starts in lower case gets its initial («julian rivas» -> «Julian Rivas», «Abril osiris Vázquez» -> «Abril Osiris Vázquez»;
+    Edgar, 2026-10-17 and 18: people type names in lower case, and a real chat kept «osiris»), except the particles («de», «del», «la», «y»…) after the first word. A piece of a word that has ANY capital letter is left as it is: whoever wrote
+    «McDonald», «DuArte» or «JULIAN» chose it, and a lower-case initial in a name is almost never a choice. Deterministic, no model. The accents it cannot restore (julian -> Julián) are not guessed here."""
     text = clean_name(name)
-    if not text or text != text.lower():
+    if not text:
         return text
-    words = text.split(" ")
-    return " ".join(w if i and w in _NAME_PARTICLES else re.sub(r"(^|[-'’])([^\W\d_])", lambda m: m.group(1) + m.group(2).upper(), w) for i, w in enumerate(words))
+    def word(index: int, w: str) -> str:
+        if index and w in _NAME_PARTICLES:
+            return w
+        pieces = re.split(r"([-'’])", w)   # «juan-carlos» and «o'brien» are two pieces each: a piece that starts in lower case gets its initial
+        return "".join(piece[:1].upper() + piece[1:] if piece == piece.lower() and piece[:1].isalpha() else piece for piece in pieces)
+    return " ".join(word(i, w) for i, w in enumerate(text.split(" ")))
 
 
 def has_last_name(name: str | None) -> bool:
