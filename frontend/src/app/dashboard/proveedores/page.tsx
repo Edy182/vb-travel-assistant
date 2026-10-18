@@ -13,6 +13,7 @@ import { getProveedores } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { PageTransition } from "@/components/page-transition";
 import { Encabezado, EsqueletoTabla, Fondo, Vacio } from "@/components/tremor/shell";
+import { AvisoError } from "@/components/inicio";
 import { Input } from "@/components/tremor/Input";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRoot, TableRow } from "@/components/tremor/Table";
 
@@ -23,7 +24,7 @@ type Proveedor = { id: number; nombre: string; contactos: Contacto[] };
 const plano = (texto: string) => texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 export default function ProveedoresPage() {
-  const { datos: proveedores, cargando } = useDatos<Proveedor[]>(getProveedores, []);
+  const { datos: proveedores, cargando, error, recargar } = useDatos<Proveedor[]>(getProveedores, []);
   const [busqueda, setBusqueda] = useState("");
   const mostrados = useMemo(() => {
     const q = plano(busqueda.trim());
@@ -41,6 +42,8 @@ export default function ProveedoresPage() {
         />
         {cargando ? (
           <EsqueletoTabla />
+        ) : error ? (
+          <AvisoError fallos={["los proveedores"]} alReintentar={recargar} />
         ) : proveedores.length === 0 ? (
           <Vacio texto="Aún no hay proveedores" pie="Se agregan al registrar una venta o pidiéndoselo al bot." />
         ) : (
