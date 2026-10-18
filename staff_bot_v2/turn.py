@@ -107,7 +107,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
                 control["errors"] = [*control.get("errors", []), f"resume_pending: {type(error).__name__}"]
                 return {"result": _result(ResultType.NOT_AVAILABLE), "control": control}
             reply = better or reply
-        if choose_option.enabled() and not reply.button_id and reply.text:   # EXPERIMENT (OPTION_REPLY_AGENT=1): words that no option matches («la de Cancún», «el de Marisol») are read against the options the code stored
+        if not reply.button_id and reply.text:   # words that no option matches («la de Cancún», «el de Marisol») are read against the options the code stored
             try:
                 better = choose_option.interpret_option_reply(get_conn(), register_model, state["user"], state["pending_question"]["id"], reply.text, conversation_of(get_conn(), state["user"], state))
             except (spend.BudgetExceeded, spend.ProviderCapError):
