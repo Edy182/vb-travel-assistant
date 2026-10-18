@@ -439,7 +439,7 @@ export default function ResumenPage() {
                   etiqueta="Cotizaciones abiertas"
                   valor={String(abiertas)}
                   icono={RiFileList3Line}
-                      accion={{ texto: "Ver las cotizaciones", href: "/dashboard/viajes" }}
+                      accion={{ texto: "Ver las cotizaciones", href: "/dashboard/viajes?estatus=cotizada" }}
                 />
                 {permisos.ver_comisiones && (
                   <Tarjeta
