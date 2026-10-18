@@ -26,6 +26,7 @@ from functools import wraps
 from flask import jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from staff_bot_v2 import person_numbers
 from staff_bot_v2.panel_api import READ_ONLY_ERROR, access, effective_tenant, staff_person
 
 MAX_FAILS = 5
@@ -152,9 +153,8 @@ def register(app, *, db) -> None:
     PERMISSION_KEYS = {"ver_todo": "can_see_all", "ver_comisiones": "can_see_commissions", "ver_documentos_sensibles": "can_see_sensitive_documents"}
 
     def taken(cur, number: str, *, but: int | None = None) -> bool:
-        """Another ACTIVE person, of any franchise, with that number (its last ten digits): the bot would ignore both."""
-        cur.execute("SELECT 1 FROM vendedores WHERE right(regexp_replace(whatsapp, '\\D', '', 'g'), 10) = %s AND activo AND id IS DISTINCT FROM %s", (digits(number)[-10:], but))
-        return cur.fetchone() is not None
+        """Another ACTIVE person, of any franchise, with that number as primary or as an extra (its last ten digits): the bot would ignore both."""
+        return person_numbers.owner_of(cur, number, but_person=but) is not None
 
     def email_taken(cur, email: str, *, but: int | None = None) -> bool:
         """The email is how a person or an agency enters: it must name exactly one door (a franchise's, or another person's, of ANY franchise)."""
@@ -405,6 +405,86 @@ def register(app, *, db) -> None:
             if cur.fetchone() is None:
                 return jsonify({"error": "No encontrada"}), 404
         return add_person(franchise_id, request.get_json(silent=True) or {})
+
+    def franchise_person(cur, franchise_id: int, person_id: int):
+        cur.execute("SELECT 1 FROM vendedores WHERE id = %s AND tenant_id = %s", (person_id, franchise_id))
+        return cur.fetchone() is not None
+
+    @app.get("/api/crm/franquicias/<int:franchise_id>/personas")
+    @platform_only
+    def franchise_people(franchise_id):
+        """The people of ANY franchise with all their numbers (document 48): what the administrator sees in Administración to add or remove a number, or to deactivate someone."""
+        with db().cursor() as cur:
+            cur.execute("SELECT id, nombre, es_dueno, activo, COALESCE(email, '') FROM vendedores WHERE tenant_id = %s ORDER BY activo DESC, es_dueno DESC, nombre", (franchise_id,))
+            rows = cur.fetchall()
+            people = [{"id": i, "nombre": n, "es_dueno": bool(d), "activo": bool(a), "email": e, "numeros": person_numbers.numbers_of(cur, franchise_id, i)} for i, n, d, a, e in rows]
+        db().rollback()
+        return jsonify({"personas": people})
+
+    def number_problem(error: person_numbers.NumberProblem):
+        db().rollback()
+        text = str(error)
+        return jsonify({"error": text}), (409 if "otra persona" in text or "ya es de" in text or "único" in text or "ya no está" in text else 404)
+
+    @app.post("/api/crm/franquicias/<int:franchise_id>/personas/<int:person_id>/numeros")
+    @platform_only
+    def franchise_add_number(franchise_id, person_id):
+        """Another WhatsApp number for the same person (document 48): the bot answers that number as that person. The platform administrator only; a number belongs to one person in the whole system."""
+        number = normalize_whatsapp((request.get_json(silent=True) or {}).get("whatsapp"))
+        if number is None:
+            return jsonify({"error": "Ese número de WhatsApp no parece válido: escríbelo con su clave de país."}), 400
+        conn = db()
+        try:
+            with conn.cursor() as cur:
+                person_numbers.add_number(cur, franchise_id, person_id, number)
+                numbers = person_numbers.numbers_of(cur, franchise_id, person_id)
+        except person_numbers.NumberProblem as error:
+            return number_problem(error)
+        conn.commit()
+        return jsonify({"numeros": numbers}), 201
+
+    @app.delete("/api/crm/franquicias/<int:franchise_id>/personas/<int:person_id>/numeros/<number_id>")
+    @platform_only
+    def franchise_remove_number(franchise_id, person_id, number_id):
+        """Takes a number away from a person: an extra by its id, or «principal» (the oldest extra then becomes the primary). The last number of a person stays: deactivate the person instead."""
+        if number_id != "principal" and not number_id.isdigit():
+            return jsonify({"error": "Dato no válido."}), 400
+        conn = db()
+        try:
+            with conn.cursor() as cur:
+                person_numbers.remove_number(cur, franchise_id, person_id, None if number_id == "principal" else int(number_id))
+                numbers = person_numbers.numbers_of(cur, franchise_id, person_id)
+        except person_numbers.NumberProblem as error:
+            return number_problem(error)
+        conn.commit()
+        return jsonify({"numeros": numbers})
+
+    @app.post("/api/crm/franquicias/<int:franchise_id>/personas/<int:person_id>/activo")
+    @platform_only
+    def franchise_set_active(franchise_id, person_id):
+        """Deactivates or reactivates a person of ANY franchise (the bot and the panel stop answering them, or start again). The last active owner of a franchise stays; a person comes back only if none of their numbers
+        was taken meanwhile by someone else."""
+        body = request.get_json(silent=True) or {}
+        if body.get("activo") is not True and body.get("activo") is not False:
+            return jsonify({"error": "Dato no válido."}), 400
+        conn = db()
+        with conn.cursor() as cur:
+            cur.execute("SELECT es_dueno, activo FROM vendedores WHERE id = %s AND tenant_id = %s FOR UPDATE", (person_id, franchise_id))
+            found = cur.fetchone()
+            if found is None:
+                return jsonify({"error": "No encontrado"}), 404
+            is_owner, was_active = found
+            if body["activo"] is False and is_owner and was_active:
+                cur.execute("SELECT count(*) FROM vendedores WHERE tenant_id = %s AND es_dueno AND activo AND id <> %s", (franchise_id, person_id))
+                if cur.fetchone()[0] == 0:
+                    return jsonify({"error": "Tiene que quedar al menos un dueño activo en la franquicia."}), 409
+            if body["activo"] is True and not was_active:
+                for held in person_numbers.numbers_of(cur, franchise_id, person_id):
+                    if person_numbers.owner_of(cur, held["whatsapp"], but_person=person_id) is not None:
+                        return jsonify({"error": f"El número {held['whatsapp']} ya está activo con otra persona."}), 409
+            cur.execute("UPDATE vendedores SET activo = %s WHERE id = %s AND tenant_id = %s", (body["activo"], person_id, franchise_id))
+        conn.commit()
+        return jsonify({"ok": True, "activo": body["activo"]})
 
     @app.patch("/api/crm/franquicias/<int:franchise_id>/personas/<int:person_id>")
     @platform_only

@@ -93,8 +93,8 @@ def _check_new_email_and_number(cur, email: str, number: str | None, *, but_pers
     if cur.fetchone():
         raise ProvisionError(f"the email {email} is already in use")
     if number:
-        cur.execute("SELECT 1 FROM vendedores WHERE right(regexp_replace(whatsapp, '\\D', '', 'g'), 10) = %s AND activo AND id IS DISTINCT FROM %s", (re.sub(r"\D", "", number)[-10:], but_person))
-        if cur.fetchone():
+        from staff_bot_v2 import person_numbers
+        if person_numbers.owner_of(cur, number, but_person=but_person) is not None:   # primary or extra number of any active person (document 48)
             raise ProvisionError(f"the number {number} already belongs to another person")
 
 

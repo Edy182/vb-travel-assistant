@@ -46,6 +46,7 @@ from urllib.parse import quote
 from flask import Flask, Response, abort, g, request, session
 
 from staff_bot_v2 import alerts, chat_upload, download_links, inbound, outbound
+from staff_bot_v2 import person_numbers
 from staff_bot_v2.respond import lookup_destination
 from staff_bot_v2.storage import ObjectNotFound, StorageError, safe_name
 
@@ -87,10 +88,13 @@ def find_salesperson(conn, from_number: str) -> tuple[int, int] | None:
     with conn.cursor() as cur:
         cur.execute(
             "SELECT tenant_id, id, whatsapp FROM vendedores "
-            "WHERE right(regexp_replace(whatsapp, '\\D', '', 'g'), 10) = %s AND activo",
-            (digits(from_number)[-10:],))
-        rows = [(tenant, person) for tenant, person, stored in cur.fetchall() if canonical_number(stored) == who]
-    return rows[0] if len(rows) == 1 else None
+            "WHERE right(regexp_replace(whatsapp, '\\D', '', 'g'), 10) = %s AND activo "
+            "UNION ALL "   # the extra numbers of a person (document 48): any of them is that person
+            "SELECT n.tenant_id, n.vendedor_id, n.whatsapp FROM vendedor_numeros n JOIN vendedores v ON v.id = n.vendedor_id AND v.tenant_id = n.tenant_id "
+            "WHERE right(regexp_replace(n.whatsapp, '\\D', '', 'g'), 10) = %s AND n.deleted_at IS NULL AND v.activo",
+            (digits(from_number)[-10:], digits(from_number)[-10:]))
+        rows = {(tenant, person) for tenant, person, stored in cur.fetchall() if canonical_number(stored) == who}
+    return next(iter(rows)) if len(rows) == 1 else None
 
 
 def attachment_name(body: str, mime: str) -> str:
@@ -148,6 +152,9 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
                         digits(form.get("From", ""))[-4:])
             return _empty()
         tenant_id, salesperson_id = sender
+        with conn.cursor() as cur:
+            person_numbers.remember_reply_number(cur, tenant_id, salesperson_id, form.get("From", "").replace("whatsapp:", "").strip())   # the answer goes to the number that wrote (document 48)
+        conn.commit()
         try:
             media_count = min(int(form.get("NumMedia", "0") or 0), MAX_FILES_PER_MESSAGE)
         except ValueError:
