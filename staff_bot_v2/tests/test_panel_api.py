@@ -17,7 +17,7 @@ from staff_bot_v2.webhook import create_app
 SECRET = "the-old-apps-session-secret"
 SALE_KEYS = {"id", "folio", "cliente_nombre", "cliente_telefono", "vendedor_nombre", "destino", "hotel", "fecha_ida", "fecha_vuelta", "precio_venta", "costo", "comision", "moneda_comision", "tipo_cambio", "tipo_cambio_comision", "tipo_cambio_hoy", "pesos_pagados", "cubierto_en_pesos", "moneda", "proveedor",
              "numero_reserva", "estatus", "notas", "created_at", "fecha_cierre", "abonado", "fecha_limite_pago", "motivo_cancelacion", "falta_comision", "falta_proveedor", "opcion_oculta", "grupo_viaje", "precision_fecha", "vendedor_id"}   # `Viaje` in columnas-viajes.tsx; `vendedor_id` lets the server hide the commission of somebody else's trip (document 44)
-ROUTES = ["/api/crm/ventas", "/api/crm/clientes", "/api/crm/comisiones", "/api/crm/reportes", "/api/crm/proximos", "/api/crm/ventas/1/documentos", "/api/crm/documentos/1"]
+ROUTES = ["/api/crm/ventas", "/api/crm/clientes", "/api/crm/proveedores", "/api/crm/comisiones", "/api/crm/reportes", "/api/crm/proximos", "/api/crm/ventas/1/documentos", "/api/crm/documentos/1"]
 
 
 class Panel:
@@ -574,3 +574,23 @@ def test_what_is_still_to_be_paid_uses_todays_rate_and_what_was_sold_the_rate_of
     [due] = p.login().get("/api/crm/proximos").json["por_liquidar"]
     assert due["tipo_cambio_hoy"] == row["tipo_cambio_hoy"]
 
+
+
+# ---- the supplier directory (2026-10-17): reference information, nothing else ----
+
+def test_the_supplier_directory_lists_active_suppliers_with_their_contacts_and_nothing_of_other_franchises(panel):
+    with panel.conn.cursor() as cur:
+        cur.execute("INSERT INTO suppliers (tenant_id, name, normalized_name) VALUES (%s, 'Mayoreo Sol', 'mayoreo sol'), (%s, 'Hotel Do', 'hotel do'), (%s, 'Borrado', 'borrado') RETURNING id", (panel.tenant,) * 3)
+        sol, hotel, gone = [r[0] for r in cur.fetchall()]
+        cur.execute("UPDATE suppliers SET deleted_at = now() WHERE id = %s", (gone,))
+        cur.execute("INSERT INTO supplier_contacts (tenant_id, supplier_id, name, phone_e164, email) VALUES (%s, %s, 'Pedro Luna', '+525512345678', NULL), (%s, %s, 'Ana Sol', NULL, 'ana@sol.example')", (panel.tenant, sol, panel.tenant, sol))
+        cur.execute("INSERT INTO supplier_contacts (tenant_id, supplier_id, name, phone_e164, email, deleted_at) VALUES (%s, %s, 'Ya no está', '+525500000000', NULL, now())", (panel.tenant, hotel))
+        other = make_tenant(panel.conn)
+        cur.execute("INSERT INTO suppliers (tenant_id, name, normalized_name) VALUES (%s, 'De otra franquicia', 'de otra franquicia')", (other,))
+    panel.conn.commit()
+    body = panel.login().get("/api/crm/proveedores").get_json()
+    assert [p["nombre"] for p in body["proveedores"]] == ["Hotel Do", "Mayoreo Sol"]
+    by_name = {p["nombre"]: p for p in body["proveedores"]}
+    assert by_name["Hotel Do"]["contactos"] == []
+    assert by_name["Mayoreo Sol"]["contactos"] == [{"nombre": "Pedro Luna", "telefono": "+525512345678", "correo": None}, {"nombre": "Ana Sol", "telefono": None, "correo": "ana@sol.example"}]
+    assert set(by_name["Mayoreo Sol"]) == {"id", "nombre", "contactos"}      # no operations, no figures
