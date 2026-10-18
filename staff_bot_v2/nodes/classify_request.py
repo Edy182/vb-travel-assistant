@@ -125,7 +125,7 @@ You are given the pending question (if there is one), the bot's last messages, w
 <definitions>
 The requests, by what the person wants:
 1  Register a QUOTE: data of a trip that has not been sold yet (client, destination, dates, maybe a price) that the person wants kept.
-2  Register a SALE: data of a trip that is already sold (price, commission, wholesaler), including a message that only says there is a new sale to upload.
+2  Register a SALE: data of a trip that is already sold (price, commission, wholesaler), including a message that only says there is a new sale to upload, or only asks for help with one («ayúdame con una venta»): the data comes next.
 3  Convert a quote into a sale: a quote that already exists was accepted or bought.
 4  QUERY data: sales, payments, commissions, trips or the supplier directory; asking for a fact of them (a time, an amount, a figure, a contact's phone at a supplier).
 5  CHANGE a field of a sale or quote that is already registered: its name, price, commission, dates, destination or the reason it was cancelled; also which CLIENT it belongs to (the person says it is the same client as one that already exists and asks to attach or join it to that client).
