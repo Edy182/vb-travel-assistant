@@ -27,6 +27,7 @@ import { PageTransition } from "@/components/page-transition";
 // La barra carga aparte (comparte módulo con `recharts`): la pantalla abre con sus números y la barra llega después.
 const CategoryBar = dynamic(() => import("@/components/tremor/charts").then((m) => m.CategoryBar), { ssr: false, loading: () => <div className="h-14 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" /> });
 import { Encabezado, Fondo, Tarjeta, Vacio, SinPermiso } from "@/components/tremor/shell";
+import { CajaV0 } from "@/components/inicio";
 import {
   Select,
   SelectContent,
@@ -117,14 +118,12 @@ export default function ReportesPage() {
     <PageTransition>
       <Fondo>
         <Encabezado
+          eyebrow="Gestión"
           titulo="Reportes"
           detalle={
             cargando ? "Cargando…" : `${total} viaje${total !== 1 ? "s" : ""} · ${etiquetaPeriodo.toLowerCase()}`
           }
-        />
-
-        <div className="mt-6 space-y-8 lg:mt-10">
-          <div className="flex justify-end">
+          derecha={
             <Select value={periodo} onValueChange={setPeriodo}>
               <SelectTrigger aria-label="Periodo" className="w-44 py-1.5">
                 <SelectValue />
@@ -137,7 +136,10 @@ export default function ReportesPage() {
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          }
+        />
+
+        <div className="space-y-5">
 
           {!cargando && total === 0 && (
             <div>
@@ -150,7 +152,7 @@ export default function ReportesPage() {
 
           {!cargando && total > 0 && (
             <>
-              <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+              <div className="grid gap-3 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-5">
                 <Tarjeta
                   etiqueta="Conversión"
                   valor={conversion}
@@ -162,8 +164,7 @@ export default function ReportesPage() {
                 <Tarjeta etiqueta="Canceladas" valor={String(canceladas)} pie={`ventas · ${porcentaje(canceladas, total)} del total`} />
               </div>
 
-              <section>
-                <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">Cómo se reparten tus operaciones</h2>
+              <CajaV0 titulo="Cómo se reparten tus operaciones" subtitulo="Vendidas, abiertas, perdidas y canceladas">
                 <CategoryBar
                   tramos={[
                     { etiqueta: "Vendidas", valor: vendidas, color: paleta.tramos.vendidas },
@@ -172,14 +173,11 @@ export default function ReportesPage() {
                     { etiqueta: "Canceladas", valor: canceladas, color: paleta.tramos.canceladas },
                   ]}
                 />
-              </section>
+              </CajaV0>
 
-              <section>
-                <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">
-                  Por mes
-                </h2>
+              <CajaV0 titulo="Por mes" subtitulo="Cada mes, por estatus y conversión" sinRelleno>
                 <div>
-                  <TableRoot>
+                  <TableRoot className="rounded-none border-0 border-t shadow-none">
                     <Table>
                       <caption className="sr-only">Viajes por mes y estatus</caption>
                       <TableHead>
@@ -222,17 +220,14 @@ export default function ReportesPage() {
                     </Table>
                   </TableRoot>
                 </div>
-              </section>
+              </CajaV0>
 
-              <section>
-                <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-50">
-                  Motivo de pérdida o cancelación
-                </h2>
+              <CajaV0 titulo="Motivo de pérdida o cancelación" subtitulo="Por qué se perdió o se canceló lo que no se vendió" sinRelleno>
                 <div>
                   {datos.motivos.length === 0 ? (
                     <Vacio texto="Nada perdido ni cancelado todavía." />
                   ) : (
-                    <TableRoot>
+                    <TableRoot className="rounded-none border-0 border-t shadow-none">
                       <Table>
                         <caption className="sr-only">Motivos de pérdida o cancelación</caption>
                         <TableHead>
@@ -262,14 +257,14 @@ export default function ReportesPage() {
                   )}
                 </div>
                 {datos.errores_captura > 0 && (
-                  <p className="mt-2 text-sm text-gray-400">
+                  <p className="p-4 text-xs text-slate-500">
                     {datos.errores_captura} registro
                     {datos.errores_captura !== 1 ? "s" : ""} se cancel
                     {datos.errores_captura !== 1 ? "aron" : "ó"} por error de captura y
                     no cuenta{datos.errores_captura !== 1 ? "n" : ""} en estos números.
                   </p>
                 )}
-              </section>
+              </CajaV0>
             </>
           )}
         </div>

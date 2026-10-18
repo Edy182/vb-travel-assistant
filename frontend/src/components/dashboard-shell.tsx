@@ -22,6 +22,12 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const { ver_como: verComo } = useSesion();
 
+  // Las fuentes del sistema solo mientras el panel está abierto (ver `html.panel` en globals.css).
+  useEffect(() => {
+    document.documentElement.classList.add("panel");
+    return () => document.documentElement.classList.remove("panel");
+  }, []);
+
   // Hydrate from localStorage. Avoid SSR/CSR mismatch by deferring to
   // useEffect rather than reading localStorage during initial render.
   useEffect(() => {
@@ -74,7 +80,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       <main
         className={
           "min-w-0 flex-1 pt-14 transition-[margin] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] md:pt-0 " +
-          (collapsed ? "md:ml-[68px]" : "md:ml-[260px]")
+          (collapsed ? "md:ml-[68px]" : "md:ml-[240px]")
         }
         role="main"
         aria-label="Contenido principal"

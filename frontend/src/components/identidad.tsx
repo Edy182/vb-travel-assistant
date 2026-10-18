@@ -60,6 +60,18 @@ export function PilaDeAvatares({ nombres, max = 3 }: { nombres: string[]; max?: 
   );
 }
 
+const PUNTO_ESTATUS: Record<string, string> = { vendida: "bg-emerald-500", cotizada: "bg-amber-500", perdida: "bg-red-500", cancelada: "bg-red-500" };
+
+/** El estatus de un viaje como lo dibuja el inicio: pastilla con borde y un punto del color del estatus. */
+export function PastillaEstatus({ estatus, punto }: { estatus: string; punto?: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700">
+      <span aria-hidden className={cx("size-1.5 rounded-full", punto ?? PUNTO_ESTATUS[estatus] ?? "bg-slate-400")} />
+      {estatus}
+    </span>
+  );
+}
+
 /** El país del destino en dos letras; nada si el destino no está en la lista. */
 export function PaisDestino({ destino }: { destino: string }) {
   const pais = paisDe(destino);

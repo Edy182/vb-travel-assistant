@@ -51,6 +51,7 @@ export default function ClientesPage() {
     <PageTransition>
       <Fondo>
         <Encabezado
+          eyebrow="Espacio de trabajo"
           titulo="Clientes"
           detalle={
             cargando
@@ -59,7 +60,7 @@ export default function ClientesPage() {
                 (repetidos ? ` · ${repetidos} repiten` : "")
           }
         />
-        <div className="mt-6 flex flex-wrap gap-2 lg:mt-10">
+        <div className="flex flex-wrap gap-2">
           {[null, ...ORDEN_ETAPAS].map((e) => {
             const activo = etapa === e;
             const total = e ? cuantos[e] ?? 0 : clientes.length;
@@ -71,7 +72,7 @@ export default function ClientesPage() {
                 title={e ? ETAPAS[e].regla : undefined}
                 className={`rounded-full border px-3 py-1 text-sm font-medium ${
                   activo
-                    ? "border-gray-900 bg-gray-900 text-white dark:border-gray-50 dark:bg-gray-50 dark:text-gray-900"
+                    ? "border-slate-950 bg-slate-950 text-white dark:border-gray-50 dark:bg-gray-50 dark:text-gray-900"
                     : "border-gray-300 text-gray-600 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
                 }`}
               >
