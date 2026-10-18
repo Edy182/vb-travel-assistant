@@ -292,9 +292,9 @@ def test_the_greeting_says_what_it_reads_and_offers_the_link_as_a_button_and_as_
     monkeypatch.setenv(download_links.SECRET_ENV, "s" * 32)
     [(kind, body)] = scene.say("Hola")
     assert kind == "buttons" and [(b["label"], b["id"]) for b in body["buttons"]] == [("Subir un chat", "help:upload")] and scene.model.calls == 0
-    for fact in ("PDF", "captura", "chat exportado de WhatsApp", "escribe *chat* o *export*", "te mando el enlace"):
+    for fact in ("PDF", "captura", "chat exportado de WhatsApp", "escribe *chat* o *export*", "te envío el enlace", "nota de voz", "texto copiado"):
         assert fact in body["body"]
-    assert body["body"].count("\n• ") == 8 and len(body["body"]) <= 1024 and "/chat" not in body["body"]          # a list of what it does, inside the 1024 characters of a button message
+    assert body["body"].count("\n• ") == 14 and len(body["body"]) <= 1024 and "/chat" not in body["body"]          # a list of what it does, inside the 1024 characters of a button message
     [(kind, link)] = scene.say(button="help:upload")                                       # the tap gives the same link as the word, with no model
     assert kind == "text" and "/subir/" in link["body"] and scene.model.calls == 0
 
@@ -310,14 +310,14 @@ def test_the_word_gives_the_link_while_a_question_waits_and_leaves_the_question_
 
 def test_the_greeting_says_that_the_link_of_a_quote_is_read_too():
     from staff_bot_v2 import wording
-    assert "el enlace de la cotización" in wording.GREETING_TEXT           # document 35: said only once the reader was live and verified in production
+    assert "enlace de la cotización" in wording.GREETING_TEXT           # document 35: said only once the reader was live and verified in production
 
 
 def test_not_understanding_teaches_the_word_at_the_moment_a_person_is_lost(scene):
     from staff_bot_v2 import wording
     from staff_bot_v2.contracts import Result, ResultType
     [message] = wording.result_messages(Result(type=ResultType.UNCLEAR, data={}))
-    assert "escribe *chat* o *export*" in message.body and wording.UPLOAD_HINT in message.body
+    assert "escribe *chat* o *export*" in message.body and wording.WAYS_IN in message.body
 
 
 

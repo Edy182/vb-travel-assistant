@@ -35,7 +35,7 @@ def test_a_hello_while_the_price_question_is_open_says_hello_shows_the_question_
     [(kind, said)] = scene.say("Hola")
     assert scene.model.calls == calls                                                           # no model: a shortcut
     assert said["body"].startswith("Hola. Dejamos algo pendiente:") and "precio total" in said["body"] and said["body"].endswith("Si necesitas otra cosa, dime.")
-    assert "Esto es lo que hago por ti" not in said["body"] and scene.question_id() == question  # one idea; and the question is still the open one
+    assert "También puedo" not in said["body"] and scene.question_id() == question  # one idea; and the question is still the open one
 
 
 def test_the_question_that_was_shown_again_still_takes_its_answer(scene):
@@ -66,5 +66,6 @@ def test_every_time_the_bot_says_what_it_can_do_it_is_the_same_list():
 
 
 def test_a_hello_with_nothing_open_is_still_the_list_of_what_the_bot_does(scene):
+    from staff_bot_v2 import wording
     [(kind, said)] = scene.say("Hola")
-    assert kind == "buttons" and "Esto es lo que hago por ti" in said["body"]
+    assert kind == "buttons" and "También puedo" in said["body"] and wording.WAYS_IN in said["body"]

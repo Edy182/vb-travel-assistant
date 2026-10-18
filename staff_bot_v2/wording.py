@@ -271,12 +271,19 @@ CAPABILITIES = ("• Registrar cotizaciones y ventas\n"
                 "• Guardar y mandarte documentos\n"
                 "• Poner recordatorios\n"
                 "• Llevar tu directorio de proveedores")
-GREETING_TEXT = ("Hola, soy Voyage, tu asistente en la agencia. Esto es lo que hago por ti:\n\n"
-                 f"{CAPABILITIES}\n\n"
-                 "Mándame el texto, un PDF, una captura o el enlace de la cotización. Si tienes un chat exportado de WhatsApp, escribe *chat* o *export* y te mando el enlace para subirlo.\n\n"
+# HOW to give it the material is the core of the product (Edgar, 2026-10-18: registering from what the agent already has, without typing fields); it is said wherever the bot says what it does, from this ONE list.
+WAYS_IN = ("• captura de pantalla\n"
+           "• PDF o documento\n"
+           "• enlace de la cotización\n"
+           "• texto copiado\n"
+           "• nota de voz\n"
+           "• chat exportado de WhatsApp (escribe *chat* o *export* y te envío el enlace para subirlo)")
+SEND_MATERIAL = "Para registrar cotizaciones y ventas, envíame el material tal como lo tengas y yo extraigo los datos:"
+GREETING_TEXT = ("Hola, soy Voyage, el asistente de tu agencia.\n\n"
+                 f"{SEND_MATERIAL}\n{WAYS_IN}\n\n"
+                 f"También puedo:\n{CAPABILITIES}\n\n"
                  "¿Qué necesitas?")
 MAX_PENDING_SHOWN = 700
-UPLOAD_HINT = "Si tienes un chat exportado de WhatsApp, escribe *chat* o *export* y te mando el enlace para subirlo."
 
 
 def _options(folios: list) -> str:
@@ -405,7 +412,7 @@ def result_messages(result: Result) -> list[OutputMessage]:
     if kind == ResultType.OUT_OF_SCOPE:
         return _text("Con eso no te puedo ayudar; me encargo de tus ventas y cotizaciones.")
     if kind == ResultType.UNCLEAR:
-        return _text(f"No estoy seguro de lo que necesitas. Esto es lo que puedo hacer:\n\n{CAPABILITIES}\n\n{UPLOAD_HINT} ¿Cuál de esas?")
+        return _text(f"No estoy seguro de lo que necesitas.\n\n{SEND_MATERIAL}\n{WAYS_IN}\n\nTambién puedo:\n{CAPABILITIES}\n\n¿Cuál de esas?")
     raise NotImplementedError(f"no message template yet for the result type '{kind}'")
 
 
