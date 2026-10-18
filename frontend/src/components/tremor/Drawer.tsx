@@ -77,13 +77,17 @@ const DrawerContent = React.forwardRef<
           ref={forwardedRef}
           className={cx(
             // base
-            "fixed inset-y-2 mx-auto flex w-[95vw] flex-1 flex-col overflow-y-auto rounded-md border p-4 shadow-lg focus:outline-none max-sm:inset-x-2 sm:inset-y-2 sm:right-2 sm:max-w-lg sm:p-6",
+            "fixed inset-y-2 mx-auto flex w-[95vw] flex-1 flex-col overflow-y-auto rounded-md border p-4 shadow-lg focus:outline-none sm:inset-y-2 sm:right-2 sm:max-w-lg sm:p-6",
+            // en el celular es una hoja que sube desde abajo (alcance del pulgar), con su asa
+            "max-sm:inset-x-0 max-sm:inset-y-auto max-sm:bottom-0 max-sm:max-h-[92dvh] max-sm:w-full max-sm:flex-none max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]",
+            "max-sm:before:mx-auto max-sm:before:mb-3 max-sm:before:block max-sm:before:h-1 max-sm:before:w-10 max-sm:before:shrink-0 max-sm:before:rounded-full max-sm:before:bg-gray-300",
             // border color
             "border-gray-200 dark:border-gray-900",
             // background color
             "bg-white dark:bg-[#090E1A]",
             // transition
-            "data-[state=closed]:animate-drawerSlideRightAndFade data-[state=open]:animate-drawerSlideLeftAndFade",
+            "data-[state=open]:animate-in data-[state=open]:duration-300 data-[state=closed]:animate-out data-[state=closed]:duration-200",
+            "max-sm:data-[state=open]:slide-in-from-bottom max-sm:data-[state=closed]:slide-out-to-bottom sm:data-[state=open]:slide-in-from-right sm:data-[state=closed]:slide-out-to-right",
             focusRing,
             className,
           )}

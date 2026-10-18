@@ -6,6 +6,8 @@ import { Sidebar } from "@/components/sidebar";
 import { VoyageWordmark } from "@/components/logo";
 import { SISTEMA } from "@/components/tremor/shell";
 import { BarraSuperior } from "@/components/buscador";
+import { BarraInferior } from "@/components/barra-inferior";
+import { NuevaOperacion } from "@/components/nueva-operacion";
 import { useSesion } from "@/hooks/useSesion";
 import { salirDeVerComo } from "@/lib/api";
 
@@ -19,6 +21,7 @@ const COLLAPSE_KEY = "voyage:sidebar:collapsed";
  */
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [nueva, setNueva] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const { ver_como: verComo } = useSesion();
 
@@ -51,7 +54,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     // escala de Tailwind sale al 62%. Estaba compensado dentro de `Fondo`,
     // que envuelve el contenido pero NO el menú — por eso el sidebar salía
     // con letra de 8.75px. Envolviendo el panel entero, nada se queda fuera.
-    <div style={SISTEMA} className="relative flex min-h-screen">
+    <div style={SISTEMA} className="relative flex min-h-screen overflow-x-hidden">
       <Sidebar
         mobileOpen={mobileOpen}
         onMobileClose={() => setMobileOpen(false)}
@@ -67,7 +70,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="flex h-10 w-10 items-center justify-center rounded-lg text-[#444] transition-colors hover:bg-black/[0.04] active:bg-black/[0.06]"
+          className="flex size-11 items-center justify-center rounded-lg text-[#444] transition-colors hover:bg-black/[0.04] active:scale-95 active:bg-black/[0.06]"
           aria-label="Abrir menú de navegación"
           aria-expanded={mobileOpen}
           aria-controls="dashboard-sidebar"
@@ -79,13 +82,13 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
       <main
         className={
-          "min-w-0 flex-1 pt-14 transition-[margin] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] md:pt-0 " +
+          "min-w-0 flex-1 pt-14 pb-[calc(5rem+env(safe-area-inset-bottom))] transition-[margin] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] md:pt-0 md:pb-0 " +
           (collapsed ? "md:ml-[68px]" : "md:ml-[240px]")
         }
         role="main"
         aria-label="Contenido principal"
       >
-        <BarraSuperior />
+        <BarraSuperior onNueva={() => setNueva(true)} />
         {verComo && (
           <div role="status" className="sticky top-14 z-40 flex flex-wrap items-center justify-between gap-2 bg-amber-100 px-4 py-2 text-sm text-amber-900 md:top-0">
             <span>
@@ -105,6 +108,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         )}
         {children}
       </main>
+      <BarraInferior onNueva={() => setNueva(true)} onMas={() => setMobileOpen(true)} />
+      <NuevaOperacion abierto={nueva} onCambio={setNueva} />
     </div>
   );
 }

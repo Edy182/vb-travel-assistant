@@ -264,3 +264,21 @@ html.panel {
     background-position: 0% 50%;
   }
 }
+
+/* Celular (2026-10-18): ninguna letra del panel baja de 12 px. Las etiquetas pequeñas del diseño (10 y 11 px) son legibles en escritorio y no lo son con el pulgar y bajo el sol. */
+@media (max-width: 767px) {
+  html.panel [class*="text-[10px]"],
+  html.panel [class*="text-[11px]"] {
+    font-size: 12px !important;
+  }
+}
+
+/* Celular: los campos de texto y los selectores a 16 px. Menos que eso y el iPhone hace zoom al tocarlos, y es más chico que el piso de 12 px del panel. */
+@media (max-width: 639px) {
+  html.panel input:not([type="checkbox"]):not([type="radio"]),
+  html.panel select,
+  html.panel textarea,
+  html.panel button[role="combobox"] {
+    font-size: 16px;
+  }
+}

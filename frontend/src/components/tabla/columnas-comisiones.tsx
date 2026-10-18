@@ -82,3 +82,22 @@ export function columnasComisiones({ hayEquipo }: { hayEquipo: boolean }) {
   }
   return cols;
 }
+
+
+/** La fila de comisiones como tarjeta, para el celular: el mes (y quién, si hay equipo), la comisión grande, y abajo viajes y vendido. */
+export function TarjetaComision({ f, hayEquipo }: { f: Comision; hayEquipo: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium text-slate-950">
+          {mes(f.mes)}
+          {hayEquipo && f.staff ? <span className="font-normal text-slate-500"> · {f.staff}</span> : null}
+        </p>
+        <p className="mt-0.5 text-xs text-slate-500">
+          {f.viajes} {f.viajes === 1 ? "viaje" : "viajes"} · vendido {dinero(f.vendido, f.moneda)}
+        </p>
+      </div>
+      <p className="shrink-0 text-base font-semibold tabular-nums text-slate-950">{dinero(f.comision, f.moneda_comision ?? f.moneda)}</p>
+    </div>
+  );
+}

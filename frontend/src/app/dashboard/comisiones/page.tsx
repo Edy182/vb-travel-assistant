@@ -18,6 +18,7 @@ import { conEstimado, mes, sumarEstimado, sumarPorMoneda } from "@/components/pa
 import { PageTransition } from "@/components/page-transition";
 import { Encabezado, Fondo, Tarjeta, SinPermiso } from "@/components/tremor/shell";
 import { DataTable } from "@/components/tabla/DataTable";
+import { FilaDeCifras } from "@/components/fila-de-cifras";
 import {
   Select,
   SelectContent,
@@ -27,6 +28,7 @@ import {
 } from "@/components/tremor/Select";
 import {
   columnasComisiones,
+  TarjetaComision,
   type Comision,
 } from "@/components/tabla/columnas-comisiones";
 
@@ -117,13 +119,13 @@ anios.length > 1 || mesesDisponibles.length > 1) && (
           )}
 
           {!cargando && visibles.length > 0 && (
-            <div className="grid gap-4 min-[640px]:grid-cols-3">
+            <FilaDeCifras className="md:grid-cols-3">
               <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delMes, (f) => f.comision_mxn_estimado))} pie={mes(mesActual)} maestro />
               <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delMes, (f) => f.vendido_mxn_estimado), sumarEstimado(delMes, (f) => f.vendido_mxn_exacto))} pie={mes(mesActual)} />
               <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={mes(mesActual)} />
-            </div>
+            </FilaDeCifras>
           )}
-          <DataTable data={visibles} columns={columnas} />
+          <DataTable data={visibles} columns={columnas} tarjeta={(f) => <TarjetaComision f={f} hayEquipo={hayEquipo} />} />
         </div>
       </Fondo>
     </PageTransition>

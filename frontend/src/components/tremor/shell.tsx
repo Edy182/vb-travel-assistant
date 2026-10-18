@@ -213,7 +213,7 @@ export function Tarjeta({
             </p>
           ) : null}
           {accion ? (
-            <Link href={accion.href} className="mt-3 flex h-8 w-full items-center justify-between rounded-md bg-slate-950 px-3 text-[10px] font-medium text-white transition hover:bg-slate-800">
+            <Link href={accion.href} className="mt-3 flex h-8 w-full items-center justify-between rounded-md bg-slate-950 px-3 max-md:h-11 max-md:text-xs max-md:active:scale-[.98] text-[10px] font-medium text-white transition hover:bg-slate-800">
               {accion.texto}
               <RiArrowRightUpLine className="size-3.5" aria-hidden />
             </Link>
