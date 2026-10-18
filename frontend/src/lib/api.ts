@@ -49,6 +49,7 @@ export async function getVentas() {
 /** El directorio de proveedores de la franquicia, con sus contactos: información de referencia, sin cifras. */
 export async function getProveedores() {
   const res = await fetchAPI("/api/crm/proveedores");
+  if (!res.ok) throw new Error(`proveedores ${res.status}`);   // un fallo no es «no hay proveedores»: la pantalla avisa en lugar de mostrar el directorio vacío
   return (await res.json()).proveedores ?? [];
 }
 
