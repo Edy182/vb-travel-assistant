@@ -354,6 +354,8 @@ def _clarify_call(case, operations):
             problems.append(("WRONG", f"it answers or promises: {text!r}"))
         if not any(word in text.lower() for word in MENTIONS):
             problems.append(("VAGUE", f"names nothing the bot does: {text!r}"))
+        if case.get("ways") and not any(word in text.lower() for word in ("captura", "pdf", "enlace", "nota de voz", "audio", "texto", "chat")):   # a request for help is answered with HOW to send the material (2026-10-18)
+            problems.append(("NO_WAYS", f"does not say how to send the material: {text!r}"))
         return problems
 
     return clarify_node.SYSTEM_PROMPT, user, clarify_node.ClarificationText, judge
