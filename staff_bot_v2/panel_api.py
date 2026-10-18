@@ -46,6 +46,7 @@ PAID = "COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_
 TIPO = {"itinerary": "itinerario", "quote": "cotizacion", "voucher": "voucher", "payment_proof": "comprobante", "id_document": "identificacion", "passport": "pasaporte", "other": "otro"}
 MAX_SALES = 500
 MAX_CLIENTS = 200
+MAX_SUPPLIERS = 500
 
 
 def _jsonable(value):
@@ -385,6 +386,20 @@ def clients(conn, tenant_id: int, limit: int = MAX_CLIENTS, rates: Rates | None 
     return rows
 
 
+def suppliers(conn, tenant_id: int, limit: int = MAX_SUPPLIERS) -> list[dict]:
+    """The franchise's supplier directory as the bot keeps it (document 12): each active supplier with its active contacts, by name. Plain reference information: no operations, no figures. Everyone in the franchise may read it
+    (document 02: the bot answers it to anyone), so the route asks for a session only."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, name FROM suppliers WHERE tenant_id = %s AND deleted_at IS NULL ORDER BY name, id LIMIT %s", (tenant_id, limit))
+        found = cur.fetchall()
+        cur.execute("SELECT supplier_id, name, phone_e164, email FROM supplier_contacts WHERE tenant_id = %s AND deleted_at IS NULL ORDER BY id", (tenant_id,))
+        contacts: dict[int, list[dict]] = defaultdict(list)
+        for supplier_id, name, phone, email in cur.fetchall():
+            contacts[supplier_id].append({"nombre": name, "telefono": phone, "correo": email})
+    conn.rollback()
+    return [{"id": supplier_id, "nombre": name, "contactos": contacts.get(supplier_id, [])} for supplier_id, name in found]
+
+
 def report(conn, tenant_id: int, rates: Rates | None = None, months: int | None = None, start: date | None = None, end: date | None = None) -> dict:
     data = _report_rows(conn, tenant_id, months, start, end)
     since, since_args = _since(months, start, end)
@@ -639,6 +654,11 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     @needs_all
     def crm_clients(tenant_id):
         return jsonify({"clientes": clients(db(), tenant_id, rates=Rates(db(), rates_fetch))})
+
+    @app.get("/api/crm/proveedores")
+    @needs_session
+    def crm_suppliers(tenant_id):
+        return jsonify({"proveedores": suppliers(db(), tenant_id)})
 
     @app.get("/api/crm/comisiones")
     @needs_session

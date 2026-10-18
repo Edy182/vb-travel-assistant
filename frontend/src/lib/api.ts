@@ -46,6 +46,12 @@ export async function getVentas() {
   return data.ventas ?? [];
 }
 
+/** El directorio de proveedores de la franquicia, con sus contactos: información de referencia, sin cifras. */
+export async function getProveedores() {
+  const res = await fetchAPI("/api/crm/proveedores");
+  return (await res.json()).proveedores ?? [];
+}
+
 /** Los clientes de la franquicia, con lo que llevan comprado. */
 export async function getClientes() {
   const res = await fetchAPI("/api/crm/clientes");
