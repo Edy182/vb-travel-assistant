@@ -23,14 +23,14 @@ TODAY = date(2026, 10, 17)
 
 @pytest.mark.parametrize("typed, written", [
     ("julian rivas", "Julian Rivas"), ("maria de la luz", "Maria de la Luz"), ("  ana   perez  ", "Ana Perez"), ("josé  luis y maría", "José Luis y María"),
-    ("juan-carlos o'brien", "Juan-Carlos O'Brien"), ("de la cruz", "De la Cruz"), ("j. perez", "J. Perez"), ("hotel do", "Hotel Do"), ("megatravel", "Megatravel"),
+    ("juan-carlos o'brien", "Juan-Carlos O'Brien"), ("Abril osiris Vázquez Bustos", "Abril Osiris Vázquez Bustos"), ("ana Perez", "Ana Perez"), ("Juan-carlos O'brien", "Juan-Carlos O'Brien"), ("de la cruz", "De la Cruz"), ("j. perez", "J. Perez"), ("hotel do", "Hotel Do"), ("megatravel", "Megatravel"),
 ])
-def test_a_name_with_no_capital_gets_its_initials_and_the_particles_stay_low(typed, written):
+def test_a_word_that_starts_in_lower_case_gets_its_initial_and_the_particles_stay_low(typed, written):
     assert proper_name(typed) == written
 
 
-@pytest.mark.parametrize("typed", ["McDonald", "Julián Rivas", "DuArte", "JULIAN RIVAS", "HotelDO", "ana Perez", "Mayoreo Sol"])
-def test_a_name_that_already_has_a_capital_is_respected(typed):
+@pytest.mark.parametrize("typed", ["McDonald", "Julián Rivas", "DuArte", "JULIAN RIVAS", "HotelDO", "Mayoreo Sol", "Ana de la Cruz"])
+def test_a_word_that_already_has_a_capital_is_respected(typed):
     assert proper_name(typed) == typed
 
 
@@ -149,7 +149,7 @@ def test_a_rename_that_collides_with_another_entry_by_its_compact_key_is_refused
     other = supplier_tools.create_supplier(conn, tenant, person, "Mayoreo Sol", [])
     with pytest.raises(supplier_tools.SupplierConflict):
         supplier_tools.rename_supplier(conn, tenant, person, other.supplier_id, "hotel d.o.")
-    assert supplier_tools.rename_supplier(conn, tenant, person, entry, "HOTEL do") == ("Hotel Do", "HOTEL do")
+    assert supplier_tools.rename_supplier(conn, tenant, person, entry, "HOTEL do") == ("Hotel Do", "HOTEL Do")
 
 
 @pytest.mark.parametrize("key, raw, parsed", [("client", "valerie bala", "Valerie Bala"), ("supplier", "hoteldo", "Hoteldo"), ("supplier", "HotelDO", "HotelDO")])
