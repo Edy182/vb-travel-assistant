@@ -35,7 +35,7 @@ Nothing in this file imports `langgraph` or `langchain` at module level.
 """
 from __future__ import annotations
 
-from staff_bot_v2 import outbound, wording
+from staff_bot_v2 import outbound, person_numbers, wording
 from staff_bot_v2.contracts import (
     AnswersPending, ButtonsMessage, MessageButton, OutputMessage, Result, ResultType, TextMessage,
     output_message_adapter,
@@ -73,8 +73,11 @@ def queue_prompt(queue: list[dict], turn_key: str) -> ButtonsMessage | None:
 
 
 def lookup_destination(conn, tenant_id: int, salesperson_id: int) -> str:
-    """The salesperson's WhatsApp number, only within their own franchise."""
+    """The number to answer to, only within the person's own franchise: the one they last wrote from if it is still theirs (document 48), else their primary."""
     with conn.cursor() as cur:
+        wrote_from = person_numbers.reply_number(cur, tenant_id, salesperson_id)
+        if wrote_from:
+            return wrote_from
         cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (salesperson_id, tenant_id))
         row = cur.fetchone()
     if row is None or not row[0]:

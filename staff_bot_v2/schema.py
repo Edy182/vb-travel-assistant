@@ -51,6 +51,7 @@ def migrate(conn) -> None:
         _create_conversation_and_control(cur)
         _create_spend(cur)
         _create_reader_role(cur)
+        _add_person_numbers(cur)
         _add_tenant_references(cur)
         _add_person_permissions(cur)
 
@@ -711,6 +712,33 @@ def _create_reader_role(cur) -> None:
 
 # ---- what each person may see (2026-10-08, document 44) ----
 
+def _add_person_numbers(cur) -> None:
+    """Document 48: extra WhatsApp numbers for one person, and the number each person last wrote from. The primary number stays in `vendedores.whatsapp`. The unique index keeps an extra number from being
+    held by two people (the last ten digits, like every other number check); the uniqueness between a primary and an extra is checked by `person_numbers.owner_of`."""
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS vendedor_numeros (
+            id          SERIAL PRIMARY KEY,
+            tenant_id   INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id INTEGER NOT NULL REFERENCES vendedores(id),
+            whatsapp    TEXT NOT NULL,
+            created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+            deleted_at  TIMESTAMPTZ
+        )
+    """)
+    cur.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_vendedor_numeros_active_number
+        ON vendedor_numeros ((right(regexp_replace(whatsapp, '\\D', '', 'g'), 10))) WHERE deleted_at IS NULL
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS reply_numbers (
+            vendedor_id INTEGER PRIMARY KEY REFERENCES vendedores(id),
+            tenant_id   INTEGER NOT NULL REFERENCES tenants(id),
+            whatsapp    TEXT NOT NULL,
+            updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+
+
 def _add_person_permissions(cur) -> None:
     """Three switches per person, all OFF unless the franchise owner turns them on (`staff_bot_v2/permissions.py`). The table `vendedores` comes from `db.py`; only columns are added here."""
     for column in ("can_see_all", "can_see_commissions", "can_see_sensitive_documents"):
@@ -761,6 +789,8 @@ TENANT_REFERENCES = (  # (child table, column, parent table)
     ("pending_questions", "vendedor_id", "vendedores"),
     ("proposals", "vendedor_id", "vendedores"),
     ("traza", "vendedor_id", "vendedores"),
+    ("vendedor_numeros", "vendedor_id", "vendedores"),
+    ("reply_numbers", "vendedor_id", "vendedores"),
 )
 
 

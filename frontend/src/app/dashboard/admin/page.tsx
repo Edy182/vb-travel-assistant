@@ -15,7 +15,20 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { agregarPersona, crearFranquicia, getFranquicias, restablecerDueno, verComo, type Franquicia } from "@/lib/api";
+import {
+  activarPersona,
+  agregarNumero,
+  agregarPersona,
+  crearFranquicia,
+  getFranquicias,
+  getPersonasDeFranquicia,
+  quitarNumero,
+  restablecerDueno,
+  verComo,
+  type Franquicia,
+  type NumeroPersona,
+  type PersonaDeFranquicia,
+} from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
 import { PageTransition } from "@/components/page-transition";
@@ -60,6 +73,7 @@ export default function AdminPage() {
   function abrirPersona(franquicia: Franquicia) {
     setError("");
     setConClave(null);
+    setConPersonas(null);
     setConPersona(franquicia);
     setPersonaNueva(PERSONA_VACIA);
   }
@@ -83,6 +97,65 @@ export default function AdminPage() {
     recargar();
   }
 
+  // Las personas de una franquicia y todos sus números: agregar o quitar un número, desactivar o reactivar a alguien.
+  const [conPersonas, setConPersonas] = useState<Franquicia | null>(null);
+  const [personas, setPersonas] = useState<PersonaDeFranquicia[]>([]);
+  const [numeroNuevo, setNumeroNuevo] = useState<Record<number, string>>({});
+
+  async function cargarPersonas(franquicia: Franquicia) {
+    try {
+      setPersonas(await getPersonasDeFranquicia(franquicia.id));
+    } catch {
+      setError("No se pudieron cargar las personas de esa franquicia.");
+    }
+  }
+
+  async function abrirPersonas(franquicia: Franquicia) {
+    setError("");
+    setConPersona(null);
+    setConClave(null);
+    setConPersonas(franquicia);
+    setNumeroNuevo({});
+    await cargarPersonas(franquicia);
+  }
+
+  async function agregarOtroNumero(persona: PersonaDeFranquicia) {
+    if (!conPersonas) return;
+    setError("");
+    const respuesta = await agregarNumero(conPersonas.id, persona.id, numeroNuevo[persona.id] ?? "");
+    if (!respuesta.ok) {
+      setError(respuesta.error);
+      return;
+    }
+    setNumeroNuevo({ ...numeroNuevo, [persona.id]: "" });
+    await cargarPersonas(conPersonas);
+  }
+
+  async function quitar(persona: PersonaDeFranquicia, numero: NumeroPersona) {
+    if (!conPersonas) return;
+    if (!window.confirm(`¿Quitar ${numero.whatsapp} de ${persona.nombre}? El bot dejará de contestarle a ese número.`)) return;
+    setError("");
+    const respuesta = await quitarNumero(conPersonas.id, persona.id, numero.id ?? "principal");
+    if (!respuesta.ok) {
+      setError(respuesta.error);
+      return;
+    }
+    await cargarPersonas(conPersonas);
+  }
+
+  async function cambiarActivo(persona: PersonaDeFranquicia) {
+    if (!conPersonas) return;
+    if (persona.activo && !window.confirm(`¿Desactivar a ${persona.nombre}? Ni el bot ni el panel le responderán hasta que la reactives.`)) return;
+    setError("");
+    const respuesta = await activarPersona(conPersonas.id, persona.id, !persona.activo);
+    if (!respuesta.ok) {
+      setError(respuesta.error);
+      return;
+    }
+    await cargarPersonas(conPersonas);
+    recargar();
+  }
+
   // Restablecer la contraseña de un dueño: la vía de recuperación cuando perdió la suya.
   const [conClave, setConClave] = useState<Franquicia | null>(null);
   const [duenoElegido, setDuenoElegido] = useState<number | null>(null);
@@ -91,6 +164,7 @@ export default function AdminPage() {
   function abrirClave(franquicia: Franquicia) {
     setError("");
     setConPersona(null);
+    setConPersonas(null);
     setConClave(franquicia);
     setDuenoElegido(franquicia.lista_duenos[0]?.id ?? null);
     setClaveNueva({ email: franquicia.lista_duenos[0]?.email ?? "", password: "" });
@@ -231,6 +305,72 @@ export default function AdminPage() {
             </form>
           )}
 
+          {conPersonas && (
+            <div className="space-y-4 rounded-lg border border-gray-200 p-4 dark:border-gray-800">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm">
+                  Personas de <strong>{conPersonas.nombre}</strong> <span className="text-gray-500">({conPersonas.slug})</span>
+                </p>
+                <Button type="button" variant="secondary" onClick={() => setConPersonas(null)}>
+                  Cerrar
+                </Button>
+              </div>
+              {personas.length === 0 ? (
+                <p className="text-sm text-gray-500">Esta franquicia no tiene personas.</p>
+              ) : (
+                <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+                  {personas.map((p) => (
+                    <li key={p.id} className="space-y-2 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-medium text-slate-900">
+                          {p.nombre}
+                          <span className="ml-2 font-normal text-gray-500">
+                            {p.es_dueno ? "Dueño" : "Staff"}
+                            {p.activo ? "" : " · desactivada"}
+                          </span>
+                        </span>
+                        <Button variant="secondary" onClick={() => cambiarActivo(p)}>
+                          {p.activo ? "Desactivar" : "Reactivar"}
+                        </Button>
+                      </div>
+                      <ul className="space-y-1">
+                        {p.numeros.map((n) => (
+                          <li key={n.id ?? "principal"} className="flex flex-wrap items-center gap-2 text-sm">
+                            <span className="font-mono">{n.whatsapp}</span>
+                            {n.principal ? <span className="text-xs text-gray-500">principal</span> : null}
+                            {p.numeros.length > 1 ? (
+                              <button type="button" onClick={() => quitar(p, n)} className="text-xs text-red-600 underline hover:text-red-800">
+                                Quitar
+                              </button>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          agregarOtroNumero(p);
+                        }}
+                        className="flex flex-wrap items-center gap-2"
+                      >
+                        <Input
+                          value={numeroNuevo[p.id] ?? ""}
+                          onChange={(e) => setNumeroNuevo({ ...numeroNuevo, [p.id]: e.target.value })}
+                          placeholder="Otro WhatsApp: +52 55 1234 5678"
+                          aria-label={`Otro WhatsApp de ${p.nombre}`}
+                          className="max-w-xs"
+                        />
+                        <Button type="submit" variant="secondary" disabled={!(numeroNuevo[p.id] ?? "").trim()}>
+                          Agregar número
+                        </Button>
+                      </form>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
           {conClave && (
             <form onSubmit={guardarClave} className="grid grid-cols-1 gap-4 rounded-lg border border-gray-200 p-4 sm:grid-cols-2 dark:border-gray-800">
               <p className="text-sm sm:col-span-2">
@@ -316,6 +456,9 @@ export default function AdminPage() {
                       <TableCell className="text-right">{f.personas}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex flex-wrap justify-end gap-2">
+                          <Button variant="secondary" onClick={() => abrirPersonas(f)}>
+                            Personas
+                          </Button>
                           <Button variant="secondary" onClick={() => abrirPersona(f)}>
                             Agregar persona
                           </Button>

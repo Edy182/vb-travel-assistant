@@ -147,6 +147,53 @@ export async function agregarPersona(franquicia: number, datos: Record<string, u
   return resultadoDe(await fetchAPI(`/api/crm/franquicias/${franquicia}/personas`, { method: "POST", body: JSON.stringify(datos) }));
 }
 
+/** Un WhatsApp de una persona: el principal (`id` null) o uno de los extra. */
+export interface NumeroPersona {
+  id: number | null;
+  whatsapp: string;
+  principal: boolean;
+}
+
+/** Una persona de una franquicia, con todos sus números (`/api/crm/franquicias/<id>/personas`, solo el administrador). */
+export interface PersonaDeFranquicia {
+  id: number;
+  nombre: string;
+  es_dueno: boolean;
+  activo: boolean;
+  email: string;
+  numeros: NumeroPersona[];
+}
+
+type ResultadoNumeros = { ok: true; numeros: NumeroPersona[] } | { ok: false; error: string };
+
+async function resultadoNumeros(res: Response): Promise<ResultadoNumeros> {
+  const cuerpo = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true, numeros: cuerpo.numeros ?? [] } : { ok: false, error: cuerpo.error || "No se pudo guardar." };
+}
+
+export async function getPersonasDeFranquicia(franquicia: number): Promise<PersonaDeFranquicia[]> {
+  const res = await fetchAPI(`/api/crm/franquicias/${franquicia}/personas`);
+  if (!res.ok) throw new Error(`personas ${res.status}`);
+  return (await res.json()).personas ?? [];
+}
+
+/** Otro WhatsApp para la misma persona: el bot le contesta a ese número como a ella. */
+export async function agregarNumero(franquicia: number, persona: number, whatsapp: string): Promise<ResultadoNumeros> {
+  return resultadoNumeros(await fetchAPI(`/api/crm/franquicias/${franquicia}/personas/${persona}/numeros`, { method: "POST", body: JSON.stringify({ whatsapp }) }));
+}
+
+/** Quita un número de una persona (`principal` para el principal: el siguiente pasa a serlo). Con un solo número no se puede: se desactiva a la persona. */
+export async function quitarNumero(franquicia: number, persona: number, numero: number | "principal"): Promise<ResultadoNumeros> {
+  return resultadoNumeros(await fetchAPI(`/api/crm/franquicias/${franquicia}/personas/${persona}/numeros/${numero}`, { method: "DELETE" }));
+}
+
+/** Desactiva o reactiva a una persona de cualquier franquicia. */
+export async function activarPersona(franquicia: number, persona: number, activo: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
+  const res = await fetchAPI(`/api/crm/franquicias/${franquicia}/personas/${persona}/activo`, { method: "POST", body: JSON.stringify({ activo }) });
+  const cuerpo = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true } : { ok: false, error: cuerpo.error || "No se pudo cambiar." };
+}
+
 /** Desactiva o reactiva a alguien, lo hace o le quita lo de dueño, o le cambia el nombre, el correo o la contraseña del panel. */
 export async function cambiarPersona(id: number, datos: Record<string, unknown>): Promise<Resultado> {
   return resultadoDe(await fetchAPI(`/api/crm/equipo/${id}`, { method: "PATCH", body: JSON.stringify(datos) }));
