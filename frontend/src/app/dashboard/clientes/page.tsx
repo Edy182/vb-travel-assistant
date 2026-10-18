@@ -14,7 +14,7 @@
  * de guiones. Sigue siendo la llave con la que un cliente no se duplica.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getClientes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
@@ -35,6 +35,13 @@ export default function ClientesPage() {
   const { datos: clientes, cargando } = useDatos<Cliente[]>(getClientes, []);
   const repetidos = clientes.filter((c) => c.vendidos > 1).length;
   const [etapa, setEtapa] = useState<Etapa | null>(null);
+  // El Resumen manda a una etapa con `?etapa=recurrente`: se lee una vez al abrir (sin `useSearchParams`, que pide un Suspense).
+  useEffect(() => {
+    const pedida = new URLSearchParams(window.location.search).get("etapa");
+    if (!pedida || !ORDEN_ETAPAS.includes(pedida as Etapa)) return;
+    const id = setTimeout(() => setEtapa(pedida as Etapa), 0);   // fuera del efecto mismo: React avisa si se cambia el estado dentro de él
+    return () => clearTimeout(id);
+  }, []);
   const cuantos = useMemo(() => {
     const n: Record<string, number> = {};
     for (const c of clientes) n[c.etapa] = (n[c.etapa] ?? 0) + 1;

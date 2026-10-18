@@ -219,7 +219,7 @@ export function ResumenClientes({ clientes }: { clientes: Cliente[] }) {
   );
 }
 
-/** Las cuatro etapas. `compacto`: solo lo que se mira cada día (cuántos, una línea y los primeros dos), sin el reparto, las frases ni las barras de cada tarjeta. */
+/** Las cuatro etapas. `compacto`: solo lo que se mira cada día (cuántos y una línea por etapa), sin el reparto, las frases, las barras ni la lista de nombres: los nombres están en Clientes. */
 export function EtapasClientes({ clientes, sinEncabezado, compacto }: { clientes: Cliente[]; sinEncabezado?: boolean; compacto?: boolean }) {
   if (clientes.length === 0) return null;
   const totalComision = suma(clientes, (c) => c.comision_mxn_estimado);
@@ -307,28 +307,65 @@ export function EtapasClientes({ clientes, sinEncabezado, compacto }: { clientes
                   {etapa === "prospecto" ? "Aún no compran" : "Sin comisión registrada"}
                 </p>
               )}
-              <ul className="mt-3 flex-1 space-y-1.5 border-t border-gray-100 pt-3 dark:border-gray-800">
-                {grupo.length === 0 ? (
-                  <li className="text-sm text-slate-500">Nadie por ahora</li>
-                ) : (
-                  grupo.slice(0, compacto ? 2 : MUESTRA).map((c) => (
-                    <li key={c.id} className="flex items-baseline justify-between gap-2 text-sm">
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate text-slate-950 dark:text-gray-50">{c.nombre}</span>
-                        {compacto ? null : <Puntos vendidos={c.vendidos} viajes={c.viajes} color={info.punto} />}
-                      </span>
-                      <span className="shrink-0 text-xs text-slate-500">{detalle(c)}</span>
-                    </li>
-                  ))
-                )}
-              </ul>
-              {grupo.length > (compacto ? 2 : MUESTRA) ? (
-                <p className="mt-2 text-xs text-slate-500">y {grupo.length - (compacto ? 2 : MUESTRA)} más</p>
-              ) : null}
+              {compacto ? null : (
+                <>
+                  <ul className="mt-3 flex-1 space-y-1.5 border-t border-gray-100 pt-3 dark:border-gray-800">
+                    {grupo.length === 0 ? (
+                      <li className="text-sm text-slate-500">Nadie por ahora</li>
+                    ) : (
+                      grupo.slice(0, MUESTRA).map((c) => (
+                        <li key={c.id} className="flex items-baseline justify-between gap-2 text-sm">
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <span className="truncate text-slate-950 dark:text-gray-50">{c.nombre}</span>
+                            <Puntos vendidos={c.vendidos} viajes={c.viajes} color={info.punto} />
+                          </span>
+                          <span className="shrink-0 text-xs text-slate-500">{detalle(c)}</span>
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                  {grupo.length > MUESTRA ? (
+                    <p className="mt-2 text-xs text-slate-500">y {grupo.length - MUESTRA} más</p>
+                  ) : null}
+                </>
+              )}
             </div>
           );
         })}
       </div>
     </section>
+  );
+}
+
+/**
+ * Los clientes por etapa en el Resumen, como lo presentan los paneles de CRM y de segmentos: una fila por etapa con su nombre, cuántos son, qué parte de la base es y una barra; nada de frases.
+ * Cada fila lleva a Clientes ya filtrado por esa etapa, y la regla de la etapa se lee al pasar el cursor. Las filas son las de «Destinos con más ventas»: un círculo a la izquierda (aquí con la cifra), el nombre
+ * y el dato a la derecha.
+ */
+export function EtapasEnLista({ clientes }: { clientes: Cliente[] }) {
+  const total = clientes.length;
+  const cuantos = (e: Etapa) => clientes.filter((c) => c.etapa === e).length;
+  return (
+    <ul className="grid gap-x-10 sm:grid-cols-2">
+      {ORDEN.map((e) => {
+        const info = ETAPAS[e];
+        const n = cuantos(e);
+        const parte = porciento(n, total);
+        return (
+          <li key={e} className="border-b border-slate-100 last:border-0 sm:[&:nth-last-child(2):nth-child(odd)]:border-0">
+            <Link href={`/dashboard/clientes?etapa=${e}`} title={info.regla} className="-mx-2 flex items-center gap-3 rounded-md px-2 py-3 transition hover:bg-slate-50">
+              <span className={`flex size-9 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold tabular-nums ${info.color}`}>{n}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-medium text-slate-950">{info.etiqueta}</span>
+                <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-slate-100">
+                  <span className={`block h-full rounded-full ${info.punto}`} style={{ width: `${n > 0 ? Math.max(parte, 4) : 0}%` }} />
+                </span>
+              </span>
+              <span className="shrink-0 text-xs tabular-nums text-slate-500">{parte} %</span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

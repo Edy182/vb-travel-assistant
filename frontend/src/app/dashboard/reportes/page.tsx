@@ -17,16 +17,21 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import { getReportes } from "@/lib/api";
+import { getComisiones, getReportes, getVentas } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { paleta } from "@/lib/paleta";
 import { useSesion } from "@/hooks/useSesion";
-import { lineasConEstimado, mes, montosDe } from "@/components/panel";
+import { dinero, lineasConEstimado, mes, montosDe } from "@/components/panel";
+import { comisionPorProveedor, embudoDe, mesDe, serieMensual, type FilaComision, type ViajeConProveedor } from "@/lib/analisis";
 import { PageTransition } from "@/components/page-transition";
 
 // La barra carga aparte (comparte módulo con `recharts`): la pantalla abre con sus números y la barra llega después.
 const CategoryBar = dynamic(() => import("@/components/tremor/charts").then((m) => m.CategoryBar), { ssr: false, loading: () => <div className="h-14 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" /> });
-import { Encabezado, Fondo, Tarjeta, Vacio, SinPermiso } from "@/components/tremor/shell";
+const carga = () => <div className="h-56 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" />;
+const AreaChart = dynamic(() => import("@/components/tremor/charts").then((m) => m.AreaChart), { ssr: false, loading: carga });
+const BarList = dynamic(() => import("@/components/tremor/charts").then((m) => m.BarList), { ssr: false, loading: carga });
+const Embudo = dynamic(() => import("@/components/tremor/charts").then((m) => m.Embudo), { ssr: false, loading: carga });
+import { Encabezado, Fondo, SinDatos, Tarjeta, Vacio, SinPermiso } from "@/components/tremor/shell";
 import { CajaV0 } from "@/components/inicio";
 import {
   Select,
@@ -59,6 +64,12 @@ interface Reportes {
 const VACIO: Reportes = {
   por_estatus: [], motivos: [], por_mes: [], errores_captura: 0,
 };
+
+/** Lo que las gráficas de ventas por mes y de comisión por proveedor leen: los viajes y las filas por mes de Comisiones (los mismos de otras pantallas, ningún endpoint nuevo). Un fallo deja la gráfica sin datos, no la pantalla. */
+async function cargarGraficas(): Promise<{ viajes: ViajeConProveedor[]; comisiones: FilaComision[] }> {
+  const [v, c] = await Promise.allSettled([getVentas(), getComisiones()]);
+  return { viajes: v.status === "fulfilled" ? v.value ?? [] : [], comisiones: c.status === "fulfilled" ? c.value ?? [] : [] };
+}
 
 function porcentaje(parte: number, total: number) {
   if (!total) return "—";
@@ -95,6 +106,7 @@ export default function ReportesPage() {
     }
     recargar();
   }, [periodo, recargar]);
+  const { datos: graficas } = useDatos(cargarGraficas, { viajes: [] as ViajeConProveedor[], comisiones: [] as FilaComision[] });
   const porMes = datos.por_mes;
   const etiquetaPeriodo = PERIODOS.find((p) => p.valor === periodo)?.etiqueta ?? "";
 
@@ -109,6 +121,14 @@ export default function ReportesPage() {
   // La conversión es de lo CERRADO: vendido entre vendido más perdido o cancelado. Una cotización perdida
   // también fue una oportunidad y resta; lo que sigue abierto no cuenta hasta que se cierre.
   const conversion = porcentaje(vendidas, vendidas + perdidas + canceladas);
+  // Las gráficas siguen el periodo de la pantalla: los últimos N meses («Todo» muestra los últimos 12).
+  const mesesElegidos = periodo === TODO ? 12 : Number(periodo);
+  const hoy = new Date();
+  const serieMes = serieMensual(graficas.comisiones, mesesElegidos, hoy);
+  const mesesConVentas = serieMes.filter((p) => p.vendido > 0).length;
+  const porProveedor = comisionPorProveedor(graficas.viajes, periodo === TODO ? null : `${mesDe(new Date(hoy.getFullYear(), hoy.getMonth() - (mesesElegidos - 1), 1))}-01`);
+  const embudo = embudoDe(Object.fromEntries(datos.por_estatus.map((x) => [x.estatus, x.n])));
+  const pesos = (n: number) => dinero(n, "MXN");
   const filaVendida = datos.por_estatus.find((x) => x.estatus === "vendida");
   const vendido = lineasConEstimado(montosDe(filaVendida?.monto_por_moneda), filaVendida?.monto_mxn_estimado);
 
@@ -173,6 +193,33 @@ export default function ReportesPage() {
                   ]}
                 />
               </CajaV0>
+
+              <CajaV0 titulo="Ventas por mes" className="shadow-none">
+                {mesesConVentas >= 2 ? (
+                  <AreaChart
+                    data={serieMes}
+                    indice="mes"
+                    series={[
+                      { clave: "vendido", nombre: "Vendido" },
+                      { clave: "comision", nombre: "Comisión", color: paleta.hex.secundario },
+                    ]}
+                    formato={pesos}
+                  />
+                ) : (
+                  <SinDatos texto="Cuando haya ventas en dos meses distintos, aquí se dibuja cómo van." />
+                )}
+              </CajaV0>
+
+              <div className="grid gap-5 xl:grid-cols-2">
+                <CajaV0 titulo="Embudo de ventas" className="shadow-none">
+                  <Embudo pasos={embudo} />
+                </CajaV0>
+                {permisos.ver_comisiones && (
+                  <CajaV0 titulo="Comisión por proveedor" className="shadow-none">
+                    {porProveedor.length > 0 ? <BarList items={porProveedor} formato={pesos} /> : <SinDatos texto="Aún no hay ventas con proveedor y comisión." className="py-8" />}
+                  </CajaV0>
+                )}
+              </div>
 
               <CajaV0 titulo="Por mes" sinRelleno>
                 <div>

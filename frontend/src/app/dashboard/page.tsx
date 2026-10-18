@@ -13,30 +13,24 @@
  */
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
 } from "@remixicon/react";
-import { RiArrowRightLine } from "@remixicon/react";
 import { getReportes, getComisiones, getVentas, getProximos, getClientes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { paleta } from "@/lib/paleta";
 import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
-import { EtapasClientes, ResumenClientes } from "@/components/etapas-clientes";
-import { AvisoError, CajaV0, Divulgacion, EncabezadoInicio, EsqueletoInicio, EstadoVacio, FiltroPeriodo, PanelAtencion, TablaOperativa, TarjetaDestinos, TarjetaSeguimiento, enlaceWhatsApp, type FilaOperativa, type PestanaOperativa } from "@/components/inicio";
+import { AvisoError, EncabezadoInicio, EsqueletoInicio, FiltroPeriodo, PanelAtencion, TablaOperativa, TarjetaDestinos, TarjetaReactivar, TarjetaSeguimiento, enlaceWhatsApp, type FilaOperativa, type PestanaOperativa } from "@/components/inicio";
 import { RiFileList3Line, RiHandCoinLine, RiPercentLine } from "@remixicon/react";
 import type { Cliente } from "@/components/tabla/columnas-clientes";
 import { PageTransition } from "@/components/page-transition";
-import { SinDatos, Tarjeta } from "@/components/tremor/shell";
+import { Tarjeta } from "@/components/tremor/shell";
 
 // Las gráficas cargan aparte (arrastran `recharts`): la portada abre con sus tarjetas y tablas, y las gráficas llegan después.
 const carga = () => <div className="h-56 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" />;
-const AreaChart = dynamic(() => import("@/components/tremor/charts").then((m) => m.AreaChart), { ssr: false, loading: carga });
-const BarList = dynamic(() => import("@/components/tremor/charts").then((m) => m.BarList), { ssr: false, loading: carga });
 const CategoryBar = dynamic(() => import("@/components/tremor/charts").then((m) => m.CategoryBar), { ssr: false, loading: () => <div className="h-10 animate-pulse rounded-md bg-gray-100 dark:bg-gray-900" /> });
-const Embudo = dynamic(() => import("@/components/tremor/charts").then((m) => m.Embudo), { ssr: false, loading: carga });
 const LineaDeSalidas = dynamic(() => import("@/components/tremor/charts").then((m) => m.LineaDeSalidas), { ssr: false, loading: carga });
 interface Viaje {
   id: number;
@@ -216,6 +210,7 @@ export default function ResumenPage() {
   const antes = totalDe(ventana.ad, ventana.ah);
   const cambioDe = (a: number, b: number) => (a > 0 && b > 0 ? { pct: ((a - b) / b) * 100, contra: ventana.contra } : undefined);
 
+  const inactivos = clientes.filter((c) => c.etapa === "inactivo").length;
   const abiertas = viajes.filter((v) => v.estatus === "cotizada" && !v.opcion_oculta).length;   // un viaje con varias opciones abiertas cuenta una vez
   // La comisión de lo que todavía no sale. No se dice si está cobrada o no:
   // depende de a quién le pagó el cliente. Si depositó a la agencia, el
@@ -223,29 +218,8 @@ export default function ResumenPage() {
   // sistema no sabe cuál de las dos fue, así que da el número y ya.
   const comisionPorSalir = sumarPorMoneda(porSalir, (v) => v.comision, (v) => v.moneda_comision ?? v.moneda);
 
-  // Las gráficas se arman con lo que ya trae la pantalla (las filas por mes de Comisiones y la lista de viajes):
-  // ningún endpoint nuevo. En pesos: lo que está en pesos, tal cual, y lo demás con su estimado; sin estimado cuenta cero.
-  const meses12 = Array.from({ length: 12 }, (_, i) => mesDe(new Date(hoy.getFullYear(), hoy.getMonth() - 11 + i, 1)));
-  const serieMes = meses12.map((m) => {
-    const filas = comisiones.filter((c) => c.mes === m);
-    return {
-      mes: mes(m).split(" ")[0].slice(0, 3),
-      vendido: filas.reduce((s, c) => s + (c.moneda === "MXN" ? c.vendido : c.vendido_mxn_estimado ?? 0), 0),
-      comision: filas.reduce((s, c) => s + ((c.moneda_comision ?? c.moneda) === "MXN" ? c.comision : c.comision_mxn_estimado ?? 0), 0),
-      viajes: filas.reduce((s, c) => s + (c.viajes || 0), 0),
-    };
-  });
-  const mesesConVentas = serieMes.filter((p) => p.vendido > 0).length;
   const vendidas = viajes.filter((v) => v.estatus === "vendida");
   const pesos = (n: number) => dinero(n, "MXN");
-  const porProveedor = Object.entries(
-    vendidas.reduce<Record<string, number>>((acc, v) => {
-      const nombre = (v.proveedor || "").trim();
-      if (!nombre || /^sin dato$/i.test(nombre) || !v.comision || (v.moneda_comision ?? v.moneda) !== "MXN") return acc;
-      acc[nombre] = (acc[nombre] ?? 0) + v.comision;
-      return acc;
-    }, {})
-  ).map(([nombre, valor]) => ({ nombre, valor })).sort((a, b) => b.valor - a.valor).slice(0, 5);
   const porDestino = Object.entries(
     vendidas.reduce<Record<string, { n: number; gente: string[] }>>((acc, v) => {
       if (v.destino) {
@@ -256,15 +230,6 @@ export default function ResumenPage() {
       return acc;
     }, {})
   ).map(([nombre, d]) => ({ nombre, valor: d.n, gente: d.gente })).sort((a, b) => b.valor - a.valor).slice(0, 5);
-
-  // El embudo: todo lo que se cotizó, lo que ya se cerró (de un modo o de otro) y lo que se vendió.
-  const cotizadasEnTotal = Object.values(porEstatus).reduce((s, n) => s + n, 0);
-  const cerradasEnTotal = cerradas;
-  const embudo = [
-    { etiqueta: "Cotizaciones", valor: cotizadasEnTotal },
-    { etiqueta: "Ya cerradas", valor: cerradasEnTotal },
-    { etiqueta: "Vendidas", valor: porEstatus.vendida ?? 0 },
-  ];
 
   // Antigüedad de saldos, en pesos: lo que está en pesos, tal cual; lo demás al tipo de cambio de hoy, y sin tipo de cambio cuenta cero (como en las gráficas de arriba).
   const saldo = (v: PorLiquidar) => {
@@ -453,69 +418,26 @@ export default function ResumenPage() {
                 <Tarjeta
                   etiqueta="Conversión"
                   valor={conversion}
-                  pie={cerradasEnTotal ? `${porEstatus.vendida ?? 0} de ${cerradasEnTotal} cerradas` : `${abiertas} sin cerrar`}
-                  anillo={cerradasEnTotal ? ((porEstatus.vendida ?? 0) / cerradasEnTotal) * 100 : 0}
+                  pie={cerradas ? `${porEstatus.vendida ?? 0} de ${cerradas} cerradas` : `${abiertas} sin cerrar`}
+                  anillo={cerradas ? ((porEstatus.vendida ?? 0) / cerradas) * 100 : 0}
                   icono={RiPercentLine}
                 />
               </div>
 
-              <div className="mt-8 grid gap-6 xl:grid-cols-[1fr_1.35fr]">
+              <div className="mt-5 grid gap-5 xl:grid-cols-[1fr_1.35fr]">
                 <TarjetaDestinos destinos={porDestino} />
                 <TarjetaSeguimiento cotizaciones={abiertasLista.slice(0, 3)} total={abiertasLista.length} />
               </div>
 
-              <div className="mt-8">
+              <div className="mt-5">
                 <TablaOperativa titulo="Viajes y cobranza" pestanas={pestanas} />
               </div>
 
-              <div className="mt-8">
-                <CajaV0
-                  titulo="Tus clientes por etapa"
-                  derecha={
-                    <Link href="/dashboard/clientes" className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-cyan-700 transition hover:bg-cyan-50">
-                      Ver todos <RiArrowRightLine className="size-3" />
-                    </Link>
-                  }
-                >
-                  {clientes.length > 0 ? <EtapasClientes clientes={clientes} sinEncabezado compacto /> : <EstadoVacio titulo="Aún no hay clientes" texto="Los clientes se crean solos cuando registras una cotización por WhatsApp." cta={{ texto: "Ver los viajes", href: "/dashboard/viajes" }} />}
-                </CajaV0>
-              </div>
-
-              {/* Lo secundario va plegado (divulgación progresiva): se abre con un clic y no estorba mientras se decide a quién escribirle. */}
-              <div className="mt-8">
-                <Divulgacion titulo="Análisis">
-                  {clientes.length > 0 ? (
-                    <CajaV0 titulo="Clientes y comisión por etapa" className="shadow-none">
-                      <ResumenClientes clientes={clientes} />
-                    </CajaV0>
-                  ) : null}
-                  <CajaV0 titulo="Ventas por mes" className="shadow-none">
-                    {mesesConVentas >= 2 ? (
-                      <AreaChart
-                        data={serieMes}
-                        indice="mes"
-                        series={[
-                          { clave: "vendido", nombre: "Vendido" },
-                          { clave: "comision", nombre: "Comisión", color: paleta.hex.secundario },
-                        ]}
-                        formato={pesos}
-                      />
-                    ) : (
-                      <SinDatos texto="Cuando haya ventas en dos meses distintos, aquí se dibuja cómo van." />
-                    )}
-                  </CajaV0>
-                  <div className="grid gap-5 xl:grid-cols-2">
-                    <CajaV0 titulo="Embudo de ventas" className="shadow-none">
-                      <Embudo pasos={embudo} />
-                    </CajaV0>
-                    {permisos.ver_comisiones && (
-                      <CajaV0 titulo="Comisión por proveedor" className="shadow-none">
-                        {porProveedor.length > 0 ? <BarList items={porProveedor} formato={pesos} /> : <SinDatos texto="Aún no hay ventas con proveedor y comisión." className="py-8" />}
-                      </CajaV0>
-                    )}
-                  </div>
-                </Divulgacion>
-              </div>
+              {inactivos > 0 ? (
+                <div className="mt-5">
+                  <TarjetaReactivar cuantos={inactivos} />
+                </div>
+              ) : null}
             </>
           )}
         </div>
