@@ -21,7 +21,8 @@ from dataclasses import dataclass, field
 import phonenumbers
 import psycopg
 
-from staff_bot_v2.nodes.resolve_supplier import normalize_supplier_name
+from staff_bot_v2.nodes.resolve_supplier import directory_entry, normalize_supplier_name
+from staff_bot_v2.operation_data import proper_name
 
 DEFAULT_REGION = "MX"
 EMAIL_SHAPE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -127,23 +128,26 @@ def usage_count(conn, tenant_id: int, *, supplier_id: int | None = None, contact
 
 def _insert_contacts(cur, tenant_id: int, salesperson_id: int, supplier_id: int, contacts: list[NewContact], saved: Saved, proposal_id: int | None = None) -> None:
     for contact in contacts:
+        written = (proper_name(contact.name) or "")[:MAX_NAME]
         if contact.phone:   # the same phone twice on one supplier is the same person: said, not duplicated
             cur.execute("SELECT 1 FROM supplier_contacts WHERE tenant_id = %s AND supplier_id = %s AND phone_e164 = %s AND deleted_at IS NULL", (tenant_id, supplier_id, contact.phone))
             if cur.fetchone():
-                saved.skipped.append(contact.name)
+                saved.skipped.append(written)
                 continue
         cur.execute("INSERT INTO supplier_contacts (tenant_id, supplier_id, name, phone_e164, email) VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                    (tenant_id, supplier_id, contact.name[:MAX_NAME], contact.phone, contact.email))
+                    (tenant_id, supplier_id, written, contact.phone, contact.email))
         contact_id = cur.fetchone()[0]
-        _history(cur, tenant_id, salesperson_id, "contact", contact_id, "contact_added", after=contact.name, proposal_id=proposal_id)
-        saved.added.append(contact.name)
+        _history(cur, tenant_id, salesperson_id, "contact", contact_id, "contact_added", after=written, proposal_id=proposal_id)
+        saved.added.append(written)
 
 
 def create_supplier(conn, tenant_id: int, salesperson_id: int, name: str, contacts: list[NewContact], *, commit: bool = True) -> Saved:
     """A new supplier, with the contacts that came with it (rule 3: it may have none). The unique name is the database's: a duplicate raises `SupplierConflict`."""
-    clean = " ".join(name.split())[:MAX_NAME]
+    clean = (proper_name(name) or "")[:MAX_NAME]
     try:
         with conn.cursor() as cur:
+            if directory_entry(cur, tenant_id, clean) is not None:   # «HotelDO» is «Hotel Do»: the compact key, not only the exact normalized name
+                raise SupplierConflict("ya hay un proveedor con ese nombre")
             cur.execute("INSERT INTO suppliers (tenant_id, name, normalized_name) VALUES (%s, %s, %s) RETURNING id", (tenant_id, clean, normalize_supplier_name(clean)))
             supplier_id = cur.fetchone()[0]
             _history(cur, tenant_id, salesperson_id, "supplier", supplier_id, "supplier_added", after=clean)
@@ -180,13 +184,16 @@ def add_contacts(conn, tenant_id: int, salesperson_id: int, supplier_id: int, co
 
 def rename_supplier(conn, tenant_id: int, salesperson_id: int, supplier_id: int, new_name: str, *, commit: bool = True) -> tuple[str, str]:
     """(before, after). Operations already registered keep the old name (decision 7). The new name must not be another active supplier's: the database says so."""
-    clean = " ".join(new_name.split())[:MAX_NAME]
+    clean = (proper_name(new_name) or "")[:MAX_NAME]
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT name FROM suppliers WHERE id = %s AND tenant_id = %s AND deleted_at IS NULL FOR UPDATE", (supplier_id, tenant_id))
             row = cur.fetchone()
             if row is None:
                 raise SupplierConflict("ese proveedor ya no está en el directorio")
+            other = directory_entry(cur, tenant_id, clean)
+            if other is not None and other[0] != supplier_id:
+                raise SupplierConflict("ya hay otro proveedor con ese nombre")
             cur.execute("UPDATE suppliers SET name = %s, normalized_name = %s, version = version + 1, updated_at = now() WHERE id = %s AND tenant_id = %s",
                         (clean, normalize_supplier_name(clean), supplier_id, tenant_id))
             _history(cur, tenant_id, salesperson_id, "supplier", supplier_id, "supplier_renamed", field_name="name", before=row[0], after=clean)

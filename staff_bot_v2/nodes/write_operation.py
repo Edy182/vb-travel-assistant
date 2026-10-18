@@ -23,8 +23,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from staff_bot_v2.nodes.resolve_supplier import normalize_supplier_name
-from staff_bot_v2.operation_data import Kind, OperationData, clean_name, closed_history, missing, problems
+from staff_bot_v2.nodes.resolve_supplier import directory_entry, normalize_supplier_name
+from staff_bot_v2.operation_data import Kind, OperationData, clean_name, closed_history, missing, problems, proper_name
 
 
 class NotReadyError(ValueError):
@@ -65,7 +65,7 @@ def next_folio(cur, tenant_id: int) -> int:
 
 def find_or_create_client(cur, tenant_id: int, name: str, phone: str | None) -> tuple[int, bool]:
     """(client id, created). Works on an open cursor: it is part of the caller's transaction."""
-    name = clean_name(name)
+    name = proper_name(name)
     if not name:
         raise ValueError("a client needs a name")
     if phone:
@@ -204,14 +204,17 @@ def find_repeat(conn, tenant_id: int, *, client_name: str, client_phone: str | N
 
 
 def find_or_create_supplier(cur, tenant_id: int, salesperson_id: int, name: str | None, proposal_id: int | None) -> int:
-    """The directory entry of this franchise with that name (accents, case and punctuation ignored), created if there is none. Runs inside the
+    """The directory entry of this franchise with that name (accents, case, punctuation and spaces ignored: `directory_entry`), created if there is none, written as a proper name. Runs inside the
     registration's transaction, so a registration that fails leaves no supplier behind; two at once find the same one (the partial unique index)."""
     normalized = normalize_supplier_name(name)
     if not normalized:
         raise NotReadyError("a supplier name with no letters or digits can't become a directory entry")
+    entry = directory_entry(cur, tenant_id, name)
+    if entry is not None:
+        return entry[0]
     cur.execute("INSERT INTO suppliers (tenant_id, name, normalized_name) VALUES (%s, %s, %s) "
                 "ON CONFLICT (tenant_id, normalized_name) WHERE deleted_at IS NULL DO NOTHING RETURNING id",
-                (tenant_id, clean_name(name), normalized))
+                (tenant_id, proper_name(name), normalized))
     row = cur.fetchone()
     if row is not None:
         cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, proposal_id, status) "
@@ -236,12 +239,22 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
         with conn.cursor() as cur:
             folio = next_folio(cur, tenant_id)  # FIRST, on purpose: its row lock serialises the whole registration of this franchise until the commit
             supplier_id = data.supplier_id
+            supplier_text = data.supplier_name
             if supplier_id is not None:  # the foreign key doesn't tie a supplier to the franchise: this does
-                cur.execute("SELECT 1 FROM suppliers WHERE id = %s AND tenant_id = %s AND deleted_at IS NULL", (supplier_id, tenant_id))
-                if cur.fetchone() is None:
+                cur.execute("SELECT name FROM suppliers WHERE id = %s AND tenant_id = %s AND deleted_at IS NULL", (supplier_id, tenant_id))
+                entry = cur.fetchone()
+                if entry is None:
                     raise NotReadyError(f"supplier {supplier_id} is not an active supplier of this franchise")
-            elif is_sale and clean_name(data.supplier_name):  # the table requires a directory supplier on a sale: a name that was typed becomes an entry (the summary said so)
-                supplier_id = find_or_create_supplier(cur, tenant_id, salesperson_id, data.supplier_name, proposal_id)
+                supplier_text = entry[0]
+            elif clean_name(data.supplier_name):  # a name that was typed is the directory entry it IS (found by its compact key); a sale needs one, so it becomes an entry when there is none (the summary said so)
+                found = directory_entry(cur, tenant_id, data.supplier_name)
+                if found is not None:
+                    supplier_id, supplier_text = found
+                elif is_sale:
+                    supplier_id = find_or_create_supplier(cur, tenant_id, salesperson_id, data.supplier_name, proposal_id)
+                    supplier_text = directory_entry(cur, tenant_id, data.supplier_name)[1]
+                else:
+                    supplier_text = proper_name(data.supplier_name)
             elif is_sale and not (closed_history(data, today) and "supplier" in data.unknown_fields):
                 raise NotReadyError("a sale needs a supplier")   # `missing` already says it; this keeps the write from relying on it
             if data.client_id is not None:  # a client the person confirmed is the one: the foreign key does not tie it to the franchise, this does
@@ -272,18 +285,18 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
                  None if is_sale else when, when if is_sale else None, data.departure_date, data.return_date,
                  data.payment_due_date, data.adults or 0, data.children or 0, list(data.children_ages),
                  None if is_sale else data.price, data.price if is_sale else None, data.commission, data.commission_currency,
-                 data.currency or "MXN", supplier_id, data.supplier_name or "",
+                 data.currency or "MXN", supplier_id, supplier_text or "",
                  data.booking_number or "", data.notes or "", "month" if data.operation_date_precision == "month" else "day", settled, alternative_of))
             (operation_id,) = cur.fetchone()
             if data.alternative_answer in ("alternative", "separate"):   # what the person decided stays on record (the base to measure the rule with)
                 cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, after, proposal_id, status) VALUES (%s, %s, 'operation', %s, 'alternative_answer', 'alternative_of', %s, %s, 'ok')",
                             (tenant_id, salesperson_id, operation_id, data.alternative_answer, proposal_id))
             cur.execute("INSERT INTO passengers (tenant_id, operation_id, name, type, is_primary) VALUES (%s, %s, %s, 'adult', TRUE)",
-                        (tenant_id, operation_id, clean_name(data.primary_passenger)))
+                        (tenant_id, operation_id, proper_name(data.primary_passenger)))
             for extra in data.extra_passengers:
                 if clean_name(extra):
                     cur.execute("INSERT INTO passengers (tenant_id, operation_id, name, type) VALUES (%s, %s, %s, 'adult')",
-                                (tenant_id, operation_id, clean_name(extra)))
+                                (tenant_id, operation_id, proper_name(extra)))
             cur.execute(
                 "INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, proposal_id, status) "
                 "VALUES (%s, %s, 'operation', %s, 'created', %s, 'ok')",

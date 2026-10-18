@@ -143,7 +143,7 @@ def test_a_sale_with_a_supplier_name_creates_the_directory_entry_in_the_same_tra
     tenant, person = who
     written = write_operation(conn, tenant, person, sale(conn, tenant, supplier_id=None, supplier_name="Mundo  Maya."), today=TODAY, proposal_id=None)
     [(supplier_id, name)] = _row(conn, "SELECT supplier_id, supplier_name FROM operations WHERE id = %s", (written.operation_id,))
-    assert name == "Mundo  Maya." and supplier_id is not None
+    assert name == "Mundo Maya." and supplier_id is not None   # the operation keeps the DIRECTORY's name, not the raw text (2026-10-17)
     assert _row(conn, "SELECT name, normalized_name FROM suppliers WHERE id = %s", (supplier_id,)) == [("Mundo Maya.", "mundo maya")]
     assert _row(conn, "SELECT count(*) FROM history WHERE tenant_id = %s AND entity = 'supplier' AND entity_id = %s AND action = 'created'",
                 (tenant, supplier_id)) == [(1,)]

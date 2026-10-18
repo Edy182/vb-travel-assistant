@@ -147,6 +147,20 @@ def clean_name(name: str | None) -> str | None:
     return text or None
 
 
+_NAME_PARTICLES = frozenset({"de", "del", "la", "las", "los", "y", "e", "van", "von", "da", "di", "du", "le"})
+
+
+def proper_name(name: str | None) -> str | None:
+    """A name of a person or a business written the way it is written: «julian rivas» -> «Julian Rivas», «maria de la luz» -> «Maria de la Luz» (Edgar, 2026-10-17: people type names in lower case and the system must not
+    keep them so). Deterministic, no model. Only a name with NO capital letter at all is changed: whoever wrote «McDonald», «DuArte» or «JULIAN» chose it, and a rule that «fixes» it would be wrong more often than right.
+    The accents it cannot restore (julian -> Julián) are not guessed here."""
+    text = clean_name(name)
+    if not text or text != text.lower():
+        return text
+    words = text.split(" ")
+    return " ".join(w if i and w in _NAME_PARTICLES else re.sub(r"(^|[-'’])([^\W\d_])", lambda m: m.group(1) + m.group(2).upper(), w) for i, w in enumerate(words))
+
+
 def has_last_name(name: str | None) -> bool:
     """At least two words made of letters: 'Julián Rivas' yes, 'Julián' no, 'J.' no, '1234' no. **'Familia Zapata Burgos' is not a passenger**
     (Edgar, 2026-09-29: the bot asks for the full name of the primary passenger): a family has no first name to file the sale under."""
