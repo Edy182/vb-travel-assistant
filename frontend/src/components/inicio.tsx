@@ -19,7 +19,6 @@ import { ArrowUpRight, ChevronDown, Filter, Inbox, MessageCircle, TriangleAlert 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { PilaDeAvatares } from "@/components/identidad";
 import { paisDe } from "@/lib/destinos";
 import { saludoDe } from "@/lib/atmosferas";
 import { cx } from "@/lib/tremor";
@@ -180,7 +179,7 @@ export function EncabezadoInicio({ nombre, resumen, filtro }: { nombre: string; 
     ? `${new Intl.DateTimeFormat("es-MX", { weekday: "long" }).format(ahora)} · ${new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "long", year: "numeric" }).format(ahora)} · ${new Intl.DateTimeFormat("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false }).format(ahora)}`
     : " ";
   return (
-    <div className="relative mb-5 flex flex-wrap items-end justify-between gap-4">
+    <div className="relative mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
         <p className="mb-2 font-mono text-[10px] uppercase tracking-[.18em] text-slate-500">{fecha}</p>
         <h1 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">
@@ -263,17 +262,11 @@ export function FiltroPeriodo({
   );
 }
 
-/** La franja de lo que hay que atender: lo vencido va en pastilla roja, lo demás en texto con su punto. Si no hay nada, lo dice en verde. */
+/** La franja de lo que hay que atender: lo vencido va en pastilla roja, lo demás en texto con su punto. Si no hay nada que atender, no dice nada (sin noticias, buenas noticias). */
 export function PanelAtencion({ items }: { items: { texto: string; tono: "rojo" | "ambar" }[] }) {
-  if (items.length === 0) {
-    return (
-      <div className="mb-5 flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-800">
-        <PuntoVivo /> Todo al corriente: sin saldos vencidos ni salidas esta semana.
-      </div>
-    );
-  }
+  if (items.length === 0) return null;
   return (
-    <div className="mb-5 flex items-center gap-2 overflow-x-auto rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-slate-700">
+    <div className="mb-6 flex items-center gap-2 overflow-x-auto rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-slate-700">
       <span className="flex shrink-0 items-center gap-1.5 font-medium uppercase text-amber-800">
         <PuntoVivo tono="bg-amber-500" /> Para atender
       </span>
@@ -296,43 +289,39 @@ export function PanelAtencion({ items }: { items: { texto: string; tono: "rojo" 
   );
 }
 
-/** Los destinos con más viajes vendidos («Top destination velocity» del diseño), con la gente que los compró y el atajo a sus viajes. */
+/** Un enlace discreto a la lista completa. */
+function VerTodos({ href, texto = "Ver todos" }: { href: string; texto?: string }) {
+  return (
+    <Link href={href} className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-cyan-700 transition hover:bg-cyan-50">
+      {texto} <ArrowUpRight className="size-3" aria-hidden />
+    </Link>
+  );
+}
+
+/** Los tres destinos con más viajes vendidos: el nombre y cuántos, nada más. */
 export function TarjetaDestinos({ destinos }: { destinos: { nombre: string; valor: number; gente: string[] }[] }) {
   return (
     <Card className="border-slate-200/80 bg-white shadow-sm">
-      <CardHeader className="flex flex-row items-center justify-between p-4 pb-2">
+      <CardHeader className="flex flex-row items-center justify-between p-5 pb-3">
         <div>
-          <CardTitle className="text-sm text-slate-950">Destinos con más ventas</CardTitle>
-          <p className="mt-1 text-[11px] text-slate-500">Dónde se está vendiendo más, y a quién</p>
+          <CardTitle className="text-sm font-semibold text-slate-950">Destinos con más ventas</CardTitle>
+          <p className="mt-1 text-[11px] text-slate-500">Lo que más se ha vendido</p>
         </div>
-        {destinos.length > 0 ? (
-          <Badge variant="outline" className="gap-1 border-slate-200/80 text-[10px] text-emerald-800">
-            <PuntoVivo /> {destinos.reduce((s, d) => s + d.valor, 0)} VIAJES
-          </Badge>
-        ) : null}
+        {destinos.length > 0 ? <VerTodos href="/dashboard/viajes" /> : null}
       </CardHeader>
-      <CardContent className="flex flex-col gap-2 p-4 pt-2">
+      <CardContent className="flex flex-col p-5 pt-2">
         {destinos.length === 0 ? (
           <EstadoVacio titulo="Aún no hay viajes vendidos" texto="Cuando cierres una venta, aquí verás qué destinos se mueven más." cta={{ texto: "Ver las cotizaciones", href: "/dashboard/viajes" }} />
         ) : (
           destinos.slice(0, 3).map((d) => (
-            <div key={d.nombre} className="flex items-center gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3">
+            <div key={d.nombre} className="flex items-center gap-3 border-b border-slate-100 py-3 first:pt-0 last:border-0 last:pb-0">
               <span className={cx("flex size-9 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold text-slate-700", TONOS_DESTINO[hash(d.nombre) % TONOS_DESTINO.length])}>
                 {paisDe(d.nombre) ?? "··"}
               </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-slate-950">{d.nombre}</p>
-                <p className="text-[11px] text-slate-500">
-                  {d.valor} {d.valor === 1 ? "viaje vendido" : "viajes vendidos"}
-                </p>
-              </div>
-              <PilaDeAvatares nombres={d.gente} />
-              <Link
-                href={`/dashboard/viajes?q=${encodeURIComponent(d.nombre)}`}
-                className="inline-flex h-7 shrink-0 items-center rounded-md border border-slate-200/80 bg-white px-2 text-[10px] font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                Ver viajes
-              </Link>
+              <p className="min-w-0 flex-1 truncate text-xs font-medium text-slate-950">{d.nombre}</p>
+              <p className="shrink-0 text-xs tabular-nums text-slate-500">
+                {d.valor} {d.valor === 1 ? "viaje" : "viajes"}
+              </p>
             </div>
           ))
         )}
@@ -353,35 +342,34 @@ export interface CotizacionPorSeguir {
 
 const haceDias = (n: number) => (n <= 0 ? "hoy" : n === 1 ? "hace 1 día" : n < 60 ? `hace ${n} días` : `hace ${Math.round(n / 30)} meses`);
 
-/** Las cotizaciones abiertas que llevan más tiempo esperando respuesta («Lead heatmap · urgent actions» del diseño): cada una con su botón de WhatsApp, a un clic, con el mensaje ya escrito. */
+/** Las tres cotizaciones abiertas que llevan más tiempo esperando respuesta, cada una con su botón de WhatsApp a un clic con el mensaje ya escrito; «Ver todos» cuando hay más. */
 export function TarjetaSeguimiento({ cotizaciones, total }: { cotizaciones: CotizacionPorSeguir[]; total: number }) {
   return (
     <Card className="border-slate-200/80 bg-white shadow-sm">
-      <CardHeader className="flex flex-row items-center justify-between p-4 pb-2">
+      <CardHeader className="flex flex-row items-center justify-between p-5 pb-3">
         <div>
-          <CardTitle className="text-sm text-slate-950">Cotizaciones por seguir</CardTitle>
-          <p className="mt-1 text-[11px] text-slate-500">Las que llevan más tiempo esperando respuesta del cliente</p>
+          <CardTitle className="text-sm font-semibold text-slate-950">Cotizaciones por seguir</CardTitle>
+          <p className="mt-1 text-[11px] text-slate-500">Las que más llevan esperando respuesta</p>
         </div>
-        {total > 0 ? <Badge className="bg-amber-50 text-[10px] text-amber-800">{total} {total === 1 ? "necesita atención" : "necesitan atención"}</Badge> : null}
+        {total > cotizaciones.length ? <VerTodos href="/dashboard/viajes" texto={`Ver todos (${total})`} /> : null}
       </CardHeader>
-      <CardContent className="flex flex-col gap-2 p-4 pt-2">
+      <CardContent className="flex flex-col p-5 pt-2">
         {cotizaciones.length === 0 ? (
           <EstadoVacio titulo="Sin cotizaciones por seguir. ¡Buen trabajo!" texto="Las cotizaciones nuevas aparecen aquí cuando las registras por WhatsApp." cta={{ texto: "Ver los viajes", href: "/dashboard/viajes" }} />
         ) : (
-          cotizaciones.map((c) => {
+          cotizaciones.slice(0, 3).map((c) => {
             const enlace = enlaceWhatsApp(c.telefono, c.mensaje);
             return (
-              <div key={c.id} className="flex items-center gap-3 rounded-lg border border-slate-100 p-3">
+              <div key={c.id} className="flex items-center gap-3 border-b border-slate-100 py-3 first:pt-0 last:border-0 last:pb-0">
                 <Avatar className="size-8">
                   <AvatarFallback className={cx("text-[10px] font-semibold", TONOS_AVATAR[hash(c.cliente) % TONOS_AVATAR.length])}>{iniciales(c.cliente)}</AvatarFallback>
                 </Avatar>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-slate-950">{c.cliente}</p>
+                  <p className="truncate text-xs font-medium text-slate-950">{c.cliente}</p>
                   <p className="truncate text-[11px] text-slate-500">
-                    {c.destino} · {haceDias(c.dias)} desde que cotizó
+                    {c.destino} · {haceDias(c.dias)}
                   </p>
                 </div>
-                {c.comision ? <p className="font-mono text-xs font-semibold text-slate-950" title="Comisión estimada de lo que tiene abierto">{c.comision}</p> : null}
                 {enlace ? (
                   <a
                     href={enlace}
@@ -395,8 +383,7 @@ export function TarjetaSeguimiento({ cotizaciones, total }: { cotizaciones: Coti
                     Escribir
                   </a>
                 ) : (
-                  <span aria-disabled="true" title="Este cliente no tiene teléfono registrado" className="inline-flex h-8 shrink-0 cursor-not-allowed items-center gap-1.5 rounded-md border border-slate-200/80 px-3 text-[11px] text-slate-400">
-                    <MessageCircle className="size-3.5" aria-hidden />
+                  <span title="Este cliente no tiene teléfono registrado" className="shrink-0 text-[11px] text-slate-400">
                     Sin teléfono
                   </span>
                 )}
@@ -436,7 +423,7 @@ export function TablaOperativa({ titulo, subtitulo, pestanas }: { titulo: string
   const [activa, setActiva] = useState(pestanas[0]?.id ?? "");
   const actual = pestanas.find((p) => p.id === activa) ?? pestanas[0];
   if (!actual) return null;
-  const filas = actual.filas.slice(0, 12);
+  const filas = actual.filas.slice(0, 5);
   return (
     <Card className="overflow-hidden border-slate-200/80 bg-white p-0 shadow-sm">
       <CardHeader className="flex flex-col gap-4 border-b border-slate-200/80 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -502,15 +489,11 @@ export function TablaOperativa({ titulo, subtitulo, pestanas }: { titulo: string
                       </Avatar>
                       <div>
                         <p className="text-xs font-medium text-slate-950">{f.cliente}</p>
-                        {f.meta ? <p className="text-[10px] text-slate-500">{f.meta}</p> : null}
                       </div>
                     </div>
                   </td>
                   <td className="px-3 py-3 text-xs text-slate-700">
-                    <span className="inline-flex items-center gap-1.5">
-                      {paisDe(f.destino) ? <span className="rounded bg-slate-100 px-1 font-mono text-[10px] font-semibold text-slate-600">{paisDe(f.destino)}</span> : null}
-                      {f.destino}
-                    </span>
+                    {f.destino}
                   </td>
                   <td className="px-3 py-3 font-mono text-[11px] text-slate-700">{f.fecha}</td>
                   <td className="px-3 py-3">
@@ -540,6 +523,11 @@ export function TablaOperativa({ titulo, subtitulo, pestanas }: { titulo: string
             </tbody>
           </table>
         )}
+        {actual.filas.length > filas.length ? (
+          <div className="border-t border-slate-100 px-4 py-3 text-center">
+            <VerTodos href="/dashboard/viajes" texto={`Ver los ${actual.filas.length} en Viajes`} />
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );
