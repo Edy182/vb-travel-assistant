@@ -56,7 +56,7 @@ export function Encabezado({
   derecha,
 }: {
   titulo: string;
-  detalle: string;
+  detalle?: string;
   eyebrow?: string;       // la línea mono de arriba: el grupo del menú al que pertenece la pantalla
   derecha?: React.ReactNode;   // lo que va a la derecha del título: los filtros del periodo
 }) {
@@ -68,7 +68,7 @@ export function Encabezado({
           {titulo}
           <span className="text-cyan-600">.</span>
         </h1>
-        <p className="mt-1 text-sm text-slate-500">{detalle}</p>
+        {detalle ? <p className="mt-1 text-sm text-slate-500">{detalle}</p> : null}
       </div>
       {derecha}
     </div>

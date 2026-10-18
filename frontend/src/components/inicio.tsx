@@ -163,7 +163,7 @@ export function EsqueletoInicio({ tarjetas = 3 }: { tarjetas?: number }) {
 }
 
 /** El encabezado: la fecha en mono, el saludo con su punto cian, el resumen en una línea y el filtro del periodo a la derecha. */
-export function EncabezadoInicio({ nombre, resumen, filtro }: { nombre: string; resumen: string; filtro: React.ReactNode }) {
+export function EncabezadoInicio({ nombre, filtro }: { nombre: string; filtro: React.ReactNode }) {
   // La fecha y la hora son de quien mira (el servidor tiene otra): se ponen al abrir, no al renderizar en el servidor.
   const [ahora, setAhora] = useState<Date | null>(null);
   useEffect(() => {
@@ -186,7 +186,6 @@ export function EncabezadoInicio({ nombre, resumen, filtro }: { nombre: string; 
           {ahora ? (primero ? `${saludoDe(ahora)}, ${primero}` : saludoDe(ahora)) : "Hola"}
           <span className="text-cyan-600">.</span>
         </h1>
-        <p className="mt-1 text-sm text-slate-500">{resumen}</p>
       </div>
       {filtro}
     </div>
@@ -199,7 +198,9 @@ export function FiltroPeriodo({
   meses,
   activo,
   alElegir,
+  etiquetaActiva,
 }: {
+  etiquetaActiva: string;
   periodos: { id: string; etiqueta: string }[];
   meses: { id: string; etiqueta: string }[];
   activo: string;
@@ -236,7 +237,7 @@ export function FiltroPeriodo({
         className="inline-flex h-8 items-center gap-2 rounded-md border border-slate-200/80 bg-white px-2.5 text-xs text-slate-700 transition hover:bg-slate-50"
       >
         <Filter className="size-3.5" />
-        Filtrar vista
+        {etiquetaActiva}
         <ChevronDown className="size-3.5 text-slate-500" />
       </button>
       {abierto ? (
@@ -305,7 +306,6 @@ export function TarjetaDestinos({ destinos }: { destinos: { nombre: string; valo
       <CardHeader className="flex flex-row items-center justify-between p-5 pb-3">
         <div>
           <CardTitle className="text-sm font-semibold text-slate-950">Destinos con más ventas</CardTitle>
-          <p className="mt-1 text-[11px] text-slate-500">Lo que más se ha vendido</p>
         </div>
         {destinos.length > 0 ? <VerTodos href="/dashboard/viajes" /> : null}
       </CardHeader>
@@ -349,7 +349,6 @@ export function TarjetaSeguimiento({ cotizaciones, total }: { cotizaciones: Coti
       <CardHeader className="flex flex-row items-center justify-between p-5 pb-3">
         <div>
           <CardTitle className="text-sm font-semibold text-slate-950">Cotizaciones por seguir</CardTitle>
-          <p className="mt-1 text-[11px] text-slate-500">Las que más llevan esperando respuesta</p>
         </div>
         {total > cotizaciones.length ? <VerTodos href="/dashboard/viajes" texto={`Ver todos (${total})`} /> : null}
       </CardHeader>
@@ -399,7 +398,6 @@ export function TarjetaSeguimiento({ cotizaciones, total }: { cotizaciones: Coti
 export interface FilaOperativa {
   id: number | string;
   cliente: string;
-  meta?: string;
   destino: string;
   fecha: string;
   pastilla: { texto: string; punto: string };
@@ -418,7 +416,7 @@ export interface PestanaOperativa {
 }
 
 /** La tabla de operación del diseño («Recent itineraries»): pestañas arriba, un renglón por viaje, la fila lleva al viaje y, donde hay algo que cobrar o seguir, un botón de WhatsApp. */
-export function TablaOperativa({ titulo, subtitulo, pestanas }: { titulo: string; subtitulo: string; pestanas: PestanaOperativa[] }) {
+export function TablaOperativa({ titulo, pestanas }: { titulo: string; pestanas: PestanaOperativa[] }) {
   const router = useRouter();
   const [activa, setActiva] = useState(pestanas[0]?.id ?? "");
   const actual = pestanas.find((p) => p.id === activa) ?? pestanas[0];
@@ -429,7 +427,6 @@ export function TablaOperativa({ titulo, subtitulo, pestanas }: { titulo: string
       <CardHeader className="flex flex-col gap-4 border-b border-slate-200/80 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <CardTitle className="text-sm text-slate-950">{titulo}</CardTitle>
-          <p className="mt-1 text-[11px] text-slate-500">{subtitulo}</p>
         </div>
         <Link href="/dashboard/viajes" className="inline-flex w-fit items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-cyan-700 transition hover:bg-cyan-50">
           Ver todos <ArrowUpRight className="size-3" />

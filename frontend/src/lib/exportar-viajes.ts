@@ -45,7 +45,7 @@ function esSoloElMes(v: Viaje) {
 }
 
 const ENCABEZADOS = [
-  { titulo: "Folio", ancho: 8 },
+  { titulo: "Referencia", ancho: 11 },
   { titulo: "Estatus", ancho: 12 },
   { titulo: "Cliente", ancho: 28 },
   { titulo: "Teléfono", ancho: 16 },
@@ -73,7 +73,7 @@ export async function exportarViajes(viajes: Viaje[]) {
   const { default: escribir } = await import("write-excel-file/browser");
 
   const encabezado: Celda[] = ENCABEZADOS.map((e) => ({ value: e.titulo, type: String, fontWeight: "bold", backgroundColor: "#f3f4f6" }));
-  // Por folio, del 1 en adelante, como un libro de registro: la lista llega del servidor con lo último registrado primero (la pantalla la reagrupa por mes, el archivo no). Sin folio, al final.
+  // Por referencia, del 1 en adelante, como un libro de registro: la lista llega del servidor con lo último registrado primero (la pantalla la reagrupa por mes, el archivo no). Sin folio, al final.
   const enOrden = [...viajes].sort((a, b) => (a.folio ?? Number.MAX_SAFE_INTEGER) - (b.folio ?? Number.MAX_SAFE_INTEGER) || a.id - b.id);
   const filas = enOrden.map((v): Celda[] => {
     const abonado = v.abonado ?? 0;

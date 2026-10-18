@@ -163,7 +163,7 @@ export default function ReportesPage() {
                 <Tarjeta etiqueta="Abiertas" valor={String(cotizadas)} pie="sin cerrar" />
               </div>
 
-              <CajaV0 titulo="Cómo se reparten tus operaciones" subtitulo="Vendidas, abiertas, perdidas y canceladas">
+              <CajaV0 titulo="Cómo se reparten tus operaciones">
                 <CategoryBar
                   tramos={[
                     { etiqueta: "Vendidas", valor: vendidas, color: paleta.tramos.vendidas },
@@ -174,7 +174,7 @@ export default function ReportesPage() {
                 />
               </CajaV0>
 
-              <CajaV0 titulo="Por mes" subtitulo="Cada mes, por estatus y conversión" sinRelleno>
+              <CajaV0 titulo="Por mes" sinRelleno>
                 <div>
                   <TableRoot className="rounded-none border-0 border-t shadow-none">
                     <Table>
@@ -221,7 +221,7 @@ export default function ReportesPage() {
                 </div>
               </CajaV0>
 
-              <CajaV0 titulo="Motivo de pérdida o cancelación" subtitulo="Por qué se perdió o se canceló lo que no se vendió" sinRelleno>
+              <CajaV0 titulo="Motivo de pérdida o cancelación" sinRelleno>
                 <div>
                   {datos.motivos.length === 0 ? (
                     <Vacio texto="Nada perdido ni cancelado todavía." />

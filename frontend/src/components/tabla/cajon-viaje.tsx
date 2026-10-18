@@ -77,7 +77,7 @@ function OpcionesDelViaje({ viaje, onAbrir }: { viaje: Viaje; onAbrir?: (v: Viaj
             >
               <span className="min-w-0">
                 <span className="block truncate text-gray-900 dark:text-gray-50">
-                  {h.folio ? `#${h.folio} · ` : ""}
+                  {h.folio ? `Referencia ${h.folio} · ` : ""}
                   {h.proveedor || "Sin proveedor"}
                 </span>
                 <span className="block text-xs text-gray-500 dark:text-gray-500">
@@ -272,7 +272,7 @@ export function CajonViaje({
           </DrawerTitle>
           <DrawerDescription className="mt-1 text-sm">
             {viaje.destino}
-            {viaje.folio ? ` · folio #${viaje.folio}` : ""}
+            {viaje.folio ? ` · Referencia ${viaje.folio}` : ""}
           </DrawerDescription>
         </DrawerHeader>
 

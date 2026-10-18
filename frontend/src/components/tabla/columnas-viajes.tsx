@@ -83,9 +83,6 @@ export function columnasViajes({ hayEquipo }: { hayEquipo: boolean }) {
             <span className="font-medium text-gray-900 dark:text-gray-50">
               {row.original.cliente_nombre}
             </span>
-            {row.original.folio ? (
-              <span className="ml-1.5 text-xs text-gray-400">#{row.original.folio}</span>
-            ) : null}
           </div>
         </div>
       ),

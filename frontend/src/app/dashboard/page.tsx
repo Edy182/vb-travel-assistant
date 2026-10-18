@@ -40,7 +40,6 @@ const Embudo = dynamic(() => import("@/components/tremor/charts").then((m) => m.
 const LineaDeSalidas = dynamic(() => import("@/components/tremor/charts").then((m) => m.LineaDeSalidas), { ssr: false, loading: carga });
 interface Viaje {
   id: number;
-  folio?: number | null;
   vendedor_nombre?: string;
   cliente_nombre: string;
   cliente_telefono?: string;
@@ -144,7 +143,7 @@ function mesDe(fecha: Date) {
 }
 
 export default function ResumenPage() {
-  const { restringido, permisos, nombre, franquicia, hayEquipo } = useSesion();
+  const { restringido, permisos, nombre, franquicia } = useSesion();
   const router = useRouter();
   // El staff sin permiso de «ver todo» no ve el resumen de la franquicia: lo que le toca son sus viajes.
   useEffect(() => {
@@ -169,7 +168,6 @@ export default function ResumenPage() {
           : c.mes.startsWith(String(hoy.getFullYear()))
   );
   const comisionMes = sumarPorMoneda(delPeriodo, (c) => c.comision, (c) => c.moneda_comision);
-  const pie = otroMes ? `en ${mes(otroMes)}` : PERIODOS.find((p) => p.id === periodo)?.pie ?? "";
   const nombrePeriodo = otroMes
     ? mes(otroMes)
     : periodo === "este-mes" ? mes(esteMes) : periodo === "mes-pasado" ? mes(mesPasado) : String(hoy.getFullYear());
@@ -336,7 +334,6 @@ export default function ResumenPage() {
   const filaDe = (v: Viaje): FilaOperativa => ({
     id: v.id,
     cliente: v.cliente_nombre,
-    meta: [v.folio ? `Folio #${v.folio}` : null, hayEquipo && v.vendedor_nombre ? `registró ${v.vendedor_nombre}` : null].filter(Boolean).join(" · ") || undefined,
     destino: v.destino,
     fecha: fecha(v.fecha_ida) || "—",
     pastilla: { texto: v.estatus, punto: PUNTO[v.estatus] ?? "bg-slate-400" },
@@ -427,8 +424,7 @@ export default function ResumenPage() {
           <div className="pointer-events-none absolute -left-32 -top-32 size-96 rounded-full bg-cyan-500/[.08] blur-3xl" />
           <EncabezadoInicio
             nombre={nombre}
-            resumen={`Tu resumen de ${nombrePeriodo}.`}
-            filtro={<FiltroPeriodo periodos={periodos} meses={mesesFiltro} activo={periodo} alElegir={(id) => setPeriodo(id as Periodo)} />}
+            filtro={<FiltroPeriodo etiquetaActiva={nombrePeriodo[0].toUpperCase() + nombrePeriodo.slice(1)} periodos={periodos} meses={mesesFiltro} activo={periodo} alElegir={(id) => setPeriodo(id as Periodo)} />}
           />
           <AvisoError fallos={fallos} alReintentar={recargar} />
 
@@ -469,13 +465,12 @@ export default function ResumenPage() {
               </div>
 
               <div className="mt-8">
-                <TablaOperativa titulo="Viajes y cobranza" subtitulo="Cola operativa · toca una fila para ver el viaje" pestanas={pestanas} />
+                <TablaOperativa titulo="Viajes y cobranza" pestanas={pestanas} />
               </div>
 
               <div className="mt-8">
                 <CajaV0
                   titulo="Tus clientes por etapa"
-                  subtitulo="Prospectos, primera compra, recurrentes e inactivos"
                   derecha={
                     <Link href="/dashboard/clientes" className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-cyan-700 transition hover:bg-cyan-50">
                       Ver todos <RiArrowRightLine className="size-3" />
@@ -488,13 +483,13 @@ export default function ResumenPage() {
 
               {/* Lo secundario va plegado (divulgación progresiva): se abre con un clic y no estorba mientras se decide a quién escribirle. */}
               <div className="mt-8">
-                <Divulgacion titulo="Análisis" subtitulo="Reparto de clientes, ventas por mes, embudo y comisión por proveedor">
+                <Divulgacion titulo="Análisis">
                   {clientes.length > 0 ? (
-                    <CajaV0 titulo="Clientes y comisión por etapa" subtitulo="Cómo se reparten, y lo que dice juntarlos" className="shadow-none">
+                    <CajaV0 titulo="Clientes y comisión por etapa" className="shadow-none">
                       <ResumenClientes clientes={clientes} />
                     </CajaV0>
                   ) : null}
-                  <CajaV0 titulo="Ventas por mes" subtitulo="Últimos 12 meses, en pesos" className="shadow-none">
+                  <CajaV0 titulo="Ventas por mes" className="shadow-none">
                     {mesesConVentas >= 2 ? (
                       <AreaChart
                         data={serieMes}
@@ -510,11 +505,11 @@ export default function ResumenPage() {
                     )}
                   </CajaV0>
                   <div className="grid gap-5 xl:grid-cols-2">
-                    <CajaV0 titulo="Embudo de ventas" subtitulo={pie ? `${pie[0].toUpperCase()}${pie.slice(1)}` : undefined} className="shadow-none">
+                    <CajaV0 titulo="Embudo de ventas" className="shadow-none">
                       <Embudo pasos={embudo} />
                     </CajaV0>
                     {permisos.ver_comisiones && (
-                      <CajaV0 titulo="Comisión por proveedor" subtitulo="En pesos" className="shadow-none">
+                      <CajaV0 titulo="Comisión por proveedor" className="shadow-none">
                         {porProveedor.length > 0 ? <BarList items={porProveedor} formato={pesos} /> : <SinDatos texto="Aún no hay ventas con proveedor y comisión." className="py-8" />}
                       </CajaV0>
                     )}

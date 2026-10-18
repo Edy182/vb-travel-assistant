@@ -71,7 +71,7 @@ export default function ComisionesPage() {
         <Encabezado
           eyebrow="Espacio de trabajo"
           titulo="Comisiones"
-          detalle={cargando ? "Cargando…" : "Solo cuenta lo vendido"}
+          detalle={cargando ? "Cargando…" : undefined}
           derecha={!cargando && (anios.length > 1 || mesesDisponibles.length > 1) ? (
 anios.length > 1 || mesesDisponibles.length > 1) && (
             <div className="flex flex-col gap-2 sm:flex-row">
