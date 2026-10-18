@@ -94,6 +94,7 @@ export function Tarjeta({
   accion,
   barra,
   nota,
+  maestro,
 }: {
   etiqueta: string;
   // Una lista cuando el total tiene más de una moneda: un renglón por moneda,
@@ -120,6 +121,8 @@ export function Tarjeta({
   barra?: { etiqueta: string; valor: number; color: string }[];
   // Un dato al pie, con «Dato:» en negritas (el «Insight:» del diseño).
   nota?: string;
+  // La cifra maestra de la pantalla: la única en negritas y más grande; las demás van en peso normal para no competir con ella.
+  maestro?: boolean;
 }) {
   const enPesos = useSyncExternalStore(suscribirPesos, leerPesos, () => false);
   const lineas = Array.isArray(valor) ? valor : [valor];
@@ -138,7 +141,7 @@ export function Tarjeta({
   const conBarra = barra && total > 0;
   return (
     <div className="group relative h-full">
-      <Card className="h-full overflow-hidden border-slate-200/80 bg-white p-4 shadow-sm">
+      <Card className="h-full overflow-hidden border-slate-200/80 bg-white p-5 shadow-sm">
         <dt className="flex items-start justify-between">
           <span className="font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">{etiqueta}</span>
           {Icono ? <Icono className="size-4 shrink-0 text-slate-500" aria-hidden /> : null}
@@ -165,7 +168,7 @@ export function Tarjeta({
                           ? [desglose, "Tipo de cambio de referencia del BCE del día de cada venta."].filter(Boolean).join("\n")
                           : undefined
                       }
-                      className={`${mostrados.length > 1 ? "text-lg" : "text-2xl"} font-mono tracking-tight text-slate-950 dark:text-gray-50`}
+                      className={`${mostrados.length > 1 ? "text-lg" : maestro ? "text-3xl font-bold" : "text-2xl font-normal"} font-mono tracking-tight text-slate-950 dark:text-gray-50`}
                     >
                       <Cifra linea={linea} />
                     </span>

@@ -185,7 +185,42 @@ function Reparto({ titulo, partes }: { titulo: string; partes: { etapa: Etapa; v
 
 export const frasesDeClientes = (clientes: Cliente[]) => frases(clientes);
 
-export function EtapasClientes({ clientes, sinEncabezado }: { clientes: Cliente[]; sinEncabezado?: boolean }) {
+/** El reparto de los clientes y de la comisión entre las etapas, con las frases que salen de juntarlos: lo que se mira de vez en cuando, no cada día (va en el desplegable de análisis). */
+export function ResumenClientes({ clientes }: { clientes: Cliente[] }) {
+  if (clientes.length === 0) return null;
+  const resumen = frases(clientes);
+  const porEtapa = ORDEN.map((etapa) => ({ etapa, grupo: clientes.filter((c) => c.etapa === etapa) }));
+  return (
+    <section>
+      <div className="mb-4 space-y-2 rounded-xl border border-slate-200/80 bg-white p-4 dark:border-gray-800 dark:bg-gray-950">
+        <Reparto
+          titulo="Clientes"
+          partes={porEtapa.map(({ etapa, grupo }) => ({ etapa, valor: grupo.length, texto: `${grupo.length} ${grupo.length === 1 ? "cliente" : "clientes"}` }))}
+        />
+        <Reparto
+          titulo="Comisión"
+          partes={porEtapa.map(({ etapa, grupo }) => ({ etapa, valor: suma(grupo, (c) => c.comision_mxn_estimado), texto: pesos(suma(grupo, (c) => c.comision_mxn_estimado)) }))}
+        />
+      </div>
+      {resumen.length > 0 ? (
+        <div className="mb-4 grid gap-3 lg:grid-cols-3">
+          {resumen.map((f) => (
+            <div
+              key={f.texto}
+              className="flex gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-sm leading-snug text-gray-700 shadow-card dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"
+            >
+              <span className={`mt-1.5 size-2 shrink-0 rounded-full ${f.punto}`} />
+              <p>{f.texto}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/** Las cuatro etapas. `compacto`: solo lo que se mira cada día (cuántos, una línea y los primeros dos), sin el reparto, las frases ni las barras de cada tarjeta. */
+export function EtapasClientes({ clientes, sinEncabezado, compacto }: { clientes: Cliente[]; sinEncabezado?: boolean; compacto?: boolean }) {
   if (clientes.length === 0) return null;
   const totalComision = suma(clientes, (c) => c.comision_mxn_estimado);
   const resumen = frases(clientes);
@@ -203,6 +238,8 @@ export function EtapasClientes({ clientes, sinEncabezado }: { clientes: Cliente[
           </Link>
         </div>
       )}
+      {compacto ? null : (
+        <>
       <div className="mb-4 space-y-2 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-950">
         <Reparto
           titulo="Clientes"
@@ -226,6 +263,8 @@ export function EtapasClientes({ clientes, sinEncabezado }: { clientes: Cliente[
           ))}
         </div>
       ) : null}
+        </>
+      )}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {ORDEN.map((etapa) => {
           const info = ETAPAS[etapa];
@@ -241,8 +280,8 @@ export function EtapasClientes({ clientes, sinEncabezado }: { clientes: Cliente[
                 <span className={`size-2.5 rounded-full ${info.punto}`} />
                 <h3 className="text-sm font-medium text-gray-900 dark:text-gray-50">{info.etiqueta}</h3>
               </div>
-              <p className="mt-0.5 text-xs text-slate-500">{info.regla}</p>
-              <p className="mt-3 text-3xl font-semibold tabular-nums text-gray-900 dark:text-gray-50">
+              {compacto ? null : <p className="mt-0.5 text-xs text-slate-500">{info.regla}</p>}
+              <p className={compacto ? "mt-3 text-2xl font-medium tabular-nums text-slate-950 dark:text-gray-50" : "mt-3 text-3xl font-semibold tabular-nums text-slate-950 dark:text-gray-50"}>
                 {grupo.length}
                 <span className="ml-1.5 text-sm font-normal text-slate-500">
                   {grupo.length === 1 ? "cliente" : "clientes"}
@@ -251,10 +290,10 @@ export function EtapasClientes({ clientes, sinEncabezado }: { clientes: Cliente[
                   <span className="ml-2 text-sm font-normal text-slate-500">· {porciento(grupo.length, clientes.length)} %</span>
                 ) : null}
               </p>
-              {lineas(etapa, grupo).map((l) => (
+              {lineas(etapa, grupo).slice(0, compacto ? 1 : undefined).map((l) => (
                 <p key={l} className="mt-1.5 text-sm text-gray-700 dark:text-gray-300">{l}</p>
               ))}
-              {parte !== null && comision > 0 ? (
+              {compacto ? null : parte !== null && comision > 0 ? (
                 <div className="mt-2">
                   <div className="h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
                     <div className={`h-full rounded-full ${info.punto}`} style={{ width: `${Math.max(parte, 3)}%` }} />
@@ -272,19 +311,19 @@ export function EtapasClientes({ clientes, sinEncabezado }: { clientes: Cliente[
                 {grupo.length === 0 ? (
                   <li className="text-sm text-slate-500">Nadie por ahora</li>
                 ) : (
-                  grupo.slice(0, MUESTRA).map((c) => (
+                  grupo.slice(0, compacto ? 2 : MUESTRA).map((c) => (
                     <li key={c.id} className="flex items-baseline justify-between gap-2 text-sm">
                       <span className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate text-gray-900 dark:text-gray-50">{c.nombre}</span>
-                        <Puntos vendidos={c.vendidos} viajes={c.viajes} color={info.punto} />
+                        <span className="truncate text-slate-950 dark:text-gray-50">{c.nombre}</span>
+                        {compacto ? null : <Puntos vendidos={c.vendidos} viajes={c.viajes} color={info.punto} />}
                       </span>
                       <span className="shrink-0 text-xs text-slate-500">{detalle(c)}</span>
                     </li>
                   ))
                 )}
               </ul>
-              {grupo.length > MUESTRA ? (
-                <p className="mt-2 text-xs text-slate-500">y {grupo.length - MUESTRA} más</p>
+              {grupo.length > (compacto ? 2 : MUESTRA) ? (
+                <p className="mt-2 text-xs text-slate-500">y {grupo.length - (compacto ? 2 : MUESTRA)} más</p>
               ) : null}
             </div>
           );

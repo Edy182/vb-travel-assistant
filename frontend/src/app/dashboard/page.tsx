@@ -24,7 +24,7 @@ import { useDatos } from "@/hooks/useDatos";
 import { paleta } from "@/lib/paleta";
 import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
-import { EtapasClientes, frasesDeClientes } from "@/components/etapas-clientes";
+import { EtapasClientes, ResumenClientes } from "@/components/etapas-clientes";
 import { AvisoError, CajaV0, Divulgacion, EncabezadoInicio, EsqueletoInicio, EstadoVacio, FiltroPeriodo, PanelAtencion, TablaOperativa, TarjetaDestinos, TarjetaSeguimiento, enlaceWhatsApp, type FilaOperativa, type PestanaOperativa } from "@/components/inicio";
 import { RiFileList3Line, RiHandCoinLine, RiPercentLine } from "@remixicon/react";
 import type { Cliente } from "@/components/tabla/columnas-clientes";
@@ -330,7 +330,6 @@ export default function ResumenPage() {
       comision: comisionAbiertaDe(v.cliente_nombre),
     }))
     .sort((a, b) => b.dias - a.dias);
-  const masVieja = abiertasLista[0]?.dias;
 
   // La tabla de operación: una pestaña por cada cosa que el dueño mira. «Por cobrar» y «Por salir» son las dos que el diseño llamaba «pendiente de pago» y «por vencer».
   const PUNTO: Record<string, string> = { vendida: "bg-emerald-500", cotizada: "bg-amber-500", perdida: "bg-red-500", cancelada: "bg-red-500" };
@@ -346,7 +345,6 @@ export default function ResumenPage() {
   });
   const pestanas: PestanaOperativa[] = [
     { id: "todos", etiqueta: "Todos", filas: viajes.slice(0, 40).map(filaDe), vacio: { titulo: "Todavía no hay viajes", texto: "Registra uno desde WhatsApp y aparece aquí." } },
-    { id: "vendidos", etiqueta: "Vendidos", filas: viajes.filter((v) => v.estatus === "vendida").slice(0, 40).map(filaDe), vacio: { titulo: "Aún no hay viajes vendidos", texto: "Cuando cierres una venta aparece aquí.", cta: { texto: "Ver las cotizaciones abiertas", href: "/dashboard/viajes" } } },
     { id: "cotizados", etiqueta: "Cotizados", filas: viajes.filter((v) => v.estatus === "cotizada" && !v.opcion_oculta).slice(0, 40).map(filaDe), vacio: { titulo: "Sin cotizaciones abiertas. ¡Buen trabajo!", texto: "Las nuevas aparecen aquí cuando las registras por WhatsApp." } },
     {
       id: "cobrar",
@@ -413,12 +411,10 @@ export default function ResumenPage() {
         };
       }),
     },
-    { id: "cerrados", etiqueta: "Perdidos y cancelados", filas: viajes.filter((v) => v.estatus === "perdida" || v.estatus === "cancelada").slice(0, 40).map(filaDe), vacio: { titulo: "Nada perdido ni cancelado", texto: "Buena señal: lo que cotizaste sigue vivo o se vendió." } },
   ];
 
   const periodos = PERIODOS.map((p) => ({ id: p.id, etiqueta: p.etiqueta }));
   const mesesFiltro = mesesConDatos.map((m) => ({ id: m, etiqueta: mes(m) }));
-  const prospectos = clientes.filter((c) => c.etapa === "prospecto").length;
   const cargandoTodo = cargando && viajes.length === 0 && comisiones.length === 0;
   // Los puntos de corte van en píxeles y los dos con la misma forma, para que el orden en la hoja de estilos no los pise (en una laptop de 13" caben 2 por fila; con 1100px o más, todas).
   const columnas = permisos.ver_comisiones ? "min-[640px]:grid-cols-2 min-[1100px]:grid-cols-3" : "min-[640px]:grid-cols-2";
@@ -431,7 +427,7 @@ export default function ResumenPage() {
           <div className="pointer-events-none absolute -left-32 -top-32 size-96 rounded-full bg-cyan-500/[.08] blur-3xl" />
           <EncabezadoInicio
             nombre={nombre}
-            resumen={`Tu panorama de ${nombrePeriodo}: ${clientes.length} ${clientes.length === 1 ? "cliente" : "clientes"}${prospectos ? `, ${prospectos} ${prospectos === 1 ? "prospecto" : "prospectos"}` : ""} y ${abiertas} ${abiertas === 1 ? "cotización abierta" : "cotizaciones abiertas"}.`}
+            resumen={`Tu resumen de ${nombrePeriodo}.`}
             filtro={<FiltroPeriodo periodos={periodos} meses={mesesFiltro} activo={periodo} alElegir={(id) => setPeriodo(id as Periodo)} />}
           />
           <AvisoError fallos={fallos} alReintentar={recargar} />
@@ -442,13 +438,12 @@ export default function ResumenPage() {
             <>
               <PanelAtencion items={atencion} />
 
-              <div className={`grid gap-3 ${columnas}`}>
+              <div className={`grid gap-4 ${columnas}`}>
                 <Tarjeta
                   etiqueta="Cotizaciones abiertas"
                   valor={String(abiertas)}
                   icono={RiFileList3Line}
-                  insignia={masVieja !== undefined && abiertas > 0 ? { texto: `la más vieja: ${masVieja < 60 ? `${masVieja} d` : `${Math.round(masVieja / 30)} m`}`, tono: "ambar" } : undefined}
-                  accion={{ texto: "Ver las cotizaciones", href: "/dashboard/viajes" }}
+                      accion={{ texto: "Ver las cotizaciones", href: "/dashboard/viajes" }}
                 />
                 {permisos.ver_comisiones && (
                   <Tarjeta
@@ -456,8 +451,7 @@ export default function ResumenPage() {
                     {...(comisionFalla ? { valor: "—" } : conEstimado(comisionMes, sumarEstimado(delPeriodo, (c) => c.comision_mxn_estimado)))}
                     cambio={comisionFalla ? undefined : cambioDe(ahora.comision, antes.comision)}
                     icono={RiHandCoinLine}
-                    barra={porProveedor.slice(0, 3).map((p, i) => ({ etiqueta: p.nombre, valor: p.valor, color: ["bg-cyan-500", "bg-blue-500", "bg-amber-400"][i] }))}
-                    pie={pie ? `Comisión ${pie}` : undefined}
+                    maestro
                   />
                 )}
                 <Tarjeta
@@ -466,20 +460,19 @@ export default function ResumenPage() {
                   pie={cerradasEnTotal ? `${porEstatus.vendida ?? 0} de ${cerradasEnTotal} cerradas` : `${abiertas} sin cerrar`}
                   anillo={cerradasEnTotal ? ((porEstatus.vendida ?? 0) / cerradasEnTotal) * 100 : undefined}
                   icono={RiPercentLine}
-                  nota={frasesDeClientes(clientes)[0]?.texto}
                 />
               </div>
 
-              <div className="mt-5 grid gap-5 xl:grid-cols-[1fr_1.35fr]">
+              <div className="mt-8 grid gap-6 xl:grid-cols-[1fr_1.35fr]">
                 <TarjetaDestinos destinos={porDestino} />
                 <TarjetaSeguimiento cotizaciones={abiertasLista.slice(0, 3)} total={abiertasLista.length} />
               </div>
 
-              <div className="mt-5">
+              <div className="mt-8">
                 <TablaOperativa titulo="Viajes y cobranza" subtitulo="Cola operativa · toca una fila para ver el viaje" pestanas={pestanas} />
               </div>
 
-              <div className="mt-5">
+              <div className="mt-8">
                 <CajaV0
                   titulo="Tus clientes por etapa"
                   subtitulo="Prospectos, primera compra, recurrentes e inactivos"
@@ -489,13 +482,18 @@ export default function ResumenPage() {
                     </Link>
                   }
                 >
-                  {clientes.length > 0 ? <EtapasClientes clientes={clientes} sinEncabezado /> : <EstadoVacio titulo="Aún no hay clientes" texto="Los clientes se crean solos cuando registras una cotización por WhatsApp." cta={{ texto: "Ver los viajes", href: "/dashboard/viajes" }} />}
+                  {clientes.length > 0 ? <EtapasClientes clientes={clientes} sinEncabezado compacto /> : <EstadoVacio titulo="Aún no hay clientes" texto="Los clientes se crean solos cuando registras una cotización por WhatsApp." cta={{ texto: "Ver los viajes", href: "/dashboard/viajes" }} />}
                 </CajaV0>
               </div>
 
               {/* Lo secundario va plegado (divulgación progresiva): se abre con un clic y no estorba mientras se decide a quién escribirle. */}
-              <div className="mt-5">
-                <Divulgacion titulo="Análisis" subtitulo="Ventas por mes, embudo y comisión por proveedor">
+              <div className="mt-8">
+                <Divulgacion titulo="Análisis" subtitulo="Reparto de clientes, ventas por mes, embudo y comisión por proveedor">
+                  {clientes.length > 0 ? (
+                    <CajaV0 titulo="Clientes y comisión por etapa" subtitulo="Cómo se reparten, y lo que dice juntarlos" className="shadow-none">
+                      <ResumenClientes clientes={clientes} />
+                    </CajaV0>
+                  ) : null}
                   <CajaV0 titulo="Ventas por mes" subtitulo="Últimos 12 meses, en pesos" className="shadow-none">
                     {mesesConVentas >= 2 ? (
                       <AreaChart
