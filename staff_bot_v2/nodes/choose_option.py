@@ -10,15 +10,14 @@ stored and returns the NUMBER of the one they mean, or none. It is the generalis
 - the plain matching always goes first (a tap, a number, a label: no model call), and a person who tapped is never second-guessed;
 - anything the model cannot decide («no sé», another request, two options that fit, a name that is not in the list) leaves the old behaviour: the question is asked again.
 
-DEVIATION from document 15, decision 7 («no model in this piece»), the same one `DOCUMENTS_SAVE_AGENT` already made for one question: declared here for Edgar. Off unless `OPTION_REPLY_AGENT=1` (a variable, so it is undone
-without a deploy). It sees the question, the options (their labels and descriptions) and the reply, and the last lines of the conversation: never ids, permissions or other data of the agency.
+DEVIATION from document 15, decision 7 («no model in this piece»), the same one `DOCUMENTS_SAVE_AGENT` already made for one question: declared here and accepted by Edgar. Always on (measured 16/16 three times; no variable:
+undoing it is a revert). It sees the question, the options (their labels and descriptions) and the reply, and the last lines of the conversation: never ids, permissions or other data of the agency.
 
 Nothing in this file imports `langgraph` or `langchain`.
 """
 from __future__ import annotations
 
 import json
-import os
 
 from pydantic import BaseModel, Field
 
@@ -26,15 +25,10 @@ from staff_bot_v2 import llm, prompts, spend
 from staff_bot_v2.nodes.ask_for_data import Option, QuestionKind, Reply, _first_line, match_option, normalize
 from staff_bot_v2.nodes.common import Conversation, conversation_text
 
-ENV_FLAG = "OPTION_REPLY_AGENT"
 NODE = "choose_option"
 MAX_OUTPUT_TOKENS = 200
 MAX_REPLY_CHARS = 300
 MAX_OPTIONS = 10
-
-
-def enabled() -> bool:
-    return os.environ.get(ENV_FLAG, "").strip() == "1"
 
 
 class OptionChoice(BaseModel):
