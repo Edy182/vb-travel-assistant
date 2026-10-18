@@ -48,6 +48,7 @@ import { seSigueElPago, type Viaje } from "@/components/tabla/columnas-viajes";
 import { cx } from "@/lib/tremor";
 
 const TODOS = "__todos__";
+const ESTATUS_PEDIBLES = ["vendida", "cotizada", "perdida", "cancelada"];   // los que acepta `?estatus=` en la dirección
 
 /** El mes al que pertenece una venta: el de su reserva. */
 function mesDe(v: Viaje) {
@@ -95,15 +96,22 @@ export default function ViajesPage() {
   }, [sueltos]);
   const { hayEquipo } = useSesion();
   const [busqueda, setBusqueda] = useState("");
-  // El buscador de la barra superior manda a un cliente con `?q=nombre`: se lee una vez al abrir (sin `useSearchParams`, que pide un Suspense).
-  useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get("q");
-    if (!q) return;
-    const id = setTimeout(() => setBusqueda(q), 0);   // fuera del efecto mismo: React avisa si se cambia el estado dentro de él
-    return () => clearTimeout(id);
-  }, []);
   const [staff, setStaff] = useState(TODOS);
   const [estatus, setEstatus] = useState(TODOS);
+  // El buscador de la barra superior manda a un cliente con `?q=nombre`, y el botón de «Cotizaciones abiertas» del Resumen a las cotizadas con `?estatus=cotizada`: se leen una vez al abrir
+  // (sin `useSearchParams`, que pide un Suspense).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get("q");
+    const pedido = params.get("estatus");
+    const estatusPedido = pedido && ESTATUS_PEDIBLES.includes(pedido) ? pedido : null;
+    if (!q && !estatusPedido) return;
+    const id = setTimeout(() => {   // fuera del efecto mismo: React avisa si se cambia el estado dentro de él
+      if (q) setBusqueda(q);
+      if (estatusPedido) setEstatus(estatusPedido);
+    }, 0);
+    return () => clearTimeout(id);
+  }, []);
   const [mesElegido, setMesElegido] = useState(TODOS);
   const [elegido, setElegido] = useState<Viaje | null>(null);
   const [abierto, setAbierto] = useState(false);
