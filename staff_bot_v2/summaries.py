@@ -59,7 +59,7 @@ def _travellers(data: OperationData) -> str | None:
 
 
 def _folios(folios: list[int]) -> str:
-    return "folio " + str(folios[0]) if len(folios) == 1 else "folios " + ", ".join(str(f) for f in folios[:-1]) + " y " + str(folios[-1])
+    return "referencia " + str(folios[0]) if len(folios) == 1 else "referencias " + ", ".join(str(f) for f in folios[:-1]) + " y " + str(folios[-1])
 
 
 def operation_summary(data: OperationData, *, today: date, repeat: dict | None = None, doubts: dict | None = None, conversion: dict | None = None, alternative: dict | None = None) -> str:
@@ -70,7 +70,7 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
     is_sale = data.kind == Kind.SALE
     lines = [f"Esto entendí de la {'venta' if is_sale else 'cotización'}:"]
     if conversion:  # `folio_number` of the quote and what it was quoted at
-        folio = f" (folio {conversion['folio_number']})" if conversion.get("folio_number") else ""
+        folio = f" (referencia {conversion['folio_number']})" if conversion.get("folio_number") else ""
         lines = [f"Esto entendí: convertir la cotización{folio} en venta:"]
     supplier = _cut(data.supplier_name, CAPS["place"]) or (f"proveedor #{data.supplier_id}" if data.supplier_id else None)
     if supplier and is_sale and data.supplier_id is None:  # a sale needs a directory supplier: registering it adds this one, and the person is told
@@ -102,14 +102,14 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
         lines.append("Revisa lo marcado con duda.")
     if repeat:
         what = "una venta" if repeat.get("kind") == "sale" else "una cotización"
-        folio = f" (folio {repeat['folio_number']})" if repeat.get("folio_number") else ""
+        folio = f" (referencia {repeat['folio_number']})" if repeat.get("folio_number") else ""
         if repeat.get("identical"):
             lines.append(f"Ojo: ya tienes esta misma cotización{folio}, con el mismo proveedor, precio y salida. Si es la misma, descártala.")
         else:
             lines.append(f"Ojo: ya hay {what} de {_cut(repeat.get('client'), CAPS['name'])} a "
                          f"{_cut(repeat.get('destination'), CAPS['place'])} con esa salida{folio}.")
     if alternative:
-        of = f" del folio {alternative['folio_number']}" if alternative.get("folio_number") else ""
+        of = f" de la referencia {alternative['folio_number']}" if alternative.get("folio_number") else ""
         lines.append(f"Se guarda como otra opción del mismo viaje{of}.")
     if conversion and conversion.get("closing"):
         lines.append(f"Al convertirla se cierran las otras opciones del viaje ({_folios(conversion['closing'])}): se eligió esta.")
@@ -127,7 +127,7 @@ def payment_summary(*, client: str, destination: str, folio: int | None, currenc
                     proof: str | None = None, proof_already: bool = False) -> str:
     """The summary of a payment (document 10, rules 1, 2, 3, 6 and 7; document 14, decision 8: built by code). `before` (a correction) says what it was; `identical` warns that the same
     payment is already there (PAG-07: a question, not a block); a balance below zero is shown as a credit (PAG-06)."""
-    where = f"{_cut(client, CAPS['name'])} a {_cut(destination, CAPS['place'])}" + (f" (folio {folio})" if folio else "")
+    where = f"{_cut(client, CAPS['name'])} a {_cut(destination, CAPS['place'])}" + (f" (referencia {folio})" if folio else "")
     lines = ["Esto entendí de la corrección de un abono:" if before else "Esto entendí del abono:", f"• Venta: {where}"]
     paid = format_money(amount, currency)
     if original_amount is not None and original_currency and original_currency != currency:
@@ -156,7 +156,7 @@ def payment_summary(*, client: str, destination: str, folio: int | None, currenc
 
 
 def _where(client: str, destination: str, folio: int | None) -> str:
-    return f"{_cut(client, CAPS['name'])} a {_cut(destination, CAPS['place'])}" + (f" (folio {folio})" if folio else "")
+    return f"{_cut(client, CAPS['name'])} a {_cut(destination, CAPS['place'])}" + (f" (referencia {folio})" if folio else "")
 
 
 def change_summary(*, kind: str, client: str, destination: str, folio: int | None, rows: list[tuple[str, str, str]], scope_note: str | None = None) -> str:

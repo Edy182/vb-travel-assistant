@@ -350,12 +350,12 @@ def test_julian_accepted_asks_only_the_currency_then_what_a_sale_lacks_and_conve
     assert "moneda es tu comisión" in bodies(asked)[0]                                   # a sale in dollars: the commission may be in pesos, so it is asked
     proposed = says_the_day(scene, scene.say(button=next(b["id"] for b in asked[0][1]["buttons"] if b["label"].startswith("Dólares"))))
     body = proposed[0][1]["body"]
-    assert body.startswith("Esto entendí: convertir la cotización (folio ") and "Precio: $48,000 USD" in body and "Comisión: $3,000 USD" in body
+    assert body.startswith("Esto entendí: convertir la cotización (referencia ") and "Precio: $48,000 USD" in body and "Comisión: $3,000 USD" in body
     assert "¿La convierto así?" in body and "Cotizado" not in body
     assert operation(scene, operation_id)[0] == "quote"
 
     done = scene.say(button=proposal_button(proposed, "ok"))
-    assert bodies(done)[0].startswith("Listo, la cotización de Julián Rivas Carmona a Cancún ya es una venta, folio ")
+    assert bodies(done)[0].startswith("Listo, la cotización de Julián Rivas Carmona a Cancún ya es una venta.")
     after = operation(scene, operation_id)
     assert (after[0], after[1], after[2], after[3], after[7]) == ("sale", "active", Decimal("48000.00"), Decimal("48000.00"), "USD")
     assert after[4] == date(2026, 9, 1) and after[5] == date(2026, 9, 29)  # when it was a quote, and when it became a sale

@@ -150,7 +150,7 @@ def test_an_empty_search_with_a_status_and_nothing_registered_says_so(conn, scen
 
 
 def test_an_empty_search_by_folio_says_the_folio(conn, scene):
-    assert "No encontré el folio 77 en tu franquicia" in compose_answer(conn, scene.tenant, scene.model, question="q", results=_empty(folio=77))[0]
+    assert "No encontré la referencia 77 en tu franquicia" in compose_answer(conn, scene.tenant, scene.model, question="q", results=_empty(folio=77))[0]
 
 
 def test_the_search_tool_tells_what_it_searched(conn, scene):
@@ -279,7 +279,7 @@ def test_a_list_longer_than_five_says_how_many_there_are_and_shows_five_built_by
     scene.model.will(route(4), plan(destination="Cancún"))                                       # the router and the plan only: nothing composes the answer
     [(kind, body)] = scene.say("mis ventas a Cancún")
     assert scene.model.calls == 2 and body["body"].startswith("*Tienes 7 ventas; te muestro las 5 más recientes*") and body["body"].count("Número") == 5
-    assert re.search(r"Para acotar, dime el cliente, el destino o las fechas\. Para ver todos los datos de una, escribe por ejemplo «folio \d+»\.$", body["body"])
+    assert re.search(r"Para acotar, dime el cliente, el destino o las fechas\. Para ver todos los datos de una, escribe por ejemplo «referencia \d+»\.$", body["body"])
 
 
 def test_the_model_inventing_a_balance_is_caught_and_the_user_gets_the_real_one(scene):

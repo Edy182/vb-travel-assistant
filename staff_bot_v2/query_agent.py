@@ -52,7 +52,7 @@ class AgentStep(BaseModel):
     destination: str | None = Field(description="search_operations: the destination as said, or null.")
     operation_type: Literal["quote", "sale"] | None = Field(description="search_operations: quote or sale only if the question says which, else null.")
     status: Literal["active", "cancelled", "lost"] | None = Field(description="search_operations: only if the question says cancelled, lost or active, else null.")
-    folio_number: int | None = Field(description="search_operations: the folio number if given, else null.")
+    folio_number: int | None = Field(description="search_operations: the referencia (folio) number if given, else null.")
     booking_number: str | None = Field(description="search_operations: the booking/reservation number if given, else null.")
     date_field: Literal["booked", "departure", "payment_due"] | None = Field(description="search_operations: which date the period refers to (booked = sold or quoted, departure, payment_due), null if no period.")
     date_from: str | None = Field(description="search_operations and aggregate_summary: start of the period, YYYY-MM-DD, resolved from today's date, or null.")
@@ -75,7 +75,7 @@ You are given today's date, the numbered list of known operations, sometimes the
 
 <definitions>
 Read tools (they only read):
-- search_operations(...): sales and quotes by client, destination, type, status, folio, booking number and/or a period. The result is a numbered list with the total found.
+- search_operations(...): sales and quotes by client, destination, type, status, referencia (folio) number, booking number and/or a period. The result is a numbered list with the total found.
 - operation_detail(operation_number): one operation of the latest list with its flights, passengers and payments.
 - aggregate_summary(metric, period, whose): a figure for a period: commissions, payments_due (what is owed), upcoming_trips, conversion, sales_by_period (how much or how many was sold).
 - look_up_supplier(supplier, person): suppliers of the directory and their contacts.

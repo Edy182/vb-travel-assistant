@@ -57,13 +57,16 @@ def two_valeries(scene):
 @pytest.mark.parametrize("text, number", [
     ("Cancela el folio 3", 3), ("cancela el Folio 3", 3), ("FOLIO 12", 12), ("el folio #3", 3), ("folio # 3", 3), ("el folio número 5", 5), ("folio num. 5", 5), ("folio no. 7", 7), ("folio nº 7", 7), ("folio: 9", 9),
     ("folio3", 3), ("abona 10 mil al folio 7001", 7001), ("mira el folio 3 y el folio 4", 3), ("folio 1234567", 1234567),
+    # «referencia» is the word the bot says since 2026-10-17; «folio» is still read
+    ("Cancela la referencia 3", 3), ("la Referencia 3", 3), ("REFERENCIA 12", 12), ("la referencia #3", 3), ("la referencia número 5", 5), ("referencia: 9", 9),
+    ("referencia3", 3), ("abona 10 mil a la referencia 7001", 7001),
 ])
-def test_a_folio_is_read_when_the_word_folio_comes_before_the_number(text, number):
+def test_a_folio_is_read_when_the_word_referencia_or_folio_comes_before_the_number(text, number):
     assert folio_in(text) == number
 
 
 @pytest.mark.parametrize("text", [
-    "cancela el 3", "la 3", "#3", "3", "folio", "folios 3 y 4", "el folio de Marisol", "precio 3000", "folio 12345678", "foliar 3", "", None, "sale el 3 de enero, folio",
+    "cancela el 3", "la 3", "#3", "3", "folio", "referencia", "folios 3 y 4", "referencias 3 y 4", "el folio de Marisol", "la referencia de Marisol", "precio 3000", "folio 12345678", "foliar 3", "", None, "sale el 3 de enero, folio",
 ])
 def test_a_bare_number_or_the_word_alone_is_never_a_folio(text):
     assert folio_in(text) is None
@@ -111,19 +114,20 @@ def test_a_file_that_names_a_folio_has_that_operation_as_its_only_candidate(scen
 
 def test_the_message_for_a_folio_that_does_not_exist_names_it_and_the_other_one_is_unchanged():
     [message] = wording.result_messages(Result(type=ResultType.NOT_FOUND, data={"folio": 7099}))
-    assert message.body == "No encontré el folio 7099 en tu franquicia. Revisa el número, o dime el nombre del cliente o el destino."
+    assert message.body == "No encontré la referencia 7099 en tu franquicia. Revisa el número, o dime el nombre del cliente o el destino."
     [plain] = wording.result_messages(Result(type=ResultType.NOT_FOUND, data={"folio": None}))
     assert plain.body.startswith("No encontré esa venta.")
 
 
 # --- the flows ---
 
-@pytest.mark.parametrize("reference", [None, "folio 7003", "7003"])
-def test_cancelling_a_quote_by_its_folio_closes_that_one_as_lost_whatever_the_router_returned(scene, reference):
+@pytest.mark.parametrize("word", ["referencia", "folio"])        # the bot says «referencia» since 2026-10-17; «folio» is still understood
+@pytest.mark.parametrize("reference", [None, "referencia 7003", "folio 7003", "7003"])
+def test_cancelling_a_quote_by_its_folio_closes_that_one_as_lost_whatever_the_router_returned(scene, reference, word):
     """The real chat: "Cancela el folio 3" (a QUOTE: it is closed as lost). The router may give no reference, the words, or the bare number: the folio in the message decides."""
     first, second = two_valeries(scene)
     scene.model.will(routes(6, reference), reason(reason="Desistió", detail="desistió"))
-    sent = scene.say("Cancela el folio 7003, desistió")
+    sent = scene.say(f"Cancela la {word} 7003, desistió")
     assert "cancelar la cotización" in text_of(sent) or "cotización" in text_of(sent)
     scene.say(button=proposal_button(sent, "ok"))
     assert values(scene, second, "status", "closure_reason") == ("lost", "Desistió") and values(scene, first, "status") == ("active",)
@@ -132,8 +136,8 @@ def test_cancelling_a_quote_by_its_folio_closes_that_one_as_lost_whatever_the_ro
 def test_cancelling_a_folio_that_does_not_exist_says_so_and_touches_nothing(scene):
     first, second = two_valeries(scene)
     scene.model.will(routes(6, None))
-    said = text_of(scene.say("Cancela el folio 7099"))
-    assert said == "No encontré el folio 7099 en tu franquicia. Revisa el número, o dime el nombre del cliente o el destino."
+    said = text_of(scene.say("Cancela la referencia 7099"))
+    assert said == "No encontré la referencia 7099 en tu franquicia. Revisa el número, o dime el nombre del cliente o el destino."
     assert values(scene, first, "status") == ("active",) and values(scene, second, "status") == ("active",)
 
 
@@ -157,20 +161,22 @@ def test_the_folio_does_not_skip_who_may_cancel_it(scene):
     assert values(scene, theirs, "status") == ("cancelled",)
 
 
+@pytest.mark.parametrize("word", ["referencia", "folio"])
 @pytest.mark.parametrize("reference", [None, "7001"])
-def test_a_payment_names_its_sale_by_folio(scene, reference):
+def test_a_payment_names_its_sale_by_folio(scene, reference, word):
     other = with_folio(scene, quote(scene.conn, scene.tenant, scene.person, "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="50000", commission="3000"), 7001)
     decoy = with_folio(scene, quote(scene.conn, scene.tenant, scene.person, "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="20000", commission="1000"), 7002)
     scene.model.will(route9(reference), ten_thousand())
-    sent = scene.say("abona 10 mil al folio 7001")
+    sent = scene.say(f"abona 10 mil a la {word} 7001")
     assert "Saldo después: $40,000 MXN" in text_of(sent) and other and decoy                  # the 50,000 one, not the 20,000 one with the same client
 
 
+@pytest.mark.parametrize("word", ["referencia", "folio"])
 @pytest.mark.parametrize("reference", [None, "7002"])
-def test_a_conversion_names_its_quote_by_folio(scene, reference):
+def test_a_conversion_names_its_quote_by_folio(scene, reference, word):
     first, second = two_valeries(scene)
     scene.model.will(accepted(reference), register_reading())                                       # the router, then the reading of the message that starts the conversion
-    said = text_of(scene.say("El folio 7002 aceptó"))
+    said = text_of(scene.say(f"La {word} 7002 aceptó"))
     assert "Valerie Bala Cano" in said and "no encontré" not in said.lower()                   # it is the quote of folio 7002 that is being converted
     [(draft,)] = scene.rows("SELECT d.operation_id FROM drafts d WHERE d.tenant_id = %s AND d.status = 'open' ORDER BY d.id DESC LIMIT 1")
     assert draft == first

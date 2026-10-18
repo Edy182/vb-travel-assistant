@@ -103,7 +103,7 @@ def _what(operation: OperationForChange) -> str:
 def _option(match) -> Option:
     kind = "" if match.type == "sale" else " · cotización"
     state = {"active": "", "cancelled": " · cancelada", "lost": " · perdida"}[match.status]   # a sale is cancelled, a quote is lost
-    return Option(str(match.id), match.client, f"{match.destination}{f' · folio {match.folio}' if match.folio else ''}{kind}{state}")
+    return Option(str(match.id), match.client, f"{match.destination}{f' · referencia {match.folio}' if match.folio else ''}{kind}{state}")
 
 
 def _ask_which(conn, user: User, matches, text: str, path: str) -> dict:

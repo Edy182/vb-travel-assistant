@@ -376,7 +376,7 @@ A salesperson at a Mexican travel agency wrote a message about a quote or a sale
 </role>
 
 <inputs>
-You are given the operation (its type, its client, its destination and folio), the numbered list of the existing clients that could be the one they mean (each with how many operations it has and the destination of the last one) and the person's message.
+You are given the operation (its type, its client, its destination and referencia number), the numbered list of the existing clients that could be the one they mean (each with how many operations it has and the destination of the last one) and the person's message.
 </inputs>
 
 <definitions>

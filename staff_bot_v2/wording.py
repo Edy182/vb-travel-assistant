@@ -280,7 +280,7 @@ UPLOAD_HINT = "Si tienes un chat exportado de WhatsApp, escribe *chat* o *export
 
 
 def _options(folios: list) -> str:
-    return "folio " + str(folios[0]) if len(folios) == 1 else "folios " + ", ".join(str(f) for f in folios[:-1]) + " y " + str(folios[-1])
+    return "referencia " + str(folios[0]) if len(folios) == 1 else "referencias " + ", ".join(str(f) for f in folios[:-1]) + " y " + str(folios[-1])
 
 
 def _settled_line(data: dict) -> str:
@@ -295,24 +295,24 @@ def result_messages(result: Result) -> list[OutputMessage]:
     if kind == ResultType.CONVERTED:
         where = describe_operation(data.get("client") or "", data.get("destination") or "")
         if data.get("already"):
-            return _text(f"Esa cotización de {where} ya era venta (folio {data['folio_number']}). No la convertí otra vez.")
+            return _text(f"Esa cotización de {where} ya era venta (referencia {data['folio_number']}). No la convertí otra vez.")
         options = ""
         if data.get("closed_options"):
             options += f" Cerré como no elegidas las otras opciones del viaje ({_options(data['closed_options'])})."
         if data.get("kept_options"):
             options += f" Dejé abiertas {_options(data['kept_options'])}: son de otra persona."
-        return _text(f"Listo, la cotización de {where} ya es una venta, folio {data['folio_number']}.{_settled_line(data)}{options}")
+        return _text(f"Listo, la cotización de {where} ya es una venta.{_settled_line(data)}{options}")
     if kind == ResultType.REGISTERED:
         what = "la venta" if data["kind"] == "sale" else "la cotización"
         where = describe_operation(data.get("client") or "", data.get("destination") or "")
         if data.get("already"):
-            return _text(f"Ya estaba registrada {what} de {where} (folio {data['folio_number']}). No la dupliqué.")
+            return _text(f"Ya estaba registrada {what} de {where} (referencia {data['folio_number']}). No la dupliqué.")
         dates = ""  # document 20, section 5: "({fechas})"; a result stored before the dates were carried has none
         if data.get("departure_date") and data.get("return_date"):
             dates = f" ({format_date(date.fromisoformat(data['departure_date']))} al {format_date(date.fromisoformat(data['return_date']))})"
         kept = int(data.get("files") or 0)
         saved = "" if not kept else " Guardé el archivo en su expediente." if kept == 1 else f" Guardé los {kept} archivos en su expediente."
-        return _text(f"Listo, registré {what} de {where}{dates}. Folio {data['folio_number']}.{_settled_line(data)}{saved}")
+        return _text(f"Listo, registré {what} de {where}{dates}.{_settled_line(data)}{saved}")
     if kind == ResultType.CHANGED:
         where = describe_operation(data.get("client") or "", data.get("destination") or "")
         what = "la venta" if data.get("kind") == "sale" else "la cotización"
@@ -383,7 +383,7 @@ def result_messages(result: Result) -> list[OutputMessage]:
     if kind == ResultType.DOCUMENTS_LISTED:
         return _listed(data)
     if kind == ResultType.NOT_FOUND and data.get("folio") is not None:
-        return _text(f"No encontré el folio {data['folio']} en tu franquicia. Revisa el número, o dime el nombre del cliente o el destino.")
+        return _text(f"No encontré la referencia {data['folio']} en tu franquicia. Revisa el número, o dime el nombre del cliente o el destino.")
     if kind == ResultType.NOT_FOUND:
         return _text("No encontré esa venta. Mándame otra vez lo que necesitas, con el nombre del cliente o el destino.")  # not "dime el nombre": nothing is left open to receive a bare name
     if kind == ResultType.NO_PERMISSION:

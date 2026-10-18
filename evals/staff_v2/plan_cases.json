@@ -616,6 +616,42 @@
     "metric": "commissions"
    },
    "note": "no period said: this month"
+  },
+  {
+   "id": "n01",
+   "origin": "written",
+   "message": "referencia 7",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": true
+   },
+   "note": "the word the bot says since 2026-10-17 (the old «folio» is cases w06, w07, f11)"
+  },
+  {
+   "id": "n02",
+   "origin": "written",
+   "message": "dime de la referencia 7",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": true
+   },
+   "note": "the word the bot says since 2026-10-17 (the old «folio» is cases w06, w07, f11)"
+  },
+  {
+   "id": "n03",
+   "origin": "written",
+   "message": "a qué hora sale la referencia 7",
+   "context": {},
+   "expected": {
+    "tool": "search_operations",
+    "one_operation": true,
+    "whole_record": false
+   },
+   "note": "the word the bot says since 2026-10-17 (the old «folio» is cases w06, w07, f11)"
   }
  ]
 }

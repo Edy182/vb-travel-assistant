@@ -36,7 +36,7 @@ def test_a_search_then_show_list_gives_the_list_built_by_code_with_no_model_text
     sale(talking, "Pedro Luna Soto", "Oaxaca", commission="1000")
     talking.model.will(route(4), step("search_operations", operation_type="sale"), step("show_list"))
     [(kind, body)] = talking.say("qué ventas tengo")
-    assert kind == "text" and body["body"].startswith("*Tienes 2 ventas*") and "*Folio" in body["body"]
+    assert kind == "text" and body["body"].startswith("*Tienes 2 ventas*") and "*Referencia" in body["body"]
     assert "Step 1: search_operations" in talking.model.shown[-1]
 
 
@@ -44,7 +44,7 @@ def test_show_card_gives_the_card_and_leaves_that_operation_in_focus(on, talking
     norma = sale(talking, "Norma Beltrán Ríos", "Los Cabos", commission="2000")
     talking.model.will(route(4), step("search_operations", client="Norma"), step("show_card", operation_number=1))
     [(kind, body)] = talking.say("dime de Norma")
-    assert body["body"].startswith("*Folio") and "Norma Beltrán Ríos" in body["body"] and talking.state_of()["active_operation"] == norma
+    assert body["body"].startswith("*Referencia") and "Norma Beltrán Ríos" in body["body"] and talking.state_of()["active_operation"] == norma
 
 
 def test_an_answer_whose_figures_are_all_in_the_results_is_sent(on, talking):
@@ -72,7 +72,7 @@ def test_a_number_outside_the_list_is_refused_and_the_model_gets_another_try(on,
     sale(talking, "Norma Beltrán Ríos", "Los Cabos", commission="2000")
     talking.model.will(route(4), step("search_operations", client="Norma"), step("show_card", operation_number=7), step("show_card", operation_number=1))
     [(kind, body)] = talking.say("dime de Norma")
-    assert "invalid operation number" in talking.model.shown[-1] and body["body"].startswith("*Folio")
+    assert "invalid operation number" in talking.model.shown[-1] and body["body"].startswith("*Referencia")
 
 
 def test_out_of_rounds_ends_asking_never_guessing(on, talking):
@@ -111,14 +111,14 @@ def test_ask_which_opens_the_stored_question_from_the_latest_search_and_the_tap_
     button = next(b for _, body in sent for b in (body.get("buttons") or []) if "Cruz" in b["label"])      # a stored question: its buttons carry the question's id
     calls = talking.model.calls
     [(kind, body)] = talking.say(button=button["id"])
-    assert talking.model.calls == calls and body["body"].startswith("*Folio") and "Norma Cruz Soto" in body["body"]        # resolved in code from the stored options, no model
+    assert talking.model.calls == calls and body["body"].startswith("*Referencia") and "Norma Cruz Soto" in body["body"]        # resolved in code from the stored options, no model
 
 
 def test_ask_which_without_several_results_is_refused_and_the_model_gets_another_try(on, talking):
     sale(talking, "Pedro Luna Soto", "Oaxaca")
     talking.model.will(route(4), step("search_operations", client="Pedro"), step("ask_which", whole_record=True), step("show_card", operation_number=1))
     [(kind, body)] = talking.say("dime de Pedro")
-    assert "did not find several operations" in talking.model.shown[-1] and body["body"].startswith("*Folio")
+    assert "did not find several operations" in talking.model.shown[-1] and body["body"].startswith("*Referencia")
 
 
 

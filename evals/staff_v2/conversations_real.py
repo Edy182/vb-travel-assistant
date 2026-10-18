@@ -2027,7 +2027,7 @@ def cnl_a_file_saved_in_a_cancelled_quote_names_the_type_and_says_cancelled(scen
     quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún")
     lost = quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún", status="lost")
     _with_folio(scene, lost, 7003)
-    asked = scene.say("este voucher es del folio 7003", files=[("voucher.pdf", "application/pdf", _case_file("cotizacion_megatravel.pdf"))])
+    asked = scene.say("este voucher es de la referencia 7003", files=[("voucher.pdf", "application/pdf", _case_file("cotizacion_megatravel.pdf"))])
     said = text_of(asked)
     if "¿De quién es este archivo?" in said:                  # the model is not shown folios: with one candidate it still asks (measured, document 36); the option is labelled and "1" takes it
         if "Valerie Bala Cano — Cancún (perdida)" not in said:
@@ -2038,7 +2038,7 @@ def cnl_a_file_saved_in_a_cancelled_quote_names_the_type_and_says_cancelled(scen
 
 def query_a_list_of_quotes_is_ordered_and_always_the_same_shape(scene):
     """Edgar, 2026-10-03: the list comes ordered (from the smallest folio to the largest, the cancelled one in its own group) and written by code, so the same question gives the same text; and what its footer invites ("escribe por
-    ejemplo «folio 7006»") reaches ONE operation through the plan the model fills, and so does "dime del folio N", the phrase that failed with the first footer. The destination is new on every run: the test database keeps
+    ejemplo «referencia 7006»") reaches ONE operation through the plan the model fills, and so does "dime del folio N", the phrase that failed with the first footer. The destination is new on every run: the test database keeps
     what earlier runs registered."""
     import re
     import time
@@ -2048,15 +2048,15 @@ def query_a_list_of_quotes_is_ordered_and_always_the_same_shape(scene):
         _with_folio(scene, quote(scene.conn, scene.tenant, scene.person, client, place, status=status), folio)
     first = text_of(scene.say(f"qué cotizaciones tengo a {place}"))
     second = text_of(scene.say(f"Que cotizaciones tengo a {place}"))
-    order = re.findall(r"^\*(Folio \d+):", first, re.MULTILINE)
-    if order != ["Folio 7002", "Folio 7003", "Folio 7006", "Folio 7004"] or not first.startswith("*Tienes 4 cotizaciones*") or "🔴 *Canceladas*\n*Folio 7004:" not in first or "perdida" in first:
+    order = re.findall(r"^\*(Referencia \d+):", first, re.MULTILINE)
+    if order != ["Referencia 7002", "Referencia 7003", "Referencia 7006", "Referencia 7004"] or not first.startswith("*Tienes 4 cotizaciones*") or "🔴 *Canceladas*\n*Referencia 7004:" not in first or "perdida" in first:
         return "WRONG", first[:500]
     if first != second:
         return "WRONG", f"not the same text: {first[:150]} / {second[:150]}"
-    followed = text_of(scene.say("folio 7006"))                    # the example the footer gave
+    followed = text_of(scene.say("referencia 7006"))                    # the example the footer gave
     if "Caro Tres" not in followed or "Ana Uno" in followed:
         return "WRONG", f"the footer's example: {followed[:300]}"
-    detail = text_of(scene.say("dime del folio 7003"))
+    detail = text_of(scene.say("dime de la referencia 7003"))
     return ("ok", "") if "Dani Cuatro" in detail and "Ana Uno" not in detail else ("WRONG", f"folio detail: {detail[:300]}")
 
 
@@ -2068,14 +2068,14 @@ def query_the_detail_of_a_folio_is_a_card_for_a_sale_and_for_a_quote_and_one_fac
     place = f"Tromso{int(time.time()) % 1000000}"
     sold = _with_folio(scene, seed_sale(scene, "Norma Beltrán Ríos", place, price="50000", commission="3000"), 7101)
     quoted = _with_folio(scene, quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", place), 7102)
-    card = text_of(scene.say("folio 7101"))
-    if not card.startswith("*Folio 7101: Norma Beltrán Ríos*\nVenta activa\n\n*Viaje*\nDestino: " + place) or "*Dinero*\nPrecio: $50,000 MXN" not in card or "Sin registrar:" not in card:
+    card = text_of(scene.say("referencia 7101"))
+    if not card.startswith("*Referencia 7101: Norma Beltrán Ríos*\nVenta activa\n\n*Viaje*\nDestino: " + place) or "*Dinero*\nPrecio: $50,000 MXN" not in card or "Sin registrar:" not in card:
         return "WRONG", f"sale: {card[:400]}"
-    quoted_card = text_of(scene.say("dime del folio 7102"))
-    if not quoted_card.startswith("*Folio 7102: Valerie Bala Cano*\nCotización activa\n\n*Viaje*") or "Saldo" in quoted_card:
+    quoted_card = text_of(scene.say("dime de la referencia 7102"))
+    if not quoted_card.startswith("*Referencia 7102: Valerie Bala Cano*\nCotización activa\n\n*Viaje*") or "Saldo" in quoted_card:
         return "WRONG", f"quote: {quoted_card[:400]}"
-    prose = text_of(scene.say("cuánto debe Norma del folio 7101"))
-    if prose.startswith("*Folio") or "*Viaje*" in prose or "18" in prose and "$" not in prose:
+    prose = text_of(scene.say("cuánto debe Norma de la referencia 7101"))
+    if prose.startswith("*Referencia") or "*Viaje*" in prose or "18" in prose and "$" not in prose:
         return "WRONG", f"one fact should stay in prose: {prose[:300]}"
     return ("ok", "") if "$" in prose else ("WRONG", f"no amount in the answer: {prose[:300]}")
 
@@ -2090,13 +2090,13 @@ def query_the_detail_by_name_is_the_same_card_and_one_fact_by_name_stays_in_pros
     seed_sale(scene, f"Norma Beltrán{stamp} Ríos", place, price="50000", commission="3000")
     quote(scene.conn, scene.tenant, scene.person, f"Marisol Ortega{stamp}", place)
     sale_card = text_of(scene.say(f"dime de Norma Beltrán{stamp}"))
-    if not sale_card.startswith("*Folio ") or "Venta activa\n\n*Viaje*" not in sale_card or "*Dinero*\nPrecio: $50,000 MXN" not in sale_card:
+    if not sale_card.startswith("*Referencia ") or "Venta activa\n\n*Viaje*" not in sale_card or "*Dinero*\nPrecio: $50,000 MXN" not in sale_card:
         return "WRONG", f"by name, a sale: {sale_card[:400]}"
     quote_card = text_of(scene.say(f"info de Marisol Ortega{stamp}"))
-    if not quote_card.startswith("*Folio ") or "Cotización activa\n\n*Viaje*" not in quote_card:
+    if not quote_card.startswith("*Referencia ") or "Cotización activa\n\n*Viaje*" not in quote_card:
         return "WRONG", f"by name, a quote: {quote_card[:400]}"
     prose = text_of(scene.say(f"cuánto debe Norma Beltrán{stamp}"))
-    if prose.startswith("*Folio") or "*Viaje*" in prose or "$" not in prose:
+    if prose.startswith("*Referencia") or "*Viaje*" in prose or "$" not in prose:
         return "WRONG", f"one fact should stay in prose: {prose[:300]}"
     seed_sale(scene, f"Ana{stamp} Luna", place)             # short names, different at the end: a button label is cut at about 20 characters
     seed_sale(scene, f"Ana{stamp} Soto", place)
@@ -2108,7 +2108,7 @@ def query_the_detail_by_name_is_the_same_card_and_one_fact_by_name_stays_in_pros
     if pick is None:
         return "WRONG", f"no button for Luna among {labels}"
     chosen = text_of(scene.say(button=pick))
-    return ("ok", "") if chosen.startswith("*Folio ") and "Luna" in chosen and "Soto" not in chosen else ("WRONG", f"the choice: {chosen[:300]}")
+    return ("ok", "") if chosen.startswith("*Referencia ") and "Luna" in chosen and "Soto" not in chosen else ("WRONG", f"the choice: {chosen[:300]}")
 
 
 def query_what_sales_do_i_have_is_the_list_and_how_much_did_i_sell_is_the_total(scene):
@@ -2117,10 +2117,10 @@ def query_what_sales_do_i_have_is_the_list_and_how_much_did_i_sell_is_the_total(
     seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000", commission="3000")
     seed_sale(scene, "Julián Rivas Carmona", "Cancún", price="48000", commission="2000")
     listed = text_of(scene.say("qué ventas tengo"))
-    if not listed.startswith("*Tienes ") or "ventas*" not in listed.split("\n")[0] or "*Folio " not in listed:
+    if not listed.startswith("*Tienes ") or "ventas*" not in listed.split("\n")[0] or "*Referencia " not in listed:
         return "WRONG", f"the list: {listed[:300]}"
     total = text_of(scene.say("cuánto vendí este mes"))
-    if "*Folio " in total or not total.strip() or "$" not in total:
+    if "*Referencia " in total or not total.strip() or "$" not in total:
         return "WRONG", f"the total: {total[:300]}"
     return "ok", ""
 
@@ -2138,7 +2138,7 @@ def ref_su_follows_what_the_bot_last_said_and_a_file_request_with_no_files_shows
     quote(scene.conn, scene.tenant, scene.person, f"Marisol Ortega{stamp}", place)
     scene.say(f"dime de Norma Beltrán{stamp}")
     dead_end = text_of(scene.say(f"mándame el itinerario de la cotización de Marisol Ortega{stamp}"))
-    if "no tiene documentos guardados" not in dead_end or "*Folio " not in dead_end or f"Marisol Ortega{stamp}" not in dead_end:
+    if "no tiene documentos guardados" not in dead_end or "*Referencia " not in dead_end or f"Marisol Ortega{stamp}" not in dead_end:
         return "WRONG", f"no documents should say so and show the card: {dead_end[:400]}"
     scene.say("cuánto llevo vendido este mes")
     asked = scene.say("mándame su cotización")
@@ -2302,7 +2302,7 @@ def ref_a_quote_is_cancelled_by_its_folio_as_lost_and_its_twin_is_left_alone(sce
     from staff_bot_v2.tests.test_convert_quote import quote
     first = _with_folio(scene, quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún"), 7002)
     second = _with_folio(scene, quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún"), 7003)
-    sent = scene.say("Cancela el folio 7003, ya no quiso")
+    sent = scene.say("Cancela la referencia 7003, ya no quiso")
     if not has_buttons(sent) or "cotización" not in text_of(sent):
         return "ASKED", text_of(sent)[:300]
     if row_of(scene, second, "status")[0] != "active":
@@ -2315,7 +2315,7 @@ def ref_a_quote_is_cancelled_by_its_folio_as_lost_and_its_twin_is_left_alone(sce
 def ref_a_payment_goes_to_the_sale_of_its_folio_not_to_the_twin_with_the_same_client(scene):
     _with_folio(scene, seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000"), 7001)
     _with_folio(scene, seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="20000"), 7002)
-    sent = scene.say("abona 10 mil al folio 7001")
+    sent = scene.say("abona 10 mil a la referencia 7001")
     shown = text_of(sent)
     return ("ok", "") if has_buttons(sent) and "Saldo después: $40,000 MXN" in shown else ("ASKED", shown[:300])
 
@@ -2324,22 +2324,35 @@ def ref_a_conversion_names_its_quote_by_folio(scene):
     from staff_bot_v2.tests.test_convert_quote import quote
     _with_folio(scene, quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún"), 7002)
     _with_folio(scene, quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún"), 7003)
-    shown = text_of(scene.say("El folio 7002 aceptó"))
+    shown = text_of(scene.say("La referencia 7002 aceptó"))
     drafts = scene.rows("SELECT d.operation_id FROM drafts d WHERE d.tenant_id = %s AND d.status = 'open'")
     return ("ok", "") if drafts and "no encontré" not in shown.lower() else ("ASKED", shown[:300])
 
 
 def ref_a_reminder_links_to_the_operation_of_its_folio(scene):
     _with_folio(scene, seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos"), 7001)
-    sent = scene.say("recuérdame cobrar el folio 7001 mañana a las 10")
+    sent = scene.say("recuérdame cobrar la referencia 7001 mañana a las 10")
     shown = text_of(sent)
     return ("ok", "") if has_buttons(sent) and "Norma Beltrán Ríos a Los Cabos" in shown else ("ASKED", shown[:300])
 
 
 def ref_a_folio_that_does_not_exist_is_said_with_its_number(scene):
     seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos")
-    said = text_of(scene.say("Cancela el folio 7099"))
-    return ("ok", "") if "No encontré el folio 7099 en tu franquicia" in said else ("WRONG", said[:300])
+    said = text_of(scene.say("Cancela la referencia 7099"))
+    return ("ok", "") if "No encontré la referencia 7099 en tu franquicia" in said else ("WRONG", said[:300])
+
+
+def ref_the_old_word_folio_still_reaches_its_operation(scene):
+    """Edgar, 2026-10-17: the bot says «referencia» now, and «folio» (the old word, still in people's heads and in earlier messages) is read the same."""
+    from staff_bot_v2.tests.test_convert_quote import quote
+    first = _with_folio(scene, quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún"), 7002)
+    second = _with_folio(scene, quote(scene.conn, scene.tenant, scene.person, "Valerie Bala Cano", "Cancún"), 7003)
+    sent = scene.say("Cancela el folio 7003, ya no quiso")
+    if not has_buttons(sent) or "cotización" not in text_of(sent):
+        return "ASKED", text_of(sent)[:300]
+    scene.say(button=proposal_button(sent, "ok"))
+    got = (row_of(scene, second, "status"), row_of(scene, first, "status"))
+    return ("ok", "") if got == (("lost",), ("active",)) else ("WRONG", f"{got}")
 
 
 HOTELDO_LINK = "https://ag00098279-hoteldo.e-agencias.com/quotations/PR555b90a0da1b4cf2af901768aef4458529797889"   # the public link of `evals/crm/casos.json`, case enlace_cotizacion_hoteldo

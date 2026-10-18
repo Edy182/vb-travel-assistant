@@ -260,7 +260,7 @@ def test_a_repeat_is_shown_in_the_summary_once_and_confirming_still_registers(sc
     first, _ = scene.propose()
     scene.confirm(first.id)
     second, messages = scene.propose(price=Decimal("51000"))
-    assert "Ojo: ya hay una cotización de Julián Rivas a Japón con esa salida (folio 1)." in messages[0].body
+    assert "Ojo: ya hay una cotización de Julián Rivas a Japón con esa salida (referencia 1)." in messages[0].body
     assert scene.confirm(second.id).outcome is Outcome.EXECUTED and scene.count() == 2
 
 

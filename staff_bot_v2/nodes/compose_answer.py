@@ -42,7 +42,7 @@ ANSWER_RULES = """- Every amount, count and date you write must be copied from t
 - When "period" says "all_time" the figures are the TOTAL of the whole history: say it is the total, in all, and never a range of dates. Never talk about how the data is fetched or about what "the query" brings: if the RESULTS do not cover what was asked, say which period they do cover.
 - For a balance or what is owed, use the "balance" and "owed" values as given. For a period, say the period from the RESULTS only when it has dates; when its "from" and "to" are null there is no period: say nothing about a period.
 - "yours" is the commission of the person asking; "franchise" (only present for the owner) is everyone's. When they ask how much they have, answer with "yours" first and mention "franchise" only as extra; never tell them you cannot separate theirs. When "franchise" is absent, do not mention the franchise's total at all.
-- Copy phone numbers and folio numbers exactly. Never mention internal ids.
+- Copy phone numbers and reference numbers (referencia) exactly. Never mention internal ids.
 - An operation whose status is "cancelled" (a sale) is written "cancelada"; one whose status is "lost" (a quote that was not sold) is written "perdida". Never leave a closed one looking active."""
 
 SYSTEM_PROMPT = f"""<role>
@@ -105,7 +105,7 @@ def _list_line(op: dict, mixed: bool) -> str:
     """One operation of a list as a two-line card (document 07, update 2026-10-03): the folio and the client in bold, then the detail separated by commas, always the same fields in the same order: destination,
     departure date, price and, for an active sale, the balance. The folio carries its type when the list mixes quotes and sales. What is not recorded is said ("sin precio"), never left out and never the word None.
     No separator characters between the fields (Edgar: "no me gustan los puntos"): the line reads as a sentence. Whether it is cancelled is said by the group it is under, not by a tag on every card (CAN-09)."""
-    folio = f"Folio {op['folio']}" if op.get("folio") is not None else "Sin folio"
+    folio = f"Referencia {op['folio']}" if op.get("folio") is not None else "Sin referencia"
     kind = ("Venta " if op["type"] == "sale" else "Cotización ") if mixed else ""
     detail = [op["destination"], f"sale {_when(op['departure_date'])}" if op.get("departure_date") else "sin fecha", _money(op["price"], op["currency"]) if op.get("price") else "sin precio"]
     if op.get("balance"):
@@ -126,7 +126,7 @@ def _list(results: dict) -> str:
     word = noun[0] if total == 1 else noun[1]
     head = f"*Tienes {total} {word}*" if total <= shown else f"*Tienes {total} {word}; te muestro las {shown} más recientes*"
     folios = [op["folio"] for op in operations if op.get("folio") is not None]
-    how = f"escribe por ejemplo «folio {max(folios)}»" if folios else "escribe «folio» y su número"      # an example that IS in the list: a phrase that was measured with the real router right after a list
+    how = f"escribe por ejemplo «referencia {max(folios)}»" if folios else "escribe «referencia» y su número"      # an example that IS in the list: a phrase that was measured with the real router right after a list
     foot = (f"Para acotar, dime el cliente, el destino o las fechas. Para ver todos los datos de una, {how}." if total > shown else f"Para ver todos los datos de una, {how}.")
 
     def in_order(group):
@@ -175,7 +175,7 @@ def render_detail(op: dict) -> str:
     "label: value" per line and no separator marks; a group with nothing to say is not shown; what is not recorded goes in ONE last line (never an invented value, never the word None). Built by code: every value in it IS a value of the
     record, so it needs no check, and the commission appears only when the tool let this person see it (the tool puts a parenthesised note in its place otherwise)."""
     sale, currency = op["type"] == "sale", op.get("currency")
-    folio = f"Folio {op['folio']}" if op.get("folio") is not None else "Sin folio"
+    folio = f"Referencia {op['folio']}" if op.get("folio") is not None else "Sin referencia"
     reason = f" (motivo: {_clean(op['closure_reason'])})" if op["status"] in CANCELLED_STATUSES and op.get("closure_reason") else ""
     head = [f"*{folio}: {_clean(op['client'])}*", f"{KIND_WORD[op['type']]} {STATUS_WORD[op['status']]}{reason}"]
 
@@ -236,7 +236,7 @@ def _nothing_found(results: dict) -> str:
     if searched is None:
         return NOTHING_FOUND
     if searched.get("folio") is not None:
-        return f"No encontré el folio {searched['folio']} en tu franquicia. Revisa el número, o dime el nombre del cliente o el destino."
+        return f"No encontré la referencia {searched['folio']} en tu franquicia. Revisa el número, o dime el nombre del cliente o el destino."
     noun = {"quote": "cotizaciones", "sale": "ventas"}.get(searched.get("type"), "operaciones")
     status = {"cancelled": " canceladas", "lost": " perdidas"}.get(searched.get("status"), "")
     span = _period(results)

@@ -117,8 +117,8 @@ def test_an_operation_with_no_documents_says_so():
 
 
 def test_an_operation_with_no_documents_shows_its_card_when_it_has_one():
-    [m] = _say(ResultType.DOCUMENTS_LISTED, client="Julián Rivas", destination="Japón", requested_type=None, available=[], card="*Folio 3: Julián Rivas*\nVenta activa")
-    assert m.body.endswith("no tiene documentos guardados. Esto es lo que tengo registrado:\n\n*Folio 3: Julián Rivas*\nVenta activa")
+    [m] = _say(ResultType.DOCUMENTS_LISTED, client="Julián Rivas", destination="Japón", requested_type=None, available=[], card="*Referencia 3: Julián Rivas*\nVenta activa")
+    assert m.body.endswith("no tiene documentos guardados. Esto es lo que tengo registrado:\n\n*Referencia 3: Julián Rivas*\nVenta activa")
 
 
 @pytest.mark.parametrize("doc_type", list(DocumentType))
@@ -142,16 +142,16 @@ def test_a_result_type_with_no_template_yet_says_so_loudly():
         wording.result_messages(Result.model_construct(type="no_such_type", data={}))
 
 
-def test_registered_says_what_was_written_with_its_folio_and_does_not_duplicate_on_a_repeat():
+def test_registered_says_what_was_written_without_repeating_its_number_and_does_not_duplicate_on_a_repeat():
     def say(**data):
         return wording.result_messages(Result(type=ResultType.REGISTERED, data=data))[0].body
     sale = dict(kind="sale", folio_number=12, client="Julián Rivas", destination="Cancún")
-    assert say(**sale) == "Listo, registré la venta de Julián Rivas a Cancún. Folio 12."  # a result stored before the dates were carried
+    assert say(**sale) == "Listo, registré la venta de Julián Rivas a Cancún."  # a result stored before the dates were carried
     dated = dict(sale, departure_date="2026-12-20", return_date="2026-12-27")
-    assert say(**dated) == "Listo, registré la venta de Julián Rivas a Cancún (20 dic 2026 al 27 dic 2026). Folio 12."  # document 20, section 5
+    assert say(**dated) == "Listo, registré la venta de Julián Rivas a Cancún (20 dic 2026 al 27 dic 2026)."  # document 20, section 5
     assert say(**{**sale, "kind": "quote"}).startswith("Listo, registré la cotización de ")
     again = say(already=True, **sale)
-    assert "Ya estaba registrada la venta" in again and "folio 12" in again and "No la dupliqué" in again
+    assert "Ya estaba registrada la venta" in again and "referencia 12" in again and "No la dupliqué" in again
 
 
 def test_the_queue_prompt_quotes_the_waiting_request_and_cuts_a_long_one():

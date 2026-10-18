@@ -97,7 +97,7 @@ def test_a_complete_quote_is_proposed_and_confirming_writes_it_once_and_closes_t
 
     confirmed = scene.say(button=proposal_button(sent, "ok"))
     assert scene.model.calls == 2  # the router and the reading: the confirmation itself needs no model
-    assert bodies(confirmed)[0].startswith("Listo, registré la cotización de Julián Rivas Carmona a Cancún (20 dic 2026 al 27 dic 2026). Folio ")
+    assert bodies(confirmed)[0].startswith("Listo, registré la cotización de Julián Rivas Carmona a Cancún (20 dic 2026 al 27 dic 2026).")
     [(kind, status, destination, price, currency, supplier_written, folio, client_id)] = operations(scene)
     assert (kind, status, destination, price, supplier_written) == ("quote", "active", "Cancún", Decimal("48000.00"), supplier_id)
     assert draft_status(scene) == ["confirmed"] and proposal_status(scene) == ["executed"]

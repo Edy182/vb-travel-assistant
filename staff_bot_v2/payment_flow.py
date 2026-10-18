@@ -68,7 +68,7 @@ def _ask(messages) -> dict:
 
 def _option(match) -> Option:
     kind = {"sale": "", "quote": " · cotización"}[match.type] + {"active": "", "cancelled": " · cancelada", "lost": " · perdida"}[match.status]
-    folio = f" · folio {match.folio}" if match.folio else ""
+    folio = f" · referencia {match.folio}" if match.folio else ""
     return Option(str(match.id), match.client, f"{match.destination}{folio}{kind}")
 
 
