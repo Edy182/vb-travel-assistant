@@ -190,7 +190,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onMobileClose}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 md:hidden"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 max-md:size-11 md:hidden"
               aria-label="Cerrar menú"
             >
               <X className="h-4 w-4" />
@@ -266,7 +266,7 @@ export function Sidebar({
                       aria-current={isActive ? "page" : undefined}
                       title={narrow ? item.label : undefined}
                       className={cn(
-                        "group relative flex items-center gap-x-3 rounded-md px-3 py-2.5 text-xs transition",
+                        "group relative flex items-center gap-x-3 rounded-md px-3 py-2.5 text-xs transition max-md:min-h-11 max-md:text-sm",
                         "hover:bg-slate-50 hover:text-slate-900",
                         narrow ? "md:justify-center" : "",
                         // El template marca lo activo solo con el color del
@@ -309,7 +309,7 @@ export function Sidebar({
               title={narrow ? "Administración" : undefined}
               aria-current={pathname.startsWith("/dashboard/admin") ? "page" : undefined}
               className={cn(
-                "flex h-9 items-center rounded-lg text-[14px] font-medium transition-colors duration-200",
+                "flex h-9 items-center rounded-lg text-[14px] font-medium max-md:h-11 transition-colors duration-200",
                 pathname.startsWith("/dashboard/admin")
                   ? "text-slate-900"
                   : "text-slate-500 hover:text-slate-900",
@@ -326,7 +326,7 @@ export function Sidebar({
             title={narrow ? "Mi contraseña" : undefined}
             aria-current={pathname.startsWith("/dashboard/cuenta") ? "page" : undefined}
             className={cn(
-              "flex h-9 items-center rounded-lg text-[14px] font-medium transition-colors duration-200",
+              "flex h-9 items-center rounded-lg text-[14px] font-medium max-md:h-11 transition-colors duration-200",
               pathname.startsWith("/dashboard/cuenta") ? "text-slate-900" : "text-slate-500 hover:text-slate-900",
               narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
             )}
@@ -338,7 +338,7 @@ export function Sidebar({
             href="/logout"
             title={narrow ? "Cerrar sesión" : undefined}
             className={cn(
-              "flex h-9 items-center rounded-lg text-[14px] font-medium text-slate-500 transition-colors duration-200 hover:text-slate-900",
+              "flex h-9 items-center rounded-lg text-[14px] font-medium max-md:h-11 text-slate-500 transition-colors duration-200 hover:text-slate-900",
               narrow ? "md:justify-center md:px-0 gap-3 px-3" : "gap-3 px-3"
             )}
           >

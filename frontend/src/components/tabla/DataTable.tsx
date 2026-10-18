@@ -29,9 +29,11 @@ interface DataTableProps<TData> {
   columns: ColumnDef<TData>[]
   data: TData[]
   onRowClick?: (row: Row<TData>) => void
+  /** En el celular (bajo `md`) cada fila es una tarjeta con lo que esta función dibuje; la tabla queda para pantallas grandes. */
+  tarjeta?: (fila: TData) => React.ReactNode
 }
 
-export function DataTable<TData>({ columns, data }: DataTableProps<TData>) {
+export function DataTable<TData>({ columns, data, tarjeta }: DataTableProps<TData>) {
   const pageSize = 20
   const table = useReactTable({
     data,
@@ -51,7 +53,20 @@ export function DataTable<TData>({ columns, data }: DataTableProps<TData>) {
   return (
     <>
       <div className="space-y-3">
-        <div className="relative overflow-hidden overflow-x-auto rounded-xl border border-gray-200/70 bg-white shadow-card dark:border-gray-800 dark:bg-gray-950">
+        {tarjeta ? (
+          <div className="space-y-2.5 md:hidden">
+            {table.getRowModel().rows.length ? (
+              table.getRowModel().rows.map((row) => (
+                <div key={row.id} className="rounded-xl border border-gray-200/70 bg-white p-3.5 shadow-sm dark:border-gray-800 dark:bg-gray-950">
+                  {tarjeta(row.original)}
+                </div>
+              ))
+            ) : (
+              <p className="rounded-xl border border-gray-200/70 bg-white p-6 text-center text-sm text-gray-500">Sin resultados.</p>
+            )}
+          </div>
+        ) : null}
+        <div className={cx("relative overflow-hidden overflow-x-auto rounded-xl border border-gray-200/70 bg-white shadow-card dark:border-gray-800 dark:bg-gray-950", tarjeta && "max-md:hidden")}>
           <Table>
             <TableHead>
               {table.getHeaderGroups().map((headerGroup) => (

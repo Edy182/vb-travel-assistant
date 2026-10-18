@@ -24,6 +24,7 @@ import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { AvisoError, EncabezadoInicio, EsqueletoInicio, FiltroPeriodo, PanelAtencion, TablaOperativa, TarjetaDestinos, TarjetaReactivar, TarjetaSeguimiento, enlaceWhatsApp, type FilaOperativa, type PestanaOperativa } from "@/components/inicio";
 import { RiFileList3Line, RiHandCoinLine, RiPercentLine } from "@remixicon/react";
+import { FilaDeCifras } from "@/components/fila-de-cifras";
 import type { Cliente } from "@/components/tabla/columnas-clientes";
 import { PageTransition } from "@/components/page-transition";
 import { Tarjeta } from "@/components/tremor/shell";
@@ -399,7 +400,7 @@ export default function ResumenPage() {
             <>
               <PanelAtencion items={atencion} />
 
-              <div className={`grid gap-4 ${columnas}`}>
+              <FilaDeCifras className={columnas}>
                 <Tarjeta
                   etiqueta="Cotizaciones abiertas"
                   valor={String(abiertas)}
@@ -422,7 +423,7 @@ export default function ResumenPage() {
                   anillo={cerradas ? ((porEstatus.vendida ?? 0) / cerradas) * 100 : 0}
                   icono={RiPercentLine}
                 />
-              </div>
+              </FilaDeCifras>
 
               <div className="mt-5 grid gap-5 xl:grid-cols-[1fr_1.35fr]">
                 <TarjetaDestinos destinos={porDestino} />

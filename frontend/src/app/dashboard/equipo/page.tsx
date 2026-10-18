@@ -80,6 +80,54 @@ export default function EquipoPage() {
     recargar();
   }
 
+  // Lo que cada persona puede ver además de lo suyo: los mismos interruptores en la tabla y en la tarjeta del celular.
+  const permisosDe = (p: Persona) =>
+    p.es_dueno ? (
+      <span className="text-sm text-gray-500">Todo</span>
+    ) : (
+      <div className={`flex flex-col gap-1 text-sm ${verComo ? "pointer-events-none opacity-60" : ""}`}>
+        {(
+          [
+            ["ver_todo", "Todos los viajes y clientes"],
+            ["ver_comisiones", "Comisiones de todos"],
+            ["ver_documentos_sensibles", "Pasaportes e INE de todos"],
+          ] as const
+        ).map(([clave, texto]) => (
+          <label key={clave} className="flex items-center gap-2 whitespace-nowrap max-md:min-h-11 max-md:whitespace-normal">
+            <input
+              type="checkbox"
+              className="size-4 accent-cyan-600 max-md:size-5"
+              checked={p.permisos[clave]}
+              disabled={!p.activo}
+              onChange={(e) => cambiarPermiso(p, clave, e.target.checked)}
+            />
+            {texto}
+          </label>
+        ))}
+      </div>
+    );
+
+  // Las acciones de una persona (no hay ninguna en «Ver como»: el servidor las rechazaría).
+  const accionesDe = (p: Persona, clase: string) => (
+    <div className={`${clase} ${verComo ? "hidden" : ""}`}>
+      {p.activo && (
+        <Button variant="secondary" onClick={() => abrirClave(p)} className="max-md:min-h-11">
+          Contraseña
+        </Button>
+      )}
+      {esAdmin && p.activo && (
+        <Button variant="secondary" onClick={() => cambiarRol(p)} className="max-md:min-h-11">
+          {p.es_dueno ? "Quitar dueño" : "Hacer dueño"}
+        </Button>
+      )}
+      {!p.es_dueno && (esAdmin || p.activo) && (
+        <Button variant="secondary" onClick={() => alternar(p)} className="max-md:min-h-11">
+          {p.activo ? "Desactivar" : "Reactivar"}
+        </Button>
+      )}
+    </div>
+  );
+
   if (!cargando && !esDueno) {
     return (
       <PageTransition>
@@ -142,7 +190,31 @@ export default function EquipoPage() {
           {!cargando && equipo.length === 0 ? (
             <Vacio texto="Todavía no hay nadie en el equipo." />
           ) : (
-            <TableRoot>
+            <>
+              {/* En el celular: una tarjeta por persona; los permisos se abren con un toque. */}
+              <ul className="space-y-2.5 md:hidden">
+                {equipo.map((p) => (
+                  <li key={p.id} className="rounded-xl border border-gray-200/70 bg-white p-3.5 shadow-sm">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-slate-950">{p.nombre}</p>
+                        <p className="mt-0.5 text-xs text-slate-500">{p.whatsapp || "Sin WhatsApp"}</p>
+                        <p className="text-xs text-slate-500">{p.acceso_panel ? p.email : p.email ? `${p.email} · sin contraseña` : "Sin acceso al panel"}</p>
+                      </div>
+                      <span className="flex shrink-0 flex-col items-end gap-1">
+                        {p.es_dueno && <Badge variant="neutral">Dueño</Badge>}
+                        {p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}
+                      </span>
+                    </div>
+                    <details className="mt-2">
+                      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-cyan-700">Puede ver</summary>
+                      <div className="pb-1">{permisosDe(p)}</div>
+                    </details>
+                    {accionesDe(p, "mt-1 flex flex-wrap gap-2")}
+                  </li>
+                ))}
+              </ul>
+            <TableRoot className="max-md:hidden">
               <Table>
                 <caption className="sr-only">Personas de la franquicia</caption>
                 <TableHead>
@@ -163,58 +235,15 @@ export default function EquipoPage() {
                       </TableCell>
                       <TableCell>{p.whatsapp || "—"}</TableCell>
                       <TableCell className="hidden md:table-cell">{p.acceso_panel ? p.email : p.email ? `${p.email} · sin contraseña` : "Sin acceso"}</TableCell>
-                      <TableCell>
-                        {p.es_dueno ? (
-                          <span className="text-sm text-gray-500">Todo</span>
-                        ) : (
-                          <div className={`flex flex-col gap-1 text-sm ${verComo ? "pointer-events-none opacity-60" : ""}`}>
-                            {(
-                              [
-                                ["ver_todo", "Todos los viajes y clientes"],
-                                ["ver_comisiones", "Comisiones de todos"],
-                                ["ver_documentos_sensibles", "Pasaportes e INE de todos"],
-                              ] as const
-                            ).map(([clave, texto]) => (
-                              <label key={clave} className="flex items-center gap-2 whitespace-nowrap">
-                                <input
-                                  type="checkbox"
-                                  className="size-4 accent-cyan-600"
-                                  checked={p.permisos[clave]}
-                                  disabled={!p.activo}
-                                  onChange={(e) => cambiarPermiso(p, clave, e.target.checked)}
-                                />
-                                {texto}
-                              </label>
-                            ))}
-                          </div>
-                        )}
-                      </TableCell>
+                      <TableCell>{permisosDe(p)}</TableCell>
                       <TableCell>{p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}</TableCell>
-                      <TableCell className="text-right">
-                        {/* «Ver como» es solo lectura: el administrador mira el equipo de otra franquicia y no tiene acciones aquí (el servidor las rechazaría). */}
-                        <div className={`flex justify-end gap-2 ${verComo ? "hidden" : ""}`}>
-                          {p.activo && (
-                            <Button variant="secondary" onClick={() => abrirClave(p)}>
-                              Contraseña
-                            </Button>
-                          )}
-                          {esAdmin && p.activo && (
-                            <Button variant="secondary" onClick={() => cambiarRol(p)}>
-                              {p.es_dueno ? "Quitar dueño" : "Hacer dueño"}
-                            </Button>
-                          )}
-                          {!p.es_dueno && (esAdmin || p.activo) && (
-                            <Button variant="secondary" onClick={() => alternar(p)}>
-                              {p.activo ? "Desactivar" : "Reactivar"}
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
+                      <TableCell className="text-right">{accionesDe(p, "flex justify-end gap-2")}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
             </TableRoot>
+            </>
           )}
         </div>
       </Fondo>

@@ -7,7 +7,7 @@
  * y los clientes de la franquicia, que se piden la primera vez que se abre. Un cliente lleva a Viajes ya buscado por su nombre (`?q=`). Sin permiso de
  * «ver todo» no hay clientes que traer y solo salen las pantallas.
  *
- * Del diseño original NO se trajo: «New quote» (en Voyage las cotizaciones entran por WhatsApp, el panel no las crea) ni la campana (no hay avisos que dar).
+ * «Nueva cotización» abre el formulario de `nueva-operacion.tsx` (2026-10-18): el panel también registra, no solo WhatsApp. Del diseño original NO se trajo la campana (no hay avisos que dar).
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -42,9 +42,9 @@ function iniciales(nombre: string) {
   return ((p[0]?.[0] ?? "?") + (p[1]?.[0] ?? "")).toUpperCase();
 }
 
-export function BarraSuperior() {
+export function BarraSuperior({ onNueva }: { onNueva: () => void }) {
   const [abierto, setAbierto] = useState(false);
-  const { nombre, permisos, es_dueno: esDueno } = useSesion();
+  const { nombre, permisos, es_dueno: esDueno, ver_como: verComo } = useSesion();
 
   useEffect(() => {
     const alTeclear = (e: KeyboardEvent) => {
@@ -77,9 +77,10 @@ export function BarraSuperior() {
           </button>
           <Button
             size="sm"
-            disabled
-            title="Próximamente: hoy las cotizaciones entran por WhatsApp"
-            className="h-9 cursor-not-allowed gap-1.5 rounded-md bg-gradient-to-r from-cyan-500 to-blue-600 px-3 text-xs font-semibold text-white opacity-60 shadow-[0_6px_20px_rgba(8,145,178,.24)]"
+            disabled={Boolean(verComo)}
+            onClick={onNueva}
+            title={verComo ? "Estás viendo la franquicia de otra persona: solo lectura" : "Registrar una cotización o una venta"}
+            className="h-9 gap-1.5 rounded-md bg-gradient-to-r from-cyan-500 to-blue-600 px-3 text-xs font-semibold text-white shadow-[0_6px_20px_rgba(8,145,178,.24)] disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Plus className="size-3.5" /> Nueva cotización
           </Button>

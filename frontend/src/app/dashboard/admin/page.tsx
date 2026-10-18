@@ -329,7 +329,7 @@ export default function AdminPage() {
                             {p.activo ? "" : " · desactivada"}
                           </span>
                         </span>
-                        <Button variant="secondary" onClick={() => cambiarActivo(p)}>
+                        <Button variant="secondary" onClick={() => cambiarActivo(p)} className="max-md:min-h-11">
                           {p.activo ? "Desactivar" : "Reactivar"}
                         </Button>
                       </div>
@@ -339,7 +339,7 @@ export default function AdminPage() {
                             <span className="font-mono">{n.whatsapp}</span>
                             {n.principal ? <span className="text-xs text-gray-500">principal</span> : null}
                             {p.numeros.length > 1 ? (
-                              <button type="button" onClick={() => quitar(p, n)} className="text-xs text-red-600 underline hover:text-red-800">
+                              <button type="button" onClick={() => quitar(p, n)} className="text-xs text-red-600 underline hover:text-red-800 max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:px-2">
                                 Quitar
                               </button>
                             ) : null}
@@ -360,7 +360,7 @@ export default function AdminPage() {
                           aria-label={`Otro WhatsApp de ${p.nombre}`}
                           className="max-w-xs"
                         />
-                        <Button type="submit" variant="secondary" disabled={!(numeroNuevo[p.id] ?? "").trim()}>
+                        <Button type="submit" variant="secondary" disabled={!(numeroNuevo[p.id] ?? "").trim()} className="max-md:min-h-11">
                           Agregar número
                         </Button>
                       </form>
@@ -431,7 +431,36 @@ export default function AdminPage() {
           {!cargando && franquicias.length === 0 ? (
             <Vacio texto="Todavía no hay franquicias." />
           ) : (
-            <TableRoot>
+            <>
+              {/* En el celular: una tarjeta por franquicia, con sus cuatro acciones a un toque. */}
+              <ul className="space-y-2.5 md:hidden">
+                {franquicias.map((f) => (
+                  <li key={f.id} className="rounded-xl border border-gray-200/70 bg-white p-3.5 shadow-sm">
+                    <p className="text-sm font-medium text-slate-950">{f.nombre}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {f.slug} · {f.personas} {f.personas === 1 ? "persona" : "personas"}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {f.lista_duenos.length === 0 ? "Sin dueños" : f.lista_duenos.map((d) => `${d.nombre}${d.acceso_panel ? "" : " · sin acceso al panel"}`).join(", ")}
+                    </p>
+                    <div className="mt-2.5 grid grid-cols-2 gap-2">
+                      <Button variant="secondary" onClick={() => abrirPersonas(f)} className="min-h-11">
+                        Personas
+                      </Button>
+                      <Button variant="secondary" onClick={() => abrirPersona(f)} className="min-h-11">
+                        Agregar persona
+                      </Button>
+                      <Button variant="secondary" onClick={() => abrirClave(f)} className="min-h-11">
+                        Contraseña
+                      </Button>
+                      <Button variant="secondary" onClick={() => ver(f)} className="min-h-11">
+                        Ver como
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            <TableRoot className="max-md:hidden">
               <Table>
                 <caption className="sr-only">Franquicias de la plataforma</caption>
                 <TableHead>
@@ -475,6 +504,7 @@ export default function AdminPage() {
                 </TableBody>
               </Table>
             </TableRoot>
+            </>
           )}
         </div>
       </Fondo>

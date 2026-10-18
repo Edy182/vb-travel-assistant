@@ -76,7 +76,7 @@ export function DataTablePagination<TData>({
             <Button
               key={index}
               variant="secondary"
-              className={cx(button.mobileView, "p-1.5")}
+              className={cx(button.mobileView, "p-1.5 max-md:min-h-11 max-md:min-w-11 max-md:active:scale-95")}
               onClick={button.onClick}
               disabled={button.disabled}
             >

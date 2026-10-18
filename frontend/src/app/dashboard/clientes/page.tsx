@@ -23,6 +23,7 @@ import { Encabezado, EsqueletoTabla, Fondo, SinPermiso } from "@/components/trem
 import { DataTable } from "@/components/tabla/DataTable";
 import {
   columnasClientes,
+  TarjetaCliente,
   ETAPAS,
   type Cliente,
   type Etapa,
@@ -67,7 +68,7 @@ export default function ClientesPage() {
                 (repetidos ? ` · ${repetidos} repiten` : "")
           }
         />
-        <div className="flex flex-wrap gap-2">
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0">
           {[null, ...ORDEN_ETAPAS].map((e) => {
             const activo = etapa === e;
             const total = e ? cuantos[e] ?? 0 : clientes.length;
@@ -77,7 +78,7 @@ export default function ClientesPage() {
                 type="button"
                 onClick={() => setEtapa(e)}
                 title={e ? ETAPAS[e].regla : undefined}
-                className={`rounded-full border px-3 py-1 text-sm font-medium ${
+                className={`shrink-0 rounded-full border px-3 py-1 text-sm font-medium max-md:min-h-11 max-md:px-4 max-md:active:scale-95 ${
                   activo
                     ? "border-slate-950 bg-slate-950 text-white dark:border-gray-50 dark:bg-gray-50 dark:text-gray-900"
                     : "border-gray-300 text-gray-600 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
@@ -90,7 +91,7 @@ export default function ClientesPage() {
           })}
         </div>
         <div className="mt-4">
-          {cargando && clientes.length === 0 ? <EsqueletoTabla /> : <DataTable data={mostrados} columns={columnasClientes} />}
+          {cargando && clientes.length === 0 ? <EsqueletoTabla /> : <DataTable data={mostrados} columns={columnasClientes} tarjeta={(c) => <TarjetaCliente c={c} />} />}
         </div>
       </Fondo>
     </PageTransition>

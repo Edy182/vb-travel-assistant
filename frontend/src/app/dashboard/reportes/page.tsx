@@ -33,6 +33,7 @@ const BarList = dynamic(() => import("@/components/tremor/charts").then((m) => m
 const Embudo = dynamic(() => import("@/components/tremor/charts").then((m) => m.Embudo), { ssr: false, loading: carga });
 import { Encabezado, Fondo, SinDatos, Tarjeta, Vacio, SinPermiso } from "@/components/tremor/shell";
 import { CajaV0 } from "@/components/inicio";
+import { FilaDeCifras } from "@/components/fila-de-cifras";
 import {
   Select,
   SelectContent,
@@ -172,7 +173,7 @@ export default function ReportesPage() {
 
           {!cargando && total > 0 && (
             <>
-              <div className="grid gap-4 min-[640px]:grid-cols-3">
+              <FilaDeCifras className="md:grid-cols-3">
                 <Tarjeta
                   etiqueta="Conversión"
                   valor={conversion}
@@ -181,7 +182,7 @@ export default function ReportesPage() {
                 />
                 <Tarjeta etiqueta="Vendido" valor={vendido} pie={`${vendidas} venta${vendidas !== 1 ? "s" : ""}`} />
                 <Tarjeta etiqueta="Abiertas" valor={String(cotizadas)} pie="sin cerrar" />
-              </div>
+              </FilaDeCifras>
 
               <CajaV0 titulo="Cómo se reparten tus operaciones">
                 <CategoryBar
@@ -222,7 +223,27 @@ export default function ReportesPage() {
               </div>
 
               <CajaV0 titulo="Por mes" sinRelleno>
-                <div>
+                {/* En el celular: una tarjeta por mes con sus cuatro cuentas y la conversión; la tabla de seis columnas no cabe. */}
+                <ul className="divide-y divide-slate-100 border-t border-slate-100 md:hidden">
+                  {porMes.map((m) => {
+                    const cerradasMes = m.vendidas + m.perdidas + m.canceladas;
+                    return (
+                      <li key={m.mes} className="px-4 py-3">
+                        <div className="flex items-baseline justify-between">
+                          <p className="text-sm font-medium text-slate-950">{mes(m.mes)}</p>
+                          <p className="text-xs tabular-nums text-slate-500">Conversión {porcentaje(m.vendidas, cerradasMes)}</p>
+                        </div>
+                        <p className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs tabular-nums">
+                          <span className="text-emerald-700">{m.vendidas} vendidas</span>
+                          <span className="text-amber-700">{m.cotizadas} abiertas</span>
+                          <span className="text-red-700">{m.perdidas} perdidas</span>
+                          <span className="text-red-700">{m.canceladas} canceladas</span>
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="max-md:hidden">
                   <TableRoot className="rounded-none border-0 border-t shadow-none">
                     <Table>
                       <caption className="sr-only">Viajes por mes y estatus</caption>

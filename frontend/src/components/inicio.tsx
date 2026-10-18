@@ -234,7 +234,7 @@ export function FiltroPeriodo({
         onClick={() => setAbierto((a) => !a)}
         aria-haspopup="menu"
         aria-expanded={abierto}
-        className="inline-flex h-8 items-center gap-2 rounded-md border border-slate-200/80 bg-white px-2.5 text-xs text-slate-700 transition hover:bg-slate-50"
+        className="inline-flex h-8 items-center gap-2 rounded-md border border-slate-200/80 bg-white px-2.5 text-xs text-slate-700 transition hover:bg-slate-50 max-md:h-11 max-md:px-3 max-md:active:scale-95"
       >
         <Filter className="size-3.5" />
         {etiquetaActiva}
@@ -293,7 +293,7 @@ export function PanelAtencion({ items }: { items: { texto: string; tono: "rojo" 
 /** Un enlace discreto a la lista completa. */
 function VerTodos({ href, texto = "Ver todos" }: { href: string; texto?: string }) {
   return (
-    <Link href={href} className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-cyan-700 transition hover:bg-cyan-50">
+    <Link href={href} className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-cyan-700 transition hover:bg-cyan-50 max-md:min-h-11 max-md:text-xs">
       {texto} <ArrowUpRight className="size-3" aria-hidden />
     </Link>
   );
@@ -428,7 +428,7 @@ export function TablaOperativa({ titulo, pestanas }: { titulo: string; pestanas:
         <div>
           <CardTitle className="text-sm text-slate-950">{titulo}</CardTitle>
         </div>
-        <Link href="/dashboard/viajes" className="inline-flex w-fit items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-cyan-700 transition hover:bg-cyan-50">
+        <Link href="/dashboard/viajes" className="inline-flex w-fit items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-cyan-700 transition hover:bg-cyan-50 max-md:min-h-11 max-md:text-xs">
           Ver todos <ArrowUpRight className="size-3" />
         </Link>
       </CardHeader>
@@ -441,7 +441,7 @@ export function TablaOperativa({ titulo, pestanas }: { titulo: string; pestanas:
             aria-selected={activa === p.id}
             onClick={() => setActiva(p.id)}
             className={cx(
-              "shrink-0 border-b-2 px-3 py-2 text-[11px] font-medium transition",
+              "shrink-0 border-b-2 px-3 py-2 text-[11px] font-medium transition max-md:min-h-11 max-md:px-4 max-md:text-xs",
               activa === p.id ? "border-cyan-600 text-cyan-700" : "border-transparent text-slate-600 hover:text-slate-950"
             )}
           >
@@ -461,7 +461,48 @@ export function TablaOperativa({ titulo, pestanas }: { titulo: string; pestanas:
             />
           </div>
         ) : (
-          <table className="w-full min-w-[700px] text-left">
+          <>
+            {/* En el celular: tarjetas, no tabla. El cliente, lo que debe saber de un vistazo y el toque directo para escribirle. */}
+            <ul className="divide-y divide-slate-100 md:hidden">
+              {filas.map((f) => (
+                <li key={f.id} className="flex items-center gap-1 pr-2">
+                  <button
+                    type="button"
+                    onClick={() => router.push(`/dashboard/viajes?q=${encodeURIComponent(f.cliente)}`)}
+                    className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left transition active:bg-slate-50"
+                  >
+                    <Avatar className="size-9">
+                      <AvatarFallback className="bg-slate-100 text-xs">{iniciales(f.cliente)}</AvatarFallback>
+                    </Avatar>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-slate-950">{f.cliente}</span>
+                      <span className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+                        <PuntoVivo tono={f.pastilla.punto} />
+                        <span className="truncate">
+                          {f.destino} · {f.fecha}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      <span className="block font-mono text-sm font-semibold text-slate-950">{f.total}</span>
+                      <span className="block text-xs text-slate-500">{f.pastilla.texto}</span>
+                    </span>
+                  </button>
+                  {f.whatsapp ? (
+                    <a
+                      href={f.whatsapp.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={f.whatsapp.titulo}
+                      className="flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 transition active:scale-95"
+                    >
+                      <MessageCircle className="size-5" aria-hidden />
+                    </a>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          <table className="w-full min-w-[700px] text-left max-md:hidden">
             <thead>
               <tr className="border-b border-slate-200/80 bg-slate-50 font-mono text-[10px] uppercase tracking-wider text-slate-500">
                 <th className="px-4 py-3 font-normal">Cliente</th>
@@ -519,6 +560,7 @@ export function TablaOperativa({ titulo, pestanas }: { titulo: string; pestanas:
               ))}
             </tbody>
           </table>
+          </>
         )}
         {actual.filas.length > filas.length ? (
           <div className="border-t border-slate-100 px-4 py-3 text-center">

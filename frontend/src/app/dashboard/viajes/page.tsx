@@ -23,7 +23,8 @@ import { conEstimado, cuando, dinero, Equivalente, fecha, mes, sumarEstimado, su
 import { PageTransition } from "@/components/page-transition";
 import { Encabezado, EsqueletoTabla, Fondo, Tarjeta, Vacio } from "@/components/tremor/shell";
 import { Avatar, PaisDestino, PastillaEstatus } from "@/components/identidad";
-import { RiHandCoinLine, RiMoneyDollarCircleLine, RiPlaneLine } from "@remixicon/react";
+import { RiHandCoinLine, RiMoneyDollarCircleLine, RiPlaneLine, RiWhatsappLine } from "@remixicon/react";
+import { FilaDeCifras } from "@/components/fila-de-cifras";
 import { Button } from "@/components/tremor/Button";
 import { Input } from "@/components/tremor/Input";
 import {
@@ -207,11 +208,11 @@ export default function ViajesPage() {
 
         <div className="space-y-5">
           {!cargando && vendidas.length > 0 && (
-            <div className="grid gap-4 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-3">
+            <FilaDeCifras className="md:grid-cols-2 min-[1100px]:grid-cols-3">
               <Tarjeta etiqueta="Comisión" {...conEstimado(totalComision, sumarEstimado(vendidas, (v) => ((v.moneda_comision ?? v.moneda) === "MXN" ? v.comision ?? 0 : v.tipo_cambio_comision ? (v.comision ?? 0) * v.tipo_cambio_comision : null)))} icono={RiHandCoinLine} maestro />
               <Tarjeta etiqueta="Vendido" {...conEstimado(totalVendido, sumarEstimado(vendidas, pesosDeLaVenta), sumarEstimado(vendidas, pesosExactosDeLaVenta))} icono={RiMoneyDollarCircleLine} />
               <Tarjeta etiqueta="Viajes vendidos" valor={String(vendidas.length)} icono={RiPlaneLine} />
-            </div>
+            </FilaDeCifras>
           )}
 
           <section aria-label="Viajes">
@@ -219,13 +220,13 @@ export default function ViajesPage() {
               <Input
                 type="search"
                 placeholder="Buscar por cliente, destino, hotel o reserva…"
-                className="sm:w-80 [&>input]:py-1.5"
+                className="sm:w-80 [&>input]:py-1.5 max-md:[&>input]:min-h-11"
                 value={busqueda}
                 onChange={(e) => setBusqueda(e.target.value)}
               />
-              <div className="flex flex-col items-center gap-2 sm:flex-row">
+              <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:overflow-visible sm:px-0 sm:pb-0">
                 <Select value={estatus} onValueChange={setEstatus}>
-                  <SelectTrigger className="w-full py-1.5 sm:w-48">
+                  <SelectTrigger className="w-40 shrink-0 py-1.5 max-md:min-h-11 sm:w-48">
                     <SelectValue placeholder="Estatus…" />
                   </SelectTrigger>
                   <SelectContent align="end">
@@ -237,7 +238,7 @@ export default function ViajesPage() {
                   </SelectContent>
                 </Select>
                 <Select value={mesElegido} onValueChange={setMesElegido}>
-                  <SelectTrigger className="w-full py-1.5 sm:w-40">
+                  <SelectTrigger className="w-40 shrink-0 py-1.5 max-md:min-h-11 sm:w-40">
                     <SelectValue placeholder="Mes…" />
                   </SelectTrigger>
                   <SelectContent align="end">
@@ -251,7 +252,7 @@ export default function ViajesPage() {
                 </Select>
                 {hayEquipo && (
                   <Select value={staff} onValueChange={setStaff}>
-                    <SelectTrigger className="w-full py-1.5 sm:w-48">
+                    <SelectTrigger className="w-44 shrink-0 py-1.5 max-md:min-h-11 sm:w-48">
                       <SelectValue placeholder="Quién la vendió…" />
                     </SelectTrigger>
                     <SelectContent align="end">
@@ -266,7 +267,7 @@ export default function ViajesPage() {
                 )}
                 <Button
                   variant="secondary"
-                  className="w-full gap-2 py-1.5 sm:w-fit"
+                  className="shrink-0 gap-2 py-1.5 max-md:min-h-11 sm:w-fit"
                   onClick={() => exportarViajes(filtrados)}
                   disabled={!filtrados.length}
                 >
@@ -276,7 +277,97 @@ export default function ViajesPage() {
               </div>
             </div>
 
-            <TableRoot className="border-t border-gray-200 dark:border-gray-800">
+            {/* En el celular: tarjetas, no tabla. Cliente, destino y fecha, el precio, el estatus y un toque para escribirle; todo lo demás está al abrir la tarjeta. */}
+            <div className="space-y-4 md:hidden">
+              {grupos.map(([clave, delMes]) => (
+                <div key={clave}>
+                  <p className="px-1 pb-2 font-mono text-xs uppercase tracking-[.14em] text-slate-500">
+                    {mes(clave) || "Sin fecha"} <span className="ml-1 text-slate-400">{delMes.length}</span>
+                  </p>
+                  <div className="space-y-2.5">
+                    {delMes.flatMap((v) => [v, ...(desplegados.has(v.id) ? hijasDe.get(v.id) ?? [] : [])]).map((v) => {
+                      const hija = hijas.has(v.id);
+                      const falta = (v.precio_venta || 0) - (v.abonado || 0);
+                      const c = cuando(v.fecha_limite_pago);
+                      const numero = (v.cliente_telefono || "").replace(/\D/g, "");
+                      return (
+                        <div key={v.id} className={cx("flex items-stretch gap-1 rounded-xl border border-gray-200/70 bg-white shadow-sm", hija && "ml-4 bg-gray-50/70")}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setElegido(v);
+                              setAbierto(true);
+                            }}
+                            className="min-w-0 flex-1 p-3.5 text-left transition active:scale-[.99]"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <Avatar nombre={v.cliente_nombre} />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-medium text-slate-950">{v.cliente_nombre}</span>
+                                <span className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+                                  <PaisDestino destino={v.destino} />
+                                  <span className="truncate">
+                                    {v.destino} · {fecha(v.fecha_ida) || "sin fecha"}
+                                  </span>
+                                </span>
+                              </span>
+                            </span>
+                            <span className="mt-2.5 flex items-center justify-between gap-2">
+                              <span className="text-sm font-semibold tabular-nums text-slate-950">{dinero(v.precio_venta, v.moneda)}</span>
+                              <PastillaEstatus estatus={v.estatus} />
+                            </span>
+                            {v.falta_proveedor || v.falta_comision || (seSigueElPago(v) && falta > 0 && c.texto) || (seSigueElPago(v) && falta <= 0) ? (
+                              <span className="mt-1.5 block text-xs">
+                                {v.falta_proveedor ? <span className="text-amber-600">Falta proveedor. </span> : null}
+                                {v.falta_comision ? <span className="text-amber-600">Falta comisión. </span> : null}
+                                {seSigueElPago(v) && falta <= 0 ? <span className="font-medium text-emerald-700">Pagado</span> : null}
+                                {seSigueElPago(v) && falta > 0 && c.texto ? (
+                                  <span className={c.vencido ? "text-red-600" : c.urgente ? "text-amber-600" : "text-slate-500"}>
+                                    Saldo {dinero(falta, v.moneda)} · {c.texto}
+                                  </span>
+                                ) : null}
+                              </span>
+                            ) : null}
+                          </button>
+                          <span className="flex shrink-0 flex-col items-center justify-center gap-1 pr-2">
+                            {numero ? (
+                              <a
+                                href={`https://wa.me/${numero}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`Escribirle a ${v.cliente_nombre} por WhatsApp`}
+                                className="flex size-11 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 transition active:scale-95"
+                              >
+                                <RiWhatsappLine className="size-5" aria-hidden />
+                              </a>
+                            ) : null}
+                            {v.opciones && !hija ? (
+                              <button
+                                type="button"
+                                aria-expanded={desplegados.has(v.id)}
+                                onClick={() =>
+                                  setDesplegados((antes) => {
+                                    const ahora = new Set(antes);
+                                    if (ahora.has(v.id)) ahora.delete(v.id);
+                                    else ahora.add(v.id);
+                                    return ahora;
+                                  })
+                                }
+                                className="min-h-11 rounded-full border border-gray-300 px-2.5 text-xs font-medium text-gray-600 transition active:scale-95"
+                              >
+                                {desplegados.has(v.id) ? "▾" : "▸"} {v.opciones}
+                              </button>
+                            ) : null}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <TableRoot className="border-t border-gray-200 max-md:hidden dark:border-gray-800">
               <Table>
                 <caption className="sr-only">
                   Viajes de la franquicia, agrupados por mes de reserva

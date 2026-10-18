@@ -4,6 +4,7 @@
 
 import { ColumnDef, createColumnHelper } from "@tanstack/react-table";
 import { dinero, fecha, montosDe } from "@/components/panel";
+import { MessageCircle } from "lucide-react";
 import { Avatar } from "@/components/identidad";
 
 /** La etapa del cliente, de sus ventas activas: el ciclo de vida de las guías de CRM de agencias de viajes. */
@@ -114,3 +115,40 @@ export const columnasClientes = [
     cell: ({ getValue }) => fecha(getValue() as string) || "—",
   }),
 ] as ColumnDef<Cliente>[];
+
+
+/** El cliente como tarjeta, para el celular: quién es, en qué etapa va, cuánto ha comprado y un toque para escribirle por WhatsApp. */
+export function TarjetaCliente({ c }: { c: Cliente }) {
+  const e = ETAPAS[c.etapa];
+  const comprado = montosDe(c.vendido_por_moneda).map((m) => dinero(m.total, m.moneda, true)).join(" · ");
+  const numero = c.telefono.replace(/\D/g, "");
+  return (
+    <div className="flex items-center gap-3">
+      <Avatar nombre={c.nombre} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-slate-950">{c.nombre}</p>
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className={`size-1.5 rounded-full ${e.punto}`} />
+            {e.etiqueta}
+          </span>
+          <span className="tabular-nums">
+            {c.vendidos} {c.vendidos === 1 ? "venta" : "ventas"}
+            {comprado ? ` · ${comprado}` : ""}
+          </span>
+        </p>
+      </div>
+      {numero ? (
+        <a
+          href={`https://wa.me/${numero}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Escribirle a ${c.nombre} por WhatsApp`}
+          className="flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 transition active:scale-95"
+        >
+          <MessageCircle className="size-5" aria-hidden />
+        </a>
+      ) : null}
+    </div>
+  );
+}

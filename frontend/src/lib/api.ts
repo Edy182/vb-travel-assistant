@@ -307,3 +307,41 @@ export async function cerrarVenta(id: number, version: number, motivo: string, d
 export async function reactivarVenta(id: number, version: number): Promise<ResultadoEdicion> {
   return resultadoEdicion(await fetchAPI(`/api/crm/ventas/${id}/reactivar`, { method: "POST", body: JSON.stringify({ version, confirmado: true }) }));
 }
+
+/** Un cliente que ya existe y se parece al nombre que se está escribiendo (`/api/crm/clientes/similares`). */
+export interface ClienteSimilar {
+  id: number;
+  nombre: string;
+  operaciones: number;
+  ultimo_destino: string;
+}
+
+/** Una operación igual a la que se va a registrar: mismo cliente, destino y salida. */
+export interface RepetidaEncontrada {
+  id: number;
+  folio: number | null;
+  cliente: string;
+  destino: string;
+  tipo: string;
+  estatus: string;
+}
+
+export type ResultadoCrear =
+  | { ok: true; operacion: { id: number; folio: number | null; cliente_creado: boolean } }
+  | { ok: false; error: string; errores?: Record<string, string>; repetida?: RepetidaEncontrada };
+
+/** Registra una cotización o una venta (`/api/crm/operaciones`): a nombre de quien entró, con las mismas reglas que el bot. */
+export async function crearOperacion(cuerpo: Record<string, unknown>): Promise<ResultadoCrear> {
+  const res = await fetchAPI("/api/crm/operaciones", { method: "POST", body: JSON.stringify(cuerpo) });
+  const datos = await res.json().catch(() => ({}));
+  if (res.ok) return { ok: true, operacion: datos.operacion };
+  return { ok: false, error: datos.error || "No se pudo registrar.", errores: datos.errores, repetida: datos.repetida };
+}
+
+export async function getClientesSimilares(nombre: string, telefono: string): Promise<ClienteSimilar[]> {
+  const params = new URLSearchParams({ nombre });
+  if (telefono) params.set("telefono", telefono);
+  const res = await fetchAPI(`/api/crm/clientes/similares?${params.toString()}`);
+  if (!res.ok) return [];
+  return (await res.json()).clientes ?? [];
+}

@@ -75,7 +75,7 @@ export default function ProveedoresPage() {
                                   {c.telefono ? (
                                     <>
                                       {" · "}
-                                      <a href={`tel:${c.telefono}`} className="text-slate-600 hover:underline">
+                                      <a href={`tel:${c.telefono}`} className="text-slate-600 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center">
                                         {c.telefono}
                                       </a>
                                     </>
@@ -83,7 +83,7 @@ export default function ProveedoresPage() {
                                   {c.correo ? (
                                     <>
                                       {" · "}
-                                      <a href={`mailto:${c.correo}`} className="text-slate-600 hover:underline">
+                                      <a href={`mailto:${c.correo}`} className="text-slate-600 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center">
                                         {c.correo}
                                       </a>
                                     </>
