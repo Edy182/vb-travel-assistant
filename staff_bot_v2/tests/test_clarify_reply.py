@@ -64,3 +64,23 @@ def test_what_the_code_requires_of_the_text():
     assert not clarify.acceptable("*Cotizar* o *vender*, ¿cuál?", "unclear")                 # no bold
     assert not clarify.acceptable("¿Quieres que marque como hecho el recordatorio?", "unclear")   # an offer of something the bot does not do
     assert clarify.acceptable("Reservar vuelos no es algo que haga, pero te ayudo con tus cotizaciones.", "out_of_scope")   # a refusal may NAME it
+
+
+# --- the two switches TOGETHER, as production has them (2026-10-18, Adriana's chat) ---
+
+@pytest.fixture
+def register_agent_on(monkeypatch):
+    monkeypatch.setenv("REGISTER_AGENT", "1")
+
+
+def test_with_the_register_agent_on_a_thanks_still_gets_the_reply_written_for_it(scene, on, register_agent_on):
+    """The real chat: «Gracias» and «Ayudame con una venta» got the fixed menu because, with `REGISTER_AGENT=1`, an `unclear` went to the assistant (nothing to do with no draft open) and from there straight to `respond`:
+    the written reply was unreachable for `unclear`, and every test turned on one switch at a time."""
+    scene.model.will(special("unclear"), clarify.ClarificationText(text="¿Hay algo más que necesites, como apuntar un abono o poner un recordatorio?"))
+    text = text_of(scene.say("Gracias"))
+    assert text == "¿Hay algo más que necesites, como apuntar un abono o poner un recordatorio?" and "No estoy seguro de lo que necesitas" not in text and scene.model.calls == 2
+
+
+def test_with_the_register_agent_on_the_fixed_template_is_still_the_net(scene, on, register_agent_on):
+    scene.model.will(special("unclear"), spend.BudgetExceeded("daily cap"))
+    assert "No estoy seguro de lo que necesitas" in text_of(scene.say("Gracias"))
