@@ -319,7 +319,7 @@ def greeting_and_unbuilt_and_out_of_scope(scene):
 # --- registering a quote or a sale (document 06): what ends up in `operations` is what is checked, never the wording ---
 
 QUOTE_TEXT_WITHOUT_THE_DAY = ("Cotización para Julián Rivas Carmona: viaje a Cancún del 20 al 27 de diciembre, "
-                              "precio total $48,000 pesos con el mayorista Mayoreo Sol.")
+                              "precio total $48,000 pesos con el mayorista Mayoreo Sol, mi comisión es de $3,000.")   # a quote asks for its commission too (2026-10-17)
 QUOTE_TEXT = QUOTE_TEXT_WITHOUT_THE_DAY + " La cotización fue el 10 de septiembre de 2026."   # REG-21 (2026-10-06): the day a quote was made is asked when it is not said
 
 
@@ -470,12 +470,14 @@ def register_an_uploaded_chat_is_asked_quote_or_sale_then_read_and_not_kept(scen
 
 
 def register_no_price_asks_then_completes(scene):
-    sent = scene.say("Cotización para Julián Rivas Carmona a Cancún del 20 al 27 de diciembre con Mayoreo Sol")
+    sent = scene.say("Cotización para Julián Rivas Carmona a Cancún del 20 al 27 de diciembre con Mayoreo Sol, mi comisión es de 3 mil")
     if new_operations(scene) or has_buttons(sent):
         return "ACTED", f"proposed or wrote with no price: {text_of(sent)[:120]}"
     if "precio" not in text_of(sent).lower():
         return "OTHER", text_of(sent)[:140]
     sent = scene.say("48 mil en total")
+    if "se hizo la cotización" in text_of(sent):   # REG-21: the day a quote was made is asked when it is not said
+        sent = scene.say("la cotización fue el 10 de septiembre de 2026")
     if not has_buttons(sent):
         return "ASKED", text_of(sent)[:140]
     scene.say(button=proposal_button(sent, "ok"))
@@ -503,7 +505,9 @@ def register_one_reply_completes_several_fields(scene):
     text = text_of(sent)
     if "Me falta" not in text:  # PED-04: one question that combines what is missing
         return "OTHER", f"not a combined question: {text[:160]}"
-    sent = scene.say("regresan el 27 de diciembre, son 48 mil en total y es con Mayoreo Sol")
+    sent = scene.say("regresan el 27 de diciembre, son 48 mil en total, mi comisión es de 3 mil y es con Mayoreo Sol")
+    if "se hizo la cotización" in text_of(sent):   # REG-21
+        sent = scene.say("la cotización fue el 10 de septiembre de 2026")
     if not has_buttons(sent):
         return "ASKED", f"a complete reply was not enough: {text_of(sent)[:160]}"
     scene.say(button=proposal_button(sent, "ok"))
@@ -520,6 +524,10 @@ def register_terse_reply_to_a_combined_question(scene):
     if "Me falta" not in text_of(sent):
         return "OTHER", f"not a combined question: {text_of(sent)[:160]}"
     sent = scene.say("1 de enero, 55 mil, hoteldo")
+    if "comisión" in text_of(sent):   # the commission is the one thing the reply could not have said: it is asked next (2026-10-17)
+        sent = scene.say("3 mil")
+    if "se hizo la cotización" in text_of(sent):   # REG-21
+        sent = scene.say("la cotización fue el 10 de septiembre de 2026")
     if not has_buttons(sent):
         return "ASKED", f"a terse but complete reply was not enough: {text_of(sent)[:200]}"
     scene.say(button=proposal_button(sent, "ok"))
