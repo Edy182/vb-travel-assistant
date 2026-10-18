@@ -193,7 +193,7 @@ export default function ViajesPage() {
           detalle={
             cargando
               ? "Cargando…"
-              : `${unidades.length} registro${unidades.length !== 1 ? "s" : ""} · toca uno para verlo completo`
+              : `${unidades.length} registro${unidades.length !== 1 ? "s" : ""}`
           }
         />
 
@@ -319,11 +319,6 @@ export default function ViajesPage() {
                                 <Avatar nombre={v.cliente_nombre} />
                                 <div>
                                   {v.cliente_nombre}
-                                  {v.folio ? (
-                                    <span className="ml-1.5 text-xs font-normal text-gray-400">
-                                      #{v.folio}
-                                    </span>
-                                  ) : null}
                                   {v.falta_proveedor ? (
                                     <span className="block text-xs font-normal text-amber-600">Falta proveedor</span>
                                   ) : null}
