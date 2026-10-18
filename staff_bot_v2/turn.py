@@ -31,7 +31,7 @@ from langgraph.types import RetryPolicy
 from staff_bot_v2 import change_flow, chat_upload, documents_agent, documents_flow, download_links, llm, notice_flow, payment_flow, query_flow, register_agent, register_flow, reminder_flow, spend, supplier_flow
 from staff_bot_v2.contracts import ResultType, State
 from staff_bot_v2.focus import conversation_of
-from staff_bot_v2.nodes import compose_clarification, which_pending
+from staff_bot_v2.nodes import choose_option, compose_clarification, which_pending
 from staff_bot_v2.nodes.ask_for_data import AnswerStatus, Reply, answer_question
 from staff_bot_v2.respond import make_respond
 from staff_bot_v2.understand import make_understand
@@ -106,6 +106,12 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
                 control = dict(state.get("control") or {})
                 control["errors"] = [*control.get("errors", []), f"resume_pending: {type(error).__name__}"]
                 return {"result": _result(ResultType.NOT_AVAILABLE), "control": control}
+            reply = better or reply
+        if choose_option.enabled() and not reply.button_id and reply.text:   # EXPERIMENT (OPTION_REPLY_AGENT=1): words that no option matches («la de Cancún», «el de Marisol») are read against the options the code stored
+            try:
+                better = choose_option.interpret_option_reply(get_conn(), register_model, state["user"], state["pending_question"]["id"], reply.text, conversation_of(get_conn(), state["user"], state))
+            except (spend.BudgetExceeded, spend.ProviderCapError):
+                better = None   # a spend limit never loses the old behaviour: the question is asked again
             reply = better or reply
         return apply_answer(state, state["pending_question"]["id"], reply)
 

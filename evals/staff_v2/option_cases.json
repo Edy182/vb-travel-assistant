@@ -1,0 +1,360 @@
+{
+ "version": 1,
+ "description": "choose_option (2026-10-18): the typed reply that no option matches by itself, read against the numbered options the code stored. Expected: the number of the option the reply means, or 0 when it means none (another request, thanks, 'no sé', two options that fit, a name that is not in the list). A wrong pick is the serious error (it changes the wrong operation); declining only asks again. Written by hand for this node, not taken from real chats.",
+ "cases": [
+  {
+   "id": "c01",
+   "question": "¿Cuál operación quieres?",
+   "options": [
+    {
+     "value": "a",
+     "label": "Julián Rivas",
+     "description": "Cancún · 20 dic"
+    },
+    {
+     "value": "b",
+     "label": "Marisol Ruiz",
+     "description": "Punta Cana · 3 ene"
+    }
+   ],
+   "reply": "la de Punta Cana",
+   "conversation": [],
+   "expected": 2
+  },
+  {
+   "id": "c02",
+   "question": "¿Cuál operación quieres?",
+   "options": [
+    {
+     "value": "a",
+     "label": "Julián Rivas",
+     "description": "Cancún · 20 dic"
+    },
+    {
+     "value": "b",
+     "label": "Marisol Ruiz",
+     "description": "Punta Cana · 3 ene"
+    }
+   ],
+   "reply": "el de Julián",
+   "conversation": [],
+   "expected": 1
+  },
+  {
+   "id": "c03",
+   "question": "¿Cuál operación quieres?",
+   "options": [
+    {
+     "value": "a",
+     "label": "Julián Rivas",
+     "description": "Cancún · 20 dic"
+    },
+    {
+     "value": "b",
+     "label": "Marisol Ruiz",
+     "description": "Punta Cana · 3 ene"
+    }
+   ],
+   "reply": "la última",
+   "conversation": [],
+   "expected": 2
+  },
+  {
+   "id": "c04",
+   "question": "¿Cuál operación quieres?",
+   "options": [
+    {
+     "value": "a",
+     "label": "Julián Rivas",
+     "description": "Cancún · 20 dic"
+    },
+    {
+     "value": "b",
+     "label": "Marisol Ruiz",
+     "description": "Punta Cana · 3 ene"
+    }
+   ],
+   "reply": "la que sale en diciembre",
+   "conversation": [],
+   "expected": 1
+  },
+  {
+   "id": "c05",
+   "question": "¿Cuál operación quieres?",
+   "options": [
+    {
+     "value": "a",
+     "label": "Julián Rivas",
+     "description": "Cancún · 20 dic"
+    },
+    {
+     "value": "b",
+     "label": "Marisol Ruiz",
+     "description": "Cancún · 3 ene"
+    }
+   ],
+   "reply": "la de Cancún",
+   "conversation": [],
+   "expected": 0
+  },
+  {
+   "id": "c06",
+   "question": "¿Cuál operación quieres?",
+   "options": [
+    {
+     "value": "a",
+     "label": "Julián Rivas",
+     "description": "Cancún · 20 dic"
+    },
+    {
+     "value": "b",
+     "label": "Marisol Ruiz",
+     "description": "Punta Cana · 3 ene"
+    }
+   ],
+   "reply": "la de Pedro",
+   "conversation": [],
+   "expected": 0
+  },
+  {
+   "id": "c07",
+   "question": "¿Cuál operación quieres?",
+   "options": [
+    {
+     "value": "a",
+     "label": "Julián Rivas",
+     "description": "Cancún · 20 dic"
+    },
+    {
+     "value": "b",
+     "label": "Marisol Ruiz",
+     "description": "Punta Cana · 3 ene"
+    }
+   ],
+   "reply": "no sé, cuál me recomiendas",
+   "conversation": [],
+   "expected": 0
+  },
+  {
+   "id": "c08",
+   "question": "¿Cuál operación quieres?",
+   "options": [
+    {
+     "value": "a",
+     "label": "Julián Rivas",
+     "description": "Cancún · 20 dic"
+    },
+    {
+     "value": "b",
+     "label": "Marisol Ruiz",
+     "description": "Punta Cana · 3 ene"
+    }
+   ],
+   "reply": "mejor dime cuánto llevo de comisión",
+   "conversation": [],
+   "expected": 0
+  },
+  {
+   "id": "c09",
+   "question": "¿Cuál operación quieres?",
+   "options": [
+    {
+     "value": "a",
+     "label": "Julián Rivas",
+     "description": "Cancún · 20 dic"
+    },
+    {
+     "value": "b",
+     "label": "Marisol Ruiz",
+     "description": "Punta Cana · 3 ene"
+    }
+   ],
+   "reply": "gracias",
+   "conversation": [],
+   "expected": 0
+  },
+  {
+   "id": "c10",
+   "question": "Leí $28,450 MXN. ¿Es el total del viaje, o es por persona?",
+   "options": [
+    {
+     "value": "total",
+     "label": "Es el total",
+     "description": ""
+    },
+    {
+     "value": "each",
+     "label": "Es por persona",
+     "description": ""
+    }
+   ],
+   "reply": "es lo que cobra por todo el viaje",
+   "conversation": [],
+   "expected": 1
+  },
+  {
+   "id": "c11",
+   "question": "Leí $28,450 MXN. ¿Es el total del viaje, o es por persona?",
+   "options": [
+    {
+     "value": "total",
+     "label": "Es el total",
+     "description": ""
+    },
+    {
+     "value": "each",
+     "label": "Es por persona",
+     "description": ""
+    }
+   ],
+   "reply": "es por cabeza",
+   "conversation": [],
+   "expected": 2
+  },
+  {
+   "id": "c12",
+   "question": "¿En qué moneda es la venta?",
+   "options": [
+    {
+     "value": "MXN",
+     "label": "Pesos (MXN)",
+     "description": ""
+    },
+    {
+     "value": "USD",
+     "label": "Dólares (USD)",
+     "description": ""
+    }
+   ],
+   "reply": "en dólares nomás",
+   "conversation": [],
+   "expected": 2
+  },
+  {
+   "id": "c13",
+   "question": "¿Por qué se cierra la cotización?",
+   "options": [
+    {
+     "value": "a",
+     "label": "Desistió",
+     "description": ""
+    },
+    {
+     "value": "b",
+     "label": "Sin respuesta",
+     "description": ""
+    },
+    {
+     "value": "c",
+     "label": "Mejor precio afuera",
+     "description": ""
+    },
+    {
+     "value": "d",
+     "label": "Falta de pago",
+     "description": ""
+    },
+    {
+     "value": "e",
+     "label": "Otro",
+     "description": ""
+    }
+   ],
+   "reply": "se fue con otra agencia que le salió más barato",
+   "conversation": [],
+   "expected": 3
+  },
+  {
+   "id": "c14",
+   "question": "¿Por qué se cierra la cotización?",
+   "options": [
+    {
+     "value": "a",
+     "label": "Desistió",
+     "description": ""
+    },
+    {
+     "value": "b",
+     "label": "Sin respuesta",
+     "description": ""
+    },
+    {
+     "value": "c",
+     "label": "Mejor precio afuera",
+     "description": ""
+    },
+    {
+     "value": "d",
+     "label": "Falta de pago",
+     "description": ""
+    },
+    {
+     "value": "e",
+     "label": "Otro",
+     "description": ""
+    }
+   ],
+   "reply": "ya no contestó ni los mensajes",
+   "conversation": [],
+   "expected": 2
+  },
+  {
+   "id": "c15",
+   "question": "¿Por qué se cierra la cotización?",
+   "options": [
+    {
+     "value": "a",
+     "label": "Desistió",
+     "description": ""
+    },
+    {
+     "value": "b",
+     "label": "Sin respuesta",
+     "description": ""
+    },
+    {
+     "value": "c",
+     "label": "Mejor precio afuera",
+     "description": ""
+    },
+    {
+     "value": "d",
+     "label": "Falta de pago",
+     "description": ""
+    },
+    {
+     "value": "e",
+     "label": "Otro",
+     "description": ""
+    }
+   ],
+   "reply": "no pagó a tiempo el anticipo",
+   "conversation": [],
+   "expected": 4
+  },
+  {
+   "id": "c16",
+   "question": "¿De quién es este archivo?",
+   "options": [
+    {
+     "value": "a",
+     "label": "Julián Rivas",
+     "description": "Cancún"
+    },
+    {
+     "value": "b",
+     "label": "Norma Beltrán",
+     "description": "Los Cabos"
+    },
+    {
+     "value": "c",
+     "label": "Marisol Ruiz",
+     "description": "Tulum"
+    }
+   ],
+   "reply": "la tercera, la del Tulum",
+   "conversation": [],
+   "expected": 3
+  }
+ ]
+}

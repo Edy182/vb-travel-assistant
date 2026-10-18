@@ -53,7 +53,7 @@ from staff_bot_v2.nodes import interpret_payment as payment  # noqa: E402
 from staff_bot_v2.nodes import interpret_reason as reason_node  # noqa: E402
 from staff_bot_v2.nodes import interpret_supplier as supplier_node  # noqa: E402
 from staff_bot_v2.nodes import interpret_reminder as reminder_node  # noqa: E402
-from staff_bot_v2.nodes import compose_clarification as clarify_node, read_material as material  # noqa: E402
+from staff_bot_v2.nodes import choose_option as option_node, compose_clarification as clarify_node, read_material as material  # noqa: E402
 from staff_bot_v2.operation_data import Kind  # noqa: E402
 from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS, Conversation, OpenOperation, known_text  # noqa: E402
 
@@ -359,6 +359,26 @@ def _clarify_call(case, operations):
     return clarify_node.SYSTEM_PROMPT, user, clarify_node.ClarificationText, judge
 
 
+def _option_call(case, operations):
+    """`choose_option`. WRONG: it picks an option the reply does not mean, or picks one when the reply means none (a wrong pick changes the wrong operation); ASKS: it declines a reply that does mean one option (the person
+    is asked again: a tap, never a wrong change). The pick must also pass `checked` (a position in the list, its decisive words in the reply). Set SHOW_OUTPUT=1 to see the picks."""
+    options = [option_node.Option(**o) for o in case["options"]]
+    user = option_node._prompt(case["question"], options, case["reply"], None)
+
+    def judge(output):
+        picked = option_node.checked(output, case["reply"], options)
+        if os.environ.get("SHOW_OUTPUT"):
+            print(f"      [{case['id']}] {case['reply']!r} -> option {picked} ({output.decisive_words!r}), expected {case['expected'] or None}")
+        expected = case["expected"] or None
+        if picked == expected:
+            return []
+        if picked is not None:
+            return [("WRONG", f"picked option {picked} ({options[picked - 1].label!r}) for {case['reply']!r}; expected {expected}")]
+        return [("ASKS", f"declined {case['reply']!r}; expected option {expected}")]
+
+    return option_node.SYSTEM_PROMPT, user, option_node.OptionChoice, judge
+
+
 def _supplier_call(case, operations):
     """`interpret_supplier`. WRONG (another action or value) and INVENTED (a value the message does not give) are serious; MISSED costs one question."""
     user = supplier_node._user_prompt(case["message"])
@@ -450,6 +470,7 @@ NODES = {
     "interpret_reminder": ("reminder_cases.json", _reminder_call),
     "plan_query": ("plan_cases.json", _plan_call),
     "compose_clarification": ("clarify_cases.json", _clarify_call),
+    "choose_option": ("option_cases.json", _option_call),
 }
 
 
