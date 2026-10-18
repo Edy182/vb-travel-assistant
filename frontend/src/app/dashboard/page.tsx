@@ -13,19 +13,16 @@
  */
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
 } from "@remixicon/react";
-import { RiArrowRightLine } from "@remixicon/react";
 import { getReportes, getComisiones, getVentas, getProximos, getClientes } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { paleta } from "@/lib/paleta";
 import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
-import { EtapasEnLista } from "@/components/etapas-clientes";
-import { AvisoError, CajaV0, EncabezadoInicio, EsqueletoInicio, EstadoVacio, FiltroPeriodo, PanelAtencion, TablaOperativa, TarjetaDestinos, TarjetaSeguimiento, enlaceWhatsApp, type FilaOperativa, type PestanaOperativa } from "@/components/inicio";
+import { AvisoError, EncabezadoInicio, EsqueletoInicio, FiltroPeriodo, PanelAtencion, TablaOperativa, TarjetaDestinos, TarjetaReactivar, TarjetaSeguimiento, enlaceWhatsApp, type FilaOperativa, type PestanaOperativa } from "@/components/inicio";
 import { RiFileList3Line, RiHandCoinLine, RiPercentLine } from "@remixicon/react";
 import type { Cliente } from "@/components/tabla/columnas-clientes";
 import { PageTransition } from "@/components/page-transition";
@@ -213,6 +210,7 @@ export default function ResumenPage() {
   const antes = totalDe(ventana.ad, ventana.ah);
   const cambioDe = (a: number, b: number) => (a > 0 && b > 0 ? { pct: ((a - b) / b) * 100, contra: ventana.contra } : undefined);
 
+  const inactivos = clientes.filter((c) => c.etapa === "inactivo").length;
   const abiertas = viajes.filter((v) => v.estatus === "cotizada" && !v.opcion_oculta).length;   // un viaje con varias opciones abiertas cuenta una vez
   // La comisión de lo que todavía no sale. No se dice si está cobrada o no:
   // depende de a quién le pagó el cliente. Si depositó a la agencia, el
@@ -435,18 +433,11 @@ export default function ResumenPage() {
                 <TablaOperativa titulo="Viajes y cobranza" pestanas={pestanas} />
               </div>
 
-              <div className="mt-5">
-                <CajaV0
-                  titulo="Tus clientes por etapa"
-                  derecha={
-                    <Link href="/dashboard/clientes" className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-cyan-700 transition hover:bg-cyan-50">
-                      Ver todos <RiArrowRightLine className="size-3" />
-                    </Link>
-                  }
-                >
-                  {clientes.length > 0 ? <EtapasEnLista clientes={clientes} /> : <EstadoVacio titulo="Aún no hay clientes" texto="Los clientes se crean solos cuando registras una cotización por WhatsApp." cta={{ texto: "Ver los viajes", href: "/dashboard/viajes" }} />}
-                </CajaV0>
-              </div>
+              {inactivos > 0 ? (
+                <div className="mt-5">
+                  <TarjetaReactivar cuantos={inactivos} />
+                </div>
+              ) : null}
             </>
           )}
         </div>

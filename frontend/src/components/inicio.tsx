@@ -545,3 +545,20 @@ export function CajaV0({ titulo, subtitulo, derecha, children, className, sinRel
     </Card>
   );
 }
+
+/** Los clientes inactivos (ya compraron y llevan más de un año sin comprar): la única etapa de clientes con una acción clara (escribirles). El año es una regla nuestra, no una norma: ninguna guía da un umbral. Sin ninguno, no aparece. */
+export function TarjetaReactivar({ cuantos }: { cuantos: number }) {
+  if (cuantos <= 0) return null;
+  return (
+    <Card className="border-slate-200/80 bg-white gap-0 py-0 shadow-sm">
+      <CardContent className="flex items-center gap-3 p-4">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gray-400/15 font-mono text-xs font-bold tabular-nums text-gray-600">{cuantos}</span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs font-medium text-slate-950">{cuantos === 1 ? "Cliente inactivo" : "Clientes inactivos"}</p>
+          <p className="truncate text-[11px] text-slate-500">Sin comprar hace más de un año</p>
+        </div>
+        <VerTodos href="/dashboard/clientes?etapa=inactivo" texto="Ver" />
+      </CardContent>
+    </Card>
+  );
+}
