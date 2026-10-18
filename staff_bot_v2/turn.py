@@ -171,6 +171,10 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     def node_of(state: State) -> str:
         return BUILT_ROUTES.get(state["route"], "not_built")
 
+    def clarifies(state: State) -> bool:
+        """The reply for a message the bot cannot act on (`unclear`, `out_of_scope`) is WRITTEN for it by the model when `CLARIFY_REPLY=1`; the fixed template is only the net under it. ONE rule, used by every way into `respond`."""
+        return node_of(state) == "respond" and compose_clarification.enabled() and (state.get("result") or {}).get("type") in (ResultType.UNCLEAR.value, ResultType.OUT_OF_SCOPE.value)
+
     def by_route(state: State) -> str:
         node = node_of(state)
         if register_agent.enabled():
@@ -179,13 +183,16 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
             cancel_with_no_name = node == "change" and (state.get("requests") or [None])[0] == change_flow.CANCEL_REQUEST and not state.get("operation_reference")
             if unclear or cancel_with_no_name:
                 return "unclear_assist"
-        if node == "respond" and compose_clarification.enabled() and (state.get("result") or {}).get("type") in (ResultType.UNCLEAR.value, ResultType.OUT_OF_SCOPE.value):
+        if clarifies(state):
             return "clarify"
         return node
 
     def after_assist(state: State) -> str:
-        """The agent asked to confirm a discard (an output is waiting): say it. Otherwise the turn goes where the router sent it."""
-        return "respond" if state.get("output") else node_of(state)
+        """The agent asked to confirm a discard (an output is waiting): say it. Otherwise the turn goes where the router sent it, and a message that is still `unclear` after the assistant had nothing to do (no draft open)
+        goes to the reply written for it, not to the fixed template: before 2026-10-18 this edge went straight to `respond` and, with `REGISTER_AGENT=1`, «gracias» and «ayúdame con una venta» never reached `clarify`."""
+        if state.get("output"):
+            return "respond"
+        return "clarify" if clarifies(state) else node_of(state)
 
     graph = StateGraph(State)
     graph.add_node("understand", make_understand(get_conn, router_adapter or adapter).compile())
@@ -212,7 +219,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     for node in ("documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "not_built"):
         graph.add_edge(node, "respond")
     graph.add_conditional_edges("unclear_assist", after_assist, ["documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending",
-                                                                  "ask_which", "resume_draft", "respond", "not_built"])
+                                                                  "ask_which", "resume_draft", "respond", "not_built", "clarify"])
     graph.add_edge("clarify", "respond")
     graph.add_edge("respond", END)
     return graph
