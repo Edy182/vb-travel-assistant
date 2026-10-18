@@ -36,7 +36,7 @@ from pydantic import BaseModel, Field
 
 from staff_bot_v2 import llm, prompts, spend
 from staff_bot_v2.nodes.common import MAX_OUTPUT_TOKENS
-from staff_bot_v2.operation_data import CURRENCIES, Field as OperationField, Kind, OperationData, missing, pesos_only  # noqa: F401  (re-exported for the evaluation runner)
+from staff_bot_v2.operation_data import CURRENCIES, Field as OperationField, Kind, OperationData, missing, pesos_only, proper_name  # noqa: F401  (re-exported for the evaluation runner)
 
 # Chosen 2026-09-29 from the evaluation in document 06: Sonnet 5.5 resisted the injected instructions in 3 of 3 runs (Haiku 4.5 obeyed one),
 # and made no invented value the labels are not disputed on. It costs ~0.010 USD a reading against ~0.004; registering is a few a day, so quality decides.
@@ -230,7 +230,7 @@ def check_extraction(output: MaterialOutput, material: str, *, kind: Kind, today
 
     fields: dict = {"kind": kind}
     if "client_name" in values:
-        fields["primary_passenger"] = " ".join(values["client_name"].split())
+        fields["primary_passenger"] = proper_name(values["client_name"])
     if "client_phone" in values:
         phone = _phone(values["client_phone"])
         if phone:

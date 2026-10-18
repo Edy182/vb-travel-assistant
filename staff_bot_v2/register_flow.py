@@ -50,7 +50,7 @@ from staff_bot_v2.nodes.resolve_supplier import Outcome as SupplierOutcome
 from staff_bot_v2.nodes.resolve_supplier import directory_by_use, resolve_supplier
 from staff_bot_v2.nodes.write_operation import clients_by_id, similar_clients
 from staff_bot_v2.operation_data import (
-    CURRENCIES, QUOTE_REQUIRED, SALE_EXTRA, Field, Kind, OperationData, clean_name, closed_history, clear_stale_unknown_date, has_last_name, missing, problems,
+    CURRENCIES, QUOTE_REQUIRED, SALE_EXTRA, Field, Kind, OperationData, clean_name, closed_history, clear_stale_unknown_date, has_last_name, missing, problems, proper_name,
 )
 
 FLOW = "register"
@@ -645,7 +645,7 @@ def _fill_field(conn, adapter, user: User, draft, field: Field, reply: str, toda
     if field == Field.PRIMARY_PASSENGER:
         if not has_last_name(text) or len(text) > MAX_NAME_CHARS:
             return _ask_field(conn, user, draft_id, data, field, note="Necesito nombre y apellido del pasajero principal.")
-        return advance(conn, user, draft_id, data.with_(primary_passenger=clean_name(text)), _without(doubts, "primary_passenger"), today=today)
+        return advance(conn, user, draft_id, data.with_(primary_passenger=proper_name(text)), _without(doubts, "primary_passenger"), today=today)
     if field == Field.DESTINATION:
         if not clean_name(text) or len(text) > MAX_NAME_CHARS:
             return _ask_field(conn, user, draft_id, data, field, note="No pude leer el destino.")

@@ -103,9 +103,9 @@ def test_a_number_outside_the_list_is_ignored(on, scene):
 def test_a_new_name_that_only_looks_like_an_entry_is_settled_by_the_directory_as_always(on, scene):
     hotel_do = supplier(scene, "Hotel Do")
     ask_for_the_supplier(scene)
-    scene.model.will(route(answers=AP.YES), SupplierStep(tool="new", name="hoteldo"))             # «hoteldo» and «Hotel Do» are not the same normalized string: the model's «new» is a NAME, and the directory settles it
+    scene.model.will(route(answers=AP.YES), SupplierStep(tool="new", name="hoteldo"))             # the model's «new» is a NAME, and the directory settles it (here by the compact key: the same supplier)
     proposed = scene.say("con hoteldo")
-    assert "Proveedor: Hotel Do (con duda)" in bodies(proposed)[0]                                  # `_adopt_supplier` (exact or ONE similar, marked as a doubt), exactly as for a name read from a message
+    assert "Proveedor: Hotel Do" in bodies(proposed)[0] and "(con duda)" not in bodies(proposed)[0]   # 2026-10-17: «hoteldo» IS «Hotel Do» (the compact key), an exact match with no doubt; before it was «one similar», marked as a doubt
     confirm(scene, proposed)
     assert the_supplier_of_the_quote(scene) == [(hotel_do, "Hotel Do")]
 

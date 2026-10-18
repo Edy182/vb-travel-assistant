@@ -29,8 +29,8 @@ import psycopg
 
 from staff_bot_v2.contracts import ClosureReason
 from staff_bot_v2.nodes.write_operation import find_or_create_supplier
-from staff_bot_v2.nodes.resolve_supplier import normalize_supplier_name
-from staff_bot_v2.operation_data import CURRENCIES, Kind, OperationData, clean_name, has_last_name, pesos_only, problems
+from staff_bot_v2.nodes.resolve_supplier import directory_entry
+from staff_bot_v2.operation_data import CURRENCIES, Kind, OperationData, clean_name, has_last_name, pesos_only, problems, proper_name
 from staff_bot_v2.summaries import format_date
 from staff_bot_v2.wording import closed_word
 
@@ -143,6 +143,8 @@ def parse_value(key: str, raw: str | None) -> object:
             return "+" + (digits if text.startswith("+") or len(digits) > 10 else "52" + digits)   # ten digits alone are a Mexican number
         if spec.kind == "name" and not has_last_name(text):
             raise ValueError("name_needs_last_name")
+        if spec.kind in ("name", "supplier"):   # a name of a person or a business is written as a proper name (operation_data.proper_name)
+            text = proper_name(text)
         return text[:MAX_NOTES if key == "notes" else MAX_TEXT]
     if spec.kind == "date":
         try:
@@ -359,14 +361,13 @@ def apply_changes(conn, tenant_id: int, salesperson_id: int, is_owner: bool, *, 
                         cur.execute("ROLLBACK TO SAVEPOINT phone")
                         raise ChangeConflict("ese teléfono ya es de otro cliente de tu franquicia") from None
                 elif key == "supplier":
-                    if operation.type == "sale":
-                        supplier_id = find_or_create_supplier(cur, tenant_id, salesperson_id, value, proposal_id)
-                    else:
-                        cur.execute("SELECT id FROM suppliers WHERE tenant_id = %s AND normalized_name = %s AND deleted_at IS NULL", (tenant_id, normalize_supplier_name(value)))
-                        found = cur.fetchone()
-                        supplier_id = found[0] if found else None
+                    entry = directory_entry(cur, tenant_id, value) if value else None   # «HotelDO» typed over «Hotel Do» IS that entry: the operation keeps the directory's name
+                    if entry is None and operation.type == "sale" and value:
+                        find_or_create_supplier(cur, tenant_id, salesperson_id, value, proposal_id)
+                        entry = directory_entry(cur, tenant_id, value)
+                    supplier_id = entry[0] if entry else None
                     sets += ["supplier_name = %s", "supplier_id = %s"]
-                    params += [value or "", supplier_id]
+                    params += [entry[1] if entry else (value or ""), supplier_id]
                 else:
                     column = {"price": "sale_price" if operation.type == "sale" else "quoted_price", "operation_date": "sale_date" if operation.type == "sale" else "quote_date"}.get(key, key)
                     sets.append(f"{column} = %s")

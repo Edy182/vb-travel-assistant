@@ -27,6 +27,21 @@ def normalize_supplier_name(name: str | None) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", plain).split())
 
 
+def compact_key(name: str | None) -> str:
+    """`normalize_supplier_name` without its spaces: «HotelDO», «Hotel Do», «hotel-do» and «Hotel D.O.» are the same supplier (Edgar, 2026-10-17: a variation of HotelDO was not matched to the HotelDO already in the directory).
+    The ONE key to look a supplier up by name, in every flow that writes one; the `normalized_name` column keeps its spaces."""
+    return normalize_supplier_name(name).replace(" ", "")
+
+
+def directory_entry(cur, tenant_id: int, name: str | None) -> tuple[int, str] | None:
+    """`(id, name)` of the active supplier of the franchise that this name is (by `compact_key`), the oldest if there are several; None if there is none."""
+    key = compact_key(name)
+    if not key:
+        return None
+    cur.execute("SELECT id, name FROM suppliers WHERE tenant_id = %s AND deleted_at IS NULL AND replace(normalized_name, ' ', '') = %s ORDER BY id LIMIT 1", (tenant_id, key))
+    return cur.fetchone()
+
+
 class Outcome(StrEnum):
     EXACT = "exact"
     ONE_SIMILAR = "one_similar"
@@ -52,7 +67,7 @@ def resolve_supplier(conn, tenant_id: int, name: str | None) -> SupplierMatch:
     if not wanted:
         return SupplierMatch(Outcome.NONE)
     with conn.cursor() as cur:
-        cur.execute("SELECT id, name FROM suppliers WHERE tenant_id = %s AND deleted_at IS NULL AND normalized_name = %s", (tenant_id, wanted))
+        cur.execute("SELECT id, name FROM suppliers WHERE tenant_id = %s AND deleted_at IS NULL AND replace(normalized_name, ' ', '') = %s", (tenant_id, compact_key(name)))
         exact = cur.fetchall()
         if len(exact) == 1:
             return SupplierMatch(Outcome.EXACT, Candidate(*exact[0]))
