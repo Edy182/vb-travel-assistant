@@ -152,16 +152,15 @@ export default function ReportesPage() {
 
           {!cargando && total > 0 && (
             <>
-              <div className="grid gap-3 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-5">
+              <div className="grid gap-4 min-[640px]:grid-cols-3">
                 <Tarjeta
                   etiqueta="Conversión"
                   valor={conversion}
                   pie="de lo que ya se cerró"
+                  maestro
                 />
                 <Tarjeta etiqueta="Vendido" valor={vendido} pie={`${vendidas} venta${vendidas !== 1 ? "s" : ""}`} />
                 <Tarjeta etiqueta="Abiertas" valor={String(cotizadas)} pie="sin cerrar" />
-                <Tarjeta etiqueta="Perdidas" valor={String(perdidas)} pie={`cotizaciones · ${porcentaje(perdidas, total)} del total`} />
-                <Tarjeta etiqueta="Canceladas" valor={String(canceladas)} pie={`ventas · ${porcentaje(canceladas, total)} del total`} />
               </div>
 
               <CajaV0 titulo="Cómo se reparten tus operaciones" subtitulo="Vendidas, abiertas, perdidas y canceladas">
