@@ -263,7 +263,7 @@ def _ask_if_alternative(conn, user: User, draft_id: int, data: OperationData, do
         return None
     first = found[0]
     when = f" con salida el {summaries.format_date(first.departure_date)}" if first.departure_date else ""
-    folio = f" (folio {first.folio_number})" if first.folio_number else ""
+    folio = f" (referencia {first.folio_number})" if first.folio_number else ""
     ask = f"Ya tienes una cotización de {first.client} a {first.destination}{when}{folio}. ¿La nueva es para ese mismo viaje, como otra opción más, o es otro viaje distinto?"
     options = [Option("alt", "Sí, mismo viaje"), Option("apart", "No, otro viaje")]   # a yes/no to the question (Edgar, 2026-10-12: «otra opción» and «viaje aparte» did not explain themselves); a label is cut at 20 characters
     subject = {"flow": FLOW, "purpose": "alternative", "field": Field.DESTINATION.value, "fields": [Field.DESTINATION.value], "draft_id": draft_id, "operation_kind": data.kind.value,
@@ -1058,7 +1058,7 @@ def start_conversion(conn, adapter, user: User, quote_id: int, text: str, *, tod
 
 
 def ask_which_quote(conn, user: User, quotes, text: str) -> dict:
-    options = [Option(str(q.id), q.client, f"{q.destination}{f' · folio {q.folio_number}' if q.folio_number else ''}{f' · {q.supplier_name}' if q.supplier_name else ''}") for q in quotes]   # the folio and the supplier tell apart the options of one trip
+    options = [Option(str(q.id), q.client, f"{q.destination}{f' · referencia {q.folio_number}' if q.folio_number else ''}{f' · {q.supplier_name}' if q.supplier_name else ''}") for q in quotes]   # the folio and the supplier tell apart the options of one trip
     subject = {"flow": FLOW, "purpose": "convert", "text": text[:MAX_CARRIED_TEXT]}  # what came with the request waits for the choice
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.WHICH_OPERATION, subject, options)
     return {"output": messages}

@@ -58,7 +58,7 @@ def save_enabled() -> bool:
 class AgentStep(BaseModel):
     tool: Literal["find_operations", "list_documents", "send_document", "ask_which", "reply"] = Field(
         description="The ONE tool to call now. find_operations: look for operations. list_documents: see what is saved for one. send_document: hand over the file (ends your work). ask_which: you cannot tell which operation it is, the code asks the person with buttons (ends your work). reply: say something that is not a question about which operation (ends your work).")
-    words: str | None = Field(description="find_operations only: the client, destination or folio to look for, as the person wrote it. Null otherwise.")
+    words: str | None = Field(description="find_operations only: the client, destination or referencia (folio) number to look for, as the person wrote it. Null otherwise.")
     operation_number: int | None = Field(description="list_documents and send_document: the NUMBER of the operation in the latest numbered list. Null otherwise.")
     document_type: DocumentType | None = Field(description="send_document and ask_which: the kind of document the person asked for; null if they named none. Null otherwise.")
     text: str | None = Field(description="reply only: what to tell the person, in Mexican Spanish, short, plain text (a question must be ONE short question). Null otherwise.")
@@ -78,7 +78,7 @@ You are given a first numbered list of operations, sometimes the operation in fo
 {_TYPES}
 
 Tools:
-- find_operations(words): look for operations by client name, destination or folio. The result is a numbered list.
+- find_operations(words): look for operations by client name, destination or referencia (folio) number. The result is a numbered list.
 - list_documents(operation_number): what kinds of documents are saved for that operation (only counts).
 - send_document(operation_number, document_type): hand over the file; if there are several it asks which, and if there is none it says so. This ENDS your work. document_type is null if the person named no kind.
 - ask_which(document_type): you cannot tell WHICH operation the person means (the numbered list has several that could fit, or none does): the code asks them with buttons built from the list. This ENDS your work. document_type is null if the person named no kind.
@@ -86,7 +86,7 @@ Tools:
 </definitions>
 
 <rules>
-- The operation in focus and the bot's last messages tell what is being talked about: a short message that only points at a kind of file or at "it" refers to that operation, and a bare yes answers the bot's last message. When the message names a client, a place or a folio, it is about what it names, whatever is in focus.
+- The operation in focus and the bot's last messages tell what is being talked about: a short message that only points at a kind of file or at "it" refers to that operation, and a bare yes answers the bot's last message. When the message names a client, a place or a referencia (folio) number, it is about what it names, whatever is in focus.
 - Never choose between operations that could both fit: use ask_which and not a question written with reply (an answer to a written question is not remembered; an answer to ask_which is).
 - Use only the numbers of the latest list: an invented number hands a file to the wrong customer.
 - If the person asks for something that is not a file, say so with reply.
@@ -169,7 +169,7 @@ A file arrived from a salesperson at a Mexican travel agency over WhatsApp, and 
 </role>
 
 <inputs>
-You are given the numbered list of targets, the message and the file name, and sometimes lines of the earlier conversation. A target marked «en registro» is a sale or quote the person is still registering: it is not saved yet and has no folio. The others are saved operations. Messages are short, informal Spanish.
+You are given the numbered list of targets, the message and the file name, and sometimes lines of the earlier conversation. A target marked «en registro» is a sale or quote the person is still registering: it is not saved yet and has no referencia number. The others are saved operations. Messages are short, informal Spanish.
 </inputs>
 
 <definitions>
@@ -180,7 +180,7 @@ Tools (call exactly ONE):
 - ask(document_type): the owner is NOT stated; the code asks. document_type is your reading of the kind, or null if you cannot tell.
 - reply(text): only when the message is not about a file at all. Short, plain Spanish.
 
-The owner is STATED only when the message or the file name names the client, the destination or a folio, or says the file is for the sale or quote being registered. The operation in focus, the bot's last message and who the file is "probably" about never state an owner.
+The owner is STATED only when the message or the file name names the client, the destination or a referencia (folio) number, or says the file is for the sale or quote being registered. The operation in focus, the bot's last message and who the file is "probably" about never state an owner.
 </definitions>
 
 <rules>

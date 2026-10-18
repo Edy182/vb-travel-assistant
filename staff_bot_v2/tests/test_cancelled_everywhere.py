@@ -117,4 +117,4 @@ def test_the_which_one_options_of_a_query_label_a_cancelled_operation():
         {"client": "Valerie Bala", "destination": "Cancún", "departure_date": "2026-12-19", "folio": 2, "status": "active"},
         {"client": "Valerie Bala", "destination": "Cancún", "departure_date": "2026-12-19", "folio": 3, "status": "lost"}]}
     first, second = query_flow._options(results)
-    assert first.description == "Cancún · 19 dic 2026 · folio 2" and second.description == "Cancún · 19 dic 2026 · folio 3 · perdida"
+    assert first.description == "Cancún · 19 dic 2026 · referencia 2" and second.description == "Cancún · 19 dic 2026 · referencia 3 · perdida"

@@ -46,7 +46,7 @@ def test_singular_and_plural_of_the_travellers(adults, children, expected):
 
 def test_a_repeat_is_warned_once_with_its_folio_and_kind():
     text = operation_summary(QUOTE, today=TODAY, repeat={"client": "Julián Rivas", "destination": "Japón", "folio_number": 3, "kind": "sale"})
-    assert "Ojo: ya hay una venta de Julián Rivas a Japón con esa salida (folio 3)." in text
+    assert "Ojo: ya hay una venta de Julián Rivas a Japón con esa salida (referencia 3)." in text
     assert text.endswith("¿La registro así?") and text.count("Ojo") == 1
     assert "Ojo" not in operation_summary(QUOTE, today=TODAY)
 

@@ -123,7 +123,7 @@ def test_off_by_default_nothing_is_asked_and_the_repeat_warning_is_the_old_one(s
 def test_a_new_quote_for_the_same_client_and_destination_is_asked_about_and_the_answer_links_it(on, scene):
     first, asked = a_registration_with_an_existing_quote(scene)
     body = bodies(asked)[0]
-    assert "para ese mismo viaje, como otra opción más, o es otro viaje distinto" in body and f"(folio" in body and "20 dic 2026" in body
+    assert "para ese mismo viaje, como otra opción más, o es otro viaje distinto" in body and f"(referencia" in body and "20 dic 2026" in body
     assert [b["label"] for _, m in asked for b in m.get("buttons", [])] == ["Sí, mismo viaje", "No, otro viaje"]
     assert len(operations(scene)) == 1                                                                # nothing was written
     proposed = scene.say(button=option_button(asked, "Sí, mismo viaje"))
@@ -212,11 +212,11 @@ def test_choosing_one_option_closes_the_others_as_not_chosen_and_says_so_before_
         cur.execute("SELECT folio_number FROM operations WHERE id = %s", (root,))
         root_folio = cur.fetchone()[0]
     summary, result = convert(conn, tenant, person, option)
-    assert f"Al convertirla se cierran las otras opciones del viaje (folio {root_folio})" in summary
+    assert f"Al convertirla se cierran las otras opciones del viaje (referencia {root_folio})" in summary
     assert result["closed_options"] == [root_folio] and result["kept_options"] == []
     assert facts(conn, option)[:2] == ("sale", "active")
     kind, status, reason, detail, _ = facts(conn, root)
-    assert (kind, status, reason) == ("quote", "lost", ALTERNATIVE_CHOSEN_REASON) and "folio" in detail
+    assert (kind, status, reason) == ("quote", "lost", ALTERNATIVE_CHOSEN_REASON) and "referencia" in detail
     assert history(conn, root, "closed_option") == [("status", "active", "lost"), ("closure_reason", None, ALTERNATIVE_CHOSEN_REASON)]
 
 
@@ -225,7 +225,7 @@ def test_an_option_of_someone_else_stays_open_unless_the_franchise_owner_convert
     me, colleague = make_salesperson(conn, tenant), make_salesperson(conn, tenant)
     root, option = a_trip_with_two_options(conn, tenant, colleague, second_owner=me)               # the root is the colleague's, the option is mine
     summary, result = convert(conn, tenant, me, option)
-    assert "Quedan abiertas folio" in summary and result["closed_options"] == [] and len(result["kept_options"]) == 1
+    assert "Quedan abiertas referencia" in summary and result["closed_options"] == [] and len(result["kept_options"]) == 1
     assert facts(conn, root)[:2] == ("quote", "active")
     root2, option2 = a_trip_with_two_options(conn, tenant, colleague, second_owner=me)
     _, result2 = convert(conn, tenant, me, option2, is_owner=True)                                 # the franchise owner may close anyone's
@@ -293,10 +293,10 @@ def test_the_new_reason_is_not_one_the_person_or_the_model_can_choose():
 
 def test_the_summary_says_it_is_another_option_and_what_a_conversion_closes():
     text = summaries.operation_summary(data_for(), today=TODAY, alternative={"folio_number": 7})
-    assert "Se guarda como otra opción del mismo viaje del folio 7." in text
+    assert "Se guarda como otra opción del mismo viaje de la referencia 7." in text
     converting = summaries.operation_summary(data_for().with_(kind=Kind.SALE, commission=Decimal("1"), payment_due_date=date(2026, 11, 20)), today=TODAY,
                                              conversion={"folio_number": 9, "quoted_price": None, "closing": [7, 8], "staying": [10]})
-    assert "se cierran las otras opciones del viaje (folios 7 y 8)" in converting and "Quedan abiertas folio 10: son de otra persona." in converting
+    assert "se cierran las otras opciones del viaje (referencias 7 y 8)" in converting and "Quedan abiertas referencia 10: son de otra persona." in converting
 
 
 def test_the_question_which_quote_to_convert_tells_two_options_of_one_trip_apart_by_folio_and_supplier(conn):
@@ -310,7 +310,7 @@ def test_the_question_which_quote_to_convert_tells_two_options_of_one_trip_apart
     user = {"tenant_id": tenant, "salesperson_id": person, "name": "x", "role": "salesperson", "timezone": "America/Mexico_City", "permissions": {}}
     sent = ask_which_quote(conn, user, found, "Julián aceptó")["output"]
     shown = str(sent)
-    assert "folio" in shown and "Mayoreo Sol" in shown and "Otro Mayorista" in shown            # the two rows are not identical any more
+    assert "referencia" in shown and "Mayoreo Sol" in shown and "Otro Mayorista" in shown            # the two rows are not identical any more
 
 
 # ---------------- a price that was read but not as a total (2026-10-12, Edgar's chat) ----------------
@@ -356,7 +356,7 @@ def test_words_instead_of_a_tap_are_the_answer_about_the_price_and_are_read_like
 # ---------------- an identical quote is never excused by «another option» (2026-10-16, Diego Vaca) ----------------
 
 def test_a_quote_identical_to_one_of_the_trip_is_warned_about_even_when_it_is_linked_as_another_option(on, scene):
-    """The real case: the trip had folio 7 and folio 8 (a different option). The new quote was exactly folio 7. The bot asked «same trip?» about the newest (folio 8), the person said yes, and the repeat warning, skipped
+    """The real case: the trip had folio 7 and folio 8 (a different option). The new quote was exactly folio 7. The bot asked «same trip?» about the newest (referencia 8), the person said yes, and the repeat warning, skipped
     for an option, never showed: it was confirmed as folio 9."""
     twin = quote(scene.conn, scene.tenant, scene.person, CLIENT, "Cancún", supplier_name="Mayoreo Sol", price="48000")           # exactly what the message says
     quote(scene.conn, scene.tenant, scene.person, CLIENT, "Cancún", supplier_name="Otro Mayorista", price="52000")              # the newest: another option
@@ -365,7 +365,7 @@ def test_a_quote_identical_to_one_of_the_trip_is_warned_about_even_when_it_is_li
     assert "otra opción más" in bodies(asked)[0]
     proposed = scene.say(button=option_button(asked, "Sí, mismo viaje"))
     body = bodies(proposed)[0]
-    assert "Se guarda como otra opción del mismo viaje" in body and "Ojo: ya tienes esta misma cotización" in body and f"(folio {facts_folio(scene.conn, twin)})" in body
+    assert "Se guarda como otra opción del mismo viaje" in body and "Ojo: ya tienes esta misma cotización" in body and f"(referencia {facts_folio(scene.conn, twin)})" in body
 
 
 def facts_folio(conn, operation_id):

@@ -40,7 +40,7 @@ class QueryPlan(BaseModel):
     destination: str | None = Field(description="The destination as said, or null.")
     operation_type: Literal["quote", "sale"] | None = Field(description="quote or sale if the question says which, else null. Null when it doesn't say.")
     status: Literal["active", "cancelled", "lost"] | None = Field(description="Only if the question says cancelled, lost or active. Otherwise null.")
-    folio_number: int | None = Field(description="The folio number if the question gives one, else null.")
+    folio_number: int | None = Field(description="The referencia (folio) number if the question gives one, else null.")
     booking_number: str | None = Field(description="The booking/reservation number if the question gives one, else null.")
     date_field: Literal["booked", "departure", "payment_due"] | None = Field(
         description="Which date the period refers to: booked (when it was sold or quoted), departure (when the trip starts), payment_due. Null if no period was asked.")
@@ -95,7 +95,7 @@ The tools, by what the person wants to get back:
   whole_record is true, with one_operation, when the person asks for the operation ITSELF, all of its data or its details in general, with no particular fact. A message that only points at ONE trip, by its client or its destination, and asks nothing specific about it (to be told about it, to see it) asks for the whole record, and one_operation is true; false when they ask for one thing, a list, a count or a figure.
 - aggregate_summary: a FIGURE for a period, an amount or a count the person asks HOW MUCH or HOW MANY of. metric is one of commissions, payments_due, upcoming_trips, conversion, sales_by_period, and is used only for those totals, never to show the operations themselves. A question about the whole history (a total with no period, in all, since the beginning) sets all_time to true and gives no dates; a question with a period gives its dates, and one with neither means this month.
 - look_up_supplier: the directory of suppliers and their contacts.
-- read_document: what a stored document of a sale or quote SAYS (a date, a hotel, a flight, an amount written in the file itself), as opposed to the data the agency registered. client, destination, folio and document_type identify which document.
+- read_document: what a stored document of a sale or quote SAYS (a date, a hotel, a flight, an amount written in the file itself), as opposed to the data the agency registered. client, destination, referencia (folio) number and document_type identify which document.
 - unsupported: any other question about the data that none of these tools gives.
 
 A question about what ONE client's sale has (its commission, price, balance, hotel, flight) is search_operations with one_operation true and the client's name, even when it mentions commission. aggregate_summary is for totals over many sales or over a period.

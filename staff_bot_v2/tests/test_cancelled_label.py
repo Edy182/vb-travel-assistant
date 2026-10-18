@@ -17,23 +17,23 @@ def test_a_lost_quote_is_listed_under_perdidas_a_cancelled_sale_under_canceladas
     text = _list(results)
     active, rest = text.split("🔴 *Canceladas*\n")
     cancelled, lost = rest.split("🔴 *Perdidas*\n")
-    assert "🟢 *Activas*\n*Venta Folio 1" not in active and "*Cotización Folio 1: Valerie Bala*" in active
-    assert "*Venta Folio 4: Valerie Bala*" in cancelled and "*Cotización Folio 3: Valerie Bala*" not in cancelled
-    assert "*Cotización Folio 3: Valerie Bala*" in lost and "*Venta Folio 4: Valerie Bala*" not in lost
+    assert "🟢 *Activas*\n*Venta Referencia 1" not in active and "*Cotización Referencia 1: Valerie Bala*" in active
+    assert "*Venta Referencia 4: Valerie Bala*" in cancelled and "*Cotización Referencia 3: Valerie Bala*" not in cancelled
+    assert "*Cotización Referencia 3: Valerie Bala*" in lost and "*Venta Referencia 4: Valerie Bala*" not in lost
 
 
 def test_the_whole_card_of_a_cancelled_quote_and_of_its_active_twin():
-    assert _list_line(op(folio=3, status="lost"), False) == "*Folio 3: Valerie Bala*\nCancún, sin fecha, $28,502 MXN"
-    assert _list_line(op(folio=2), False) == "*Folio 2: Valerie Bala*\nCancún, sin fecha, $28,502 MXN"
+    assert _list_line(op(folio=3, status="lost"), False) == "*Referencia 3: Valerie Bala*\nCancún, sin fecha, $28,502 MXN"
+    assert _list_line(op(folio=2), False) == "*Referencia 2: Valerie Bala*\nCancún, sin fecha, $28,502 MXN"
 
 
 def test_an_operation_with_no_folio_says_sin_folio_and_never_none():
     card = _list_line(op(folio=None, status="lost"), False)
-    assert card == "*Sin folio: Valerie Bala*\nCancún, sin fecha, $28,502 MXN" and "None" not in card
+    assert card == "*Sin referencia: Valerie Bala*\nCancún, sin fecha, $28,502 MXN" and "None" not in card
 
 
 def test_the_options_of_a_which_one_question_say_perdida_for_a_lost_quote_and_cancelada_for_a_cancelled_sale_in_both_flows():
     lost, cancelled = OperationMatch(6, 3, "Valerie Bala", "Cancún", "quote", "lost"), OperationMatch(4, 1, "Julián Rivas", "Cancún", "sale", "cancelled")
     for build in (change_flow._option, payment_flow._option):
-        assert build(lost).description == "Cancún · folio 3 · cotización · perdida" and "cancelada" not in build(lost).description
+        assert build(lost).description == "Cancún · referencia 3 · cotización · perdida" and "cancelada" not in build(lost).description
         assert build(cancelled).description.endswith("· cancelada")

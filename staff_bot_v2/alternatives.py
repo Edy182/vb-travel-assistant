@@ -136,7 +136,7 @@ def close_other_options(cur, tenant_id: int, salesperson_id: int, is_owner: bool
         ORDER BY o.id FOR UPDATE
         """, {"t": tenant_id, "id": chosen_id})
     closed, stayed = [], []
-    detail = f"Se eligió la opción del folio {chosen_folio}" if chosen_folio else "Se eligió otra opción del viaje"
+    detail = f"Se eligió la opción de la referencia {chosen_folio}" if chosen_folio else "Se eligió otra opción del viaje"
     for op_id, folio, owner in cur.fetchall():
         if not (is_owner or owner == salesperson_id):
             stayed.append(folio)

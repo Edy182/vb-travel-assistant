@@ -55,7 +55,7 @@ def test_confirming_attaches_the_file_to_the_new_operation_in_the_same_transacti
     done = scene.say(button=proposal_button(sent, "ok"))
     [(operation_id,)] = scene.rows("SELECT id FROM operations WHERE tenant_id = %s AND type = 'quote' AND destination LIKE 'Riviera%%'")
     assert documents(scene)[0][:3] == (doc_id, "attached", operation_id)
-    assert "Folio 1. Guardé el archivo en su expediente." in bodies_of(done)[-1]
+    assert "Guardé el archivo en su expediente." in bodies_of(done)[-1]
     assert scene.rows("SELECT action, field, after FROM history WHERE tenant_id = %s AND entity = 'document' AND action = 'attached' AND entity_id = " + str(doc_id)) == [("attached", "operation_id", str(operation_id))]
     assert material_of(scene, draft_id) == {}                                                  # and the draft's original text is gone with it (document 34 D10)
 

@@ -39,12 +39,13 @@ MATCH_THRESHOLD = 0.7
 # Norma", 1 time in 3 in a probe of 2026-10-02) and the lookups that need EVERY word to match found nothing: "No encontré esa venta". That intermittent NOT_FOUND was the unexplained
 # "cancela la venta de marisol" of the first real chat of change and cancel.
 FILLER_WORDS = frozenset({"el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al", "para", "por", "con", "que", "venta", "ventas", "cotizacion", "cotizaciones", "cliente", "clienta",
-                          "viaje", "folio", "operacion"})
+                          "viaje", "folio", "referencia", "operacion"})
 
 
-# "folio 3", "Folio #3", "el folio número 3", "folio: 3", "folio3": the number the bot itself says in every confirmation ("Folio 3") and the person answers with. A number of fixed shape is read with a rule, not with
+# "referencia 3", "folio 3" (the old word, still read), "Referencia #3", "la referencia número 3", "referencia: 3", "referencia3": the number the bot itself says ("Referencia 3") and the person answers with.
+# Since 2026-10-17 the bot calls it «referencia» (Edgar: never «folio», no «#»). A number of fixed shape is read with a rule, not with
 # the model (Rasa's own guidance for ids and order numbers: deterministic, precise, it does not generalise beyond the pattern). A bare "el 3" is NOT read: it is a price, a date or a count as often as a folio.
-_FOLIO = re.compile(r"\bfolio\s*(?:n[uú]m(?:ero)?\.?|n[o°º]\.?|#|:)?\s*#?\s*(\d{1,7})\b", re.IGNORECASE)
+_FOLIO = re.compile(r"\b(?:referencia|folio)\s*(?:n[uú]m(?:ero)?\.?|n[o°º]\.?|#|:)?\s*#?\s*(\d{1,7})\b", re.IGNORECASE)
 
 
 def folio_in(text: str | None) -> int | None:
@@ -54,9 +55,9 @@ def folio_in(text: str | None) -> int | None:
     return int(found.group(1)) if found else None
 
 
-# The WHOLE message asks for one operation by its folio and for nothing else: "folio 7006", "el folio 7006", "dime del folio 7006", "detalle del folio #7006". It is what the footer of every list invites, so the person gets the whole record (the card of
+# The WHOLE message asks for one operation by its referencia (or folio) and for nothing else: "referencia 7006", "la referencia 7006", "dime de la referencia 7006", "detalle de la referencia #7006", "folio 7006". It is what the footer of every list invites, so the person gets the whole record (the card of
 # `compose_answer.render_detail`, document 07). A message with any other word ("a qué hora sale el folio 3", "cancela el folio 3") is not this: it asks for ONE fact, or for another action, and goes the way it always went.
-_FOLIO_ASK = re.compile(r"(?:(?:dime|dame|muestrame|ensename|ver|quiero ver|detalle|detalles|datos|info|informacion|todo)\s+)*(?:(?:del|de|el|la|sobre)\s+)*folio\s*(?:numero|num|no|n)?\s*\d{1,7}")
+_FOLIO_ASK = re.compile(r"(?:(?:dime|dame|muestrame|ensename|ver|quiero ver|detalle|detalles|datos|info|informacion|todo)\s+)*(?:(?:del|de|el|la|sobre)\s+)*(?:referencia|folio)\s*(?:numero|num|no|n)?\s*\d{1,7}")
 
 
 def asks_for_a_folio(text: str | None) -> bool:

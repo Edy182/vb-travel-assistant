@@ -96,7 +96,7 @@ def test_the_documents_dead_end_shows_the_record_and_leaves_the_operation_in_foc
     operation = talking.operation("Valerie Bala Cano", "Cancún")
     talking.model.will(route(8), InterpretRequestOutput(operation_ref=1, document_type=DT.ITINERARY))
     [(_, body)] = talking.say("Mándame el itinerario de Valerie")
-    assert "no tiene documentos guardados" in body["body"] and "*Sin folio: Valerie Bala Cano*" in body["body"]
+    assert "no tiene documentos guardados" in body["body"] and "*Sin referencia: Valerie Bala Cano*" in body["body"]
     assert talking.state_of()["active_operation"] == operation
     assert in_focus(talking.conn, _user(talking), talking.state_of() | {"context": {"last_bot": "algo"}})[0] == operation
 
