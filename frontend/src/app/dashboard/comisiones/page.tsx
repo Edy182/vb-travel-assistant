@@ -117,8 +117,8 @@ anios.length > 1 || mesesDisponibles.length > 1) && (
           )}
 
           {!cargando && visibles.length > 0 && (
-            <div className="grid gap-3 min-[640px]:grid-cols-3">
-              <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delMes, (f) => f.comision_mxn_estimado))} pie={mes(mesActual)} />
+            <div className="grid gap-4 min-[640px]:grid-cols-3">
+              <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delMes, (f) => f.comision_mxn_estimado))} pie={mes(mesActual)} maestro />
               <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delMes, (f) => f.vendido_mxn_estimado), sumarEstimado(delMes, (f) => f.vendido_mxn_exacto))} pie={mes(mesActual)} />
               <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={mes(mesActual)} />
             </div>

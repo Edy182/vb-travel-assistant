@@ -199,9 +199,9 @@ export default function ViajesPage() {
 
         <div className="space-y-5">
           {!cargando && vendidas.length > 0 && (
-            <div className="grid gap-3 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-3">
+            <div className="grid gap-4 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-3">
+              <Tarjeta etiqueta="Comisión" {...conEstimado(totalComision, sumarEstimado(vendidas, (v) => ((v.moneda_comision ?? v.moneda) === "MXN" ? v.comision ?? 0 : v.tipo_cambio_comision ? (v.comision ?? 0) * v.tipo_cambio_comision : null)))} icono={RiHandCoinLine} maestro />
               <Tarjeta etiqueta="Vendido" {...conEstimado(totalVendido, sumarEstimado(vendidas, pesosDeLaVenta), sumarEstimado(vendidas, pesosExactosDeLaVenta))} icono={RiMoneyDollarCircleLine} />
-              <Tarjeta etiqueta="Comisión" {...conEstimado(totalComision, sumarEstimado(vendidas, (v) => ((v.moneda_comision ?? v.moneda) === "MXN" ? v.comision ?? 0 : v.tipo_cambio_comision ? (v.comision ?? 0) * v.tipo_cambio_comision : null)))} icono={RiHandCoinLine} />
               <Tarjeta etiqueta="Viajes vendidos" valor={String(vendidas.length)} icono={RiPlaneLine} />
             </div>
           )}
