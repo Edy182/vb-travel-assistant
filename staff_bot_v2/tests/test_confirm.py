@@ -40,7 +40,8 @@ class Scene:
 
     def data(self, **kw):
         base = dict(kind=Kind.QUOTE, primary_passenger="Julián Rivas", destination="Japón", departure_date=DEP, return_date=RET,
-                    price=Decimal("48000"), supplier_id=self.supplier, supplier_name="Mayoreo Sol")
+                    price=Decimal("48000"), supplier_id=self.supplier, supplier_name="Mayoreo Sol",
+                    commission=Decimal("3000"))   # 2026-10-18: a quote needs its commission too
         return OperationData(**{**base, **kw})
 
     def propose(self, **kw):

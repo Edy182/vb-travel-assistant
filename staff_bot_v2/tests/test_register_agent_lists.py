@@ -295,7 +295,7 @@ def test_writing_with_a_client_of_another_franchise_is_refused_and_nothing_is_wr
         (person,) = cur.fetchone()
     conn.commit()
     data = OperationData(kind=Kind.QUOTE, primary_passenger="Ana Rivas", destination="Cancún", departure_date=date(2026, 12, 20), return_date=date(2026, 12, 27), price=Decimal("1000"), currency="MXN",
-                         supplier_name="Mayoreo Sol", operation_date=date(2026, 9, 10), client_id=foreign)
+                         supplier_name="Mayoreo Sol", commission=Decimal("100"), operation_date=date(2026, 9, 10), client_id=foreign)
     with pytest.raises(NotReadyError, match="not a client of this franchise"):
         write_operation(conn, mine, person, data, today=date(2026, 10, 1), proposal_id=None)
     with conn.cursor() as cur:

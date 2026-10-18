@@ -19,7 +19,7 @@ DSN = os.environ.get("STAFF_BOT_DEV_DATABASE_URL")
 NONE = Read(value=None, quote=None, unsure=False)
 MESSAGE = ("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026 y regresa el 27 de diciembre de 2026. "
            "La cotización fue el 10 de septiembre de 2026. "   # REG-21: the day of the quote is asked when not said, so the standard message says it
-           "Precio total $48,000 MXN. Mayorista: Mayoreo Sol.")
+           "Precio total $48,000 MXN. Mayorista: Mayoreo Sol. Mi comisión es de $3,000 MXN.")   # 2026-10-18: a quote needs its commission too
 
 
 def got(value, quote=None, unsure=False):
@@ -33,7 +33,9 @@ def reading(**kw):
 
 FULL = dict(client_name=got("Julián Rivas Carmona"), destination=got("Cancún"),
             departure_date=got("2026-12-20", "sale el 20 de diciembre de 2026"), return_date=got("2026-12-27", "regresa el 27 de diciembre de 2026"),
-            price=got("48000", "$48,000 MXN"), price_basis="total", supplier=got("Mayoreo Sol"), operation_date=got("2026-09-10", "La cotización fue el 10 de septiembre de 2026"))
+            price=got("48000", "$48,000 MXN"), price_basis="total", supplier=got("Mayoreo Sol"), commission=got("3000", "Mi comisión es de $3,000 MXN"), operation_date=got("2026-09-10", "La cotización fue el 10 de septiembre de 2026"))
+
+WITHOUT_COMMISSION = {**FULL, "commission": NONE}   # for the tests in which the commission is the thing being asked for
 
 
 @pytest.fixture(scope="module")
@@ -156,7 +158,7 @@ def test_a_missing_price_and_then_a_missing_supplier_are_asked_in_order_and_the_
 
 def test_a_percentage_is_not_taken_as_the_commission_amount(scene):
     supplier(scene, "Mayoreo Sol")
-    scene.model.will(route(2), reading(**dict(FULL, currency=got("MXN", "$48,000 MXN"))))
+    scene.model.will(route(2), reading(**dict(WITHOUT_COMMISSION, currency=got("MXN", "$48,000 MXN"))))
     asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
     assert "comisión" in bodies(asked)[0]
     scene.model.will(route(answers=AP.YES), reading(commission=got("10", "10%")))
@@ -167,7 +169,7 @@ def test_a_percentage_is_not_taken_as_the_commission_amount(scene):
 
 def test_a_whole_sale_is_completed_field_by_field_and_registered(scene):
     supplier(scene, "Mayoreo Sol")
-    scene.model.will(route(2), reading(**FULL))
+    scene.model.will(route(2), reading(**WITHOUT_COMMISSION))
     asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
     assert "moneda" in bodies(asked)[0]
     calls = scene.model.calls
@@ -190,7 +192,7 @@ def test_a_whole_sale_is_completed_field_by_field_and_registered(scene):
 
 def _sale_in_dollars_with_a_commission_of(scene, amount):
     supplier(scene, "Mayoreo Sol")
-    scene.model.will(route(2), reading(**FULL))
+    scene.model.will(route(2), reading(**WITHOUT_COMMISSION))
     asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
     asked = scene.say(button=asked[0][1]["buttons"][1]["id"])          # Dólares (USD)
     scene.model.will(route(answers=AP.YES), reading(commission=got(amount, amount)))
@@ -219,7 +221,7 @@ def test_a_commission_in_the_same_currency_that_is_not_below_the_price_is_still_
 
 def test_a_sale_in_pesos_never_asks_the_currency_of_its_commission(scene):
     supplier(scene, "Mayoreo Sol")
-    scene.model.will(route(2), reading(**FULL))
+    scene.model.will(route(2), reading(**WITHOUT_COMMISSION))
     asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
     asked = scene.say(button=asked[0][1]["buttons"][0]["id"])           # Pesos (MXN)
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3000")))
@@ -371,9 +373,9 @@ def test_a_quote_in_a_pdf_with_text_is_read_from_its_text_and_proposed(scene):
     pdf = (pathlib.Path(__file__).resolve().parents[2] / "evals" / "crm" / "casos" / "cotizacion_megatravel.pdf").read_bytes()
     from_the_pdf = dict(client_name=got("Lorena Gutierrez Mena"), destination=got("Riviera Maya"), departure_date=got("2027-02-12", "12 de febrero de 2027"),
                         return_date=got("2027-02-18", "18 de febrero de 2027"), price=got("74350", "$ 74,350.00 MXN"), price_basis="total", supplier=got("Mayoreo Sol", "Mayoreo Sol"),
-                        operation_date=got("2026-09-10", "la cotización fue el 10 de septiembre de 2026"))
+                        commission=got("3000", "mi comisión es de $3,000 MXN"), operation_date=got("2026-09-10", "la cotización fue el 10 de septiembre de 2026"))
     scene.model.will(route(1), reading(**from_the_pdf))
-    sent = scene.say("registra esta cotización, la cotización fue el 10 de septiembre de 2026, y el mayorista es Mayoreo Sol", files=[("cotizacion.pdf", "application/pdf", pdf)])
+    sent = scene.say("registra esta cotización, la cotización fue el 10 de septiembre de 2026, y el mayorista es Mayoreo Sol, mi comisión es de $3,000 MXN", files=[("cotizacion.pdf", "application/pdf", pdf)])
     assert "Lorena Gutierrez Mena" in scene.model.shown[-1] and "Bahia Principe Grand Coba" in scene.model.shown[-1]
     assert any(body.get("buttons") for _, body in sent) and "Lorena Gutierrez Mena" in bodies(sent)[-1] and "74,350" in bodies(sent)[-1]
 
@@ -590,7 +592,7 @@ def test_correcting_the_supplier_relinks_it_to_the_new_entry_and_never_keeps_the
 def test_what_is_missing_is_asked_in_one_question_and_one_reply_completes_it(scene):
     supplier(scene, "Mayoreo Sol")
     scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
-    asked = scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026")
+    asked = scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026, mi comisión es de $3,000 MXN")
     assert len(asked) == 1 and "Me falta la fecha de regreso, el precio total del viaje, para todos y el proveedor." in bodies(asked)[0]
 
     scene.model.will(route(answers=AP.YES), reading(return_date=got("2026-12-27", "regresan el 27 de diciembre"), price=got("48000", "48 mil en total"),
@@ -604,7 +606,7 @@ def test_what_is_missing_is_asked_in_one_question_and_one_reply_completes_it(sce
 def test_a_partial_reply_is_progress_and_the_rest_is_asked_again(scene):
     supplier(scene, "Mayoreo Sol")
     scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
-    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026")
+    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026, mi comisión es de $3,000 MXN")
     scene.model.will(route(answers=AP.YES), reading(return_date=got("2026-12-27", "regresan el 27 de diciembre")))
     again = scene.say("regresan el 27 de diciembre")
     assert "Me falta el precio total del viaje, para todos y el proveedor." in bodies(again)[0] and "regreso" not in bodies(again)[0]
@@ -614,7 +616,7 @@ def test_a_partial_reply_is_progress_and_the_rest_is_asked_again(scene):
 def test_a_reply_with_nothing_readable_asks_the_same_group_again_with_a_note(scene):
     supplier(scene, "Mayoreo Sol")
     scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
-    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026")
+    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026, mi comisión es de $3,000 MXN")
     scene.model.will(route(answers=AP.YES), reading())
     again = scene.say("no sé")
     assert "No pude leer esos datos. Me falta la fecha de regreso" in bodies(again)[0]
@@ -630,7 +632,7 @@ def test_never_more_than_three_pieces_of_data_in_one_question(scene):
 
 def test_two_amounts_are_never_asked_together_so_a_bare_number_cannot_be_the_wrong_one(scene):
     supplier(scene, "Mayoreo Sol")
-    scene.model.will(route(2), reading(**dict(FULL, price=NONE, price_basis="unknown", currency=got("MXN", "MXN"))))
+    scene.model.will(route(2), reading(**dict(WITHOUT_COMMISSION, price=NONE, price_basis="unknown", currency=got("MXN", "MXN"))))
     asked = scene.say(MESSAGE.replace("Cotización", "Venta") + " MXN")
     text = bodies(asked)[0]
     assert "el precio total" in text and "comisión" not in text
@@ -639,7 +641,7 @@ def test_two_amounts_are_never_asked_together_so_a_bare_number_cannot_be_the_wro
 
 def test_the_currency_is_asked_alone_with_its_options_and_ends_the_group(scene):
     supplier(scene, "Mayoreo Sol")
-    scene.model.will(route(2), reading(**dict(FULL, price=NONE, price_basis="unknown", supplier=NONE)))
+    scene.model.will(route(2), reading(**dict(WITHOUT_COMMISSION, price=NONE, price_basis="unknown", supplier=NONE)))
     asked = scene.say("Venta a Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026 y regresa el 27 de diciembre de 2026")
     assert "Me falta el precio total del viaje, para todos y el proveedor." in bodies(asked)[0]
     scene.model.will(route(answers=AP.YES), reading(price=got("48000", "48 mil en total"), price_basis="total", supplier=got("Mayoreo Sol", "Mayoreo Sol")))
@@ -668,7 +670,7 @@ def test_with_two_drafts_each_question_names_its_own_client(scene):
 def test_a_doubt_the_model_had_about_a_value_the_reply_did_not_change_is_not_added_to_the_summary(scene):
     supplier(scene, "Mayoreo Sol")
     scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
-    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026")
+    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026, mi comisión es de $3,000 MXN")
     # the reply also mentions another departure date, unsure: the draft keeps ITS date, so that doubt describes nothing that is in the draft
     scene.model.will(route(answers=AP.YES), reading(return_date=got("2026-12-27", "regresan el 27 de diciembre"), price=got("48000", "48 mil en total"),
                                                     price_basis="total", supplier=got("Mayoreo Sol", "con Mayoreo Sol"),
@@ -680,7 +682,7 @@ def test_a_doubt_the_model_had_about_a_value_the_reply_did_not_change_is_not_add
 def test_a_terse_reply_is_read_with_the_question_it_answers_so_bare_values_mean_something(scene):
     """Found in the first real use (2026-09-30): "1 de enero, 55 mil, hoteldo" filled nothing because the model saw the words without the question."""
     scene.model.will(route(1), reading(**dict(FULL, return_date=NONE, price=NONE, price_basis="unknown", supplier=NONE)))
-    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026")
+    scene.say("Cotización para Julián Rivas Carmona a Cancún, sale el 20 de diciembre de 2026, la cotización fue el 10 de septiembre de 2026, mi comisión es de $3,000 MXN")
     scene.model.will(route(answers=AP.YES), reading(return_date=got("2027-01-01", "1 de enero"), price=got("55000", "55 mil"), price_basis="total",
                                                     supplier=got("hoteldo", "hoteldo")))
     proposed = scene.say("1 de enero, 55 mil, hoteldo")
@@ -717,7 +719,7 @@ def test_a_sale_said_to_be_paid_is_registered_with_its_payment_in_one_tap(scene)
     """Real chat, 2026-10-04: «y ya está liquidado» was kept as a note and the panel showed the whole price as owed. Edgar, 2026-10-05: the summary already says «Pago: Liquidado», a second question about the payment was
     noise: the payment of the whole price is written WITH the sale, in the same transaction."""
     supplier(scene, "Mayoreo Sol")
-    scene.model.will(route(2), reading(**dict(FULL, paid_in_full=got("true", "ya está liquidado"))))
+    scene.model.will(route(2), reading(**dict(WITHOUT_COMMISSION, paid_in_full=got("true", "ya está liquidado"))))
     asked = scene.say(MESSAGE.replace("Cotización", "Venta") + " y ya está liquidado")
     asked = scene.say(button=asked[0][1]["buttons"][0]["id"])                      # Pesos (MXN)
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
@@ -734,7 +736,7 @@ def test_paid_said_as_the_answer_to_the_due_date_question_registers_the_sale_wit
     """Real chat, 2026-10-05 (Gisela, a trip already taken): the bot asked «¿Cuál es la fecha límite de pago?», she answered «Ya está liquidada» and was told it still needed the date. A settled sale has none: it is registered
     without it, the summary says «Liquidado», and the payment of the whole price is proposed. NOT a rule about words: the reading marks the sale as paid, and `missing` excuses only the due date."""
     supplier(scene, "Mayoreo Sol")
-    scene.model.will(route(2), reading(**FULL))
+    scene.model.will(route(2), reading(**WITHOUT_COMMISSION))
     asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
     asked = scene.say(button=asked[0][1]["buttons"][0]["id"])                      # Pesos (MXN)
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
@@ -751,7 +753,7 @@ def test_paid_said_as_the_answer_to_the_due_date_question_registers_the_sale_wit
 
 def test_a_sale_not_said_to_be_paid_proposes_no_payment(scene):
     supplier(scene, "Mayoreo Sol")
-    scene.model.will(route(2), reading(**FULL))
+    scene.model.will(route(2), reading(**WITHOUT_COMMISSION))
     asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
     asked = scene.say(button=asked[0][1]["buttons"][0]["id"])
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
@@ -765,7 +767,7 @@ def test_a_sale_not_said_to_be_paid_proposes_no_payment(scene):
 
 PAST = (MESSAGE.replace("20 de diciembre de 2026", "15 de septiembre de 2026").replace("27 de diciembre de 2026", "26 de septiembre de 2026").replace("Cotización", "Venta")
         .replace("La cotización fue el 10 de septiembre de 2026. ", ""))      # the day of the sale is NOT said: it is asked
-PAST_FULL = dict(FULL, departure_date=got("2026-09-15", "sale el 15 de septiembre de 2026"), return_date=got("2026-09-26", "regresa el 26 de septiembre de 2026"), operation_date=NONE)
+PAST_FULL = dict(WITHOUT_COMMISSION, departure_date=got("2026-09-15", "sale el 15 de septiembre de 2026"), return_date=got("2026-09-26", "regresa el 26 de septiembre de 2026"), operation_date=NONE)
 
 
 def _past_sale_until_the_due_date(scene, **extra):
@@ -802,7 +804,7 @@ def test_a_sale_that_already_says_the_day_it_was_closed_does_not_ask_it(scene):
 
 def test_a_quote_asks_the_day_it_was_made_when_it_was_not_said(scene):
     supplier(scene, "Mayoreo Sol")
-    scene.model.will(route(1), reading(**PAST_FULL))
+    scene.model.will(route(1), reading(**dict(PAST_FULL, commission=FULL["commission"])))
     asked = scene.say(PAST.replace("Venta", "Cotización"))
     assert "¿Qué día se hizo la cotización?" in bodies(asked)[0] and "¿Qué día se vendió?" not in bodies(asked)[0] and operations(scene) == []
     scene.model.will(route(answers=AP.YES), reading(operation_date=got("2026-09-29", "hoy")))
@@ -812,7 +814,7 @@ def test_a_quote_asks_the_day_it_was_made_when_it_was_not_said(scene):
 
 def test_a_sale_of_a_trip_still_to_come_asks_the_day_it_was_sold_too(scene):
     supplier(scene, "Mayoreo Sol")
-    scene.model.will(route(2), reading(**dict(FULL, operation_date=NONE)))
+    scene.model.will(route(2), reading(**dict(WITHOUT_COMMISSION, operation_date=NONE)))
     asked = scene.say(MESSAGE.replace("Cotización", "Venta").replace("La cotización fue el 10 de septiembre de 2026. ", ""))
     asked = scene.say(button=asked[0][1]["buttons"][0]["id"])                      # Pesos (MXN)
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))
@@ -923,7 +925,7 @@ def test_a_past_sale_that_is_not_settled_is_asked_everything_as_any_sale(scene):
 def test_with_pesos_only_a_sale_is_never_asked_its_currency_and_is_saved_in_pesos(scene, monkeypatch):
     monkeypatch.setenv("PESOS_ONLY", "1")
     supplier(scene, "Mayoreo Sol")
-    scene.model.will(route(2), reading(**FULL))
+    scene.model.will(route(2), reading(**WITHOUT_COMMISSION))
     asked = scene.say(MESSAGE.replace("Cotización", "Venta"))
     assert "moneda" not in bodies(asked)[0].lower() and "tu comisión" in bodies(asked)[0]      # the currency question is gone: the commission comes first
     scene.model.will(route(answers=AP.YES), reading(commission=got("3000", "3,000")))

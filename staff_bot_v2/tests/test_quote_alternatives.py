@@ -172,7 +172,7 @@ def test_the_write_refuses_an_option_of_another_franchises_operation(conn):
     person = make_salesperson(conn, tenant)
     foreign = quote(conn, other, make_salesperson(conn, other), CLIENT, "Cancún")
     with pytest.raises(NotReadyError, match="not an operation of this franchise"):
-        write_operation(conn, tenant, person, data_for(alternative_of=foreign), today=TODAY)
+        write_operation(conn, tenant, person, data_for(alternative_of=foreign, commission=Decimal("3000")), today=TODAY)      # complete, so the refusal is the foreign operation and not the missing commission
 
 
 # ---------------- the conversion closes the other options ----------------

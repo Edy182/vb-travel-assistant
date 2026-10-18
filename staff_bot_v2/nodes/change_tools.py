@@ -62,7 +62,7 @@ FIELDS: dict[str, FieldSpec] = {s.key: s for s in (
     FieldSpec("return_date", "la fecha de regreso", "date", required_in=_QUOTE_AND_SALE),
     FieldSpec("price", "el precio", "money", risky=True, required_in=_QUOTE_AND_SALE),
     FieldSpec("currency", "la moneda", "currency", risky=True, required_in=("sale",)),
-    FieldSpec("commission", "la comisión", "money", risky=True, required_in=("sale",)),
+    FieldSpec("commission", "la comisión", "money", risky=True, required_in=_QUOTE_AND_SALE),   # 2026-10-18: a quote needs it too
     FieldSpec("payment_due_date", "la fecha límite de pago", "date", risky=True, required_in=("sale",)),
     FieldSpec("supplier", "el proveedor", "supplier", required_in=_QUOTE_AND_SALE),
     FieldSpec("hotel", "el hotel", "text"),
