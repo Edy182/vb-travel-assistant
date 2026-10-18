@@ -151,7 +151,7 @@ export function Tarjeta({
             <div className="mt-3 flex items-center gap-4">
               <div className="relative flex size-16 shrink-0 items-center justify-center rounded-full" style={{ background: `conic-gradient(${paleta.hex.principal} 0 ${Math.min(Math.max(anillo, 0), 100)}%, #e2e8f0 ${Math.min(Math.max(anillo, 0), 100)}% 100%)` }}>
                 <div className="flex size-12 items-center justify-center rounded-full bg-white">
-                  <span className="font-mono text-sm text-slate-950">{lineas[0]}</span>
+                  <span className={`font-mono text-sm ${lineas[0] === "—" ? "text-slate-400" : "text-slate-950"}`}>{lineas[0]}</span>
                 </div>
               </div>
               {pie ? <p className="font-mono text-[10px] leading-relaxed text-slate-600">{pie}</p> : null}
@@ -168,7 +168,7 @@ export function Tarjeta({
                           ? [desglose, "Tipo de cambio de referencia del BCE del día de cada venta."].filter(Boolean).join("\n")
                           : undefined
                       }
-                      className={`${mostrados.length > 1 ? "text-lg" : maestro ? "text-3xl font-bold" : "text-2xl font-normal"} font-mono tracking-tight text-slate-950 dark:text-gray-50`}
+                      className={`${mostrados.length > 1 ? "text-lg" : maestro ? "text-3xl font-bold" : "text-2xl font-normal"} font-mono tracking-tight ${linea === "—" ? "text-slate-300" : "text-slate-950 dark:text-gray-50"}`}
                     >
                       <Cifra linea={linea} />
                     </span>

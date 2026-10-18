@@ -454,7 +454,7 @@ export default function ResumenPage() {
                   etiqueta="Conversión"
                   valor={conversion}
                   pie={cerradasEnTotal ? `${porEstatus.vendida ?? 0} de ${cerradasEnTotal} cerradas` : `${abiertas} sin cerrar`}
-                  anillo={cerradasEnTotal ? ((porEstatus.vendida ?? 0) / cerradasEnTotal) * 100 : undefined}
+                  anillo={cerradasEnTotal ? ((porEstatus.vendida ?? 0) / cerradasEnTotal) * 100 : 0}
                   icono={RiPercentLine}
                 />
               </div>
