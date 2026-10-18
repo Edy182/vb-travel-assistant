@@ -52,7 +52,37 @@ export default function ProveedoresPage() {
             {mostrados.length === 0 ? (
               <Vacio texto="Ningún proveedor coincide" />
             ) : (
-              <TableRoot>
+              <>
+                {/* En el celular: una tarjeta por proveedor, con sus contactos uno debajo de otro y sin cortar el correo. */}
+                <ul className="space-y-2.5 md:hidden">
+                  {mostrados.map((p) => (
+                    <li key={p.id} className="rounded-xl border border-gray-200/70 bg-white p-3.5 shadow-sm">
+                      <p className="text-sm font-semibold text-slate-950">{p.nombre}</p>
+                      {p.contactos.length === 0 ? (
+                        <p className="mt-1 text-xs text-slate-400">Sin contactos</p>
+                      ) : (
+                        <ul className="mt-1.5 divide-y divide-slate-100">
+                          {p.contactos.map((c, i) => (
+                            <li key={i} className="py-1.5 text-sm">
+                              <p className="font-medium text-slate-800">{c.nombre}</p>
+                              {c.telefono ? (
+                                <a href={`tel:${c.telefono}`} className="flex min-h-11 items-center text-slate-600">
+                                  {c.telefono}
+                                </a>
+                              ) : null}
+                              {c.correo ? (
+                                <a href={`mailto:${c.correo}`} className="flex min-h-11 items-center break-all text-slate-600">
+                                  {c.correo}
+                                </a>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              <TableRoot className="max-md:hidden">
                 <Table>
                   <TableHead>
                     <TableRow>
@@ -98,6 +128,7 @@ export default function ProveedoresPage() {
                   </TableBody>
                 </Table>
               </TableRoot>
+              </>
             )}
           </div>
         )}
