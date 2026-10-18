@@ -56,6 +56,14 @@ CURRENCIES = ("MXN", "USD", "EUR")
 QUOTE_REQUIRED = (Field.PRIMARY_PASSENGER, Field.DESTINATION, Field.DEPARTURE_DATE, Field.RETURN_DATE, Field.PRICE,
                   Field.SUPPLIER)
 SALE_EXTRA = (Field.CURRENCY, Field.COMMISSION, Field.COMMISSION_CURRENCY, Field.PAYMENT_DUE_DATE)
+# Edgar, 2026-10-18: a quote ALSO needs its commission. When it becomes a sale the agent would have to look for it later, from wherever it came; at quoting time it is at hand. A sale already carries it
+# (`SALE_EXTRA`), so a quote asks for the same two and nothing else of the sale's.
+QUOTE_EXTRA = (Field.COMMISSION, Field.COMMISSION_CURRENCY)
+
+
+def required_fields(kind: Kind) -> tuple[Field, ...]:
+    """What an operation of this kind needs before it can be written, in asking order: the one place that says it."""
+    return QUOTE_REQUIRED + (SALE_EXTRA if kind == Kind.SALE else QUOTE_EXTRA)
 
 
 @dataclass(frozen=True)
@@ -209,7 +217,7 @@ def missing(data: OperationData, today: date | None = None) -> list[Field]:
         Field.SUPPLIER: data.supplier_id is not None or bool(clean_name(data.supplier_name)),
         Field.PAYMENT_DUE_DATE: data.payment_due_date is not None or bool(data.paid_in_full),   # a sale said to be already paid has no due date to give (Edgar, 2026-10-05; real chat: «ya está liquidada» to the due-date question)
     }
-    wanted = QUOTE_REQUIRED + (SALE_EXTRA if data.kind == Kind.SALE else ())
+    wanted = required_fields(data.kind)
     forgotten = {"commission": (Field.COMMISSION, Field.COMMISSION_CURRENCY), "supplier": (Field.SUPPLIER,)} if closed_history(data, today) else {}
     excused = {f for name in data.unknown_fields for f in forgotten.get(name, ())}
     for f in wanted:

@@ -99,14 +99,14 @@ def test_a_sale_of_a_variation_is_filed_under_the_existing_entry_and_keeps_its_n
 
 def test_a_quote_of_a_variation_is_linked_and_keeps_the_directory_name(conn, scene):
     tenant, person, entry = scene
-    data = OperationData(kind=Kind.QUOTE, primary_passenger="Julián Rivas", destination="Japón", departure_date=date(2026, 12, 20), return_date=date(2026, 12, 27), price=Decimal("48000"), adults=2, supplier_name="hoteldo")
+    data = OperationData(kind=Kind.QUOTE, primary_passenger="Julián Rivas", destination="Japón", departure_date=date(2026, 12, 20), return_date=date(2026, 12, 27), price=Decimal("48000"), commission=Decimal("3000"), adults=2, supplier_name="hoteldo")
     written = write_operation(conn, tenant, person, data, today=TODAY)
     assert _one(conn, "SELECT supplier_id, supplier_name FROM operations WHERE id = %s", (written.operation_id,)) == (entry, "Hotel Do")
 
 
 def test_a_quote_with_a_supplier_that_is_not_in_the_directory_stays_text_but_written_as_a_name(conn, scene):
     tenant, person, _ = scene
-    data = OperationData(kind=Kind.QUOTE, primary_passenger="Julián Rivas", destination="Japón", departure_date=date(2026, 12, 20), return_date=date(2026, 12, 27), price=Decimal("48000"), adults=2, supplier_name="mayoreo del sol")
+    data = OperationData(kind=Kind.QUOTE, primary_passenger="Julián Rivas", destination="Japón", departure_date=date(2026, 12, 20), return_date=date(2026, 12, 27), price=Decimal("48000"), commission=Decimal("3000"), adults=2, supplier_name="mayoreo del sol")
     written = write_operation(conn, tenant, person, data, today=TODAY)
     assert _one(conn, "SELECT supplier_id, supplier_name FROM operations WHERE id = %s", (written.operation_id,)) == (None, "Mayoreo del Sol")
 

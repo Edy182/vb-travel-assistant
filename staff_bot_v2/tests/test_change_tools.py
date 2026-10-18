@@ -136,7 +136,8 @@ def test_a_required_field_is_never_emptied_only_changed(conn, who):
         assert "obligatorio" in refusal(operation, [Change(field, None)], salesperson_id=me, is_owner=False), field
     assert refusal(operation, [Change("hotel", None)], salesperson_id=me, is_owner=False) is None            # an optional one can be emptied
     q = load_operation(conn, tenant, quote(conn, tenant, me))
-    assert refusal(q, [Change("commission", None)], salesperson_id=me, is_owner=False) is None               # a quote does not need a commission
+    assert "obligatorio" in refusal(q, [Change("commission", None)], salesperson_id=me, is_owner=False)    # a quote needs its commission too (Edgar, 2026-10-18)
+    assert refusal(q, [Change("payment_due_date", None)], salesperson_id=me, is_owner=False) is None         # the rest of what a sale needs, a quote does not
 
 
 def test_each_person_changes_their_own_and_the_franchise_owner_anyones(conn, who):

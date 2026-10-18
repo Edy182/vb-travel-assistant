@@ -542,7 +542,7 @@ def a_draft(world, touched, *, kind="quote", full=False, owner=None, **kw):
     from staff_bot_v2 import drafts
     from staff_bot_v2.operation_data import Kind, OperationData
     data = OperationData(kind=Kind.SALE if kind == "sale" else Kind.QUOTE, primary_passenger="Julián Rivas", destination="Cancún",
-                         **({"departure_date": date(2026, 12, 20), "return_date": date(2026, 12, 27), "price": Decimal("50000"), "currency": "MXN", "supplier_name": "Mayoreo Sol"} if full else {}), **kw)
+                         **({"departure_date": date(2026, 12, 20), "return_date": date(2026, 12, 27), "price": Decimal("50000"), "currency": "MXN", "supplier_name": "Mayoreo Sol", "commission": Decimal("3000")} if full else {}), **kw)
     draft = drafts.create_draft(world.conn, world.tenant, owner or world.person, data)
     world.conn.execute("UPDATE drafts SET updated_at = %s, expires_at = %s WHERE id = %s", (utc_of(touched), utc_of(touched + timedelta(days=7)), draft.id))
     world.conn.commit()

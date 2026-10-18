@@ -18,7 +18,7 @@ from staff_bot_v2.tests.test_turn import PDF, scene  # noqa: F401
 REAL_PDF = (pathlib.Path(__file__).resolve().parents[2] / "evals" / "crm" / "casos" / "cotizacion_megatravel.pdf").read_bytes()
 FROM_THE_PDF = dict(client_name=got("Lorena Gutierrez Mena"), destination=got("Riviera Maya"), departure_date=got("2027-02-12", "12 de febrero de 2027"),
                     return_date=got("2027-02-18", "18 de febrero de 2027"), price=got("74350", "$ 74,350.00 MXN"), price_basis="total", supplier=got("Mayoreo Sol", "Mayoreo Sol"),
-                    operation_date=got("2026-09-10", "la cotización fue el 10 de septiembre de 2026"))   # REG-21: the day is asked when not said
+                    commission=got("3000", "mi comisión es de $3,000 MXN"), operation_date=got("2026-09-10", "la cotización fue el 10 de septiembre de 2026"))   # REG-21: the day is asked when not said
 
 
 def documents(scene):
@@ -32,7 +32,7 @@ def material_of(scene, draft_id):
 def register_the_pdf(scene):
     supplier(scene, "Mayoreo Sol")
     scene.model.will(route(1), reading(**FROM_THE_PDF))
-    return scene.say("registra esta cotización, la cotización fue el 10 de septiembre de 2026, y el mayorista es Mayoreo Sol", files=[("cotizacion.pdf", "application/pdf", REAL_PDF)])
+    return scene.say("registra esta cotización, la cotización fue el 10 de septiembre de 2026, y el mayorista es Mayoreo Sol, mi comisión es de $3,000 MXN", files=[("cotizacion.pdf", "application/pdf", REAL_PDF)])
 
 
 def test_the_pdf_is_kept_pending_while_the_summary_waits_and_the_person_is_told(scene):
@@ -80,7 +80,7 @@ def test_a_screenshot_that_was_read_is_kept_and_attached_too(scene):
 def test_the_same_file_sent_twice_in_one_message_is_one_pending_document_and_is_attached_once(scene):
     supplier(scene, "Mayoreo Sol")
     scene.model.will(route(1), reading(**FROM_THE_PDF))
-    sent = scene.say("registra esta cotización, la cotización fue el 10 de septiembre de 2026, y el mayorista es Mayoreo Sol", files=[("cotizacion.pdf", "application/pdf", REAL_PDF), ("copia.pdf", "application/pdf", REAL_PDF)])
+    sent = scene.say("registra esta cotización, la cotización fue el 10 de septiembre de 2026, y el mayorista es Mayoreo Sol, mi comisión es de $3,000 MXN", files=[("cotizacion.pdf", "application/pdf", REAL_PDF), ("copia.pdf", "application/pdf", REAL_PDF)])
     assert [d[1] for d in documents(scene)] == ["pending"]
     done = scene.say(button=proposal_button(sent, "ok"))
     assert [d[1] for d in documents(scene)] == ["attached"] and "Guardé el archivo en su expediente." in bodies_of(done)[-1]
@@ -120,7 +120,7 @@ def test_without_a_bucket_nothing_is_kept_and_the_registration_goes_on(conn, sce
     supplier(scene, "Mayoreo Sol")
     scene.model.will(reading(**FROM_THE_PDF))
     picture = scene._file("cotizacion.pdf", "application/pdf", REAL_PDF)
-    out = register_flow.register_step(conn, scene.model, scene.person_state(), "registra esta cotización, la cotización fue el 10 de septiembre de 2026, y el mayorista es Mayoreo Sol", [picture], Kind.QUOTE, today=date(2026, 9, 29), storage=None)
+    out = register_flow.register_step(conn, scene.model, scene.person_state(), "registra esta cotización, la cotización fue el 10 de septiembre de 2026, y el mayorista es Mayoreo Sol, mi comisión es de $3,000 MXN", [picture], Kind.QUOTE, today=date(2026, 9, 29), storage=None)
     assert documents(scene) == [] and out["output"] and "Guardaré" not in " ".join(bodies_of_output(out))
 
 
@@ -133,7 +133,7 @@ def test_the_same_turn_run_twice_keeps_the_file_once(conn, scene):
     supplier(scene, "Mayoreo Sol")
     scene.model.will(reading(**FROM_THE_PDF))
     picture = scene._file("cotizacion.pdf", "application/pdf", REAL_PDF)
-    args = (conn, scene.model, scene.person_state(), "registra esta cotización, la cotización fue el 10 de septiembre de 2026, y el mayorista es Mayoreo Sol", [picture], Kind.QUOTE)
+    args = (conn, scene.model, scene.person_state(), "registra esta cotización, la cotización fue el 10 de septiembre de 2026, y el mayorista es Mayoreo Sol, mi comisión es de $3,000 MXN", [picture], Kind.QUOTE)
     register_flow.register_step(*args, today=date(2026, 9, 29), turn_key="turn-that-dies", storage=scene.storage)
     register_flow.register_step(*args, today=date(2026, 9, 29), turn_key="turn-that-dies", storage=scene.storage)
     assert len(documents(scene)) == 1 and scene.model.calls == 1

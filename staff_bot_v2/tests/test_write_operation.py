@@ -37,7 +37,7 @@ def who(conn):
 
 def quote(**kw):
     base = dict(kind=Kind.QUOTE, primary_passenger="Julián Rivas", destination="Japón", departure_date=DEP,
-                return_date=RET, price=Decimal("48000"), adults=2, supplier_id=SUPPLIER_OF["id"])
+                return_date=RET, price=Decimal("48000"), commission=Decimal("3000"), adults=2, supplier_id=SUPPLIER_OF["id"])   # 2026-10-18: a quote needs its commission too
     return OperationData(**{**base, **kw})
 
 
@@ -71,7 +71,7 @@ def test_a_quote_is_written_with_its_client_passenger_folio_and_history(conn, wh
     assert (written.folio_number, written.created_client) == (1, True)
     [row] = _row(conn, "SELECT type, status, vendedor_id, destination, quoted_price, sale_price, commission, quote_date, sale_date, "
                        "currency, adults, version FROM operations WHERE id = %s", (written.operation_id,))
-    assert row == ("quote", "active", person, "Japón", Decimal("48000.00"), None, None, TODAY, None, "MXN", 2, 1)
+    assert row == ("quote", "active", person, "Japón", Decimal("48000.00"), None, Decimal("3000.00"), TODAY, None, "MXN", 2, 1)   # the commission the quote now needs (2026-10-18)
     assert _row(conn, "SELECT name, phone_e164 FROM clients WHERE id = %s", (written.client_id,)) == [("Julián Rivas", "+5215511110001")]
     assert _row(conn, "SELECT name, type, is_primary FROM passengers WHERE operation_id = %s", (written.operation_id,)) == [("Julián Rivas", "adult", True)]
     assert _row(conn, "SELECT entity, action, vendedor_id, status FROM history WHERE entity_id = %s AND entity = 'operation'",
@@ -321,7 +321,7 @@ def test_what_was_not_said_stays_empty_and_is_not_made_up(conn, who):
     tenant, person = who
     written = write_operation(conn, tenant, person, quote(adults=None), today=TODAY)
     assert _row(conn, "SELECT hotel, departure_city, booking_number, notes, adults, children, commission, payment_due_date "
-                      "FROM operations WHERE id = %s", (written.operation_id,)) == [("", "", "", "", 0, 0, None, None)]
+                      "FROM operations WHERE id = %s", (written.operation_id,)) == [("", "", "", "", 0, 0, Decimal("3000.00"), None)]   # what was not said stays empty; the commission was said (a quote needs it since 2026-10-18)
 
 
 def test_a_quote_keeps_a_commission_supplier_and_due_date_it_was_told(conn, who):

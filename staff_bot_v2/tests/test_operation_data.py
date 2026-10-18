@@ -15,7 +15,7 @@ DEP, RET = date(2026, 12, 20), date(2026, 12, 27)
 
 def quote(**kw):
     base = dict(kind=Kind.QUOTE, primary_passenger="Julián Rivas", destination="Japón", departure_date=DEP,
-                return_date=RET, price=Decimal("48000"), supplier_id=3)
+                return_date=RET, price=Decimal("48000"), commission=Decimal("4800"), supplier_id=3)   # a quote needs its commission too (Edgar, 2026-10-18)
     return OperationData(**{**base, **kw})
 
 
@@ -34,12 +34,12 @@ def test_a_complete_quote_is_ready():
 
 def test_an_empty_quote_lists_everything_in_the_order_the_bot_asks():
     assert missing(OperationData(kind=Kind.QUOTE)) == [
-        Field.PRIMARY_PASSENGER, Field.DESTINATION, Field.DEPARTURE_DATE, Field.RETURN_DATE, Field.PRICE, Field.SUPPLIER]
+        Field.PRIMARY_PASSENGER, Field.DESTINATION, Field.DEPARTURE_DATE, Field.RETURN_DATE, Field.PRICE, Field.SUPPLIER, Field.COMMISSION]
 
 
 @pytest.mark.parametrize("field, value", [
     ("primary_passenger", None), ("primary_passenger", "  "), ("destination", None), ("destination", "   "),
-    ("departure_date", None), ("return_date", None), ("price", None), ("supplier_id", None)])
+    ("departure_date", None), ("return_date", None), ("price", None), ("supplier_id", None), ("commission", None)])
 def test_each_required_field_alone_makes_a_quote_not_ready(field, value):
     assert missing(quote(**{field: value})) == [Field("supplier" if field == "supplier_id" else field)]
 
@@ -55,7 +55,14 @@ def test_a_primary_passenger_needs_a_first_and_a_last_name(name, ok):
 
 
 def test_a_quote_does_not_ask_for_what_only_a_sale_needs():
-    assert missing(quote(currency=None, commission=None, payment_due_date=None)) == []
+    assert missing(quote(currency=None, payment_due_date=None)) == []
+
+
+def test_a_quote_needs_its_commission_and_a_zero_one_is_a_commission():
+    """Edgar, 2026-10-18: when the quote becomes a sale the agent would have to look for the commission later, from wherever it came. A commission of zero was said: it counts."""
+    assert missing(quote(commission=None)) == [Field.COMMISSION]
+    assert missing(quote(commission=Decimal("0"))) == []
+    assert [p.code for p in problems(quote(commission=Decimal("48000")))] == ["commission_not_below_price"]   # the same sanity as a sale
 
 
 def test_a_quote_needs_a_supplier_but_a_name_alone_is_enough_for_now():

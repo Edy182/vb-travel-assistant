@@ -50,7 +50,7 @@ from staff_bot_v2.nodes.resolve_supplier import Outcome as SupplierOutcome
 from staff_bot_v2.nodes.resolve_supplier import directory_by_use, resolve_supplier
 from staff_bot_v2.nodes.write_operation import clients_by_id, similar_clients
 from staff_bot_v2.operation_data import (
-    CURRENCIES, QUOTE_REQUIRED, SALE_EXTRA, Field, Kind, OperationData, clean_name, closed_history, clear_stale_unknown_date, has_last_name, missing, problems, proper_name,
+    CURRENCIES, Field, Kind, OperationData, clean_name, closed_history, clear_stale_unknown_date, has_last_name, missing, problems, proper_name, required_fields,
 )
 
 FLOW = "register"
@@ -369,7 +369,7 @@ def _settle_problems(data: OperationData) -> tuple[OperationData, Field | None, 
     """Empties every wrong value. One that the operation REQUIRES is asked again (the first such, with the reason); one it does not
     (a payment date on a quote, the children) is removed and the person is told so, instead of being asked for something optional
     with no way to say "there is none"."""
-    required = set(QUOTE_REQUIRED + (SALE_EXTRA if data.kind == Kind.SALE else ()))
+    required = set(required_fields(data.kind))
     notices: list[str] = []
     for _ in range(MAX_PROBLEMS):
         problem = _first_problem(data)

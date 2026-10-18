@@ -33,6 +33,8 @@ from flask import Response, jsonify, redirect, request, session
 from staff_bot_v2 import alternatives, permissions
 from staff_bot_v2.contracts import ALTERNATIVE_CHOSEN_REASON
 from staff_bot_v2.nodes.change_tools import load_operation
+from staff_bot_v2.nodes.write_operation import similar_clients
+from staff_bot_v2.panel_create import CreateProblem, create_operation
 from staff_bot_v2.panel_edit import EditProblem, close, edit_operation, edit_view, reactivate
 from staff_bot_v2.rates import Rates
 
@@ -753,6 +755,29 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
 
     def _edit_failed(problem: EditProblem):
         return jsonify({"error": str(problem), **problem.extra}), problem.status
+
+    @app.post("/api/crm/operaciones")
+    @needs_session
+    def crm_create(tenant_id):
+        """Registers a quote or a sale from the form (document 49), under the NAME of the person logged in and in their franchise, at any level: an owner or staff. Whoever has no person (the old franchise door) cannot:
+        an operation always belongs to someone. The write is the bot's own (`panel_create`)."""
+        person = session.get("vendedor_id")
+        if not person:
+            return jsonify({"error": "Entra con tu usuario de persona para registrar: una operación siempre es de alguien."}), 403
+        try:
+            return jsonify({"operacion": create_operation(db(), tenant_id, person, request.get_json(silent=True) or {})}), 201
+        except CreateProblem as problem:
+            return jsonify({"error": str(problem), **problem.extra}), problem.status
+
+    @app.get("/api/crm/clientes/similares")
+    @needs_session
+    def crm_similar_clients(tenant_id):
+        """The existing clients whose name is like the one being typed in the form, so the same one is picked instead of a duplicate created (the bot asks the same). A person who may see only their own operations is
+        offered only their own clients (document 44)."""
+        who = access(db(), tenant_id)
+        found = similar_clients(db(), tenant_id, request.args.get("nombre", ""), request.args.get("telefono") or None, only_person=who.only_person)
+        db().rollback()
+        return jsonify({"clientes": [{"id": c.id, "nombre": c.name, "operaciones": c.operations, "ultimo_destino": c.last_destination} for c in found]})
 
     @app.get("/api/crm/ventas/<int:operation_id>/edicion")
     @needs_session
