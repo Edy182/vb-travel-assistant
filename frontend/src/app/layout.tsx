@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { TemaInicial } from "@/components/tema";
 
 const geistSans = Geist({
   variable: "--font-sans",
@@ -30,8 +31,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+    <html lang="es" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+      <head>
+        {/* El color elegido (components/tema.tsx) se pone antes de pintar: sin parpadeo de un color a otro. */}
+        <script dangerouslySetInnerHTML={{ __html: "try{if(localStorage.getItem('voyage:tema')==='rosa')document.documentElement.setAttribute('data-tema','rosa')}catch(e){}" }} />
+      </head>
       <body className="min-h-full bg-background font-sans text-foreground">
+        <TemaInicial />
         {children}
       </body>
     </html>

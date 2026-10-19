@@ -20,6 +20,7 @@ import { Divider } from "@/components/tremor/Divider";
 import { Input } from "@/components/tremor/Input";
 import { Label } from "@/components/tremor/Label";
 import { MarcaVoyage } from "@/components/logo";
+import { SelectorDeTema } from "@/components/tema";
 import { SISTEMA } from "@/components/tremor/shell";
 
 export default function Login() {
@@ -55,8 +56,9 @@ export default function Login() {
     >
       {/* El mismo resplandor cian tenue que el fondo del panel. */}
       <div aria-hidden className="pointer-events-none absolute -left-32 -top-32 size-96 rounded-full bg-cyan-500/[.08] blur-3xl dark:hidden" />
+      <SelectorDeTema className="absolute right-3 top-3 z-10" />
       <div className="relative flex w-full flex-col items-center sm:max-w-md">
-        <MarcaVoyage sinFicha className="scale-125" />
+        <MarcaVoyage className="scale-125" />
 
         <div className="mt-8 flex flex-col items-center text-center">
           <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-50">

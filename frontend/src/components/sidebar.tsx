@@ -24,6 +24,7 @@ import {
 import { useSesion } from "@/hooks/useSesion";
 import { cn } from "@/lib/utils";
 import { VoyageLogo } from "@/components/logo";
+import { SelectorDeTema } from "@/components/tema";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 
 // El menú del dueño de la franquicia. Solo lo suyo: su mes, sus viajes, su
@@ -164,7 +165,7 @@ export function Sidebar({
             show the normal brand + bell + (mobile-only) close button. */}
         <div className={cn("flex h-16 items-center border-b border-slate-200/80 px-4", narrow ? "md:justify-center md:px-2" : "justify-between px-5")}>
           <div className={cn("flex items-center gap-3", narrow && "md:hidden")}>
-            <div className="flex size-8 items-center justify-center rounded-lg bg-cyan-300 text-gray-900 shadow-[0_0_24px_rgba(34,211,238,.3)]">
+            <div className="marca-ficha flex size-8 items-center justify-center rounded-lg bg-cyan-300 text-gray-900 shadow-[0_0_24px_rgba(34,211,238,.3)]">
               <VoyageLogo size={18} />
             </div>
             <div>
@@ -297,6 +298,7 @@ export function Sidebar({
             otro panel, no otra sección de éste. Un franquiciatario no tiene
             por qué enterarse de que existe. */}
         <div className={cn("border-t border-slate-200/80 py-3", narrow ? "md:px-2" : "px-3")}>
+          <SelectorDeTema className={cn("px-2", narrow && "md:hidden")} />
           <EstadoConexion angosto={narrow} />
           {esAdmin && (
             <Link

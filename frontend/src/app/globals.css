@@ -282,3 +282,23 @@ html.panel {
     font-size: 16px;
   }
 }
+
+/* El tema rosa (2026-10-18, Edgar; el selector está en `components/tema.tsx`): la escala cian, azul y celeste se reemplaza por la rosa, así que todo lo que usa
+   `cyan-*`, `blue-*` o `sky-*` (botones, enlaces, el menú activo, el resplandor, las gráficas) cambia junto. Verde y rojo, que significan «bien» y «vencido»,
+   no se tocan. Lo que lleva un color escrito a mano (algunas sombras) conserva el cian. */
+html[data-tema="rosa"], html[data-tema="rosa"] * {
+  --color-cyan-50: oklch(.969 .015 12.422); --color-blue-50: oklch(.969 .015 12.422); --color-sky-50: oklch(.969 .015 12.422);
+  --color-cyan-100: oklch(.941 .03 12.58); --color-blue-100: oklch(.941 .03 12.58); --color-sky-100: oklch(.941 .03 12.58);
+  --color-cyan-200: oklch(.892 .058 10.001); --color-blue-200: oklch(.892 .058 10.001); --color-sky-200: oklch(.892 .058 10.001);
+  --color-cyan-300: oklch(.81 .117 11.638); --color-blue-300: oklch(.81 .117 11.638); --color-sky-300: oklch(.81 .117 11.638);
+  --color-cyan-400: oklch(.712 .194 13.428); --color-blue-400: oklch(.712 .194 13.428); --color-sky-400: oklch(.712 .194 13.428);
+  --color-cyan-500: oklch(.645 .246 16.439); --color-blue-500: oklch(.645 .246 16.439); --color-sky-500: oklch(.645 .246 16.439);
+  --color-cyan-600: oklch(.586 .253 17.585); --color-blue-600: oklch(.586 .253 17.585); --color-sky-600: oklch(.586 .253 17.585);
+  --color-cyan-700: oklch(.514 .222 16.935); --color-blue-700: oklch(.514 .222 16.935); --color-sky-700: oklch(.514 .222 16.935);
+  --color-cyan-800: oklch(.455 .188 13.697); --color-blue-800: oklch(.455 .188 13.697); --color-sky-800: oklch(.455 .188 13.697);
+  --color-cyan-900: oklch(.41 .159 10.272); --color-blue-900: oklch(.41 .159 10.272); --color-sky-900: oklch(.41 .159 10.272);
+  --color-cyan-950: oklch(.271 .105 12.094); --color-blue-950: oklch(.271 .105 12.094); --color-sky-950: oklch(.271 .105 12.094);
+}
+/* La marca: en cian va dentro de su ficha; en rosa, sin ficha y en rosa. */
+html[data-tema="rosa"] .marca-ficha { background: transparent; box-shadow: none; color: #e11d48; }
+html[data-tema="rosa"] .marca-ficha svg { width: 26px; height: 26px; }
