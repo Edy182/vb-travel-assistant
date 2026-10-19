@@ -382,7 +382,7 @@ export function Landing() {
             </div>
           </div>
           <div className="mt-10">
-            <p className="text-sm font-medium text-slate-600">Voyage lee todo esto</p>
+            <p className="text-sm font-medium text-slate-600">Formatos compatibles</p>
             <ul className="mt-4 flex flex-wrap gap-2.5">
               {FORMAS.map(({ icono: Icono, texto }) => (
                 <li key={texto} className="flex min-h-11 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm text-slate-800">
