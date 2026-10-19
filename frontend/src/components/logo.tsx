@@ -64,13 +64,17 @@ export function VoyageWordmark({ className = "", palabra = "text-[#0a0a0a]" }: {
   );
 }
 
-/** La marca del panel: la brújula oscura sobre una ficha cian y la palabra «Voyage». Es la del menú de la computadora; la usan la barra de arriba del celular, la entrada y las páginas legales. */
-export function MarcaVoyage({ className = "" }: { className?: string }) {
+/** La marca del panel: la brújula oscura sobre una ficha cian y la palabra «Voyage». Es la del menú de la computadora; la usan la barra de arriba del celular, la entrada y las páginas legales. `sinFicha`: solo la brújula cian y la palabra (la pantalla de entrada, 2026-10-18). */
+export function MarcaVoyage({ className = "", sinFicha = false }: { className?: string; sinFicha?: boolean }) {
   return (
     <div className={`flex items-center gap-2.5 ${className}`}>
-      <div className="flex size-8 items-center justify-center rounded-lg bg-cyan-300 text-gray-900 shadow-[0_0_24px_rgba(34,211,238,.3)]">
-        <VoyageLogo size={18} />
-      </div>
+      {sinFicha ? (
+        <VoyageLogo size={24} className="text-cyan-500" />
+      ) : (
+        <div className="flex size-8 items-center justify-center rounded-lg bg-cyan-300 text-gray-900 shadow-[0_0_24px_rgba(34,211,238,.3)]">
+          <VoyageLogo size={18} />
+        </div>
+      )}
       <span className="text-sm font-semibold tracking-tight text-gray-900">Voyage</span>
     </div>
   );
