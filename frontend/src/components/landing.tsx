@@ -210,7 +210,7 @@ function MaquetaHero({ cristal = false }: { cristal?: boolean }) {
 
 /** Las miniaturas de la cuadrícula: la apariencia de la interfaz del panel (etiqueta en mayúsculas, cifra, filas), con datos de ejemplo. */
 /** La foto del hero: un archivo de `frontend/public/landing/`, recortado en vertical (4:5). */
-const FOTO_HERO = "/landing/hero.jpg";
+const FOTO_HERO = "/landing/hero_3_web.jpg";
 
 function HeroConFoto() {
   return (
@@ -220,7 +220,7 @@ function HeroConFoto() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={FOTO_HERO} alt="Una agente de viajes sonríe mientras revisa su teléfono" className="absolute inset-0 size-full object-cover" fetchPriority="high" />
         </div>
-        <div className="relative -mt-16 px-2 sm:absolute sm:inset-x-6 sm:-bottom-24 sm:mt-0 sm:origin-bottom sm:scale-90 sm:px-0">
+        <div className="relative -mt-16 px-2 sm:absolute sm:-bottom-24 sm:left-4 sm:mt-0 sm:w-[72%] sm:origin-bottom-left sm:scale-90 sm:px-0">
           <MaquetaHero cristal />
         </div>
       </div>
