@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Mi contraseña: cada persona pone la suya.
+ * Mi cuenta: cada persona pone su contraseña y elige el color del panel.
  *
  * Quien administra la franquicia le da una contraseña inicial a su gente (o el administrador de la plataforma a la
  * franquicia); esta página es para que cada quien la cambie por una que nadie más conozca. Pide la actual, y mientras
@@ -14,6 +14,7 @@ import { PageTransition } from "@/components/page-transition";
 import { Encabezado, Fondo } from "@/components/tremor/shell";
 import { Button } from "@/components/tremor/Button";
 import { Input } from "@/components/tremor/Input";
+import { SelectorDeTema } from "@/components/tema";
 
 const VACIO = { actual: "", nueva: "", repetida: "" };
 
@@ -45,8 +46,14 @@ export default function CuentaPage() {
   return (
     <PageTransition>
       <Fondo>
-        <Encabezado titulo="Mi contraseña" detalle="Actualiza tu contraseña de acceso." />
-        <form onSubmit={guardar} className="mt-6 grid max-w-md grid-cols-1 gap-4 lg:mt-10">
+        <Encabezado titulo="Mi cuenta" detalle="Tu contraseña de acceso y el color del panel." />
+        <section className="mt-6 max-w-md lg:mt-10">
+          <h2 className="text-sm font-medium text-slate-950">Color del panel</h2>
+          <p className="text-xs text-slate-500">Se guarda en este navegador.</p>
+          <SelectorDeTema className="-ml-1.5 mt-1" />
+        </section>
+        <form onSubmit={guardar} className="mt-6 grid max-w-md grid-cols-1 gap-4">
+          <h2 className="text-sm font-medium text-slate-950">Contraseña</h2>
           <label className="text-sm">
             Contraseña actual
             <Input

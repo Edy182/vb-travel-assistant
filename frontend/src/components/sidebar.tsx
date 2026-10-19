@@ -24,7 +24,6 @@ import {
 import { useSesion } from "@/hooks/useSesion";
 import { cn } from "@/lib/utils";
 import { VoyageLogo } from "@/components/logo";
-import { SelectorDeTema } from "@/components/tema";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 
 // El menú del dueño de la franquicia. Solo lo suyo: su mes, sus viajes, su
@@ -298,7 +297,6 @@ export function Sidebar({
             otro panel, no otra sección de éste. Un franquiciatario no tiene
             por qué enterarse de que existe. */}
         <div className={cn("border-t border-slate-200/80 py-3", narrow ? "md:px-2" : "px-3")}>
-          <SelectorDeTema className={cn("px-2", narrow && "md:hidden")} />
           <EstadoConexion angosto={narrow} />
           {esAdmin && (
             <Link
@@ -321,7 +319,7 @@ export function Sidebar({
           <Link
             href="/dashboard/cuenta"
             onClick={onMobileClose}
-            title={narrow ? "Mi contraseña" : undefined}
+            title={narrow ? "Mi cuenta" : undefined}
             aria-current={pathname.startsWith("/dashboard/cuenta") ? "page" : undefined}
             className={cn(
               "flex h-9 items-center rounded-lg text-[14px] font-medium max-md:h-11 transition-colors duration-200",
@@ -330,7 +328,7 @@ export function Sidebar({
             )}
           >
             <KeyRound className="h-[16px] w-[16px]" strokeWidth={1.5} />
-            <span className={cn(narrow && "md:hidden")}>Mi contraseña</span>
+            <span className={cn(narrow && "md:hidden")}>Mi cuenta</span>
           </Link>
           <a
             href="/logout"

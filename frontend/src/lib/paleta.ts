@@ -78,7 +78,7 @@ export const PALETAS: Record<string, Paleta> = {
   // El cian del diseño nuevo (Altitude, v0, 2026-10-17): cian con azul de acompañante, sobrio y de viaje.
   altitude: {
     nombre: "Altitude",
-    hex: { principal: "#0891b2", secundario: "#2563eb" },
+    hex: { principal: "var(--color-cyan-600)", secundario: "var(--color-blue-600)" },   // las variables de la escala (cyan-600 y blue-600), no el hex: así siguen al tema rosa (components/tema.tsx)
     barraSuave: "bg-cyan-100 dark:bg-cyan-500/20",
     embudo: "bg-cyan-600",
     punto: "bg-cyan-600 ring-4 ring-cyan-100 dark:ring-cyan-500/20",
