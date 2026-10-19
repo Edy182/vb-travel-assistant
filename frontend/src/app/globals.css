@@ -336,3 +336,6 @@ html:has(.landing-raiz) { font-size: 100%; }
   .hero-etapa-chat, .hero-etapa-tarjeta, .hero-barrido { opacity: 0; }
   .hero-etapa-lista, .hero-fila-nueva, .hero-kpi { opacity: 1; }
 }
+
+/* La landing en pantallas de alta densidad: letra nítida y legible (components/landing.tsx). */
+.landing-raiz { text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
