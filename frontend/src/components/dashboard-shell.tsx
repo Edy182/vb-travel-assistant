@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Menu } from "lucide-react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Sidebar } from "@/components/sidebar";
 import { VoyageWordmark } from "@/components/logo";
 import { SISTEMA } from "@/components/tremor/shell";
@@ -23,7 +25,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [nueva, setNueva] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const { ver_como: verComo } = useSesion();
+  const { ver_como: verComo, nombre } = useSesion();
+  const iniciales = (nombre ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
 
   // Las fuentes del sistema solo mientras el panel está abierto (ver `html.panel` en globals.css).
   useEffect(() => {
@@ -78,6 +81,13 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           <Menu className="h-5 w-5" strokeWidth={1.75} />
         </button>
         <VoyageWordmark className="text-rose-600" />
+        {nombre ? (
+          <Link href="/dashboard/cuenta" aria-label="Mi cuenta" className="ml-auto flex size-11 items-center justify-center rounded-full transition active:scale-95">
+            <Avatar className="size-8">
+              <AvatarFallback className="bg-slate-100 text-xs">{iniciales}</AvatarFallback>
+            </Avatar>
+          </Link>
+        ) : null}
       </div>
 
       <main
