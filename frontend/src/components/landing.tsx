@@ -350,7 +350,7 @@ export function Landing() {
                 <Plane className="size-4" aria-hidden /> Para agencias de viajes
               </p>
               <h1 className="mt-4 text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl">
-                El CRM que <span className="text-cyan-600">se llena solo</span>, desde WhatsApp.
+                El CRM que <span className="text-cyan-600">convierte tus chats en datos organizados</span>, sin salir de WhatsApp.
               </h1>
               <p className="mt-5 max-w-lg text-lg leading-relaxed text-slate-600">
                 Transforma la información de tus chats en un panel de control ordenado, sin perder tiempo en registros manuales.
