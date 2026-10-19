@@ -219,12 +219,12 @@ function HeroConFoto() {
   return (
     <div className="mx-auto w-full max-w-xl [--alto:min(calc(100svh-15rem),44rem)] lg:mx-0 lg:ml-auto lg:w-fit lg:max-w-none">
       <div className="relative">
-        <div className="relative aspect-[4/5] overflow-hidden rounded-[2.5rem] border border-slate-200/80 shadow-[0_30px_70px_rgba(0,0,0,0.12)] lg:aspect-auto lg:h-[var(--alto)] lg:w-[calc(var(--alto)*0.8)]">
+        <div className="relative aspect-square overflow-hidden rounded-[2rem] sm:rounded-[2.5rem] border border-slate-200/80 shadow-[0_30px_70px_rgba(0,0,0,0.12)] lg:aspect-auto lg:h-[var(--alto)] lg:w-[calc(var(--alto)*0.8)]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={VIDEO_HERO ? POSTER_HERO : FOTO_HERO} alt="Una agente de viajes sonríe mientras revisa su teléfono" className={`absolute inset-0 size-full object-cover ${VIDEO_HERO ? "hidden brightness-110 saturate-105 motion-reduce:block" : ""}`} fetchPriority="high" />
           {VIDEO_HERO ? <video src={VIDEO_HERO} poster={POSTER_HERO} autoPlay muted loop playsInline preload="metadata" aria-hidden className="absolute inset-0 size-full object-cover brightness-110 saturate-105 motion-reduce:hidden" /> : null}
         </div>
-        <div className="relative -mt-16 px-2 sm:absolute sm:-bottom-24 sm:right-3 sm:mt-0 sm:w-[max(58%,19rem)] sm:origin-bottom-right sm:scale-[0.8] sm:px-0 sm:[@media(max-height:860px)]:scale-[0.72] sm:[@media(max-height:760px)]:scale-[0.62]">
+        <div className="relative -mt-24 px-2 sm:absolute sm:-bottom-24 sm:right-3 sm:mt-0 sm:w-[max(58%,19rem)] sm:origin-bottom-right sm:scale-[0.8] sm:px-0 sm:[@media(max-height:860px)]:scale-[0.72] sm:[@media(max-height:760px)]:scale-[0.62]">
           <MaquetaHero cristal />
         </div>
       </div>
@@ -348,14 +348,19 @@ export function Landing() {
       <main>
         <section className="relative">
           <div aria-hidden className="pointer-events-none absolute -left-32 -top-32 size-[28rem] rounded-full bg-cyan-500/[.10] blur-3xl" />
-          <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-5 py-10 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2 lg:gap-14 lg:py-6">
-            <div>
+          <div className="relative mx-auto grid max-w-6xl items-center gap-6 px-5 py-8 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2 lg:gap-x-14 lg:gap-y-0 lg:py-6">
+            <div className="lg:col-start-1 lg:row-start-1 lg:self-end">
               <p className="inline-flex items-center gap-2 rounded-full border border-cyan-500/15 bg-cyan-50 px-3.5 py-1.5 text-sm font-medium text-cyan-800">
                 <Plane className="size-4" aria-hidden /> Para agencias de viajes
               </p>
-              <h1 className="mt-4 text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl lg:text-[2.75rem]">
+              <h1 className="mt-4 text-3xl font-semibold leading-[1.1] tracking-tight sm:text-5xl lg:text-[2.75rem]">
                 <span className="text-cyan-600">Organiza tus cotizaciones, clientes y ventas</span> en segundos, sin salir de WhatsApp.
               </h1>
+            </div>
+            <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
+              <HeroConFoto />
+            </div>
+            <div className="lg:col-start-1 lg:row-start-2 lg:self-start">
               <p className="mt-5 max-w-lg text-lg leading-relaxed text-slate-600">
                 Voyage es el asistente inteligente que convierte tus chats en un panel ordenado de cotizaciones, ventas y comisiones, sin registros manuales.
               </p>
@@ -364,9 +369,6 @@ export function Landing() {
                 <a href="#producto" className={BOTON_SECUNDARIO}>Ver el producto</a>
               </div>
               <p className="mt-4 text-sm text-slate-500">Nada se guarda sin confirmación.</p>
-            </div>
-            <div>
-              <HeroConFoto />
             </div>
           </div>
         </section>
