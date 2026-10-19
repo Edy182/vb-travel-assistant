@@ -19,7 +19,7 @@ import { Button } from "@/components/tremor/Button";
 import { Divider } from "@/components/tremor/Divider";
 import { Input } from "@/components/tremor/Input";
 import { Label } from "@/components/tremor/Label";
-import { VoyageWordmark } from "@/components/logo";
+import { MarcaVoyage } from "@/components/logo";
 import { SISTEMA } from "@/components/tremor/shell";
 
 export default function Login() {
@@ -51,10 +51,12 @@ export default function Login() {
   return (
     <div
       style={SISTEMA}
-      className="flex min-h-dvh items-center justify-center bg-[#fbfaf9] p-4 sm:p-6 dark:bg-gray-950"
+      className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-slate-50 p-4 selection:bg-cyan-200/60 sm:p-6 dark:bg-gray-950"
     >
-      <div className="flex w-full flex-col items-center sm:max-w-md">
-        <VoyageWordmark className="scale-125 text-rose-600" />
+      {/* El mismo resplandor cian tenue que el fondo del panel. */}
+      <div aria-hidden className="pointer-events-none absolute -left-32 -top-32 size-96 rounded-full bg-cyan-500/[.08] blur-3xl dark:hidden" />
+      <div className="relative flex w-full flex-col items-center sm:max-w-md">
+        <MarcaVoyage className="scale-125" />
 
         <div className="mt-8 flex flex-col items-center text-center">
           <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-50">
