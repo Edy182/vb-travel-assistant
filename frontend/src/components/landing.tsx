@@ -114,16 +114,16 @@ function FilaViaje({ nombre, destino, monto, estado, nueva = false }: { nombre: 
   );
 }
 
-function MaquetaHero() {
+function MaquetaHero({ cristal = false }: { cristal?: boolean }) {
   const barras = [8, 14, 10, 18, 12, 20, 9, 16, 11, 7];
   return (
     <div className="hero-sim relative mx-auto w-full max-w-md">
       <div
-        className="rounded-[2.5rem] border border-slate-200/80 bg-white p-3 shadow-[0_30px_70px_rgba(0,0,0,0.10)]"
+        className={`rounded-[2.5rem] border p-3 shadow-[0_30px_70px_rgba(0,0,0,0.10)] ${cristal ? "border-white/60 bg-white/65 backdrop-blur-xl" : "border-slate-200/80 bg-white"}`}
         role="img"
         aria-label="Ejemplo: Voyage lee un PDF y una nota de voz reenviados por WhatsApp, propone la cotización, se confirma y queda como una fila nueva en la lista de viajes del CRM."
       >
-        <div className="relative h-[30rem] overflow-hidden rounded-[2rem] bg-slate-50">
+        <div className={`relative overflow-hidden rounded-[2rem] ${cristal ? "h-[27rem] bg-white/40" : "h-[30rem] bg-slate-50"}`}>
           <div className="hero-etapa-chat absolute inset-0 p-4">
             <CabeceraMaqueta subtitulo="asistente de la agencia" />
             <div className="space-y-3 text-sm">
@@ -203,12 +203,32 @@ function MaquetaHero() {
           </div>
         </div>
       </div>
-      <p className="mt-3 text-center text-xs text-slate-500">Ejemplo con datos ficticios</p>
+      {cristal ? null : <p className="mt-3 text-center text-xs text-slate-500">Ejemplo con datos ficticios</p>}
     </div>
   );
 }
 
 /** Las miniaturas de la cuadrícula: la apariencia de la interfaz del panel (etiqueta en mayúsculas, cifra, filas), con datos de ejemplo. */
+/** La foto del hero: un archivo de `frontend/public/landing/`, recortado en vertical (4:5). */
+const FOTO_HERO = "/landing/hero.jpg";
+
+function HeroConFoto() {
+  return (
+    <div className="mx-auto w-full max-w-xl">
+      <div className="relative">
+        <div className="relative aspect-[4/5] overflow-hidden rounded-[2.5rem] border border-slate-200/80 shadow-[0_30px_70px_rgba(0,0,0,0.12)]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={FOTO_HERO} alt="Una agente de viajes sonríe mientras revisa su teléfono" className="absolute inset-0 size-full object-cover" fetchPriority="high" />
+        </div>
+        <div className="relative -mt-16 px-2 sm:absolute sm:inset-x-6 sm:-bottom-24 sm:mt-0 sm:origin-bottom sm:scale-90 sm:px-0">
+          <MaquetaHero cristal />
+        </div>
+      </div>
+      <p className="mt-4 text-center text-xs text-slate-500 sm:mt-28">Ejemplo con datos ficticios</p>
+    </div>
+  );
+}
+
 function EtiquetaPanel({ children }: { children: React.ReactNode }) {
   return <p className="font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">{children}</p>;
 }
@@ -333,7 +353,7 @@ export function Landing() {
                 El CRM que <span className="text-cyan-600">se llena solo</span>, desde WhatsApp.
               </h1>
               <p className="mt-5 max-w-lg text-lg leading-relaxed text-slate-600">
-                Un audio, un documento o un mensaje reenviado, y Voyage lo convierte en cotizaciones, pagos y comisiones organizadas. Sin escribir una sola línea.
+                Transforma la información de tus chats en un panel de control ordenado, sin perder tiempo en registros manuales.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <BotonDemo className={BOTON_PRIMARIO} />
@@ -342,7 +362,7 @@ export function Landing() {
               <p className="mt-4 text-sm text-slate-500">Nada se guarda sin confirmación.</p>
             </div>
             <div>
-              <MaquetaHero />
+              <HeroConFoto />
             </div>
           </div>
         </section>
