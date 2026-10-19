@@ -2,7 +2,8 @@
  * La página pública de Voyage (2026-10-18, Edgar: nombre «Voyage», sin precios por ahora, videos hechos con IA).
  *
  * La idea (Edgar, 2026-10-18): las agencias ya trabajan en WhatsApp y su CRM vive aparte, así que los datos quedan regados y el dinero se escapa. Voyage es el CRM que se llena solo
- * a partir de cómo ya trabajan: «El CRM que se llena solo, desde tu WhatsApp» y «Que nada se pierda en el chat». Estructura de
+ * a partir de cómo ya trabajan: «El CRM que se llena solo, desde WhatsApp» y «Que nada se pierda en el chat». Antes registrar era llenar campo por campo en la computadora;
+ * si no había tiempo, no había registro ni CRM: de ahí «Lo que no se captura, no existe». Estructura de
  * conversión (hero, franja de formas de entrada, tres beneficios, cuadrícula de producto, cierre), con la letra y el color del producto.
  *
  * Todo lo que dice sale de lo que el producto hace hoy. Por eso NO hay: cifras de uso o de ahorro de tiempo (no se han medido), «prueba gratis», precios
@@ -224,7 +225,6 @@ export function Landing() {
           <nav className="flex items-center gap-2">
             <a href="#producto" className="hidden min-h-11 items-center px-3 text-sm text-slate-600 transition hover:text-slate-950 sm:flex">Producto</a>
             <Link href="/login" className="flex min-h-11 items-center px-3 text-sm font-medium text-slate-800 transition hover:text-slate-950">Entrar</Link>
-            <BotonDemo className={`${BOTON_PRIMARIO} !min-h-11 hidden !px-4 !text-sm sm:inline-flex`} />
           </nav>
         </div>
       </header>
@@ -234,12 +234,14 @@ export function Landing() {
           <div aria-hidden className="pointer-events-none absolute -left-32 -top-32 size-[28rem] rounded-full bg-cyan-500/[.10] blur-3xl" />
           <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-5 pb-20 pt-14 md:pb-32 md:pt-24 lg:grid-cols-2">
             <div>
-              <p className="font-mono text-xs uppercase tracking-[.18em] text-cyan-700">CRM para agencias de viajes</p>
+              <p className="inline-flex items-center gap-2 rounded-full border border-cyan-200 bg-cyan-50 px-3.5 py-1.5 text-sm font-medium text-cyan-800">
+                <Plane className="size-4" aria-hidden /> Para agencias de viajes
+              </p>
               <h1 className="mt-4 text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl">
-                El CRM que <span className="text-cyan-600">se llena solo</span>, desde tu WhatsApp.
+                El CRM que <span className="text-cyan-600">se llena solo</span>, desde WhatsApp.
               </h1>
               <p className="mt-5 max-w-lg text-lg leading-relaxed text-slate-600">
-                Voyage convierte tus capturas, PDFs, audios y chats en cotizaciones, ventas, cobros y comisiones, sin que captures nada.
+                Voyage es el asistente inteligente de tu agencia de viajes. Convierte tus capturas, PDFs, audios y chats en cotizaciones, ventas, cobros y comisiones, sin que captures nada.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <BotonDemo className={BOTON_PRIMARIO} />
@@ -272,6 +274,22 @@ export function Landing() {
         </section>
 
         <section className={SECCION}>
+          <h2 className={TITULO}>Lo que no se captura, no existe.</h2>
+          <div className="mt-12 grid gap-5 md:grid-cols-2">
+            <div className={`${TARJETA} bg-slate-50 p-7`}>
+              <p className="font-mono text-xs uppercase tracking-[.16em] text-slate-500">Antes</p>
+              <p className="mt-3 text-xl font-semibold">Registrar era llenar campo por campo, sentado frente a la computadora.</p>
+              <p className="mt-2 leading-relaxed text-slate-600">Si no había tiempo, no se registraba. Y sin registro no hay CRM.</p>
+            </div>
+            <div className="rounded-2xl border border-cyan-200 bg-cyan-50/60 p-7">
+              <p className="font-mono text-xs uppercase tracking-[.16em] text-cyan-700">Con Voyage</p>
+              <p className="mt-3 text-xl font-semibold">WhatsApp se vuelve tu asistente.</p>
+              <p className="mt-2 leading-relaxed text-slate-700">Reenvías lo que ya tienes y Voyage lo registra. Tú solo confirmas.</p>
+            </div>
+          </div>
+        </section>
+
+        <section className={`${SECCION} !pt-0`}>
           <h2 className={TITULO}>Que nada se pierda en el chat.</h2>
           <ul className="mt-12 grid gap-5 md:grid-cols-3">
             {BENEFICIOS.map(({ icono: Icono, titulo, texto }) => (
