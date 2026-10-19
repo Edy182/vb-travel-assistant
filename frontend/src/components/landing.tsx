@@ -24,6 +24,7 @@
 import Link from "next/link";
 import {
   ArrowRight,
+  Bell,
   Check,
   ClipboardPaste,
   FileText,
@@ -44,13 +45,15 @@ import { SelectorDeTema } from "@/components/tema";
 const VIDEOS: { demo: string | null } = { demo: null };
 const CONTACTO_HREF: string | null = "https://wa.me/525518542255?text=" + encodeURIComponent("Hola, quiero ver una demostración de Voyage");   // el WhatsApp de Edgar (2026-10-18)
 
-const FORMAS: { icono: LucideIcon; texto: string }[] = [
-  { icono: ImagenIcono, texto: "Captura" },
-  { icono: FileText, texto: "PDF" },
-  { icono: Link2, texto: "Enlace" },
+const FORMAS_DEL_CLIENTE: { icono: LucideIcon; texto: string }[] = [
   { icono: ClipboardPaste, texto: "Mensaje de texto" },
   { icono: Mic, texto: "Nota de voz" },
   { icono: MessageCircle, texto: "Chat exportado" },
+];
+const FORMAS_YA_COTIZADO: { icono: LucideIcon; texto: string }[] = [
+  { icono: FileText, texto: "PDF" },
+  { icono: ImagenIcono, texto: "Captura" },
+  { icono: Link2, texto: "Enlace" },
 ];
 
 const SECCION = "mx-auto max-w-6xl px-5 py-20 md:py-32";
@@ -122,7 +125,7 @@ function MaquetaHero() {
         role="img"
         aria-label="Ejemplo: Voyage lee un PDF y una nota de voz reenviados por WhatsApp, propone la cotización, se confirma y queda como una fila nueva en la lista de viajes del CRM."
       >
-        <div className="relative h-[24rem] overflow-hidden rounded-[1.5rem] bg-slate-50">
+        <div className="relative h-[28rem] overflow-hidden rounded-[1.5rem] bg-slate-50">
           <div className="hero-etapa-chat absolute inset-0 p-4">
             <CabeceraMaqueta subtitulo="asistente de la agencia" />
             <div className="space-y-3 text-sm">
@@ -173,13 +176,31 @@ function MaquetaHero() {
           </div>
 
           <div className="hero-etapa-lista absolute inset-0 flex flex-col p-4 opacity-0">
-            <CabeceraMaqueta subtitulo="Panel · Viajes" />
-            <p className="mb-2 font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">Viajes recientes</p>
+            <CabeceraMaqueta subtitulo="Panel · Resumen" />
+            <div className="hero-kpi grid grid-cols-2 gap-2.5">
+              <div className="rounded-xl border border-slate-200/80 bg-white p-3">
+                <p className="font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">Comisión</p>
+                <p className="mt-1 text-lg font-semibold tracking-tight text-slate-950">$16,700</p>
+                <p className="text-[11px] text-emerald-700">↗ +18% vs mes pasado</p>
+                <svg viewBox="0 0 100 30" className="mt-1.5 h-7 w-full" fill="none" aria-hidden>
+                  <polyline points="0,26 18,20 36,22 54,12 72,15 100,3" className="stroke-cyan-600" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </div>
+              <div className="rounded-xl border border-slate-200/80 bg-white p-3">
+                <p className="font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">Conversión</p>
+                <div className="mt-2 flex items-center gap-2.5">
+                  <div className="flex size-14 shrink-0 items-center justify-center rounded-full" style={{ background: "conic-gradient(var(--color-cyan-600) 0 75%, #e2e8f0 75% 100%)" }}>
+                    <span className="flex size-10 items-center justify-center rounded-full bg-white text-xs font-semibold text-slate-900">75%</span>
+                  </div>
+                  <p className="text-[11px] leading-snug text-slate-500">9 de 12 cerradas</p>
+                </div>
+              </div>
+            </div>
+            <p className="mb-2 mt-4 font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">Viajes recientes</p>
             <ul className="space-y-2">
               <FilaViaje nombre="Laura Mendoza" destino="Cancún" monto="$45,000" estado="cotizacion" nueva />
               <FilaViaje nombre="Diego Ríos" destino="Los Cabos" monto="$62,000" estado="pagado" />
               <FilaViaje nombre="Carmen Ortega" destino="Mérida" monto="$31,000" estado="pendiente" />
-              <FilaViaje nombre="Ana Torres" destino="Oaxaca" monto="$18,500" estado="cotizacion" />
             </ul>
           </div>
         </div>
@@ -264,6 +285,29 @@ function MiniCobros() {
           </li>
         ))}
       </ul>
+      <div className="mt-3 flex items-center gap-2.5 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2.5 text-sm">
+        <Bell className="size-4 shrink-0 text-amber-700" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium text-slate-900">Pagar a Expedia</span>
+          <span className="block text-xs text-amber-800">Vence el viernes 24</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function GrupoFormas({ titulo, formas }: { titulo: string; formas: { icono: LucideIcon; texto: string }[] }) {
+  return (
+    <div>
+      <p className="font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">{titulo}</p>
+      <ul className="mt-3 flex flex-wrap gap-2.5">
+        {formas.map(({ icono: Icono, texto }) => (
+          <li key={texto} className="flex min-h-11 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm text-slate-800">
+            <Icono className="size-4 text-cyan-600" aria-hidden />
+            {texto}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -336,15 +380,11 @@ export function Landing() {
             </div>
           </div>
           <div className="mt-10">
-            <p className="text-sm font-medium text-slate-600">Se reenvía tal como llegó</p>
-            <ul className="mt-4 flex flex-wrap gap-2.5">
-              {FORMAS.map(({ icono: Icono, texto }) => (
-                <li key={texto} className="flex min-h-11 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm text-slate-800">
-                  <Icono className="size-4 text-cyan-600" aria-hidden />
-                  {texto}
-                </li>
-              ))}
-            </ul>
+            <p className="text-sm font-medium text-slate-600">Se reenvía lo que ya se tiene</p>
+            <div className="mt-4 grid gap-6 sm:grid-cols-2">
+              <GrupoFormas titulo="Lo que escribe o dice el cliente" formas={FORMAS_DEL_CLIENTE} />
+              <GrupoFormas titulo="Lo que ya se cotizó" formas={FORMAS_YA_COTIZADO} />
+            </div>
           </div>
         </section>
 
