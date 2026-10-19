@@ -164,9 +164,7 @@ export function Sidebar({
             show the normal brand + bell + (mobile-only) close button. */}
         <div className={cn("flex h-16 items-center border-b border-slate-200/80 px-4", narrow ? "md:justify-center md:px-2" : "justify-between px-5")}>
           <div className={cn("flex items-center gap-3", narrow && "md:hidden")}>
-            <div className="marca-ficha flex size-8 items-center justify-center rounded-lg bg-cyan-300 text-gray-900 shadow-[0_0_24px_rgba(34,211,238,.3)]">
-              <VoyageLogo size={18} />
-            </div>
+            <VoyageLogo size={28} className="marca-brujula text-cyan-500" />
             <div>
               <p className="text-sm font-semibold tracking-tight text-gray-900">Voyage</p>
               <p className="font-mono text-[10px] uppercase tracking-[.2em] text-slate-500">CRM de viajes</p>

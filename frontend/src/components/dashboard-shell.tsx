@@ -6,6 +6,7 @@ import { Menu } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Sidebar } from "@/components/sidebar";
 import { MarcaVoyage } from "@/components/logo";
+import { SelectorDeTema } from "@/components/tema";
 import { SISTEMA } from "@/components/tremor/shell";
 import { BarraSuperior } from "@/components/buscador";
 import { BarraInferior } from "@/components/barra-inferior";
@@ -67,28 +68,31 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile-only top bar: hamburger on the left, the brand centered, the avatar on the right (three equal columns keep the brand centered). */}
       <div
-        className="fixed inset-x-0 top-0 z-30 grid h-14 grid-cols-[44px_1fr_44px] items-center border-b border-white/60 bg-white/85 px-4 backdrop-blur-2xl md:hidden"
+        className="fixed inset-x-0 top-0 z-30 grid h-14 grid-cols-[1fr_auto_1fr] items-center border-b border-white/60 bg-white/85 px-3 backdrop-blur-2xl md:hidden"
         style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.03)" }}
       >
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="flex size-11 items-center justify-center rounded-lg text-[#444] transition-colors hover:bg-black/[0.04] active:scale-95 active:bg-black/[0.06]"
+          className="flex size-11 items-center justify-center justify-self-start rounded-lg text-[#444] transition-colors hover:bg-black/[0.04] active:scale-95 active:bg-black/[0.06]"
           aria-label="Abrir menú de navegación"
           aria-expanded={mobileOpen}
           aria-controls="dashboard-sidebar"
         >
           <Menu className="h-5 w-5" strokeWidth={1.75} />
         </button>
-        {/* La misma marca que el menú de la computadora (ficha cian con la brújula oscura). */}
+        {/* La marca (la brújula iluminada) al centro; a la derecha, los dos colores y el avatar (columnas 1fr / auto / 1fr: la marca queda centrada). */}
         <MarcaVoyage className="justify-center" />
-        {nombre ? (
-          <Link href="/dashboard/cuenta" aria-label="Mi cuenta" className="flex size-11 items-center justify-center justify-self-end rounded-full transition active:scale-95">
-            <Avatar className="size-8">
-              <AvatarFallback className="bg-slate-100 text-xs">{iniciales}</AvatarFallback>
-            </Avatar>
-          </Link>
-        ) : null}
+        <div className="flex items-center justify-self-end">
+          <SelectorDeTema />
+          {nombre ? (
+            <Link href="/dashboard/cuenta" aria-label="Mi cuenta" className="flex size-11 items-center justify-center rounded-full transition active:scale-95">
+              <Avatar className="size-8">
+                <AvatarFallback className="bg-slate-100 text-xs">{iniciales}</AvatarFallback>
+              </Avatar>
+            </Link>
+          ) : null}
+        </div>
       </div>
 
       <main

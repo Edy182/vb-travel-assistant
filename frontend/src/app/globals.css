@@ -299,9 +299,8 @@ html[data-tema="rosa"], html[data-tema="rosa"] * {
   --color-cyan-900: oklch(.41 .159 10.272); --color-blue-900: oklch(.41 .159 10.272); --color-sky-900: oklch(.41 .159 10.272);
   --color-cyan-950: oklch(.271 .105 12.094); --color-blue-950: oklch(.271 .105 12.094); --color-sky-950: oklch(.271 .105 12.094);
 }
-/* La marca: en cian va dentro de su ficha; en rosa, sin ficha y en rosa. */
-html[data-tema="rosa"] .marca-ficha { background: transparent; box-shadow: none; color: #e11d48; }
-html[data-tema="rosa"] .marca-ficha svg { width: 26px; height: 26px; }
+/* La marca: la brújula sin ficha, en cian (`text-cyan-500`) o, en el tema rosa, en el rosa de la marca. */
+html[data-tema="rosa"] .marca-brujula { color: #e11d48; }
 
 /* La página pública (components/landing.tsx) usa la escala normal de Tailwind: el 62.5% de arriba es la escala del panel. Sin JavaScript y sin parpadeo:
    el selector mira si la página trae la clase, y vale desde la primera pintura. */

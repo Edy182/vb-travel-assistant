@@ -1,8 +1,6 @@
 <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <!-- The same mark as the menu of the panel (sidebar.tsx, phone top bar): the compass in ink on a cyan-300 tile
-       (Edgar, 2026-10-18: the browser tab was still rose). The compass is drawn at 62 % inside the tile. -->
-  <rect width="64" height="64" rx="14" fill="#67e8f9" />
-  <g transform="translate(12.2 12.2) scale(0.62)" fill="#111827">
+  <!-- The brand mark: the compass lit in cyan, with no tile (Edgar, 2026-10-19). The rose theme swaps it for public/icon-rosa.svg (components/tema.tsx). -->
+  <g fill="#06b6d4">
     <path d="M32 2L35 28L32 32L29 28Z" />
     <path d="M62 32L36 35L32 32L36 29Z" />
     <path d="M32 62L29 36L32 32L35 36Z" fill-opacity="0.4" />

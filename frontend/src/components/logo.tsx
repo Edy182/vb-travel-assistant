@@ -64,13 +64,11 @@ export function VoyageWordmark({ className = "", palabra = "text-[#0a0a0a]" }: {
   );
 }
 
-/** La marca del panel: la brújula oscura sobre una ficha cian y la palabra «Voyage». Es la del menú de la computadora; la usan la barra de arriba del celular, la entrada y las páginas legales. En el tema rosa (`components/tema.tsx`) la ficha desaparece y la brújula va en rosa (`.marca-ficha` en `globals.css`). */
+/** La marca del panel: la brújula iluminada de cian, sin ficha, y la palabra «Voyage». Es la del menú de la computadora; la usan la barra de arriba del celular, la entrada y las páginas legales. En el tema rosa (`components/tema.tsx`) la brújula va en rosa (`.marca-brujula` en `globals.css`). */
 export function MarcaVoyage({ className = "" }: { className?: string }) {
   return (
     <div className={`flex items-center gap-2.5 ${className}`}>
-      <div className="marca-ficha flex size-8 items-center justify-center rounded-lg bg-cyan-300 text-gray-900 shadow-[0_0_24px_rgba(34,211,238,.3)]">
-        <VoyageLogo size={18} />
-      </div>
+      <VoyageLogo size={28} className="marca-brujula text-cyan-500" />
       <span className="text-sm font-semibold tracking-tight text-gray-900">Voyage</span>
     </div>
   );
