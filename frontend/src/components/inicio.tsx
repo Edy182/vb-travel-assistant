@@ -241,7 +241,7 @@ export function FiltroPeriodo({
         <ChevronDown className="size-3.5 text-slate-500" />
       </button>
       {abierto ? (
-        <div role="menu" className="absolute right-0 z-20 mt-2 max-h-80 w-52 overflow-y-auto rounded-md border border-slate-200/80 bg-white p-1.5 shadow-lg">
+        <div role="menu" className="absolute z-20 mt-2 max-h-80 w-52 overflow-y-auto max-md:left-0 md:right-0 rounded-md border border-slate-200/80 bg-white p-1.5 shadow-lg">
           {periodos.map((p) => (
             <button key={p.id} type="button" role="menuitem" onClick={() => elegir(p.id)} className={clase(p.id)}>
               {p.etiqueta}

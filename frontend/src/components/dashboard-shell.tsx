@@ -118,7 +118,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         )}
         {children}
       </main>
-      <BarraInferior onNueva={() => setNueva(true)} onMas={() => setMobileOpen(true)} />
+      <BarraInferior onMas={() => setMobileOpen(true)} />
       <NuevaOperacion abierto={nueva} onCambio={setNueva} />
     </div>
   );
