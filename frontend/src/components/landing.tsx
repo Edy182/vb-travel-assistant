@@ -55,10 +55,10 @@ const FORMAS: { icono: LucideIcon; texto: string }[] = [
 ];
 
 const SECCION = "mx-auto max-w-6xl px-5 py-20 md:py-32";
-const TITULO = "max-w-2xl text-3xl font-semibold tracking-tight sm:text-4xl";
-const BOTON_PRIMARIO = "inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-6 text-base font-semibold text-white shadow-lg shadow-cyan-600/20 transition hover:brightness-110";
+const TITULO = "max-w-2xl text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl";
+const BOTON_PRIMARIO = "inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-6 text-base font-semibold text-white shadow-[0_10px_30px_rgba(6,182,212,0.28)] transition hover:brightness-110";
 const BOTON_SECUNDARIO = "inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-6 text-base font-semibold text-slate-800 transition hover:bg-slate-50";
-const TARJETA = "rounded-2xl border border-slate-200/80 bg-white shadow-sm";
+const TARJETA = "rounded-3xl border border-slate-200/80 bg-white shadow-[0_20px_50px_rgba(0,0,0,0.07)]";
 
 function Video({ src, className }: { src: string; className?: string }) {
   return <video src={src} autoPlay muted loop playsInline preload="metadata" className={className} />;
@@ -117,13 +117,13 @@ function FilaViaje({ nombre, destino, monto, estado, nueva = false }: { nombre: 
 function MaquetaHero() {
   const barras = [8, 14, 10, 18, 12, 20, 9, 16, 11, 7];
   return (
-    <div className="hero-sim relative mx-auto w-full max-w-sm">
+    <div className="hero-sim relative mx-auto w-full max-w-md">
       <div
-        className="rounded-[2rem] border border-slate-200 bg-white p-3 shadow-2xl shadow-cyan-900/10"
+        className="rounded-[2.5rem] border border-slate-200/80 bg-white p-3 shadow-[0_30px_70px_rgba(0,0,0,0.10)]"
         role="img"
         aria-label="Ejemplo: Voyage lee un PDF y una nota de voz reenviados por WhatsApp, propone la cotización, se confirma y queda como una fila nueva en la lista de viajes del CRM."
       >
-        <div className="relative h-[28rem] overflow-hidden rounded-[1.5rem] bg-slate-50">
+        <div className="relative h-[30rem] overflow-hidden rounded-[2rem] bg-slate-50">
           <div className="hero-etapa-chat absolute inset-0 p-4">
             <CabeceraMaqueta subtitulo="asistente de la agencia" />
             <div className="space-y-3 text-sm">
@@ -220,7 +220,7 @@ function MiniSeguimientos() {
     { nombre: "Ana Torres", destino: "Oaxaca", hace: "hace 6 días" },
   ];
   return (
-    <div className="mt-5 rounded-xl border border-slate-200/80 bg-white p-4">
+    <div className="mt-5 rounded-2xl border border-slate-200/80 bg-white p-4">
       <EtiquetaPanel>Cotizaciones por seguir</EtiquetaPanel>
       <ul className="mt-3 divide-y divide-slate-100">
         {filas.map(({ nombre, destino, hace }) => (
@@ -246,7 +246,7 @@ function MiniComisiones() {
     { mes: "Oct", alto: 92, valor: "$16,700" },
   ];
   return (
-    <div className="mt-5 rounded-xl border border-slate-200/80 bg-white p-4">
+    <div className="mt-5 rounded-2xl border border-slate-200/80 bg-white p-4">
       <EtiquetaPanel>Comisión</EtiquetaPanel>
       <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">$16,700 <span className="text-xs font-normal text-slate-500">MXN</span></p>
       <p className="text-xs text-emerald-700">↗ +18% · vs mes pasado</p>
@@ -270,7 +270,7 @@ function MiniCobros() {
     { nombre: "Laura Mendoza", dato: "Falta $12,500", insignia: "Vencido", clase: "bg-red-50 text-red-700" },
   ];
   return (
-    <div className="mt-5 rounded-xl border border-slate-200/80 bg-white p-4">
+    <div className="mt-5 rounded-2xl border border-slate-200/80 bg-white p-4">
       <EtiquetaPanel>Cobros</EtiquetaPanel>
       <ul className="mt-3 divide-y divide-slate-100">
         {filas.map(({ nombre, dato, insignia, clase }) => (
@@ -309,8 +309,8 @@ function Pieza({ icono: Icono, titulo, texto, className = "", children }: { icon
 
 export function Landing() {
   return (
-    <div className="landing-raiz min-h-screen overflow-x-hidden bg-white text-slate-950 selection:bg-cyan-200/60">
-      <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/85 backdrop-blur-md">
+    <div className="landing-raiz min-h-screen overflow-x-hidden bg-[#FAF8F5] text-slate-900 selection:bg-cyan-200/60">
+      <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-[#FAF8F5]/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
           <MarcaVoyage />
           <nav className="flex items-center gap-2">
@@ -326,7 +326,7 @@ export function Landing() {
           <div aria-hidden className="pointer-events-none absolute -left-32 -top-32 size-[28rem] rounded-full bg-cyan-500/[.10] blur-3xl" />
           <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-5 pb-20 pt-14 md:pb-32 md:pt-24 lg:grid-cols-2">
             <div>
-              <p className="inline-flex items-center gap-2 rounded-full border border-cyan-200 bg-cyan-50 px-3.5 py-1.5 text-sm font-medium text-cyan-800">
+              <p className="inline-flex items-center gap-2 rounded-full border border-cyan-500/15 bg-cyan-50 px-3.5 py-1.5 text-sm font-medium text-cyan-800">
                 <Plane className="size-4" aria-hidden /> Para agencias de viajes
               </p>
               <h1 className="mt-4 text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl">
@@ -350,12 +350,12 @@ export function Landing() {
         <section className={SECCION}>
           <h2 className={TITULO}>Que nada se pierda en el chat.</h2>
           <div className="mt-12 grid gap-5 md:grid-cols-2">
-            <div className={`${TARJETA} bg-slate-50 p-7`}>
+            <div className={`${TARJETA} bg-stone-100/60 p-7`}>
               <p className="font-mono text-xs uppercase tracking-[.16em] text-slate-500">Antes</p>
               <p className="mt-3 text-xl font-semibold">Los clientes escriben a todas horas.</p>
               <p className="mt-2 leading-relaxed text-slate-600">Una cotización se entierra entre cientos de mensajes y, cuando se busca, el cliente ya compró en otra agencia.</p>
             </div>
-            <div className="rounded-2xl border border-cyan-200 bg-cyan-50/60 p-7">
+            <div className="rounded-3xl border border-cyan-500/20 bg-cyan-50/60 p-7">
               <p className="font-mono text-xs uppercase tracking-[.16em] text-cyan-700">Con Voyage</p>
               <p className="mt-3 text-xl font-semibold">El mensaje se reenvía y queda en orden.</p>
               <p className="mt-2 leading-relaxed text-slate-700">Quién es, a dónde va, cuánto es y qué falta cobrar. Todo en un solo lugar.</p>
@@ -375,7 +375,7 @@ export function Landing() {
         </section>
 
         {VIDEOS.demo ? (
-          <section className="border-y border-slate-200/80 bg-slate-50">
+          <section className="border-y border-slate-200/80 bg-stone-100/60">
             <div className="mx-auto max-w-4xl px-5 py-20 md:py-32">
               <h2 className={TITULO}>Míralo en acción</h2>
               <Video src={VIDEOS.demo} className="mt-10 aspect-video w-full rounded-2xl border border-slate-200 object-cover shadow-xl" />
@@ -383,7 +383,7 @@ export function Landing() {
           </section>
         ) : null}
 
-        <section id="producto" className="scroll-mt-16 border-y border-slate-200/80 bg-slate-50">
+        <section id="producto" className="scroll-mt-16 border-y border-slate-200/80 bg-stone-100/60">
           <div className={SECCION}>
             <h2 className={TITULO}>La operación, a la vista</h2>
             <ul className="mt-12 grid gap-5 md:grid-cols-3">
@@ -422,7 +422,7 @@ export function Landing() {
           </div>
         </section>
 
-        <section className="border-t border-slate-200/80 bg-slate-50">
+        <section className="border-t border-slate-200/80 bg-stone-100/60">
           <div className="mx-auto max-w-3xl px-5 py-20 text-center md:py-32">
             <h2 className="text-3xl font-semibold tracking-tight sm:text-5xl">La agencia, en orden.</h2>
             <p className="mt-4 text-lg text-slate-600">Una demostración con cotizaciones reales de la agencia.</p>
@@ -434,7 +434,7 @@ export function Landing() {
         </section>
       </main>
 
-      <footer className="border-t border-slate-200/80 bg-white">
+      <footer className="border-t border-slate-200/80 bg-[#FAF8F5]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm text-slate-500">
           <MarcaVoyage />
           <nav className="flex items-center gap-1">
