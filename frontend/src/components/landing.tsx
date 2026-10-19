@@ -42,6 +42,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { MarcaVoyage } from "@/components/logo";
+import { SelectorDeTema } from "@/components/tema";
 
 const VIDEOS: { demo: string | null } = { demo: null };
 const CONTACTO_HREF: string | null = "https://wa.me/525518542255?text=" + encodeURIComponent("Hola, quiero ver una demostración de Voyage");   // el WhatsApp de Edgar (2026-10-18)
@@ -276,6 +277,7 @@ export function Landing() {
           <MarcaVoyage />
           <nav className="flex items-center gap-2">
             <a href="#producto" className="hidden min-h-11 items-center px-3 text-sm text-slate-600 transition hover:text-slate-950 sm:flex">Producto</a>
+            <SelectorDeTema />
             <Link href="/login" className="flex min-h-11 items-center px-3 text-sm font-medium text-slate-800 transition hover:text-slate-950">Entrar</Link>
           </nav>
         </div>
