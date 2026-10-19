@@ -24,11 +24,8 @@
 import Link from "next/link";
 import {
   ArrowRight,
-  Bell,
   Check,
-  CheckCircle2,
   ClipboardPaste,
-  Files,
   FileText,
   Image as ImagenIcono,
   Link2,
@@ -41,7 +38,7 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
-import { MarcaVoyage } from "@/components/logo";
+import { MarcaVoyage, VoyageLogo } from "@/components/logo";
 import { SelectorDeTema } from "@/components/tema";
 
 const VIDEOS: { demo: string | null } = { demo: null };
@@ -51,7 +48,7 @@ const FORMAS: { icono: LucideIcon; texto: string }[] = [
   { icono: ImagenIcono, texto: "Captura" },
   { icono: FileText, texto: "PDF" },
   { icono: Link2, texto: "Enlace" },
-  { icono: ClipboardPaste, texto: "Texto copiado" },
+  { icono: ClipboardPaste, texto: "Mensaje de texto" },
   { icono: Mic, texto: "Nota de voz" },
   { icono: MessageCircle, texto: "Chat exportado" },
 ];
@@ -78,8 +75,44 @@ function BotonDemo({ className }: { className: string }) {
 /**
  * El hero: la simulación del flujo de Voyage, en bucle y hecha con código (nítida en cualquier pantalla, sin imágenes ni video).
  * 1) Llegan un PDF y una nota de voz reenviados. 2) Un barrido cian simula la lectura. 3) Aparece la propuesta con los datos y se confirma.
- * Los tiempos están en `globals.css` (`hero-*`, ciclo de 11 s); con «reducir movimiento» se ve solo el resultado. Los datos son ficticios y la maqueta lo dice.
+ * 4) La tarjeta entra a la lista de viajes del CRM, donde aparece como una fila nueva.
+ * Los tiempos están en `globals.css` (`hero-*`, ciclo de 12 s); con «reducir movimiento» se ve solo la lista con la fila nueva. Los datos son ficticios y la maqueta lo dice.
  */
+function CabeceraMaqueta({ subtitulo }: { subtitulo: string }) {
+  return (
+    <div className="mb-4 flex items-center gap-2.5 border-b border-slate-200/80 pb-3">
+      <VoyageLogo size={30} className="marca-brujula text-cyan-500" />
+      <div>
+        <p className="text-sm font-semibold text-slate-900">Voyage</p>
+        <p className="text-xs text-slate-500">{subtitulo}</p>
+      </div>
+    </div>
+  );
+}
+
+function FilaViaje({ nombre, destino, monto, estado, nueva = false }: { nombre: string; destino: string; monto: string; estado: "cotizacion" | "pagado" | "pendiente"; nueva?: boolean }) {
+  const insignia = {
+    cotizacion: "bg-cyan-50 text-cyan-700",
+    pagado: "bg-emerald-50 text-emerald-700",
+    pendiente: "bg-amber-50 text-amber-700",
+  }[estado];
+  const texto = { cotizacion: "Cotización", pagado: "Pagado", pendiente: "Pendiente" }[estado];
+  const iniciales = nombre.split(" ").map((p) => p[0]).slice(0, 2).join("");
+  return (
+    <li className={`${nueva ? "hero-fila-nueva border-cyan-300 bg-cyan-50/60 ring-1 ring-cyan-200" : "border-slate-200/80 bg-white"} flex items-center gap-3 rounded-xl border px-3 py-2.5 text-sm`}>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-medium text-slate-600">{iniciales}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium text-slate-900">{nombre}</span>
+        <span className="block truncate text-xs text-slate-500">{destino}</span>
+      </span>
+      <span className="text-right">
+        <span className="block text-xs font-medium text-slate-900">{monto}</span>
+        <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${insignia}`}>{texto}</span>
+      </span>
+    </li>
+  );
+}
+
 function MaquetaHero() {
   const barras = [8, 14, 10, 18, 12, 20, 9, 16, 11, 7];
   return (
@@ -87,17 +120,11 @@ function MaquetaHero() {
       <div
         className="rounded-[2rem] border border-slate-200 bg-white p-3 shadow-2xl shadow-cyan-900/10"
         role="img"
-        aria-label="Ejemplo: Voyage lee un PDF y una nota de voz reenviados por WhatsApp y propone la cotización para que la confirmes."
+        aria-label="Ejemplo: Voyage lee un PDF y una nota de voz reenviados por WhatsApp, propone la cotización, tú la confirmas y queda como una fila nueva en la lista de viajes de tu CRM."
       >
-        <div className="relative h-[22.5rem] overflow-hidden rounded-[1.5rem] bg-slate-50">
+        <div className="relative h-[24rem] overflow-hidden rounded-[1.5rem] bg-slate-50">
           <div className="hero-etapa-chat absolute inset-0 p-4">
-            <div className="mb-4 flex items-center gap-2 border-b border-slate-200/80 pb-3">
-              <span className="flex size-8 items-center justify-center rounded-full bg-cyan-500 text-sm font-semibold text-white">V</span>
-              <div>
-                <p className="text-sm font-semibold text-slate-900">Voyage</p>
-                <p className="text-xs text-slate-500">asistente de tu agencia</p>
-              </div>
-            </div>
+            <CabeceraMaqueta subtitulo="asistente de tu agencia" />
             <div className="space-y-3 text-sm">
               <div className="hero-b1 ml-auto flex w-fit max-w-[85%] items-center gap-2 rounded-2xl rounded-br-sm bg-cyan-600 px-3.5 py-2.5 text-white">
                 <FileText className="size-4 shrink-0" aria-hidden />
@@ -124,13 +151,7 @@ function MaquetaHero() {
           </div>
 
           <div className="hero-etapa-tarjeta absolute inset-0 flex flex-col p-4 opacity-0">
-            <div className="mb-4 flex items-center gap-2 border-b border-slate-200/80 pb-3">
-              <span className="flex size-8 items-center justify-center rounded-full bg-cyan-500 text-sm font-semibold text-white">V</span>
-              <div>
-                <p className="text-sm font-semibold text-slate-900">Voyage</p>
-                <p className="text-xs text-slate-500">¿La registro así?</p>
-              </div>
-            </div>
+            <CabeceraMaqueta subtitulo="¿La registro así?" />
             <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
               <p className="font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">Cotización</p>
               <dl className="mt-3 space-y-2.5 text-sm">
@@ -150,6 +171,17 @@ function MaquetaHero() {
               </div>
             </div>
           </div>
+
+          <div className="hero-etapa-lista absolute inset-0 flex flex-col p-4 opacity-0">
+            <CabeceraMaqueta subtitulo="Tu panel · Viajes" />
+            <p className="mb-2 font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">Viajes recientes</p>
+            <ul className="space-y-2">
+              <FilaViaje nombre="Laura Mendoza" destino="Cancún" monto="$45,000" estado="cotizacion" nueva />
+              <FilaViaje nombre="Diego Ríos" destino="Los Cabos" monto="$62,000" estado="pagado" />
+              <FilaViaje nombre="Carmen Ortega" destino="Mérida" monto="$31,000" estado="pendiente" />
+              <FilaViaje nombre="Ana Torres" destino="Oaxaca" monto="$18,500" estado="cotizacion" />
+            </ul>
+          </div>
         </div>
       </div>
       <p className="mt-3 text-center text-xs text-slate-500">Ejemplo con datos ficticios</p>
@@ -157,35 +189,34 @@ function MaquetaHero() {
   );
 }
 
-function BadgeEstado({ pagado }: { pagado: boolean }) {
-  return pagado ? (
-    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
-      <Check className="size-3" aria-hidden /> Pagado
-    </span>
-  ) : (
-    <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">Pendiente</span>
-  );
+/** Las miniaturas de la cuadrícula: la apariencia de la interfaz del panel (etiqueta en mayúsculas, cifra, filas), con datos de ejemplo. */
+function EtiquetaPanel({ children }: { children: React.ReactNode }) {
+  return <p className="font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">{children}</p>;
 }
 
-/** Las miniaturas del producto de la cuadrícula: hechas con datos de ejemplo. */
-function MiniCobros() {
+function MiniSeguimientos() {
   const filas = [
-    { quien: "Diego Ríos", monto: "$62,000", pagado: true },
-    { quien: "Carmen Ortega", monto: "$31,000", pagado: false },
-    { quien: "Laura Mendoza", monto: "$12,500", pagado: false },
+    { nombre: "Laura Mendoza", destino: "Cancún", hace: "hace 3 días" },
+    { nombre: "Carmen Ortega", destino: "Mérida", hace: "hace 5 días" },
+    { nombre: "Ana Torres", destino: "Oaxaca", hace: "hace 6 días" },
   ];
   return (
-    <ul className="mt-5 divide-y divide-slate-100 rounded-xl border border-slate-200/80 bg-white">
-      {filas.map(({ quien, monto, pagado }) => (
-        <li key={quien} className="flex items-center gap-3 px-3 py-3 text-sm">
-          <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium text-slate-900">{quien}</span>
-            <span className="block text-xs text-slate-500">{monto}</span>
-          </span>
-          <BadgeEstado pagado={pagado} />
-        </li>
-      ))}
-    </ul>
+    <div className="mt-5 rounded-xl border border-slate-200/80 bg-white p-4">
+      <EtiquetaPanel>Cotizaciones por seguir</EtiquetaPanel>
+      <ul className="mt-3 divide-y divide-slate-100">
+        {filas.map(({ nombre, destino, hace }) => (
+          <li key={nombre} className="flex items-center gap-3 py-2.5 text-sm">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium text-slate-900">{nombre}</span>
+              <span className="block truncate text-xs text-slate-500">{destino} · {hace}</span>
+            </span>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700" aria-hidden>
+              <MessageCircle className="size-4" />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -197,8 +228,9 @@ function MiniComisiones() {
   ];
   return (
     <div className="mt-5 rounded-xl border border-slate-200/80 bg-white p-4">
-      <p className="text-xs text-slate-500">Este mes</p>
-      <p className="text-2xl font-semibold tracking-tight text-slate-950">$16,700</p>
+      <EtiquetaPanel>Comisión</EtiquetaPanel>
+      <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">$16,700 <span className="text-xs font-normal text-slate-500">MXN</span></p>
+      <p className="text-xs text-emerald-700">↗ +18% · vs mes pasado</p>
       <div className="mt-4 flex items-end gap-3">
         {meses.map(({ mes, alto, valor }) => (
           <div key={mes} className="flex flex-1 flex-col items-center justify-end gap-1">
@@ -212,46 +244,26 @@ function MiniComisiones() {
   );
 }
 
-function MiniRegistro() {
+function MiniCobros() {
+  const filas = [
+    { nombre: "Diego Ríos", dato: "Pagó $62,000", insignia: "Pagado", clase: "bg-emerald-50 text-emerald-700" },
+    { nombre: "Carmen Ortega", dato: "Falta $31,000", insignia: "Esta semana", clase: "bg-amber-50 text-amber-700" },
+    { nombre: "Laura Mendoza", dato: "Falta $12,500", insignia: "Vencido", clase: "bg-red-50 text-red-700" },
+  ];
   return (
-    <div className="mt-5 grid gap-3 sm:grid-cols-2">
-      <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50 p-3 text-sm">
-        <div className="ml-auto flex w-fit items-center gap-2 rounded-xl rounded-br-sm bg-cyan-600 px-3 py-2 text-white">
-          <ImagenIcono className="size-4" aria-hidden /> pantallazo.png
-        </div>
-        <div className="w-fit max-w-[90%] rounded-xl rounded-bl-sm bg-white px-3 py-2 text-slate-800 shadow-sm">¿Registro la venta de Diego Ríos a Los Cabos?</div>
-      </div>
-      <div className="rounded-xl border border-slate-200/80 bg-white p-3 text-sm">
-        <p className="font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">Venta registrada</p>
-        <p className="mt-1 font-semibold text-slate-900">Diego Ríos · Los Cabos</p>
-        <dl className="mt-2 space-y-1 text-xs text-slate-600">
-          <div className="flex justify-between"><dt>Precio</dt><dd className="font-medium text-slate-900">$62,000</dd></div>
-          <div className="flex justify-between"><dt>Comisión</dt><dd className="font-medium text-slate-900">$4,500</dd></div>
-          <div className="flex justify-between"><dt>Paga antes del</dt><dd className="font-medium text-slate-900">30 nov</dd></div>
-        </dl>
-      </div>
-    </div>
-  );
-}
-
-function MiniDocumentosYRecordatorios() {
-  return (
-    <div className="mt-5 grid gap-3 sm:grid-cols-2">
-      <ul className="space-y-2">
-        {["itinerario-cancun.pdf", "voucher-hotel.pdf"].map((nombre) => (
-          <li key={nombre} className="flex items-center gap-2.5 rounded-lg border border-slate-200/80 bg-white px-3 py-2.5 text-sm text-slate-800">
-            <FileText className="size-4 shrink-0 text-cyan-600" aria-hidden />
-            <span className="truncate">{nombre}</span>
+    <div className="mt-5 rounded-xl border border-slate-200/80 bg-white p-4">
+      <EtiquetaPanel>Cobros</EtiquetaPanel>
+      <ul className="mt-3 divide-y divide-slate-100">
+        {filas.map(({ nombre, dato, insignia, clase }) => (
+          <li key={nombre} className="flex items-center gap-3 py-2.5 text-sm">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium text-slate-900">{nombre}</span>
+              <span className="block text-xs text-slate-500">{dato}</span>
+            </span>
+            <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${clase}`}>{insignia}</span>
           </li>
         ))}
       </ul>
-      <div className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50/60 px-3.5 py-3 text-sm">
-        <Bell className="size-4 shrink-0 text-amber-700" aria-hidden />
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium text-slate-900">Pagar a Mayoreo Sol</span>
-          <span className="block text-xs text-amber-800">Vence el viernes 24</span>
-        </span>
-      </div>
     </div>
   );
 }
@@ -295,13 +307,13 @@ export function Landing() {
                 El CRM que <span className="text-cyan-600">se llena solo</span>, desde WhatsApp.
               </h1>
               <p className="mt-5 max-w-lg text-lg leading-relaxed text-slate-600">
-                Reenvía un audio, un PDF o un mensaje. Voyage los convierte en cotizaciones, pagos y comisiones organizadas. Sin escribir una sola línea.
+                Reenvía un audio, un documento o un mensaje. Voyage los convierte en cotizaciones, pagos y comisiones organizadas. Sin escribir una sola línea.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <BotonDemo className={BOTON_PRIMARIO} />
                 <a href="#producto" className={BOTON_SECUNDARIO}>Ver el producto</a>
               </div>
-              <p className="mt-4 text-sm text-slate-500">Nada se guarda sin tu visto bueno.</p>
+              <p className="mt-4 text-sm text-slate-500">Nada se guarda sin tu confirmación.</p>
             </div>
             <div>
               <MaquetaHero />
@@ -349,17 +361,14 @@ export function Landing() {
           <div className={SECCION}>
             <h2 className={TITULO}>Tu operación, a la vista</h2>
             <ul className="mt-12 grid gap-5 md:grid-cols-3">
-              <Pieza icono={CheckCircle2} titulo="Registro por WhatsApp" texto="Reenvías, revisas y queda guardado." className="md:col-span-2">
-                <MiniRegistro />
+              <Pieza icono={MessageCircle} titulo="Seguimientos" texto="Las cotizaciones por seguir, con su mensaje de WhatsApp listo.">
+                <MiniSeguimientos />
               </Pieza>
-              <Pieza icono={Wallet} titulo="Cobros y saldos" texto="Quién ya pagó y quién falta.">
-                <MiniCobros />
-              </Pieza>
-              <Pieza icono={Receipt} titulo="Comisiones por mes" texto="Cuánto ganas, venta por venta.">
+              <Pieza icono={Receipt} titulo="Comisiones" texto="Cuánto ganas, mes con mes.">
                 <MiniComisiones />
               </Pieza>
-              <Pieza icono={Files} titulo="Documentos y recordatorios" texto="Cada archivo en su viaje, y tus fechas a la vista." className="md:col-span-2">
-                <MiniDocumentosYRecordatorios />
+              <Pieza icono={Wallet} titulo="Control de cobros" texto="Quién ya pagó, quién falta y qué venció.">
+                <MiniCobros />
               </Pieza>
             </ul>
             <p className="mt-6 text-xs text-slate-500">Los nombres y las cifras de estas miniaturas son de ejemplo.</p>
@@ -380,8 +389,8 @@ export function Landing() {
             <div className="flex gap-4">
               <Users className="mt-1 size-6 shrink-0 text-cyan-600" aria-hidden />
               <div>
-                <h3 className="text-xl font-semibold">Cada quien ve lo suyo</h3>
-                <p className="mt-2 leading-relaxed text-slate-600">Tu equipo escribe desde su WhatsApp y tú decides qué ve cada persona. Los datos son solo de tu agencia.</p>
+                <h3 className="text-xl font-semibold">Permisos por persona</h3>
+                <p className="mt-2 leading-relaxed text-slate-600">Tu equipo escribe desde su WhatsApp y tú decides qué información ve cada persona. Los datos son solo de tu agencia.</p>
               </div>
             </div>
           </div>
