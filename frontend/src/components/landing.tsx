@@ -45,12 +45,10 @@ import { SelectorDeTema } from "@/components/tema";
 const VIDEOS: { demo: string | null } = { demo: null };
 const CONTACTO_HREF: string | null = "https://wa.me/525518542255?text=" + encodeURIComponent("Hola, quiero ver una demostración de Voyage");   // el WhatsApp de Edgar (2026-10-18)
 
-const FORMAS_DEL_CLIENTE: { icono: LucideIcon; texto: string }[] = [
+const FORMAS: { icono: LucideIcon; texto: string }[] = [
   { icono: ClipboardPaste, texto: "Mensaje de texto" },
   { icono: Mic, texto: "Nota de voz" },
   { icono: MessageCircle, texto: "Chat exportado" },
-];
-const FORMAS_YA_COTIZADO: { icono: LucideIcon; texto: string }[] = [
   { icono: FileText, texto: "PDF" },
   { icono: ImagenIcono, texto: "Captura" },
   { icono: Link2, texto: "Enlace" },
@@ -296,22 +294,6 @@ function MiniCobros() {
   );
 }
 
-function GrupoFormas({ titulo, formas }: { titulo: string; formas: { icono: LucideIcon; texto: string }[] }) {
-  return (
-    <div>
-      <p className="font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">{titulo}</p>
-      <ul className="mt-3 flex flex-wrap gap-2.5">
-        {formas.map(({ icono: Icono, texto }) => (
-          <li key={texto} className="flex min-h-11 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm text-slate-800">
-            <Icono className="size-4 text-cyan-600" aria-hidden />
-            {texto}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 function Pieza({ icono: Icono, titulo, texto, className = "", children }: { icono: LucideIcon; titulo: string; texto: string; className?: string; children?: React.ReactNode }) {
   return (
     <li className={`${TARJETA} flex flex-col p-6 ${className}`}>
@@ -371,7 +353,7 @@ export function Landing() {
             <div className={`${TARJETA} bg-slate-50 p-7`}>
               <p className="font-mono text-xs uppercase tracking-[.16em] text-slate-500">Antes</p>
               <p className="mt-3 text-xl font-semibold">Los clientes escriben a todas horas.</p>
-              <p className="mt-2 leading-relaxed text-slate-600">Una cotización se entierra entre cientos de mensajes y, cuando se busca, el cliente ya compró con otro.</p>
+              <p className="mt-2 leading-relaxed text-slate-600">Una cotización se entierra entre cientos de mensajes y, cuando se busca, el cliente ya compró en otra agencia.</p>
             </div>
             <div className="rounded-2xl border border-cyan-200 bg-cyan-50/60 p-7">
               <p className="font-mono text-xs uppercase tracking-[.16em] text-cyan-700">Con Voyage</p>
@@ -380,11 +362,15 @@ export function Landing() {
             </div>
           </div>
           <div className="mt-10">
-            <p className="text-sm font-medium text-slate-600">Se reenvía lo que ya se tiene</p>
-            <div className="mt-4 grid gap-6 sm:grid-cols-2">
-              <GrupoFormas titulo="Lo que escribe o dice el cliente" formas={FORMAS_DEL_CLIENTE} />
-              <GrupoFormas titulo="Lo que ya se cotizó" formas={FORMAS_YA_COTIZADO} />
-            </div>
+            <p className="text-sm font-medium text-slate-600">Voyage lee todo esto</p>
+            <ul className="mt-4 flex flex-wrap gap-2.5">
+              {FORMAS.map(({ icono: Icono, texto }) => (
+                <li key={texto} className="flex min-h-11 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm text-slate-800">
+                  <Icono className="size-4 text-cyan-600" aria-hidden />
+                  {texto}
+                </li>
+              ))}
+            </ul>
           </div>
         </section>
 
@@ -417,7 +403,7 @@ export function Landing() {
 
         <section className={SECCION}>
           <h2 className={TITULO}>El control es de la agencia.</h2>
-          <p className="mt-4 max-w-2xl text-lg leading-relaxed text-slate-600">Voyage procesa el mensaje, pero nada se guarda hasta que se confirma.</p>
+          <p className="mt-4 max-w-2xl text-lg leading-relaxed text-slate-600">Voyage procesa el mensaje, pero nada se guarda hasta confirmar.</p>
           <div className="mt-10 grid gap-10 md:grid-cols-2">
             <div className="flex gap-4">
               <ShieldCheck className="mt-1 size-6 shrink-0 text-cyan-600" aria-hidden />
