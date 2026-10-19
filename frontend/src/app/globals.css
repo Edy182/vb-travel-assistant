@@ -305,3 +305,27 @@ html[data-tema="rosa"] .marca-brujula { color: #e11d48; }
 /* La página pública (components/landing.tsx) usa la escala normal de Tailwind: el 62.5% de arriba es la escala del panel. Sin JavaScript y sin parpadeo:
    el selector mira si la página trae la clase, y vale desde la primera pintura. */
 html:has(.landing-raiz) { font-size: 100%; }
+
+/* La simulación del hero de la landing (components/landing.tsx, MaquetaHero): un ciclo de 11 s. Chat con un PDF y una nota de voz (0-52 %), barrido cian de lectura (30-52 %),
+   la propuesta con sus datos (60-92 %) y la confirmación (78 %). Con «reducir movimiento» no hay ciclo: se ve solo la propuesta confirmada. */
+@keyframes hero-etapa-chat { 0%, 2% { opacity: 0; transform: translateY(8px); } 6%, 52% { opacity: 1; transform: none; } 58%, 100% { opacity: 0; transform: translateY(-6px); } }
+@keyframes hero-etapa-tarjeta { 0%, 56% { opacity: 0; transform: translateY(10px); } 62%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; transform: translateY(-4px); } }
+@keyframes hero-b1 { 0%, 6% { opacity: 0; transform: translateY(8px); } 12%, 100% { opacity: 1; transform: none; } }
+@keyframes hero-b2 { 0%, 18% { opacity: 0; transform: translateY(8px); } 24%, 100% { opacity: 1; transform: none; } }
+@keyframes hero-leyendo { 0%, 30% { opacity: 0; transform: translateY(6px); } 35%, 100% { opacity: 1; transform: none; } }
+@keyframes hero-barrido { 0%, 32% { opacity: 0; transform: translateY(-100%); } 36% { opacity: 1; } 52% { opacity: 1; transform: translateY(360px); } 54%, 100% { opacity: 0; transform: translateY(360px); } }
+@keyframes hero-boton { 0%, 70% { opacity: 1; transform: scale(1); } 73% { transform: scale(.96); } 76% { opacity: 1; transform: scale(1); } 78%, 100% { opacity: 0; } }
+@keyframes hero-ok { 0%, 78% { opacity: 0; transform: scale(.94); } 82%, 100% { opacity: 1; transform: none; } }
+.hero-etapa-chat { animation: hero-etapa-chat 11s ease-in-out infinite; }
+.hero-etapa-tarjeta { animation: hero-etapa-tarjeta 11s ease-in-out infinite; }
+.hero-b1 { animation: hero-b1 11s ease-out infinite; }
+.hero-b2 { animation: hero-b2 11s ease-out infinite; }
+.hero-leyendo { animation: hero-leyendo 11s ease-out infinite; }
+.hero-barrido { animation: hero-barrido 11s linear infinite; }
+.hero-boton { animation: hero-boton 11s ease-in-out infinite; }
+.hero-ok { animation: hero-ok 11s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .hero-etapa-chat, .hero-b1, .hero-b2, .hero-leyendo, .hero-barrido, .hero-boton, .hero-etapa-tarjeta, .hero-ok { animation: none; }
+  .hero-etapa-chat, .hero-barrido, .hero-boton { opacity: 0; }
+  .hero-etapa-tarjeta, .hero-ok { opacity: 1; }
+}
