@@ -120,11 +120,11 @@ function MaquetaHero() {
       <div
         className="rounded-[2rem] border border-slate-200 bg-white p-3 shadow-2xl shadow-cyan-900/10"
         role="img"
-        aria-label="Ejemplo: Voyage lee un PDF y una nota de voz reenviados por WhatsApp, propone la cotización, tú la confirmas y queda como una fila nueva en la lista de viajes de tu CRM."
+        aria-label="Ejemplo: Voyage lee un PDF y una nota de voz reenviados por WhatsApp, propone la cotización, se confirma y queda como una fila nueva en la lista de viajes del CRM."
       >
         <div className="relative h-[24rem] overflow-hidden rounded-[1.5rem] bg-slate-50">
           <div className="hero-etapa-chat absolute inset-0 p-4">
-            <CabeceraMaqueta subtitulo="asistente de tu agencia" />
+            <CabeceraMaqueta subtitulo="asistente de la agencia" />
             <div className="space-y-3 text-sm">
               <div className="hero-b1 ml-auto flex w-fit max-w-[85%] items-center gap-2 rounded-2xl rounded-br-sm bg-cyan-600 px-3.5 py-2.5 text-white">
                 <FileText className="size-4 shrink-0" aria-hidden />
@@ -167,13 +167,13 @@ function MaquetaHero() {
                 <span className="flex flex-1 items-center justify-center rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700">Corregir</span>
               </div>
               <div className="hero-ok absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-emerald-50 text-sm font-semibold text-emerald-700 opacity-0">
-                <Check className="size-4" aria-hidden /> Guardada en tu panel
+                <Check className="size-4" aria-hidden /> Guardada en el panel
               </div>
             </div>
           </div>
 
           <div className="hero-etapa-lista absolute inset-0 flex flex-col p-4 opacity-0">
-            <CabeceraMaqueta subtitulo="Tu panel · Viajes" />
+            <CabeceraMaqueta subtitulo="Panel · Viajes" />
             <p className="mb-2 font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">Viajes recientes</p>
             <ul className="space-y-2">
               <FilaViaje nombre="Laura Mendoza" destino="Cancún" monto="$45,000" estado="cotizacion" nueva />
@@ -307,13 +307,13 @@ export function Landing() {
                 El CRM que <span className="text-cyan-600">se llena solo</span>, desde WhatsApp.
               </h1>
               <p className="mt-5 max-w-lg text-lg leading-relaxed text-slate-600">
-                Reenvía un audio, un documento o un mensaje. Voyage los convierte en cotizaciones, pagos y comisiones organizadas. Sin escribir una sola línea.
+                Un audio, un documento o un mensaje reenviado, y Voyage lo convierte en cotizaciones, pagos y comisiones organizadas. Sin escribir una sola línea.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <BotonDemo className={BOTON_PRIMARIO} />
                 <a href="#producto" className={BOTON_SECUNDARIO}>Ver el producto</a>
               </div>
-              <p className="mt-4 text-sm text-slate-500">Nada se guarda sin tu confirmación.</p>
+              <p className="mt-4 text-sm text-slate-500">Nada se guarda sin confirmación.</p>
             </div>
             <div>
               <MaquetaHero />
@@ -326,17 +326,17 @@ export function Landing() {
           <div className="mt-12 grid gap-5 md:grid-cols-2">
             <div className={`${TARJETA} bg-slate-50 p-7`}>
               <p className="font-mono text-xs uppercase tracking-[.16em] text-slate-500">Antes</p>
-              <p className="mt-3 text-xl font-semibold">Tus clientes te escriben a todas horas.</p>
-              <p className="mt-2 leading-relaxed text-slate-600">Una cotización se entierra entre cientos de mensajes. Cuando la buscas, el cliente ya compró con otro.</p>
+              <p className="mt-3 text-xl font-semibold">Los clientes escriben a todas horas.</p>
+              <p className="mt-2 leading-relaxed text-slate-600">Una cotización se entierra entre cientos de mensajes y, cuando se busca, el cliente ya compró con otro.</p>
             </div>
             <div className="rounded-2xl border border-cyan-200 bg-cyan-50/60 p-7">
               <p className="font-mono text-xs uppercase tracking-[.16em] text-cyan-700">Con Voyage</p>
-              <p className="mt-3 text-xl font-semibold">Reenvías el mensaje y queda en orden.</p>
+              <p className="mt-3 text-xl font-semibold">El mensaje se reenvía y queda en orden.</p>
               <p className="mt-2 leading-relaxed text-slate-700">Quién es, a dónde va, cuánto es y qué falta cobrar. Todo en un solo lugar.</p>
             </div>
           </div>
           <div className="mt-10">
-            <p className="text-sm font-medium text-slate-600">Reenvía lo que ya tienes, tal como te llegó</p>
+            <p className="text-sm font-medium text-slate-600">Se reenvía tal como llegó</p>
             <ul className="mt-4 flex flex-wrap gap-2.5">
               {FORMAS.map(({ icono: Icono, texto }) => (
                 <li key={texto} className="flex min-h-11 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm text-slate-800">
@@ -359,12 +359,12 @@ export function Landing() {
 
         <section id="producto" className="scroll-mt-16 border-y border-slate-200/80 bg-slate-50">
           <div className={SECCION}>
-            <h2 className={TITULO}>Tu operación, a la vista</h2>
+            <h2 className={TITULO}>La operación, a la vista</h2>
             <ul className="mt-12 grid gap-5 md:grid-cols-3">
-              <Pieza icono={MessageCircle} titulo="Seguimientos" texto="Las cotizaciones por seguir, con su mensaje de WhatsApp listo.">
+              <Pieza icono={MessageCircle} titulo="Seguimientos" texto="Cotizaciones por seguir, con el mensaje de WhatsApp listo.">
                 <MiniSeguimientos />
               </Pieza>
-              <Pieza icono={Receipt} titulo="Comisiones" texto="Cuánto ganas, mes con mes.">
+              <Pieza icono={Receipt} titulo="Comisiones" texto="Cuánto se gana, mes con mes.">
                 <MiniComisiones />
               </Pieza>
               <Pieza icono={Wallet} titulo="Control de cobros" texto="Quién ya pagó, quién falta y qué venció.">
@@ -376,21 +376,21 @@ export function Landing() {
         </section>
 
         <section className={SECCION}>
-          <h2 className={TITULO}>Tú mantienes el control.</h2>
-          <p className="mt-4 max-w-2xl text-lg leading-relaxed text-slate-600">Voyage procesa tu mensaje, pero nada se guarda hasta que tú le das el visto bueno.</p>
+          <h2 className={TITULO}>El control es de la agencia.</h2>
+          <p className="mt-4 max-w-2xl text-lg leading-relaxed text-slate-600">Voyage procesa el mensaje, pero nada se guarda hasta que se confirma.</p>
           <div className="mt-10 grid gap-10 md:grid-cols-2">
             <div className="flex gap-4">
               <ShieldCheck className="mt-1 size-6 shrink-0 text-cyan-600" aria-hidden />
               <div>
-                <h3 className="text-xl font-semibold">Corriges antes de guardar</h3>
-                <p className="mt-2 leading-relaxed text-slate-600">Si algo no quedó bien, lo cambias en el mismo chat.</p>
+                <h3 className="text-xl font-semibold">Corrección antes de guardar</h3>
+                <p className="mt-2 leading-relaxed text-slate-600">Si algo no quedó bien, se cambia en el mismo chat.</p>
               </div>
             </div>
             <div className="flex gap-4">
               <Users className="mt-1 size-6 shrink-0 text-cyan-600" aria-hidden />
               <div>
                 <h3 className="text-xl font-semibold">Permisos por persona</h3>
-                <p className="mt-2 leading-relaxed text-slate-600">Tu equipo escribe desde su WhatsApp y tú decides qué información ve cada persona. Los datos son solo de tu agencia.</p>
+                <p className="mt-2 leading-relaxed text-slate-600">El equipo escribe desde WhatsApp y la administración decide qué información ve cada persona. Los datos son solo de la agencia.</p>
               </div>
             </div>
           </div>
@@ -398,8 +398,8 @@ export function Landing() {
 
         <section className="border-t border-slate-200/80 bg-slate-50">
           <div className="mx-auto max-w-3xl px-5 py-20 text-center md:py-32">
-            <h2 className="text-3xl font-semibold tracking-tight sm:text-5xl">Tu agencia, en orden.</h2>
-            <p className="mt-4 text-lg text-slate-600">Te enseñamos Voyage con tus propias cotizaciones.</p>
+            <h2 className="text-3xl font-semibold tracking-tight sm:text-5xl">La agencia, en orden.</h2>
+            <p className="mt-4 text-lg text-slate-600">Una demostración con cotizaciones reales de la agencia.</p>
             <div className="mt-8 flex flex-wrap justify-center gap-3">
               <BotonDemo className={BOTON_PRIMARIO} />
               <Link href="/login" className={BOTON_SECUNDARIO}>Entrar al panel</Link>

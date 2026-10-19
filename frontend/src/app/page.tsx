@@ -8,7 +8,7 @@ import { Landing } from "@/components/landing";
 
 export const metadata: Metadata = {
   title: "Voyage: el CRM que se llena solo, desde WhatsApp",
-  description: "El asistente inteligente de tu agencia de viajes: convierte tus capturas, PDFs, audios y chats de WhatsApp en cotizaciones, ventas, cobros y comisiones dentro de tu CRM.",
+  description: "El asistente inteligente de la agencia de viajes: convierte capturas, documentos, audios y chats de WhatsApp en cotizaciones, ventas, cobros y comisiones dentro del CRM.",
 };
 
 export default function Inicio() {
