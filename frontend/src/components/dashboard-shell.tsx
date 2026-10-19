@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Menu } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Sidebar } from "@/components/sidebar";
-import { VoyageWordmark } from "@/components/logo";
+import { VoyageLogo } from "@/components/logo";
 import { SISTEMA } from "@/components/tremor/shell";
 import { BarraSuperior } from "@/components/buscador";
 import { BarraInferior } from "@/components/barra-inferior";
@@ -80,7 +80,13 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         >
           <Menu className="h-5 w-5" strokeWidth={1.75} />
         </button>
-        <VoyageWordmark className="text-rose-600" />
+        {/* La misma marca que el menú de la computadora (ficha cian con la brújula oscura). */}
+        <div className="flex items-center gap-2.5">
+          <div className="flex size-8 items-center justify-center rounded-lg bg-cyan-300 text-gray-900 shadow-[0_0_24px_rgba(34,211,238,.3)]">
+            <VoyageLogo size={18} />
+          </div>
+          <span className="text-sm font-semibold tracking-tight text-gray-900">Voyage</span>
+        </div>
         {nombre ? (
           <Link href="/dashboard/cuenta" aria-label="Mi cuenta" className="ml-auto flex size-11 items-center justify-center rounded-full transition active:scale-95">
             <Avatar className="size-8">
