@@ -65,9 +65,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         onToggleCollapsed={toggleCollapsed}
       />
 
-      {/* Mobile-only top bar with hamburger + brand. */}
+      {/* Mobile-only top bar: hamburger on the left, the brand centered, the avatar on the right (three equal columns keep the brand centered). */}
       <div
-        className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 border-b border-white/60 bg-white/85 px-4 backdrop-blur-2xl md:hidden"
+        className="fixed inset-x-0 top-0 z-30 grid h-14 grid-cols-[44px_1fr_44px] items-center border-b border-white/60 bg-white/85 px-4 backdrop-blur-2xl md:hidden"
         style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.03)" }}
       >
         <button
@@ -81,14 +81,14 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           <Menu className="h-5 w-5" strokeWidth={1.75} />
         </button>
         {/* La misma marca que el menú de la computadora (ficha cian con la brújula oscura). */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center justify-center gap-2.5">
           <div className="flex size-8 items-center justify-center rounded-lg bg-cyan-300 text-gray-900 shadow-[0_0_24px_rgba(34,211,238,.3)]">
             <VoyageLogo size={18} />
           </div>
           <span className="text-sm font-semibold tracking-tight text-gray-900">Voyage</span>
         </div>
         {nombre ? (
-          <Link href="/dashboard/cuenta" aria-label="Mi cuenta" className="ml-auto flex size-11 items-center justify-center rounded-full transition active:scale-95">
+          <Link href="/dashboard/cuenta" aria-label="Mi cuenta" className="flex size-11 items-center justify-center justify-self-end rounded-full transition active:scale-95">
             <Avatar className="size-8">
               <AvatarFallback className="bg-slate-100 text-xs">{iniciales}</AvatarFallback>
             </Avatar>
