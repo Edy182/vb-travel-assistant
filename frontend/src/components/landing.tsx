@@ -224,7 +224,7 @@ function HeroConFoto() {
           <img src={VIDEO_HERO ? POSTER_HERO : FOTO_HERO} alt="Una agente de viajes sonríe mientras revisa su teléfono" className={`absolute inset-0 size-full object-cover ${VIDEO_HERO ? "hidden brightness-110 saturate-105 motion-reduce:block" : ""}`} fetchPriority="high" />
           {VIDEO_HERO ? <video src={VIDEO_HERO} poster={POSTER_HERO} autoPlay muted loop playsInline preload="metadata" aria-hidden className="absolute inset-0 size-full object-cover brightness-110 saturate-105 motion-reduce:hidden" /> : null}
         </div>
-        <div className="relative -mt-16 px-2 sm:absolute sm:-bottom-24 sm:right-4 sm:mt-0 sm:w-[max(72%,21rem)] sm:origin-bottom-right sm:scale-90 sm:px-0 sm:[@media(max-height:860px)]:scale-[0.78] sm:[@media(max-height:760px)]:scale-[0.66]">
+        <div className="relative -mt-16 px-2 sm:absolute sm:-bottom-24 sm:right-3 sm:mt-0 sm:w-[max(58%,19rem)] sm:origin-bottom-right sm:scale-[0.8] sm:px-0 sm:[@media(max-height:860px)]:scale-[0.72] sm:[@media(max-height:760px)]:scale-[0.62]">
           <MaquetaHero cristal />
         </div>
       </div>
