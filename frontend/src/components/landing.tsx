@@ -1,10 +1,12 @@
 /**
  * La página pública de Voyage (2026-10-18, Edgar: nombre «Voyage», sin precios por ahora, videos hechos con IA).
  *
- * La idea (Edgar, 2026-10-18): las agencias ya trabajan en WhatsApp y su CRM vive aparte, así que los datos quedan regados y el dinero se escapa. Voyage es el CRM que se llena solo
- * a partir de cómo ya trabajan: «El CRM que se llena solo, desde WhatsApp» y «Que nada se pierda en el chat». Antes registrar era llenar campo por campo en la computadora;
- * si no había tiempo, no había registro ni CRM: de ahí «Lo que no se captura, no existe». Estructura de
- * conversión (hero, franja de formas de entrada, tres beneficios, cuadrícula de producto, cierre), con la letra y el color del producto.
+ * La idea (Edgar, 2026-10-18): las agencias ya trabajan en WhatsApp y su CRM vive aparte, así que los datos quedan regados y las ventas se pierden enterradas en los chats. Voyage es el
+ * CRM que se llena solo a partir de cómo ya trabajan: «El CRM que se llena solo, desde WhatsApp» y «Que nada se pierda en el chat». Antes registrar era llenar campo por campo en la
+ * computadora; si no había tiempo, no había registro ni CRM.
+ *
+ * Voz: frases cortas y español natural, enfocadas en el alivio del agente, sin «capturar» ni «flujos de trabajo».
+ * Cinco bloques (más el encabezado y el pie): hero, antes y ahora (con las formas de reenviar), cuadrícula del producto, control y cierre.
  *
  * Todo lo que dice sale de lo que el producto hace hoy. Por eso NO hay: cifras de uso o de ahorro de tiempo (no se han medido), «prueba gratis», precios
  * (no están decididos), PDFs de cotización (Voyage no los genera) ni avisos automáticos a clientes (los mensajes de WhatsApp del panel salen ya escritos
@@ -50,12 +52,6 @@ const FORMAS: { icono: LucideIcon; texto: string }[] = [
   { icono: ClipboardPaste, texto: "Texto copiado" },
   { icono: Mic, texto: "Nota de voz" },
   { icono: MessageCircle, texto: "Chat exportado" },
-];
-
-const BENEFICIOS: { icono: LucideIcon; titulo: string; texto: string }[] = [
-  { icono: CheckCircle2, titulo: "Todo queda registrado", texto: "Las cotizaciones y las ventas pasan del chat a tu CRM, con cliente, fechas, precio y proveedor." },
-  { icono: CalendarDays, titulo: "Sabes qué cobrar y cuándo", texto: "Cada abono se anota. Ves cuánto falta por cobrar y qué día vence." },
-  { icono: Wallet, titulo: "Tu comisión, a la vista", texto: "Cuánto ganas por venta y por mes, sin hojas de cálculo." },
 ];
 
 const SECCION = "mx-auto max-w-6xl px-5 py-20 md:py-32";
@@ -241,13 +237,13 @@ export function Landing() {
                 El CRM que <span className="text-cyan-600">se llena solo</span>, desde WhatsApp.
               </h1>
               <p className="mt-5 max-w-lg text-lg leading-relaxed text-slate-600">
-                Voyage es el asistente inteligente de tu agencia de viajes. Convierte tus capturas, PDFs, audios y chats en cotizaciones, ventas, cobros y comisiones, sin que captures nada.
+                Reenvía un audio, un PDF o un mensaje. Voyage los convierte en cotizaciones, pagos y comisiones organizadas. Sin escribir una sola línea.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <BotonDemo className={BOTON_PRIMARIO} />
                 <a href="#producto" className={BOTON_SECUNDARIO}>Ver el producto</a>
               </div>
-              <p className="mt-4 text-sm text-slate-500">Nada se guarda hasta que tú confirmas.</p>
+              <p className="mt-4 text-sm text-slate-500">Nada se guarda sin tu visto bueno.</p>
             </div>
             <div>
               {VIDEOS.hero ? (
@@ -259,10 +255,23 @@ export function Landing() {
           </div>
         </section>
 
-        <section aria-label="Lo que puedes reenviar" className="border-y border-slate-200/80 bg-slate-50">
-          <div className="mx-auto max-w-6xl px-5 py-8">
-            <p className="text-center text-sm font-medium text-slate-600">Reenvíale lo que ya tienes, tal como llegó</p>
-            <ul className="mt-5 flex flex-wrap justify-center gap-2.5">
+        <section className={SECCION}>
+          <h2 className={TITULO}>Que nada se pierda en el chat.</h2>
+          <div className="mt-12 grid gap-5 md:grid-cols-2">
+            <div className={`${TARJETA} bg-slate-50 p-7`}>
+              <p className="font-mono text-xs uppercase tracking-[.16em] text-slate-500">Antes</p>
+              <p className="mt-3 text-xl font-semibold">Tus clientes te escriben a todas horas.</p>
+              <p className="mt-2 leading-relaxed text-slate-600">Una cotización se entierra entre cientos de mensajes. Cuando la buscas, el cliente ya compró con otro.</p>
+            </div>
+            <div className="rounded-2xl border border-cyan-200 bg-cyan-50/60 p-7">
+              <p className="font-mono text-xs uppercase tracking-[.16em] text-cyan-700">Con Voyage</p>
+              <p className="mt-3 text-xl font-semibold">Reenvías el mensaje y queda en orden.</p>
+              <p className="mt-2 leading-relaxed text-slate-700">Quién es, a dónde va, cuánto es y qué falta cobrar. Todo en un solo lugar.</p>
+            </div>
+          </div>
+          <div className="mt-10">
+            <p className="text-sm font-medium text-slate-600">Reenvía lo que ya tienes, tal como te llegó</p>
+            <ul className="mt-4 flex flex-wrap gap-2.5">
               {FORMAS.map(({ icono: Icono, texto }) => (
                 <li key={texto} className="flex min-h-11 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm text-slate-800">
                   <Icono className="size-4 text-cyan-600" aria-hidden />
@@ -271,37 +280,6 @@ export function Landing() {
               ))}
             </ul>
           </div>
-        </section>
-
-        <section className={SECCION}>
-          <h2 className={TITULO}>Lo que no se captura, no existe.</h2>
-          <div className="mt-12 grid gap-5 md:grid-cols-2">
-            <div className={`${TARJETA} bg-slate-50 p-7`}>
-              <p className="font-mono text-xs uppercase tracking-[.16em] text-slate-500">Antes</p>
-              <p className="mt-3 text-xl font-semibold">Registrar era llenar campo por campo, sentado frente a la computadora.</p>
-              <p className="mt-2 leading-relaxed text-slate-600">Si no había tiempo, no se registraba. Y sin registro no hay CRM.</p>
-            </div>
-            <div className="rounded-2xl border border-cyan-200 bg-cyan-50/60 p-7">
-              <p className="font-mono text-xs uppercase tracking-[.16em] text-cyan-700">Con Voyage</p>
-              <p className="mt-3 text-xl font-semibold">WhatsApp se vuelve tu asistente.</p>
-              <p className="mt-2 leading-relaxed text-slate-700">Reenvías lo que ya tienes y Voyage lo registra. Tú solo confirmas.</p>
-            </div>
-          </div>
-        </section>
-
-        <section className={`${SECCION} !pt-0`}>
-          <h2 className={TITULO}>Que nada se pierda en el chat.</h2>
-          <ul className="mt-12 grid gap-5 md:grid-cols-3">
-            {BENEFICIOS.map(({ icono: Icono, titulo, texto }) => (
-              <li key={titulo} className={`${TARJETA} p-7`}>
-                <span className="flex size-11 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700">
-                  <Icono className="size-5" aria-hidden />
-                </span>
-                <h3 className="mt-5 text-xl font-semibold">{titulo}</h3>
-                <p className="mt-2 leading-relaxed text-slate-600">{texto}</p>
-              </li>
-            ))}
-          </ul>
         </section>
 
         {VIDEOS.demo ? (
@@ -317,19 +295,19 @@ export function Landing() {
           <div className={SECCION}>
             <h2 className={TITULO}>Tu operación, a la vista</h2>
             <ul className="mt-12 grid gap-5 md:grid-cols-3">
-              <Pieza icono={CheckCircle2} titulo="Registro por WhatsApp" texto="De la captura a la venta guardada, con tu confirmación." className="md:col-span-2">
+              <Pieza icono={CheckCircle2} titulo="Registro por WhatsApp" texto="Reenvías, revisas y queda guardado." className="md:col-span-2">
                 <MiniRegistro />
               </Pieza>
               <Pieza icono={CalendarDays} titulo="Calendario de cobros" texto="Lo que vence y lo que sale, día por día.">
                 <MiniCalendario />
               </Pieza>
-              <Pieza icono={Wallet} titulo="Comisiones por mes" texto="Lo que ganas, venta por venta.">
+              <Pieza icono={Wallet} titulo="Comisiones por mes" texto="Cuánto ganas, venta por venta.">
                 <MiniComisiones />
               </Pieza>
-              <Pieza icono={Files} titulo="Documentos del viaje" texto="Itinerarios y vouchers, en la operación a la que pertenecen.">
+              <Pieza icono={Files} titulo="Documentos del viaje" texto="Itinerarios y vouchers, cada uno en su viaje.">
                 <MiniDocumentos />
               </Pieza>
-              <Pieza icono={Bell} titulo="Recordatorios a tu modo" texto="Pídeselos con tus propias palabras.">
+              <Pieza icono={Bell} titulo="Recordatorios a tu modo" texto="Pídeselos como se lo dirías a una persona.">
                 <MiniRecordatorio />
               </Pieza>
             </ul>
@@ -338,19 +316,21 @@ export function Landing() {
         </section>
 
         <section className={SECCION}>
-          <div className="grid gap-10 md:grid-cols-2">
+          <h2 className={TITULO}>Tú mantienes el control.</h2>
+          <p className="mt-4 max-w-2xl text-lg leading-relaxed text-slate-600">Voyage procesa tu mensaje, pero nada se guarda hasta que tú le das el visto bueno.</p>
+          <div className="mt-10 grid gap-10 md:grid-cols-2">
             <div className="flex gap-4">
               <ShieldCheck className="mt-1 size-6 shrink-0 text-cyan-600" aria-hidden />
               <div>
-                <h3 className="text-xl font-semibold">Tú decides qué se guarda</h3>
-                <p className="mt-2 leading-relaxed text-slate-600">Voyage propone y tú confirmas. Si algo no quedó bien, lo corriges en el mismo chat.</p>
+                <h3 className="text-xl font-semibold">Corriges antes de guardar</h3>
+                <p className="mt-2 leading-relaxed text-slate-600">Si algo no quedó bien, lo cambias en el mismo chat.</p>
               </div>
             </div>
             <div className="flex gap-4">
               <Users className="mt-1 size-6 shrink-0 text-cyan-600" aria-hidden />
               <div>
-                <h3 className="text-xl font-semibold">Tu equipo, con sus límites</h3>
-                <p className="mt-2 leading-relaxed text-slate-600">Cada quien escribe desde su WhatsApp. Los datos son de tu agencia, y tú decides qué ve cada persona.</p>
+                <h3 className="text-xl font-semibold">Cada quien ve lo suyo</h3>
+                <p className="mt-2 leading-relaxed text-slate-600">Tu equipo escribe desde su WhatsApp y tú decides qué ve cada persona. Los datos son solo de tu agencia.</p>
               </div>
             </div>
           </div>
@@ -359,7 +339,7 @@ export function Landing() {
         <section className="border-t border-slate-200/80 bg-slate-50">
           <div className="mx-auto max-w-3xl px-5 py-20 text-center md:py-32">
             <h2 className="text-3xl font-semibold tracking-tight sm:text-5xl">Tu agencia, en orden.</h2>
-            <p className="mt-4 text-lg text-slate-600">Te mostramos Voyage con tus propias cotizaciones.</p>
+            <p className="mt-4 text-lg text-slate-600">Te enseñamos Voyage con tus propias cotizaciones.</p>
             <div className="mt-8 flex flex-wrap justify-center gap-3">
               <BotonDemo className={BOTON_PRIMARIO} />
               <Link href="/login" className={BOTON_SECUNDARIO}>Entrar al panel</Link>
