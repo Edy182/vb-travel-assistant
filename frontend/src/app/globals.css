@@ -306,31 +306,33 @@ html[data-tema="rosa"] .marca-brujula { color: #e11d48; }
    el selector mira si la página trae la clase, y vale desde la primera pintura. */
 html:has(.landing-raiz) { font-size: 100%; }
 
-/* La simulación del hero de la landing (components/landing.tsx, MaquetaHero): un ciclo de 12 s. Chat con un PDF y una nota de voz (0-44 %), barrido cian de lectura (28-44 %),
-   la propuesta con sus datos (50-78 %) y su confirmación (60-68 %), y la tarjeta que entra a la lista de viajes del CRM (86-95 %). Con «reducir movimiento» no hay ciclo:
-   se ve solo la lista con la fila nueva. */
-@keyframes hero-etapa-chat { 0%, 2% { opacity: 0; transform: translateY(8px); } 5%, 44% { opacity: 1; transform: none; } 50%, 100% { opacity: 0; transform: translateY(-6px); } }
-@keyframes hero-etapa-tarjeta { 0%, 48% { opacity: 0; transform: translateY(10px); } 53%, 78% { opacity: 1; transform: none; } 86%, 100% { opacity: 0; transform: translateY(28px) scale(.92); } }
-@keyframes hero-etapa-lista { 0%, 80% { opacity: 0; transform: translateY(12px); } 86%, 95% { opacity: 1; transform: none; } 99%, 100% { opacity: 0; } }
-@keyframes hero-fila-nueva { 0%, 84% { opacity: 0; transform: translateY(-18px); } 90%, 100% { opacity: 1; transform: none; } }
-@keyframes hero-b1 { 0%, 5% { opacity: 0; transform: translateY(8px); } 10%, 100% { opacity: 1; transform: none; } }
-@keyframes hero-b2 { 0%, 15% { opacity: 0; transform: translateY(8px); } 20%, 100% { opacity: 1; transform: none; } }
-@keyframes hero-leyendo { 0%, 26% { opacity: 0; transform: translateY(6px); } 30%, 100% { opacity: 1; transform: none; } }
-@keyframes hero-barrido { 0%, 28% { opacity: 0; transform: translateY(-100%); } 31% { opacity: 1; } 44% { opacity: 1; transform: translateY(300px); } 46%, 100% { opacity: 0; transform: translateY(300px); } }
-@keyframes hero-boton { 0%, 60% { opacity: 1; transform: scale(1); } 63% { transform: scale(.96); } 66% { opacity: 1; transform: scale(1); } 68%, 100% { opacity: 0; } }
-@keyframes hero-ok { 0%, 68% { opacity: 0; transform: scale(.94); } 72%, 100% { opacity: 1; transform: none; } }
-.hero-etapa-chat { animation: hero-etapa-chat 12s ease-in-out infinite; }
-.hero-etapa-tarjeta { animation: hero-etapa-tarjeta 12s ease-in-out infinite; }
-.hero-etapa-lista { animation: hero-etapa-lista 12s ease-in-out infinite; }
-.hero-fila-nueva { animation: hero-fila-nueva 12s ease-out infinite; }
-.hero-b1 { animation: hero-b1 12s ease-out infinite; }
-.hero-b2 { animation: hero-b2 12s ease-out infinite; }
-.hero-leyendo { animation: hero-leyendo 12s ease-out infinite; }
-.hero-barrido { animation: hero-barrido 12s linear infinite; }
-.hero-boton { animation: hero-boton 12s ease-in-out infinite; }
-.hero-ok { animation: hero-ok 12s ease-out infinite; }
+/* La simulación del hero de la landing (components/landing.tsx, MaquetaHero): un ciclo de 14 s. Chat con un PDF y una nota de voz (0-36 %), barrido cian de lectura (23-36 %),
+   la propuesta con sus datos (44-66 %) y su confirmación (48-60 %), y la tarjeta que entra al panel (68-96 %): la fila nueva en la lista de viajes y las cifras (comisión y
+   conversión). Con «reducir movimiento» no hay ciclo: se ve solo el panel con la fila nueva. */
+@keyframes hero-etapa-chat { 0%, 2% { opacity: 0; transform: translateY(8px); } 5%, 36% { opacity: 1; transform: none; } 41%, 100% { opacity: 0; transform: translateY(-6px); } }
+@keyframes hero-etapa-tarjeta { 0%, 40% { opacity: 0; transform: translateY(10px); } 44%, 66% { opacity: 1; transform: none; } 72%, 100% { opacity: 0; transform: translateY(28px) scale(.92); } }
+@keyframes hero-etapa-lista { 0%, 66% { opacity: 0; transform: translateY(12px); } 72%, 96% { opacity: 1; transform: none; } 99%, 100% { opacity: 0; } }
+@keyframes hero-fila-nueva { 0%, 70% { opacity: 0; transform: translateY(-18px); } 76%, 100% { opacity: 1; transform: none; } }
+@keyframes hero-kpi { 0%, 74% { opacity: 0; transform: translateY(10px); } 80%, 100% { opacity: 1; transform: none; } }
+@keyframes hero-b1 { 0%, 5% { opacity: 0; transform: translateY(8px); } 9%, 100% { opacity: 1; transform: none; } }
+@keyframes hero-b2 { 0%, 12% { opacity: 0; transform: translateY(8px); } 17%, 100% { opacity: 1; transform: none; } }
+@keyframes hero-leyendo { 0%, 21% { opacity: 0; transform: translateY(6px); } 25%, 100% { opacity: 1; transform: none; } }
+@keyframes hero-barrido { 0%, 23% { opacity: 0; transform: translateY(-100%); } 26% { opacity: 1; } 36% { opacity: 1; transform: translateY(320px); } 38%, 100% { opacity: 0; transform: translateY(320px); } }
+@keyframes hero-boton { 0%, 48% { opacity: 1; transform: scale(1); } 51% { transform: scale(.96); } 54% { opacity: 1; transform: scale(1); } 56%, 100% { opacity: 0; } }
+@keyframes hero-ok { 0%, 56% { opacity: 0; transform: scale(.94); } 60%, 100% { opacity: 1; transform: none; } }
+.hero-etapa-chat { animation: hero-etapa-chat 14s ease-in-out infinite; }
+.hero-etapa-tarjeta { animation: hero-etapa-tarjeta 14s ease-in-out infinite; }
+.hero-etapa-lista { animation: hero-etapa-lista 14s ease-in-out infinite; }
+.hero-fila-nueva { animation: hero-fila-nueva 14s ease-out infinite; }
+.hero-kpi { animation: hero-kpi 14s ease-out infinite; }
+.hero-b1 { animation: hero-b1 14s ease-out infinite; }
+.hero-b2 { animation: hero-b2 14s ease-out infinite; }
+.hero-leyendo { animation: hero-leyendo 14s ease-out infinite; }
+.hero-barrido { animation: hero-barrido 14s linear infinite; }
+.hero-boton { animation: hero-boton 14s ease-in-out infinite; }
+.hero-ok { animation: hero-ok 14s ease-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .hero-etapa-chat, .hero-etapa-tarjeta, .hero-etapa-lista, .hero-fila-nueva, .hero-b1, .hero-b2, .hero-leyendo, .hero-barrido, .hero-boton, .hero-ok { animation: none; }
+  .hero-etapa-chat, .hero-etapa-tarjeta, .hero-etapa-lista, .hero-fila-nueva, .hero-kpi, .hero-b1, .hero-b2, .hero-leyendo, .hero-barrido, .hero-boton, .hero-ok { animation: none; }
   .hero-etapa-chat, .hero-etapa-tarjeta, .hero-barrido { opacity: 0; }
-  .hero-etapa-lista, .hero-fila-nueva { opacity: 1; }
+  .hero-etapa-lista, .hero-fila-nueva, .hero-kpi { opacity: 1; }
 }
