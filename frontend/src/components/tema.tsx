@@ -5,7 +5,7 @@
  *
  * Se guarda en el navegador de cada persona (`localStorage`) y se pone como `data-tema` en `<html>`; los colores salen de `globals.css`, que
  * cambia las variables de la escala cian y azul por la rosa. Un guion en el `<head>` (`layout.tsx`) lo aplica antes de pintar, para que
- * no haya un parpadeo de un color a otro. En rosa la marca va sin ficha y en rosa; en cian, dentro de su ficha (el `.marca-ficha` de `globals.css`).
+ * no haya un parpadeo de un color a otro. La marca es la brújula sin ficha: cian, o rosa en este tema (`.marca-brujula` de `globals.css`).
  */
 
 import { useEffect, useSyncExternalStore } from "react";

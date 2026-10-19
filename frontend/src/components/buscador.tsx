@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { getClientes } from "@/lib/api";
 import { useSesion } from "@/hooks/useSesion";
+import { SelectorDeTema } from "@/components/tema";
 
 interface Destino {
   clave: string;
@@ -72,6 +73,7 @@ export function BarraSuperior({ onNueva }: { onNueva: () => void }) {
           </kbd>
         </button>
         <div className="flex items-center gap-2">
+          <SelectorDeTema />
           <button type="button" disabled title="Próximamente" aria-label="Notificaciones" className="flex size-9 cursor-not-allowed items-center justify-center rounded-md text-slate-400">
             <Bell className="size-4" />
           </button>
