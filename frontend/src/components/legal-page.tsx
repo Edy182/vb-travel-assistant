@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { VoyageWordmark } from "@/components/logo";
+import { MarcaVoyage } from "@/components/logo";
 
 /**
  * Shared layout for static legal pages (Privacy, Terms). Server component
@@ -17,12 +17,12 @@ export function LegalPage({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen bg-[#fafafa]">
+    <div className="min-h-screen bg-slate-50">
       {/* Header */}
       <header className="border-b border-black/[0.05] bg-white/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-5">
           <Link href="/login" className="text-[#0a0a0a]" aria-label="Volver al inicio">
-            <VoyageWordmark className="text-rose-600" />
+            <MarcaVoyage />
           </Link>
           <Link
             href="/login"
