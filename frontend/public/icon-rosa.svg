@@ -1,0 +1,13 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- The favicon of the rose theme (frontend/src/components/tema.tsx): the compass in rose on a transparent background. -->
+  <g fill="#e11d48">
+    <path d="M32 2L35 28L32 32L29 28Z" />
+    <path d="M62 32L36 35L32 32L36 29Z" />
+    <path d="M32 62L29 36L32 32L35 36Z" fill-opacity="0.4" />
+    <path d="M2 32L28 29L32 32L28 35Z" fill-opacity="0.4" />
+    <path d="M50 8L37 27L32 32L35 27Z" fill-opacity="0.6" />
+    <path d="M56 50L37 35L32 32L37 37Z" fill-opacity="0.3" />
+    <path d="M14 56L27 37L32 32L29 37Z" fill-opacity="0.3" />
+    <path d="M8 14L27 29L32 32L27 27Z" fill-opacity="0.6" />
+  </g>
+</svg>
