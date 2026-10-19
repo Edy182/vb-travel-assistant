@@ -19,14 +19,12 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   CalendarDays,
-  Settings,
   type LucideIcon,
 } from "lucide-react";
 import { useSesion } from "@/hooks/useSesion";
 import { cn } from "@/lib/utils";
 import { VoyageLogo } from "@/components/logo";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { ChevronDown } from "lucide-react";
 
 // El menú del dueño de la franquicia. Solo lo suyo: su mes, sus viajes, su
 // gente, su dinero. Nada de aquí es nuestro.
@@ -56,9 +54,8 @@ const SECCIONES: { label?: string; items: Entrada[] }[] = [
   {
     label: "Gestión",
     items: [
-      { href: "#calendario", icon: CalendarDays, label: "Calendario", pronto: true },
+      { href: "/dashboard/calendario", icon: CalendarDays, label: "Calendario" },
       { href: "/dashboard/reportes", icon: BarChart3, label: "Reportes" },
-      { href: "#configuracion", icon: Settings, label: "Configuración", pronto: true },
     ],
   },
 ];
@@ -111,11 +108,11 @@ export function Sidebar({
   const { is_admin: esAdmin, es_dueno: esDueno, restringido, permisos, franquicia, nombre } = useSesion();
   // El staff solo ve sus viajes y lo que el dueño le haya permitido: ver todo (resumen, clientes, reportes) y ver las comisiones.
   const puede = (href: string) =>
-    href === "/dashboard/comisiones" ? permisos.ver_comisiones : ["/dashboard", "/dashboard/clientes", "/dashboard/reportes"].includes(href) ? permisos.ver_todo : true;
+    href === "/dashboard/comisiones" ? permisos.ver_comisiones : ["/dashboard", "/dashboard/clientes", "/dashboard/reportes", "/dashboard/calendario"].includes(href) ? permisos.ver_todo : true;
   const secciones = (restringido ? SECCIONES.map((s) => ({ ...s, items: s.items.filter((i) => puede(i.href)) })) : SECCIONES).map((s) =>
     // «Equipo» solo para los dueños de la franquicia (quien agrega o quita gente del bot).
     s.label === "Gestión" && esDueno
-      ? { ...s, items: [...s.items.filter((i) => i.href !== "#configuracion"), { href: "/dashboard/equipo", icon: Users, label: "Equipo" } as Entrada, ...s.items.filter((i) => i.href === "#configuracion")] }
+      ? { ...s, items: [...s.items, { href: "/dashboard/equipo", icon: Users, label: "Equipo" } as Entrada] }
       : s
   );
   // Cuántas cotizaciones esperan respuesta: el número junto a «Viajes» (en el diseño nuevo, el contador junto a «Leads & Quotes»).
@@ -220,7 +217,6 @@ export function Sidebar({
               <p className="truncate text-xs font-medium text-gray-900">{franquicia}</p>
               <p className="truncate text-[10px] text-slate-500">{nombre || "Tu franquicia"}</p>
             </div>
-            <ChevronDown className="size-3.5 text-slate-400" aria-hidden />
           </div>
         ) : null}
         <nav className={cn("flex flex-1 flex-col gap-y-4 overflow-y-auto py-4", narrow ? "md:px-2" : "px-3")}>
