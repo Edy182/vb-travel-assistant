@@ -302,3 +302,7 @@ html[data-tema="rosa"], html[data-tema="rosa"] * {
 /* La marca: en cian va dentro de su ficha; en rosa, sin ficha y en rosa. */
 html[data-tema="rosa"] .marca-ficha { background: transparent; box-shadow: none; color: #e11d48; }
 html[data-tema="rosa"] .marca-ficha svg { width: 26px; height: 26px; }
+
+/* La página pública (components/landing.tsx) usa la escala normal de Tailwind: el 62.5% de arriba es la escala del panel. Sin JavaScript y sin parpadeo:
+   el selector mira si la página trae la clase, y vale desde la primera pintura. */
+html:has(.landing-raiz) { font-size: 100%; }

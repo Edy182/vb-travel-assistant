@@ -1,12 +1,16 @@
-import { redirect } from "next/navigation";
+/**
+ * La página pública de Voyage. Todo el contenido está en `components/landing.tsx` (los videos y el contacto se llenan ahí, arriba del archivo).
+ * Antes esta ruta mandaba a la entrada porque la página vieja vendía un producto que ya no es; ahora dibuja la nueva.
+ */
 
-export default function Home() {
-  // La página pública está apagada. Vendía el producto que ya no es —el bot
-  // que atiende a los clientes y los scrapers de cotizaciones— y el precio
-  // que anunciaba todavía no está decidido. Enseñar una propuesta vieja a
-  // quien llega por primera vez es peor que no enseñar nada.
-  //
-  // El archivo de `/pricing` se queda donde está: cuando se reescriba con la
-  // propuesta nueva, esto vuelve a apuntar ahí y ya.
-  redirect("/login");
+import type { Metadata } from "next";
+import { Landing } from "@/components/landing";
+
+export const metadata: Metadata = {
+  title: "Voyage: el CRM que se llena solo, desde tu WhatsApp",
+  description: "Voyage convierte tus capturas, PDFs, audios y chats de WhatsApp en cotizaciones, ventas, cobros y comisiones dentro de tu CRM. Que nada se pierda en el chat.",
+};
+
+export default function Inicio() {
+  return <Landing />;
 }
