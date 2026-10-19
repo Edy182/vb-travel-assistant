@@ -353,7 +353,7 @@ export function Landing() {
                 El CRM que <span className="text-cyan-600">convierte tus chats en datos organizados</span>, sin salir de WhatsApp.
               </h1>
               <p className="mt-5 max-w-lg text-lg leading-relaxed text-slate-600">
-                Reenvía audios, textos o archivos para generar cotizaciones, ventas y comisiones al instante, sin registros manuales.
+                Reenvía audios, textos o archivos y quedan registrados como cotizaciones, ventas y comisiones, sin registros manuales.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <BotonDemo className={BOTON_PRIMARIO} />
