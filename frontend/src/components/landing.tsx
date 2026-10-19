@@ -40,7 +40,7 @@ import {
 import { MarcaVoyage } from "@/components/logo";
 
 const VIDEOS: { hero: string | null; demo: string | null } = { hero: null, demo: null };
-const CONTACTO_HREF: string | null = null;
+const CONTACTO_HREF: string | null = "https://wa.me/525518542255?text=" + encodeURIComponent("Hola, quiero ver una demostración de Voyage");   // el WhatsApp de Edgar (2026-10-18)
 
 const FORMAS: { icono: LucideIcon; texto: string }[] = [
   { icono: ImagenIcono, texto: "Captura" },
