@@ -400,3 +400,38 @@ def test_the_date_of_the_operation_is_named_by_what_it_is_and_the_sales_rows_say
     assert label(sale_op) == "Fecha de venta" and label(quote_op) == "Fecha de la cotización"
     rows = {r["id"]: r["precision_fecha"] for r in panel.client.get("/api/crm/ventas").json["ventas"]}
     assert rows[sale_op] == "month" and rows[quote_op] == "day"
+
+
+def phone_of(conn, operation_id):
+    with conn.cursor() as cur:
+        cur.execute("SELECT c.phone_e164 FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.id = %s", (operation_id,))
+        return cur.fetchone()[0]
+
+
+def test_a_clients_phone_added_from_the_panel_is_stored_in_e164_and_the_panel_then_lists_it(panel):
+    """The «Agregar teléfono» of the Resumen opens the trip in edit mode on this field: with it the follow-up's WhatsApp button appears (a client with no phone shows «Sin teléfono»)."""
+    op = a_sale(panel)
+    as_owner(panel)
+    assert phone_of(panel.conn, op) is None
+    answer = edit(panel, op, {"client_phone": "55 5123 4567"})
+    assert answer.status_code == 200
+    assert phone_of(panel.conn, op) == "+525551234567"
+    listed = {sale["id"]: sale for sale in panel.client.get("/api/crm/ventas").json["ventas"]}
+    assert listed[op]["cliente_telefono"] == "+525551234567"
+
+
+def test_a_phone_that_already_belongs_to_another_client_of_the_franchise_is_refused_and_nothing_is_written(panel):
+    first = a_sale(panel, "Norma Beltrán Ríos")
+    second = a_sale(panel, "Julián Rivas Carmona", "Cancún")
+    as_owner(panel)
+    assert edit(panel, first, {"client_phone": "55 5123 4567"}).status_code == 200
+    answer = edit(panel, second, {"client_phone": "5551234567"})
+    assert answer.status_code >= 400 and "otro cliente" in answer.json["error"]
+    assert phone_of(panel.conn, second) is None
+
+
+def test_a_staff_member_cannot_add_a_phone_from_the_panel(panel):
+    op = a_sale(panel)
+    as_staff(panel)
+    assert panel.client.patch(f"/api/crm/ventas/{op}", json={"version": 1, "cambios": {"client_phone": "55 5123 4567"}}).status_code == 403
+    assert phone_of(panel.conn, op) is None
