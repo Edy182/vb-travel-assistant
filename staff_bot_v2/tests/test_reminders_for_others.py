@@ -15,9 +15,14 @@ from staff_bot_v2.nodes.reminder_tools import ReminderConflict, create_reminder,
 from staff_bot_v2.notify import reminder_message
 from staff_bot_v2.tests._factories import make_salesperson, make_tenant
 from staff_bot_v2.reminder_agent import PersonStep
+from staff_bot_v2.nodes.choose_option import OptionChoice
 from staff_bot_v2.tests.test_reminder_flow import FRIDAY, ZONE, answers, duck, reading, route10, text_of  # noqa: F401
 from staff_bot_v2.tests.test_register_flow import conn, proposal_button  # noqa: F401
 from staff_bot_v2.tests.test_turn import Scene, link_secret, scene  # noqa: F401
+
+# The generic option reader (`choose_option`, always on since 2026-10-18) runs first on a typed reply to a question with options and no option matches; it declines a name it cannot place, and the question's own agent
+# (`PersonStep`) reads it. The scripted model needs that decline in the queue: these tests were written when the reader was off.
+DECLINE = OptionChoice(option_number=None, decisive_words=None)
 
 
 def named(conn, person, name, *, whatsapp=None):
@@ -175,7 +180,7 @@ def test_typed_words_that_match_by_spelling_need_no_model(owner_scene, duck):
 
 def test_typed_words_read_by_the_agent_pick_the_person_of_the_list(owner_scene, duck):
     scene, (gabriela, ramon), asked = typo_scene(owner_scene, duck, "Gabriela Ruiz", "Ramón Ortega")
-    scene.model.will(answers(), PersonStep(tool="use", number=2))
+    scene.model.will(answers(), DECLINE, PersonStep(tool="use", number=2))
     proposed = scene.say("el compa Ortega")
     assert "2. Ramón Ortega" in scene.model.shown[-1] and "para Ramón Ortega" in text_of(proposed)
     scene.say(button=proposal_button(proposed, "ok"))
@@ -184,7 +189,7 @@ def test_typed_words_read_by_the_agent_pick_the_person_of_the_list(owner_scene, 
 
 def test_a_position_outside_the_list_or_none_writes_nothing_and_says_so(owner_scene, duck):
     scene, (gabriela, ramon), asked = typo_scene(owner_scene, duck, "Gabriela Ruiz", "Ramón Ortega")
-    scene.model.will(answers(), PersonStep(tool="use", number=9))
+    scene.model.will(answers(), DECLINE, PersonStep(tool="use", number=9))
     said = scene.say("Zoraida")
     assert "no encontré a «Zoraida» en tu equipo" in text_of(said)
     assert rows_for(scene, gabriela) == [] and rows_for(scene, ramon) == []
@@ -192,17 +197,17 @@ def test_a_position_outside_the_list_or_none_writes_nothing_and_says_so(owner_sc
 
 def test_the_agent_saying_none_is_said_and_a_doubt_is_asked_with_the_team_again(owner_scene, duck):
     scene, (gabriela, ramon), asked = typo_scene(owner_scene, duck, "Gabriela Ruiz", "Ramón Ortega")
-    scene.model.will(answers(), PersonStep(tool="ask", text="¿Gabriela o Ramón?"))
+    scene.model.will(answers(), DECLINE, PersonStep(tool="ask", text="¿Gabriela o Ramón?"))
     again = scene.say("el de ventas")
     assert "¿Gabriela o Ramón?" in text_of(again) and labels_of(again) == ["Gabriela Ruiz", "Ramón Ortega"]
-    scene.model.will(answers(), PersonStep(tool="none"))
+    scene.model.will(answers(), DECLINE, PersonStep(tool="none"))
     said = scene.say("Zoraida")
     assert "no encontré a «Zoraida» en tu equipo" in text_of(said)
 
 
 def test_the_owner_saying_it_is_for_themselves_makes_it_their_own_reminder(owner_scene, duck):
     scene, (gabriela,), asked = typo_scene(owner_scene, duck, "Gabriela Ruiz")
-    scene.model.will(answers(), PersonStep(tool="me"))
+    scene.model.will(answers(), DECLINE, PersonStep(tool="me"))
     proposed = scene.say("mejor para mí")
     assert " para " not in text_of(proposed).split(chr(10))[0]
     scene.say(button=proposal_button(proposed, "ok"))

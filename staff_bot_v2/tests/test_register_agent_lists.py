@@ -13,6 +13,11 @@ from staff_bot_v2.tests._factories import make_tenant
 from staff_bot_v2.tests.test_convert_quote import quote
 from staff_bot_v2.tests.test_register_flow import FULL, MESSAGE, NONE, conn, got, link_secret, operations, proposal_button, reading, scene, supplier, suppliers  # noqa: F401
 from staff_bot_v2.tests.test_turn import TWICE, bodies, route
+from staff_bot_v2.nodes.choose_option import OptionChoice
+
+# The generic option reader (`choose_option`, always on since 2026-10-18) runs first on a typed reply to a question with options when no option matches; it declines words it cannot place and the question's own agent
+# (`ClientStep`) reads them. These tests were written when the reader was off: the scripted model needs the decline in its queue.
+DECLINE = OptionChoice(option_number=None, decisive_words=None)
 
 
 @pytest.fixture()
@@ -178,7 +183,7 @@ def test_a_tap_on_no_keeps_the_name_as_it_was_and_does_not_ask_again(on, scene):
 
 def test_words_for_the_answer_are_read_by_the_agent_against_the_candidates(on, scene):
     asked = a_registration_with_a_similar_client(scene)
-    scene.model.will(route(answers=AP.YES), ClientStep(tool="use", number=1))
+    scene.model.will(route(answers=AP.YES), DECLINE, ClientStep(tool="use", number=1))
     proposed = scene.say("sí, es ella, Valerie")
     shown = scene.model.shown[-1]
     assert f"1. {EXISTING} (1 operaciones" in shown or f"1. {EXISTING} (" in shown and "Valeria Bala" in shown
@@ -198,7 +203,7 @@ def test_words_that_say_it_is_another_person_register_a_new_client(on, scene):
 
 def test_an_unclear_answer_is_asked_once_more_in_the_agents_words_and_keeps_the_buttons(on, scene):
     a_registration_with_a_similar_client(scene)
-    scene.model.will(route(answers=AP.YES), ClientStep(tool="ask", text="¿Valeria es Valerie Bala Duarte, la de Cancún?"))
+    scene.model.will(route(answers=AP.YES), DECLINE, ClientStep(tool="ask", text="¿Valeria es Valerie Bala Duarte, la de Cancún?"))
     again = scene.say("mmm no sé")
     assert "¿Valeria es Valerie Bala Duarte, la de Cancún?" in bodies(again)[0]
     assert [b["label"] for _, m in again for b in m.get("buttons", [])] == ["Sí, es la misma", "No, es otra persona"]
@@ -206,7 +211,7 @@ def test_an_unclear_answer_is_asked_once_more_in_the_agents_words_and_keeps_the_
 
 def test_a_number_outside_the_list_asks_again_instead_of_attaching_anything(on, scene):
     a_registration_with_a_similar_client(scene)
-    scene.model.will(route(answers=AP.YES), ClientStep(tool="use", number=5))
+    scene.model.will(route(answers=AP.YES), DECLINE, ClientStep(tool="use", number=5))
     again = scene.say("sí")
     assert "misma persona" in bodies(again)[0] and clients(scene) == [EXISTING]
 

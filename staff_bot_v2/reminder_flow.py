@@ -122,7 +122,7 @@ def postpone_choices(now: datetime, scheduled: datetime | None = None) -> list[t
 def _ask_postpone(conn, user: User, reminder: ReminderRow, now: datetime) -> dict:
     choices = [Option(moment.isoformat(timespec="minutes"), label, format_moment(moment)) for label, moment in postpone_choices(now, reminder.when)]
     subject = {"flow": FLOW, "purpose": "postpone", "reminder_id": reminder.id,
-               "ask": f"¿Hasta cuándo pospongo «{reminder.text[:60]}»? Está para el {format_moment(reminder.when)}."}
+               "ask": f"¿Hasta cuándo pospongo «{reminder.text}»? Está para el {format_moment(reminder.when)}."}   # the WHOLE text: it is at most `MAX_TEXT` (200) characters and a question has 1024; it used to be cut at 60, in the middle of a word («…cortesías pa»), found in Gisela's chat 2026-10-15
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.POSTPONE_WHEN, subject, choices)
     return _ask(messages)
 
@@ -373,7 +373,7 @@ def manage_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
         return _ask_postpone(conn, user, reminder, now)
     if intent.action == "change" and not wants_when and not intent.text:   # nothing to change was said: the person names the field (two taps), and then gives its value
         subject = {"flow": FLOW, "purpose": "field", "path": "change", "text": text, "intent": intent.to_row(), "reminder_id": reminder.id,
-                   "ask": f"Cambio en «{reminder.text[:60]}». ¿Qué cambio?"}
+                   "ask": f"Cambio en «{reminder.text}». ¿Qué cambio?"}
         _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.REMINDER_FIELD, subject, [Option("text", "Lo que dice"), Option("when", "Cuándo")])
         return _ask(messages)
     if not wants_when:   # a change of the text only

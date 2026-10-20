@@ -134,3 +134,7 @@ Code: `staff_bot_v2/reminder_flow.py` (graph and steps), `nodes/interpret_remind
 **Built.** `INTERPRET_REMINDER_MODEL` (a variable of the worker, unset = Haiku 4.5, as before) moves ONLY this reader to another model through `spend.NODE_ADAPTERS` (declared deviation from passing the adapter down: the small readers share one adapter in `turn`, and moving one would have moved them all, unmeasured). The way back is deleting the variable. The other readers (payments, changes, suppliers...) were not measured on Haiku 5.5 and stay where they are.
 
 **Not measured yet:** the whole scenario in the flow with the variable set, and whether the other small readers also read better on Haiku 5.5 (they would be the next candidates, one at a time, with their own cases).
+
+## Update 2026-10-19: the questions about a reminder show its whole text
+
+«¿Hasta cuándo pospongo «…»?» and «Cambio en «…». ¿Qué cambio?» cut the reminder's text at 60 characters, in the middle of a word («…las cortesías pa»; Gisela's chat, 2026-10-15). Nothing needed cutting: a reminder is at most `MAX_TEXT` = 200 characters and a question has room for 1024. They show it whole now. Not changed, on purpose: the notice's wording «Venta relacionada: ninguna» is the approved Meta template's fixed text (changing it means a new approval), and the free-text copy of a template stays an exact copy (document 17).

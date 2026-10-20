@@ -217,7 +217,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("resume_pending", resume_pending)
     graph.add_node("ask_which", ask_which, retry_policy=DB_RETRY)
     graph.add_node("resume_draft", resume_draft)
-    graph.add_node("shared_contact", contact_flow.make_shared_contact(get_conn), retry_policy=DB_RETRY)
+    graph.add_node("shared_contact", contact_flow.make_shared_contact(get_conn))   # no retry policy: it WRITES a phone (history, version lock), and a retry is only for nodes whose every effect is idempotent
     graph.add_node("not_built", not_built)
     graph.add_node("unclear_assist", unclear_assist)
     graph.add_node("clarify", clarify)

@@ -341,6 +341,18 @@ def test_the_buttons_of_a_notice_mark_it_done_or_offer_the_three_taps(scene, duc
     assert rows_of(scene)[0][2] == "done" and "ya no existe" in text_of(scene.say(button=f"notice:{notice}:done"))
 
 
+def test_the_postpone_question_shows_the_whole_text_of_a_long_reminder_never_cut_in_the_middle_of_a_word(scene, duck):
+    """Gisela's chat, 2026-10-15: «¿Hasta cuándo pospongo «sobre la cotización de Valerie Bala y sobre las cortesías pa»?». A reminder is at most 200 characters and a question has room for 1024: nothing needed cutting."""
+    long = "sobre la cotización de Valerie Bala y sobre las cortesías para Javier Duarte, que me pasen la lista completa de invitados antes del viernes"
+    assert len(long) > 60
+    set_reminder(scene, duck, long, FRIDAY, "el viernes")
+    notice = scene.rows("SELECT id FROM notifications WHERE tenant_id = %s")[0][0]
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE notifications SET status = 'sent', sent_at = now() WHERE id = %s", (notice,))
+    scene.conn.commit()
+    assert f"¿Hasta cuándo pospongo «{long}»?" in text_of(scene.say(button=f"notice:{notice}:postpone"))
+
+
 def test_someone_elses_reminder_cannot_be_touched_by_a_button_or_by_words(scene, duck):
     colleague = make_salesperson(scene.conn, scene.tenant)
     theirs, _ = create_reminder(scene.conn, scene.tenant, colleague, "de otra persona", FRIDAY, ZONE)
