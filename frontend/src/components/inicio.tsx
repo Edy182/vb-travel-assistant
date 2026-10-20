@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { paisDe } from "@/lib/destinos";
 import { saludoDe } from "@/lib/atmosferas";
+import { useSesion } from "@/hooks/useSesion";
 import { cx } from "@/lib/tremor";
 
 const TONOS_AVATAR = [
@@ -344,6 +345,7 @@ const haceDias = (n: number) => (n <= 0 ? "hoy" : n === 1 ? "hace 1 día" : n < 
 
 /** Las tres cotizaciones abiertas que llevan más tiempo esperando respuesta, cada una con su botón de WhatsApp a un clic con el mensaje ya escrito; «Ver todos» cuando hay más. */
 export function TarjetaSeguimiento({ cotizaciones, total }: { cotizaciones: CotizacionPorSeguir[]; total: number }) {
+  const { es_dueno: esDueno, ver_como: verComo } = useSesion();
   return (
     <Card className="border-slate-200/80 bg-white shadow-sm">
       <CardHeader className="flex flex-row items-center justify-between p-5 pb-3">
@@ -381,8 +383,16 @@ export function TarjetaSeguimiento({ cotizaciones, total }: { cotizaciones: Coti
                     <MessageCircle className="size-3.5" aria-hidden />
                     Escribir
                   </a>
+                ) : esDueno && !verComo ? (
+                  <Link
+                    href={`/dashboard/viajes?abrir=${c.id}&editar=client_phone`}
+                    title="Este cliente no tiene teléfono registrado: agrégalo para escribirle por WhatsApp"
+                    className="inline-flex h-8 shrink-0 items-center rounded-md border border-slate-300 bg-white px-3 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50"
+                  >
+                    Agregar teléfono
+                  </Link>
                 ) : (
-                  <span title="Este cliente no tiene teléfono registrado" className="shrink-0 text-[11px] text-slate-400">
+                  <span title="Este cliente no tiene teléfono registrado: pídele al dueño de la franquicia que lo agregue" className="shrink-0 text-[11px] text-slate-400">
                     Sin teléfono
                   </span>
                 )}

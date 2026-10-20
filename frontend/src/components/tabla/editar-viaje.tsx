@@ -29,8 +29,8 @@ const MONEDAS = ["MXN", "USD", "EUR"];
 // Los textos van a lo ancho (el cajón es angosto y un nombre no cabe en media columna); fechas, montos y cantidades van de a dos.
 const ANCHO = new Set(["name", "phone", "text", "supplier"]);
 
-function Control({ campo, valor, onCambio }: { campo: CampoEditable; valor: string; onCambio: (v: string) => void }) {
-  const comunes = { value: valor, required: campo.obligatorio, onChange: (e: { target: { value: string } }) => onCambio(e.target.value) };
+function Control({ campo, valor, onCambio, enfocar = false }: { campo: CampoEditable; valor: string; onCambio: (v: string) => void; enfocar?: boolean }) {
+  const comunes = { value: valor, required: campo.obligatorio, autoFocus: enfocar, onChange: (e: { target: { value: string } }) => onCambio(e.target.value) };
   if (campo.tipo === "currency") {
     return (
       <select className={CAMPO} {...comunes}>
@@ -49,7 +49,7 @@ function Control({ campo, valor, onCambio }: { campo: CampoEditable; valor: stri
   return <Input {...comunes} />;
 }
 
-export function EditarViaje({ ventaId, onGuardado, onCancelar }: { ventaId: number; onGuardado: () => void; onCancelar: () => void }) {
+export function EditarViaje({ ventaId, onGuardado, onCancelar, enfocar }: { ventaId: number; onGuardado: () => void; onCancelar: () => void; enfocar?: string }) {
   const [edicion, setEdicion] = useState<EdicionVenta | null>(null);
   const [valores, setValores] = useState<Record<string, string>>({});
   const [alcance, setAlcance] = useState<"" | "operation" | "client">("");
@@ -129,7 +129,7 @@ export function EditarViaje({ ventaId, onGuardado, onCancelar }: { ventaId: numb
               <label key={campo.clave} className={`text-sm ${ANCHO.has(campo.tipo) ? "sm:col-span-2" : ""}`}>
                 {campo.etiqueta}
                 {campo.obligatorio ? " *" : ""}
-                <Control campo={campo} valor={valores[campo.clave] ?? ""} onCambio={(v) => setValores({ ...valores, [campo.clave]: v })} />
+                <Control campo={campo} valor={valores[campo.clave] ?? ""} enfocar={campo.clave === enfocar} onCambio={(v) => setValores({ ...valores, [campo.clave]: v })} />
               </label>
             ))}
             {edicion.otras_ventas_del_cliente > 0 && (valores.client_name ?? "").trim() !== (edicion.valores.client_name ?? "") && (
