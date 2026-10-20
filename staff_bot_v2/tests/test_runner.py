@@ -186,6 +186,14 @@ def test_an_unexpected_failure_leaves_a_trace_a_dead_letter_entry_and_a_brief_me
     assert list(world.stage.iterdir()) == []  # the staged file is gone even though the turn broke
 
 
+def test_a_dead_letter_entry_says_where_the_code_failed_so_the_next_bug_can_be_found(world):
+    """2026-10-16: an `IndexError: list index out of range` was stored with no line and the logs were gone three days later. The entry carries the file, the line and the function of the last frame of our code."""
+    world.model.will(RuntimeError("boom"))
+    world.run(world.burst("hola, cancela la de Julián"))
+    (_, error), *_ = world.rows("SELECT attempts, error FROM inbox WHERE tenant_id = %s ORDER BY id")
+    assert error.startswith("RuntimeError @ ") and ".py:" in error and error.endswith(": boom")
+
+
 def test_a_message_that_keeps_failing_goes_to_manual_review_after_three_attempts(world):
     batch = world.burst("hola, cancela la de Julián")
     for _ in range(3):

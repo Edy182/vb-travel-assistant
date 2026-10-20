@@ -42,6 +42,7 @@ import logging
 import os
 import shutil
 import tempfile
+import traceback
 from typing import Callable
 
 from staff_bot_v2 import alerts, inbound, observability, permissions, voice, wording
@@ -110,6 +111,15 @@ def build_input(batch: list[dict], fetch: Fetch, staging_dir: str) -> dict:
     return built
 
 
+def failure_note(error: Exception) -> str:
+    """What a dead-letter entry says about a failure: the class, the place (file, line and function of the last frame of OUR code) and the error's own message. The place is what was missing on 2026-10-16: an `IndexError: list index out of
+    range` was stored with no line, the logs of that deployment were gone three days later, and the bug could not be found. The message is the exception's own, as before, and the whole is cut at 500."""
+    frames = traceback.extract_tb(error.__traceback__)
+    ours = [frame for frame in frames if "staff_bot_v2" in frame.filename.replace("\\", "/")] or frames
+    where = f" @ {os.path.basename(ours[-1].filename)}:{ours[-1].lineno} {ours[-1].name}" if ours else ""
+    return f"{type(error).__name__}{where}: {error}"[:500]
+
+
 def _fail(conn, user: dict, batch: list[dict], error: Exception) -> None:
     """TRA-03: a trace, a dead-letter entry per message, and one brief message. Never silence."""
     log.exception("turn failed for salesperson %s of tenant %s (first message %s)",
@@ -117,7 +127,7 @@ def _fail(conn, user: dict, batch: list[dict], error: Exception) -> None:
     conn.rollback()  # a database error inside the turn leaves the connection in a failed transaction
     in_manual_review = False
     for message in batch:
-        in_manual_review |= inbound.mark_failed(conn, message["id"], f"{type(error).__name__}: {error}"[:500])
+        in_manual_review |= inbound.mark_failed(conn, message["id"], failure_note(error))
     alerts.notify("unexpected_failure", conn, user["tenant_id"], error=error)     # the class and the place, never the message (document 43)
     if in_manual_review:
         alerts.notify("dead_letter", conn, user["tenant_id"])
