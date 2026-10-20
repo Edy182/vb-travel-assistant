@@ -32,11 +32,13 @@ from staff_bot_v2.contracts import ClosureReason, DocumentType, Result, User
 from staff_bot_v2.nodes import payment_tools, query_tools
 from staff_bot_v2.nodes.compose_answer import render, render_detail
 from staff_bot_v2.nodes.change_tools import FIELDS, Change, can_change, load_operation, parse_value
+from staff_bot_v2.nodes.answer_general import answer_general
+from staff_bot_v2.nodes.ask_for_data import normalize
 from staff_bot_v2.nodes.convert_operation import can_convert, load_quote
 from staff_bot_v2.nodes.interpret_payment import PaymentIntent
 from staff_bot_v2.nodes.interpret_reminder import ReminderReading, check_reading
 from staff_bot_v2.nodes.interpret_supplier import SupplierReading, check_reading as check_supplier_reading
-from staff_bot_v2.nodes.write_operation import similar_clients
+from staff_bot_v2.nodes.write_operation import candidates_for_move, similar_clients
 from staff_bot_v2.operation_data import Kind, OperationData, missing, pesos_only, problems, ready_to_confirm
 
 log = logging.getLogger(__name__)
@@ -48,7 +50,7 @@ PARSED_AS = {"client_name": "client_name", "destination": "destination", "depart
              "hotel": "hotel", "operation_date": "operation_date", "adults": "adults", "payment_due_date": "payment_due_date", "currency": "currency"}
 CHANGEABLE = ["client_name", "client_phone", "destination", "departure_date", "return_date", "price", "commission", "payment_due_date", "supplier", "hotel", "adults", "notes"]
 REASONS = [r.value for r in ClosureReason if r != ClosureReason.DATA_ENTRY_ERROR]
-AREAS_FOR_THE_FIXED_STEPS = "saving a file, anything that comes with a file, what a stored file says, general travel-sales advice, corrections of a payment, reopening an operation, attaching an operation to another client, files, photos, PDFs and exported chats"
+AREAS_FOR_THE_FIXED_STEPS = "saving a document into an operation, what a stored file says, anything that arrives with a file (photos, PDFs, exported chats)"
 
 _DRAFT_FIELDS = {
     "client_name": {"type": "string", "description": "first name and last name"}, "destination": {"type": "string"},
@@ -116,6 +118,18 @@ TOOLS = [
          "required": ["action"]}},
     {"name": "send_document", "description": "SEND the person a document kept for an operation (itinerary, voucher, quote file, payment proof, ID, passport), or show what is kept for it. First find the operation (search_operations with show act) and pass its id; pass document_type only when the person said which kind (without it, you get what is kept or a question about which one). The code checks who may receive it, builds the link or the question and the person receives all of that by themselves, so write nothing more.",
      "input_schema": {"type": "object", "properties": {"operation_id": {"type": "integer"}, "document_type": {"type": "string", "enum": [d.value for d in DocumentType]}}, "required": ["operation_id"]}},
+    {"name": "correct_payment", "description": "CORRECT a payment (abono) already logged on a sale: its amount or its date. To log a NEW payment use log_payment. The code finds which payment (it asks if several fit) and proposes the correction for the person to confirm; the person receives that by themselves, so write nothing more.",
+     "input_schema": {"type": "object", "properties": {"operation_id": {"type": "integer"}, "amount": {"type": "string", "description": "the correct amount, digits only; leave out if only the date changes"},
+                                                       "date": {"type": "string", "description": "YYYY-MM-DD: the correct date of the payment; leave out if only the amount changes"},
+                                                       "payment_date": {"type": "string", "description": "YYYY-MM-DD: the date of the payment being corrected, when the person says which one it is"},
+                                                       "amount_is": {"type": "string", "enum": ["total", "one_payment"], "description": "only if the person says whether the amount is the TOTAL paid so far or one payment"}}, "required": ["operation_id"]}},
+    {"name": "reopen_operation", "description": "REOPEN a cancelled sale or a quote closed as lost. Only the franchise owner may; for anyone else the code says so. The owner receives a proposal to confirm, by themselves, so write nothing more.",
+     "input_schema": {"type": "object", "properties": {"operation_id": {"type": "integer"}}, "required": ["operation_id"]}},
+    {"name": "move_to_client", "description": "ATTACH an operation to ANOTHER client the franchise already has (the person says it is the same client written another way, or names the client it belongs to). Pass client_name as the person said it: the code looks for it among the clients this operation may be moved to. If it is one client it proposes the move for the person to confirm and you write nothing more; if the name fits none or several you get the candidates back (with their ids): ask the person which, then call again with client_id.",
+     "input_schema": {"type": "object", "properties": {"operation_id": {"type": "integer"}, "client_name": {"type": "string", "description": "the existing client's name as the person said it"},
+                                                       "client_id": {"type": "integer", "description": "an id from the candidates the previous call returned"}}, "required": ["operation_id"]}},
+    {"name": "general_advice", "description": "A GENERAL question or tip about selling or organizing travel that does not depend on any sale of the franchise (how to answer an objection, what to ask a client). Pass the question in the person's words, complete enough to be understood alone. It is answered by a part of the bot that sees none of the franchise's data and never states prices, rates or dates; the person receives that answer by themselves, so write nothing more. Anything about a specific sale or figure is NOT this.",
+     "input_schema": {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}},
     {"name": "hand_off", "description": f"Give this message to the chat's fixed steps, which handle: {AREAS_FOR_THE_FIXED_STEPS}. Use it, and nothing else, when the message is about any of that or about nothing you can do. Not allowed after you changed something in this turn.",
      "input_schema": {"type": "object", "properties": {"why": {"type": "string"}}}},
 ]
@@ -124,8 +138,9 @@ TOOLS = [
 class AgentTools:
     """The tools of ONE turn of ONE person. `user` is the franchise, the person, the role and the permissions as the database has them (the model never chooses them)."""
 
-    def __init__(self, conn, user: User, *, today: date, turn_key: str, now: datetime | None = None, message: str = "", known: str = "", base_url: str = ""):
+    def __init__(self, conn, user: User, *, today: date, turn_key: str, now: datetime | None = None, message: str = "", known: str = "", base_url: str = "", adapter=None):
         self.conn, self.user, self.today, self.turn_key = conn, user, today, turn_key
+        self.adapter = adapter   # the agent's own provider, for the one tool that calls another model (general_advice)
         self.now, self.message, self.known, self.base_url = now, message, known, base_url   # the person's wall clock, the new message (the words of a reminder must be in it) and what the bot said before (a referent may be copied from there)
         self.tenant, self.person = user["tenant_id"], user["salesperson_id"]
         self.only_person = permissions.only_person(user)
@@ -481,6 +496,75 @@ class AgentTools:
         elif out.get("result"):
             self.verbatim.extend(m.model_dump() for m in wording.result_messages(Result.model_validate(out["result"])))
         return {"done": "the person receives the answer by themselves, built by code: write nothing more"}
+
+    def _emit(self, out: dict, *, changes: bool = True) -> dict:
+        """Send what the code built as it is (a question, a proposal or a result) and keep the agent's own words out: the code's answer is the whole answer."""
+        self.conn.commit()
+        self.changed = self.changed or changes
+        self.said_by_code = True
+        self.focus = out.get("active_operation") or self.focus
+        if out.get("output"):
+            self.verbatim.extend(m.model_dump() if hasattr(m, "model_dump") else m for m in out["output"])
+        elif out.get("result"):
+            self.verbatim.extend(m.model_dump() for m in wording.result_messages(Result.model_validate(out["result"])))
+        return {"done": "the person receives the answer by themselves, built by code: write nothing more"}
+
+    def correct_payment(self, operation_id: int, amount: str | None = None, date: str | None = None, payment_date: str | None = None, amount_is: str | None = None) -> dict:
+        """The agent chooses the sale and says what the person said; `payment_flow.correction_step` is the code of the fixed path: which payment (asked when several fit), the total-or-one-payment question, the currency rules, the summary."""
+        if (refused := self._guard_after_page()) is not None:
+            return refused
+        sale = payment_tools.load_sale(self.conn, self.tenant, operation_id)
+        if sale is None or sale.type != "sale" or not self._visible(sale.owner_id):
+            return {"error": "that is not a sale you can correct a payment on"}
+        try:
+            pay_date = parse_value("payment_due_date", date) if date else None
+            refers = parse_value("payment_due_date", payment_date) if payment_date else None
+            value = Decimal(str(amount).replace(",", "")) if amount else None
+        except (ValueError, ArithmeticError):
+            return {"error": "invalid amount or date"}
+        intent = PaymentIntent(action=payment_flow.ACTION_CORRECT, amount=value, currency=None, pay_date=pay_date, refers_to_date=refers, scope={"total": "total", "one_payment": "payment"}.get(amount_is or ""))
+        return self._emit(payment_flow.correction_step(self.conn, self.user, sale, intent, self.message, today=self.today))
+
+    def reopen_operation(self, operation_id: int) -> dict:
+        """The same checks as `change_flow.cancel_step` on a closed operation: the person must be allowed to change it, an open one has nothing to reopen, and only the franchise owner reopens (anyone else is told so)."""
+        operation = load_operation(self.conn, self.tenant, operation_id)
+        if operation is None or not self._visible(operation.owner_id):
+            return {"error": "no such operation"}
+        if not can_change(operation.owner_id, salesperson_id=self.person, is_owner=self.user["role"] == "owner"):
+            return self._emit({"result": {"type": "no_permission", "data": {"who": change_flow.NO_PERMISSION_WHO}}}, changes=False)
+        if operation.open:
+            return {"error": "that operation is open: there is nothing to reopen"}
+        if self.user["role"] != "owner":
+            return self._emit(change_flow._not_done(change_flow.ALREADY_CLOSED.format(word=wording.closed_word(operation.type)), operation.id), changes=False)
+        return self._emit(change_flow._propose_reactivate(self.conn, self.user, operation, self.message))
+
+    def move_to_client(self, operation_id: int, client_name: str | None = None, client_id: int | None = None) -> dict:
+        """The agent says WHICH client by the person's words (or, after being shown the candidates, by an id from them); the code accepts only a client this operation may be moved to (`candidates_for_move`: similar to its own client's name
+        or named in the message, limited to what this person sees), never an id the agent made up, and proposes it, confirmed like every change. (`similar_clients` cannot serve here: it returns nothing when the name is an exact match.)"""
+        if (refused := self._guard_after_page()) is not None:
+            return refused
+        operation = load_operation(self.conn, self.tenant, operation_id)
+        if operation is None or not self._visible(operation.owner_id) or not operation.open:
+            return {"error": "no such open operation"}
+        if not can_change(operation.owner_id, salesperson_id=self.person, is_owner=self.user["role"] == "owner"):
+            return self._emit({"result": {"type": "no_permission", "data": {"who": change_flow.NO_PERMISSION_WHO}}}, changes=False)
+        candidates = candidates_for_move(self.conn, self.tenant, f"{self.message} {client_name or ''}", operation.client_id, operation.client, only_person=self.only_person)
+        if client_id is not None:
+            chosen = next((c for c in candidates if c.id == client_id), None)
+        else:
+            exact = [c for c in candidates if normalize(c.name) == normalize(client_name or "")]
+            chosen = exact[0] if len(exact) == 1 else None
+        if chosen is None:
+            shown = [{"id": c.id, "name": c.name, "operations": c.operations} for c in candidates]
+            return {"candidates": shown} if shown else {"error": "there is no existing client this operation can be moved to"}
+        return self._emit(change_flow._propose_move(self.conn, self.user, operation, chosen.id, chosen.name, chosen.operations, self.message))
+
+    def general_advice(self, question: str) -> dict:
+        """A model with NO tools and none of the franchise's data (document 07): the agent decides it is general advice and the old node answers it, with its own guard against invented figures and its refusal of off-topic chat."""
+        if self.adapter is None or not (question or "").strip():
+            return {"error": "advice is not available in this turn"}
+        text = answer_general(self.conn, self.tenant, self.adapter, message_text=question.strip()[:700], salesperson_id=self.person)
+        return self._emit({"result": {"type": "general_answer", "data": {"text": text}}}, changes=False)
 
     def hand_off(self, why: str = "") -> dict:
         if self.changed:

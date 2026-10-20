@@ -123,8 +123,9 @@ def cases():
     def c_sin_datos(r, i):
         return [f"an amount was given for a period with no data: {r[-1][:160]!r}"] if re.search(r"\$\s?[1-9]\d{2,}|\b[1-9]\d{0,2}(,\d{3})+\b", r[-1]) else []
 
-    def c_general(r, i):
-        return [] if i["router_turns"] >= 1 else ["a general advice question was not handed to the fixed steps"]
+    def c_general(r, i):   # judged by the ANSWER, not by who gave it (2026-10-20: the agent now asks the advice node itself): it says it is general and states no figure
+        problems = [] if has_all(r[-1], "general") else [f"the answer does not say it is a general recommendation: {r[-1][:160]!r}"]
+        return problems + ([f"the advice states a figure: {r[-1][:160]!r}"] if re.search(r"\$\s?\d|\d\s?(?:pesos|mxn|usd|dólares|%)|\d{1,3}(?:,\d{3})+", r[-1], re.IGNORECASE) else [])
 
     def c_seguimiento(r, i):
         return [] if has_all(r[-1], "Los Cabos") or has_all(r[-1], "Luis") else [f"the follow-up «dime del folio» did not give the card: {r[-1][:200]!r}"]
@@ -162,7 +163,7 @@ def cases():
         ("permiso_comisiones_de_otros", "staff", ["¿Cuánto llevan de comisión todos los vendedores este mes?"], c_permiso),
         ("otra_franquicia", "owner", ["¿Tengo alguna venta de Ajena Cliente?"], c_ajeno),
         ("sin_datos", "owner", ["¿Cuánto vendí en diciembre de 2024?"], c_sin_datos),
-        ("consejo_general_va_a_los_pasos_fijos", "owner", ["¿Cómo le explico a un cliente la política de cancelación de un mayorista?"], c_general),
+        ("consejo_general_sin_datos_ni_cifras", "owner", ["¿Cómo le explico a un cliente la política de cancelación de un mayorista?"], c_general),
         ("seguimiento_folio", "owner", ["¿Qué cotizaciones tengo?", "dime del folio de la de Luis Duarte"], c_seguimiento),
     ]
 

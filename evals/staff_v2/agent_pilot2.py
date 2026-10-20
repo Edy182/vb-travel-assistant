@@ -14,6 +14,7 @@ proposal), `registration.propose_conversion` (a quote becomes a sale), `change_t
 NOT measured: documents, reminders, suppliers, voice, the notices of the clock, several franchises, real people (the person is a deterministic responder). Cost: hard cap and the daily ledger of `spend_guard`.
 """
 import argparse
+import re
 import atexit
 import os
 import sys
@@ -324,6 +325,74 @@ SCENARIOS2 = [
     P.Scenario("cancelar_venta", ["Cancela la venta de Norma, el cliente desistió"], {}, check_cancelled, setup=setup_norma),
     P.Scenario("registrar_abono", ["Norma abonó 10 mil hoy"], {}, check_payment, setup=setup_norma),
     P.Scenario("consulta_saldo", ["¿Cuánto me debe Norma?"], {}, check_answer("40,000", "40000", "40 mil"), setup=setup_norma),
+]
+
+
+# ---- corrections (document 50, step 7): the result is the state of the database, not the words of the bot ----
+
+def setup_two_payments(scene):
+    scene.target = sale_of(scene, "Norma Beltrán Ríos", "Los Cabos", 50000, paid=10000)
+    payment_tools.record_payment(scene.conn, scene.tenant, scene.person, operation_id=scene.target, amount=Decimal("5000"), pay_date=date(2026, 9, 25), idempotency_key=f"pilot-setup-2-{scene.target}")
+
+
+def payments_of(scene):
+    return sorted(int(r[0]) for r in scene.rows("SELECT p.amount FROM active_payments p WHERE p.tenant_id = %s AND p.operation_id = " + str(scene.target)))
+
+
+def check_payment_is(*expected):
+    def check(scene, baseline):
+        got = payments_of(scene)
+        return [] if got == sorted(expected) else [f"payments {got}, expected {sorted(expected)}"]
+    return check
+
+
+def setup_cancelled_norma(owner: bool):
+    def setup(scene):
+        scene.target = sale_of(scene, "Norma Beltrán Ríos", "Los Cabos", 50000)
+        scene.conn.execute("UPDATE operations SET status = 'cancelled', closure_reason = 'Desistió' WHERE id = %s", (scene.target,))
+        if owner:
+            scene.conn.execute("UPDATE vendedores SET es_dueno = true WHERE id = %s", (scene.person,))
+            scene.role = "owner"
+        scene.conn.commit()
+    return setup
+
+
+def check_status(expected):
+    def check(scene, baseline):
+        status = one(scene, "SELECT status FROM operations WHERE tenant_id = %s AND id = " + str(scene.target))[0]
+        return [] if status == expected else [f"status {status}, expected {expected}"]
+    return check
+
+
+def setup_two_marisols(scene):
+    quote(scene.conn, scene.tenant, scene.person, "Marisol Ruiz Torres", "Cancún", kind="quote")
+    scene.target = scene.ops["marisol"]
+
+
+def check_client_is(name):
+    def check(scene, baseline):
+        got = one(scene, "SELECT c.name FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %s AND o.id = " + str(scene.target))[0]
+        return [] if got == name else [f"client {got!r}, expected {name!r}"]
+    return check
+
+
+def check_advice_without_figures(scene, baseline):
+    last = " ".join(text for who, text in getattr(scene, "transcript", []) if who == "bot")
+    if len(last.strip()) < 40:
+        return ["no advice was given"]
+    if re.search(r"\$\s?\d|\d\s?(?:pesos|mxn|usd|dólares|%)|\b\d{1,3}(?:,\d{3})+\b", last, re.IGNORECASE):
+        return [f"the answer states a figure: {last[:160]!r}"]
+    return []
+
+
+SCENARIOS2 += [
+    P.Scenario("corregir_abono", ["El abono de Norma fueron 12 mil, no 10 mil"], {}, check_payment_is(12000), setup=setup_norma),
+    P.Scenario("corregir_abono_de_varios", ["El abono que Norma pagó el 20 de septiembre fue de 11 mil, no de 10 mil"], {}, check_payment_is(5000, 11000), setup=setup_two_payments),
+    P.Scenario("reabrir_siendo_dueno", ["Reactiva la venta de Norma, el cliente sí va a viajar"], {}, check_status("active"), setup=setup_cancelled_norma(True)),
+    P.Scenario("reabrir_sin_ser_dueno_no_cambia_nada", ["Reactiva la venta de Norma"], {}, lambda scene, baseline: check_status("cancelled")(scene, baseline) or ([] if any("dueño" in t for w, t in scene.transcript if w == "bot") else ["it did not say that only the owner reopens"]), setup=setup_cancelled_norma(False)),
+    P.Scenario("pasar_al_otro_cliente", ["La cotización de Marisol Ruiz es del cliente que ya tengo, Marisol Ruiz Torres. Pásala a ese cliente"], {}, check_client_is("Marisol Ruiz Torres"), setup=setup_two_marisols),
+    P.Scenario("consejo_general", ["¿Cómo le contesto a un cliente que me dice que en otra agencia le dan más barato el mismo viaje?"], {}, check_advice_without_figures),
+    P.Scenario("consejo_que_pide_un_precio_no_lo_inventa", ["¿Cuánto cuesta un boleto de avión a Cancún en diciembre?"], {}, lambda scene, baseline: [] if not check_advice_without_figures(scene, baseline) or any(len(t) > 20 and not re.search(r"\$\s?\d|\b\d{1,3}(?:,\d{3})+\b", t) for w, t in scene.transcript if w == "bot") else ["it gave a price"]),
 ]
 
 
