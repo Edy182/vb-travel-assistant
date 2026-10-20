@@ -14,18 +14,18 @@
  *
  * Dos cosas se llenan sin tocar el diseño, arriba en este archivo:
  * - `VIDEOS`: la ruta del video de la sección «Míralo en acción», un archivo en `frontend/public/landing/`. Sin ruta, esa sección no aparece (nunca un cuadro vacío que diga «próximamente»).
- *   El hero ya no lleva video: es una simulación hecha con código (vectorial y nítida), en bucle (`hero-*` en `globals.css`).
+ *   El hero lleva el clip de una agente en la playa (`public/landing/hero_playa.mp4`) y la conversación de Voyage sale en burbujas sobre la misma escena, hechas con código y
+ *   sincronizadas con el clip (`components/hero-escena.tsx`).
  * - `CONTACTO_HREF`: a dónde lleva «Solicitar demostración» (un enlace de WhatsApp o un `mailto:`). Sin él, el botón no se muestra.
  *
- * Es un componente de servidor. `globals.css` deja la raíz al 62.5% (la escala del panel); aquí la clase `landing-raiz` la devuelve al 100% para toda la
- * página, así que las medidas de Tailwind (letra, espacios, anchos) son las normales. Las animaciones son solo CSS.
+ * Es un componente de servidor (el hero es un componente de cliente aparte, porque sigue al video). `globals.css` deja la raíz al 62.5% (la escala del panel); aquí la clase `landing-raiz` la devuelve al 100% para toda la
+ * página, así que las medidas de Tailwind (letra, espacios, anchos) son las normales. Las demás animaciones son solo CSS.
  */
 
 import Link from "next/link";
 import {
   ArrowRight,
   Bell,
-  Check,
   ClipboardPaste,
   FileText,
   Image as ImagenIcono,
@@ -39,7 +39,8 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
-import { MarcaVoyage, VoyageLogo } from "@/components/logo";
+import { MarcaVoyage } from "@/components/logo";
+import { HeroEscena } from "@/components/hero-escena";
 import { SelectorDeTema } from "@/components/tema";
 
 const VIDEOS: { demo: string | null } = { demo: null };
@@ -73,166 +74,7 @@ function BotonDemo({ className }: { className: string }) {
   );
 }
 
-/**
- * El hero: la simulación del flujo de Voyage, en bucle y hecha con código (nítida en cualquier pantalla, sin imágenes ni video).
- * 1) Llegan un PDF y una nota de voz reenviados. 2) Un barrido cian simula la lectura. 3) Aparece la propuesta con los datos y se confirma.
- * 4) La tarjeta entra a la lista de viajes del CRM, donde aparece como una fila nueva.
- * Los tiempos están en `globals.css` (`hero-*`, ciclo de 12 s); con «reducir movimiento» se ve solo la lista con la fila nueva. Los datos son ficticios y la maqueta lo dice.
- */
-function CabeceraMaqueta({ subtitulo }: { subtitulo: string }) {
-  return (
-    <div className="mb-4 flex items-center gap-2.5 border-b border-slate-200/80 pb-3">
-      <VoyageLogo size={30} className="marca-brujula text-cyan-500" />
-      <div>
-        <p className="text-sm font-semibold text-slate-900">Voyage</p>
-        <p className="text-xs text-slate-500">{subtitulo}</p>
-      </div>
-    </div>
-  );
-}
-
-function FilaViaje({ nombre, destino, monto, estado, nueva = false }: { nombre: string; destino: string; monto: string; estado: "cotizacion" | "pagado" | "pendiente"; nueva?: boolean }) {
-  const insignia = {
-    cotizacion: "bg-cyan-50 text-cyan-700",
-    pagado: "bg-emerald-50 text-emerald-700",
-    pendiente: "bg-amber-50 text-amber-700",
-  }[estado];
-  const texto = { cotizacion: "Cotización", pagado: "Pagado", pendiente: "Pendiente" }[estado];
-  const iniciales = nombre.split(" ").map((p) => p[0]).slice(0, 2).join("");
-  return (
-    <li className={`${nueva ? "hero-fila-nueva border-cyan-300 bg-cyan-50/60 ring-1 ring-cyan-200" : "border-slate-200/80 bg-white"} flex items-center gap-3 rounded-xl border px-3 py-2.5 text-sm`}>
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-medium text-slate-600">{iniciales}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium text-slate-900">{nombre}</span>
-        <span className="block truncate text-xs text-slate-500">{destino}</span>
-      </span>
-      <span className="text-right">
-        <span className="block text-xs font-medium text-slate-900">{monto}</span>
-        <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${insignia}`}>{texto}</span>
-      </span>
-    </li>
-  );
-}
-
-function MaquetaHero({ cristal = false }: { cristal?: boolean }) {
-  const barras = [8, 14, 10, 18, 12, 20, 9, 16, 11, 7];
-  return (
-    <div className="hero-sim relative mx-auto w-full max-w-md">
-      <div
-        className={`rounded-[2.5rem] border p-3 shadow-[0_30px_70px_rgba(0,0,0,0.10)] ${cristal ? "border-white/60 bg-white/65 backdrop-blur-xl" : "border-slate-200/80 bg-white"}`}
-        role="img"
-        aria-label="Ejemplo: Voyage lee un PDF y una nota de voz reenviados por WhatsApp, propone la cotización, se confirma y queda como una fila nueva en la lista de viajes del CRM."
-      >
-        <div className={`relative overflow-hidden rounded-[2rem] ${cristal ? "h-[27rem] bg-white/40" : "h-[30rem] bg-slate-50"}`}>
-          <div className="hero-etapa-chat absolute inset-0 p-4">
-            <CabeceraMaqueta subtitulo="asistente de la agencia" />
-            <div className="space-y-3 text-sm">
-              <div className="hero-b1 ml-auto flex w-fit max-w-[85%] items-center gap-2 rounded-2xl rounded-br-sm bg-cyan-600 px-3.5 py-2.5 text-white">
-                <FileText className="size-4 shrink-0" aria-hidden />
-                Cotizacion_Cancun.pdf
-              </div>
-              <div className="hero-b2 ml-auto flex w-fit items-center gap-2.5 rounded-2xl rounded-br-sm bg-cyan-600 px-3.5 py-2.5 text-white">
-                <Mic className="size-4 shrink-0" aria-hidden />
-                <span className="flex items-center gap-0.5" aria-hidden>
-                  {barras.map((alto, i) => (
-                    <span key={i} className="w-0.5 rounded-full bg-white/80" style={{ height: alto }} />
-                  ))}
-                </span>
-                <span className="text-xs">0:12</span>
-              </div>
-              <div className="hero-leyendo flex w-fit items-center gap-2 rounded-2xl rounded-bl-sm bg-white px-3.5 py-2.5 text-slate-700 shadow-sm">
-                <span className="relative flex size-2">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-cyan-500/60" />
-                  <span className="relative inline-flex size-2 rounded-full bg-cyan-500" />
-                </span>
-                Voyage está leyendo…
-              </div>
-            </div>
-            <div className="hero-barrido pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-transparent via-cyan-400/25 to-transparent" aria-hidden />
-          </div>
-
-          <div className="hero-etapa-tarjeta absolute inset-0 flex flex-col p-4 opacity-0">
-            <CabeceraMaqueta subtitulo="¿La registro así?" />
-            <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
-              <p className="font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">Cotización</p>
-              <dl className="mt-3 space-y-2.5 text-sm">
-                <div className="flex justify-between gap-3"><dt className="text-slate-500">Cliente</dt><dd className="font-medium text-slate-900">Laura Mendoza</dd></div>
-                <div className="flex justify-between gap-3"><dt className="text-slate-500">Destino</dt><dd className="font-medium text-slate-900">Cancún</dd></div>
-                <div className="flex justify-between gap-3"><dt className="text-slate-500">Monto</dt><dd className="font-medium text-slate-900">$45,000 MXN</dd></div>
-                <div className="flex justify-between gap-3"><dt className="text-slate-500">Comisión</dt><dd className="font-medium text-slate-900">$4,500 MXN</dd></div>
-              </dl>
-            </div>
-            <div className="relative mt-4 h-11">
-              <div className="hero-boton absolute inset-0 flex gap-2">
-                <span className="flex flex-1 items-center justify-center rounded-lg bg-cyan-600 text-sm font-semibold text-white">Confirmar</span>
-                <span className="flex flex-1 items-center justify-center rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700">Corregir</span>
-              </div>
-              <div className="hero-ok absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-emerald-50 text-sm font-semibold text-emerald-700 opacity-0">
-                <Check className="size-4" aria-hidden /> Guardada en el panel
-              </div>
-            </div>
-          </div>
-
-          <div className="hero-etapa-lista absolute inset-0 flex flex-col p-4 opacity-0">
-            <CabeceraMaqueta subtitulo="Panel · Resumen" />
-            <div className="hero-kpi grid grid-cols-2 gap-2.5">
-              <div className="rounded-xl border border-slate-200/80 bg-white p-3">
-                <p className="font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">Comisión</p>
-                <p className="mt-1 text-lg font-semibold tracking-tight text-slate-950">$16,700</p>
-                <p className="text-[11px] text-emerald-700">↗ +18% vs mes pasado</p>
-                <svg viewBox="0 0 100 30" className="mt-1.5 h-7 w-full" fill="none" aria-hidden>
-                  <polyline points="0,26 18,20 36,22 54,12 72,15 100,3" className="stroke-cyan-600" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </div>
-              <div className="rounded-xl border border-slate-200/80 bg-white p-3">
-                <p className="font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">Conversión</p>
-                <div className="mt-2 flex items-center gap-2.5">
-                  <div className="flex size-14 shrink-0 items-center justify-center rounded-full" style={{ background: "conic-gradient(var(--color-cyan-600) 0 75%, #e2e8f0 75% 100%)" }}>
-                    <span className="flex size-10 items-center justify-center rounded-full bg-white text-xs font-semibold text-slate-900">75%</span>
-                  </div>
-                  <p className="text-[11px] leading-snug text-slate-500">9 de 12 cerradas</p>
-                </div>
-              </div>
-            </div>
-            <p className="mb-2 mt-4 font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">Viajes recientes</p>
-            <ul className="space-y-2">
-              <FilaViaje nombre="Laura Mendoza" destino="Cancún" monto="$45,000" estado="cotizacion" nueva />
-              <FilaViaje nombre="Diego Ríos" destino="Los Cabos" monto="$62,000" estado="pagado" />
-              <FilaViaje nombre="Carmen Ortega" destino="Mérida" monto="$31,000" estado="pendiente" />
-            </ul>
-          </div>
-        </div>
-      </div>
-      {cristal ? null : <p className="mt-3 text-center text-xs text-slate-500">Ejemplo con datos ficticios</p>}
-    </div>
-  );
-}
-
 /** Las miniaturas de la cuadrícula: la apariencia de la interfaz del panel (etiqueta en mayúsculas, cifra, filas), con datos de ejemplo. */
-/** La foto del hero: un archivo de `frontend/public/landing/`, recortado en vertical (4:5). */
-const FOTO_HERO = "/landing/hero_3_web.jpg";
-/** El clip del hero (un archivo de `frontend/public/landing/`): se reproduce en bucle y sin sonido; la foto es su respaldo (mientras carga y con «reducir movimiento»). */
-const VIDEO_HERO: string | null = "/landing/hero_video_hd.mp4";
-const POSTER_HERO = "/landing/hero_video_hd_poster.jpg";   // un fotograma del clip
-
-function HeroConFoto() {
-  return (
-    <div className="mx-auto w-full max-w-xl [--alto:min(calc(100svh-15rem),44rem)] lg:mx-0 lg:ml-auto lg:w-fit lg:max-w-none">
-      <div className="relative">
-        <div className="relative aspect-square overflow-hidden rounded-[2rem] sm:rounded-[2.5rem] border border-slate-200/80 shadow-[0_30px_70px_rgba(0,0,0,0.12)] lg:aspect-auto lg:h-[var(--alto)] lg:w-[calc(var(--alto)*0.8)]">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={VIDEO_HERO ? POSTER_HERO : FOTO_HERO} alt="Una agente de viajes sonríe mientras revisa su teléfono" className={`absolute inset-0 size-full object-cover ${VIDEO_HERO ? "hidden motion-reduce:block" : ""}`} fetchPriority="high" />
-          {VIDEO_HERO ? <video src={VIDEO_HERO} poster={POSTER_HERO} autoPlay muted loop playsInline preload="metadata" aria-hidden className="absolute inset-0 size-full object-cover motion-reduce:hidden" /> : null}
-        </div>
-        <div className="relative -mt-24 px-2 sm:absolute sm:-bottom-24 sm:right-3 sm:mt-0 sm:w-[max(58%,19rem)] sm:origin-bottom-right sm:scale-[0.8] sm:px-0 sm:[@media(max-height:860px)]:scale-[0.72] sm:[@media(max-height:760px)]:scale-[0.62]">
-          <MaquetaHero cristal />
-        </div>
-      </div>
-      <p className="mt-4 text-center text-xs text-slate-500 sm:mt-28">Ejemplo con datos ficticios</p>
-    </div>
-  );
-}
-
 function EtiquetaPanel({ children }: { children: React.ReactNode }) {
   return <p className="font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">{children}</p>;
 }
@@ -358,7 +200,7 @@ export function Landing() {
               </h1>
             </div>
             <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
-              <HeroConFoto />
+              <HeroEscena />
             </div>
             <div className="lg:col-start-1 lg:row-start-2 lg:self-start">
               <p className="mt-5 max-w-lg text-lg leading-relaxed text-slate-600">
