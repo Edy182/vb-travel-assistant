@@ -113,10 +113,13 @@ def test_the_conversation_is_in_front_of_the_agent_every_turn(world):
 
 # ---- what goes to the fixed steps without asking the model ----
 
-def test_a_message_with_a_file_goes_to_the_fixed_steps_and_the_agent_is_not_asked(world):
+def test_a_message_with_a_file_reaches_the_agent_and_what_it_hands_off_goes_to_the_fixed_steps_with_the_file(world):
+    """Since step 8 (2026-10-20) the agent sees the files of a message. A document to SAVE is still the fixed steps' (until step 8b): it hands off and they get the message with its file."""
+    world.agent.will(use("hand_off", why="a document to save"))
     world.model.will(ClassifyRequestOutput(answers_pending=AP.NOT_APPLICABLE, requests=[], special="unclear", operation_reference=None))
     world.say("mira", files=[("c.pdf", "application/pdf", b"%PDF-1.4\n%%EOF")])
-    assert world.agent.calls == 0 and world.model.calls == 1
+    assert world.agent.calls == 1 and world.model.calls == 1
+    assert "<files>" in json.dumps(world.agent.seen[0], ensure_ascii=False)
 
 
 def test_a_question_of_the_fixed_steps_that_is_open_is_theirs(world):

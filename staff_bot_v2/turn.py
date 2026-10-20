@@ -202,7 +202,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
         return "clarify" if clarifies(state) else node_of(state)
 
     graph = StateGraph(State)
-    graph.add_node("understand", make_understand(get_conn, router_adapter or adapter, agent_adapter, base_url).compile())   # `agent_adapter`: the front-door agent (document 50); None = the router decides, as before
+    graph.add_node("understand", make_understand(get_conn, router_adapter or adapter, agent_adapter, base_url, storage, register_model).compile())   # `agent_adapter`: the front-door agent (document 50); None = the router decides, as before
     graph.add_node("documents", documents_flow.make_documents(get_conn, adapter, storage, base_url=base_url, agent_adapter=documents_agent_adapter, reader_adapter=register_model).compile())
     graph.add_node("query", query_flow.make_query(get_conn, query_model, storage, register_model).compile())
     graph.add_node("payments", payment_flow.make_payments(get_conn, adapter, storage, register_model).compile())
