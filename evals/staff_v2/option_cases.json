@@ -355,6 +355,82 @@
    "reply": "la tercera, la del Tulum",
    "conversation": [],
    "expected": 3
+  },
+  {
+   "id": "c17",
+   "question": "Leí $28,450 MXN. ¿Es el total del viaje, o es por persona?",
+   "options": [
+    {
+     "value": "total",
+     "label": "Es el total",
+     "description": ""
+    },
+    {
+     "value": "each",
+     "label": "Es por persona",
+     "description": ""
+    }
+   ],
+   "reply": "son 29,518 en total para los dos",
+   "conversation": [],
+   "expected": 0
+  },
+  {
+   "id": "c18",
+   "question": "Leí $28,450 MXN. ¿Es el total del viaje, o es por persona?",
+   "options": [
+    {
+     "value": "total",
+     "label": "Es el total",
+     "description": ""
+    },
+    {
+     "value": "each",
+     "label": "Es por persona",
+     "description": ""
+    }
+   ],
+   "reply": "fueron 31 mil por los dos",
+   "conversation": [],
+   "expected": 0
+  },
+  {
+   "id": "c19",
+   "question": "Leí $28,450 MXN. ¿Es el total del viaje, o es por persona?",
+   "options": [
+    {
+     "value": "total",
+     "label": "Es el total",
+     "description": ""
+    },
+    {
+     "value": "each",
+     "label": "Es por persona",
+     "description": ""
+    }
+   ],
+   "reply": "sí, ese es el total",
+   "conversation": [],
+   "expected": 1
+  },
+  {
+   "id": "c20",
+   "question": "Leí $28,450 MXN. ¿Es el total del viaje, o es por persona?",
+   "options": [
+    {
+     "value": "total",
+     "label": "Es el total",
+     "description": ""
+    },
+    {
+     "value": "each",
+     "label": "Es por persona",
+     "description": ""
+    }
+   ],
+   "reply": "el total es 52,000",
+   "conversation": [],
+   "expected": 0
   }
  ]
 }
