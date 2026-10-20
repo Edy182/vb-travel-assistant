@@ -139,7 +139,7 @@ def asked(sent):
 def asks_which(sent):
     """The bot asks which one instead of acting: buttons or a list (a stored question), OR a plain-text question and no file handed over (what the documents agent does: it has no stored question, the
     router reads the answer as a new request, document 13 PED-13). The semantic criterion of the hybrid-vs-agent comparison: how the question is built is not what is being measured."""
-    return asked(sent) or (linked_document(sent) is None and any(kind == "text" and (body.get("body") or "").strip().endswith("?") for kind, body in sent))
+    return asked(sent) or (linked_document(sent) is None and any(kind == "text" and "?" in (body.get("body") or "") for kind, body in sent))   # a question anywhere in the text, not only at its end (2026-10-20: the front-door agent writes «¿Cuál Duarte? … Dime el número y te la mando»)
 
 
 # --- scenarios: each returns (verdict, detail); "ok" passes ---
