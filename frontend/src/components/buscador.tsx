@@ -34,6 +34,7 @@ const PANTALLAS: { titulo: string; href: string; ver: "todo" | "comisiones" | "s
   { titulo: "Comisiones", href: "/dashboard/comisiones", ver: "comisiones" },
   { titulo: "Reportes", href: "/dashboard/reportes", ver: "todo" },
   { titulo: "Equipo", href: "/dashboard/equipo", ver: "dueno" },
+  { titulo: "Recordatorios", href: "/dashboard/recordatorios", ver: "dueno" },
 ];
 
 const sinAcentos = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

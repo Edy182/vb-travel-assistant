@@ -8,7 +8,7 @@ const FLASK_URL = process.env.FLASK_URL || "http://localhost:5007";
 // nothing changes. The session cookie is the same for both (the staff bot reads the one the old server makes).
 const STAFF_BOT_URL = process.env.STAFF_BOT_URL || "";
 const STAFF_BOT_PATHS = [
-  /^\/api\/crm\/(ventas|clientes|clientes\/similares|comisiones|reportes|proveedores|operaciones|proximos)$/,
+  /^\/api\/crm\/(ventas|clientes|clientes\/similares|comisiones|reportes|proveedores|operaciones|proximos|recordatorios)$/,   // `recordatorios`: what an owner set for their team (owners only, read only)
   /^\/api\/crm\/ventas\/\d+\/documentos$/,
   /^\/api\/crm\/ventas\/\d+(\/(edicion|reactivar|cerrar|telefono))?$/,   // an owner edits, closes or reactivates an operation (owners only); its own salesperson or an owner sets the client's phone
   /^\/api\/crm\/documentos\/\d+$/,
