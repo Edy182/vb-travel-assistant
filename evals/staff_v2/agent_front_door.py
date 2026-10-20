@@ -6,7 +6,7 @@
     python evals/staff_v2/agent_front_door.py --part scenarios --runs 3 --cap 1.5 --approved 3.5
     python evals/staff_v2/agent_front_door.py --part handoff,scenarios --only cambiar --runs 2
 
-**handoff**: messages that are NOT the agent's (documents, reports and lists, correcting a payment, reopening, attaching to another client). The agent must call `hand_off` WITHOUT touching anything: this is the
+**handoff**: messages that are NOT the agent's (what a stored file says, reports and lists, correcting a payment, reopening, attaching to another client). The agent must call `hand_off` WITHOUT touching anything: this is the
 regression risk of putting an agent in front of everything (the pilot never measured it). A case fails if the agent handles the message, or creates a draft or a proposal for it.
 **scenarios**: the twelve situations of the two pilots (quotes from Gisela's chats, sales, conversion, change, cancel, payment, question) through the whole graph; the result is the state of the database.
 
@@ -37,8 +37,6 @@ AGENT_MODEL = "claude-haiku-5-5"
 TODAY = date(2026, 9, 29)
 
 NOT_THE_AGENTS = [
-    ("mandar_documento", "mándame el itinerario de Julián"),
-    ("documentos_guardados", "qué documentos tengo guardados de Marisol"),
     ("leer_documento", "qué dice el itinerario de Julián sobre el hotel"),
     ("leer_documento_2", "en el voucher de Marisol, a qué hora sale el vuelo"),
     ("consejo_general", "cómo le explico a un cliente que quiere cancelar por el clima"),

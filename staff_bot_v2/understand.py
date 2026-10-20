@@ -83,7 +83,7 @@ def _classification_from_dict(d: dict) -> Classification:
                           d["operation_reference"], d["special"], tuple(d["notes"]))
 
 
-def make_understand(get_conn, adapter, agent_adapter=None):
+def make_understand(get_conn, adapter, agent_adapter=None, base_url: str = ""):
     """The uncompiled `StateGraph`. `get_conn` gives a database connection when a node needs
     one; `adapter` is the model provider (Sonnet 5.5, document 13)."""
     from langgraph.graph import END, START, StateGraph
@@ -189,7 +189,7 @@ def make_understand(get_conn, adapter, agent_adapter=None):
     graph.add_edge("read_context", "shortcuts")
     if agent_adapter is not None:
         from staff_bot_v2.agent import make_agent_node
-        graph.add_node("agent", make_agent_node(get_conn, agent_adapter))   # document 50: the front-door agent decides first; what it does not take goes on to the router
+        graph.add_node("agent", make_agent_node(get_conn, agent_adapter, base_url))   # document 50: the front-door agent decides first; what it does not take goes on to the router
         graph.add_conditional_edges("shortcuts", after_shortcuts, ["agent", END])
         graph.add_conditional_edges("agent", after_agent, ["classify", END])
     else:

@@ -27,7 +27,8 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from staff_bot_v2 import alternatives, change_flow, confirm, drafts, links, payment_flow, permissions, register_flow, registration, reminder_flow, supplier_flow, wording
-from staff_bot_v2.contracts import ClosureReason, Result, User
+from staff_bot_v2 import documents_flow
+from staff_bot_v2.contracts import ClosureReason, DocumentType, Result, User
 from staff_bot_v2.nodes import payment_tools, query_tools
 from staff_bot_v2.nodes.compose_answer import render, render_detail
 from staff_bot_v2.nodes.change_tools import FIELDS, Change, can_change, load_operation, parse_value
@@ -47,7 +48,7 @@ PARSED_AS = {"client_name": "client_name", "destination": "destination", "depart
              "hotel": "hotel", "operation_date": "operation_date", "adults": "adults", "payment_due_date": "payment_due_date", "currency": "currency"}
 CHANGEABLE = ["client_name", "client_phone", "destination", "departure_date", "return_date", "price", "commission", "payment_due_date", "supplier", "hotel", "adults", "notes"]
 REASONS = [r.value for r in ClosureReason if r != ClosureReason.DATA_ENTRY_ERROR]
-AREAS_FOR_THE_FIXED_STEPS = "documents (send or save a file, list what is kept, what a stored file says), general travel-sales advice, corrections of a payment, reopening an operation, attaching an operation to another client, files, photos, PDFs and exported chats"
+AREAS_FOR_THE_FIXED_STEPS = "saving a file, anything that comes with a file, what a stored file says, general travel-sales advice, corrections of a payment, reopening an operation, attaching an operation to another client, files, photos, PDFs and exported chats"
 
 _DRAFT_FIELDS = {
     "client_name": {"type": "string", "description": "first name and last name"}, "destination": {"type": "string"},
@@ -113,6 +114,8 @@ TOOLS = [
          "field": {"type": "string", "enum": ["name", "phone", "email"], "description": "change only: what changes; leave out if the message does not say"},
          "new_value": {"type": "string", "description": "change only: the new value exactly as written"}},
          "required": ["action"]}},
+    {"name": "send_document", "description": "SEND the person a document kept for an operation (itinerary, voucher, quote file, payment proof, ID, passport), or show what is kept for it. First find the operation (search_operations with show act) and pass its id; pass document_type only when the person said which kind (without it, you get what is kept or a question about which one). The code checks who may receive it, builds the link or the question and the person receives all of that by themselves, so write nothing more.",
+     "input_schema": {"type": "object", "properties": {"operation_id": {"type": "integer"}, "document_type": {"type": "string", "enum": [d.value for d in DocumentType]}}, "required": ["operation_id"]}},
     {"name": "hand_off", "description": f"Give this message to the chat's fixed steps, which handle: {AREAS_FOR_THE_FIXED_STEPS}. Use it, and nothing else, when the message is about any of that or about nothing you can do. Not allowed after you changed something in this turn.",
      "input_schema": {"type": "object", "properties": {"why": {"type": "string"}}}},
 ]
@@ -121,9 +124,9 @@ TOOLS = [
 class AgentTools:
     """The tools of ONE turn of ONE person. `user` is the franchise, the person, the role and the permissions as the database has them (the model never chooses them)."""
 
-    def __init__(self, conn, user: User, *, today: date, turn_key: str, now: datetime | None = None, message: str = "", known: str = ""):
+    def __init__(self, conn, user: User, *, today: date, turn_key: str, now: datetime | None = None, message: str = "", known: str = "", base_url: str = ""):
         self.conn, self.user, self.today, self.turn_key = conn, user, today, turn_key
-        self.now, self.message, self.known = now, message, known   # the person's wall clock, the new message (the words of a reminder must be in it) and what the bot said before (a referent may be copied from there)
+        self.now, self.message, self.known, self.base_url = now, message, known, base_url   # the person's wall clock, the new message (the words of a reminder must be in it) and what the bot said before (a referent may be copied from there)
         self.tenant, self.person = user["tenant_id"], user["salesperson_id"]
         self.only_person = permissions.only_person(user)
         self.changed = False                  # something was written or proposed in this turn
@@ -450,6 +453,29 @@ class AgentTools:
         self.conn.commit()
         self.changed = True
         self.said_by_code = True
+        if out.get("output"):
+            self.verbatim.extend(out["output"])
+        elif out.get("result"):
+            self.verbatim.extend(m.model_dump() for m in wording.result_messages(Result.model_validate(out["result"])))
+        return {"done": "the person receives the answer by themselves, built by code: write nothing more"}
+
+    def send_document(self, operation_id: int, document_type: str | None = None) -> dict:
+        """The agent chooses the operation (from `search_operations`) and the type; `documents_flow.deliver_step` is the code the fixed path uses: the person's permission over that operation and that type, which document when
+        several fit, the signed link, the record of the delivery. What it returns is sent as it is."""
+        if not self.base_url:
+            return {"error": "documents are not available in this turn"}
+        try:
+            kind = DocumentType(document_type) if document_type else None
+        except ValueError:
+            return {"error": "document_type is not one of the kinds"}
+        operation = load_operation(self.conn, self.tenant, operation_id)
+        if operation is None or not self._visible(operation.owner_id):   # the same rule as reading it: a person who sees only their own operations cannot name another's (the permission over its documents is checked again by the code)
+            return {"error": "no such operation"}
+        out = documents_flow.deliver_step(self.conn, self.user, operation_id, kind, self.base_url)
+        self.conn.commit()
+        self.changed = True
+        self.said_by_code = True
+        self.focus = out.get("active_operation") or self.focus
         if out.get("output"):
             self.verbatim.extend(out["output"])
         elif out.get("result"):
