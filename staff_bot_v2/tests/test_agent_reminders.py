@@ -88,3 +88,10 @@ def test_an_action_that_is_not_one_of_the_five_is_refused(world):
 def test_the_agent_is_told_the_weekday_and_the_time_it_is_for_the_person():
     turn = agent.tagged_turn("hola", TODAY, "none", LOCAL_NOW)
     assert "<now>martes 2026-09-29 06:00</now>" in turn and "<now>" not in agent.tagged_turn("hola", TODAY, "none")
+
+
+def test_the_agents_own_words_next_to_a_reminder_are_not_sent_it_could_say_done_before_the_tap(world, duck):
+    friday(duck)
+    world.agent.will(use("reminders", action="create", text="cobrarle a Javier", literal_when="el viernes", day="2026-10-02"), "Listo, te llegará el recordatorio el viernes.")
+    sent = world.say("recuérdame el viernes cobrarle a Javier")
+    assert "Listo, te llegará" not in text_of(sent) and [kind for kind, _ in sent] == ["buttons"]

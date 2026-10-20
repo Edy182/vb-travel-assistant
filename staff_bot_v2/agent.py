@@ -252,6 +252,8 @@ def run(conn, adapter, user: User, *, text: str, today: date, turn_key: str, now
         if not tools.changed:
             return Outcome(False, steps=steps, error=type(error).__name__)   # nothing was touched: the fixed steps take the message
         return Outcome(True, [m.model_dump() for m in wording.text_messages(FAILED)], tools.focus, steps, type(error).__name__)
+    if tools.said_by_code:   # a reminder's proposal, question or result is written by code and is the whole answer; the agent's own words next to it said «Listo, te llegará…» before the person had tapped Confirm (found 2026-10-20, measured), so they are not sent
+        final_text = ""
     out = [m.model_dump() for m in wording.text_messages(final_text)] if final_text else []
     out += tools.verbatim + tools.proposal_messages
     if not out:

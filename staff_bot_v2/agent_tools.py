@@ -97,8 +97,8 @@ TOOLS = [
          "day": {"type": "string", "description": "YYYY-MM-DD: the day those words mean, counted from <now>; leave out if no day is said"},
          "time": {"type": "string", "description": "HH:MM in 24 hours: the time of day those words mean (an afternoon hour is 12 to 23); leave out if no time is said"},
          "operation_ref": {"type": "string", "description": "the words that name the client or destination of the sale this is about, as written"},
-         "which": {"type": "string", "description": "change, postpone and remove: the words that say WHICH reminder (a client, an ordinal), as written"},
-         "scope": {"type": "string", "enum": ["mine", "assigned", "all"], "description": "view: all (the default, also when the message does not say whose), mine only if the words exclude the others, assigned only for what was given to other people of the team"},
+         "which": {"type": "string", "description": "change, postpone and remove: the words that say WHICH reminder is meant, as written: a client's name, an ordinal or a pointer such as \"ese\". Never the verb itself: for a bare verb with no object such as \"quítalo\" or \"reprográmalo\" there is no which, so leave it out; the system asks if there are several"},
+         "scope": {"type": "string", "enum": ["mine", "assigned", "all"], "description": "view: which list is asked for. all is both lists and the default: a person who asks what they have, or what is pending, wants everything they are responsible for, so \"I have\" alone does not narrow it. mine is only what the person themselves has to do, and only when the words EXCLUDE the others (only mine, without the team's). assigned is only what was given to OTHER people of the team, said in words about giving or assigning to others"},
          "for_person": {"type": "string", "description": "create: the words that name ANOTHER person of the team the reminder is for, as written; leave out when it is for the person who writes"}},
          "required": ["action"]}},
     {"name": "hand_off", "description": f"Give this message to the chat's fixed steps, which handle: {AREAS_FOR_THE_FIXED_STEPS}. Use it, and nothing else, when the message is about any of that or about nothing you can do. Not allowed after you changed something in this turn.",
@@ -123,6 +123,7 @@ class AgentTools:
         self.tool_inputs: list[dict] = []     # what the agent itself passed to its tools this turn (an amount it is changing to, a date): figures it may repeat to the person
         self.focus: int | None = None         # the operation this turn was about
         self.created_drafts = 0
+        self.said_by_code = False             # the reminders tool ran: what it returned is the WHOLE answer, the agent's own words are not sent
 
     # ------------------------------------------------------------- helpers
     def _state(self, draft_id: int, data: OperationData) -> dict:
@@ -416,6 +417,7 @@ class AgentTools:
         out = reminder_flow.route(self.conn, self.user, intent, self.message, now=self.now)
         self.conn.commit()
         self.changed = True   # a question was opened, a proposal made or a reminder applied: the same message must not go to the fixed steps now
+        self.said_by_code = True
         if out.get("output"):
             self.verbatim.extend(out["output"])
         elif out.get("result"):
