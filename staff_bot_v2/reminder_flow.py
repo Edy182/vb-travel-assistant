@@ -32,7 +32,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from staff_bot_v2 import permissions
-from staff_bot_v2 import confirm, llm, notify, outbound, reminder_agent, spend, wording
+from staff_bot_v2 import confirm, llm, notify, outbound, reminder_agent, spend, twilio_content, wording
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import conversation_of
 from staff_bot_v2.nodes.common import Conversation
@@ -217,19 +217,30 @@ def _proposal(conn, user: User, intent: ReminderIntent, text: str, when: datetim
 log = logging.getLogger(__name__)
 
 
-def _tell_the_creator(conn, user: User, reminder_id: int, what: str, text: str) -> None:
-    """When the person a reminder was set FOR marks it done, moves it or removes it, the OWNER who set it is told (2026-10-12, Edgar: «debería avisarme»; HubSpot has this as an open request for years). A normal message, only inside the
-    owner's 24-hour window (they wrote to the bot in the last 23 hours): WhatsApp refuses free text outside it and a template needs Meta's approval, which this does not have, so outside the window nothing is sent. Best effort: it never
-    makes the action itself fail."""
+CREATOR_TEMPLATE = "aviso_equipo_v1"   # «Aviso de Voyage: {{1}} hizo esto con un recordatorio tuyo: {{2}}. Recordatorio: «{{3}}».» (document 29): the owner is told OUTSIDE the 24-hour window
+
+
+def _tell_the_creator(conn, user: User, reminder_id: int, did: str, text: str, when_text: str | None = None) -> None:
+    """When the person a reminder was set FOR marks it done, moves it, changes it or removes it, the OWNER who set it is told (2026-10-12, Edgar: «debería avisarme»; and 2026-10-19: «necesito enterarme de todo lo que hizo»).
+    `did` is the verb phrase («marcó como hecho», «pospuso», «cambió», «quitó») and `when_text` the new moment of a postponement or change. Inside the owner's 24-hour window (they wrote to the bot in the last 23 hours) it is a
+    normal message; outside it WhatsApp refuses free text, so it goes as the approved template `aviso_equipo_v1`, but ONLY once the worker was given that template's sid (until then nothing is sent, as before). Best effort:
+    it never makes the action itself fail."""
     try:
         found = creator_of(conn, user["tenant_id"], reminder_id)
         if found is None:
             return
         creator, number = found
-        if not number or not notify.window_is_open(conn, user["tenant_id"], creator, datetime.now(timezone.utc)):
+        if not number:
             return
         who = (user.get("name") or "Tu equipo").split(" ")[0]
-        outbound.enqueue_message(conn, user["tenant_id"], creator, number, "text", {"type": "text", "body": f"{who} {what}: {text}"[:1000]})
+        moment = f" para el {when_text}" if when_text else ""
+        now = datetime.now(timezone.utc)
+        if notify.window_is_open(conn, user["tenant_id"], creator, now):
+            outbound.enqueue_message(conn, user["tenant_id"], creator, number, "text", {"type": "text", "body": f"{who} {did} el recordatorio{moment}: {text}"[:1000]})
+        elif twilio_content.template_configured(CREATOR_TEMPLATE):
+            variables = {"1": who, "2": f"lo {did}{moment}", "3": text[:200]}
+            outbound.enqueue_message(conn, user["tenant_id"], creator, number, "template", {"template": CREATOR_TEMPLATE}, template=CREATOR_TEMPLATE, variables=variables,
+                                     idempotency_key=f"creator-notice:{reminder_id}:{did}:{when_text or ''}:{now:%Y%m%d%H%M}")
     except Exception:   # the owner not being told must not undo what the person did
         conn.rollback()
         log.warning("could not tell the creator of reminder %s", reminder_id, exc_info=True)
@@ -366,7 +377,7 @@ def manage_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
         reminder = found[0]
     if intent.action == "remove":
         close_reminder(conn, tenant_id, person, reminder.id, "dismissed")
-        _tell_the_creator(conn, user, reminder.id, "quitó el recordatorio", reminder.text)
+        _tell_the_creator(conn, user, reminder.id, "quitó", reminder.text)
         return _say(ResultType.REMINDER_CHANGED, kind="removed", text=reminder.text)
     wants_when = intent.literal_when is not None or intent.proposed is not None or chosen_when is not None
     if intent.action == "postpone" and not wants_when:
@@ -384,7 +395,7 @@ def manage_step(conn, user: User, intent: ReminderIntent, text: str, *, now: dat
         return said
     when, moved_from = got
     reschedule(conn, tenant_id, person, reminder.id, when, text=intent.text if intent.action == "change" else None)
-    _tell_the_creator(conn, user, reminder.id, f"{'pospuso' if intent.action == 'postpone' else 'cambió'} el recordatorio para el {format_moment(when)}", intent.text or reminder.text)
+    _tell_the_creator(conn, user, reminder.id, "pospuso" if intent.action == "postpone" else "cambió", intent.text or reminder.text, format_moment(when))
     return _say(ResultType.REMINDER_CHANGED, kind="postponed" if intent.action == "postpone" else "changed", text=intent.text or reminder.text, when=when.isoformat(timespec="minutes"),
                 moved_from=moved_from.isoformat(timespec="minutes") if moved_from else None)
 
@@ -399,7 +410,7 @@ def button_step(conn, user: User, notice_id: int, action: str, *, now: datetime)
         return _not_done(GONE)
     if action == "done":
         close_reminder(conn, tenant_id, person, reminder.id, "done")
-        _tell_the_creator(conn, user, reminder.id, "marcó como hecho el recordatorio", reminder.text)
+        _tell_the_creator(conn, user, reminder.id, "marcó como hecho", reminder.text)
         return _say(ResultType.REMINDER_CHANGED, kind="done", text=reminder.text)
     return _ask_postpone(conn, user, reminder, now)
 
