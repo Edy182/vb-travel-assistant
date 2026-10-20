@@ -242,6 +242,7 @@ def generate_followups(conn, *, now_utc: datetime | None = None) -> int:
     """Creates today's quote follow-up notices (rows `pending` for 9:00 local). Returns how many rows were new. Every active quote with a quote date and an owner is looked at: how many notices it has had
     (any status: a dismissed one still counts toward the maximum), the day of the last one and the day of the person's last reply (history `followup`)."""
     now_utc = now_utc or datetime.now(timezone.utc)
+    from staff_bot_v2.alternatives import HIDDEN_ALTERNATIVE   # lazy, like the draft notices: the clock does not load the registration code until it needs it
     made = 0
     try:
         with conn.cursor() as cur:
@@ -251,7 +252,7 @@ def generate_followups(conn, *, now_utc: datetime | None = None) -> int:
                 "(SELECT max(n.expires_local) FROM notifications n WHERE n.tenant_id = o.tenant_id AND n.operation_id = o.id AND n.type = 'quote_followup'), "
                 "(SELECT max(h.created_at) FROM history h WHERE h.tenant_id = o.tenant_id AND h.entity = 'operation' AND h.entity_id = o.id AND h.action = 'followup') "
                 "FROM operations o JOIN tenants t ON t.id = o.tenant_id "
-                "WHERE o.type = 'quote' AND o.status = 'active' AND o.vendedor_id IS NOT NULL AND o.quote_date IS NOT NULL")
+                f"WHERE o.type = 'quote' AND o.status = 'active' AND o.vendedor_id IS NOT NULL AND o.quote_date IS NOT NULL AND NOT {HIDDEN_ALTERNATIVE}")   # a TRIP is followed once: of its open options only the latest (the rule the reports already follow, document 06 «Alternatives of one trip», item 4)
             quotes = cur.fetchall()
         for op_id, tenant_id, owner_id, quote_date, tz_name, every, notices, last_notice, last_reply in quotes:
             if notices >= ASK_STAGE:
@@ -321,13 +322,14 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
     generate_trip_notices(conn, now_utc=now_utc)
     generate_followups(conn, now_utc=now_utc)
     generate_draft_notices(conn, now_utc=now_utc)
+    from staff_bot_v2.alternatives import HIDDEN_ALTERNATIVE
     sent = 0
     try:
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT n.id, n.tenant_id, n.vendedor_id, n.type, n.text, n.expires_at, n.expires_local, n.timezone, n.stage, v.whatsapp, c.name, o.destination, o.currency, o.type, o.status, "
                 f"o.payment_due_date, o.departure_date, {FOLLOWUP_FROM}, COALESCE(o.sale_price, 0) - COALESCE((SELECT sum(p.amount) FROM active_payments p WHERE p.operation_id = o.id AND p.tenant_id = o.tenant_id), 0), "
-                "dr.status, dr.expires_at, dr.updated_at, dr.payload, cb.nombre "
+                f"dr.status, dr.expires_at, dr.updated_at, dr.payload, cb.nombre, COALESCE({HIDDEN_ALTERNATIVE}, false) "
                 "FROM notifications n JOIN vendedores v ON v.id = n.vendedor_id AND v.tenant_id = n.tenant_id "
                 "LEFT JOIN vendedores cb ON cb.id = n.created_by AND cb.tenant_id = n.tenant_id "
                 "LEFT JOIN operations o ON o.id = n.operation_id LEFT JOIN clients c ON c.id = o.client_id "
@@ -335,7 +337,7 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
                 "WHERE n.type = ANY(%s) AND n.status = 'pending' AND n.expires_at <= %s ORDER BY n.expires_at, n.id LIMIT %s FOR UPDATE OF n SKIP LOCKED",
                 (list(TEMPLATE_OF), now_utc, limit))
             due = cur.fetchall()
-        for id_, tenant_id, person, kind, text, expires_at, expires_local, tz_name, stage, number, client, destination, currency, op_type, op_status, due_date, departure, quote_date, balance, draft_status, draft_expires, draft_updated, draft_payload, created_by in due:
+        for id_, tenant_id, person, kind, text, expires_at, expires_local, tz_name, stage, number, client, destination, currency, op_type, op_status, due_date, departure, quote_date, balance, draft_status, draft_expires, draft_updated, draft_payload, created_by, newer_option in due:
             if not number:
                 log.warning("notice %s cannot be sent: the person has no WhatsApp number", id_)
                 continue
@@ -360,7 +362,7 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
                 from staff_bot_v2.operation_data import OperationData
                 template, variables = draft_message({"id": id_, "stage": stage, "data": OperationData.from_dict(draft_payload)})
             elif kind == "quote_followup":
-                if not (op_type == "quote" and op_status == "active" and quote_date is not None):   # converted, lost or cancelled since: not notified
+                if not (op_type == "quote" and op_status == "active" and quote_date is not None) or newer_option:   # converted, lost or cancelled since, or a newer option of the same trip was registered: not notified
                     with conn.cursor() as cur:
                         cur.execute("UPDATE notifications SET status = 'dismissed' WHERE id = %s AND tenant_id = %s", (id_, tenant_id))
                     continue
