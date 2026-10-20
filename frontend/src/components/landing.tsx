@@ -212,8 +212,8 @@ function MaquetaHero({ cristal = false }: { cristal?: boolean }) {
 /** La foto del hero: un archivo de `frontend/public/landing/`, recortado en vertical (4:5). */
 const FOTO_HERO = "/landing/hero_3_web.jpg";
 /** El clip del hero (un archivo de `frontend/public/landing/`): se reproduce en bucle y sin sonido; la foto es su respaldo (mientras carga y con «reducir movimiento»). */
-const VIDEO_HERO: string | null = "/landing/hero_video.mp4";
-const POSTER_HERO = "/landing/hero_video_poster.jpg";   // un fotograma del clip
+const VIDEO_HERO: string | null = "/landing/hero_video_hd.mp4";
+const POSTER_HERO = "/landing/hero_video_hd_poster.jpg";   // un fotograma del clip
 
 function HeroConFoto() {
   return (
@@ -221,8 +221,8 @@ function HeroConFoto() {
       <div className="relative">
         <div className="relative aspect-square overflow-hidden rounded-[2rem] sm:rounded-[2.5rem] border border-slate-200/80 shadow-[0_30px_70px_rgba(0,0,0,0.12)] lg:aspect-auto lg:h-[var(--alto)] lg:w-[calc(var(--alto)*0.8)]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={VIDEO_HERO ? POSTER_HERO : FOTO_HERO} alt="Una agente de viajes sonríe mientras revisa su teléfono" className={`absolute inset-0 size-full object-cover ${VIDEO_HERO ? "hidden brightness-110 saturate-105 motion-reduce:block" : ""}`} fetchPriority="high" />
-          {VIDEO_HERO ? <video src={VIDEO_HERO} poster={POSTER_HERO} autoPlay muted loop playsInline preload="metadata" aria-hidden className="absolute inset-0 size-full object-cover brightness-110 saturate-105 motion-reduce:hidden" /> : null}
+          <img src={VIDEO_HERO ? POSTER_HERO : FOTO_HERO} alt="Una agente de viajes sonríe mientras revisa su teléfono" className={`absolute inset-0 size-full object-cover ${VIDEO_HERO ? "hidden motion-reduce:block" : ""}`} fetchPriority="high" />
+          {VIDEO_HERO ? <video src={VIDEO_HERO} poster={POSTER_HERO} autoPlay muted loop playsInline preload="metadata" aria-hidden className="absolute inset-0 size-full object-cover motion-reduce:hidden" /> : null}
         </div>
         <div className="relative -mt-24 px-2 sm:absolute sm:-bottom-24 sm:right-3 sm:mt-0 sm:w-[max(58%,19rem)] sm:origin-bottom-right sm:scale-[0.8] sm:px-0 sm:[@media(max-height:860px)]:scale-[0.72] sm:[@media(max-height:760px)]:scale-[0.62]">
           <MaquetaHero cristal />
