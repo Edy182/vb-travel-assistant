@@ -202,14 +202,12 @@ export function CajonViaje({
   onCambio,
   onGuardado,
   onElegirOtra,
-  editarAlAbrir,
 }: {
   viaje: Viaje | null;
   abierto: boolean;
   onCambio: (v: boolean) => void;
   onGuardado?: () => void;
   onElegirOtra?: (v: Viaje) => void;   // abre otra cotización del mismo viaje
-  editarAlAbrir?: string;              // abre ya en edición, con el cursor en este campo (por ejemplo `client_phone`, desde «Agregar teléfono» del Resumen)
 }) {
   const { es_dueno: esDueno, ver_como: verComo } = useSesion();
   const [editando, setEditando] = useState(false);
@@ -217,12 +215,11 @@ export function CajonViaje({
   const [reactivando, setReactivando] = useState(false);
   const idDelViaje = viaje?.id;
 
-  // Al cerrar el cajón, o al abrir otra venta, se vuelve a la vista de lectura (salvo que se haya pedido abrir ya en edición: solo quien puede cambiar).
-  const puedeEditar = esDueno && !verComo;
+  // Al cerrar el cajón, o al abrir otra venta, se vuelve a la vista de lectura.
   useEffect(() => {
-    setEditando(Boolean(abierto && editarAlAbrir && puedeEditar));
+    setEditando(false);
     setCerrando(false);
-  }, [abierto, idDelViaje, editarAlAbrir, puedeEditar]);
+  }, [abierto, idDelViaje]);
 
   if (!viaje) return null;
   const puedeCambiar = esDueno && !verComo;
@@ -293,7 +290,6 @@ export function CajonViaje({
         ) : editando ? (
           <EditarViaje
             ventaId={viaje.id}
-            enfocar={editarAlAbrir}
             onCancelar={() => setEditando(false)}
             onGuardado={() => {
               setEditando(false);

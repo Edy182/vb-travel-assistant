@@ -296,6 +296,14 @@ export async function guardarVenta(
   return resultadoEdicion(await fetchAPI(`/api/crm/ventas/${id}`, { method: "PATCH", body: JSON.stringify(datos) }));
 }
 
+/** El teléfono del cliente de una venta o cotización abierta: lo cambia quien la registró o un dueño (el resto de la edición es de dueños). */
+export async function guardarTelefono(id: number, telefono: string): Promise<{ ok: true; telefono: string | null } | { ok: false; error: string }> {
+  const res = await fetchAPI(`/api/crm/ventas/${id}/telefono`, { method: "PATCH", body: JSON.stringify({ telefono }) });
+  const cuerpo = await res.json().catch(() => ({}));
+  if (!res.ok) return { ok: false, error: cuerpo?.error || "No se pudo guardar el teléfono." };
+  return { ok: true, telefono: cuerpo.cliente_telefono ?? null };
+}
+
 /** Solo un dueño: una venta abierta queda cancelada y una cotización abierta, perdida, con el motivo de la lista. Siempre con confirmación. */
 export async function cerrarVenta(id: number, version: number, motivo: string, detalle: string): Promise<ResultadoEdicion> {
   const cuerpo: Record<string, unknown> = { version, motivo, confirmado: true };

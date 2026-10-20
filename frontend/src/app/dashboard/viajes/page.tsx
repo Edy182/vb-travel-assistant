@@ -14,7 +14,7 @@
  * siete columnas y una venta tiene dieciocho campos.
  */
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { RiDownloadLine } from "@remixicon/react";
 import { getVentas } from "@/lib/api";
 import { useSesion } from "@/hooks/useSesion";
@@ -116,26 +116,6 @@ export default function ViajesPage() {
   const [mesElegido, setMesElegido] = useState(TODOS);
   const [elegido, setElegido] = useState<Viaje | null>(null);
   const [abierto, setAbierto] = useState(false);
-  const [editarAlAbrir, setEditarAlAbrir] = useState<string | undefined>(undefined);
-  // El Resumen manda aquí con `?abrir=<id>&editar=client_phone` (el «Agregar teléfono» de «Cotizaciones por seguir»): se abre ese viaje, ya en edición, con el cursor en ese campo. Una sola vez.
-  const yaAbierto = useRef(false);
-  useEffect(() => {
-    if (yaAbierto.current || sueltos.length === 0) return;
-    const params = new URLSearchParams(window.location.search);
-    const id = Number(params.get("abrir"));
-    if (!id) return;
-    yaAbierto.current = true;
-    const viaje = sueltos.find((v) => v.id === id);
-    const id_ = setTimeout(() => {   // fuera del efecto mismo: React avisa si se cambia el estado dentro de él
-      if (viaje) {
-        setEditarAlAbrir(params.get("editar") || undefined);
-        setElegido(viaje);
-        setAbierto(true);
-      }
-      window.history.replaceState(null, "", window.location.pathname);
-    }, 0);
-    return () => clearTimeout(id_);
-  }, [sueltos]);
   const [desplegados, setDesplegados] = useState<Set<number>>(new Set());   // los viajes con varias opciones que se abrieron en la lista
 
   const gente = useMemo(
@@ -549,7 +529,7 @@ export default function ViajesPage() {
           </section>
         </div>
 
-        <CajonViaje viaje={elegido} abierto={abierto} onCambio={(v) => { setAbierto(v); if (!v) setEditarAlAbrir(undefined); }} onGuardado={recargar} onElegirOtra={setElegido} editarAlAbrir={editarAlAbrir} />
+        <CajonViaje viaje={elegido} abierto={abierto} onCambio={setAbierto} onGuardado={recargar} onElegirOtra={setElegido} />
       </Fondo>
     </PageTransition>
   );
