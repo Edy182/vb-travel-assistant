@@ -1,13 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Check, FileText, Mic } from "lucide-react";
+import { Check, FileText, Mic, Volume2, VolumeX } from "lucide-react";
 import { VoyageLogo } from "@/components/logo";
 
 /** El clip del hero (un archivo de `frontend/public/landing/`): una agente en la playa revisa su teléfono. Dura 10 s y se reproduce en bucle y sin sonido. */
 const VIDEO = "/landing/hero_playa.mp4";
 const POSTER = "/landing/hero_playa_poster.jpg";   // el primer fotograma: lo que se ve mientras carga y con «reducir movimiento»
 const DURACION = 10;                                // segundos del clip: el reloj de respaldo da la vuelta aquí
+
+/** El azul marino de las burbujas de la persona y del botón Confirmar: sobre el mar y el cielo, que son claros y fríos, el cian de la marca se perdía (Edgar, 2026-10-20). Se probaron el verde oscuro de WhatsApp (#075e54, también se lee bien) y el coral (se lava sobre el cielo y el texto blanco pierde contraste). Para cambiarlo: estas dos líneas. */
+const TONO_BURBUJA = "bg-[#0b2545]/95";
+const TONO_BOTON = "bg-[#0b2545]";
 
 /** Cuándo (en segundos del clip) entra y sale cada pieza de la conversación. Las burbujas salen en la misma escena, como en las películas: no hay una maqueta aparte. */
 const MOMENTO = { archivo: 0.7, nota: 1.5, leyendo: 2.5, tarjeta: 4.0, confirmar: 5.6, guardada: 6.0, panel: 6.9, fila: 7.6, fin: 9.6 } as const;
@@ -84,6 +88,15 @@ export function HeroEscena() {
   const video = useRef<HTMLVideoElement | null>(null);
   const reducido = useMovimientoReducido();
 
+  const [sonido, setSonido] = useState(false);
+  const alternarSonido = () => {
+    const v = video.current;
+    if (!v) return;
+    v.muted = !v.muted;   // el estado es el del propio video, no una copia: si estaba sonando se silencia y si no, suena (un toque de la persona es lo que el navegador exige para dejar sonar un video)
+    v.volume = 0.7;
+    setSonido(!v.muted);
+  };
+
   const t = useTiempoDelClip(video, reducido);
   const chat = t >= MOMENTO.archivo && t < MOMENTO.tarjeta - 0.3;
   const tarjeta = t >= MOMENTO.tarjeta && t < MOMENTO.panel;
@@ -102,15 +115,27 @@ export function HeroEscena() {
         <img src={POSTER} alt="" aria-hidden className={`absolute inset-0 size-full object-cover ${reducido ? "" : "hidden"}`} fetchPriority="high" />
         {reducido ? null : <video ref={video} src={VIDEO} poster={POSTER} autoPlay muted loop playsInline preload="auto" aria-hidden className="absolute inset-0 size-full object-cover" />}
 
+        {reducido ? null : (
+          <button
+            type="button"
+            onClick={alternarSonido}
+            aria-pressed={sonido}
+            aria-label={sonido ? "Silenciar el video" : "Activar el sonido del video"}
+            className="absolute bottom-3 left-3 flex size-9 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          >
+            {sonido ? <Volume2 className="size-4" aria-hidden /> : <VolumeX className="size-4" aria-hidden />}
+          </button>
+        )}
+
         {/* Las burbujas: a la derecha, sobre el mar, junto a la agente. */}
         <div className="pointer-events-none absolute right-3 top-[14%] w-[56%] max-w-[17rem] text-[13px] leading-tight sm:right-4 sm:w-[54%]" aria-hidden>
           <div className="relative">
             <div className={`flex flex-col items-end gap-2 transition-opacity duration-300 ${chat ? "opacity-100" : "opacity-0"}`}>
-              <Pieza visible={chat && t >= MOMENTO.archivo} className="flex w-fit items-center gap-2 rounded-2xl rounded-br-sm bg-cyan-600/95 px-3.5 py-2.5 text-white shadow-lg backdrop-blur-sm">
+              <Pieza visible={chat && t >= MOMENTO.archivo} className={`flex w-fit items-center gap-2 rounded-2xl rounded-br-sm ${TONO_BURBUJA} px-3.5 py-2.5 text-white shadow-lg backdrop-blur-sm`}>
                 <FileText className="size-4 shrink-0" />
                 Cotizacion_Cancun.pdf
               </Pieza>
-              <Pieza visible={chat && t >= MOMENTO.nota} className="flex w-fit items-center gap-2.5 rounded-2xl rounded-br-sm bg-cyan-600/95 px-3.5 py-2.5 text-white shadow-lg backdrop-blur-sm">
+              <Pieza visible={chat && t >= MOMENTO.nota} className={`flex w-fit items-center gap-2.5 rounded-2xl rounded-br-sm ${TONO_BURBUJA} px-3.5 py-2.5 text-white shadow-lg backdrop-blur-sm`}>
                 <Mic className="size-4 shrink-0" />
                 <span className="flex items-center gap-0.5">
                   {[8, 14, 10, 18, 12, 20, 9, 16, 11, 7].map((alto, i) => (
@@ -139,7 +164,7 @@ export function HeroEscena() {
               </dl>
               <div className="relative mt-3 h-9">
                 <div className={`absolute inset-0 flex gap-2 transition-opacity duration-300 ${confirmada ? "opacity-0" : "opacity-100"}`}>
-                  <span className={`flex flex-1 items-center justify-center rounded-lg bg-cyan-600 text-xs font-semibold text-white transition-transform duration-200 ${t >= MOMENTO.confirmar - 0.3 && !confirmada ? "scale-95" : ""}`}>Confirmar</span>
+                  <span className={`flex flex-1 items-center justify-center rounded-lg ${TONO_BOTON} text-xs font-semibold text-white transition-transform duration-200 ${t >= MOMENTO.confirmar - 0.3 && !confirmada ? "scale-95" : ""}`}>Confirmar</span>
                   <span className="flex flex-1 items-center justify-center rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700">Corregir</span>
                 </div>
                 <div className={`absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-emerald-50 text-xs font-semibold text-emerald-700 transition-opacity duration-300 ${confirmada ? "opacity-100" : "opacity-0"}`}>
