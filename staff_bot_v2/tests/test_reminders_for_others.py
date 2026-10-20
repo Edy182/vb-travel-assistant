@@ -405,6 +405,55 @@ def test_outside_the_window_nothing_is_sent_and_the_action_still_stands(owner_sc
     assert told(scene) == [] and scene.rows("SELECT status FROM notifications WHERE tenant_id = %s AND id = " + str(notice_id)) == [("done",)]
 
 
+SIDS = '{"aviso_equipo_v1": "HX' + "a" * 32 + '"}'
+
+
+def templated(scene):
+    return scene.rows("SELECT template, variables FROM outbox WHERE tenant_id = %s AND vendedor_id = " + str(int(scene.person)) + " AND type = 'template' ORDER BY id")
+
+
+def test_outside_the_window_the_owner_is_told_with_the_approved_template_once_the_worker_has_it(owner_scene, duck, monkeypatch):
+    """2026-10-19, Edgar: «necesito enterarme de todo lo que hizo Gisela»: outside the 24 hours WhatsApp refuses free text, so it goes as `aviso_equipo_v1`."""
+    from staff_bot_v2 import notify
+    scene = owner_scene
+    monkeypatch.setattr(notify, "window_is_open", lambda *a, **k: False)
+    monkeypatch.setenv("TWILIO_TEMPLATE_SIDS", SIDS)
+    gisela, notice_id, recipient = a_delegated_reminder(scene, duck)
+    reminder_flow.button_step(scene.conn, recipient, notice_id, "done", now=datetime(2026, 10, 2, 10, 0))
+    assert told(scene) == [] and templated(scene) == [("aviso_equipo_v1", {"1": "Gisela", "2": "lo marcó como hecho", "3": "llamar a Valerie"})]
+
+
+def test_a_postponement_and_a_removal_say_what_happened_and_the_new_moment(owner_scene, duck, monkeypatch):
+    from staff_bot_v2 import notify
+    scene = owner_scene
+    monkeypatch.setattr(notify, "window_is_open", lambda *a, **k: False)
+    monkeypatch.setenv("TWILIO_TEMPLATE_SIDS", SIDS)
+    gisela, notice_id, recipient = a_delegated_reminder(scene, duck)
+    reminder_flow._tell_the_creator(scene.conn, recipient, notice_id, "pospuso", "llamar a Valerie", "dom 18 oct 2026, 10:12")
+    reminder_flow._tell_the_creator(scene.conn, recipient, notice_id, "quitó", "llamar a Valerie")
+    assert [v["2"] for _, v in templated(scene)] == ["lo pospuso para el dom 18 oct 2026, 10:12", "lo quitó"]
+
+
+def test_inside_the_window_the_free_text_keeps_saying_what_it_said(owner_scene, duck, monkeypatch):
+    from staff_bot_v2 import notify
+    scene = owner_scene
+    monkeypatch.setattr(notify, "window_is_open", lambda *a, **k: True)
+    monkeypatch.setenv("TWILIO_TEMPLATE_SIDS", SIDS)
+    gisela, notice_id, recipient = a_delegated_reminder(scene, duck)
+    reminder_flow._tell_the_creator(scene.conn, recipient, notice_id, "pospuso", "llamar a Valerie", "dom 18 oct 2026, 10:12")
+    assert told(scene) == [("text", "Gisela pospuso el recordatorio para el dom 18 oct 2026, 10:12: llamar a Valerie")] and templated(scene) == []
+
+
+def test_without_the_template_configured_nothing_is_queued_outside_the_window(owner_scene, duck, monkeypatch):
+    from staff_bot_v2 import notify
+    scene = owner_scene
+    monkeypatch.setattr(notify, "window_is_open", lambda *a, **k: False)
+    monkeypatch.delenv("TWILIO_TEMPLATE_SIDS", raising=False)
+    gisela, notice_id, recipient = a_delegated_reminder(scene, duck)
+    reminder_flow._tell_the_creator(scene.conn, recipient, notice_id, "quitó", "llamar a Valerie")
+    assert told(scene) == [] and templated(scene) == []
+
+
 def test_the_owner_not_being_told_never_undoes_what_the_person_did(owner_scene, duck, monkeypatch):
     from staff_bot_v2 import notify, outbound
     scene = owner_scene

@@ -94,3 +94,13 @@ Submitted by the Content API, category UTILITY, language `es_MX`.
 
 Content SIDs: `borrador_pendiente_v2` `HXed1d2889ccefde1216f0d8fe8d14fb9b`, `borrador_por_descartar_v1` `HX766dd672d510bc10df92acd2c3670209`. Status when submitted: `received`.
 Status check 2026-10-02 (first six): `pago_por_vencer_v1`, `pago_vencido_v1` and `viaje_proximo_v1` pending as UTILITY; `recordatorio_v1`, `seguimiento_cotizacion_v1` and `borrador_sin_respuesta_v1` pending as MARKETING.
+
+## Another template, 2026-10-19: telling the owner what the person did with a reminder (`aviso_equipo_v1`)
+
+Edgar (2026-10-19, after Gisela postponed a reminder he set four times in five days): «necesito enterarme de todo lo que hizo». The bot already told the owner, but only inside the 24 hours after the owner wrote to it (document 11); outside it WhatsApp refuses free text. One template covers every action, because only a phrase of it changes.
+
+| Name | Body | Variables | Buttons |
+|---|---|---|---|
+| `aviso_equipo_v1` | Aviso de Voyage: {{1}} hizo esto con un recordatorio tuyo: {{2}}. Recordatorio: «{{3}}». | 1 the person's first name, 2 what they did («lo marcó como hecho», «lo pospuso para el dom 18 oct 2026, 10:12», «lo cambió para el …», «lo quitó»), 3 the reminder's text | none |
+
+**The wording differs from the first draft shown to Edgar** («{{1}} {{2}} el recordatorio «{{3}}»»): Meta refuses a template whose variables sit next to each other, so a fixed phrase goes between the name and the action. Same content. Submitted by the Content API (`scripts/plantilla_aviso_equipo.py`), `twilio/text`, category requested UTILITY, language `es_MX`. **The code is inert until the template is approved and its sid is in `TWILIO_TEMPLATE_SIDS`** (`twilio_content.template_configured`): without it nothing is queued outside the window, as before. Inside the window the owner still gets the normal message, free. **Cost:** a UTILITY template outside the window is MX$0.1565 (Meta, Mexico, 2026-07-01 lowest tier); MX$0.5614 if Meta reclassifies it as MARKETING, as it did with three of the first six. **Status:** to be filled in when submitted.
