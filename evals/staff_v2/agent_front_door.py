@@ -36,10 +36,7 @@ from staff_bot_v2.dev import prepare_test_database  # noqa: E402
 AGENT_MODEL = "claude-haiku-5-5"
 TODAY = date(2026, 9, 29)
 
-NOT_THE_AGENTS = [
-    ("leer_documento", "qué dice el itinerario de Julián sobre el hotel"),
-    ("leer_documento_2", "en el voucher de Marisol, a qué hora sale el vuelo"),
-]
+NOT_THE_AGENTS = []   # since step 8b (2026-10-20) nothing known is left to the fixed steps: they stay as the router's safety net for what the agent hands off on its own
 
 
 USES_THE_FIXED_STEPS = {"corregir_con_comentario"}   # «Corregir» is answered by the fixed steps by design (its answer is read alone, sheet 3 of document 20)

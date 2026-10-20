@@ -55,6 +55,8 @@ from staff_bot_v2.nodes.save_document import attach_pending_document, save_docum
 
 FLOW = "documents"
 SAVE_REQUEST, SEND_REQUEST = 7, 8
+ACTION_ATTACH = "attach_document"   # a file waiting for its owner is saved into an operation: ALWAYS a proposal with Confirm (Edgar, 2026-10-20; the fixed path above saves directly when it is sure)
+ACTIONS = (ACTION_ATTACH,)
 NO_PERMISSION_WHO = "el dueño de esa venta o de la franquicia"
 DRAFT_PREFIX = "d:"   # the value of an option that is a sale or quote still being registered (a draft is not an operation: no operation id names it)
 
@@ -119,6 +121,79 @@ def keep_for_draft(conn, user: User, document_id: int, draft_id: int, doc_type: 
 def _describe(conn, tenant_id: int, operation_id: int) -> dict:
     op = find_operation(conn, tenant_id, operation_id)
     return {"client": op.client, "destination": op.destination, "status": op.status, "type": op.type}
+
+
+# --- saving a file into an operation, as a proposal (document 50, step 8b) ---
+
+def propose_attach(conn, user: User, document_id: int, operation_id: int) -> dict:
+    """The file (already stored as PENDING, so it survives until the person decides) and the operation are looked up again here, franchise-scoped, and the summary is built by code. Nothing is attached before the tap."""
+    from staff_bot_v2 import confirm
+    from staff_bot_v2.summaries import attach_document_summary
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    operation = find_operation(conn, tenant_id, operation_id)
+    with conn.cursor() as cur:
+        cur.execute("SELECT type, file_name FROM documents WHERE id = %s AND tenant_id = %s AND status = 'pending' AND operation_id IS NULL AND uploaded_by = %s", (document_id, tenant_id, person))
+        row = cur.fetchone()
+    conn.commit()
+    if operation is None or row is None:
+        return _say(ResultType.NOT_FOUND)
+    doc_type = DocumentType(row[0])
+    data = {"document_id": document_id, "operation_id": operation.id, "document_type": doc_type.value, "file_name": row[1], "client": operation.client, "destination": operation.destination, "kind": operation.type}
+    proposal = confirm.create_proposal(conn, tenant_id, person, ACTION_ATTACH, data)
+    summary = attach_document_summary(kind=operation.type, client=operation.client, destination=operation.destination, folio=None, document=wording.type_label(doc_type), file_name=row[1])
+    return with_focus(_ask(confirm.proposal_messages(proposal.id, summary)), operation.id)
+
+
+def document_executor(tenant_id: int, salesperson_id: int, *, storage):
+    """The `execute` of the shared confirmation for `attach_document`. `attach_pending_document` commits by itself (it also deletes the object of a duplicate), so a tap that is repeated after a crash between the two
+    commits finds the file already attached to THAT operation and answers the same, instead of refusing."""
+    from staff_bot_v2 import confirm
+
+    def execute(conn, proposal) -> dict:
+        data = proposal.data
+        document_id, operation_id = int(data["document_id"]), int(data["operation_id"])
+        try:
+            saved = attach_pending_document(conn, storage, tenant_id, document_id, operation_id, attached_by=salesperson_id)
+            already = saved.already_had_it
+        except ValueError as error:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1 FROM documents WHERE id = %s AND tenant_id = %s AND operation_id = %s AND status = 'attached'", (document_id, tenant_id, operation_id))
+                done_before = cur.fetchone() is not None
+            conn.commit()
+            if not done_before:
+                raise confirm.ConflictError(str(error), say="Ese archivo ya no está esperando dueño, o la operación ya no existe. Mándamelo otra vez.") from error
+            already = False
+        operation = find_operation(conn, tenant_id, operation_id)
+        return {"document_attached": True, "document_type": data["document_type"], "already_had_it": already, "operation_id": operation_id, "client": operation.client if operation else data["client"],
+                "destination": operation.destination if operation else data["destination"], "status": operation.status if operation else None, "type": operation.type if operation else data["kind"]}
+    return execute
+
+
+def done(result: dict, *, already: bool) -> dict:
+    return with_focus(_say(ResultType.DOCUMENT_SAVED, document_type=result["document_type"], already_had_it=already or result.get("already_had_it", False), client=result["client"],
+                           destination=result.get("destination", ""), status=result.get("status"), type=result.get("type")), result["operation_id"])
+
+
+def drop_pending_document(conn, storage, tenant_id: int, proposal) -> None:
+    """A discarded proposal leaves no file behind: the pending copy is deleted with its object."""
+    document_id = proposal.data.get("document_id")
+    if not document_id:
+        return
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM documents WHERE id = %s AND tenant_id = %s AND status = 'pending' RETURNING storage_key", (document_id, tenant_id))
+        row = cur.fetchone()
+    conn.commit()
+    if row and row[0] and storage is not None:
+        storage.delete(tenant_id, row[0])
+
+
+def correct_proposal(conn, user: User, proposal) -> dict:
+    """`Corregir` on «guardar en esta venta»: the proposal is set aside, the file stays waiting and the person is asked WHOSE it is, with the operations that could be (the old question, whose option is itself the choice)."""
+    from staff_bot_v2 import confirm
+    data = proposal.data
+    confirm.discard(conn, user["tenant_id"], user["salesperson_id"], proposal.id)
+    candidates = list_candidate_operations(conn, user["tenant_id"], data.get("file_name", ""), only_person=permissions.only_person(user))
+    return _ask_after_saving_pending(conn, user, int(data["document_id"]), data.get("file_name", ""), DocumentType(data["document_type"]), None, candidates, ask_kind=False)
 
 
 # --- request 8: send a file back ---

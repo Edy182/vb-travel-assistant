@@ -228,6 +228,15 @@ def supplier_delete_summary(*, supplier: str, contact: str | None, contacts: int
     return text
 
 
+def attach_document_summary(*, kind: str, client: str, destination: str, folio: int | None, document: str, file_name: str) -> str:
+    """The summary of saving a file into an operation (document 50, step 8b; Edgar: a document is always saved with a Confirm button): which file, which kind, which operation."""
+    what = "la venta" if kind == "sale" else "la cotización"
+    text = "\n".join([f"Esto entendí: guardar un archivo en {what}:", f"• {_where(client, destination, folio)}", f"• Archivo: {_cut(file_name, CAPS['name'])}", f"• Tipo: {document}", "¿Lo guardo así?"])
+    if len(text) > MAX_SUMMARY_CHARS:
+        raise ValueError(f"the summary has {len(text)} characters; the limit is {MAX_SUMMARY_CHARS}")
+    return text
+
+
 def move_client_summary(*, kind: str, client: str, destination: str, folio: int | None, to_client: str, to_operations: int, alone: bool) -> str:
     """The summary of moving an operation to another existing client: both names and what the other client already has, and when the first one is left with nothing."""
     what = "la venta" if kind == "sale" else "la cotización"
