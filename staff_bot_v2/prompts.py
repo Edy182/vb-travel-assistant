@@ -45,6 +45,7 @@ CONVERTED: tuple[str, ...] = (
     "staff_bot_v2.supplier_agent:SYSTEM_PROMPT",
     "staff_bot_v2.query_agent:SYSTEM_PROMPT",
     "staff_bot_v2.documents_agent:SYSTEM_PROMPT",
+    "staff_bot_v2.agent:SYSTEM",   # the front-door agent (document 50, 2026-10-19)
 )
 
 # One block for every prompt. `what` finishes the sentence «only <what>», in English, like the prompts: «classify», «read what they want changed».

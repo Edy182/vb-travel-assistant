@@ -83,7 +83,7 @@ def _classification_from_dict(d: dict) -> Classification:
                           d["operation_reference"], d["special"], tuple(d["notes"]))
 
 
-def make_understand(get_conn, adapter):
+def make_understand(get_conn, adapter, agent_adapter=None):
     """The uncompiled `StateGraph`. `get_conn` gives a database connection when a node needs
     one; `adapter` is the model provider (Sonnet 5.5, document 13)."""
     from langgraph.graph import END, START, StateGraph
@@ -139,6 +139,11 @@ def make_understand(get_conn, adapter):
         return update
 
     def after_shortcuts(state: State) -> str:
+        if state.get("route"):
+            return END
+        return "agent" if agent_adapter is not None else "classify"
+
+    def after_agent(state: State) -> str:
         return END if state.get("route") else "classify"
 
     def classify_node(state: State) -> dict:
@@ -182,7 +187,13 @@ def make_understand(get_conn, adapter):
     graph.add_node("gate", gate_node)
     graph.add_edge(START, "read_context")
     graph.add_edge("read_context", "shortcuts")
-    graph.add_conditional_edges("shortcuts", after_shortcuts, ["classify", END])
+    if agent_adapter is not None:
+        from staff_bot_v2.agent import make_agent_node
+        graph.add_node("agent", make_agent_node(get_conn, agent_adapter))   # document 50: the front-door agent decides first; what it does not take goes on to the router
+        graph.add_conditional_edges("shortcuts", after_shortcuts, ["agent", END])
+        graph.add_conditional_edges("agent", after_agent, ["classify", END])
+    else:
+        graph.add_conditional_edges("shortcuts", after_shortcuts, ["classify", END])
     graph.add_conditional_edges("classify", after_classify, ["gate", END])
     graph.add_edge("gate", END)
     return graph

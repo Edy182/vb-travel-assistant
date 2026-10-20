@@ -149,6 +149,26 @@ def log_call(conn, tenant_id: int, node: str, result: llm.CallResult,
     conn.commit()
 
 
+def converse_with_spend(conn, tenant_id: int, node: str, adapter, *, system: str, messages: list[dict], tools: list[dict], salesperson_id: int | None = None,
+                        max_tokens: int = 1024, observed_user: str = "") -> llm.ToolTurn:
+    """`call_model_with_spend` for one step of an agent loop (`llm.AnthropicAdapter.converse`): the tenant's budget is checked BEFORE every step (a loop of eight steps cannot go past it by more than one step), the provider's own
+    cap is told apart and not retried, and every step is logged like any other call, so the cost of an agent turn is the sum of its rows in `llm_traces`."""
+    adapter = NODE_ADAPTERS.get(node, adapter)
+    check_budget(conn, tenant_id)
+    prompt_version = prompts.version_of(system)
+    with observability.generation(node, adapter, tenant_id, user=observed_user, prompt_version=prompt_version) as observed:
+        try:
+            turn = adapter.converse(system=system, messages=messages, tools=tools, max_tokens=max_tokens)
+        except Exception as error:
+            if _is_provider_cap(adapter.provider, error):
+                alerts.notify("provider_cap", conn, tenant_id)
+                raise ProviderCapError(adapter.provider, error) from error
+            raise
+        observed.done(turn.call)
+    log_call(conn, tenant_id, node, turn.call, salesperson_id=salesperson_id, prompt_version=prompt_version)
+    return turn
+
+
 # A node that a variable moved to its own model (2026-10-16): set once at the start of the worker (`use_node_adapter`), empty in the tests and in the evals, which pass the adapter they want.
 # Declared deviation from passing the adapter down: the small readers (reminders, payments, changes...) share ONE adapter in `turn`, and moving one of them would have moved them all, unmeasured. The node name is already in this call, so the choice lives here.
 NODE_ADAPTERS: dict[str, llm.ProviderAdapter] = {}

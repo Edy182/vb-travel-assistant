@@ -210,6 +210,25 @@ class AnthropicAdapter:
         self.cache = cache or (env_cache if env_cache in CACHE_WRITE_MULTIPLIER else None)   # "5m" or "1h": mark the system prompt as cacheable (reads cost 0.1x). None: off. Switched on by the variable PROMPT_CACHE, so it is undone without a deploy.
         self.thinking = thinking  # the `thinking.type` ("adaptive", "between_tools"...): None sends nothing
 
+    def converse(self, *, system: str, messages: list[dict], tools: list[dict], max_tokens: int = 1024) -> ToolTurn:
+        """ONE model step of an agent loop (2026-10-19, document 50): the conversation so far, the tools it may call, and what it answered: text, tool calls, or both. The caller runs the tools and calls again; this
+        never loops by itself. The system prompt and the tools are marked cacheable (they are the same on every step of every turn)."""
+        t0 = time.perf_counter()
+        cache = getattr(self, "cache", None) or "5m"
+        control = {"type": "ephemeral"} if cache == "5m" else {"type": "ephemeral", "ttl": cache}
+        cached_tools = [dict(tool) for tool in tools]
+        if cached_tools:
+            cached_tools[-1]["cache_control"] = control
+        response = self._client.messages.create(model=self.model, system=[{"type": "text", "text": system, "cache_control": control}], tools=cached_tools, messages=messages, max_tokens=max_tokens)
+        usage = response.usage
+        read = getattr(usage, "cache_read_input_tokens", 0) or 0
+        written = getattr(usage, "cache_creation_input_tokens", 0) or 0
+        total_input = usage.input_tokens + read + written   # Anthropic reports `input_tokens` WITHOUT the cached parts
+        call = CallResult(output=None, provider=self.provider, model=self.model, input_tokens=total_input, output_tokens=usage.output_tokens,
+                          cost_usd=_cost_usd(self.provider, self.model, total_input, usage.output_tokens, read, written, cache), latency_seconds=time.perf_counter() - t0, attempts=1,
+                          cache_read_tokens=read, cache_write_tokens=written)
+        return ToolTurn(content=[block.model_dump(exclude_none=True) for block in response.content], stop_reason=response.stop_reason, call=call)
+
     @staticmethod
     def _content(user: str, attachments) -> "str | list[dict]":
         """The user turn: the text alone, or the files first (each one preceded by its label) and then the text. Base64, so nothing is stored on Anthropic's side beyond the request (its FAQ)."""
@@ -265,6 +284,14 @@ class AnthropicAdapter:
             latency_seconds=time.perf_counter() - t0, attempts=1,
             cache_read_tokens=read, cache_write_tokens=written,
         )
+
+
+@dataclass
+class ToolTurn:
+    """One step of a conversation with tools (`AnthropicAdapter.converse`): the model's content blocks (text and tool calls, as plain dicts so they can be sent back), why it stopped and what the call cost (the same record the structured calls leave)."""
+    content: list[dict]
+    stop_reason: str
+    call: "CallResult"
 
 
 class OpenAIAdapter:
