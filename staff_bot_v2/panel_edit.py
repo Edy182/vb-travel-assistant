@@ -191,3 +191,30 @@ def close(conn, tenant_id: int, person_id: int | None, operation_id: int, body: 
         raise EditProblem(_sentence(str(conflict)), 409) from None
     return edit_view(load_operation(conn, tenant_id, operation_id))
 
+def set_client_phone(conn, tenant_id: int, person_id: int | None, is_owner: bool, operation_id: int, body: dict) -> dict:
+    """The client's phone of an OPEN operation, by whoever may change that operation: the salesperson who registered it or an owner (CMB-05, the chat's own rule, `refusal`). The rest of the edit form stays
+    owners-only because it holds money and deadlines; a phone is the least risky field and the one the person who knows the client has (the follow-up's WhatsApp button needs it). Declared deviation from
+    document 08 («From the panel»: owners edit): decided by Edgar (2026-10-19). The write is the chat's own (`apply_changes`: E.164, history, the franchise's unique phone), and it needs no confirmation (the field is not risky).
+    `person_id` None is a franchise's own door, which is an owner."""
+    if person_id is None and not is_owner:
+        raise EditProblem("Entra con tu usuario de persona para cambiar un dato.", 403)
+    operation = load_operation(conn, tenant_id, operation_id)
+    if operation is None:
+        raise EditProblem("No encontrado.", 404)
+    if not operation.open:
+        raise EditProblem(f"Esa operación está {closed_word(operation.type)} y ya no se edita.", 409)
+    raw = body.get("telefono")
+    if not isinstance(raw, str) or not raw.strip():
+        raise EditProblem("Escribe el teléfono del cliente.")
+    changes = [change for change in _parse({"client_phone": raw}, operation) if operation.values.get(change.field) != change.value]
+    if not changes:
+        raise EditProblem("Ese teléfono ya estaba guardado.", 409)
+    why = refusal(operation, changes, salesperson_id=person_id, is_owner=is_owner)
+    if why:
+        raise EditProblem(_sentence(why), 403)
+    record_intent(conn, tenant_id, person_id, operation_id, changes)
+    try:
+        apply_changes(conn, tenant_id, person_id, is_owner, operation_id=operation_id, changes=changes, version_read=operation.version)
+    except ChangeConflict as conflict:
+        raise EditProblem(_sentence(str(conflict)), 409) from None
+    return {"operacion_id": operation_id, "cliente_telefono": load_operation(conn, tenant_id, operation_id).values.get("client_phone")}

@@ -35,7 +35,7 @@ from staff_bot_v2.contracts import ALTERNATIVE_CHOSEN_REASON
 from staff_bot_v2.nodes.change_tools import load_operation
 from staff_bot_v2.nodes.write_operation import similar_clients
 from staff_bot_v2.panel_create import CreateProblem, create_operation
-from staff_bot_v2.panel_edit import EditProblem, close, edit_operation, edit_view, reactivate
+from staff_bot_v2.panel_edit import EditProblem, close, edit_operation, edit_view, reactivate, set_client_phone
 from staff_bot_v2.rates import Rates
 
 ESTATUS = ("CASE WHEN o.type = 'sale' AND o.status = 'active' THEN 'vendida' WHEN o.type = 'quote' AND o.status = 'active' THEN 'cotizada' "
@@ -794,6 +794,15 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     def crm_edit(tenant_id, operation_id):
         try:
             return jsonify({"operacion": edit_operation(db(), tenant_id, session.get("vendedor_id"), operation_id, request.get_json(silent=True) or {})})
+        except EditProblem as problem:
+            return _edit_failed(problem)
+
+    @app.patch("/api/crm/ventas/<int:operation_id>/telefono")
+    @needs_session
+    def crm_set_phone(tenant_id, operation_id):
+        """The client's phone, by the operation's own salesperson or an owner (document 08, CMB-05): the rest of the edit is owners-only, a phone is not (the follow-up's WhatsApp button needs it)."""
+        try:
+            return jsonify(set_client_phone(db(), tenant_id, session.get("vendedor_id"), bool(session.get("es_dueno")), operation_id, request.get_json(silent=True) or {}))
         except EditProblem as problem:
             return _edit_failed(problem)
 

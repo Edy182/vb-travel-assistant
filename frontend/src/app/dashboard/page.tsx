@@ -427,7 +427,7 @@ export default function ResumenPage() {
 
               <div className="mt-5 grid gap-5 xl:grid-cols-[1fr_1.35fr]">
                 <TarjetaDestinos destinos={porDestino} />
-                <TarjetaSeguimiento cotizaciones={abiertasLista.slice(0, 3)} total={abiertasLista.length} />
+                <TarjetaSeguimiento cotizaciones={abiertasLista.slice(0, 3)} total={abiertasLista.length} alGuardar={recargar} />
               </div>
 
               <div className="mt-5">

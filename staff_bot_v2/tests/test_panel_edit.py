@@ -435,3 +435,60 @@ def test_a_staff_member_cannot_add_a_phone_from_the_panel(panel):
     as_staff(panel)
     assert panel.client.patch(f"/api/crm/ventas/{op}", json={"version": 1, "cambios": {"client_phone": "55 5123 4567"}}).status_code == 403
     assert phone_of(panel.conn, op) is None
+
+
+def set_phone(panel, operation_id, phone):
+    return panel.client.patch(f"/api/crm/ventas/{operation_id}/telefono", json={"telefono": phone})
+
+
+def test_a_salesperson_adds_the_phone_of_the_client_of_their_own_operation(panel):
+    """Edgar (2026-10-19): the phone is not owners-only like the rest of the edit form; the person who knows the client has it, and the follow-up's WhatsApp button needs it (CMB-05: each one changes their own)."""
+    op = a_sale(panel)
+    as_staff(panel)
+    answer = set_phone(panel, op, "55 5123 4567")
+    assert answer.status_code == 200 and answer.json["cliente_telefono"] == "+525551234567"
+    assert phone_of(panel.conn, op) == "+525551234567"
+
+
+def test_a_salesperson_cannot_set_the_phone_of_an_operation_somebody_else_registered(panel):
+    other = make_salesperson(panel.conn, panel.tenant)
+    op = quote(panel.conn, panel.tenant, other, "Norma Beltrán Ríos", "Los Cabos", kind="sale")
+    as_staff(panel)
+    answer = set_phone(panel, op, "55 5123 4567")
+    assert answer.status_code == 403 and "registró" in answer.json["error"]
+    assert phone_of(panel.conn, op) is None
+
+
+def test_an_owner_sets_the_phone_of_anyones_operation(panel):
+    other = make_salesperson(panel.conn, panel.tenant)
+    op = quote(panel.conn, panel.tenant, other, "Norma Beltrán Ríos", "Los Cabos", kind="sale")
+    as_owner(panel)
+    assert set_phone(panel, op, "5551234567").status_code == 200
+    assert phone_of(panel.conn, op) == "+525551234567"
+
+
+@pytest.mark.parametrize("phone, status, words", [("", 400, "escribe"), ("123", 400, "teléfono"), (None, 400, "escribe")])
+def test_an_empty_or_incomplete_phone_is_refused_and_nothing_is_written(panel, phone, status, words):
+    op = a_sale(panel)
+    as_staff(panel)
+    answer = set_phone(panel, op, phone)
+    assert answer.status_code == status and words in answer.json["error"].lower()
+    assert phone_of(panel.conn, op) is None
+
+
+def test_a_phone_of_another_client_is_refused_for_a_salesperson_too_and_the_same_phone_again_says_it_was_already_there(panel):
+    first = a_sale(panel, "Norma Beltrán Ríos")
+    second = a_sale(panel, "Julián Rivas Carmona", "Cancún")
+    as_staff(panel)
+    assert set_phone(panel, first, "55 5123 4567").status_code == 200
+    assert set_phone(panel, first, "5551234567").status_code == 409                       # already there: nothing to change
+    answer = set_phone(panel, second, "55 5123 4567")
+    assert answer.status_code == 409 and "otro cliente" in answer.json["error"] and phone_of(panel.conn, second) is None
+
+
+def test_the_phone_route_needs_a_session_and_the_old_door_without_a_person_is_an_owner_only_when_it_says_so(panel):
+    op = a_sale(panel)
+    assert set_phone(panel, op, "55 5123 4567").status_code == 401
+    with panel.client.session_transaction() as s:
+        s.update(authenticated=True, tenant_id=panel.tenant, es_dueno=False)                   # a door with no person that is not an owner
+    assert set_phone(panel, op, "55 5123 4567").status_code == 403

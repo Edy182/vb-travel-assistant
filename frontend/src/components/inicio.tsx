@@ -22,6 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { paisDe } from "@/lib/destinos";
 import { saludoDe } from "@/lib/atmosferas";
 import { useSesion } from "@/hooks/useSesion";
+import { guardarTelefono } from "@/lib/api";
 import { cx } from "@/lib/tremor";
 
 const TONOS_AVATAR = [
@@ -344,8 +345,65 @@ export interface CotizacionPorSeguir {
 const haceDias = (n: number) => (n <= 0 ? "hoy" : n === 1 ? "hace 1 día" : n < 60 ? `hace ${n} días` : `hace ${Math.round(n / 30)} meses`);
 
 /** Las tres cotizaciones abiertas que llevan más tiempo esperando respuesta, cada una con su botón de WhatsApp a un clic con el mensaje ya escrito; «Ver todos» cuando hay más. */
-export function TarjetaSeguimiento({ cotizaciones, total }: { cotizaciones: CotizacionPorSeguir[]; total: number }) {
-  const { es_dueno: esDueno, ver_como: verComo } = useSesion();
+/** El «Agregar teléfono» de una fila de «Cotizaciones por seguir»: el campo aparece en la misma fila; guarda con la ruta del teléfono (quien registró la cotización o un dueño) y avisa para recargar. */
+function AgregarTelefono({ id, cliente, alGuardar }: { id: number; cliente: string; alGuardar?: () => void }) {
+  const [abierto, setAbierto] = useState(false);
+  const [valor, setValor] = useState("");
+  const [error, setError] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  async function guardar(e: React.FormEvent) {
+    e.preventDefault();
+    setGuardando(true);
+    setError("");
+    const respuesta = await guardarTelefono(id, valor);
+    setGuardando(false);
+    if (!respuesta.ok) {
+      setError(respuesta.error);
+      return;
+    }
+    setAbierto(false);
+    setValor("");
+    alGuardar?.();
+  }
+  if (!abierto) {
+    return (
+      <button
+        type="button"
+        onClick={() => setAbierto(true)}
+        title="Este cliente no tiene teléfono registrado: agrégalo para escribirle por WhatsApp"
+        className="inline-flex h-8 shrink-0 items-center rounded-md border border-slate-300 bg-white px-3 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50 max-md:h-11"
+      >
+        Agregar teléfono
+      </button>
+    );
+  }
+  return (
+    <form onSubmit={guardar} className="flex shrink-0 flex-col items-end gap-1">
+      <div className="flex items-center gap-1.5">
+        <input
+          type="tel"
+          inputMode="tel"
+          autoFocus
+          value={valor}
+          onChange={(e) => setValor(e.target.value)}
+          placeholder="55 1234 5678"
+          aria-label={`Teléfono de ${cliente}`}
+          className="h-8 w-32 rounded-md border border-slate-300 bg-white px-2 text-[12px] text-slate-900 outline-none focus:border-cyan-500 max-md:h-11 max-md:text-base"
+        />
+        <button type="submit" disabled={guardando || !valor.trim()} className="inline-flex h-8 items-center rounded-md bg-slate-900 px-2.5 text-[11px] font-medium text-white disabled:opacity-50 max-md:h-11">
+          {guardando ? "…" : "Guardar"}
+        </button>
+        <button type="button" onClick={() => { setAbierto(false); setError(""); }} aria-label="Cancelar" className="inline-flex h-8 items-center px-1.5 text-[12px] text-slate-500 max-md:h-11">
+          ✕
+        </button>
+      </div>
+      {error ? <p role="alert" className="max-w-56 text-right text-[11px] text-red-700">{error}</p> : null}
+    </form>
+  );
+}
+
+export function TarjetaSeguimiento({ cotizaciones, total, alGuardar }: { cotizaciones: CotizacionPorSeguir[]; total: number; alGuardar?: () => void }) {
+  const { ver_como: verComo } = useSesion();
   return (
     <Card className="border-slate-200/80 bg-white shadow-sm">
       <CardHeader className="flex flex-row items-center justify-between p-5 pb-3">
@@ -383,16 +441,10 @@ export function TarjetaSeguimiento({ cotizaciones, total }: { cotizaciones: Coti
                     <MessageCircle className="size-3.5" aria-hidden />
                     Escribir
                   </a>
-                ) : esDueno && !verComo ? (
-                  <Link
-                    href={`/dashboard/viajes?abrir=${c.id}&editar=client_phone`}
-                    title="Este cliente no tiene teléfono registrado: agrégalo para escribirle por WhatsApp"
-                    className="inline-flex h-8 shrink-0 items-center rounded-md border border-slate-300 bg-white px-3 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50"
-                  >
-                    Agregar teléfono
-                  </Link>
+                ) : !verComo ? (
+                  <AgregarTelefono id={c.id} cliente={c.cliente} alGuardar={alGuardar} />
                 ) : (
-                  <span title="Este cliente no tiene teléfono registrado: pídele al dueño de la franquicia que lo agregue" className="shrink-0 text-[11px] text-slate-400">
+                  <span title="Este cliente no tiene teléfono registrado" className="shrink-0 text-[11px] text-slate-400">
                     Sin teléfono
                   </span>
                 )}
