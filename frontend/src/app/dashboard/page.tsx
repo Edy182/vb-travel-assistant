@@ -138,7 +138,7 @@ function mesDe(fecha: Date) {
 }
 
 export default function ResumenPage() {
-  const { restringido, permisos, nombre, franquicia } = useSesion();
+  const { restringido, permisos, nombre } = useSesion();
   const router = useRouter();
   // El staff sin permiso de «ver todo» no ve el resumen de la franquicia: lo que le toca son sus viajes.
   useEffect(() => {
@@ -268,13 +268,11 @@ export default function ResumenPage() {
     const c = mismos.length === 1 ? mismos[0] : undefined;
     return c && c.comision_abierta_mxn_estimada ? `~${pesos(c.comision_abierta_mxn_estimada)}` : undefined;
   };
-  // Los mensajes de WhatsApp ya escritos: quien abre el chat los revisa y le da enviar (nada se manda solo).
-  const primerNombre = (n: string) => n.trim().split(/\s+/)[0] || "";
-  const agencia = franquicia || "tu agencia de viajes";
-  const mensajeSeguimiento = (cliente: string, destino: string) =>
-    `Hola ${primerNombre(cliente)}, te escribo de ${agencia}. ¿Pudiste revisar la cotización a ${destino}? Con gusto resuelvo cualquier duda o te la ajusto.`;
-  const mensajeCobro = (cliente: string, destino: string, monto: string, limite: string) =>
-    `Hola ${primerNombre(cliente)}, te escribo de ${agencia} por el saldo pendiente de tu viaje a ${destino}: ${monto}${limite ? `, con fecha límite ${limite}` : ""}. ¿Te ayudo con el pago?`;
+  // Los mensajes de WhatsApp ya escritos: quien abre el chat los revisa y le da enviar (nada se manda solo). Sin presentación ni saludo con el nombre: al cliente ya le escribió la agencia.
+  const mensajeSeguimiento = (destino: string) =>
+    `¿Pudiste revisar la cotización a ${destino}? Con gusto resuelvo cualquier duda o te la ajusto.`;
+  const mensajeCobro = (destino: string, monto: string, limite: string) =>
+    `Sobre el saldo pendiente de tu viaje a ${destino}: ${monto}${limite ? `, con fecha límite ${limite}` : ""}. ¿Te ayudo con el pago?`;
   const telefonoDe = new Map(viajes.map((v) => [v.id, v.cliente_telefono ?? ""]));
   const atajo = (telefono: string | undefined, mensaje: string, titulo: string) => {
     const href = enlaceWhatsApp(telefono ?? "", mensaje);
@@ -290,7 +288,7 @@ export default function ResumenPage() {
       destino: v.destino,
       dias: Math.max(-diasPara(v.fecha_cierre as string), 0),
       telefono: v.cliente_telefono ?? "",
-      mensaje: mensajeSeguimiento(v.cliente_nombre, v.destino),
+      mensaje: mensajeSeguimiento(v.destino),
       comision: comisionAbiertaDe(v.cliente_nombre),
     }))
     .sort((a, b) => b.dias - a.dias);
@@ -304,7 +302,7 @@ export default function ResumenPage() {
     fecha: fecha(v.fecha_ida) || "—",
     pastilla: { texto: v.estatus, punto: PUNTO[v.estatus] ?? "bg-slate-400" },
     total: dinero(v.precio_venta, v.moneda),
-    whatsapp: v.estatus === "cotizada" && !v.opcion_oculta ? atajo(v.cliente_telefono, mensajeSeguimiento(v.cliente_nombre, v.destino), `Escribirle a ${v.cliente_nombre} por WhatsApp para dar seguimiento a su cotización`) : undefined,
+    whatsapp: v.estatus === "cotizada" && !v.opcion_oculta ? atajo(v.cliente_telefono, mensajeSeguimiento(v.destino), `Escribirle a ${v.cliente_nombre} por WhatsApp para dar seguimiento a su cotización`) : undefined,
   });
   const pestanas: PestanaOperativa[] = [
     { id: "todos", etiqueta: "Todos", filas: viajes.slice(0, 40).map(filaDe), vacio: { titulo: "Todavía no hay viajes", texto: "Registra uno desde WhatsApp y aparece aquí." } },
@@ -345,7 +343,7 @@ export default function ResumenPage() {
               <Equivalente monto={falta} moneda={v.moneda} tc={v.tipo_cambio_hoy} hoy />
             </span>
           ),
-          whatsapp: atajo(telefonoDe.get(v.id), mensajeCobro(v.cliente_nombre, v.destino, dinero(falta, v.moneda), fecha(v.fecha_limite_pago)), `Recordarle el pago a ${v.cliente_nombre} por WhatsApp`),
+          whatsapp: atajo(telefonoDe.get(v.id), mensajeCobro(v.destino, dinero(falta, v.moneda), fecha(v.fecha_limite_pago)), `Recordarle el pago a ${v.cliente_nombre} por WhatsApp`),
         };
       }),
     },
