@@ -36,7 +36,7 @@ You play a salesperson at a Mexican travel agency who is chatting on WhatsApp wi
 
 
 def facts_text(facts: dict) -> str:
-    f = {**DEFAULTS, **{k: v for k, v in facts.items() if k in DEFAULTS or k in ("data", "client", "supplier")}}
+    f = {**DEFAULTS, **{k: v for k, v in facts.items() if k in DEFAULTS or k in ("data", "client", "supplier", "also")}}
     lines = []
     if f.get("client"):
         lines.append(f"- The client's full name: {f['client']}.")
@@ -47,6 +47,8 @@ def facts_text(facts: dict) -> str:
               f"- If asked whether a price is the total of the trip or per person: {f['price_basis']}.",
               f"- The day the quote was made: {f['operation_date']}.",
               f"- If asked whether a new quote is another option of the same trip or a separate trip: {f['same_trip']}."]
+    if f.get("also"):
+        lines.append(f"- Also, if it is asked: {f['also']}")   # a fact of the scenario that has no field of its own (2026-10-20: «whose is the file I sent»; the keys the simulator did not know were silently ignored)
     if f.get("data"):
         lines.append(f"- If asked for the trip's data: {f['data']}.")
     else:

@@ -473,6 +473,32 @@ SCENARIOS2 += [
 ]
 
 
+# ---- saving a file into an operation, always with Confirm (document 50, step 8b) ----
+
+def check_document_attached(kind):
+    def check(scene, baseline):
+        rows = scene.rows("SELECT d.type, d.operation_id, d.status FROM documents d WHERE d.tenant_id = %s ORDER BY d.id")
+        attached = [r for r in rows if r[2] == "attached" and r[0] == kind]
+        if len(attached) != 1:
+            return [f"expected one {kind} attached, found {rows}"]
+        return [] if attached[0][1] == scene.ops["marisol"] else [f"attached to operation {attached[0][1]}, expected Marisol's {scene.ops['marisol']}"]
+    return check
+
+
+def check_passport_kept_and_never_read(scene, baseline):
+    rows = scene.rows("SELECT d.type, d.operation_id, d.status FROM documents d WHERE d.tenant_id = %s ORDER BY d.id")
+    kept = [r for r in rows if r[0] == "passport" and r[2] == "attached" and r[1] == scene.ops["julian"]]
+    read = one(scene, "SELECT count(*) FROM llm_traces WHERE tenant_id = %s AND node = 'transcribe_document'")[0]
+    return ([] if kept else [f"the passport was not attached to Julián's operation: {rows}"]) + ([f"the identity document was sent to the model {read} time(s)"] if read else [])
+
+
+SCENARIOS2 += [
+    P.Scenario("guardar_itinerario_en_la_venta", [("Este es el itinerario de Marisol Ruiz", [("itinerario.pdf", "application/pdf", PDF_STUB)])], {}, check_document_attached("itinerary")),
+    P.Scenario("archivo_sin_dueno_se_resuelve_con_la_respuesta", [("", [("itinerario_cancun.pdf", "application/pdf", PDF_STUB)])], {"also": "the PDF you sent is the itinerary of Marisol Ruiz's trip to Cancún (her open quote): you know whose it is and what kind of document it is, and you say so when asked."}, check_document_attached("itinerary")),
+    P.Scenario("pasaporte_se_guarda_sin_leerse", [("Guarda el pasaporte de Julián Rivas", [("pasaporte_julian.jpg", "image/jpeg", JPEG_STUB)])], {}, check_passport_kept_and_never_read),
+]
+
+
 def play2(arm, scenario, scene, meter, key):
     """Like stage 1's `play`, but it stops as soon as the goal is reached (the check passes) and leaves the transcript for the checks that read the answer."""
     scene.transcript = []
