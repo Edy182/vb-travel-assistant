@@ -54,6 +54,7 @@ The reply does not mean any option when it is not an answer (another request, a 
 2. decisive_words are the words of the reply, copied exactly, that made you choose. The code rejects a choice whose words are not in the reply.
 3. Count the options from 1 in the order given. Never invent an option that is not listed.
 4. A reply that starts a different request («mejor cancela la otra», «cuánto llevo de comisión») is not an answer: null.
+5. A reply that gives its own value for what the question is about (an amount of its own, a name, a date) instead of choosing between the options is not a choice: null, even when it also says a word of one option. Why: the value is read by whoever reads that answer, and picking the option would apply the value the assistant had read before, throwing away the one the person just gave.
 </rules>
 
 <examples>
@@ -65,6 +66,9 @@ The question asks which operation is meant; the options are two operations to Ca
 </example>
 <example>
 The question asks whether the amount is the total or per person; the reply is «es lo que cobra por todo el viaje»: the option that says total, decisive words «por todo el viaje».
+</example>
+<example>
+The question asks whether the amount is the total or per person; the reply gives another amount with the word total: null, the person is giving the figure, not choosing.
 </example>
 <example>
 The reply is «gracias» or «no sé»: null.
