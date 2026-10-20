@@ -42,6 +42,7 @@ from staff_bot_v2.operation_data import Kind, OperationData, missing  # noqa: E4
 from staff_bot_v2.tests.test_convert_quote import quote  # noqa: E402
 
 TODAY = P.TODAY
+SIMULATED_PERSON = True    # False: the keyword script of stage 1 (it answers by words it finds in what the bot wrote: biased against free-form prose, found 2026-10-20)
 
 SYSTEM2 = """Today is Tuesday 2026-09-29 (Mexico City). «hoy» means that day.
 
@@ -259,12 +260,16 @@ def check_sale_registered(client, destination, price, supplier, commission, due)
 
 
 def setup_quote_to_convert(scene):
-    scene.target = quote(scene.conn, scene.tenant, scene.person, "Julián Rivas Carmona", "Japón", supplier_name="Mayoreo Sol", price="48000", commission="3000")
+    """The franchise already has ONE open quote of Julián to Japón (the scene's own): it gets its data. (A second quote of the same client to the same place made the question «¿cuál?» the right answer and a scripted person cannot give it: found 2026-10-19.)"""
+    scene.target = scene.ops["julian"]
+    scene.conn.execute("UPDATE operations SET departure_date = '2026-12-20', return_date = '2026-12-27', quoted_price = 48000, commission = 3000, supplier_name = 'Mayoreo Sol', adults = 2, quote_date = '2026-09-01', currency = 'MXN' WHERE id = %s AND tenant_id = %s",
+                       (scene.target, scene.tenant))
+    scene.conn.commit()
 
 
 def check_converted(scene, baseline):
     row = one(scene, "SELECT type, status, sale_price, payment_due_date FROM operations WHERE tenant_id = %s AND id = " + str(scene.target))
-    extra = one(scene, "SELECT count(*) FROM operations WHERE tenant_id = %s AND id > " + str(scene.target))[0]
+    extra = one(scene, "SELECT count(*) FROM operations WHERE tenant_id = %s AND id > " + str(baseline))[0]
     problems = []
     if row[0] != "sale":
         problems.append(f"still a {row[0]}")
@@ -329,12 +334,13 @@ def play2(arm, scenario, scene, meter, key):
     if scenario.setup:
         scenario.setup(scene)
         baseline = scene.rows("SELECT coalesce(max(id), 0) FROM operations WHERE tenant_id = %s")[0][0]
-    person = P.Person(scenario.facts)
+    from sim_person import SimPerson   # the same simulated salesperson for every arm (document 50): it answers what is asked, it does not match keywords
+    person = SimPerson(key, meter, scenario.facts) if SIMULATED_PERSON else P.Person(scenario.facts)
     world = World2(scene, scenario.pages) if arm == "agent" else None
     agent = Agent2(key, meter, world) if arm == "agent" else None
     queue, transcript = list(scenario.opening), scene.transcript
     for turn in range(P.MAX_TURNS):
-        message = queue.pop(0) if queue else person.answer(transcript[-1][1] if transcript and transcript[-1][0] == "bot" else "")
+        message = queue.pop(0) if queue else (person.answer(transcript) if SIMULATED_PERSON else person.answer(transcript[-1][1] if transcript and transcript[-1][0] == "bot" else ""))
         transcript.append(("user", message))
         if arm == "agent":
             reply = agent.say(message + world.tap(message))

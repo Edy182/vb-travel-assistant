@@ -383,6 +383,11 @@ SCENARIOS = [
              check_one_quote("Elia Duarte", "Puerto Escondido", 25732, "Hotel Do", hotel="Marquis"), pages={LINK_1: PAGE_1}),
     Scenario("holdout_total_escrito", [f"Para Elia Duarte\n{LINK_1}"], {"price_basis": "el total para los dos es 51,464", "supplier": "Hotel Do", "commission": "mi comisión es de 1,500 pesos"},
              check_one_quote("Elia Duarte", "Puerto Escondido", 51464, "Hotel Do"), pages={LINK_1: PAGE_1}),
+    # HOLD-OUT 2 (written after the first run of the agent inside the graph, for the two prompt principles it showed it lacked: start a draft for something new; a short reply answers the question just asked)
+    Scenario("holdout_nombre_primero", ["Voy a registrar una cotización para Rosa Lima", LINK_2], {"price_basis": "Es el total", "supplier": "Hotel Do", "commission": "mi comisión es de 1,500 pesos"},
+             check_one_quote("Rosa Lima", "Puerto Escondido", 21893, "Hotel Do"), pages={LINK_2: PAGE_2}),
+    Scenario("holdout_respuesta_corta", ["Cotización de Pablo Soto a Mazatlán, del 10 al 14 de marzo de 2027, 2 adultos, hotel Riu, $18,000 en total, hoy"], {"supplier": "Hotel Beds", "commission": "mi comisión es de 1,200 pesos"},
+             check_one_quote("Pablo Soto", "Mazatlán", 18000, "Hotel Beds", hotel="Riu")),
 ]
 
 
