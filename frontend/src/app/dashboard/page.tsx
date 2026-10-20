@@ -270,7 +270,7 @@ export default function ResumenPage() {
   };
   // Los mensajes de WhatsApp ya escritos: quien abre el chat los revisa y le da enviar (nada se manda solo). Sin presentación ni saludo con el nombre: al cliente ya le escribió la agencia.
   const mensajeSeguimiento = (destino: string) =>
-    `¿Pudiste revisar la cotización a ${destino}? Con gusto resuelvo cualquier duda o te la ajusto.`;
+    `¿Pudiste revisar la cotización a ${destino}? Con gusto resuelvo cualquier duda o la ajusto.`;
   const mensajeCobro = (destino: string, monto: string, limite: string) =>
     `Sobre el saldo pendiente de tu viaje a ${destino}: ${monto}${limite ? `, con fecha límite ${limite}` : ""}. ¿Te ayudo con el pago?`;
   const telefonoDe = new Map(viajes.map((v) => [v.id, v.cliente_telefono ?? ""]));
