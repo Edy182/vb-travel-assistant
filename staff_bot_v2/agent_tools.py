@@ -26,7 +26,7 @@ import logging
 from datetime import date, datetime
 from decimal import Decimal
 
-from staff_bot_v2 import alternatives, change_flow, confirm, drafts, links, payment_flow, permissions, register_flow, registration, reminder_flow, wording
+from staff_bot_v2 import alternatives, change_flow, confirm, drafts, links, payment_flow, permissions, register_flow, registration, reminder_flow, supplier_flow, wording
 from staff_bot_v2.contracts import ClosureReason, Result, User
 from staff_bot_v2.nodes import payment_tools, query_tools
 from staff_bot_v2.nodes.compose_answer import render, render_detail
@@ -34,6 +34,7 @@ from staff_bot_v2.nodes.change_tools import FIELDS, Change, can_change, load_ope
 from staff_bot_v2.nodes.convert_operation import can_convert, load_quote
 from staff_bot_v2.nodes.interpret_payment import PaymentIntent
 from staff_bot_v2.nodes.interpret_reminder import ReminderReading, check_reading
+from staff_bot_v2.nodes.interpret_supplier import SupplierReading, check_reading as check_supplier_reading
 from staff_bot_v2.nodes.write_operation import similar_clients
 from staff_bot_v2.operation_data import Kind, OperationData, missing, pesos_only, problems, ready_to_confirm
 
@@ -46,7 +47,7 @@ PARSED_AS = {"client_name": "client_name", "destination": "destination", "depart
              "hotel": "hotel", "operation_date": "operation_date", "adults": "adults", "payment_due_date": "payment_due_date", "currency": "currency"}
 CHANGEABLE = ["client_name", "client_phone", "destination", "departure_date", "return_date", "price", "commission", "payment_due_date", "supplier", "hotel", "adults", "notes"]
 REASONS = [r.value for r in ClosureReason if r != ClosureReason.DATA_ENTRY_ERROR]
-AREAS_FOR_THE_FIXED_STEPS = "documents (send or save a file, list what is kept, what a stored file says), changes to the supplier directory, general travel-sales advice, corrections of a payment, reopening an operation, attaching an operation to another client, files, photos, PDFs and exported chats"
+AREAS_FOR_THE_FIXED_STEPS = "documents (send or save a file, list what is kept, what a stored file says), general travel-sales advice, corrections of a payment, reopening an operation, attaching an operation to another client, files, photos, PDFs and exported chats"
 
 _DRAFT_FIELDS = {
     "client_name": {"type": "string", "description": "first name and last name"}, "destination": {"type": "string"},
@@ -100,6 +101,17 @@ TOOLS = [
          "which": {"type": "string", "description": "change, postpone and remove: the words that say WHICH reminder is meant, as written: a client's name, an ordinal or a pointer such as \"ese\". Never the verb itself: for a bare verb with no object such as \"quítalo\" or \"reprográmalo\" there is no which, so leave it out; the system asks if there are several"},
          "scope": {"type": "string", "enum": ["mine", "assigned", "all"], "description": "view: which list is asked for. all is both lists and the default: a person who asks what they have, or what is pending, wants everything they are responsible for, so \"I have\" alone does not narrow it. mine is only what the person themselves has to do, and only when the words EXCLUDE the others (only mine, without the team's). assigned is only what was given to OTHER people of the team, said in words about giving or assigning to others"},
          "for_person": {"type": "string", "description": "create: the words that name ANOTHER person of the team the reminder is for, as written; leave out when it is for the person who writes"}},
+         "required": ["action"]}},
+    {"name": "supplier_directory", "description": "CHANGE the supplier directory: add a supplier or contact people for one (action add), rename a supplier or change a contact's name, phone or email (change), or remove a supplier or a contact (delete). To only LOOK UP a supplier use look_up_supplier. You only pass what the message SAYS, copied exactly as written; the code checks who may do it (change and delete are the franchise owner's), finds the supplier, asks about a similar name or a missing datum, asks to confirm a delete and writes; the person receives all of that by themselves, so write nothing more. Leave a field out when the message does not say it.",
+     "input_schema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["add", "change", "delete"]},
+         "supplier_name": {"type": "string", "description": "ONE supplier's name exactly as written; leave out if the message gives none, or speaks of several suppliers at once (the system then explains that they are handled one at a time)"},
+         "contacts": {"type": "array", "description": "add only: the contact people the message gives, each with what was written", "items": {"type": "object", "properties": {
+             "name": {"type": "string"}, "phone": {"type": "string", "description": "exactly as written"}, "email": {"type": "string", "description": "exactly as written"}}}},
+         "target": {"type": "string", "enum": ["supplier", "contact"], "description": "change and delete: what is affected, the supplier itself or one of its contact people; leave out if the message does not say"},
+         "contact_name": {"type": "string", "description": "change and delete of a contact: that person's name as written"},
+         "field": {"type": "string", "enum": ["name", "phone", "email"], "description": "change only: what changes; leave out if the message does not say"},
+         "new_value": {"type": "string", "description": "change only: the new value exactly as written"}},
          "required": ["action"]}},
     {"name": "hand_off", "description": f"Give this message to the chat's fixed steps, which handle: {AREAS_FOR_THE_FIXED_STEPS}. Use it, and nothing else, when the message is about any of that or about nothing you can do. Not allowed after you changed something in this turn.",
      "input_schema": {"type": "object", "properties": {"why": {"type": "string"}}}},
@@ -417,6 +429,26 @@ class AgentTools:
         out = reminder_flow.route(self.conn, self.user, intent, self.message, now=self.now)
         self.conn.commit()
         self.changed = True   # a question was opened, a proposal made or a reminder applied: the same message must not go to the fixed steps now
+        self.said_by_code = True
+        if out.get("output"):
+            self.verbatim.extend(out["output"])
+        elif out.get("result"):
+            self.verbatim.extend(m.model_dump() for m in wording.result_messages(Result.model_validate(out["result"])))
+        return {"done": "the person receives the answer by themselves, built by code: write nothing more"}
+
+    def supplier_directory(self, action: str, supplier_name: str | None = None, contacts: list | None = None, target: str | None = None, contact_name: str | None = None,
+                           field: str | None = None, new_value: str | None = None) -> dict:
+        """The agent READS (the fields of `interpret_supplier`); everything else is the suppliers subgraph's own code (`supplier_flow.route`): `check_reading` throws away what the message does not say, the owner-only rule for
+        change and delete is checked before anything is asked, a similar name is asked and never taken silently, a delete is a proposal written by the person's tap. What it returns is sent as it is."""
+        if action not in ("add", "change", "delete"):
+            return {"error": "action must be add, change or delete"}
+        readings = [{"name": c.get("name"), "phone": c.get("phone"), "email": c.get("email")} for c in (contacts or []) if isinstance(c, dict)]
+        reading = SupplierReading(action=action, supplier_name=supplier_name, contacts=readings, target=target if target in ("supplier", "contact") else None, contact_name=contact_name,
+                                  field=field if field in ("name", "phone", "email") else None, new_value=new_value)
+        intent = check_supplier_reading(reading, self.message, self.known)
+        out = supplier_flow.route(self.conn, self.user, intent, self.message)
+        self.conn.commit()
+        self.changed = True
         self.said_by_code = True
         if out.get("output"):
             self.verbatim.extend(out["output"])
