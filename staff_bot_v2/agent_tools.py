@@ -23,16 +23,17 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
-from staff_bot_v2 import alternatives, change_flow, confirm, drafts, links, payment_flow, permissions, register_flow, registration
-from staff_bot_v2.contracts import ClosureReason, User
+from staff_bot_v2 import alternatives, change_flow, confirm, drafts, links, payment_flow, permissions, register_flow, registration, reminder_flow, wording
+from staff_bot_v2.contracts import ClosureReason, Result, User
 from staff_bot_v2.nodes import payment_tools, query_tools
 from staff_bot_v2.nodes.compose_answer import render, render_detail
 from staff_bot_v2.nodes.change_tools import FIELDS, Change, can_change, load_operation, parse_value
 from staff_bot_v2.nodes.convert_operation import can_convert, load_quote
 from staff_bot_v2.nodes.interpret_payment import PaymentIntent
+from staff_bot_v2.nodes.interpret_reminder import ReminderReading, check_reading
 from staff_bot_v2.nodes.write_operation import similar_clients
 from staff_bot_v2.operation_data import Kind, OperationData, missing, pesos_only, problems, ready_to_confirm
 
@@ -45,7 +46,7 @@ PARSED_AS = {"client_name": "client_name", "destination": "destination", "depart
              "hotel": "hotel", "operation_date": "operation_date", "adults": "adults", "payment_due_date": "payment_due_date", "currency": "currency"}
 CHANGEABLE = ["client_name", "client_phone", "destination", "departure_date", "return_date", "price", "commission", "payment_due_date", "supplier", "hotel", "adults", "notes"]
 REASONS = [r.value for r in ClosureReason if r != ClosureReason.DATA_ENTRY_ERROR]
-AREAS_FOR_THE_FIXED_STEPS = "documents (send or save a file, list what is kept, what a stored file says), reminders, changes to the supplier directory, general travel-sales advice, corrections of a payment, reopening an operation, attaching an operation to another client, files, photos, PDFs and exported chats"
+AREAS_FOR_THE_FIXED_STEPS = "documents (send or save a file, list what is kept, what a stored file says), changes to the supplier directory, general travel-sales advice, corrections of a payment, reopening an operation, attaching an operation to another client, files, photos, PDFs and exported chats"
 
 _DRAFT_FIELDS = {
     "client_name": {"type": "string", "description": "first name and last name"}, "destination": {"type": "string"},
@@ -88,6 +89,18 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"operation_id": {"type": "integer"}, "reason": {"type": "string", "enum": REASONS}}, "required": ["operation_id", "reason"]}},
     {"name": "log_payment", "description": "Log a payment (abono) a client made on a sale. If it cannot be logged it says what is needed. Comes back as a proposal.",
      "input_schema": {"type": "object", "properties": {"operation_id": {"type": "integer"}, "amount": {"type": "string", "description": "digits only"}, "date": {"type": "string", "description": "YYYY-MM-DD, when they paid"}}, "required": ["operation_id", "amount"]}},
+    {"name": "reminders", "description": "Everything about the person's reminders: set one (action create; an owner may set one for another person of the team with for_person), show them (view), change what one says or when (change), move one to later (postpone) or remove one (remove). You only pass what the message SAYS: the code settles the date with its own parser, asks for what is missing (the day, which reminder, which sale), proposes a new reminder for the person to confirm and applies the rest; the person receives all of that by themselves, so write nothing more. Leave a field out when the message does not say it.",
+     "input_schema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["create", "view", "change", "postpone", "remove"]},
+         "text": {"type": "string", "description": "create and change: what to remind, short, in the person's words, without the time and without the name of who it is for"},
+         "literal_when": {"type": "string", "description": "the words that say WHEN, copied exactly as they are in the new message; leave out if the new message does not say when"},
+         "day": {"type": "string", "description": "YYYY-MM-DD: the day those words mean, counted from <now>; leave out if no day is said"},
+         "time": {"type": "string", "description": "HH:MM in 24 hours: the time of day those words mean (an afternoon hour is 12 to 23); leave out if no time is said"},
+         "operation_ref": {"type": "string", "description": "the words that name the client or destination of the sale this is about, as written"},
+         "which": {"type": "string", "description": "change, postpone and remove: the words that say WHICH reminder (a client, an ordinal), as written"},
+         "scope": {"type": "string", "enum": ["mine", "assigned", "all"], "description": "view: all (the default, also when the message does not say whose), mine only if the words exclude the others, assigned only for what was given to other people of the team"},
+         "for_person": {"type": "string", "description": "create: the words that name ANOTHER person of the team the reminder is for, as written; leave out when it is for the person who writes"}},
+         "required": ["action"]}},
     {"name": "hand_off", "description": f"Give this message to the chat's fixed steps, which handle: {AREAS_FOR_THE_FIXED_STEPS}. Use it, and nothing else, when the message is about any of that or about nothing you can do. Not allowed after you changed something in this turn.",
      "input_schema": {"type": "object", "properties": {"why": {"type": "string"}}}},
 ]
@@ -96,8 +109,9 @@ TOOLS = [
 class AgentTools:
     """The tools of ONE turn of ONE person. `user` is the franchise, the person, the role and the permissions as the database has them (the model never chooses them)."""
 
-    def __init__(self, conn, user: User, *, today: date, turn_key: str):
+    def __init__(self, conn, user: User, *, today: date, turn_key: str, now: datetime | None = None, message: str = "", known: str = ""):
         self.conn, self.user, self.today, self.turn_key = conn, user, today, turn_key
+        self.now, self.message, self.known = now, message, known   # the person's wall clock, the new message (the words of a reminder must be in it) and what the bot said before (a referent may be copied from there)
         self.tenant, self.person = user["tenant_id"], user["salesperson_id"]
         self.only_person = permissions.only_person(user)
         self.changed = False                  # something was written or proposed in this turn
@@ -387,6 +401,27 @@ class AgentTools:
         return {"needs": _body(update.get("output")) or ((update.get("result") or {}).get("data") or {}).get("reason", "") or "not done"}
 
     # ------------------------------------------------------------- giving the message to the fixed steps
+    def reminders(self, action: str, text: str | None = None, literal_when: str | None = None, day: str | None = None, time: str | None = None, operation_ref: str | None = None,
+                  which: str | None = None, scope: str = "all", for_person: str | None = None) -> dict:
+        """The agent READS (the same fields as `interpret_reminder`); everything else is the reminders subgraph's own code (`reminder_flow.route`): `check_reading` throws away words that are not in the message, `resolve_when` settles
+        the moment with Duckling, a missing or past moment, which sale and which reminder are asked by code (the question keeps what was read and its answer is read alone), a new reminder is a proposal and is written by the
+        person's tap, and change / postpone / remove are applied and reported as before. What it returns is sent as it is."""
+        if self.now is None:
+            return {"error": "reminders are not available in this turn"}
+        if action not in ("create", "view", "change", "postpone", "remove"):
+            return {"error": "action must be create, view, change, postpone or remove"}
+        reading = ReminderReading(action=action, text=text, literal_when=literal_when, day=day, time=time, operation_ref=operation_ref, which=which,
+                                  scope=scope if scope in ("mine", "assigned", "all") else "all", for_person=for_person)
+        intent = check_reading(reading, self.message, known=self.known)
+        out = reminder_flow.route(self.conn, self.user, intent, self.message, now=self.now)
+        self.conn.commit()
+        self.changed = True   # a question was opened, a proposal made or a reminder applied: the same message must not go to the fixed steps now
+        if out.get("output"):
+            self.verbatim.extend(out["output"])
+        elif out.get("result"):
+            self.verbatim.extend(m.model_dump() for m in wording.result_messages(Result.model_validate(out["result"])))
+        return {"done": "the person receives the answer by themselves, built by code: write nothing more"}
+
     def hand_off(self, why: str = "") -> dict:
         if self.changed:
             return {"error": "you already changed something in this message; finish it yourself"}
