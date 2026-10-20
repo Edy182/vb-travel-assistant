@@ -25,6 +25,7 @@ _MONTH_ALTERNATIVES = "|".join(sorted(MONTHS, key=len, reverse=True))
 _TEXT_DATE = re.compile(rf"\b(\d{{1,2}})\s+(?:de\s+)?({_MONTH_ALTERNATIVES})\b(?:\s+(?:de\s+)?(\d{{4}}))?", re.IGNORECASE)
 _ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_PHONE = re.compile(r"\+?\d[\d\s().-]{7,}\d")   # a run of digits written as a phone: «55 1234 5678», «+52 55 1234 5678», «+525512345678», «(55) 1234-5678»
 
 
 def _canonical(token: str) -> str | None:
@@ -47,9 +48,29 @@ def _dates_of_results(results_text: str) -> set[tuple[int, int, int]]:
     return {(int(y), int(m), int(d)) for y, m, d in _ISO_DATE.findall(results_text)}
 
 
+def _phones(text: str) -> set[str]:
+    """The phone numbers a text writes, each as its last ten digits (the same number is «+52 55 1234 5678», «55 1234 5678» and «+525512345678»)."""
+    found = set()
+    for span in _PHONE.findall(text):
+        digits = re.sub(r"\D", "", span)
+        if len(digits) >= 10:
+            found.add(digits[-10:])
+    return found
+
+
+def _without_known_phones(answer: str, results_text: str) -> str:
+    """The answer with the phone numbers that ALSO appear in the results taken out, whatever the format: a number written with spaces is several numbers to the check below, and none of them is in the results.
+    A phone that is not in the results stays in the text, so it is refused like any invented figure (fail-closed, as everywhere in this file)."""
+    known = _phones(results_text)
+    if not known:
+        return answer
+    return _PHONE.sub(lambda m: " " if len(re.sub(r"\D", "", m.group(0))) >= 10 and re.sub(r"\D", "", m.group(0))[-10:] in known else m.group(0), answer)
+
+
 def unverified_figures(answer: str, results: dict) -> list[str]:
     """The figures of `answer` that the `results` do not contain (empty: the answer is faithful to them)."""
     results_text = json.dumps(results, ensure_ascii=False, default=str)
+    answer = _without_known_phones(answer, results_text)   # a phone the person or a tool gave is repeated, whatever its format
     allowed, known_dates = _numbers(results_text), _dates_of_results(results_text)
     wrong: list[str] = []
     for match in _TEXT_DATE.finditer(answer):

@@ -340,3 +340,14 @@ def test_a_figure_that_is_nowhere_in_the_conversation_or_the_results_is_still_re
     sent = world.say("¿cuánto debe Norma?")
     assert "31,415" not in " ".join(bodies(sent)) and world.model.calls == 1
 
+
+
+# ---- a phone repeated in another format is not an invented figure ----
+
+def test_a_phone_the_tools_returned_is_accepted_in_any_format_but_an_invented_one_is_refused():
+    from staff_bot_v2.nodes.verify_figures import unverified_figures
+    results = {"results": [{"client_phone": "+525512345678"}], "said": ["El teléfono de Marisol Ruiz es 55 1234 5678"]}
+    for written in ("+525512345678", "55 1234 5678", "+52 55 1234 5678", "(55) 1234-5678", "5512345678"):
+        assert unverified_figures(f"Listo, el teléfono de Marisol quedó en {written}.", results) == [], written
+    assert unverified_figures("Listo, el teléfono quedó en 55 9999 0000.", results) != []                # a phone nobody gave is still refused
+    assert unverified_figures("Debe 12000 y 15000.", {"results": [{"owed": "12000"}]}) == ["15000"]      # two amounts side by side are not read as a phone
