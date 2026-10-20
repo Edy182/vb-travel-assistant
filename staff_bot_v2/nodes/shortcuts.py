@@ -26,7 +26,8 @@ that costs ~0.0056 USD (Sonnet 5.5) and removes a way for the model to be wrong.
    to try to send it first and fail (document 34 C). The same answer as the next one.
    THE NAME OF AN EXPORTED CHAT (`.zip` or `.txt`) as the whole message, with no attachment: Twilio does not deliver those files over WhatsApp, so what arrives is only the name (document 34 B.1) and the answer is
    the upload link; and the tap that the upload page puts in the inbox once the chat is staged (`upload:<document>`), which opens the question "¿cotización o venta?".
-6. A GREETING with nothing pending: rule PED-09, a hello is not a request. Not with a
+6. A SHARED CONTACT CARD (a vCard, nothing else in the message): the client's phone (`contact_flow`, plan of 2026-10-19). No file reading here: the card is read by the node it routes to.
+7. A GREETING with nothing pending: rule PED-09, a hello is not a request. Not with a
    file, and not with a question open (there it might be an answer, so the model decides).
 
 Anything else returns None and goes to the model.
@@ -208,10 +209,12 @@ _PROPOSAL_ROUTE = {ProposalReply.YES: "confirm_proposal", ProposalReply.FIX: "co
 
 
 def resolve_shortcut(*, text: str, button_id: str | None, pending: PendingQuestionInfo | None,
-                     queue: list[dict], has_files: bool, open_proposal: int | None = None, drafts: list[dict] | None = None) -> Shortcut | None:
-    """A shortcut, or None: then the model decides."""
+                     queue: list[dict], has_files: bool, open_proposal: int | None = None, drafts: list[dict] | None = None, contact_cards: bool = False) -> Shortcut | None:
+    """A shortcut, or None: then the model decides. `contact_cards`: every file of the message is a contact card (`shared_contact.only_contact_cards`) and the message has no words of its own."""
     if button_id:
         return _button(button_id, pending, queue)
+    if contact_cards and not text.strip():
+        return Shortcut("shared_contact")
     if not has_files and (looks_like_an_exported_chat_name(text) or asks_for_the_upload_link(text)):
         return Shortcut("upload_link")
     # `open_proposal` is only given when the summary is the NEWEST thing the bot said (`read_context` drops it when a question came after): a question left

@@ -28,7 +28,7 @@ from __future__ import annotations
 import psycopg
 from langgraph.types import RetryPolicy
 
-from staff_bot_v2 import change_flow, chat_upload, documents_agent, documents_flow, download_links, llm, notice_flow, payment_flow, query_flow, register_agent, register_flow, reminder_flow, spend, supplier_flow
+from staff_bot_v2 import change_flow, chat_upload, contact_flow, documents_agent, documents_flow, download_links, llm, notice_flow, payment_flow, query_flow, register_agent, register_flow, reminder_flow, spend, supplier_flow
 from staff_bot_v2.contracts import ResultType, State
 from staff_bot_v2.focus import conversation_of
 from staff_bot_v2.nodes import choose_option, compose_clarification, which_pending
@@ -44,7 +44,7 @@ TRANSIENT_DB_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
 DB_RETRY = RetryPolicy(max_attempts=3, initial_interval=0.5, backoff_factor=2.0, retry_on=TRANSIENT_DB_ERRORS)
 
 # The pieces `understand` may hand the turn to, and the node each one runs in.
-BUILT_ROUTES = {"documents": "documents", "register_convert": "register", "query": "query", "payments": "payments", "notices": "notices", "upload_link": "upload_link", "chat_uploaded": "chat_uploaded", "change_cancel": "change", "suppliers": "suppliers", "reminders": "reminders", "resume_pending": "resume_pending", "respond": "respond",
+BUILT_ROUTES = {"documents": "documents", "register_convert": "register", "query": "query", "payments": "payments", "notices": "notices", "upload_link": "upload_link", "chat_uploaded": "chat_uploaded", "change_cancel": "change", "suppliers": "suppliers", "reminders": "reminders", "resume_pending": "resume_pending", "shared_contact": "shared_contact", "respond": "respond",
                 "ask_which_pending": "ask_which", "resume_draft": "resume_draft",
                 "confirm_proposal": "proposal", "correct_proposal": "proposal", "discard_proposal": "proposal"}
 
@@ -76,6 +76,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
         query_flow.FLOW: lambda conn, user, outcome, state: query_flow.answer(conn, query_model, user, outcome, storage, register_model),
         change_flow.FLOW: lambda conn, user, outcome, state: change_flow.answer(conn, adapter, user, outcome, today=register_flow.local_today(state), agent_adapter=change_agent_adapter),
         supplier_flow.FLOW: lambda conn, user, outcome, state: supplier_flow.answer(conn, adapter, user, outcome),
+        contact_flow.FLOW: lambda conn, user, outcome, state: contact_flow.answer(conn, user, outcome),
         reminder_flow.FLOW: lambda conn, user, outcome, state: reminder_flow.answer(conn, adapter, user, outcome, now=register_flow.local_now(state), agent_adapter=register_model),
         payment_flow.FLOW: lambda conn, user, outcome, state: payment_flow.answer(conn, adapter, user, outcome, today=register_flow.local_today(state), storage=storage, agent_adapter=register_model),
     }
@@ -216,16 +217,17 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("resume_pending", resume_pending)
     graph.add_node("ask_which", ask_which, retry_policy=DB_RETRY)
     graph.add_node("resume_draft", resume_draft)
+    graph.add_node("shared_contact", contact_flow.make_shared_contact(get_conn), retry_policy=DB_RETRY)
     graph.add_node("not_built", not_built)
     graph.add_node("unclear_assist", unclear_assist)
     graph.add_node("clarify", clarify)
     graph.add_node("respond", make_respond(get_conn), retry_policy=DB_RETRY)
     graph.add_edge(START, "understand")
-    graph.add_conditional_edges("understand", by_route, ["documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "respond", "unclear_assist", "clarify", "not_built"])
-    for node in ("documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "not_built"):
+    graph.add_conditional_edges("understand", by_route, ["documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "shared_contact", "respond", "unclear_assist", "clarify", "not_built"])
+    for node in ("documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending", "ask_which", "resume_draft", "shared_contact", "not_built"):
         graph.add_edge(node, "respond")
     graph.add_conditional_edges("unclear_assist", after_assist, ["documents", "query", "payments", "change", "suppliers", "reminders", "notices", "upload_link", "chat_uploaded", "register", "proposal", "resume_pending",
-                                                                  "ask_which", "resume_draft", "respond", "not_built", "clarify"])
+                                                                  "ask_which", "resume_draft", "shared_contact", "respond", "not_built", "clarify"])
     graph.add_edge("clarify", "respond")
     graph.add_edge("respond", END)
     return graph
