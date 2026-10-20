@@ -512,6 +512,55 @@ def test_the_fourth_message_is_the_question_of_closing_with_its_own_template_and
     assert (kind, template) == ("template", "cierre_cotizacion_v1") and variables == {"1": "Julián Rivas", "2": "Cancún", "3": "12", "4": str(notice_id)}
 
 
+def option_of(world, root, quote_date, client="Julián Rivas"):
+    """A quote that is ANOTHER OPTION of the trip whose first quote is `root` (`alternative_of`: the person answered «mismo viaje»)."""
+    operation = a_quote(world, quote_date, client=client)
+    world.conn.execute("UPDATE operations SET alternative_of = %s WHERE id = %s", (root, operation))
+    world.conn.commit()
+    return operation
+
+
+def followed(world):
+    with world.conn.cursor() as cur:
+        cur.execute("SELECT operation_id FROM notifications WHERE tenant_id = %s AND type = 'quote_followup' ORDER BY id", (world.tenant,))
+        return [row[0] for row in cur.fetchall()]
+
+
+def test_a_trip_with_several_options_is_followed_once_on_its_latest_option(world):
+    """Gisela's chat, 2026-10-18 and 19: two options of the same trip sent two identical notices («Diego Vaca … 3 días sin respuesta») and she answered both. The trip counts once, like in the reports."""
+    first = a_quote(world, date(2026, 9, 29))
+    second = option_of(world, first, date(2026, 9, 29))
+    third = option_of(world, first, date(2026, 9, 29))
+    generate_on(world, 2)
+    assert followed(world) == [third]
+
+
+def test_two_trips_of_the_same_client_and_a_quote_alone_are_each_followed(world):
+    one = a_quote(world, date(2026, 9, 29))
+    other_trip = a_quote(world, date(2026, 9, 29))                                               # «viaje aparte»: no `alternative_of`, its own group
+    alone = a_quote(world, date(2026, 9, 29), client="Ana Duarte")
+    generate_on(world, 2)
+    assert sorted(followed(world)) == sorted([one, other_trip, alone])
+
+
+def test_an_option_that_was_closed_hands_the_follow_up_back_to_the_one_still_open(world):
+    first = a_quote(world, date(2026, 9, 29))
+    second = option_of(world, first, date(2026, 9, 29))
+    world.conn.execute("UPDATE operations SET status = 'lost', closure_reason = 'Sin respuesta' WHERE id = %s", (second,))
+    world.conn.commit()
+    generate_on(world, 2)
+    assert followed(world) == [first]
+
+
+def test_a_notice_waiting_for_an_option_that_a_newer_option_replaced_is_not_sent(world):
+    first = a_quote(world, date(2026, 9, 29))
+    generate_on(world, 2)
+    assert followed(world) == [first]
+    option_of(world, first, date(2026, 10, 2))                                                   # a newer option arrives before the 9:00 send
+    assert notify.tick(world.conn, now_utc=utc_of(local(2, 9, 1))) == 0 and outbox(world.conn, world.tenant) == []
+    assert [status for _, _, status, _ in followups(world)] == ["dismissed"]
+
+
 def test_a_follow_up_is_checked_again_when_sent_a_quote_converted_or_lost_since_is_not_asked_about(world):
     sold = quote(world.conn, world.tenant, world.person, "Ana Duarte", "Cancún", kind="sale")                  # a sale made complete by the factory, shown as a quote while the notice is made
     world.conn.execute("UPDATE operations SET type = 'quote', quote_date = %s WHERE id = %s", (date(2026, 9, 29), sold))
