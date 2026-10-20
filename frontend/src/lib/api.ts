@@ -117,6 +117,25 @@ export async function getChatStaff(franquicia: number, persona: number) {
   return res.json();
 }
 
+/** Un recordatorio que un dueño le puso a alguien de su equipo (`/api/crm/recordatorios`, solo lectura). `vence` es la hora de la franquicia, sin zona. */
+export interface RecordatorioPuesto {
+  id: number;
+  para: string;
+  texto: string;
+  vence: string | null;
+  estado: "pending" | "claimed" | "sent" | "done" | "dismissed" | "postponed";
+  estado_texto: string;
+  pedido: string;
+  enviado: string | null;
+  veces_pospuesto: number;
+  ultimo_pospuesto: string | null;
+}
+
+export async function getRecordatoriosPuestos(): Promise<RecordatorioPuesto[]> {
+  const res = await fetchAPI("/api/crm/recordatorios");
+  return (await res.json()).recordatorios ?? [];
+}
+
 /** Una persona del equipo de la franquicia (`/api/crm/equipo`). */
 export interface Persona {
   id: number;

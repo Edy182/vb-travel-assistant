@@ -36,6 +36,7 @@ from staff_bot_v2.nodes.change_tools import load_operation
 from staff_bot_v2.nodes.write_operation import similar_clients
 from staff_bot_v2.panel_create import CreateProblem, create_operation
 from staff_bot_v2.panel_edit import EditProblem, close, edit_operation, edit_view, reactivate, set_client_phone
+from staff_bot_v2.panel_reminders import reminders_set_by
 from staff_bot_v2.rates import Rates
 
 ESTATUS = ("CASE WHEN o.type = 'sale' AND o.status = 'active' THEN 'vendida' WHEN o.type = 'quote' AND o.status = 'active' THEN 'cotizada' "
@@ -684,6 +685,13 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
         months = request.args.get("meses", type=int)   # 3, 6 or 12: the last N calendar months
         start, end = (_iso_day(request.args.get("desde")), _iso_day(request.args.get("hasta")))   # or an explicit range; anything else (or nothing) is all the history
         return jsonify(report(db(), tenant_id, rates=Rates(db(), rates_fetch), months=months if months in REPORT_MONTHS else None, start=start, end=end))
+
+    @app.get("/api/crm/recordatorios")
+    @needs_session
+    @owners_only
+    def crm_reminders_set(tenant_id):
+        """«Recordatorios que puse»: what an owner set for someone of their team and how it is going (document 11; `panel_reminders`). Read only."""
+        return jsonify({"recordatorios": reminders_set_by(db(), tenant_id, session.get("vendedor_id"))})
 
     @app.get("/api/crm/proximos")
     @needs_session
